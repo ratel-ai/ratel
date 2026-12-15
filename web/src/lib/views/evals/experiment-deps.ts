@@ -8,7 +8,6 @@ import {
   getSandboxVersion,
   getSandboxVersionDetail,
   listSandboxVersions,
-  sandboxesEnabledForProject,
   sandboxSecretSources,
   startRun,
 } from "@/lib/views/sandboxes";
@@ -42,7 +41,6 @@ export function experimentDeps(): ExperimentDeps {
     traces: createTraceSource(db, { readOnlyTools, now: () => new Date() }),
     library: { projectScorers: (projectId) => listScorers(projectId, db) },
     sandboxes: {
-      enabled: (projectId) => sandboxesEnabledForProject(projectId),
       listVersions: listSandboxVersions,
       getVersion: getSandboxVersion,
       startRun,

@@ -127,7 +127,7 @@ async function toolset(thread: AgentThread, worked: WorkedOrganization) {
       worked,
       onHold: async () => false,
     },
-    { operations: () => [peek], evalsEnabled: async () => false },
+    { operations: () => [peek] },
   );
 }
 

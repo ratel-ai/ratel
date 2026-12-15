@@ -46,7 +46,7 @@ test('a turn page offers "run to test"', () => {
 });
 
 test("the trace span inspector is given the SDK events page to link to", () => {
-  // The trace page reads its props through the loader get_trace's MCP view shares (MCP Apps).
+  // The trace page reads its props through this loader.
   const loader = source("lib/views/traces/trace-view-props.ts");
   const root = loader.match(/runtimeEventsRoot:\s*([^,]*)/)?.[1]?.trim();
   assert.ok(root !== undefined && root !== "null", "runtimeEventsRoot is a path, not null");
@@ -189,21 +189,6 @@ test("the shell hands the edition's overlays and palette actions to the frame, w
   );
 });
 
-test("the shell asks the edition's hidden nav in the same wait as the organization gates (RTL-862)", () => {
-  const shell = source("components/console/shell/ConsoleShell.tsx");
-  // A wait runs to the `]);` that ends its line: a read inside it may end in `[])` of its own.
-  const waits = shell.match(/await Promise\.all\(\[[\s\S]*?\]\);$/gm) ?? [];
-  const gates = waits.find((wait) => wait.includes("evalsOrganizationIds(organizations)"));
-  assert.ok(gates, "the organization gates wait together");
-  for (const read of [
-    "sandboxOrganizationIds(organizations)",
-    "evalsOrganizationIds(organizations)",
-    "hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations)",
-  ]) {
-    assert.ok(gates.includes(read), `${read} starts with the gates`);
-  }
-});
-
 test("Sentiment analysis and Root cause analysis's old address are not found unless sentimentPageScope gives a project", () => {
   // The decision itself is tested in `views/traces/sentiment/page-scope.test.ts`.
   for (const page of [
@@ -268,9 +253,5 @@ test("one console shell: only (console)/layout.tsx renders ConsoleLayout or Cons
       !existsSync(join(APP_ROOT, "app", group)),
       `${group} is a top-level route group again`,
     );
-  }
-  for (const gate of ["(evals-gate)", "(sandbox-gate)"]) {
-    const layout = source(join("app", "(console)", gate, "project", "[projectId]", "layout.tsx"));
-    assert.match(layout, /\bnotFound\(\)/, gate);
   }
 });

@@ -74,7 +74,6 @@ async function setup(traces: TraceSource = fakeTraceSource()) {
     library: fakeLibrary(),
     experiments,
     sandboxes: {
-      enabled: async () => true,
       listVersions: async () => [SUPPORT, BILLING],
       getVersion: async (_, id) => [SUPPORT, BILLING].find((one) => one.id === id) ?? null,
       startRun: async () => {
@@ -97,12 +96,10 @@ async function setup(traces: TraceSource = fakeTraceSource()) {
     track: async () => {},
     publicUrl: (path) => `https://ratel.test${path}`,
     baseline: async () => null,
-    offForAll: () => false,
     authenticate: async () =>
       ({ ok: true, projectId: PROJECT_ID, apiKeyId: "k1", policy: apiKeyPolicy(["*"]) }) as Awaited<
         ReturnType<RunsApiDeps["authenticate"]>
       >,
-    enabled: async () => true,
     organizationIdOf: async () => ORGANIZATION_ID,
     catalog: () => ({ evals, datasets, baselines }),
     ...over,
@@ -434,7 +431,7 @@ test("a key without content:read cannot start a run that copies trace text: one 
   assert.equal((await suite(CONTENT)).status, 201);
 });
 
-test("each route needs its scope, answers 404 with the flag off, and shows no data of another project", async () => {
+test("each route needs its scope, and shows no data of another project", async () => {
   const { deps } = await setup();
   await json(handleCreateEvalByKey(post({ name: "Refunds", scorers: [NO_REFUND] }), deps()));
   const as = (route: keyof typeof BEARER_ROUTE_SCOPES, scopes: string[], projectId = PROJECT_ID) =>
@@ -458,9 +455,6 @@ test("each route needs its scope, answers 404 with the flag off, and shows no da
     const wrong = scope === "evals:read" ? "evals:write" : "evals:read";
     assert.equal((await call(as(route, [wrong]))).status, 403, route);
     assert.notEqual((await call(as(route, [scope]))).status, 403, route);
-    for (const off of [{ offForAll: () => true }, { enabled: async () => false }]) {
-      assert.equal((await call(deps(off))).status, 404, route);
-    }
   }
   const other = await json(
     handleEvalsOverviewByKey(as("GET /api/v1/evals", ["*"], OTHER_PROJECT_ID)),

@@ -52,7 +52,7 @@ the edition folder sits in a workspace that installs them. This repository does 
 tree, so the link step still copies them, and every copy is git-ignored.
 
 **No tracked file reads a generated file.** `globals.css` compiles with no step before it: the
-MCP Apps views and the tests compile it without the link step. So the console's PostCSS plugin
+tests compile it without the link step. So the console's PostCSS plugin
 names the edition's `src/` as a Tailwind source from the environment, and nothing is written.
 
 ## Consequences
@@ -65,7 +65,6 @@ names the edition's `src/` as a Tailwind source from the environment, and nothin
 - With an edition outside this repository the build root is higher. The standalone output then
   holds `server.js` at the path of `web/` from that root, and the edition's image must start it
   from there.
-- The MCP Apps views do not scan the edition folder: only the console's build names it.
 - A wrong `RATEL_EDITION_DIR` fails the link step, and so `dev`, `build` and `typecheck`. It does not build the open-source edition in
   silence.
 - The fallback to the folder of 0003, the public manifest of the edition and the edition alias

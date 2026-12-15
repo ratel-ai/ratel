@@ -39,7 +39,6 @@ function deps(optIn: boolean): RunsApiDeps {
       organization: { id: "org-1" },
       role: "member",
     }),
-    enabled: async () => true,
     isRestricted: async () => false,
     runDeps: () =>
       ({

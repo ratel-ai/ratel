@@ -173,7 +173,6 @@ function deps(
           organizationIdOf: async () => ORGANIZATION_ID,
           callbackUrl: () => "https://ratel.example",
           sealingKey: () => ({ ok: true, key: SEALING }),
-          enabled: async () => true,
           now: () => new Date(),
           every: () => () => {},
           ...(over.deadlineMs ? { deadlineMs: over.deadlineMs } : {}),

@@ -47,12 +47,6 @@ test("web-only change runs platform and compose", () => {
   assertFalse(r, ["design_system", "lockfiles"]);
 });
 
-test("mcp-apps change runs platform and compose: web builds it and serves its views", () => {
-  const r = on(["mcp-apps/views/list/main.tsx"]);
-  assertTrue(r, ["platform", "compose"]);
-  assertFalse(r, ["design_system", "lockfiles"]);
-});
-
 test("ee change runs platform and compose", () => {
   const r = on(["ee/package.json"]);
   assertTrue(r, ["platform", "compose"]);

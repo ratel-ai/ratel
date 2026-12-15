@@ -32,8 +32,6 @@ import {
 export type WidgetBodies = Readonly<Record<OverviewWidgetId, ReactNode>> &
   Readonly<Partial<Record<OverviewItemId, ReactNode>>>;
 
-type PeekHref = (peek: string) => string;
-
 /** What one widget's body is drawn from: the page's base and that widget's own data. */
 export type WidgetData = FocusedOverviewBase &
   // The agent's block has no data of its own: the page gives its panel.
@@ -43,21 +41,14 @@ export type WidgetData = FocusedOverviewBase &
 export function widgetBodies(
   data: FocusedOverviewData,
   linked: boolean,
-  /** Where a Panel opens from somewhere other than the page (an MCP App view); absent, in place. */
-  peekHref?: PeekHref,
 ): Record<OverviewWidgetId, ReactNode> {
   return Object.fromEntries(
-    OVERVIEW_WIDGETS.map((id) => [id, widgetBody(id, data, linked, peekHref)]),
+    OVERVIEW_WIDGETS.map((id) => [id, widgetBody(id, data, linked)]),
   ) as Record<OverviewWidgetId, ReactNode>;
 }
 
 /** One widget's body, from the base and its own data only: the page streams each on its own. */
-export function widgetBody(
-  id: OverviewWidgetId,
-  data: WidgetData,
-  linked: boolean,
-  peekHref?: PeekHref,
-): ReactNode {
+export function widgetBody(id: OverviewWidgetId, data: WidgetData, linked: boolean): ReactNode {
   const { root, rangeParam } = data;
   const at: EmptyWindow = { root, window: data.window, tracesSeen: data.tracesSeen };
   const reload = data.window === 7 ? root : `${root}?range=${rangeParam}`;
@@ -67,7 +58,7 @@ export function widgetBody(
       return metrics === "failed" ? (
         <NotLoaded title="These numbers did not load." href={reload} />
       ) : (
-        metrics && <Metrics data={metrics} at={at} peekHref={peekHref} />
+        metrics && <Metrics data={metrics} at={at} />
       );
     }
     case "topology": {
@@ -97,11 +88,7 @@ export function widgetBody(
     }
     case "attention": {
       const { attention } = data;
-      return (
-        attention && (
-          <NeedsAttention attention={attention} at={at} reload={reload} peekHref={peekHref} />
-        )
-      );
+      return attention && <NeedsAttention attention={attention} at={at} reload={reload} />;
     }
     case "alerts": {
       const { alerts } = data;
@@ -117,21 +104,10 @@ export function widgetBody(
   }
 }
 
-function Metrics({
-  data,
-  at,
-  peekHref,
-}: {
-  data: MetricsData;
-  at: EmptyWindow;
-  peekHref?: PeekHref;
-}) {
-  const stats = focusedStats(data).map(({ peek, ...stat }) =>
-    peek && peekHref ? { ...stat, href: peekHref(peek) } : { ...stat, peek },
-  );
+function Metrics({ data, at }: { data: MetricsData; at: EmptyWindow }) {
   const row = (
     <StatRow
-      stats={stats}
+      stats={focusedStats(data)}
       // No frame: only the lines between the numbers. A change that does not fit beside its number goes under it.
       className="min-h-0 flex-1 overflow-auto rounded-none border-0 lg:[&>div]:px-3 lg:[&>div]:py-2.5 [&>div:hover]:bg-app [&>div:hover_dt]:text-fg [&_dd]:flex-wrap"
     />
@@ -159,19 +135,12 @@ function NeedsAttention({
   attention,
   at,
   reload,
-  peekHref,
 }: {
   attention: FocusedAttention;
   at: EmptyWindow;
   reload: string;
-  peekHref?: PeekHref;
 }) {
-  const { moreIssues, healthHref, partial, healthLock } = attention;
-  const items = attention.items.map((item) =>
-    item.target.kind === "peek" && peekHref
-      ? { ...item, target: { kind: "link" as const, href: peekHref(item.target.peek) } }
-      : item,
-  );
+  const { items, moreIssues, healthHref, partial, healthLock } = attention;
   if (items.length === 0 && partial)
     return <NotLoaded title="Needs attention did not load." href={reload} />;
   if (items.length === 0) return <NothingListed attention={attention} at={at} />;

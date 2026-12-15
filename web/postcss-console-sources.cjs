@@ -5,27 +5,17 @@ const { existsSync } = require("node:fs");
 const path = require("node:path");
 
 /**
- * Sets the folders that the console's stylesheet scans for Tailwind classes, for
- * Next's build of app/globals.css alone, ahead of @tailwindcss/postcss.
+ * Adds the edition folder (ADR-0022) to the folders that the console's stylesheet scans for
+ * Tailwind classes, for Next's build of app/globals.css alone, ahead of @tailwindcss/postcss.
  *
- * It keeps the MCP Apps views' sources (mcp-apps/) out of the scan, so the
- * console's compiled CSS is exactly what it is without them. Tailwind finds a
- * stylesheet's classes by scanning every source under the project, mcp-apps/
- * included. The views compile app/globals.css themselves (scripts/build.mts,
- * which calls PostCSS directly and never reads this config) with their own
- * sources, so the exclusion cannot live in globals.css: there it would strip
- * the views' classes too.
- *
- * It adds the edition folder (ADR-0022), which is outside the app, so Tailwind
- * skips it unless named. Here and not in globals.css, because the folder comes
- * from the environment, and globals.css must compile with no step before it.
+ * The folder is outside the app, so Tailwind skips it unless named. Here and not in globals.css,
+ * because the folder comes from the environment, and globals.css must compile with no step before it.
  */
 const consoleSources = () => ({
   postcssPlugin: "ratel-console-sources",
   Once(root, { result, AtRule }) {
     const from = result.opts.from ?? "";
     if (!from.endsWith(path.join("app", "globals.css"))) return;
-    root.append(new AtRule({ name: "source", params: 'not "../mcp-apps"' }));
     const app = path.dirname(from);
     const edition = editionSource(path.join(app, "..", ".."));
     if (!edition) return;

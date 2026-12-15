@@ -103,7 +103,6 @@ async function setup(agent: AgentScript = {}) {
     traces: fakeTraceSource(),
     library: fakeLibrary(),
     sandboxes: {
-      enabled: async () => true,
       listVersions: async () => [summary],
       getVersion: async () => summary,
       startRun: (versionId, input, options) => startRun(versionId, input, options, runDeps(more)),

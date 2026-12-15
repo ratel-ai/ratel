@@ -21,7 +21,7 @@ import type { EvalScorer, FrozenEval, ParamMatrix } from "./domain/eval";
 import type { FrozenCase, RunChanges, TrialToolCall, Variant } from "./domain/experiment";
 import type { ScorerResult, ScorerSnapshot } from "./domain/score";
 
-/** The tables of evals (the `evals` flag). */
+/** The tables of evals. */
 
 /**
  * A dataset: named rows that many evals can use (decision `datasets-first-class`). A `fixed` one

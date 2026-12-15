@@ -22,32 +22,24 @@ An organization holds projects, and each project is one agent's view. The projec
 | | **MCP** | How to connect an MCP client to this project. |
 | | **Settings** | General settings, **API keys**, **Notifications**, SDK events under **Developer**, and a danger zone. |
 
-Quality (search misses, description rewrites and experiments) and Test a search are not in the rail. Search finds Quality (⌘K), and links from a fix open it. Evals shows only with the `evals` flag on (`FF_EVALS=1`), see below.
+Quality (search misses, description rewrites and experiments) and Test a search are not in the rail. Search finds Quality (⌘K), and links from a fix open it. Sandboxes need a VM service: `RATEL_CLOUD_API_KEY` or `BOAT_API_KEY` ([guide](self-hosting/integrations.md)).
 
 The organization has **Projects**, **Integrations** (MCP setup for Claude Code, Claude Desktop, Cursor and VS Code) and **Settings**, with **Models** (which vendor serves each kind of model), **Slack**, **Ratel Cloud** and a danger zone.
 
-These pages appear only with their [feature](#features-and-flags) on:
-
-| Page | Where | Feature |
-|---|---|---|
-| **Evals**, **Datasets**, **Sandboxes** | Project rail | `FF_EVALS` |
-
 ## Features and flags
 
-Tasks, Ship, the eval gate, session replay, the improvement-loop MCP tools, Sentiment analysis, Hallucination detection, Session issues, PII Redaction ([guide](pii-redaction.md)) and `ratel connect` are on for every install. Sentiment analysis sends its closed questions about people's words to the decision model (`DECISION_PROVIDER`, or `OPENAI_API_KEY`); without one, the reading is rules and the sentiment lexicon only. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
+Tasks, Ship, the eval gate, Evals, Datasets and Sandboxes, session replay, the improvement-loop MCP tools, Sentiment analysis, Hallucination detection, Session issues, PII Redaction ([guide](pii-redaction.md)) and `ratel connect` are on for every install. Sentiment analysis sends its closed questions about people's words to the decision model (`DECISION_PROVIDER`, or `OPENAI_API_KEY`); without one, the reading is rules and the sentiment lexicon only. The two RQL switches below move RQL to ClickHouse. Each has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
 
-`RATEL_EXPERIMENTAL_FEATURES=1` turns on every feature marked **experimental** at once. It does not turn on the opt-in features, which need settings of their own, and a feature's own `FF_*` value always comes first.
+`RATEL_EXPERIMENTAL_FEATURES=1` turns on both at once. A switch's own `FF_*` value always comes first.
 
 | Feature | Variable | Default | What it needs |
 | --- | --- | --- | --- |
-| MCP Apps (`mcpApps`) | `FF_MCP_APPS` | on | An MCP host that shows interactive views |
-| Sandboxes and evals (`evals`) | `FF_EVALS` | opt-in | A VM service: `RATEL_CLOUD_API_KEY` or `BOAT_API_KEY` ([guide](self-hosting/integrations.md)) |
 | RQL on ClickHouse (`rqlClickhouse`) | `FF_RQL_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`; off without them, whatever is set |
 | RQL shadow runs on the other engine (`rqlClickhouseShadow`) | `FF_RQL_CLICKHOUSE_SHADOW` | experimental | The same as RQL on ClickHouse |
 
-An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
+[docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 
-The MCP server lists about 170 tools by default, the agent's included, and about 50 more with all the features on (sandboxes and evals, GitHub repositories, prompts and models). For the exact list, call `tools/list` on `<BASE_URL>/api/mcp` with a project key.
+The MCP server lists about 230 tools by default, the agent's included, and more with the features that need settings of their own (GitHub repositories, prompts and models). For the exact list, call `tools/list` on `<BASE_URL>/api/mcp` with a project key.
 
 ## Proactive agent
 

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveConfig } from "@/config";
 import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
@@ -11,7 +10,6 @@ import { createDrizzleSecretStore } from "../adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "../adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "../adapters/drizzle-vm-store";
 import { EVAL_TRIAL_PREFIX, sandboxRunSchema } from "../domain/run";
-import { sandboxesEnabledForProject, sandboxesOffForAll } from "../gate";
 import { ProviderRefused } from "../ports/sandbox-provider";
 import { type RunDeps, startRun } from "../runs";
 import {
@@ -51,12 +49,12 @@ const KEY_IDS: Record<string, string> = {
   other: "99999999-9999-4999-8999-999999999996",
   runner: "99999999-9999-4999-8999-999999999995",
 };
-const ON = resolveConfig({ env: { FF_EVALS: "1" } });
 
 type Over = {
   key?: string;
   scope?: typeof RUN | typeof READ;
-  on?: boolean;
+  /** The deployment has a sandbox provider. Default on. */
+  provider?: boolean;
   limits?: Parameters<typeof createInMemoryUsageLimits>[0];
   /** The project lets Ratel read captured text. Default on. */
   optIn?: boolean;
@@ -96,14 +94,19 @@ async function setup() {
     return id;
   };
   const pending: Array<Promise<void>> = [];
-  const deps = ({ key = "full", scope = RUN, on = true, limits, optIn = true }: Over = {}) => {
-    const config = on ? ON : resolveConfig();
+  const deps = ({
+    key = "full",
+    scope = RUN,
+    provider: configured = true,
+    limits,
+    optIn = true,
+  }: Over = {}) => {
     const runDeps: RunDeps = {
       runs: createDrizzleRunStore(db),
       vms: createDrizzleVmStore(db),
       versions,
       secrets,
-      provider,
+      provider: configured ? provider : null,
       limits: createInMemoryUsageLimits(limits),
       sealingKey: () => ({ ok: true, key: SEALING }),
       callbackUrl: () => "https://ratel.example",
@@ -113,7 +116,6 @@ async function setup() {
       },
     };
     return {
-      offForAll: () => sandboxesOffForAll({ config, port: undefined, edition: "Ratel OSS" }),
       authenticate: () =>
         resolveProjectFromBearer(
           new Request("http://x", { headers: { authorization: `Bearer ${key}` } }),
@@ -130,8 +132,6 @@ async function setup() {
             touchApiKey: async () => {},
           },
         ),
-      enabled: (projectId) =>
-        sandboxesEnabledForProject(projectId, { config, port: undefined, edition: "Ratel OSS" }),
       organizationIdOf: async () => ORGANIZATION_ID,
       versions: () => versions,
       runDeps: () => runDeps,
@@ -279,7 +279,7 @@ test("a refusal over a limit is the flat api-error that names the limit", async 
   assert.equal(answer.body.limit, "sandbox_vm_starts_per_day");
 });
 
-test("the routes need their scope, and answer 404 with the flag off", async () => {
+test("the routes need their scope", async () => {
   const t = await setup();
   const versionId = await t.push();
   assert.equal(RUN, "sandboxes:run");
@@ -288,9 +288,24 @@ test("the routes need their scope, and answer 404 with the flag off", async () =
   assert.equal((await t.start({ versionId, input: 1 }, { key: "push" })).status, 403);
   const started = await t.start({ versionId, input: 1 });
   assert.equal((await t.get(started.body.runId, { key: "read" })).status, 200);
-  assert.equal((await t.start({ versionId, input: 1 }, { on: false })).status, 404);
-  assert.equal((await t.get(started.body.runId, { on: false })).status, 404);
-  assert.equal((await t.start({ versionId, input: 1 }, { on: false, key: "bad" })).status, 404);
+  assert.equal((await t.start({ versionId, input: 1 }, { key: "bad" })).status, 401);
+});
+
+test("a deployment with no sandbox provider refuses the run with 503 not_configured and starts no VM", async () => {
+  const t = await setup();
+  const versionId = await t.push();
+  const startVm = t.provider.startVm;
+  let started = 0;
+  t.provider.startVm = async (...args) => {
+    started += 1;
+    return startVm(...args);
+  };
+  const refused = await t.start({ versionId, input: 1 }, { provider: false });
+  assert.equal(refused.status, 503);
+  assert.equal(refused.body.error, "not_configured");
+  assert.match(refused.body.message, /not configured/);
+  await t.settle();
+  assert.equal(started, 0);
 });
 
 test("a run that an eval started keeps its captured text from a key without content:read or without the opt-in", async () => {

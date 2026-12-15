@@ -6,7 +6,7 @@ The Next.js App Router tree of the platform: pages, layouts and route handlers.
 |---|---|
 | `layout.tsx` | the root layout: the html document, the browser config script and the edition's provider, read per request |
 | `page.tsx` | `/`: redirects to the project the reader was last in, else onboarding |
-| `(console)/` | every console page, under one shell (`(console)/layout.tsx`). Gated areas are nested route groups whose layout calls `notFound()` when their flag is off: `(evals-gate)`, `(sandbox-gate)`. `(repositories-gate)` (Settings > Repositories, on for every project) takes the project and settings layouts itself. `(session-replay)` and `(stage-spine)` (Tasks and Ship) group pages whose layouts take the project layout themselves |
+| `(console)/` | every console page, under one shell (`(console)/layout.tsx`). `(repositories-gate)` (Settings > Repositories, on for every project) takes the project and settings layouts itself. `(evals)` (Evals and Datasets), `(sandboxes)`, `(session-replay)` and `(stage-spine)` (Tasks and Ship) group pages whose layouts take the project layout themselves |
 | `(report)/`, `share/` | the health report and the shared links, outside the console shell |
 | `onboarding/`, `maintenance/` | project creation (`CreateProjectForm`, the naming step, drawn by `screen.tsx` with the edition's backdrop and access gate, the flow's first, with the workspace's name above the project's for the person who made the workspace, on its first project); then `onboarding/[projectId]?step=<id>`: the setup steps one at a time, centred on the edition's backdrop, which gets the flow's level and the step; and the page shown while a workspace is on hold |
 | `api/` | route handlers: the REST and MCP endpoints, cron, and the GitHub webhook |

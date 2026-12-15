@@ -203,19 +203,6 @@ export function groupSummaries(query: Query, { groups }: GroupedResult) {
   }));
 }
 
-/**
- * A result as a view gets it: a group-by's values carry their numbers in one line, which the view
- * lists in place of one small chart each (`mcp-apps/views/dashboard`).
- */
-export function viewResult<R extends WidgetResult | null>(query: Query, result: R) {
-  if (result?.kind !== "grouped") return result;
-  const summaries = groupSummaries(query, result);
-  return {
-    ...result,
-    groups: result.groups.map((group, index) => ({ ...group, summary: summaries[index].summary })),
-  };
-}
-
 /** "2 rows of 2 columns: model, cost." The words of a table, for a host that draws nothing. */
 export function tableSummary(result: SqlResult): string {
   const { columns, rows } = result;

@@ -47,7 +47,7 @@ export function memoryItemDto(item: MemoryItem): MemoryItemDto {
   };
 }
 
-/** The text a host without views reads first. */
+/** The text an MCP client reads first. */
 export function memorySummary(items: readonly MemoryItem[]): string {
   if (items.length === 0) return "The agent remembers nothing yet.";
   const project = items.filter((item) => item.scope === "project").length;

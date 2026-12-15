@@ -10,7 +10,6 @@ import { traceTurns } from "@/lib/ledger/schema";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { runIsInEvalSet } from "@/lib/views/task-evals/run-to-test";
 import { loadTurnView } from "@/lib/views/traces/turn-view";
@@ -80,10 +79,7 @@ async function TurnTracePageContent({ params, searchParams }: TurnTracePageProps
     { operation: "trace_turn_test" },
   );
   const pageTask = Array.isArray(search.task) ? search.task[0] : search.task;
-  const canSave =
-    (await evalsEnabledForProject(project.id)) &&
-    !(await isRestrictedBySupportSession()) &&
-    (await contentOptIn(project.id));
+  const canSave = !(await isRestrictedBySupportSession()) && (await contentOptIn(project.id));
   const saveAction = canSave ? (
     <SaveAsEvalCase projectId={project.id} source={{ turnId }} pageTaskId={pageTask ?? null} />
   ) : null;

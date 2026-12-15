@@ -92,7 +92,6 @@ async function setup(
     { auth },
     {
       operations: () => [changeDashboard, deleteAlert],
-      evalsEnabled: async () => false,
     },
   );
   let clock = 0;

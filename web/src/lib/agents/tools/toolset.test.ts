@@ -57,7 +57,6 @@ const orgWide = defineOperation({
   },
 });
 
-const appOnly: McpOperation = { ...listFailures, id: "view_only_step", appOnly: true };
 // A person's own thing, such as their Overview layout: the project's agent is refused it.
 const personOnly: McpOperation = { ...createAlert, id: "change_my_layout", personOnly: true };
 
@@ -65,8 +64,7 @@ type Dispatched = { operationId: string; args: Record<string, unknown> };
 
 function fakeDeps(dispatched: Dispatched[] = []): Partial<AgentToolsetDeps> {
   return {
-    operations: () => [listFailures, createAlert, orgWide, appOnly, personOnly],
-    evalsEnabled: async () => false,
+    operations: () => [listFailures, createAlert, orgWide, personOnly],
     dispatch: async (operationId, args): Promise<DispatchResult> => {
       dispatched.push({ operationId, args });
       return { ok: true, operation_id: operationId, data: { rows: [] } };
@@ -84,7 +82,7 @@ async function invoke(
   return invokeTool.execute({ toolId, args }, { toolCallId: "c1", messages: [], context: {} });
 }
 
-test("the toolset holds only what the identity may use: no app-only, organization-wide or person-only tool", async () => {
+test("the toolset holds only what the identity may use: no organization-wide or person-only tool", async () => {
   const toolset = await buildAgentToolset({ auth }, fakeDeps());
   assert.deepEqual([...toolset.registry.keys()].sort(), [
     "create_alert_rule",
@@ -96,23 +94,8 @@ test("the toolset holds only what the identity may use: no app-only, organizatio
   );
 });
 
-test("a flag-off operation is absent: with `evals` off, no sandbox or eval tool is in the toolset", async () => {
-  const deps = { evalsEnabled: async () => false };
-  const off = await buildAgentToolset({ auth }, deps);
-  const on = await buildAgentToolset({ auth }, { evalsEnabled: async () => true });
-  const evalTools = assembleOperations({ evals: true })
-    .map(({ id }) => id)
-    .filter((id) => !assembleOperations({ evals: false }).some((op) => op.id === id));
-  assert.ok(evalTools.length > 0);
-  for (const id of evalTools) {
-    assert.equal(off.registry.has(id), false, id);
-    assert.equal(off.catalog.getExecutable(id), undefined, id);
-  }
-  assert.ok(evalTools.some((id) => on.registry.has(id)));
-});
-
 test("the agent's own toolset holds the routine tools, never the thread, card, memory, onboarding and draft tools", async () => {
-  const toolset = await buildAgentToolset({ auth }, { evalsEnabled: async () => false });
+  const toolset = await buildAgentToolset({ auth });
   const listed = assembleOperations().map(({ id }) => id);
   for (const id of [
     "send_agent_message",
@@ -208,7 +191,7 @@ test("the toolset is a Ratel SDK catalog: a search query finds the named operati
 });
 
 test("over the real operations, a search for failed traces finds a trace read operation", async () => {
-  const toolset = await buildAgentToolset({ auth }, { evalsEnabled: async () => false });
+  const toolset = await buildAgentToolset({ auth });
   const hits = toolset.catalog.search("list traces that failed with errors", 5);
   assert.ok(
     hits.some((hit) => hit.toolId === "list_traces"),
@@ -227,9 +210,8 @@ const REPOSITORY_READS = [
   "repository_setup_status",
 ];
 
-// The sandbox build tools (`sandbox_build_*`) come with `evals`, so these tests turn it on.
 test("the toolset holds the repository reads, and the repository changes are act", async () => {
-  const toolset = await buildAgentToolset({ auth }, { evalsEnabled: async () => true });
+  const toolset = await buildAgentToolset({ auth });
   for (const id of REPOSITORY_READS) assert.equal(toolset.riskOf(id), "read", id);
   assert.equal(toolset.riskOf("repository_link"), "act");
   assert.equal(toolset.riskOf("sandbox_build_start"), "act");
@@ -240,7 +222,6 @@ test("a mutating repository tool without consent is refused and does not dispatc
   const toolset = await buildAgentToolset(
     { auth },
     {
-      evalsEnabled: async () => true,
       dispatch: async (operationId, args) => {
         dispatched.push({ operationId, args });
         return { ok: true, operation_id: operationId, data: {} };
@@ -264,10 +245,7 @@ test("a mutating repository tool without consent is refused and does not dispatc
 });
 
 test("the operations a person must call are not the project's agent's, over the real operations", () => {
-  const personOnly = assembleOperations({
-    evals: true,
-    projectAgentToolset: true,
-  })
+  const personOnly = assembleOperations({ projectAgentToolset: true })
     .filter((operation) => operation.personOnly)
     .map((operation) => operation.id)
     .sort();

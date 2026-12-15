@@ -233,7 +233,7 @@ test("the name step shows the project's name and service name, read-only", () =>
 });
 
 test("before the project exists, the flow counts every step but the hidden ones, the name first", async () => {
-  const flow = await readNamingFlow({ organizationId: "org-1" }, { switchOn: async () => true });
+  const flow = await readNamingFlow({});
   const ids = flow.steps.map((step) => step.id);
   assert.equal(ids[0], "name");
   assert.equal(ids.at(-1), "evals");

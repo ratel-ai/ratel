@@ -20,7 +20,6 @@ export type {
   PanelChat,
   PanelChatTurn,
   SessionPanelChatResult,
-  StepContentResult,
 } from "@/lib/views/session-chat/panel-route";
 
 const logger = getLogger("session-chat/actions");

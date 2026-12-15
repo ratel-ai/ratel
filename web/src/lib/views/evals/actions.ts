@@ -31,8 +31,8 @@ import { scorerFromRef } from "./scorer-library";
  * operations (AGENTS.md, Web and MCP parity): create a dataset, add and remove its rows, preview a
  * query, create and edit an eval with library scorers, and start a run with changes for that run
  * only. The session routes (`console-api.ts`) and the operations call these. The caller checks the
- * member or the key, the flag and the content rule; the project id comes from that check, never
- * from the body.
+ * member or the key and the content rule; the project id comes from that check, never from the
+ * body.
  */
 
 export type ActionDeps = Omit<ExperimentDeps, "datasets" | "evals"> & {

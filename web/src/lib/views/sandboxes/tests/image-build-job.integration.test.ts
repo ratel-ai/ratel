@@ -27,7 +27,6 @@ import {
   HEARTBEAT_MS,
   type ImageBuildDeps,
   NOT_CONFIGURED_REASON,
-  OFF_REASON,
   runImageBuild,
   STOPPED_REASON,
 } from "../image-build-job";
@@ -127,7 +126,6 @@ async function setup(over: Setup = {}) {
     organizationIdOf: async () => ORGANIZATION_ID,
     callbackUrl: () => "https://ratel.example",
     sealingKey: () => ({ ok: true, key: KEY }),
-    enabled: async () => true,
     now: () => new Date(),
     every: () => () => {},
   };
@@ -686,13 +684,6 @@ test("with no provider the version stays unbuilt with the reason, and no call go
   mock.restoreAll();
 });
 
-test("with the flag off the version stays unbuilt", async () => {
-  const t = await setup();
-  assert.deepEqual(await t.run({ enabled: async () => false }), { status: "unbuilt" });
-  assert.equal((await t.read()).reason, OFF_REASON);
-  assert.equal(t.provider.starts.length, 0);
-});
-
 test("a build of 12 minutes is not reaped, and a build with no heartbeat is", async () => {
   const t = await setup();
   const start = Date.now();
@@ -911,9 +902,9 @@ test("the bundle leaves the store once the version is ready or failed, and stays
   assert.deepEqual(await failed.run(), { status: "failed" });
   assert.equal(await failed.bundles.open(bundleKey(failed.version)), null);
 
-  // With the flag off the version waits for a build: its bundle stays.
+  // With no provider the version waits for a build: its bundle stays.
   const waiting = await setup();
-  assert.deepEqual(await waiting.run({ enabled: async () => false }), { status: "unbuilt" });
+  assert.deepEqual(await waiting.run({ provider: null }), { status: "unbuilt" });
   assert.notEqual(await waiting.bundles.open(bundleKey(waiting.version)), null);
 });
 

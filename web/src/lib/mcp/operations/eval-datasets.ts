@@ -36,7 +36,6 @@ import {
   valueRowSchema,
 } from "@/lib/views/evals/domain/dataset";
 import { caseFromTurn } from "@/lib/views/evals/domain/from-turn";
-import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import { datasetsView, evalHistory, withPinnedRuns } from "@/lib/views/evals/history-view";
 import type { DatasetStore, NewRow } from "@/lib/views/evals/ports/dataset-store";
 import type { EvalStore } from "@/lib/views/evals/ports/eval-store";
@@ -50,11 +49,10 @@ import { listScorers } from "@/lib/views/scorers/store";
 
 /**
  * Datasets, the scorer library and the score history over MCP (decisions `datasets-first-class`,
- * `scorer-library`, `runs-per-eval`, `mcp-surface`), behind the `evals` flag. The words follow the
- * decision `eval-terms`: dataset, scorer, eval, run.
+ * `scorer-library`, `runs-per-eval`, `mcp-surface`). The words follow the decision `eval-terms`:
+ * dataset, scorer, eval, run.
  */
 export interface EvalDatasetsDeps {
-  enabled(projectId: string): Promise<boolean>;
   datasets(): DatasetStore;
   evals(): EvalStore;
   library(): ScorerLibrary;
@@ -86,7 +84,6 @@ const HISTORY_RUNS = 100;
 const INPUT_CHARS = 1_000;
 
 const defaultDeps: EvalDatasetsDeps = {
-  enabled: (projectId) => evalsEnabledForProject(projectId),
   datasets: () => createDrizzleDatasetStore(getDb()),
   evals: () => createDrizzleEvalStore(getDb()),
   library: () => ({ projectScorers: (projectId) => listScorers(projectId) }),
@@ -140,7 +137,6 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireEvals(deps, ctx.projectId);
         const [summaries, evals] = await Promise.all([
           deps.datasets().list(ctx.projectId),
           deps.evals().list(ctx.projectId),
@@ -166,7 +162,6 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, dataset: datasetParam }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const dataset = await findDataset(deps, ctx.projectId, params.dataset);
         if (!dataset) throw notFound("dataset");
         const [rows, readable] = await Promise.all([
@@ -241,7 +236,6 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
         text: z.string().trim().min(1).max(20_000).optional().describe("The RQL text of kind rql."),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const { kind, limit, taskId, text } = params;
         const query = datasetQuerySchema.safeParse({
           kind,
@@ -302,7 +296,6 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
         labels: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const dataset = await findDataset(deps, ctx.projectId, params.dataset);
         if (!dataset) throw notFound("dataset");
         const row = await rowOf(deps, ctx, params);
@@ -340,7 +333,6 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
         rowId: uuidParam().describe("The id of a row. evals_get_dataset gives the row ids."),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const dataset = await findDataset(deps, ctx.projectId, params.dataset);
         if (!dataset) throw notFound("dataset");
         const removed = await removeDatasetRow(ctx.projectId, dataset.id, params.rowId, {
@@ -376,7 +368,6 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
         text: z.string().trim().min(1).max(20_000).optional().describe("The RQL text of kind rql."),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         let query: z.output<typeof datasetQuerySchema>;
         if (params.dataset !== undefined) {
           const dataset = await findDataset(deps, ctx.projectId, params.dataset);
@@ -434,7 +425,6 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireEvals(deps, ctx.projectId);
         const scorers = await listScorerLibrary(ctx.projectId, {
           library: deps.library(),
           evals: deps.evals(),
@@ -465,7 +455,6 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
           .describe("The name or the id of an eval. evals_list gives them."),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const evals = deps.evals();
         const definition =
           (await evals.getByName(ctx.projectId, params.eval)) ??
@@ -490,13 +479,6 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       },
     }),
   ];
-}
-
-async function requireEvals(deps: EvalDatasetsDeps, projectId: string): Promise<void> {
-  if (await deps.enabled(projectId)) return;
-  throw new McpOperationError("forbidden", "Evals are not on for this project.", {
-    reason: "evals_off",
-  });
 }
 
 async function findDataset(deps: EvalDatasetsDeps, projectId: string, wanted: string) {

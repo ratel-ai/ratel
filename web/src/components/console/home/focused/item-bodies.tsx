@@ -20,7 +20,7 @@ import {
 /** The dashboard widgets of the Overview, apart from its own widgets: they bring every chart there is. */
 
 /** What the card of a dashboard widget says of it. */
-export interface ItemFrame {
+interface ItemFrame {
   /** Null where only the layout has a name for it. */
   title: string | null;
   dashboard: { name: string; href: string } | null;

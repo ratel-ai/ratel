@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { createMcpRouteHandler } from "@/lib/mcp/route-handler";
 import { createTokenBucketRateLimiter } from "@/lib/platform/rate-limit";
@@ -14,26 +13,6 @@ const auth: McpAuthContext = {
   scopes: ["*"],
   organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
 };
-const TOOLS = [
-  "get_overview",
-  "change_overview_layout",
-  "list_overview_changes",
-  "undo_overview_change",
-  "restore_overview_layout",
-];
-const HTML = "<!doctype html><html><head></head><body></body></html>";
-const catalog = buildMcpAppCatalog(
-  [
-    {
-      view: "overview",
-      html: HTML,
-      bindings: TOOLS.map((tool) => ({ tool })),
-    },
-    { view: "health", html: HTML, bindings: [{ tool: "get_agent_health" }] },
-  ],
-  new Set([...TOOLS, "get_agent_health"]),
-);
-
 async function call(method: string) {
   const limiter = () => createTokenBucketRateLimiter({ limitPerMinute: 600, burst: 900 });
   const handler = createMcpRouteHandler({
@@ -45,8 +24,6 @@ async function call(method: string) {
     globalLimiter: limiter(),
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,
-    mcpApps: async () => true,
-    appCatalog: () => catalog,
   });
   const response = await handler(
     new Request("https://cloud.ratel.sh/api/mcp", {
@@ -63,18 +40,14 @@ async function call(method: string) {
         name: string;
         inputSchema: { properties: { widget: { enum?: string[] } } };
         annotations: { readOnlyHint?: boolean };
-        _meta?: { ui?: unknown };
       }[];
-      resources: { uri: string }[];
     };
   };
 }
 
-test("the tools are listed, with the widgets, and each has the view", async () => {
+test("the tools are listed, with the widgets", async () => {
   const { tools } = (await call("tools/list")).result;
   const named = (name: string) => tools.find((tool) => tool.name === name);
-  for (const tool of TOOLS)
-    assert.deepEqual(named(tool)?._meta?.ui, { resourceUri: "ui://ratel/overview" }, tool);
   assert.equal(named("list_overview_changes")?.annotations.readOnlyHint, true);
   for (const tool of ["undo_overview_change", "restore_overview_layout"])
     assert.equal(named(tool)?.annotations.readOnlyHint, false);
@@ -87,6 +60,4 @@ test("the tools are listed, with the widgets, and each has the view", async () =
     "attention",
     "alerts",
   ]);
-  const { resources } = (await call("resources/list")).result;
-  assert.ok(resources.some(({ uri }) => uri === "ui://ratel/overview"));
 });

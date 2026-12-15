@@ -109,25 +109,19 @@ async function run(agentModel: AgentModel, triage: RunTriage | null, budgetUsd =
     store: memory.store,
     model: agentModel,
     toolset: async (thread) =>
-      withCardTools(
-        await buildAgentToolset(
-          { auth },
-          { operations: () => [changeScorer], evalsEnabled: async () => false },
-        ),
-        {
-          thread,
-          store: {
-            recordFinding: async (finding) => {
-              findings.push(finding);
-              return {
-                outcome: "created",
-                card: { id: "card-1", status: "open", title: finding.title },
-              } as never;
-            },
+      withCardTools(await buildAgentToolset({ auth }, { operations: () => [changeScorer] }), {
+        thread,
+        store: {
+          recordFinding: async (finding) => {
+            findings.push(finding);
+            return {
+              outcome: "created",
+              card: { id: "card-1", status: "open", title: finding.title },
+            } as never;
           },
-          limits: { dailyCap: 20, minSeverity: "low" },
         },
-      ),
+        limits: { dailyCap: 20, minSeverity: "low" },
+      }),
     models: { cheap: CHEAP, strong: STRONG },
     budgetUsd,
     maxSteps: 8,

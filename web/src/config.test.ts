@@ -248,8 +248,6 @@ test("a flag reads true, 1, false and 0 in any case, trimmed", () => {
 
 test("each flag has its own env var and file key", () => {
   const env = {
-    FF_MCP_APPS: "1",
-    FF_EVALS: "1",
     FF_RQL_CLICKHOUSE: "1",
     FF_RQL_CLICKHOUSE_SHADOW: "1",
   };
@@ -265,28 +263,29 @@ test("each flag has its own env var and file key", () => {
   }
 });
 
-test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs", () => {
-  assert.deepEqual([...CORE_FLAGS], ["mcpApps", "evals", "rqlClickhouse", "rqlClickhouseShadow"]);
+test("the only flags are the RQL migration switches", () => {
+  assert.deepEqual([...CORE_FLAGS], ["rqlClickhouse", "rqlClickhouseShadow"]);
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());
 });
 
 test("a removed flag's env var or file key is ignored: startup still works", () => {
   const configPath = configFile("removed-flag.json", {
-    flags: { sessionIssues: true, rqlClickhouseShadow: true },
+    flags: { sessionIssues: true, evals: true, mcpApps: true, rqlClickhouseShadow: true },
   });
   const config = resolveConfig({
-    env: { FF_SESSION_ISSUES: "0", FF_AGENT_CONNECT: "yes" },
+    env: { FF_SESSION_ISSUES: "0", FF_AGENT_CONNECT: "yes", FF_EVALS: "1", FF_MCP_APPS: "yes" },
     configPath,
   });
   assert.equal(config.flags.rqlClickhouseShadow, true);
   assert.deepEqual(Object.keys(config.flags).sort(), [...CORE_FLAGS].sort());
-  assert.equal("sessionIssues" in config.flags, false);
+  for (const removed of ["sessionIssues", "evals", "mcpApps"])
+    assert.equal(removed in config.flags, false, removed);
 });
 
 test("any other flag value fails with a clear ConfigError", () => {
-  const error = configErrorOf(() => resolveConfig({ env: { FF_MCP_APPS: "yes" } }));
-  assert.equal(error.path, "flags.mcpApps");
-  assert.match(error.message, /FF_MCP_APPS/);
+  const error = configErrorOf(() => resolveConfig({ env: { FF_RQL_CLICKHOUSE: "yes" } }));
+  assert.equal(error.path, "flags.rqlClickhouse");
+  assert.match(error.message, /FF_RQL_CLICKHOUSE/);
   assert.match(error.message, /true.*1.*false.*0/);
 });
 

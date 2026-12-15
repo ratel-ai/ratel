@@ -131,16 +131,14 @@ Where telemetry is stored besides Postgres (ADR-0025).
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `RATEL_EXPERIMENTAL_FEATURES` | `experimentalFeatures` | off | Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the opt-in one (`evals`); a flag's own value comes first. Values: `true`, `1`, `false` or `0`. |
+| `RATEL_EXPERIMENTAL_FEATURES` | `experimentalFeatures` | off | Open-source edition only: turns on every flag of the flag table of docs/console.md. A flag's own value comes first. Values: `true`, `1`, `false` or `0`. |
 
 ## Feature flags, one by one
 
-Each core flag: `true` or `false` forces it. Unset, the edition decides (its `featureFlags` port); without one, the open-source default (docs/console.md, "Features and flags"), else off.
+Each core flag: `true` or `false` forces it. Unset, the edition decides (its `featureFlags` port); without one, `experimentalFeatures` in the open-source edition, else off.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. Values: `true`, `1`, `false` or `0`. |
-| `FF_EVALS` | `flags.evals` | unset | Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE` | `flags.rqlClickhouse` | unset | RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE_SHADOW` | `flags.rqlClickhouseShadow` | unset | A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
 

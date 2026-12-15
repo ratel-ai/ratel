@@ -124,7 +124,7 @@ In a file that also has other cases, only the cases that check the rule in the t
 | `web/src/lib/console/no-cloud-docs-links.test.ts` | The open-source console does not link to the Cloud docs. |
 | `web/scripts/check-ds-tokens.test.mjs` | The console uses only design system tokens for color and text size. |
 | `packages/design-system/test/ratel-css.test.ts` | The stylesheet defines the classes that an edition uses. |
-| `mcp-apps/build.test.ts` | The MCP App views do not import `next/*` and do not copy the design system. |
+| `web/src/app/console-sources.test.ts` | The console's stylesheet imports only files that git tracks. |
 | `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates. |
 | `scripts/ci-filters.test.mjs` | The path filter agrees with the CI workflow and the workspace packages. |
 | `scripts/passed-legs.test.mjs` | Each leg of CI deletes the files that its hash leaves out, and no image copies one. Only the jobs of the markers can get the AWS role. |
@@ -184,32 +184,28 @@ A person uses the console. An agent uses MCP. Both must be able to do the same w
 2. Make an operation call the same action that the console's server action calls. Do not write the logic again.
 3. Put the operation behind the same flag and the same access check as the console.
 4. Never return a secret from an operation. Name a parameter that holds a secret in `secretParams`.
-5. Give each main view of the feature an MCP App view in `mcp-apps/views/`, or bind its tool to a generic view.
-6. Start each bound tool's result with a text summary. A host without MCP Apps shows only this text.
-7. Add the feature's action files to `ACTION_FILES` in `web/src/lib/mcp/operations/monitoring/parity.ts`.
-8. Add each action to `PARITY` in the same file. If only a browser can do an action, write the reason there.
-9. Run the parity test: `web/src/lib/mcp/operations/monitoring/parity.test.ts`. It fails for an action without an operation.
-10. Write one test of the shared operation. Do not write one test for the console and one for MCP.
-11. Test a rule at one surface only when no other surface has that rule, for example the scope of an API key.
+5. Add the feature's action files to `ACTION_FILES` in `web/src/lib/mcp/operations/monitoring/parity.ts`.
+6. Add each action to `PARITY` in the same file. If only a browser can do an action, write the reason there.
+7. Run the parity test: `web/src/lib/mcp/operations/monitoring/parity.test.ts`. It fails for an action without an operation.
+8. Write one test of the shared operation. Do not write one test for the console and one for MCP.
+9. Test a rule at one surface only when no other surface has that rule, for example the scope of an API key.
 
 **Prove**
 
 1. Show the MCP path next to the web path in the proof of the PR.
 2. For the MCP path, attach a recording or a transcript of an agent that uses the operations.
-3. Attach a screenshot of each new or changed MCP App view.
 
 **Review**
 
 1. Compare the console actions of the PR with its MCP operations.
 2. Report each missing operation as a finding.
-3. Report each missing MCP App view as a finding.
-4. Report a feature module that the parity test does not cover as a finding.
-5. Report a proof without the MCP path as a finding.
+3. Report a feature module that the parity test does not cover as a finding.
+4. Report a proof without the MCP path as a finding.
 
 ## Feature flags
 
-A core switch is a flag that the code in `web/` reads. Each switch has a semantic key (`agents`,
-`evals`, …). An edition may decide switches through its optional `featureFlags` port
+A core switch is a flag that the code in `web/` reads. Each switch has a semantic key
+(`rqlClickhouse`, …). An edition may decide switches through its optional `featureFlags` port
 ([ADR-0003](docs/adr/0003-two-editions-one-application.md)).
 
 ### When a change needs a switch
@@ -241,16 +237,13 @@ Answer these questions in this order. The first "yes" decides.
    `get_flag_status` MCP operation reports it.
 5. Read the switch only through `featureEnabled(flag, subject)` in
    `web/src/lib/platform/experimental-features.ts`. A feature usually wraps it in a small `gate.ts`
-   (see `web/src/lib/views/evals/gate.ts`). Never read `getConfig().flags` or the
+   beside its code (`web/src/lib/views/<feature>/gate.ts`). Never read `getConfig().flags` or the
    `featureFlags` port directly. A failed read of the edition answers off, so a switch must
    never gate a safeguard: its off state must not let through what its on state would stop.
 6. Give `featureEnabled` the most exact subject you know: `organizationId`, `projectId` and `actor`
    (the person, or `project:<id>` for an API key).
-7. In a route, call `featureOffForAll(flag)` first. It is true when no subject can have the switch,
-   so the route can answer 404 before it loads a project. For a rail or a list of organizations, use
-   `organizationIdsWithFeature`.
-8. Put the feature's MCP operations behind the same switch (see [Web and MCP parity](#web-and-mcp-parity)).
-9. Test both states while the switch exists (see [Tests](#tests)). Pass `deps` (`config`, `edition`, `port`) to `featureEnabled` instead of
+7. Put the feature's MCP operations behind the same switch (see [Web and MCP parity](#web-and-mcp-parity)).
+8. Test both states while the switch exists (see [Tests](#tests)). Pass `deps` (`config`, `edition`, `port`) to `featureEnabled` instead of
    changing the environment.
 
 **How a switch is decided**
@@ -265,7 +258,7 @@ Answer these questions in this order. The first "yes" decides.
 
 **Force a switch locally**
 
-- Set `FF_<KEY>=true` (or `1`) in `web/.env.local`, for example `FF_EVALS=true`. Use `false` (or
+- Set `FF_<KEY>=true` (or `1`) in `web/.env.local`, for example `FF_RQL_CLICKHOUSE=true`. Use `false` (or
   `0`) to force it off.
 - Or set `{ "flags": { "<key>": true } }` in the JSON file that `CONFIG_PATH` names. The
   environment wins over the file.

@@ -176,7 +176,7 @@ test("the project agent's answer goes back to the origin thread and starts the a
               organization: { id: ORG, slug: "acme", effectivePlan: "free" },
             },
           },
-          { operations: () => [], evalsEnabled: async () => false },
+          { operations: () => [] },
         ),
       models: { cheap: "cheap", strong: "strong" },
       budgetUsd: 1,

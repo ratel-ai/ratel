@@ -20,7 +20,7 @@ trademark rights. The engine (`ratel-ai-core`) was already Apache-2.0 for its pa
 | Component | License |
 |---|---|
 | `web` (`@ratel/platform`), the open-source server and its Docker image | Apache-2.0 |
-| `mcp-apps`, `packages/brand`, `packages/design-system` | Apache-2.0 |
+| `packages/brand`, `packages/design-system` | Apache-2.0 |
 | `examples` | Apache-2.0 |
 | `ee/package.json`, `ee/tsconfig.json` (manifests only, `"private": true`) | not distributed; no license field |
 | `ee/src` (the Cloud edition modules) | proprietary, in the private `ratel-ai/ratel-platform` repository, never in this repository |

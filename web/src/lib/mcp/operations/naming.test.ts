@@ -19,10 +19,7 @@ import { assembleOperations } from "@/lib/mcp/operations";
  * Read `lib/mcp/naming.ts` before adding a tool. Failing here means the surface
  * got harder to navigate, not that the test is fussy.
  */
-// The flagged tools too: their names must route as well as the rest.
-const operations = assembleOperations({
-  evals: true,
-});
+const operations = assembleOperations();
 const byId = new Map(operations.map((operation) => [operation.id, operation]));
 
 const claims = new Map<string, string[]>();
@@ -177,7 +174,7 @@ const firstSentence = (text: string) => text.split(/\.\s/)[0] ?? text;
 
 test("each eval tool says which eval system it is and names the other", () => {
   const sandboxEvals = operations.filter((operation) => operation.id.startsWith("evals_"));
-  assert.ok(sandboxEvals.length >= 22, "the evals_* tools are listed with evals on");
+  assert.ok(sandboxEvals.length >= 22, "the evals_* tools are listed");
   for (const operation of sandboxEvals) {
     const first = firstSentence(operation.description);
     assert.match(first, /^Sandbox evals\b/, `${operation.id} must open with its system`);

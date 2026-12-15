@@ -13,10 +13,10 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-// Every tool any caller can get: the MCP route's list with every switch on, and the Project
-// Agent's own toolset, which alone lists the session issue agent tools.
+// Every tool any caller can get: the MCP route's list, and the Project Agent's own toolset, which
+// alone lists the session issue agent tools.
 const operations = [
-  ...assembleOperations({ evals: true }),
+  ...assembleOperations(),
   ...assembleOperations({ projectAgentToolset: true }),
 ].filter((operation, i, all) => all.findIndex((other) => other.id === operation.id) === i);
 
@@ -199,7 +199,6 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_lineage", false],
   ["get_analysis_freshness", false],
   ["get_session", false],
-  ["get_session_step_content", false],
   // The MCP servers page (RC-777).
   ["list_mcp_servers", false],
   ["get_mcp_server", false],

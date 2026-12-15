@@ -8,7 +8,6 @@ import type { AgentConfigApiDeps } from "./console-api";
 export const agentConfigApiDeps: AgentConfigApiDeps = {
   getSession: getSessionContext,
   findProjectScope,
-  enabled: async () => true,
   isRestricted: isRestrictedBySupportSession,
   actions: () => defaultAgentConfigActionDeps,
 };

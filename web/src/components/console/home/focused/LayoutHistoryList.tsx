@@ -4,8 +4,8 @@ import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
 import type { ChangeSource } from "@/lib/views/overview-layout/domain/history";
 
-/** An entry as it is drawn, in the console and in a chat. */
-export type DrawnEntry = Pick<LayoutHistoryEntry, "id" | "source" | "summary" | "current"> & {
+/** An entry as it is drawn. */
+type DrawnEntry = Pick<LayoutHistoryEntry, "id" | "source" | "summary" | "current"> & {
   at: Date | string;
   /** False for a layout that this build cannot read. */
   readable?: boolean;

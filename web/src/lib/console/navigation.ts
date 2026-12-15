@@ -94,8 +94,6 @@ export function consoleNav({
   additions,
   organizationAdditions = [],
   projectGroups = [],
-  sandboxPage = false,
-  evalsPage = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -107,10 +105,6 @@ export function consoleNav({
    * Catalog and Settings, or a group with `row` as one collapsible row between them.
    */
   projectGroups?: readonly ProjectNavGroup[];
-  /** `sandboxes` on for the shown organization: Sandboxes before Catalog and Settings. */
-  sandboxPage?: boolean;
-  /** `evals` on for the shown organization: Evals before Sandboxes. */
-  evalsPage?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -341,7 +335,7 @@ export function consoleNav({
       })
     : [];
   return [
-    ...(root ? stageRailNav(root, core, setupRows, { sandboxPage, evalsPage }) : core),
+    ...(root ? stageRailNav(root, core, setupRows) : core),
     ...additions.map((item) => ({
       id: `edition:${item.href}`,
       label: item.label,
@@ -357,7 +351,6 @@ function stageRailNav(
   root: string,
   classic: readonly NavItem[],
   setupRows: readonly NavItem[],
-  { sandboxPage, evalsPage }: { sandboxPage: boolean; evalsPage: boolean },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
     const item = classic.find((candidate) => candidate.id === id);
@@ -410,31 +403,29 @@ function stageRailNav(
     keywords: [children[0].label, ...(children[0].keywords ?? [])],
     children,
   });
-  const evals: NavItem[] = [];
-  if (evalsPage)
-    evals.push({
+  const evals: NavItem[] = [
+    {
       id: "suites",
       label: "Suites",
       href: `${root}/evals`,
       icon: "evals",
       keywords: ["runs", "scores", "baseline", "trials", "matrix"],
-    });
-  if (sandboxPage)
-    evals.push({
+    },
+    {
       id: "sandboxes",
       label: "Sandboxes",
       href: `${root}/sandboxes`,
       icon: "apis",
       keywords: ["sandbox", "push", "versions", "secrets", "playground", "run"],
-    });
-  if (evalsPage)
-    evals.push({
+    },
+    {
       id: "datasets",
       label: "Datasets",
       href: `${root}/datasets`,
       icon: "datasets",
       keywords: ["cases", "rows", "eval cases", "rql"],
-    });
+    },
+  ];
   const agent: NavItem = {
     id: "agent",
     label: "Agent",
@@ -479,7 +470,7 @@ function stageRailNav(
       ]),
     ]),
     ...stage("setup", "Set up", [
-      ...(evals.length ? [group("evals", "Evals", "evals", evals)] : []),
+      group("evals", "Evals", "evals", evals),
       group("monitoring", "Monitoring", "alerts", [
         {
           id: "scorers",

@@ -1,13 +1,7 @@
 import { cache } from "react";
 import { type Config, getConfig } from "@/config";
 import { composition, OSS_EDITION } from "@/lib/composition/ports";
-import {
-  type CoreFlag,
-  type FeatureFlagsPort,
-  type FlagSubject,
-  OSS_DEFAULT_ON,
-  OSS_OPT_IN,
-} from "@/lib/contracts/feature-flags";
+import type { CoreFlag, FeatureFlagsPort, FlagSubject } from "@/lib/contracts/feature-flags";
 import { timed } from "@/lib/contracts/timing-spans";
 import { clickHouseReadyForRql } from "@/lib/platform/clickhouse/client";
 
@@ -157,9 +151,8 @@ async function decideFeature(
 
 /**
  * Whether a feature is on from the configuration alone. Its own flag decides, either way. Unset,
- * in the open-source edition: on for `OSS_DEFAULT_ON`, off for `OSS_OPT_IN`, and else
- * `experimentalFeatures`, the one switch for the rest. Cloud ignores both and keeps per-feature
- * control: off unless forced on.
+ * in the open-source edition: `experimentalFeatures`, the one switch for all of them. Cloud ignores
+ * it and keeps per-feature control: off unless forced on.
  */
 export function experimentalFeatureEnabled(
   flag: CoreFlag,
@@ -170,51 +163,5 @@ export function experimentalFeatureEnabled(
   const forced = config.flags[flag];
   if (forced !== undefined) return forced;
   if (edition !== OSS_EDITION) return false;
-  if (OSS_DEFAULT_ON.includes(flag)) return true;
-  if (OSS_OPT_IN.includes(flag)) return false;
   return config.experimentalFeatures;
-}
-
-/**
- * Whether a page behind a switch that is off says what to set, rather than answer 404: in the
- * open-source edition, when the configuration decides alone and leaves the switch unset (a fresh
- * install). A switch forced off stays a 404, and so does every page where an edition decides (its
- * port).
- */
-export function showsTurnOnState(flag: CoreFlag, deps: Partial<FeatureFlagDeps> = {}): boolean {
-  const config = deps.config ?? getConfig();
-  const port = "port" in deps ? deps.port : composition.featureFlags;
-  return (
-    !port &&
-    (deps.edition ?? composition.edition) === OSS_EDITION &&
-    config.flags[flag] === undefined
-  );
-}
-
-/** Whether the switch is off for every project, known with no project: a route can answer 404 first. */
-export function featureOffForAll(flag: CoreFlag, deps: Partial<FeatureFlagDeps> = {}): boolean {
-  const config = deps.config ?? getConfig();
-  if (config.flags[flag] === false || !deploymentCanRun(flag, config)) return true;
-  const port = "port" in deps ? deps.port : composition.featureFlags;
-  return !port && !experimentalFeatureEnabled(flag, config, deps.edition);
-}
-
-/** The organizations that have the switch on. A failed decision is off. */
-export async function organizationIdsWithFeature(
-  flag: CoreFlag,
-  organizations: ReadonlyArray<{ id: string }>,
-  deps: Partial<FeatureFlagDeps> = {},
-): Promise<string[]> {
-  return timed(
-    "flag.organizations",
-    async () => {
-      const decided = await Promise.all(
-        organizations.map(async ({ id }) =>
-          (await featureEnabled(flag, { organizationId: id }, deps)) ? [id] : [],
-        ),
-      );
-      return decided.flat();
-    },
-    { attributes: { "flag.key": flag, "flag.organizations": organizations.length } },
-  );
 }

@@ -48,12 +48,11 @@ shows it on its signed-out landing.
 `releaseVersionOf`): `0.6.2+mac.3.12.0` is `3.12.0`. The trace filters show it on a chip, and
 `views/repositories/links/release-tags.ts` matches it to a repository tag.
 
-`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `mcpApps`, `evals`,
-`rqlClickhouse`, `rqlClickhouseShadow`) and the optional `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
+`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `rqlClickhouse`,
+`rqlClickhouseShadow`) and the optional `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
 each switch is its configured value for the deployment. Unset, it is off, except in the
-open-source edition: there `OSS_DEFAULT_ON` (`feature-flags.ts`) is on, `experimentalFeatures` turns
-on the rest, and `OSS_OPT_IN` stays off until its own `FF_*` is set. A value of 0 always wins. With it, the edition decides each switch per organization,
+open-source edition: there `experimentalFeatures` turns on every switch. A value of 0 always wins. With it, the edition decides each switch per organization,
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 
@@ -170,7 +169,7 @@ the reader belongs to opens, whichever is active.
 `selfTelemetryProjectId` (the project those calls are not exported for). The core's model-call seam
 and the edition's copy start their spans with it, and `platform/otel/ratel-export.ts` selects them.
 
-`timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `flag.organizations` (`organizationIdsWithFeature`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.model`, `health.tasks`, `health.fixes`, `health.state`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
+`timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.model`, `health.tasks`, `health.fixes`, `health.state`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
 
 `registry.ts` is what a module contributes to the background machinery (job handlers, drain
 steps) and, from an edition only, `mcpOperations`: MCP tools over data only the edition holds

@@ -46,9 +46,9 @@ route handler:
   `noindex` robots tag, or a redirect in the browser. An unknown report or share link and a
   signed-in `/` answer this way, and that is accepted ([ADR 0023](../docs/adr/0023-streamed-not-found.md)).
   `src/app/streamed-status.test.ts` checks the tags Next writes.
-- A console page goes under `app/(console)`, which renders the console shell once. A gated area
-  is a nested route group there, such as `(evals-gate)`, `(sandbox-gate)` or `(repositories-gate)`,
-  whose layout calls `notFound()` when its flag is off. No other layout renders `ConsoleLayout` or
+- A console page goes under `app/(console)`, which renders the console shell once. An area with
+  its own layouts is a nested route group there, such as `(evals)`, `(sandboxes)` or
+  `(repositories-gate)`, whose layout takes the project layout. No other layout renders `ConsoleLayout` or
   `ConsoleFrame`: a second copy remounts the shell on each navigation in or out of it, so the
   shell skeleton shows and the sidebar loses its scroll. `src/lib/console/wiring.test.ts` checks it.
 - A GET route handler that reads nothing from the request is prerendered at build: await
@@ -118,7 +118,7 @@ environment, from a JSON config file, or from both:
 - **Environment**: the variables in [`.env.example`](.env.example) (`.env.local` in development, the
   container's environment in a deployment).
 - **File**: `CONFIG_PATH=/path/to/config.json`. Its shape is the schema's nested keys, for example
-  `{ "database": { "url": "postgres://…" }, "flags": { "evals": true } }`;
+  `{ "database": { "url": "postgres://…" }, "flags": { "rqlClickhouse": true } }`;
   [`config.example.json`](config.example.json) shows a few.
 - **Both**: each setting is taken from the first source that sets it: **env > file > default**. A
   blank env value counts as unset.
@@ -134,23 +134,19 @@ default and the comment above it in `config.ts`. It is generated: after a change
 `pnpm settings:generate`; `src/config-reference.test.ts` fails until you do. A new
 setting needs a comment there, unless it is a tuning threshold.
 
-Feature flags have semantic keys (`mcpApps`, `evals`, `rqlClickhouse`, `rqlClickhouseShadow`): in
-the file `flags.<key>`, in the environment `FF_MCP_APPS`, `FF_EVALS`, `FF_RQL_CLICKHOUSE` and
-`FF_RQL_CLICKHOUSE_SHADOW`. A variable or a file key of a removed flag is ignored.
+Feature flags have semantic keys (`rqlClickhouse`, `rqlClickhouseShadow`): in the file
+`flags.<key>`, in the environment `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`. A variable or a file key of a removed flag is ignored.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
 `CLICKHOUSE_RQL_PASSWORD`. The Overview map (agents and MCP servers), the Agents page and
 `list_agents` read ClickHouse when `CLICKHOUSE_URL` is set and the telemetry tables are migrated,
 and Postgres otherwise (`views/project-entities/store-choice.ts`). The Overview shows the agent's cards and no
 chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),
-Reply on a card makes a card that replaces it, and Accept applies the card as it was read. `evals` gates Ratel
-sandboxes and the evals on them together. Linked GitHub repositories have no flag: the commits
+Reply on a card makes a card that replaces it, and Accept applies the card as it was read. Linked GitHub repositories have no flag: the commits
 `ratel push --ci` records, and the webhook once `GITHUB_WEBHOOK_SECRET` is set. The Project
 Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)) have no flag. A flag
 takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port
-decides, and without one the open-source default of the table in the root README ("Features and
-flags") applies, else off. `showsTurnOnState` lets the page of an opt-in feature left unset say what
-to set (`FeatureOff`) in place of a 404.
+decides, and without one `experimentalFeatures` in the open-source edition, else off.
 
 One process does everything by default. `APP_ROLE=api` makes it only queue jobs and
 `APP_ROLE=worker` makes it run them, which is how `docker-compose.yml` runs `web` and `worker`
@@ -165,15 +161,13 @@ explicitly rather than leaning on the SDK's hosted default
 `.env.local`, or on the container, when the app runs anywhere else.
 
 `RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on every core switch in the
-open-source edition except the opt-in one (`CORE_FLAGS` and `OSS_OPT_IN` in
-`lib/contracts/feature-flags.ts`; `.env.example` explains each `FF_*` variable): MCP Apps (the MCP
-server's interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), and, where
-ClickHouse is set up, RQL on ClickHouse and its shadow comparison. It leaves sandboxes and evals off.
-Cloud ignores it and reads
-each flag on its own. Evals and Datasets live in the route group `app/(console)/(evals-gate)`,
-whose layout calls `notFound()` with the feature off. Sandboxes live in `(console)/(sandbox-gate)` and
-Settings › Repositories in `(console)/(repositories-gate)`, each gated the same way under the
-console shell. Everything else is on for everyone, with no flag: the eval gate,
+open-source edition (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
+`FF_*` variable): where ClickHouse is set up, RQL on ClickHouse and its shadow comparison. Cloud
+ignores it and reads each flag on its own. Evals and Datasets live in the route group
+`app/(console)/(evals)`, Sandboxes in `(console)/(sandboxes)` and Settings › Repositories in
+`(console)/(repositories-gate)`, under the console shell. Everything else is on for everyone, with
+no flag: Ratel sandboxes and evals (they need a VM service, `SANDBOX_PROVIDER`; without one a push
+or a run answers `not_configured` and the Sandboxes page says what to set), the eval gate,
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score, the quick and import first readings,
 adaptive ranking's catalog drift, Sentiment analysis, Hallucination detection, the one failed-run
@@ -201,11 +195,7 @@ when it is there). With an edition it installs the route stubs and the proxy, an
 otherwise. It also copies the edition's static files (`src/public/` of the folder) into `public/`,
 git-ignored and listed in `.ee-public.json`, never replacing a file the app ships. The Tailwind
 scan of the edition needs no step: `postcss-console-sources.cjs` names the folder for the console's
-build of `globals.css`. They, and `test`, then build the MCP Apps views (`pnpm
-mcp-apps:build`, which runs the [`@ratel/mcp-apps`](../mcp-apps/README.md) package's build into its
-git-ignored `mcp-apps/dist/`). The app reads that output only, through the package's `VIEWS_PATH`
-(`src/lib/mcp/apps/load.ts`); `pnpm mcp-apps:dev` serves the views with their fixtures at
-`http://localhost:4180`.
+build of `globals.css`.
 
 The tests run with `--test-force-exit`, which can drop the end of a test file's report: its last tests
 are then in no count, and the run is still green. CI preloads `scripts/report-before-exit.mjs` to

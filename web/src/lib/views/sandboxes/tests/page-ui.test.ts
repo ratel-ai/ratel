@@ -6,12 +6,10 @@ import { LaneSettings } from "@/components/console/sandboxes/playground/LaneSett
 import { Reply } from "@/components/console/sandboxes/playground/Reply";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
 import { SandboxView } from "@/components/console/sandboxes/SandboxView";
-import { resolveConfig } from "@/config";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "@/lib/views/sandboxes/framework-adapters";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
-import { sandboxOrganizationIds } from "../gate";
 import type { RunRow, SandboxDetailModel, SandboxListModel, VersionRow } from "../page-model";
 import type { SandboxSection } from "../paths";
 import { sandboxProviderChoices } from "../provider-choices";
@@ -509,32 +507,13 @@ test("no text says Ratel sandbox or Try a version, and none names the provider",
   }
 });
 
-test("the rail shows Sandboxes with the flag on only, at the list address", async () => {
-  const ids = (env: Record<string, string>) =>
-    sandboxOrganizationIds([{ id: "org-1" }], {
-      config: resolveConfig({ env }),
-      port: undefined,
-      edition: "Ratel OSS",
-    });
-  assert.deepEqual(await ids({}), []);
-  assert.deepEqual(await ids({ FF_EVALS: "1" }), ["org-1"]);
-  const nav = (sandboxPage?: boolean) =>
-    consoleNav({ projectId: "p1", additions: [], ...(sandboxPage ? { sandboxPage } : {}) });
-  const ofOff = flattenNav(nav()).map((item) => item.id);
-  const items = flattenNav(nav(true));
-  const ofOn = items.map((item) => item.id);
-  assert.ok(!ofOff.includes("sandboxes"));
+test("the rail shows Sandboxes under Evals, at the list address", () => {
+  const nav = consoleNav({ projectId: "p1", additions: [] });
   assert.deepEqual(
-    ofOn.filter((id) => id !== "sandboxes" && id !== "evals"),
-    ofOff,
+    nav.find((i) => i.id === "evals")?.children?.map((i) => i.id),
+    ["suites", "sandboxes", "datasets"],
   );
-  assert.deepEqual(
-    nav(true)
-      .find((i) => i.id === "evals")
-      ?.children?.map((i) => i.id),
-    ["sandboxes"],
-  );
-  const entry = items.find((item) => item.id === "sandboxes");
+  const entry = flattenNav(nav).find((item) => item.id === "sandboxes");
   assert.equal(entry?.label, "Sandboxes");
   assert.equal(entry?.href, "/project/p1/sandboxes");
 });

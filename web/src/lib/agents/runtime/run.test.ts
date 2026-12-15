@@ -100,11 +100,7 @@ function setup(model: AgentModel, overrides: Partial<RunDeps> = {}) {
   const deps: RunDeps = {
     store: memory.store,
     model,
-    toolset: () =>
-      buildAgentToolset(
-        { auth },
-        { operations: () => [listTraces, deleteAlert], evalsEnabled: async () => false },
-      ),
+    toolset: () => buildAgentToolset({ auth }, { operations: () => [listTraces, deleteAlert] }),
     models: { cheap: "claude-haiku-5-5", strong: "claude-sonnet-5-5" },
     budgetUsd: 10,
     maxSteps: 8,

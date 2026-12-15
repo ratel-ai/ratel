@@ -60,7 +60,6 @@ async function setup(readable = true) {
     library: fakeLibrary(),
     experiments: createDrizzleExperimentStore(db),
     sandboxes: {
-      enabled: async () => true,
       listVersions: async () => [VERSION],
       getVersion: async (_, id) => (id === VERSION.id ? VERSION : null),
       startRun: async () => {
@@ -76,7 +75,6 @@ async function setup(readable = true) {
         : null,
   };
   const used: Partial<EvalsOperationDeps> = {
-    enabled: async () => true,
     consoleUrl: () => null,
     getEvalByName: (projectId, name) => evals.getByName(projectId, name),
     getEval: (projectId, id) => evals.get(projectId, id),

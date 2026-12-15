@@ -4,8 +4,7 @@ import { cn } from "../cn";
 /**
  * A row that scrolls sideways instead of wrapping (segmented options, chips), with no visible
  * scrollbar: the edges fade (`scroll-fade-x`) while there is more to scroll past them. CSS only,
- * so it adds no script to a bundle. The MCP App views compile every class the design system
- * names and have size budgets, so only the horizontal fade is named here.
+ * so it adds no script to a bundle.
  */
 export function ScrollArea({ className, children }: { className?: string; children: ReactNode }) {
   return (

@@ -329,6 +329,11 @@ export const MCP_CAPABILITY_GROUPS: ReadonlyArray<{
     examples: ["repository_list", "github_commit_get", "pull_request_check_list"],
   },
   {
+    title: "Sandboxes and evals",
+    blurb: "Pushed agents, eval runs and how they compare with a baseline",
+    examples: ["sandbox_list", "evals_list_runs", "evals_compare"],
+  },
+  {
     title: "Status",
     blurb: "What is enabled, plan limits, queued jobs",
     examples: ["get_flag_status", "get_quota_status", "get_job_status"],

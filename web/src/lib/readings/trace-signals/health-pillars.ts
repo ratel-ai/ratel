@@ -4,8 +4,7 @@ import type { IssueHarm } from "@/lib/readings/trace-signals/health-score";
  * The measured half of the Health score as numbers only: the five rates, their
  * weights, labels and what a reading of them scores. No reading of stored runs
  * here (that is `health-outcomes.ts`), so the score's words and gains can be
- * worked out anywhere, MCP Apps views included. `health-outcomes.ts`
- * re-exports all of it.
+ * worked out anywhere. `health-outcomes.ts` re-exports all of it.
  */
 
 export type OutcomePillar = "ended" | "top_5" | "corrections" | "tasks" | "calls";

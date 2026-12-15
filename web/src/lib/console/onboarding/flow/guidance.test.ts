@@ -4,12 +4,7 @@ import { assembleOperations } from "@/lib/mcp/operations";
 import { CONNECT_COMMAND, ONBOARDING_SETUP_GUIDE, STEP_GUIDANCE, stepHref } from "./guidance";
 import { ONBOARDING_STEPS } from "./steps";
 
-const ALL_TOOLS = new Set([
-  "whoami",
-  ...assembleOperations({
-    evals: true,
-  }).map((operation) => operation.id),
-]);
+const ALL_TOOLS = new Set(["whoami", ...assembleOperations().map((operation) => operation.id)]);
 
 test("every step has guidance, and each names who does it", () => {
   for (const step of ONBOARDING_STEPS) {

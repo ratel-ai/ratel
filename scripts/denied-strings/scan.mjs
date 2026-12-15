@@ -8,7 +8,7 @@
 //   [paths]  a regular expression. Matches file paths only.
 
 // Where the [code] entries apply.
-const CODE = /^(web|mcp-apps)\//;
+const CODE = /^web\//;
 const HIDDEN = "(hidden path)";
 const SCOPES = ["names", "code", "paths"];
 

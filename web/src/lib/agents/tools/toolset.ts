@@ -11,12 +11,11 @@ import { z } from "zod";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
-import { evalsForCaller } from "@/lib/mcp/operations/evals";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
 import { type ConsentToken, type RiskClass, riskClass } from "./risk";
 
 /**
- * The tools of one agent run (ADR-0016): the MCP operations that its identity and the flags allow,
+ * The tools of one agent run (ADR-0016): the MCP operations that its identity allows,
  * in a Ratel SDK `ToolCatalog`, offered to the model through the two capability tools
  * `search_capabilities` and `invoke_tool`. The model finds an operation by search and calls it by
  * id; every call goes through `dispatchOperation`, so scope, project and params are checked as for
@@ -35,9 +34,7 @@ export type AgentToolCall = { operationId: string; args: Record<string, unknown>
 
 export type AgentToolsetDeps = {
   /** Every operation, before the caller's filters; the assembled registry by default. */
-  operations: (options: { evals: boolean }) => readonly McpOperation[];
-  /** Whether the eval tools exist for this caller (the `evals` flag). */
-  evalsEnabled: (auth: McpAuthContext) => Promise<boolean>;
+  operations: () => readonly McpOperation[];
   dispatch: (
     operationId: string,
     args: Record<string, unknown>,
@@ -86,22 +83,19 @@ const SECRET = "[secret]";
 
 export const defaultToolsetDeps: AgentToolsetDeps = {
   // The routine tools are the agent's too: it reads the routines and proposes new ones.
-  operations: (options) => assembleOperations({ ...options, projectAgentToolset: true }),
-  evalsEnabled: evalsForCaller,
+  operations: () => assembleOperations({ projectAgentToolset: true }),
   dispatch: (operationId, args, { registry, auth }) =>
     dispatchOperation(operationId, args, { registry, auth }),
 };
 
-/** The toolset for an auth context: only the operations that the flags and the identity allow. */
+/** The toolset for an auth context: only the operations that the identity allows. */
 export async function buildAgentToolset(
   options: AgentToolsetOptions,
   deps: Partial<AgentToolsetDeps> = {},
 ): Promise<AgentToolset> {
   const { auth } = options;
   const operations = deps.operations ?? defaultToolsetDeps.operations;
-  const evalsEnabled = deps.evalsEnabled ?? defaultToolsetDeps.evalsEnabled;
-  const evals = await evalsEnabled(auth);
-  const allowed = operations({ evals }).filter((operation) => allowedFor(auth, operation));
+  const allowed = operations().filter((operation) => allowedFor(auth, operation));
   const registry = buildRegistry(allowed);
   const dispatch = deps.dispatch ?? defaultToolsetDeps.dispatch;
 
@@ -155,11 +149,10 @@ export function consentRefusal(operationId: string): ConsentRefusal {
 }
 
 /**
- * Whether an operation is for this identity. App-only operations serve MCP Apps views. The project
- * agent never gets an organization-scope operation, which dispatch would refuse anyway.
+ * Whether an operation is for this identity. The project agent never gets an organization-scope
+ * operation, which dispatch would refuse anyway.
  */
 function allowedFor(auth: McpAuthContext, operation: McpOperation): boolean {
-  if (operation.appOnly) return false;
   if (auth.kind === "project-agent" && operation.scope === "organization") return false;
   // It would be refused every time: the agent is no person.
   if (auth.kind === "project-agent" && operation.personOnly) return false;

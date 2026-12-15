@@ -102,13 +102,11 @@ async function ask(steps: Step[]) {
       store: threads.store,
       model,
       toolset: async (thread) =>
-        withCardTools(
-          await buildAgentToolset(
-            { auth },
-            { operations: () => [deleteAlert], evalsEnabled: async () => false },
-          ),
-          { thread, store: counting.store, limits: { dailyCap: 20, minSeverity: "low" } },
-        ),
+        withCardTools(await buildAgentToolset({ auth }, { operations: () => [deleteAlert] }), {
+          thread,
+          store: counting.store,
+          limits: { dailyCap: 20, minSeverity: "low" },
+        }),
       models: { cheap: "claude-haiku-5-5", strong: "claude-sonnet-5-5" },
       budgetUsd: 10,
       maxSteps: 8,

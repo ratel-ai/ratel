@@ -11,14 +11,12 @@ import { createDrizzleDatasetStore } from "./adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "./adapters/drizzle-eval-store";
 import { createTaskLinks } from "./adapters/task-links";
 import type { CasesApiDeps } from "./cases-api";
-import { evalsEnabledForProject } from "./gate";
 import { loadTurnContent } from "./turn-content";
 
 /** The session routes over the real session and database. */
 export const evalsAccess: MemberAccessDeps = {
   getSession: getSessionContext,
   findProjectScope,
-  enabled: (projectId) => evalsEnabledForProject(projectId),
   isRestricted: isRestrictedBySupportSession,
 };
 

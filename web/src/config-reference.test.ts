@@ -42,10 +42,10 @@ test("every variable the Docker Compose files and the .env.example files set is 
 test("the descriptions come from the comments of config.ts", () => {
   const byEnv = new Map(settingRows().map((row) => [row.env, row]));
   assert.match(byEnv.get("DATABASE_SSL")?.doc ?? "", /`disable` turns TLS off/);
-  assert.match(byEnv.get("FF_EVALS")?.doc ?? "", /sandboxes/);
+  assert.match(byEnv.get("FF_RQL_CLICKHOUSE")?.doc ?? "", /ClickHouse/);
   assert.equal(byEnv.get("APP_ROLE")?.values, "`all`, `api`, `worker`, `ingest`, `persist`");
   assert.equal(byEnv.get("DATA_RETENTION_ENABLED")?.values, "`1` for on; anything else is off");
-  assert.equal(byEnv.get("FF_EVALS")?.values, "`true`, `1`, `false` or `0`");
+  assert.equal(byEnv.get("FF_RQL_CLICKHOUSE")?.values, "`true`, `1`, `false` or `0`");
   assert.equal(byEnv.get("ANTHROPIC_API_KEY")?.sensitive, true);
   assert.equal(byEnv.get("OTEL_SPAN_RETENTION_DAYS")?.fallback, undefined);
   assert.match(byEnv.get("OTEL_SPAN_RETENTION_DAYS")?.doc ?? "", /90/);

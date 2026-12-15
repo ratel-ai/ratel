@@ -44,12 +44,7 @@ test("the project id is read back from the path", () => {
 });
 
 test("the project menu keeps the requested order and selects the page under each group", () => {
-  const items = consoleNav({
-    projectId: P1,
-    additions: [],
-    evalsPage: true,
-    sandboxPage: true,
-  });
+  const items = consoleNav({ projectId: P1, additions: [] });
   assert.deepEqual(
     items.map((i) => [i.label, ...(i.children ?? []).map((x) => x.label)]),
     [
@@ -75,21 +70,6 @@ test("the project menu keeps the requested order and selects the page under each
     }
   }
   for (const item of flattenNav(items)) assert.ok(item.href.startsWith(projectRoot(P1)));
-});
-test("the menu respects independent feature switches", () => {
-  for (const switchName of ["evalsPage", "sandboxPage"]) {
-    const ids = (on: boolean) =>
-      flattenNav(consoleNav({ projectId: P1, additions: [], [switchName]: on })).map((i) => i.id);
-    const expected =
-      {
-        evalsPage: ["suites", "datasets"],
-        sandboxPage: ["sandboxes"],
-      }[switchName] ?? [];
-    for (const id of expected) {
-      assert.ok(ids(true).includes(id));
-      assert.ok(!ids(false).includes(id));
-    }
-  }
 });
 test("without a project, project-scoped destinations are absent, not disabled", () => {
   assert.deepEqual(consoleNav({ projectId: undefined, additions: [] }), []);
@@ -151,6 +131,7 @@ test("outside a project, the organization rail lists its projects page", () => {
       "intents",
       "insights",
       "dashboards-group",
+      "evals",
       "monitoring",
       "catalog",
       "mcp-setup",
@@ -171,7 +152,7 @@ test("composition additions follow the core destinations with stable ids", () =>
     icon: "edition",
     section: "edition",
   });
-  assert.equal(withProject.length, 14);
+  assert.equal(withProject.length, 15);
   assert.deepEqual(
     without.map(({ id }) => id),
     ["edition:/admin"],
@@ -196,6 +177,7 @@ test("the OSS composition adds no destination", () => {
       "intents",
       "insights",
       "dashboards-group",
+      "evals",
       "monitoring",
       "catalog",
       "mcp-setup",
@@ -237,7 +219,8 @@ test("an edition's project group sits between the core pages and Settings, under
       "group:investigate:intents:",
       "group:investigate:insights:",
       "group:investigate:dashboards-group:",
-      "group:setup:monitoring:Set up",
+      "group:setup:evals:Set up",
+      "group:setup:monitoring:",
       "group:setup:catalog:",
       "group:apis:project-models/embeddings:APIs",
       "group:apis:project-models/tool-picker:",
@@ -297,7 +280,8 @@ test("an edition's group placed in setup is one collapsible row between Catalog 
       "group:investigate:intents:",
       "group:investigate:insights:",
       "group:investigate:dashboards-group:",
-      "group:setup:monitoring:Set up",
+      "group:setup:evals:Set up",
+      "group:setup:monitoring:",
       "group:setup:catalog:",
 
       "group:setup:group-apis:",
@@ -408,6 +392,7 @@ test("Settings sits in a section of its own in both rails, MCP in the footer, th
       "group:investigate:intents",
       "group:investigate:insights",
       "group:investigate:dashboards-group",
+      "group:setup:evals",
       "group:setup:monitoring",
       "group:setup:catalog",
 
@@ -561,6 +546,9 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Sentiment|/project/${P1}/traces/sentiment`,
       `Project|Dashboards|/project/${P1}/dashboards`,
       `Project|Explore|/project/${P1}/explore`,
+      `Project|Evals|/project/${P1}/evals`,
+      `Project|Sandboxes|/project/${P1}/sandboxes`,
+      `Project|Datasets|/project/${P1}/datasets`,
       `Project|Monitoring|/project/${P1}/scorers`,
       `Project|Alerts|/project/${P1}/alerts`,
       `Project|Context|/project/${P1}/catalogs`,
@@ -699,6 +687,7 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
       "intents:i",
       "insights:",
       "dashboards-group:",
+      "evals:",
       "monitoring:",
       "catalog:c",
       "mcp-setup:",
@@ -892,6 +881,7 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
       "intents",
       "insights",
       "dashboards-group",
+      "evals",
       "monitoring",
       "catalog",
       "agent",

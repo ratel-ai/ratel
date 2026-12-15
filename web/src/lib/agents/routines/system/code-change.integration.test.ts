@@ -194,7 +194,6 @@ async function runOf(started: StartedRun, agentModel: AgentModel, now: Date) {
             { auth },
             {
               operations: () => [],
-              evalsEnabled: async () => false,
             },
           ),
           {

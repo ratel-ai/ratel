@@ -25,8 +25,8 @@ const auth: McpAuthContext = {
   organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
 };
 
-function readGuideTool(enabled = true) {
-  const deps = { enabled: async () => enabled } as unknown as EvalsOperationDeps;
+function readGuideTool() {
+  const deps = {} as EvalsOperationDeps;
   return dispatchOperation(
     "evals_setup_guide",
     {},
@@ -34,9 +34,8 @@ function readGuideTool(enabled = true) {
   );
 }
 
-function keyAccess(enabled = true): KeyAccess {
+function keyAccess(): KeyAccess {
   return {
-    offForAll: () => false,
     authenticate: async () => ({
       ok: true,
       projectId: PROJECT,
@@ -44,18 +43,15 @@ function keyAccess(enabled = true): KeyAccess {
       policy: apiKeyPolicy(["evals:read"]),
       rateLimitPerMinute: null,
     }),
-    enabled: async () => enabled,
     organizationIdOf: async () => "org-1",
   };
 }
 
-test("evals_setup_guide is read-only and listed only with the evals flag", () => {
-  const on = assembleOperations({ evals: true }).find(({ id }) => id === "evals_setup_guide");
-  assert.ok(on, "listed with evals on");
+test("evals_setup_guide is read-only and listed", () => {
+  const on = assembleOperations().find(({ id }) => id === "evals_setup_guide");
+  assert.ok(on, "listed");
   assert.equal(on.mutates, false);
   assert.equal(on.apiKeyScope, "evals:read");
-  const off = assembleOperations({ evals: false }).map(({ id }) => id);
-  assert.ok(!off.includes("evals_setup_guide"), "not listed with evals off");
 });
 
 test("the tool and GET /api/v1/evals/setup-guide return the same text", async () => {
@@ -69,12 +65,6 @@ test("the tool and GET /api/v1/evals/setup-guide return the same text", async ()
   assert.equal(guide, EVALS_SETUP_GUIDE);
 });
 
-test("with evals off, the tool is refused and the route is not found", async () => {
-  const result = await readGuideTool(false);
-  assert.equal(result.ok, false);
-  assert.equal((await handleSetupGuideByKey(keyAccess(false))).status, 404);
-});
-
 test("the route needs evals:read and is wired to its scope", () => {
   assert.equal(BEARER_ROUTE_SCOPES["GET /api/v1/evals/setup-guide"], "evals:read");
   const source = readFileSync(
@@ -85,7 +75,7 @@ test("the route needs evals:read and is wired to its scope", () => {
 });
 
 test("every tool id the guide names exists in the registry", () => {
-  const ids = new Set(assembleOperations({ evals: true }).map(({ id }) => id));
+  const ids = new Set(assembleOperations().map(({ id }) => id));
   const named = [...EVALS_SETUP_GUIDE.matchAll(/`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`/g)].map(
     ([, id]) => id ?? "",
   );

@@ -24,7 +24,7 @@ export function routineDto(routine: Routine) {
     systemKey: routine.systemKey,
     ownerName: routine.ownerName,
     enabled: routine.enabled,
-    /** `on` or `paused`, as the Routines section and the MCP view say it. */
+    /** `on` or `paused`, as the Routines section says it. */
     state: routine.enabled ? ("on" as const) : ("paused" as const),
     budgetUsd: routine.budgetUsd,
     nextRunAt: routine.nextRunAt?.toISOString() ?? null,
@@ -70,7 +70,7 @@ export function routineRunDto(
   };
 }
 
-/** The routines in one line, for an MCP host that shows text: name, kind, schedule, on or paused. */
+/** The routines in one line, for an MCP client: name, kind, schedule, on or paused. */
 export function routinesSummary(routines: readonly Routine[]): string {
   if (routines.length === 0) return "No routine yet.";
   const items = routines.map((routine) => {

@@ -84,9 +84,6 @@ export async function startEvalRun(
   deps: ExperimentDeps,
 ): Promise<StartExperimentResult> {
   const { projectId, organizationId } = subject;
-  if (!(await deps.sandboxes.enabled(projectId))) {
-    return refused("sandboxes_off", "Sandboxes are not on for this project.");
-  }
   const definition = (await deps.evals.list(projectId)).find(
     (one) => one.name === wanted || one.id === wanted,
   );
@@ -193,9 +190,6 @@ export async function startEachEvalRun(
   deps: ExperimentDeps,
 ): Promise<{ ok: true; runs: EachRunPart[] } | Refusal> {
   const { projectId } = subject;
-  if (!(await deps.sandboxes.enabled(projectId))) {
-    return refused("sandboxes_off", "Sandboxes are not on for this project.");
-  }
   const all = await deps.evals.list(projectId);
   const chosen = chooseEach(all, names, changes.sandbox);
   if (!chosen.ok) return chosen;

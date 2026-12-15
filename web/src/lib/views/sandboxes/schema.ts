@@ -17,7 +17,7 @@ import type { RunResponse, SmokeResult } from "./domain/contract";
 import type { RunRequest } from "./domain/run";
 import type { VersionSource } from "./domain/version";
 
-/** The tables of Sandboxes (the `evals` flag). */
+/** The tables of Sandboxes. */
 
 /** A sandbox: the name that the pushes of a project share. */
 export const sandboxes = pgTable(

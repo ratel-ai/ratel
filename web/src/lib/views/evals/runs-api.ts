@@ -55,7 +55,6 @@ const HISTORY_RUNS = 100;
 const MAX_ROWS = 100;
 
 const STATUS: Record<StartRefusal, number> = {
-  sandboxes_off: 409,
   not_found: 404,
   not_ready: 409,
   no_cases: 409,

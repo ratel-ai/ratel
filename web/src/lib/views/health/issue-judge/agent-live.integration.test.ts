@@ -487,7 +487,6 @@ test("a scripted agent that spends to its budget still records its finding; with
             { auth: agentAuth(t.id) },
             {
               operations: () => [readSession, record(db)],
-              evalsEnabled: async () => false,
             },
           );
           return warn

@@ -1,7 +1,6 @@
 import { composition } from "@/lib/composition/ports";
 import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
 import { findInFlightJob } from "@/lib/jobs/queries";
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { countAlertRules } from "@/lib/views/alerts/store";
 import { countDashboards } from "@/lib/views/dashboards/store";
 import { readFirstData } from "@/lib/views/home/first-data";
@@ -25,15 +24,8 @@ import {
   sandboxFact,
 } from "./steps";
 
-/** The switch that hides steps: `evals` hides sandbox and evals. */
-export type StepSwitch = "evals";
-
 /** What the flow reads. Each read is of data that exists for its own feature. */
 export type OnboardingReadDeps = {
-  switchOn(
-    flag: StepSwitch,
-    subject: { organizationId: string; projectId?: string; actor?: string },
-  ): Promise<boolean>;
   linkedRepositories(projectId: string): Promise<number>;
   codeAgents(projectId: string): Promise<number>;
   /** A detection of code agents is queued or running. */
@@ -54,7 +46,6 @@ export type OnboardingReadDeps = {
 
 /** The real reads, the edition's backfill port read when asked. */
 export const defaultOnboardingReadDeps = (): OnboardingReadDeps => ({
-  switchOn: (flag, subject) => featureEnabled(flag, subject),
   linkedRepositories: async (projectId) => (await listRepositoryLinks(projectId)).length,
   codeAgents: (projectId) => countCodeAgents(projectId),
   detecting: async (projectId) =>
@@ -81,8 +72,6 @@ export async function readOnboardingFacts(
   deps: OnboardingReadDeps,
 ): Promise<OnboardingFacts> {
   const id = project.id;
-  const subject = { organizationId: project.organizationId, projectId: id };
-  const evalsOn = await deps.switchOn("evals", subject);
   const [github, slack, traces, backfill, scorer, alert, dashboards, sandbox, evals] =
     await Promise.all([
       Promise.all([deps.linkedRepositories(id), deps.codeAgents(id), deps.detecting(id)]).then(
@@ -95,8 +84,8 @@ export async function readOnboardingFacts(
       deps.scorers(id).then(some),
       deps.alerts(id).then(some),
       deps.dashboards(id).then(some),
-      evalsOn ? deps.sandboxVersionStatuses(id).then(sandboxFact) : undefined,
-      evalsOn ? deps.experimentStates(id).then(evalsFact) : undefined,
+      deps.sandboxVersionStatuses(id).then(sandboxFact),
+      deps.experimentStates(id).then(evalsFact),
     ]);
   return {
     // A project exists: its name step is done.
@@ -127,17 +116,11 @@ export async function readOnboardingFlow(
 
 /**
  * The flow on the naming page, before the project exists: every step to do, the name next. The
- * steps the organization's switches hide and the edition's missing backfill port are left out,
- * as they will be once the project exists. The switches are decided for the organization only,
- * as the steps page decides them: one on for the person alone would count steps here that the
- * project then hides.
+ * step of the edition's missing backfill port is left out, as it will be once the project exists.
  */
 export async function readNamingFlow(
-  organization: { organizationId: string },
-  deps: Pick<OnboardingReadDeps, "switchOn" | "backfill"> = defaultOnboardingReadDeps(),
+  deps: Pick<OnboardingReadDeps, "backfill"> = defaultOnboardingReadDeps(),
 ): Promise<OnboardingFlow> {
-  const subject = { organizationId: organization.organizationId };
-  const evalsOn = await deps.switchOn("evals", subject);
   const todo = (shown: boolean): StepFact | undefined => (shown ? "todo" : undefined);
   return deriveFlow(
     {
@@ -149,8 +132,8 @@ export async function readNamingFlow(
       scorer: "todo",
       alert: "todo",
       dashboards: "todo",
-      sandbox: todo(evalsOn),
-      evals: todo(evalsOn),
+      sandbox: "todo",
+      evals: "todo",
     },
     new Set(),
   );

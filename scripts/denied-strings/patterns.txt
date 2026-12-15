@@ -5,7 +5,7 @@
 #
 # One entry per line, under a section:
 #   [names]  one word of letters and digits. Matches as a whole word, in every text.
-#   [code]   a regular expression. Matches the lines of web/ and mcp-apps/ only.
+#   [code]   a regular expression. Matches the lines of web/ only.
 #   [paths]  a regular expression. Matches file paths only.
 #
 # A report names an entry by its line in this file. Add entries at the end of a section.

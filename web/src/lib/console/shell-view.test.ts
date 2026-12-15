@@ -42,27 +42,13 @@ test("outside a project the scope is the session's organization, with no project
   assert.equal(scope.organizationSlug, "acme");
 });
 
-test("the rail turns on what the organization's switches turn on", () => {
+test("the rail of a project has Evals and the Agent", () => {
   const scope = shellScope(SESSION, "/project/p1");
-  const off = shellRail(scope, { hiddenOrganizationNav: {} }, NAV, "/project/p1");
-  const on = shellRail(
-    scope,
-    { hiddenOrganizationNav: {}, evalsOrganizations: ["o1"] },
-    NAV,
-    "/project/p1",
-  );
-  const ids = (rail: typeof on) => rail.items.map(({ id }) => id);
-  assert.ok(!ids(off).includes("evals") && ids(on).includes("evals"), "Evals");
-  assert.ok(ids(off).includes("agent") && ids(on).includes("agent"), "Agent");
-  assert.equal(on.activeId, "overview");
-  // Another organization's switch is not this one's.
-  const other = shellRail(
-    scope,
-    { hiddenOrganizationNav: {}, evalsOrganizations: ["o2"] },
-    NAV,
-    "/project/p1",
-  );
-  assert.ok(!ids(other).includes("evals"));
+  const rail = shellRail(scope, { hiddenOrganizationNav: {} }, NAV, "/project/p1");
+  const ids = rail.items.map(({ id }) => id);
+  assert.ok(ids.includes("evals"), "Evals");
+  assert.ok(ids.includes("agent"), "Agent");
+  assert.equal(rail.activeId, "overview");
 });
 
 test("the rail's shape before the switches: the project's sections, their labels and rows", () => {

@@ -219,7 +219,6 @@ function sandboxRun(overrides: Partial<SandboxRun> = {}): SandboxRun {
 function fakeDeps(overrides: Partial<EvalsOperationDeps> = {}): EvalsOperationDeps {
   const experiments = [experiment(), baseline];
   return {
-    enabled: async () => true,
     listCases: async () => [evalCase()],
     getCase: async (projectId, id) => (projectId === PROJECT && id === CASE ? evalCase() : null),
     createCases: async (inputs) =>
@@ -369,18 +368,14 @@ const PARAMS: Record<string, Record<string, unknown>> = {
 };
 const IDS = Object.keys(PARAMS);
 
-// — Listing, flag and scope ————————————————————————————————————————————————————
+// — Listing and scope ————————————————————————————————————————————————————
 
-test("evals: the tools are listed only when the flag is on for the caller", () => {
-  const on = assembleOperations({ evals: true }).map((operation) => operation.id);
-  const off = assembleOperations({ evals: false }).map((operation) => operation.id);
-  for (const id of IDS) {
-    assert.ok(on.includes(id), `${id} is listed with the flag on`);
-    assert.ok(!off.includes(id), `${id} is not listed with the flag off`);
-  }
+test("evals: the tools are listed for every caller", () => {
+  const ids = assembleOperations().map((operation) => operation.id);
+  for (const id of IDS) assert.ok(ids.includes(id), `${id} is listed`);
 });
 
-test("evals: create, edit, create case, start, pin and unpin mutate; the rest only read; the flag adds no approve tool", () => {
+test("evals: create, edit, create case, start, pin and unpin mutate; the rest only read; none approves", () => {
   const mutating = evalsOperations(fakeDeps())
     .filter((operation) => operation.mutates)
     .map((operation) => operation.id);
@@ -392,12 +387,7 @@ test("evals: create, edit, create case, start, pin and unpin mutate; the rest on
     "evals_pin_baseline",
     "evals_unpin_baseline",
   ]);
-  // The agent tools (`approve_agent_action`) are always listed: only the tools the flag adds count.
-  const off = assembleOperations({ evals: false }).map((operation) => operation.id);
-  const ids = assembleOperations({ evals: true })
-    .map((operation) => operation.id)
-    .filter((id) => !off.includes(id));
-  assert.ok(ids.length > 0);
+  const ids = evalsOperations(fakeDeps()).map((operation) => operation.id);
   assert.ok(!ids.some((id) => id.includes("approve")));
   for (const operation of evalsOperations(fakeDeps())) {
     assert.ok(operation.description.length <= 400, `${operation.id} has a short description`);
@@ -406,12 +396,6 @@ test("evals: create, edit, create case, start, pin and unpin mutate; the rest on
 });
 
 for (const id of IDS) {
-  test(`evals: ${id} refuses a project with the flag off`, async () => {
-    const result = failure(await call(id, PARAMS[id] ?? {}, { enabled: async () => false }));
-    assert.equal(result.error, "forbidden");
-    assert.equal(result.reason, "evals_off");
-  });
-
   test(`evals: ${id} refuses another project than the one of the key`, async () => {
     const result = failure(await call(id, { ...PARAMS[id], projectId: OTHER_PROJECT }));
     assert.equal(result.error, "forbidden");

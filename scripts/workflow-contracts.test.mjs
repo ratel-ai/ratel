@@ -213,16 +213,13 @@ test("each platform check runs in a job that the platform filter starts", () => 
     "platform-typecheck": [
       "pnpm --filter @ratel/platform exec next typegen",
       "pnpm --filter @ratel/platform typecheck",
-      "pnpm --filter @ratel/mcp-apps typecheck",
     ],
     "platform-checks": [
       "pnpm --filter @ratel/platform lint",
-      "pnpm --filter @ratel/mcp-apps lint",
       "pnpm --filter @ratel/ee lint",
       "pnpm check:boundary && pnpm check:layers",
       "pnpm --filter @ratel/platform db:check",
       "pnpm --filter @ratel/ee test",
-      "pnpm --filter @ratel/mcp-apps test",
       ...scriptsForOwner("platform"),
       "shellcheck -s sh install.sh scripts/reset-password.sh scripts/demo-link.sh",
     ],
@@ -235,6 +232,11 @@ test("each platform check runs in a job that the platform filter starts", () => 
       assert.ok(body.split("\n").some((line) => line.trim().replace(/^run: /, "") === command), `${job}: ${command}`);
     }
   }
+});
+
+// The MCP Apps views are gone (#670): no job builds, checks or caches them.
+test("no job names the removed MCP Apps package", () => {
+  assert.doesNotMatch(ciWorkflow, /mcp-apps/);
 });
 
 // Both legs run the same command, and Node gives each test file to one of them.

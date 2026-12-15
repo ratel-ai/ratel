@@ -23,7 +23,7 @@ export interface AddedAlertRow {
   href: string;
 }
 
-/** The Overview's Alerts widget. Text only, so an MCP App view draws it as it is. */
+/** The Overview's Alerts widget. Text only. */
 export interface FocusedAlerts {
   /** Newest change first. */
   items: AlertRow[];

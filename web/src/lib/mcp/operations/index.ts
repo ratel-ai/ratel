@@ -1,6 +1,5 @@
 import { OSS_EDITION } from "@/lib/composition";
 import { composition } from "@/lib/composition/ports";
-import type { CoreFlag, FlagSubject } from "@/lib/contracts/feature-flags";
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
 import { agentApprovalOperations } from "@/lib/mcp/operations/agent-approvals";
@@ -87,20 +86,12 @@ import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
 import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
-import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
 import { archiveOperations } from "./archive";
 import { issueFindingOperations } from "./issue-finding";
-
-const SANDBOX_BUILD_PREFIX = "sandbox_build_";
 
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
   includeWrites?: boolean;
-  /**
-   * List the Ratel sandbox tools and the eval tools (`evals` flag of the caller, one flag for
-   * both). Off, they do not exist.
-   */
-  evals?: boolean;
   /**
    * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
    * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
@@ -160,13 +151,10 @@ export function assembleOperations(
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),
-    // The simulated sandbox builds (`sandbox_build_*`) make sandboxes, so they come with `evals`.
-    ...repositoryOperations().filter(
-      (operation) => options.evals || !operation.id.startsWith(SANDBOX_BUILD_PREFIX),
-    ),
-    ...(options.evals
-      ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
-      : []),
+    ...repositoryOperations(),
+    ...sandboxOperations(),
+    ...evalsOperations(),
+    ...evalDatasetsOperations(),
     ...(options.projectAgentToolset
       ? []
       : [
@@ -211,36 +199,11 @@ export function assembleOperations(
 }
 
 /**
- * How many tools an agent is offered with these switches: every operation but
- * the app-only ones (registered for MCP Apps views alone), plus `whoami`. With
- * no switches it is the flag-off count, which flag-off.test.ts pins to the
- * server's own tools/list.
+ * How many tools an agent is offered with these options: every operation, plus `whoami`. With the
+ * defaults, server.test.ts pins it to the server's own tools/list.
  */
 export function agentToolCount(options: AssembleOptions = {}): number {
-  return assembleOperations(options).filter((operation) => !operation.appOnly).length + 1;
-}
-
-/** The switches that add tools to an agent's list, as the MCP route decides them. */
-const TOOL_SWITCHES = {
-  evals: "evals",
-} as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
-
-/**
- * How many tools an agent gets in this organization or project, with the switches decided for it
- * (`RATEL_EXPERIMENTAL_FEATURES=1` turns them all on in the open-source edition). The Integrations
- * and MCP pages state it. A failed decision counts the switch as off, as the route does.
- */
-export async function agentToolCountFor(
-  subject: FlagSubject,
-  deps: Partial<FeatureFlagDeps> = {},
-): Promise<number> {
-  const decided = await Promise.all(
-    Object.entries(TOOL_SWITCHES).map(async ([option, flag]) => {
-      const on = await featureEnabled(flag, subject, deps).catch(() => false);
-      return [option, on] as const;
-    }),
-  );
-  return agentToolCount(Object.fromEntries(decided) as AssembleOptions);
+  return assembleOperations(options).length + 1;
 }
 
 /** Build a registry for one request. */

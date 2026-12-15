@@ -68,18 +68,6 @@ const listScorers = defineOperation({
     return { data: [] };
   },
 });
-const runEval = defineOperation({
-  id: "run_eval",
-  domain: "writes",
-  title: "Run eval",
-  description: "Run an eval.",
-  scope: "project",
-  mutates: true,
-  params: z.object({ evalId: z.string() }),
-  async execute() {
-    return { data: {} };
-  },
-});
 
 function fakeStore(result?: (input: FindingInput) => FindingResult) {
   const calls: Array<{ input: FindingInput; limits: FindingLimits }> = [];
@@ -97,13 +85,10 @@ async function tools(
   requireVisual = false,
   inThread: AgentThread = thread,
 ) {
-  // The evals flag is off for this caller, so `run_eval` is not in the toolset.
   const toolset = await buildAgentToolset(
     { auth },
     {
-      operations: ({ evals }) =>
-        evals ? [changeScorer, listScorers, runEval] : [changeScorer, listScorers],
-      evalsEnabled: async () => false,
+      operations: () => [changeScorer, listScorers],
       dispatch: async () => ({ isError: false, data: {} }) as never,
     },
   );
@@ -177,7 +162,7 @@ test("propose_action checks the params against the operation's schema and never 
   assert.deepEqual(calls[0]?.input.action?.params, { name: "refunds", threshold: 0.5 });
 });
 
-test("propose_action refuses an unknown operation, a flag-off one, and a read", async () => {
+test("propose_action refuses an unknown operation and a read", async () => {
   const { store, calls } = fakeStore();
   const toolset = await tools(store);
   const unknown = await call(toolset, PROPOSE_TOOL_ID, {
@@ -186,12 +171,6 @@ test("propose_action refuses an unknown operation, a flag-off one, and a read", 
     params: {},
   });
   assert.equal(unknown.error, "unknown_operation");
-  const flagOff = await call(toolset, PROPOSE_TOOL_ID, {
-    ...card,
-    operationId: "run_eval",
-    params: { evalId: "e1" },
-  });
-  assert.equal(flagOff.error, "unknown_operation");
   const read = await call(toolset, PROPOSE_TOOL_ID, {
     ...card,
     operationId: "list_scorers",
@@ -310,7 +289,6 @@ test("a run on a code change: each card names the change on its top line and kee
     { auth },
     {
       operations: () => [changeScorer, listScorers],
-      evalsEnabled: async () => false,
     },
   );
   const toolset = withCardTools(base, {
@@ -396,7 +374,6 @@ test("a chat with the member proposes only: propose_action, and no notify_team",
     { auth },
     {
       operations: () => [changeScorer, listScorers],
-      evalsEnabled: async () => false,
       dispatch: async () => ({ isError: false, data: {} }) as never,
     },
   );

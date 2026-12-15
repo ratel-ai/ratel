@@ -230,19 +230,13 @@ test("the next run on the same finding gets the item, does not propose it again,
     store: threads.store,
     model,
     toolset: async (thread) =>
-      withCardTools(
-        await buildAgentToolset(
-          { auth },
-          { operations: () => [changeScorer], evalsEnabled: async () => false },
-        ),
-        {
-          thread,
-          store: { recordFinding: () => Promise.reject(new Error("no card may be made")) },
-          limits: { dailyCap: 50, minSeverity: "low" },
-          now: () => NOW,
-          memory,
-        },
-      ),
+      withCardTools(await buildAgentToolset({ auth }, { operations: () => [changeScorer] }), {
+        thread,
+        store: { recordFinding: () => Promise.reject(new Error("no card may be made")) },
+        limits: { dailyCap: 50, minSeverity: "low" },
+        now: () => NOW,
+        memory,
+      }),
     models: { cheap: "claude-haiku-5-5", strong: "claude-sonnet-5-5" },
     budgetUsd: 10,
     maxSteps: 8,

@@ -7,7 +7,7 @@ import { isLineageStage } from "@/lib/views/lineage/types";
 const published = [
   "whoami",
   ...new Set([
-    ...assembleOperations({ evals: true }).map((operation) => operation.id),
+    ...assembleOperations().map((operation) => operation.id),
     ...assembleOperations({ projectAgentToolset: true }).map((operation) => operation.id),
   ]),
 ];

@@ -4060,7 +4060,7 @@
   {
     "name": "get_flag_status",
     "title": "Feature flag status",
-    "description": "The deployment's feature switches and whether each is on: the eval gate, MCP Apps views and RQL on ClickHouse. A switched-off surface refuses with forbidden and names its switch; an empty result from any other tool means there is no data.",
+    "description": "The deployment's feature switches and whether each is on: RQL on ClickHouse and its shadow runs. A switched-off surface refuses with forbidden and names its switch; an empty result from any other tool means there is no data.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5512,6 +5512,185 @@
     }
   },
   {
+    "name": "sandbox_build_list",
+    "title": "List simulated sandbox builds",
+    "description": "Use this tool to see the simulated sandbox builds of the code agents on the simulated path, where the edition has a builder (Ratel Cloud); elsewhere the list is empty: per agent its newest build (state, why, spend in USD, faithfulness, log end), its active sandbox version, and its simulated tools with their source (recorded, code, generated).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List simulated sandbox builds",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "sandbox_build_start",
+    "title": "Build a simulated sandbox again",
+    "description": "Use this tool to start a new build of the simulated sandbox of one code agent, at the commit it was detected at, where the edition has a builder (Ratel Cloud); elsewhere it is refused. With fewer than 20 traces of its agent, the build waits for traces. Optional notify: a Slack message when it ends. Ratel pays the builder within the organization's daily budget. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "codeAgentId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The id of a code agent on the simulated path. sandbox_build_list gives it."
+        },
+        "notify": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "dm"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "channel"
+                    },
+                    "channelId": {
+                      "type": "string",
+                      "pattern": "^[CG][A-Z0-9]{6,20}$",
+                      "description": "A Slack channel id. list_slack_channels gives the ids."
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "channelId"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who gets a Slack message when the build is ready or failed: dm (a direct message to you; needs a person signed in, not an API key), a channel, or null for nobody."
+        }
+      },
+      "required": [
+        "codeAgentId"
+      ]
+    },
+    "annotations": {
+      "title": "Build a simulated sandbox again",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "sandbox_build_set_notify",
+    "title": "Choose the Slack message of a sandbox build",
+    "description": "Use this tool to choose who gets a Slack message when one simulated sandbox build is ready or failed: a direct message to you, a channel, or nobody. Refused once the message was sent, and for a build where a teammate chose a direct message to them. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "buildId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The id of a build. sandbox_build_list gives it."
+        },
+        "notify": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "dm"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "channel"
+                    },
+                    "channelId": {
+                      "type": "string",
+                      "pattern": "^[CG][A-Z0-9]{6,20}$",
+                      "description": "A Slack channel id. list_slack_channels gives the ids."
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "channelId"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who gets a Slack message when the build is ready or failed: dm (a direct message to you; needs a person signed in, not an API key), a channel, or null for nobody."
+        }
+      },
+      "required": [
+        "buildId",
+        "notify"
+      ]
+    },
+    "annotations": {
+      "title": "Choose the Slack message of a sandbox build",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "repository_setup_status",
     "title": "Read the setup of linked repositories",
     "description": "Use this tool to see where the setup of a project stands, as the setup wizard shows it: the step (connect, agents, paths, ci_key, workflow or done), and per linked repository whether the CI key is set, the setup pull request, and each code agent with its sandbox path, the proposed path, the build state of a simulated agent, and the prompt for the coding agent of an image agent.",
@@ -5726,6 +5905,2031 @@
     },
     "execution": {
       "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "sandbox_list",
+    "title": "List sandboxes",
+    "description": "Use this tool to find the agents that you pushed to Ratel (the sandboxes). It returns each sandbox name and its newest versions with their status. It also returns the newest ready version id. Use that id with sandbox_get_version or sandbox_run.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List sandboxes",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "sandbox_get_version",
+    "title": "Read a sandbox version",
+    "description": "Use this tool before sandbox_run to read how to call a version. It returns the status, the input example and schema, and the smoke check result. It also returns the declared params with their types and options, the tools with their modes, and the declared secrets with their source: sandbox, project or missing. It never returns a secret value.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "versionId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of a version. sandbox_list gives the version ids."
+        }
+      },
+      "required": [
+        "versionId"
+      ]
+    },
+    "annotations": {
+      "title": "Read a sandbox version",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "sandbox_run",
+    "title": "Run a sandbox version",
+    "description": "Use this tool to run a ready sandbox version with one input. This tool changes data: it starts a VM run. It waits up to 25 seconds. It returns the run id and the status. A complete run also has the input, the output and the tool calls. For a run that is not complete, call sandbox_get_run.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "versionId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of a version. sandbox_list gives the version ids."
+        },
+        "name": {
+          "description": "The name of a sandbox. The tool runs its newest ready version. Give this or versionId.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "input": {
+          "description": "The input of the agent. Use the shape of input.example of sandbox_get_version."
+        },
+        "params": {
+          "description": "Values for the params that the version declares. The tool refuses other names.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "required": [
+        "input"
+      ]
+    },
+    "annotations": {
+      "title": "Run a sandbox version",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "sandbox_get_run",
+    "title": "Read a sandbox run",
+    "description": "Use this tool to read a sandbox run after sandbox_run returns its run id. It returns the status, the input, the output and the params. It also returns the tool calls, the error of a failed run and the end of the container logs.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of a run. sandbox_run gives it."
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "annotations": {
+      "title": "Read a sandbox run",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_setup_guide",
+    "title": "Read the evals setup guide",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to read the ordered steps that set up evals for an agent, from serve() to a pinned baseline. It returns the guide as Markdown. Each step names the tool or the CLI command. A person sets secret values: the guide names the variables only.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Read the evals setup guide",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "evals_list",
+    "title": "List evals",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to see the evals of the project. An eval runs a pushed sandbox version on a dataset of cases, scores each case and compares with a pinned baseline. It returns each eval with its id, name, task id, version number, sandbox, trials, scorer names, and the number of cases.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List evals",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_get",
+    "title": "Read an eval",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to read one eval by its name or id. It returns its newest version: the sandbox, the default params, the trials, and each scorer with its check or its judge question. It also returns the cases of its dataset with the number of the version that counts.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "eval": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The name or the id of an eval. evals_list gives them."
+        }
+      },
+      "required": [
+        "eval"
+      ]
+    },
+    "annotations": {
+      "title": "Read an eval",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_create",
+    "title": "Create an eval",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to create an eval: a name, a task, a runtime (a sandbox, pinned or not), a dataset or a new query, params, a matrix, trials and scorers. This tool changes data. With no dataset the eval gets an empty one. It returns the eval id and the version number.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The name of the eval."
+        },
+        "taskId": {
+          "description": "The task that the eval checks.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "sandboxName": {
+          "description": "The sandbox that runs the eval. Omit it to use the sandbox of each run.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "params": {
+          "description": "The default params of a run. The params of a run go over them.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "trials": {
+          "description": "The runs of each case.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "sandboxVersionId": {
+          "description": "A pinned version of the sandbox. Omit it for its newest ready version.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "A dataset of the project (name or id). evals_list_datasets gives them."
+        },
+        "datasetQuery": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "last_traces",
+                "task_traces",
+                "rql",
+                "auto"
+              ]
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "taskId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20000
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "A new query dataset for the eval, named after it. Or give dataset."
+        },
+        "matrix": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "description": "For each param, the values to try. A run has one variant for each combination, at most 12."
+        },
+        "scorers": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "gating": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "ref": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "project"
+                          },
+                          "scorerId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "scorerId"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "predefined"
+                          },
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "output_contains",
+                              "output_equals",
+                              "output_has_field",
+                              "expected_tool",
+                              "tool_not_called",
+                              "max_cost_usd",
+                              "max_latency_ms",
+                              "matches_expected",
+                              "follows_instructions",
+                              "is_safe"
+                            ]
+                          },
+                          "settings": {
+                            "default": {},
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "key"
+                        ]
+                      }
+                    ],
+                    "description": "A library reference: {\"source\":\"project\",\"scorerId\":...} or {\"source\":\"predefined\",\"key\":...,\"settings\":{...}}."
+                  }
+                },
+                "required": [
+                  "name",
+                  "ref"
+                ]
+              },
+              {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "check"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "gating": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "What the check reads: output, output.<field>, tools, duration_ms, cost_usd, input_tokens, output_tokens, total_tokens or tool_arguments.<tool>.<field>."
+                      },
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "eq",
+                          "ne",
+                          "contains",
+                          "gt",
+                          "gte",
+                          "lt",
+                          "lte",
+                          "exists"
+                        ]
+                      },
+                      "value": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "path",
+                      "op"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "judge"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "gating": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "question": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 5000,
+                        "description": "A yes-or-no question about the answer. Yes is a pass."
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "question"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "description": "The scorers: library references, or checks and judges of this eval. A trial passes when every gating scorer passes."
+        }
+      },
+      "required": [
+        "name",
+        "scorers"
+      ]
+    },
+    "annotations": {
+      "title": "Create an eval",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_edit",
+    "title": "Edit an eval",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to change an eval: its name, task, runtime, dataset, params, matrix, trials or scorers. This tool changes data: a change of content adds a version, and a started run keeps its own. A field that you omit keeps its value. It returns the eval id and the version number.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "eval": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The name or the id of an eval. evals_list gives them."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "taskId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sandboxName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "sandboxVersionId": {
+          "description": "A pinned version, or null for the newest ready version.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 36,
+              "maxLength": 36
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "A dataset of the project (name or id). evals_list_datasets gives them."
+        },
+        "datasetQuery": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "last_traces",
+                "task_traces",
+                "rql",
+                "auto"
+              ]
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "taskId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20000
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "A new query dataset for the eval, named after it. Or give dataset."
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "matrix": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "description": "For each param, the values to try. A run has one variant for each combination, at most 12."
+        },
+        "trials": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "scorers": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "gating": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "ref": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "project"
+                          },
+                          "scorerId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "scorerId"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "predefined"
+                          },
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "output_contains",
+                              "output_equals",
+                              "output_has_field",
+                              "expected_tool",
+                              "tool_not_called",
+                              "max_cost_usd",
+                              "max_latency_ms",
+                              "matches_expected",
+                              "follows_instructions",
+                              "is_safe"
+                            ]
+                          },
+                          "settings": {
+                            "default": {},
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "key"
+                        ]
+                      }
+                    ],
+                    "description": "A library reference: {\"source\":\"project\",\"scorerId\":...} or {\"source\":\"predefined\",\"key\":...,\"settings\":{...}}."
+                  }
+                },
+                "required": [
+                  "name",
+                  "ref"
+                ]
+              },
+              {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "check"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "gating": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "What the check reads: output, output.<field>, tools, duration_ms, cost_usd, input_tokens, output_tokens, total_tokens or tool_arguments.<tool>.<field>."
+                      },
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "eq",
+                          "ne",
+                          "contains",
+                          "gt",
+                          "gte",
+                          "lt",
+                          "lte",
+                          "exists"
+                        ]
+                      },
+                      "value": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "path",
+                      "op"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "judge"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "gating": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "question": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 5000,
+                        "description": "A yes-or-no question about the answer. Yes is a pass."
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "question"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "eval"
+      ]
+    },
+    "annotations": {
+      "title": "Edit an eval",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_list_cases",
+    "title": "List eval cases",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to see the cases of the datasets of the project, or of one eval. It returns each case with its id, name, eval id, labels and the number of the version that counts. Each case counts in an eval run: the newest version of each.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "eval": {
+          "description": "Only the dataset of this eval (its name or id).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "annotations": {
+      "title": "List eval cases",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_get_case",
+    "title": "Read an eval case",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to read one eval case. It returns the eval id and the version that counts in an eval run (the newest): its number, input and expected output. The scorers are the eval's: evals_get returns them.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "caseId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of a case. evals_list_cases gives the case ids."
+        }
+      },
+      "required": [
+        "caseId"
+      ]
+    },
+    "annotations": {
+      "title": "Read an eval case",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_create_case",
+    "title": "Create an eval case",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to save a trace turn, a sandbox run or an input as a case of an eval. This tool changes data. The case counts at once. With no eval, it goes into the eval of each task in task, or of the one task. A task with more evals needs eval. confirmNewEval true creates a missing task eval. It returns each case with its id, eval and version number.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "name": {
+          "description": "A short name that says what the case tests. A turn gives one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "eval": {
+          "description": "The eval whose dataset gets the case (its name or id). A name that no eval has makes a new eval with the scorers that you give. Omit it to use the eval of the task.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "turnId": {
+          "description": "A trace turn to copy: its input and its tool fixtures.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "sandboxRunId": {
+          "description": "A sandbox run to copy. Its input becomes the input of the case.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "task": {
+          "description": "The task id, or more task ids, when the turn or the run has more tasks. Each task gets one case.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "minItems": 1,
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            }
+          ]
+        },
+        "confirmNewEval": {
+          "default": false,
+          "description": "True creates the eval of the task when it does not exist.",
+          "type": "boolean"
+        },
+        "labels": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "input": {
+          "description": "The input of the agent. Give this, a turnId or a sandboxRunId."
+        },
+        "expectedOutput": {
+          "description": "The answer that is correct, as text. A judge reads it.",
+          "type": "string",
+          "maxLength": 20000
+        },
+        "scorers": {
+          "description": "The scorers of a new eval that you name. A trial passes when every gating scorer passes.",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "check"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "gating": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "What the check reads: output, output.<field>, tools, duration_ms, cost_usd, input_tokens, output_tokens, total_tokens or tool_arguments.<tool>.<field>."
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "eq",
+                      "ne",
+                      "contains",
+                      "gt",
+                      "gte",
+                      "lt",
+                      "lte",
+                      "exists"
+                    ]
+                  },
+                  "value": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name",
+                  "path",
+                  "op"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "judge"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "gating": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "question": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 5000,
+                    "description": "A yes-or-no question about the answer. Yes is a pass."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name",
+                  "question"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "annotations": {
+      "title": "Create an eval case",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_start_run",
+    "title": "Start eval runs",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to start a run of one eval (eval), or one run for each eval. This tool changes data: it starts VM runs. A run can change, for itself only, the dataset, added rows, the scorers, the runtime version, the params, a matrix and the trials. It returns each run id and its state.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "eval": {
+          "description": "The eval to run. Omit it to run each eval.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "evals": {
+          "description": "The evals to run, one run each (names or ids). Omit it to run each eval.",
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The name or the id of an eval. evals_list gives them."
+          }
+        },
+        "sandboxVersion": {
+          "description": "A runtime version id, or latest. It applies only to the evals of its sandbox. Omit it to use the runtime of each eval.",
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "latest"
+            },
+            {
+              "type": "string",
+              "minLength": 36,
+              "maxLength": 36
+            }
+          ]
+        },
+        "dataset": {
+          "description": "Another dataset (name or id), for these runs only.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "trials": {
+          "description": "The runs of each row. Omit it to use the trials of each eval.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "params": {
+          "default": {},
+          "description": "Values for the params of the runtime. They go over the defaults of each eval.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "matrix": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "description": "For each param, the values to try. A run has one variant for each combination, at most 12."
+        },
+        "rows": {
+          "description": "Rows for this run only (one eval): chosen trace turns, the last N traces, or Ratel's choice. They copy captured text.",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "turns"
+                },
+                "turnIds": {
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 36,
+                    "maxLength": 36
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "turnIds"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "last_traces",
+                    "auto"
+                  ]
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 500
+                }
+              },
+              "required": [
+                "kind",
+                "limit"
+              ]
+            }
+          ]
+        },
+        "scorers": {
+          "description": "Library scorers for this run only (one eval), in place of the eval's.",
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "gating": {
+                "default": true,
+                "type": "boolean"
+              },
+              "ref": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "const": "project"
+                      },
+                      "scorerId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "scorerId"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "const": "predefined"
+                      },
+                      "key": {
+                        "type": "string",
+                        "enum": [
+                          "output_contains",
+                          "output_equals",
+                          "output_has_field",
+                          "expected_tool",
+                          "tool_not_called",
+                          "max_cost_usd",
+                          "max_latency_ms",
+                          "matches_expected",
+                          "follows_instructions",
+                          "is_safe"
+                        ]
+                      },
+                      "settings": {
+                        "default": {},
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "key"
+                    ]
+                  }
+                ],
+                "description": "A library reference: {\"source\":\"project\",\"scorerId\":...} or {\"source\":\"predefined\",\"key\":...,\"settings\":{...}}."
+              }
+            },
+            "required": [
+              "name",
+              "ref"
+            ]
+          }
+        }
+      }
+    },
+    "annotations": {
+      "title": "Start eval runs",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_list_runs",
+    "title": "List eval runs",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to find the eval runs of the project, newest first. It returns each run with its state, sandbox version and raw counts. It also says which run is the pinned baseline.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List eval runs",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_get_run",
+    "title": "Read an eval run",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to read an eval run. It waits up to 20 seconds for a running run. It returns the state, the raw counts, the verdict, and each eval with its score, its scorer pass rates and its delta against the pinned baseline (or the reason for no delta). For each case, it returns the input and the output and result of each trial.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of an eval run. evals_start_run gives it."
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "annotations": {
+      "title": "Read an eval run",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_get_trial",
+    "title": "Read an eval trial",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to read one trial of an eval run in full. It returns the output, the tool calls, each scorer result with its reason, and the sandbox run id.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of an eval run. evals_start_run gives it."
+        },
+        "trialId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of a trial. evals_get_run gives the trial ids."
+        }
+      },
+      "required": [
+        "runId",
+        "trialId"
+      ]
+    },
+    "annotations": {
+      "title": "Read an eval trial",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_compare",
+    "title": "Compare two eval runs",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to compare the cases of an eval run with the pinned baseline, or with baselineRunId. It returns the verdict, its rule, and the changed cases with the outputs of both runs. It leaves out the cases of an eval whose scorers differ, and says why. For the score and the delta of each eval, use evals_get_run.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of an eval run. evals_start_run gives it."
+        },
+        "baselineRunId": {
+          "description": "The eval run to compare with. Omit it to use the pinned baseline.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "annotations": {
+      "title": "Compare two eval runs",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_pin_baseline",
+    "title": "Pin the eval baseline",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to make a completed eval run the baseline of its eval. This tool changes data: it replaces the pinned baseline of that eval. It returns the baseline run id and the time of the pin. evals_compare uses this baseline when you give no baselineRunId.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of an eval run. evals_start_run gives it."
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "annotations": {
+      "title": "Pin the eval baseline",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_unpin_baseline",
+    "title": "Unpin the eval baseline",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to remove the pin of a baseline run. This tool changes data: the eval of the run has no baseline until another run is pinned, and its runs show no delta. It returns the run id that was the baseline.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of an eval run. evals_start_run gives it."
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "annotations": {
+      "title": "Unpin the eval baseline",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_list_datasets",
+    "title": "List datasets",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to see the datasets of the project. A dataset is a set of inputs for an eval. It returns each dataset with its id, name and kind, the number of rows or the query, the time of the last change, and the evals that use it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List datasets",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_get_dataset",
+    "title": "Read a dataset",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to read one dataset by its name or id. It returns its kind and its query, and each row with its id, name, kind (trace or values), turn id and version number. A row shows its input only when the key and the project allow captured text.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The name or the id of a dataset. evals_list_datasets gives them."
+        }
+      },
+      "required": [
+        "dataset"
+      ]
+    },
+    "annotations": {
+      "title": "Read a dataset",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_create_dataset",
+    "title": "Create a dataset",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to create a dataset. This tool changes data. Kind fixed holds rows. Kind last_traces, task_traces, rql or auto holds a query that each run resolves. It returns the dataset id, its name and its kind.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The name of the dataset."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "kind": {
+          "default": "fixed",
+          "description": "fixed: saved rows. last_traces: the last N traces. task_traces: the traces of a task. rql: the traces that an RQL query gives (a trace_id column). auto: Ratel chooses.",
+          "type": "string",
+          "enum": [
+            "fixed",
+            "last_traces",
+            "task_traces",
+            "rql",
+            "auto"
+          ]
+        },
+        "limit": {
+          "description": "The most rows that a query resolves. Default: 50. The most: 500.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "taskId": {
+          "description": "The task of task_traces or auto.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "text": {
+          "description": "The RQL text of kind rql.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "annotations": {
+      "title": "Create a dataset",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_add_dataset_row",
+    "title": "Add a row to a dataset",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to add one row to a fixed dataset: a trace turn (turnId), a sandbox run of the Playground (sandboxRunId), or typed values. This tool changes data. The row counts at once. It returns the row id and its name.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The name or the id of a dataset. evals_list_datasets gives them."
+        },
+        "name": {
+          "description": "A short name of the row.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "turnId": {
+          "description": "A trace turn to copy: its input and its tool fixtures.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "sandboxRunId": {
+          "description": "A Playground run to copy: its input.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "values": {
+          "description": "Named typed values. They are the input of the row.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/__schema0"
+          }
+        },
+        "expectedOutput": {
+          "description": "The correct answer, as text.",
+          "type": "string",
+          "maxLength": 20000
+        },
+        "labels": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      },
+      "required": [
+        "dataset"
+      ],
+      "definitions": {
+        "__schema0": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/__schema0"
+              }
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "$ref": "#/definitions/__schema0"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "Add a row to a dataset",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_remove_dataset_row",
+    "title": "Remove a row from a dataset",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to remove one row from a fixed dataset. This tool changes data: the next runs do not read the row. The runs that read it keep their copy. It returns the removed row id.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The name or the id of a dataset. evals_list_datasets gives them."
+        },
+        "rowId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The id of a row. evals_get_dataset gives the row ids."
+        }
+      },
+      "required": [
+        "dataset",
+        "rowId"
+      ]
+    },
+    "annotations": {
+      "title": "Remove a row from a dataset",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_preview_dataset",
+    "title": "Preview a query dataset",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to see what a query dataset reads now, before a run freezes it. Give a dataset, or a kind with its settings. Nothing is saved. It returns the number of turns found and the first rows with their input, which is captured text: the key and the project must allow it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "dataset": {
+          "description": "A query dataset (name or id). Or give a kind.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "last_traces",
+            "task_traces",
+            "rql",
+            "auto"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "text": {
+          "description": "The RQL text of kind rql.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        }
+      }
+    },
+    "annotations": {
+      "title": "Preview a query dataset",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_list_scorers",
+    "title": "List the scorer library",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to see the scorers that an eval can use. A scorer is a check or a judge. It returns the scorers of the project, the pre-defined scorers with their settings, and the scorers that an eval holds. Each one says if an eval trial can run it, and why not.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List the scorer library",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "evals_get_history",
+    "title": "Read the runs of an eval",
+    "description": "Sandbox evals, not the run_eval fix gate: use this tool to see how the score of one eval changed over its runs. It returns each run, the newest first, with its dataset, runtime version, scorers, params, score and delta against the baseline of the eval. It also returns the pass rate of each scorer in each run, the oldest first.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "eval": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The name or the id of an eval. evals_list gives them."
+        }
+      },
+      "required": [
+        "eval"
+      ]
+    },
+    "annotations": {
+      "title": "Read the runs of an eval",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
     }
   },
   {

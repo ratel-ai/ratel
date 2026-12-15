@@ -4,7 +4,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { resolveConfig } from "@/config";
 import { createRemoteSandboxBuilder } from "@/lib/adapters/oss/remote-sandbox-builder";
 import type { SandboxBuilderPort, SandboxBuildTools } from "@/lib/contracts/sandbox-builder";
 import { emptyTarball } from "@/lib/contracts/sandbox-builder.contract";
@@ -23,7 +22,6 @@ import { createDrizzleSecretStore } from "@/lib/views/sandboxes/adapters/drizzle
 import { createDrizzleVersionStore } from "@/lib/views/sandboxes/adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "@/lib/views/sandboxes/adapters/drizzle-vm-store";
 import { createLocalBundleStore } from "@/lib/views/sandboxes/adapters/local-bundle-store";
-import { sandboxesEnabledForProject, sandboxesOffForAll } from "@/lib/views/sandboxes/gate";
 import { runImageBuild } from "@/lib/views/sandboxes/image-build-job";
 import {
   handleCreateVersion,
@@ -79,7 +77,6 @@ import { listSandboxBuilds, startSandboxBuild } from "./view";
  */
 const NOW = new Date("2026-11-30T09:00:00Z");
 const SHA = "d".repeat(40);
-const ON = resolveConfig({ env: { FF_EVALS: "1" } });
 const SEALING = Buffer.alloc(32, 9);
 const BUNDLE = tarGz([{ name: "manifest.json", body: "[]" }]);
 const NOTES = [{ name: "lookup_order", source: "code" as const, notes: "Ids start with A." }];
@@ -183,7 +180,6 @@ scriptAgent(vms);
 /** `ratel push` with this key, as the builder runs it, through the real push API. */
 async function push(key: string, config: Record<string, unknown> = CONFIG): Promise<string> {
   const deps = {
-    offForAll: () => sandboxesOffForAll({ config: ON, port: undefined, edition: "Ratel OSS" }),
     authenticate: () =>
       resolveProjectFromBearer(
         new Request("http://x", { headers: { authorization: `Bearer ${key}` } }),
@@ -210,8 +206,6 @@ async function push(key: string, config: Record<string, unknown> = CONFIG): Prom
           touchApiKey: async () => {},
         },
       ),
-    enabled: (projectId) =>
-      sandboxesEnabledForProject(projectId, { config: ON, port: undefined, edition: "Ratel OSS" }),
     organizationIdOf: async () => ORGANIZATION_ID,
     versions: () => createDrizzleVersionStore(t.db),
     bundles: () => bundles,
@@ -264,7 +258,6 @@ async function prepare(versionId: string) {
       organizationIdOf: async () => ORGANIZATION_ID,
       callbackUrl: () => "https://ratel.example",
       sealingKey: () => ({ ok: true, key: SEALING }),
-      enabled: async () => true,
       now: () => new Date(),
       every: () => () => {},
     },
@@ -947,9 +940,6 @@ test("a running build job is live while its builder phase is within its time, so
 /** The push pipeline of the core in process, on the test's database and bundle store. */
 function pipeline(): PushPipelineDeps {
   return {
-    offForAll: () => sandboxesOffForAll({ config: ON, port: undefined, edition: "Ratel OSS" }),
-    enabled: (projectId) =>
-      sandboxesEnabledForProject(projectId, { config: ON, port: undefined, edition: "Ratel OSS" }),
     organizationIdOf: async () => ORGANIZATION_ID,
     versions: () => createDrizzleVersionStore(t.db),
     bundles: () => bundles,

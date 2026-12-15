@@ -68,7 +68,7 @@ export default async function OnboardingPage({
     );
   }
   // The flow's steps beside the naming step, while the project does not exist yet.
-  const namingTotal = (await readNamingFlow({ organizationId: organization.id })).steps.length;
+  const namingTotal = (await readNamingFlow()).steps.length;
   const port = composition.workspaceName;
   // The workspace's name beside the project's, prefilled, when this person is the one to name it
   // (`workspaceNameAsked`); null otherwise.

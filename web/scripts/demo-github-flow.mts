@@ -45,7 +45,7 @@ import { gzipSync } from "node:zlib";
 import type { ModelMessage, ToolSet } from "ai";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { getConfig, resetConfigForTests, resolveConfig } from "@/config";
+import { getConfig, resetConfigForTests } from "@/config";
 import { LOCAL_ORGANIZATION_ID } from "@/lib/adapters/oss/session";
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import type { CardDto } from "@/lib/agents/cards/dto";
@@ -179,7 +179,6 @@ import { createDrizzleVersionStore } from "@/lib/views/sandboxes/adapters/drizzl
 import { createDrizzleVmStore } from "@/lib/views/sandboxes/adapters/drizzle-vm-store";
 import { createLocalBundleStore } from "@/lib/views/sandboxes/adapters/local-bundle-store";
 import { createLocalDockerProvider } from "@/lib/views/sandboxes/adapters/local-docker-provider";
-import { sandboxesEnabledForProject, sandboxesOffForAll } from "@/lib/views/sandboxes/gate";
 import { runImageBuild } from "@/lib/views/sandboxes/image-build-job";
 import {
   handleCreateVersion,
@@ -211,7 +210,6 @@ const ORGANIZATION = DEMO_DATABASE_URL ? LOCAL_ORGANIZATION_ID : ORGANIZATION_ID
 const ORIGIN = "https://app.ratel.sh";
 const NOW = Date.now();
 const SEALING = Buffer.alloc(32, 7);
-const ON = resolveConfig({ env: { FF_EVALS: "1" } });
 const useDocker =
   !process.argv.includes("--no-docker") &&
   spawnSync("docker", ["info", "--format", "{{.ID}}"], { timeout: 15_000 }).status === 0;
@@ -578,7 +576,6 @@ function builtConfig(tools: string[]) {
 /** `ratel push` with the build's own key, as the builder runs it, through the real push API. */
 async function pushVersion(key: string, tools: string[]) {
   const deps = {
-    offForAll: () => sandboxesOffForAll({ config: ON, port: undefined, edition: "Ratel OSS" }),
     authenticate: () =>
       resolveProjectFromBearer(
         new Request("http://x", { headers: { authorization: `Bearer ${key}` } }),
@@ -610,8 +607,6 @@ async function pushVersion(key: string, tools: string[]) {
           touchApiKey: async () => {},
         },
       ),
-    enabled: (projectId: string) =>
-      sandboxesEnabledForProject(projectId, { config: ON, port: undefined, edition: "Ratel OSS" }),
     organizationIdOf: async () => ORGANIZATION,
     versions: () => createDrizzleVersionStore(db),
     bundles: () => bundles,
@@ -738,7 +733,6 @@ function prepareImage(versionId: string) {
       organizationIdOf: async () => ORGANIZATION,
       callbackUrl: () => ORIGIN,
       sealingKey: () => ({ ok: true, key: SEALING }),
-      enabled: async () => true,
       now: () => new Date(),
       every: () => () => {},
     },
@@ -805,7 +799,6 @@ function experiments(): ExperimentDeps {
     library: fakeLibrary(),
     experiments: createDrizzleExperimentStore(db),
     sandboxes: {
-      enabled: async () => true,
       listVersions: async () => [],
       getVersion: (_projectId, id) => versionSummary(id),
       // The trials run in the sandbox later; the demo scores them (see `scoreTrials`).
@@ -1923,7 +1916,6 @@ async function runWatch(started: StartedRun, now: Date, model: DemoModel) {
               ? {}
               : {
                   operations: () => [],
-                  evalsEnabled: async () => false,
                   repositoriesEnabled: async () => true,
                 },
           ),

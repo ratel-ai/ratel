@@ -21,9 +21,9 @@ off by default. Set them in the install's `.env`, then run `docker compose up -d
 | Feature | Switch |
 |---|---|
 | The agents: cards and their Slack buttons, the chat with the bot in Slack | `FF_AGENTS=1`, plus Claude: `ANTHROPIC_API_KEY`, or `ANTHROPIC_BACKEND=bedrock` |
-| Sandboxes and Evals | `FF_EVALS=1` |
 
 `RATEL_EXPERIMENTAL_FEATURES=1` turns them all on at once. With a switch off, its pages answer 404.
+Sandboxes and Evals have no switch: they work once a VM service is set ([Sandboxes](#sandboxes)).
 GitHub repositories have no switch: they work once the GitHub App's `GITHUB_*` settings are set
 ([Connect your GitHub repositories](../github-repositories.md)).
 
@@ -98,8 +98,8 @@ pages that a person opens in the browser, so they keep the login.
 ## Sandboxes
 
 A sandbox runs a version of your agent in a VM, for evals and before/after checks. Sandboxes and
-Evals are behind `FF_EVALS=1` (or `RATEL_EXPERIMENTAL_FEATURES=1`). With it off, their pages answer
-404. Ratel needs a VM service for them. Choose one with `SANDBOX_PROVIDER`:
+Evals have no switch, but Ratel needs a VM service for them. Without one, a push or a run answers
+`not_configured`, and the Sandboxes page says what to set. Choose one with `SANDBOX_PROVIDER`:
 
 | `SANDBOX_PROVIDER` | Needs | Use |
 |---|---|---|
@@ -172,7 +172,7 @@ A self-hosted install can use some services of Ratel Cloud over HTTPS with a Rat
 
 | Setting | Part |
 |---|---|
-| `FF_AGENTS`, `FF_EVALS`, `RATEL_EXPERIMENTAL_FEATURES` | Turn the features on |
+| `FF_AGENTS`, `RATEL_EXPERIMENTAL_FEATURES` | Turn the features on |
 | `RATEL_SECRET_KEY` | Slack alerts, Slack app, GitHub App |
 | `APP_PUBLIC_URL`, `BASE_URL` | Slack app, sandbox callback |
 | `SLACK_URL` | Slack app (GovSlack only) |

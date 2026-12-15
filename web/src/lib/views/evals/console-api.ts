@@ -30,9 +30,9 @@ import { runHref } from "./paths";
 import type { RecentTurn } from "./recent-turns";
 
 /**
- * The session routes of the Datasets and Evals pages. Each one checks the member, the `evals`
- * flag and a support session, then calls the action that the MCP operation calls too
- * (`actions.ts`). A row from a trace copies captured text: the project must let Ratel read it.
+ * The session routes of the Datasets and Evals pages. Each one checks the member and a support
+ * session, then calls the action that the MCP operation calls too (`actions.ts`). A row from a
+ * trace copies captured text: the project must let Ratel read it.
  */
 export type ConsoleApiDeps = MemberAccessDeps & {
   /** The trace picker: the newest closed turns, with their ask when captured text is readable. */
@@ -57,7 +57,6 @@ const STATUS: Record<ActionRefusal, number> = {
   no_content_access: 403,
   not_fixed: 409,
   changed: 409,
-  sandboxes_off: 409,
   not_ready: 409,
   no_cases: 409,
   too_many_running: 429,

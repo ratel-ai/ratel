@@ -26,7 +26,6 @@ CI (`.github/workflows/ci.yml`) runs all of the above on every PR through the si
 
 ```
 web/                           # @ratel/platform: the console and APIs (code in web/src)
-mcp-apps/                      # @ratel/mcp-apps: the MCP Apps views, built for web/'s MCP server
 packages/
 ├── brand/                     # @ratel/brand: palette, fonts and logo assets
 └── design-system/             # @ratel/design-system: semantic tokens and UI primitives
@@ -65,11 +64,11 @@ For features that aren't frontend-only, implement on the backend first, with the
 
 ## Web and MCP parity
 
-What a person can do in the console, an agent can do through MCP, and it sees the same views.
+What a person can do in the console, an agent can do through MCP.
 
-- **Build:** each console feature has MCP operations (`web/src/lib/mcp/operations/`) that call the same actions as the console's server actions, behind the same flag and access check. Its main views have MCP App views (`mcp-apps/views/`). The parity test (`web/src/lib/mcp/operations/monitoring/parity.test.ts`, with its map in `parity.ts` beside it) covers the feature's module: it fails for a console action without an operation. Write one test of the shared operation, not one per surface.
-- **Proof:** a PR shows the MCP path next to the web path: a recording or transcript of an agent using the operations, and a screenshot of each MCP App view.
-- **Review:** a missing operation, a missing view, a module the parity test does not cover, or a proof without the MCP path is a finding.
+- **Build:** each console feature has MCP operations (`web/src/lib/mcp/operations/`) that call the same actions as the console's server actions, behind the same flag and access check. The parity test (`web/src/lib/mcp/operations/monitoring/parity.test.ts`, with its map in `parity.ts` beside it) covers the feature's module: it fails for a console action without an operation. Write one test of the shared operation, not one per surface.
+- **Proof:** a PR shows the MCP path next to the web path: a recording or transcript of an agent using the operations.
+- **Review:** a missing operation, a module the parity test does not cover, or a proof without the MCP path is a finding.
 
 ## SDKs
 

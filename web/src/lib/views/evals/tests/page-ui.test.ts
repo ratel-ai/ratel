@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
-import { judgeSettings } from "@/app/(console)/(evals-gate)/project/[projectId]/evals-pages";
+import { judgeSettings } from "@/app/(console)/(evals)/project/[projectId]/evals-pages";
 import { DatasetsList } from "@/components/console/evals/DatasetsList";
 import { DatasetView } from "@/components/console/evals/DatasetView";
 import { EvalDialog } from "@/components/console/evals/EvalDialog";
@@ -12,23 +12,19 @@ import { RunView } from "@/components/console/evals/RunView";
 import { SaveAsEvalCase } from "@/components/console/evals/SaveAsEvalCase";
 import { ScoreChart } from "@/components/console/evals/ScoreChart";
 import { TrialPanel } from "@/components/console/evals/TrialPanel";
-import { resolveConfig } from "@/config";
 import { composition } from "@/lib/composition/ports";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import type { Trial } from "../domain/experiment";
 import { pairedTrials } from "../domain/paired-trials";
-import { evalsEnabledForProject, evalsOffForAll, evalsOrganizationIds } from "../gate";
 import type { DialogData } from "../pages-load";
 import { runPageModel } from "../run-page";
 import { scoreChart } from "../score-chart";
 import { run } from "./runs";
 
 const NOW = "2026-11-27T10:00:00.000Z";
-const labels = (evalsPage: boolean) =>
-  flattenNav(consoleNav({ projectId: PROJECT_ID, additions: [], evalsPage })).map(
-    ({ label }) => label,
-  );
+const labels = () =>
+  flattenNav(consoleNav({ projectId: PROJECT_ID, additions: [] })).map(({ label }) => label);
 const Nothing = () => null;
 /** The judge settings section of an edition, as Cloud fills the slot. */
 const JudgeSettings = ({ projectId }: { projectId: string }) =>
@@ -40,33 +36,24 @@ const DIALOG: DialogData = {
   tasks: [],
 };
 
-test("evals are off by default, and FF_EVALS=1 turns them on", async () => {
-  assert.equal(await evalsEnabledForProject("p1", { config: resolveConfig() }), false);
-  assert.equal(evalsOffForAll({ config: resolveConfig(), port: undefined }), true);
-  const config = resolveConfig({ env: { FF_EVALS: "1" } });
-  assert.equal(await evalsEnabledForProject("p1", { config }), true);
-  assert.deepEqual(await evalsOrganizationIds([{ id: "o1" }], { config }), ["o1"]);
+test("the rail has Evals and Datasets", () => {
+  for (const label of ["Evals", "Datasets"]) assert.ok(labels().includes(label), label);
 });
 
-test("the rail has Evals and Datasets only with the flag on", () => {
-  for (const label of ["Evals", "Datasets"]) {
-    assert.ok(labels(true).includes(label), label);
-    assert.ok(!labels(false).includes(label), label);
-  }
-});
-
-test("the turn page shows the action behind the flag, and the pages are under the gated layout", () => {
-  const source = (path: string) =>
-    readFileSync(
-      fileURLToPath(new URL(`../../../../app/(console)/${path}`, import.meta.url)),
-      "utf8",
-    );
-  const page = source("project/[projectId]/traces/turns/[turnId]/page.tsx");
+test("the turn page shows the action outside a support session and with the content opt-in", () => {
+  const page = readFileSync(
+    fileURLToPath(
+      new URL(
+        "../../../../app/(console)/project/[projectId]/traces/turns/[turnId]/page.tsx",
+        import.meta.url,
+      ),
+    ),
+    "utf8",
+  );
   assert.match(
     page,
-    /evalsEnabledForProject\(project\.id\)\) &&\s*!\(await isRestrictedBySupportSession\(\)\) &&\s*\(await contentOptIn\(project\.id\)\);\s*const saveAction = canSave \? \(?\s*<SaveAsEvalCase/,
+    /const canSave = !\(await isRestrictedBySupportSession\(\)\) && \(await contentOptIn\(project\.id\)\);\s*const saveAction = canSave \? \(?\s*<SaveAsEvalCase/,
   );
-  assert.match(source("(evals-gate)/project/[projectId]/layout.tsx"), /notFound\(\)/);
 });
 
 test("save as eval case is one button on the turn page and on the run panel; the dialog opens on a click", () => {

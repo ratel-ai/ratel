@@ -13,8 +13,6 @@ import {
 import { getThemeChoice } from "@/lib/console/theme/server";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { productName } from "@/lib/platform/product-name";
-import { evalsOrganizationIds } from "@/lib/views/evals/gate";
-import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
 /**
  * The console's rail and page. Nothing is awaited but the request's cookie: the frame (the rail's
@@ -94,20 +92,13 @@ async function readSession(ui: EditionUi | undefined, scope: Scope): Promise<She
   };
 }
 
-/** The organization gates and the edition's hidden nav all need only the organizations: one wait. */
+/** The edition's hidden nav needs only the organizations. */
 async function readSwitches(
   ui: EditionUi | undefined,
   organizations: ShellSession["organizations"],
 ): Promise<ShellSwitches> {
-  const [sandboxOrganizations, evalsOrganizations, hiddenOrganizationNav] = await Promise.all([
-    sandboxOrganizationIds(organizations),
-    evalsOrganizationIds(organizations),
-    hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
-  ]);
   return {
-    hiddenOrganizationNav,
-    sandboxOrganizations,
-    evalsOrganizations,
+    hiddenOrganizationNav: await hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
   };
 }
 

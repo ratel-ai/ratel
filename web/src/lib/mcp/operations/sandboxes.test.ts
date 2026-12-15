@@ -5,6 +5,7 @@ import { type DispatchSuccess, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { buildRegistry } from "@/lib/mcp/registry";
 import type { SandboxRun, SandboxVersionDetail, StartRunOptions } from "@/lib/views/sandboxes";
+import { NOT_CONFIGURED_REASON } from "@/lib/views/sandboxes/image-build-job";
 import { type SandboxOperationDeps, sandboxOperations } from "./sandboxes";
 
 /**
@@ -104,7 +105,6 @@ function run(overrides: Partial<SandboxRun> = {}): SandboxRun {
 
 function fakeDeps(overrides: Partial<SandboxOperationDeps> = {}): SandboxOperationDeps {
   return {
-    enabled: async () => true,
     listVersions: async (projectId) => (projectId === PROJECT ? [version()] : []),
     getVersion: async (projectId, id) =>
       projectId === PROJECT && id === VERSION ? version() : null,
@@ -153,20 +153,10 @@ const PARAMS: Record<string, Record<string, unknown>> = {
 
 // — Listing and flag ——————————————————————————————————————————————————————————
 
-test("sandboxes: the tools are listed only when the one flag evals is on for the caller", () => {
-  const on = assembleOperations({ evals: true }).map((operation) => operation.id);
-  const off = assembleOperations({ evals: false }).map((operation) => operation.id);
-  for (const id of IDS) {
-    assert.ok(on.includes(id), `${id} is listed with the flag on`);
-    assert.ok(!off.includes(id), `${id} is not listed with the flag off`);
-  }
-  assert.ok(
-    on.some((id) => id.startsWith("evals_")),
-    "the eval tools come with the same flag",
-  );
-  for (const ids of [off, assembleOperations().map((operation) => operation.id)]) {
-    assert.ok(!ids.some((id) => id.startsWith("sandbox_") || id.startsWith("evals_")));
-  }
+test("sandboxes: the sandbox and eval tools are listed for every caller", () => {
+  const ids = assembleOperations().map((operation) => operation.id);
+  for (const id of IDS) assert.ok(ids.includes(id), `${id} is listed`);
+  assert.ok(ids.some((id) => id.startsWith("evals_")));
 });
 
 test("sandboxes: only sandbox_run mutates, and read-only assembly drops it", () => {
@@ -174,26 +164,11 @@ test("sandboxes: only sandbox_run mutates, and read-only assembly drops it", () 
     .filter((operation) => operation.mutates)
     .map((operation) => operation.id);
   assert.deepEqual(mutating, ["sandbox_run"]);
-  const readOnly = assembleOperations({ evals: true, includeWrites: false });
+  const readOnly = assembleOperations({ includeWrites: false });
   assert.ok(!readOnly.some((operation) => operation.id === "sandbox_run"));
 });
 
 for (const id of IDS) {
-  test(`sandboxes: ${id} refuses a project with the flag off`, async () => {
-    const asked: string[] = [];
-    const result = failure(
-      await call(id, PARAMS[id] ?? {}, {
-        enabled: async (projectId) => {
-          asked.push(projectId);
-          return false;
-        },
-      }),
-    );
-    assert.equal(result.error, "forbidden");
-    assert.match(result.message, /Sandboxes are not on for this project/);
-    assert.deepEqual(asked, [PROJECT]);
-  });
-
   test(`sandboxes: ${id} refuses another project than the one of the key`, async () => {
     const result = failure(await call(id, { ...PARAMS[id], projectId: OTHER_PROJECT }));
     assert.equal(result.error, "forbidden");
@@ -439,6 +414,25 @@ test("sandbox_run: a version that is not ready is a conflict with the reason", a
   assert.equal(result.error, "conflict");
   assert.equal(result.reason, "not_ready");
   assert.match(result.message, /preparing/);
+});
+
+test("sandbox_run: a deployment with no sandbox provider is unavailable and says it is not configured", async () => {
+  const result = failure(
+    await call(
+      "sandbox_run",
+      { versionId: VERSION, input: {} },
+      {
+        startRun: async () => ({
+          ok: false,
+          reason: "not_configured",
+          message: NOT_CONFIGURED_REASON,
+        }),
+      },
+    ),
+  );
+  assert.equal(result.error, "unavailable");
+  assert.equal(result.reason, "not_configured");
+  assert.match(result.message, /not configured on this deployment/);
 });
 
 // — sandbox_get_run ———————————————————————————————————————————————————————————

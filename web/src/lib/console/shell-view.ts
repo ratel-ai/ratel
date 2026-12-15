@@ -37,10 +37,6 @@ export type ShellSession = {
 export type ShellSwitches = {
   /** The edition's `hiddenOrganizationNav` paths, per organization slug. */
   hiddenOrganizationNav: Record<string, readonly string[]>;
-  /** The organizations with `sandboxes` on: their rail shows Sandboxes. */
-  sandboxOrganizations?: readonly string[];
-  /** The organizations with `evals` on: their rail shows Evals. */
-  evalsOrganizations?: readonly string[];
 };
 
 /** The edition's pages in the rail: known before anything is read. */
@@ -103,8 +99,6 @@ export function shellRail(
   pathname: string,
 ): ShellRail {
   const { organization, organizationSlug, project } = scope;
-  const on = (ids: readonly string[] | undefined) =>
-    Boolean(organization && ids?.includes(organization.id));
   const organizationNav = visibleOrganizationNav(
     nav.organizationNav,
     (organizationSlug && switches.hiddenOrganizationNav[organizationSlug]) || [],
@@ -115,8 +109,6 @@ export function shellRail(
     additions: nav.editionNav,
     organizationAdditions: organizationNav,
     projectGroups: nav.projectNav,
-    sandboxPage: on(switches.sandboxOrganizations),
-    evalsPage: on(switches.evalsOrganizations),
   });
   const organizationItems = project
     ? consoleNav({

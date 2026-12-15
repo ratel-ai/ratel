@@ -1,7 +1,7 @@
 /**
  * The two number formats every page shares, on the product's rules (DESIGN.md,
  * Numbers): whole percents and counts with grouping. On their own, with no
- * imports, so anything that only prints a number (an MCP Apps view) can use
+ * imports, so anything that only prints a number can use
  * the console's formatter without loading the claim templates in `claims.ts`,
  * which re-exports both.
  *

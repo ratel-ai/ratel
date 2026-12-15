@@ -260,7 +260,6 @@ function depsOf(db: any, traces: TraceSource): ExperimentDeps {
     library: fakeLibrary(),
     experiments: createDrizzleExperimentStore(db),
     sandboxes: {
-      enabled: async () => true,
       listVersions: async () => [VERSION],
       getVersion: async () => VERSION,
       startRun: async () => {

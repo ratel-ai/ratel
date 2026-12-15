@@ -9,8 +9,7 @@ import type { TraceSession } from "@/lib/views/session-chat/trace-session";
 
 /**
  * The props of one run's full-trace view, for the code under lib/ that builds them: the trace
- * page's loader (`trace-view-props.ts`), get_trace's MCP view (`lib/mcp/operations/observability.ts`)
- * and the content-free copy (`without-captured-text.ts`).
+ * page's loader (`trace-view-props.ts`).
  *
  * Owned, no upstream counterpart (ADR-0004): upstream declares these in
  * `components/traces/v2/TraceView.tsx` and imports them from lib/; here lib/ never imports the
@@ -61,8 +60,8 @@ export interface TraceViewProps {
   /** The session this turn is part of, and its turns (RC-472). */
   session?: TraceSession | null;
   /**
-   * Read the run's raw spans from the app's raw route (views redesign). Off in an MCP view, which
-   * cannot reach the app's routes: the span pane keeps the stored spans, as when the read fails.
+   * Read the run's raw spans from the app's raw route (views redesign). Off, the span pane keeps
+   * the stored spans, as when the read fails.
    */
   fetchRaw?: boolean;
   /**

@@ -1,7 +1,7 @@
 /**
  * Every setting and feature flag of the app, read in one place (zfig over zod). A setting comes
  * from the environment, from a JSON config file, or from both: `CONFIG_PATH` names the file, whose
- * shape is the nested keys below (`{ "database": { "url": "..." }, "flags": { "evals": true } }`).
+ * shape is the nested keys below (`{ "database": { "url": "..." }, "flags": { "rqlClickhouse": true } }`).
  * Precedence: env > file > default. A blank env value reads as unset. An invalid value fails with
  * a `ConfigError` that names the key and its env variable; a `CONFIG_PATH` that names no file fails
  * too. Defaults live in `config-defaults.ts`, which is also the browser's config.
@@ -94,10 +94,6 @@ const headerKey = configured.refine(
 
 /** The env variable of each core flag; its file key is `flags.<key>`. */
 const FLAG_ENV = {
-  /** MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. */
-  mcpApps: "FF_MCP_APPS",
-  /** Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). */
-  evals: "FF_EVALS",
   /** RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. */
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
   /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */
@@ -185,13 +181,13 @@ export const CONFIG_SCHEMA = schema({
     ),
   },
   /**
-   * Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the
-   * opt-in one (`evals`); a flag's own value comes first.
+   * Open-source edition only: turns on every flag of the flag table of docs/console.md. A flag's own
+   * value comes first.
    */
   experimentalFeatures: setting("RATEL_EXPERIMENTAL_FEATURES", flagValue, D.experimentalFeatures),
   /**
    * Each core flag: `true` or `false` forces it. Unset, the edition decides (its `featureFlags`
-   * port); without one, the open-source default (docs/console.md, "Features and flags"), else off.
+   * port); without one, `experimentalFeatures` in the open-source edition, else off.
    */
   flags: Object.fromEntries(
     Object.entries(FLAG_ENV).map(([key, env]) => [key, optional(env, flagValue)]),

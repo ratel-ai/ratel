@@ -168,7 +168,6 @@ export async function setup({ provider, work }: LocalDocker) {
     organizationIdOf: async () => ORGANIZATION_ID,
     callbackUrl: () => "http://127.0.0.1:9",
     sealingKey: () => ({ ok: true, key: KEY }),
-    enabled: async () => true,
     now: () => new Date(),
     every: () => () => {},
   };

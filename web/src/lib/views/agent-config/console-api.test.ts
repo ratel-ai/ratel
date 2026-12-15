@@ -36,7 +36,6 @@ function deps(
       organization: { id: "org-1" },
       role: "member",
     }),
-    enabled: async () => true,
     isRestricted: async () => false,
     actions: () =>
       ({

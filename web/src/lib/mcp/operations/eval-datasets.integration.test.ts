@@ -42,7 +42,6 @@ async function setup(over: Partial<EvalDatasetsDeps> = {}) {
   const { db } = await createEvalsDb();
   const experiments = createDrizzleExperimentStore(db);
   const deps: EvalDatasetsDeps = {
-    enabled: async () => true,
     datasets: () => createDrizzleDatasetStore(db),
     evals: () => createDrizzleEvalStore(db),
     library: () => fakeLibrary(),
@@ -98,15 +97,13 @@ function failure(result: Awaited<ReturnType<typeof dispatchOperation>>) {
   return result as Extract<typeof result, { ok: false }>;
 }
 
-test("the dataset tools are listed only with the evals flag, and only the create, add and remove tools mutate", () => {
-  const on = assembleOperations({ evals: true });
-  const off = assembleOperations({ evals: false }).map(({ id }) => id);
+test("the dataset tools are listed, and only the create, add and remove tools mutate", () => {
+  const on = assembleOperations();
   for (const id of IDS) {
     assert.ok(
       on.some((operation) => operation.id === id),
       `${id} is listed`,
     );
-    assert.ok(!off.includes(id), `${id} is not listed with the flag off`);
   }
   assert.deepEqual(
     on.filter(({ id, mutates }) => IDS.includes(id) && mutates).map(({ id }) => id),
@@ -230,9 +227,6 @@ test("the scorer library, the runs of an eval, and the refusals of the flag and 
   const refused = failure(await call("evals_create_dataset", { name: "x" }, readOnly));
   assert.equal(refused.error, "forbidden");
   assert.match(refused.message, /evals:write/);
-  const { call: off } = await setup({ enabled: async () => false });
-  const flag = failure(await off("evals_list_datasets", {}));
-  assert.deepEqual([flag.error, flag.reason], ["forbidden", "evals_off"]);
 });
 
 test("a row is removed from a fixed dataset of the project, and a query has no row", async () => {

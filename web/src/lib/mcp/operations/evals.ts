@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CHECK_OPERATORS } from "@/lib/contracts/check";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
-import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
+import type { McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, needsPerson, notFound } from "@/lib/mcp/errors";
 import {
   contentWithheldHint,
@@ -90,7 +90,6 @@ import {
 import { advance, consoleApiDeps, experimentDeps } from "@/lib/views/evals/experiment-deps";
 import { caseCounts, runFields, trialsByCase } from "@/lib/views/evals/experiment-view";
 import type { StartExperimentResult } from "@/lib/views/evals/experiments";
-import { evalsEnabledForProject, evalsOrganizationIds } from "@/lib/views/evals/gate";
 import type { Baseline } from "@/lib/views/evals/ports/baseline-store";
 import type { CaseStore, NewCase } from "@/lib/views/evals/ports/case-store";
 import type { EvalStore, NewEval } from "@/lib/views/evals/ports/eval-store";
@@ -106,15 +105,13 @@ import { getRun, type SandboxRun } from "@/lib/views/sandboxes";
  * once, decision `rows-count-at-once`), start an eval run (an experiment) against a sandbox
  * version, read it, and compare it with a baseline. Ids start
  * with `evals_`: `run_eval`, `get_eval`, `get_experiment` and `create_experiment` are taken by the
- * improvement loop. They are listed only for a caller with the `evals` flag, and each call checks
- * the flag for its project again.
+ * improvement loop.
  *
  * An eval run takes minutes. `evals_start_run` returns its id at once, with a hint to poll
  * `evals_get_run`. Captured text (inputs, outputs, judge reasons) follows the content rule of
  * `content-access.ts`: an API key reads it only with the content permission and the project opt-in.
  */
 export interface EvalsOperationDeps {
-  enabled(projectId: string): Promise<boolean>;
   /** The newest first. With an eval, only its dataset. */
   listCases(projectId: string, evalId?: string): Promise<EvalCase[]>;
   /** The oldest first. */
@@ -187,7 +184,6 @@ const TEXT_CHARS = 2_000;
 const INPUT_CHARS = 1_000;
 
 const defaultDeps: EvalsOperationDeps = {
-  enabled: (projectId) => evalsEnabledForProject(projectId),
   listCases: (projectId, evalId) => createDrizzleCaseStore(getDb()).list(projectId, evalId),
   listEvals: (projectId) => createDrizzleEvalStore(getDb()).list(projectId),
   getEval: (projectId, evalId) => createDrizzleEvalStore(getDb()).get(projectId, evalId),
@@ -334,7 +330,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireEvals(deps, ctx.projectId);
         return {
           data: { guide: EVALS_SETUP_GUIDE },
           hint: "Follow the steps in order. Ask the person before step 1 changes their code, and never ask them for a secret value.",
@@ -353,7 +348,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireEvals(deps, ctx.projectId);
         const [evals, cases] = await Promise.all([
           deps.listEvals(ctx.projectId),
           deps.listCases(ctx.projectId),
@@ -395,7 +389,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, eval: evalParam }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const definition = await findEval(deps, ctx.projectId, params.eval);
         if (!definition) throw notFound("eval");
         const [cases, readable] = await Promise.all([
@@ -483,7 +476,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
           ),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         if (params.dataset !== undefined && params.datasetQuery !== undefined) {
           throw invalidParams("Give dataset or datasetQuery, not both.", [
             { path: "datasetQuery", message: "Give dataset or datasetQuery, not both." },
@@ -553,7 +545,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
         scorers: z.array(anyScorerParam).min(1).max(20).optional(),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const found = await findEvalOf(deps, ctx.projectId, params.eval);
         if (!found) throw notFound("eval");
         const version = currentVersion(found);
@@ -626,7 +617,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
         eval: evalParam.optional().describe("Only the dataset of this eval (its name or id)."),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const definition = params.eval ? await findEval(deps, ctx.projectId, params.eval) : null;
         if (params.eval && !definition) throw notFound("eval");
         const read = capRows(await deps.listCases(ctx.projectId, definition?.id), CASES_SHOWN);
@@ -660,7 +650,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, caseId: caseIdParam }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const evalCase = await deps.getCase(ctx.projectId, params.caseId);
         if (!evalCase) throw notFound("eval case");
         const readable = await deps.mayReadContent(ctx);
@@ -739,7 +728,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
           ),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const made = await caseSource(deps, ctx, params);
         const content = caseContentSchema.safeParse(storable(made.content));
         if (!content.success) throw contentRefusal(content.error);
@@ -848,7 +836,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
           .describe("Library scorers for this run only (one eval), in place of the eval's."),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         if (params.eval !== undefined && params.evals !== undefined) {
           throw invalidParams("Give eval or evals, not both.", [
             { path: "evals", message: "Give eval or evals, not both." },
@@ -954,7 +941,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireEvals(deps, ctx.projectId);
         const [experiments, baseline] = await Promise.all([
           deps.listExperiments(ctx.projectId, LIST_LIMIT),
           deps.getBaseline(ctx.projectId),
@@ -997,7 +983,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, runId: runIdParam }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const experiment = await waitForEnd(
           deps,
           ctx.projectId,
@@ -1046,7 +1031,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
         trialId: uuidParam().describe("The id of a trial. evals_get_run gives the trial ids."),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const experiment = await deps.getExperiment(ctx.projectId, params.runId);
         const trial =
           experiment && (await deps.trials(experiment.id)).find(({ id }) => id === params.trialId);
@@ -1100,7 +1084,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
           .describe("The eval run to compare with. Omit it to use the pinned baseline."),
       }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const compared = params.baselineRunId
           ? await compareTwo(deps, ctx.projectId, params.runId, params.baselineRunId)
           : await pinnedComparison(deps, ctx.projectId, params.runId);
@@ -1128,7 +1111,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       apiKeyScope: "evals:write",
       params: z.object({ ...projectScoped, runId: runIdParam }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         const result = await deps.pinBaseline(ctx.projectId, params.runId, requester(ctx.auth));
         if (!result.ok) {
           if (result.reason === "not_found") throw notFound("eval run");
@@ -1155,7 +1137,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       apiKeyScope: "evals:write",
       params: z.object({ ...projectScoped, runId: runIdParam }),
       async execute(ctx, params) {
-        await requireEvals(deps, ctx.projectId);
         if (!(await deps.unpinBaseline(ctx.projectId, params.runId))) {
           throw notFound("pinned baseline run");
         }
@@ -1166,17 +1147,6 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       },
     }),
   ];
-}
-
-/** Whether the eval tools are listed for a caller. A failed decision hides them. */
-export async function evalsForCaller(auth: McpAuthContext): Promise<boolean> {
-  try {
-    if (isProjectBound(auth)) return await evalsEnabledForProject(auth.projectId);
-    const organizations = auth.memberships.map(({ organizationId }) => ({ id: organizationId }));
-    return (await evalsOrganizationIds(organizations)).length > 0;
-  } catch {
-    return false;
-  }
 }
 
 // — Helpers ——————————————————————————————————————————————————————————————————
@@ -1191,13 +1161,6 @@ type Compared = {
   baseline: Experiment;
   candidate: Experiment;
 };
-
-async function requireEvals(deps: EvalsOperationDeps, projectId: string): Promise<void> {
-  if (await deps.enabled(projectId)) return;
-  throw new McpOperationError("forbidden", "Evals are not on for this project.", {
-    reason: "evals_off",
-  });
-}
 
 /** Waits a short time for a running eval run to end. A call is limited to 60 seconds. */
 async function waitForEnd(
@@ -1478,7 +1441,6 @@ function contentRefusal(error: z.ZodError): McpOperationError {
 }
 
 const START_REFUSAL = {
-  sandboxes_off: "forbidden",
   not_found: "not_found",
   not_ready: "conflict",
   no_cases: "conflict",

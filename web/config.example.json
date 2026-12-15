@@ -14,7 +14,7 @@
   "ingest": { "maxIndexedPropertiesPerProject": 20 },
   "experimentalFeatures": false,
   "flags": {
-    "mcpApps": false
+    "rqlClickhouse": false
   },
   "traceSignals": {
     "windowDays": 30,

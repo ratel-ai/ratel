@@ -60,10 +60,13 @@ test("marks nest under the request span, and under each other", async () => {
       "console.scope",
       async () => {
         await Promise.all([
-          timed("flag.enabled", async () => true, { tracer, attributes: { "flag.key": "evals" } }),
+          timed("flag.enabled", async () => true, {
+            tracer,
+            attributes: { "flag.key": "rqlClickhouse" },
+          }),
           timed("flag.enabled", async () => false, {
             tracer,
-            attributes: { "flag.key": "mcpApps" },
+            attributes: { "flag.key": "rqlClickhouseShadow" },
           }),
         ]);
       },
@@ -86,7 +89,10 @@ test("marks nest under the request span, and under each other", async () => {
     assert.equal(flag.parentSpanContext?.spanId, scope.spanContext().spanId);
     assert.equal(flag.spanContext().traceId, request.spanContext().traceId);
   }
-  assert.deepEqual(flags.map((flag) => flag.attributes["flag.key"]).sort(), ["evals", "mcpApps"]);
+  assert.deepEqual(flags.map((flag) => flag.attributes["flag.key"]).sort(), [
+    "rqlClickhouse",
+    "rqlClickhouseShadow",
+  ]);
 });
 
 test("a failure marks the span with the error's type only, and still throws", async () => {

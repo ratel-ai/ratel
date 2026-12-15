@@ -274,7 +274,6 @@ function sourceBuildDeps(): SourceBuildDeps {
           organizationIdOf: async () => ORGANIZATION_ID,
           callbackUrl: () => ORIGIN,
           sealingKey: () => ({ ok: true, key: SEALING }),
-          enabled: async () => true,
           now: () => new Date(),
           every: () => () => {},
         },
@@ -465,7 +464,6 @@ function experiments(): ExperimentDeps {
     library: fakeLibrary(),
     experiments: createDrizzleExperimentStore(db),
     sandboxes: {
-      enabled: async () => true,
       listVersions: async () => [],
       getVersion: (_projectId, id) => versionSummary(id),
       // The trials run in the sandbox later; the demo scores them (see `scoreTrials`).

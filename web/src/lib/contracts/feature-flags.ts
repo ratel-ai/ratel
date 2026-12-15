@@ -10,10 +10,6 @@
 
 /** Every switch the core reads, by its semantic key. */
 export const CORE_FLAGS = [
-  "mcpApps",
-  // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
-  // organization.
-  "evals",
   // Owner: berca (RTL-2168, ADR-0025 stage 4). RQL runs on ClickHouse for the tables of
   // `synthesis/rql/domain/engine.ts`; alert runs stay on Postgres. Needs a ClickHouse URL and the RQL
   // password. Remove with the Postgres side of RQL (stage 6).
@@ -24,18 +20,6 @@ export const CORE_FLAGS = [
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];
-
-/**
- * D4 (RTL-1080): the switches on by default in the open-source edition, without a port. They need
- * no setting to work.
- */
-export const OSS_DEFAULT_ON: readonly CoreFlag[] = ["mcpApps"];
-
-/**
- * The switches that need settings of their own, each named by its own `FF_*` only:
- * `experimentalFeatures` leaves them off, and their pages say what to set.
- */
-export const OSS_OPT_IN: readonly CoreFlag[] = ["evals"];
 
 /** Who asks. Each part is optional: a background job knows its project only. */
 export type FlagSubject = {

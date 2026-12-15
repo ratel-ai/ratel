@@ -96,9 +96,8 @@ export interface TraceViewProps {
   /** The commit that produced this trace, under its numbers. */
   commit?: ReactNode;
   /**
-   * Read the run's raw spans from the app's raw route (views redesign). Off in
-   * an MCP view, which cannot reach the app's routes: the span pane keeps the
-   * stored spans, as when the read fails.
+   * Read the run's raw spans from the app's raw route (views redesign). Off, the span pane keeps
+   * the stored spans, as when the read fails.
    */
   fetchRaw?: boolean;
   /**
@@ -460,7 +459,7 @@ export function TraceView(props: TraceViewProps) {
 
 /**
  * The run's raw spans from `otlp_raw_exports`, fetched once. A failed read
- * leaves the pane on the stored spans; so does `enabled` false (an MCP view).
+ * leaves the pane on the stored spans; so does `enabled` false.
  */
 function useTraceRaw(
   projectId: string,

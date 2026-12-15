@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type ConfigOverride, resolveConfig } from "@/config";
-import { CORE_FLAGS, OSS_DEFAULT_ON, OSS_OPT_IN } from "@/lib/contracts/feature-flags";
+import { CORE_FLAGS } from "@/lib/contracts/feature-flags";
 import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
-import {
-  experimentalFeatureEnabled,
-  featureEnabled,
-  featureOffForAll,
-  showsTurnOnState,
-} from "@/lib/platform/experimental-features";
+import { experimentalFeatureEnabled, featureEnabled } from "@/lib/platform/experimental-features";
 
 // These tests read a migrated ClickHouse: the migration check is `readiness.integration.test.ts`.
 setClickHouseReadinessForTest(true);
@@ -44,23 +39,14 @@ test("its own flag turns it on in either edition, and only it", () => {
   }
 });
 
-test("D4: a fresh open-source install has MCP Apps on", () => {
+test("a fresh open-source install has every switch off", () => {
   assert.deepEqual(
     CORE_FLAGS.filter((flag) => experimentalFeatureEnabled(flag, ready(), OSS)),
-    ["mcpApps"],
+    [],
   );
-  assert.deepEqual([...OSS_DEFAULT_ON], ["mcpApps"]);
 });
 
-test("D4: each default is a forced value away from off", () => {
-  for (const flag of OSS_DEFAULT_ON)
-    assert.equal(
-      experimentalFeatureEnabled(flag, settings({ flags: { [flag]: false } }), OSS),
-      false,
-    );
-});
-
-test("D4: Cloud without a port keeps every switch off unless forced", () => {
+test("Cloud without a port keeps every switch off unless forced", () => {
   for (const flag of CORE_FLAGS) {
     assert.equal(experimentalFeatureEnabled(flag, ready(), CLOUD), false, flag);
     assert.equal(
@@ -71,20 +57,7 @@ test("D4: Cloud without a port keeps every switch off unless forced", () => {
   }
 });
 
-test("D4: evals is on only by its own flag", () => {
-  for (const flag of OSS_OPT_IN) {
-    assert.equal(
-      experimentalFeatureEnabled(flag, settings({ experimentalFeatures: true }), OSS),
-      false,
-    );
-    assert.equal(
-      experimentalFeatureEnabled(flag, settings({ flags: { [flag]: true } }), OSS),
-      true,
-    );
-  }
-});
-
-test("experimentalFeatures turns every other feature on in the open-source edition", () => {
+test("experimentalFeatures turns every feature on in the open-source edition", () => {
   const config = ready({ experimentalFeatures: true });
   for (const flag of ["rqlClickhouse", "rqlClickhouseShadow"] as const) {
     assert.equal(experimentalFeatureEnabled(flag, config, OSS), true);
@@ -119,26 +92,6 @@ test("Cloud ignores experimentalFeatures", () => {
   );
 });
 
-test("a page behind a switch that is off says what to set only on an open-source install that left it unset", () => {
-  const port = { enabled: async () => false };
-  const config = settings();
-  assert.equal(showsTurnOnState("evals", { config, edition: OSS, port: undefined }), true);
-  assert.equal(showsTurnOnState("evals", { config, edition: CLOUD, port: undefined }), false);
-  assert.equal(showsTurnOnState("evals", { config, edition: OSS, port }), false);
-  assert.equal(showsTurnOnState("evals", { config, edition: CLOUD, port }), false);
-  const forcedOff = settings({ flags: { evals: false } });
-  assert.equal(
-    showsTurnOnState("evals", { config: forcedOff, edition: OSS, port: undefined }),
-    false,
-  );
-});
-
-test("featureOffForAll: a default-on switch is not off for all, an opt-in one is", () => {
-  const deps = { config: settings(), edition: OSS, port: undefined };
-  assert.equal(featureOffForAll("mcpApps", deps), false);
-  assert.equal(featureOffForAll("evals", deps), true);
-});
-
 // RP-13: an edition may supply the switches through the optional `featureFlags` port.
 test("without a port, featureEnabled reads the configuration as experimentalFeatureEnabled does", async () => {
   const subject = { projectId: "p-1" };
@@ -163,16 +116,16 @@ test("with a port, the edition decides each switch for whoever asks", async () =
   const port = {
     async enabled(flag: string, subject: unknown) {
       asked.push([flag, subject]);
-      return flag === "mcpApps";
+      return flag === "rqlClickhouse";
     },
   };
   const subject = { organizationId: "org-1", projectId: "p-1", actor: "user_1" };
-  const deps = { config: settings(), edition: CLOUD, port };
-  assert.equal(await featureEnabled("mcpApps", subject, deps), true);
-  assert.equal(await featureEnabled("evals", subject, deps), false);
+  const deps = { config: ready(), edition: CLOUD, port };
+  assert.equal(await featureEnabled("rqlClickhouse", subject, deps), true);
+  assert.equal(await featureEnabled(FLAG, subject, deps), false);
   assert.deepEqual(asked, [
-    ["mcpApps", subject],
-    ["evals", subject],
+    ["rqlClickhouse", subject],
+    [FLAG, subject],
   ]);
 });
 
@@ -182,16 +135,16 @@ test("with a port, a value the configuration forces comes first, either way", as
   const off = { enabled: async () => false };
   const subject = {};
   assert.equal(
-    await featureEnabled("evals", subject, {
-      config: settings({ flags: { evals: true } }),
+    await featureEnabled(FLAG, subject, {
+      config: ready({ flags: { [FLAG]: true } }),
       edition: CLOUD,
       port: off,
     }),
     true,
   );
   assert.equal(
-    await featureEnabled("evals", subject, {
-      config: settings({ flags: { evals: false } }),
+    await featureEnabled(FLAG, subject, {
+      config: ready({ flags: { [FLAG]: false } }),
       edition: CLOUD,
       port: on,
     }),
@@ -207,17 +160,17 @@ test("with a port, a failed read is off", async () => {
     },
   };
   assert.equal(
-    await featureEnabled("evals", {}, { config: settings(), edition: CLOUD, port: broken }),
+    await featureEnabled(FLAG, {}, { config: ready(), edition: CLOUD, port: broken }),
     false,
   );
 });
 
-test("D4 leaves a port in charge: with a featureFlags port, the port decides even the open-source defaults", async () => {
+test("with a featureFlags port, the port decides in either edition", async () => {
   const on = { enabled: async () => true };
   const off = { enabled: async () => false };
   for (const edition of [OSS, CLOUD])
-    for (const flag of [...OSS_DEFAULT_ON, ...OSS_OPT_IN]) {
-      const deps = { config: settings({ experimentalFeatures: true }), edition };
+    for (const flag of CORE_FLAGS) {
+      const deps = { config: ready({ experimentalFeatures: true }), edition };
       assert.equal(
         await featureEnabled(flag, {}, { ...deps, port: off }),
         false,
@@ -227,11 +180,6 @@ test("D4 leaves a port in charge: with a featureFlags port, the port decides eve
         await featureEnabled(flag, {}, { ...deps, port: on }),
         true,
         `${edition} ${flag}`,
-      );
-      assert.equal(
-        featureOffForAll(flag, { ...deps, port: off }),
-        false,
-        "the port may turn it on",
       );
     }
 });
@@ -247,20 +195,20 @@ test("two decisions of the same flag and subject in one request ask the port onc
     },
   };
   const decisions = new Map<string, Promise<boolean>>();
-  const deps = { config: settings(), edition: CLOUD, port, decisions };
+  const deps = { config: ready(), edition: CLOUD, port, decisions };
   const [first, second] = await Promise.all([
-    featureEnabled("mcpApps", { organizationId: "org-1" }, deps),
-    featureEnabled("mcpApps", { organizationId: "org-1" }, deps),
+    featureEnabled(FLAG, { organizationId: "org-1" }, deps),
+    featureEnabled(FLAG, { organizationId: "org-1" }, deps),
   ]);
   assert.equal(first, true);
   assert.equal(second, true);
-  assert.equal(await featureEnabled("mcpApps", { organizationId: "org-1" }, deps), true);
-  assert.deepEqual(asked, [["mcpApps", { organizationId: "org-1" }]]);
+  assert.equal(await featureEnabled(FLAG, { organizationId: "org-1" }, deps), true);
+  assert.deepEqual(asked, [[FLAG, { organizationId: "org-1" }]]);
 
   // Another flag, or another subject, is its own decision.
-  await featureEnabled("evals", { organizationId: "org-1" }, deps);
-  await featureEnabled("mcpApps", { organizationId: "org-2" }, deps);
-  await featureEnabled("mcpApps", { organizationId: "org-1", actor: "user_1" }, deps);
+  await featureEnabled("rqlClickhouse", { organizationId: "org-1" }, deps);
+  await featureEnabled(FLAG, { organizationId: "org-2" }, deps);
+  await featureEnabled(FLAG, { organizationId: "org-1", actor: "user_1" }, deps);
   assert.equal(asked.length, 4);
 });
 
@@ -274,38 +222,21 @@ test("another request, or a caller with its own port and no decisions, asks agai
     },
   };
   const subject = { projectId: "p-1" };
-  const base = { config: settings(), edition: CLOUD, port };
-  await featureEnabled("evals", subject, { ...base, decisions: new Map() });
-  await featureEnabled("evals", subject, { ...base, decisions: new Map() });
-  await featureEnabled("evals", subject, base);
-  await featureEnabled("evals", subject, base);
+  const base = { config: ready(), edition: CLOUD, port };
+  await featureEnabled(FLAG, subject, { ...base, decisions: new Map() });
+  await featureEnabled(FLAG, subject, { ...base, decisions: new Map() });
+  await featureEnabled(FLAG, subject, base);
+  await featureEnabled(FLAG, subject, base);
   assert.equal(asked, 4);
-});
-
-test("organizationIdsWithFeature shares the request's decisions", async () => {
-  const { featureEnabled, organizationIdsWithFeature } = await import(
-    "@/lib/platform/experimental-features"
-  );
-  let asked = 0;
-  const port = {
-    async enabled(_flag: string, subject: { organizationId?: string }) {
-      asked += 1;
-      return subject.organizationId === "org-1";
-    },
-  };
-  const deps = { config: settings(), edition: CLOUD, port, decisions: new Map() };
-  const organizations = [{ id: "org-1" }, { id: "org-2" }];
-  assert.deepEqual(await organizationIdsWithFeature("mcpApps", organizations, deps), ["org-1"]);
-  assert.equal(await featureEnabled("mcpApps", { organizationId: "org-1" }, deps), true);
-  assert.equal(asked, 2);
 });
 
 // RTL-1770: a helper that passes the request's own getConfig() still shares the request's decisions.
 test("the rail's check and a page's check with getConfig() ask the port once in one request", async (t) => {
-  const { featureEnabled, organizationIdsWithFeature, setRequestFlagDecisionsForTests } =
-    await import("@/lib/platform/experimental-features");
+  const { featureEnabled, setRequestFlagDecisionsForTests } = await import(
+    "@/lib/platform/experimental-features"
+  );
   const { composition } = await import("@/lib/composition/ports");
-  const { getConfig } = await import("@/config");
+  const { getConfig, resetConfigForTests } = await import("@/config");
   const asked: unknown[] = [];
   const ports = composition as { featureFlags?: unknown };
   const previous = ports.featureFlags;
@@ -316,22 +247,32 @@ test("the rail's check and a page's check with getConfig() ask the port once in 
     },
   };
   const restore = setRequestFlagDecisionsForTests(new Map());
+  // The switch needs ClickHouse: this process's config gets the settings it reads.
+  const env = { CLICKHOUSE_URL: "http://localhost:8123", CLICKHOUSE_RQL_PASSWORD: "x" };
+  const saved = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  resetConfigForTests();
   t.after(() => {
     ports.featureFlags = previous;
     restore();
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    resetConfigForTests();
   });
-  if (getConfig().flags.mcpApps !== undefined) {
-    return t.skip("mcpApps is forced here");
+  if (getConfig().flags[FLAG] !== undefined) {
+    return t.skip(`${FLAG} is forced here`);
   }
 
   const subject = { organizationId: "org-1" };
-  assert.deepEqual(await organizationIdsWithFeature("mcpApps", [{ id: "org-1" }]), ["org-1"]);
-  assert.equal(await featureEnabled("mcpApps", subject), true);
-  assert.equal(await featureEnabled("mcpApps", subject, { config: getConfig() }), true);
-  assert.deepEqual(asked, [["mcpApps", subject]]);
+  assert.equal(await featureEnabled(FLAG, subject), true);
+  assert.equal(await featureEnabled(FLAG, subject), true);
+  assert.equal(await featureEnabled(FLAG, subject, { config: getConfig() }), true);
+  assert.deepEqual(asked, [[FLAG, subject]]);
 
   // Another config is not the request's: it asks for itself.
-  await featureEnabled("mcpApps", subject, { config: settings() });
+  await featureEnabled(FLAG, subject, { config: ready() });
   assert.equal(asked.length, 2);
 });
 
@@ -352,10 +293,10 @@ test("each decision's span names its flag and its subject", async () => {
   const restore = setPerfPrinter((line) => lines.push(line), true);
   try {
     await featureEnabled(
-      "evals",
+      FLAG,
       { organizationId: "org-1" },
       {
-        config: settings(),
+        config: ready(),
         edition: CLOUD,
         port: { enabled: async () => true },
       },
@@ -366,15 +307,13 @@ test("each decision's span names its flag and its subject", async () => {
   assert.equal(lines.length, 1);
   assert.match(
     lines[0] ?? "",
-    /^\[perf\] flag\.enabled [0-9.]+ ms flag\.key=evals flag\.subject=organization:org-1$/,
+    /^\[perf\] flag\.enabled [0-9.]+ ms flag\.key=rqlClickhouseShadow flag\.subject=organization:org-1$/,
   );
 });
 
 // RTL-2188: a switch that needs a part of the deployment is off without it, whatever forces it.
 test("the RQL switches are off without a ClickHouse URL and the RQL password", async () => {
-  const { deploymentCanRun, featureEnabled, featureOffForAll } = await import(
-    "@/lib/platform/experimental-features"
-  );
+  const { deploymentCanRun, featureEnabled } = await import("@/lib/platform/experimental-features");
   const subject = { projectId: "p-1" };
   const forced = { flags: { rqlClickhouse: true, rqlClickhouseShadow: true } } as const;
   for (const flag of ["rqlClickhouse", "rqlClickhouseShadow"] as const) {
@@ -391,7 +330,6 @@ test("the RQL switches are off without a ClickHouse URL and the RQL password", a
       );
       const port = { enabled: async () => true };
       assert.equal(await featureEnabled(flag, subject, { config, edition: CLOUD, port }), false);
-      assert.equal(featureOffForAll(flag, { config, port }), true);
     }
     const on = settings({ ...forced, ...CLICKHOUSE_READY });
     assert.equal(deploymentCanRun(flag, on), true);
@@ -404,5 +342,4 @@ test("the RQL switches are off without a ClickHouse URL and the RQL password", a
       true,
     );
   }
-  assert.equal(deploymentCanRun("mcpApps", settings()), true);
 });
