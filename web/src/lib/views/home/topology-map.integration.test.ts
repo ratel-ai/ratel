@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import type { getDb } from "@/lib/platform/db/client";
@@ -11,27 +10,18 @@ import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { readTopologyMap } from "./overview-reads";
 
 /**
- * The Overview map's read (`readTopologyMap`): the systems of the isometric map (here an LLM
- * provider) only with `isometricMap` on, and the agents' map still drawn when that extra read fails.
+ * The Overview map's read (`readTopologyMap`): the agents with the systems of the isometric map
+ * (here an LLM provider), and the agents' map still drawn when that extra read fails.
  */
 
 const ORGANIZATION = { id: "22222222-2222-4222-8222-222222222222", name: "Acme", slug: "acme" };
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const T0 = Date.parse("2026-11-10T00:00:00.000Z");
-const FLAG = "FF_ISOMETRIC_MAP";
-const saved = process.env[FLAG];
 
-afterEach(() => {
-  if (saved === undefined) delete process.env[FLAG];
-  else process.env[FLAG] = saved;
-  resetConfigForTests();
-});
-
-test("the map reads the LLM providers only with isometricMap on", async () => {
+test("the map reads the LLM providers", async () => {
   const { client, db } = await seeded();
   try {
-    assert.deepEqual(await kinds(db, "1"), ["agent", "llm"]);
-    assert.deepEqual(await kinds(db, "0"), ["agent"], "off, the map reads what it read before");
+    assert.deepEqual(await kinds(db), ["agent", "llm"]);
   } finally {
     await client.close();
   }
@@ -41,7 +31,7 @@ test("when the isometric map's extra read fails, the agents' map still draws", a
   const { client, db } = await seeded();
   try {
     await client.exec("alter table event_metrics rename to event_metrics_gone");
-    assert.deepEqual(await kinds(db, "1"), ["agent"]);
+    assert.deepEqual(await kinds(db), ["agent"]);
   } finally {
     await client.close();
   }
@@ -78,7 +68,7 @@ test("a linked MCP server has the repository of its code", async () => {
       ${server(2, PROJECT_ID, "gone", "missing")}
       ${server(3, OTHER, "theirs", "detected")}`);
     const repos = async () => {
-      const graph = await map(db, "1");
+      const graph = await map(db);
       return Object.fromEntries(
         graph.nodes.filter((node) => node.kind === "mcp").map((node) => [node.key, node.repo]),
       );
@@ -89,13 +79,11 @@ test("a linked MCP server has the repository of its code", async () => {
   }
 });
 
-async function kinds(db: ReturnType<typeof getDb>, flag: string): Promise<string[]> {
-  return (await map(db, flag)).nodes.map((node) => node.kind).sort();
+async function kinds(db: ReturnType<typeof getDb>): Promise<string[]> {
+  return (await map(db)).nodes.map((node) => node.kind).sort();
 }
 
-function map(db: ReturnType<typeof getDb>, flag: string) {
-  process.env[FLAG] = flag;
-  resetConfigForTests();
+function map(db: ReturnType<typeof getDb>) {
   return readTopologyMap({
     projectId: PROJECT_ID,
     organization: ORGANIZATION,
