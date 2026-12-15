@@ -400,7 +400,11 @@ const NO_TRACES: Partial<Omit<FocusedOverviewData, "lastEventAt">> = {
     sdk: null,
     health: null,
   },
-  topology: { nodes: [], edges: [], omitted: { agents: 0, servers: 0, providers: 0, clients: 0, atLeast: false } },
+  topology: {
+    nodes: [],
+    edges: [],
+    omitted: { agents: 0, servers: 0, providers: 0, clients: 0, atLeast: false },
+  },
   health: {
     href: HEALTH,
     windowDays: 7,
