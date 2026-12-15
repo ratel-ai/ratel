@@ -81,17 +81,24 @@ test("the seed replaces a project while a job rewrites its task rows: both finis
   const job = withProjectWrites(projectId, () =>
     replaceTaskOutcomes(projectId, [SESSION], [taskRow()], new Date(), workerDb),
   );
-  await atInsert;
-  // The seed: deletes the project, so its cascade meets the job's rows, then creates it again.
-  const seed = replaceProject(seedDb, {
-    organizationId: ORG,
-    slug: SLUG,
-    name: "Site Copilot",
-    isDemo: true,
-  });
-  await waitUntilALockWaits(`delete from "projects"%`);
-  open();
-  holdInsert = undefined;
+  let seed: Promise<unknown> = Promise.resolve();
+  try {
+    // A job that ends before its insert fails the test here, rather than leave it waiting.
+    const endedEarly = job.then(() => assert.fail("the job never reached its insert"));
+    endedEarly.catch(() => {}); // Rejects later on the good path too, when the job ends.
+    await Promise.race([atInsert, endedEarly]);
+    // The seed: deletes the project, so its cascade meets the job's rows, then creates it again.
+    seed = replaceProject(seedDb, {
+      organizationId: ORG,
+      slug: SLUG,
+      name: "Site Copilot",
+      isDemo: true,
+    });
+    await waitUntilALockWaits(`delete from "projects"%`);
+  } finally {
+    open();
+    holdInsert = undefined;
+  }
 
   const [jobOutcome, seedOutcome] = await Promise.allSettled([job, seed]);
   assert.equal(jobOutcome.status, "fulfilled", reasonOf(jobOutcome));

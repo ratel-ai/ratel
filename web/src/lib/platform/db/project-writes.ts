@@ -16,12 +16,14 @@ import { sql } from "drizzle-orm";
  * of its id.
  */
 
-/** The smallest surface the guard needs: drizzle's `transaction`, and `execute` on its handle. */
+/** What the guard runs its lock on: a transaction's `execute`, which returns the rows. */
+interface Executes {
+  execute(query: ReturnType<typeof sql>): Promise<{ rows: unknown[] }>;
+}
+
+/** The smallest surface the guard needs: drizzle's `transaction`. */
 interface Transactional {
-  transaction(
-    run: (tx: { execute(query: ReturnType<typeof sql>): Promise<unknown> }) => Promise<unknown>,
-    config?: unknown,
-  ): Promise<unknown>;
+  transaction(run: (tx: Executes) => Promise<unknown>, config?: unknown): Promise<unknown>;
 }
 
 const scope = new AsyncLocalStorage<string>();
@@ -58,12 +60,16 @@ export function guardProjectTransactions<D extends Transactional>(db: D): D {
 
 /**
  * Takes the project row in key-share mode until the transaction ends: the lock that the
- * transaction's foreign-key checks take anyway, taken before its first write. A project that
- * is gone locks nothing; the transaction's own writes then fail on the foreign key as before.
+ * transaction's foreign-key checks take anyway, taken before its first write.
+ *
+ * A lock that waited on a delete finds no row, also when the deleter created the project again
+ * under the same id (the seed's `replaceProject`): the statement reads the row it waited on, and
+ * that one is gone. The next statement sees the new row, so a second try locks it. When the
+ * project is still gone, nothing is locked and the transaction's own writes fail on the foreign
+ * key as before.
  */
-async function lockProjectRow(
-  tx: { execute(query: ReturnType<typeof sql>): Promise<unknown> },
-  projectId: string,
-): Promise<void> {
-  await tx.execute(sql`select 1 from projects where id = ${projectId}::uuid for key share`);
+async function lockProjectRow(tx: Executes, projectId: string): Promise<void> {
+  const lock = sql`select 1 from projects where id = ${projectId}::uuid for key share`;
+  const { rows } = await tx.execute(lock);
+  if (rows.length === 0) await tx.execute(lock);
 }
