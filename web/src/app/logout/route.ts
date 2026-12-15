@@ -6,6 +6,7 @@ import { crossSiteRequest, SESSION_COOKIE } from "@/lib/adapters/oss/accounts/ro
 import { deleteSession } from "@/lib/adapters/oss/accounts/store";
 import { OSS_EDITION } from "@/lib/composition";
 import { composition } from "@/lib/composition/ports";
+import { redirectTo } from "@/lib/platform/http/redirect";
 
 /**
  * Sign-out of the open-source console (ADR-0027): ends the session in the database, clears the
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest) {
   if (crossSiteRequest(request.headers)) return new NextResponse(null, { status: 403 });
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (token && accountsDbConfigured()) await deleteSession(accountsDb(), token);
-  const response = NextResponse.redirect(new URL("/login", request.url), 303);
+  const response = redirectTo("/login", 303);
   response.cookies.set(clearedSessionCookie(secureCookies(getConfig())));
   return response;
 }

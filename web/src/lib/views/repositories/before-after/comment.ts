@@ -1,4 +1,5 @@
 import type { CaseStatus, CompareRefusal, Comparison } from "@/lib/views/evals/domain/compare";
+import { runHref } from "@/lib/views/evals/paths";
 import type { AgentChange } from "./agents";
 import { type Check, type CheckRun, short } from "./check";
 
@@ -203,10 +204,8 @@ function evalTable(check: Check, comparisons: Comparisons, links: CommentLinks):
     "|---|---|---|---|",
     ...check.runs.map((run) => {
       const [before, after] = scores(run, comparisons[run.evalId] ?? null);
-      const name =
-        run.before && run.after
-          ? `[${cell(run.eval)}](${compareUrl(check, run, links)})`
-          : cell(run.eval);
+      const url = compareUrl(check, run, links);
+      const name = url ? `[${cell(run.eval)}](${url})` : cell(run.eval);
       const why = run.error ? `not run: ${run.error}` : (reasons.get(run.evalId) ?? []).join("; ");
       return `| ${name} | ${before} | ${after} | ${cell(why)} |`;
     }),
@@ -266,8 +265,17 @@ function footer(check: Check): string {
   return `<sub>Ratel comments on PRs that change an agent · PR #${check.pullRequest} · check \`${check.id}\`</sub>`;
 }
 
-export function compareUrl(check: Pick<Check, "projectId">, run: CheckRun, links: CommentLinks) {
-  return `${links.origin}/project/${check.projectId}/evals/experiments/${run.after}/compare?against=${run.before}`;
+/**
+ * The run page of the after run, compared with the before run, or null until both runs exist.
+ * Straight to the page: an old address would need a redirect, one hop more for each reader.
+ */
+export function compareUrl(
+  check: Pick<Check, "projectId">,
+  run: Pick<CheckRun, "evalId" | "before" | "after">,
+  links: CommentLinks,
+): string | null {
+  if (!run.before || !run.after) return null;
+  return `${links.origin}${runHref(check.projectId, run.evalId, run.after)}?against=${run.before}`;
 }
 
 /** The build page of the check's source build (`buildPageHref` of the console). */
