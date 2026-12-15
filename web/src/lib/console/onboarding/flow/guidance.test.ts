@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assembleOperations } from "@/lib/mcp/operations";
 import {
-  AGENT_HINT,
+  AGENT_INTRO,
   CONNECT_COMMAND,
   ONBOARDING_SETUP_GUIDE,
   STEP_GUIDANCE,
@@ -75,12 +75,9 @@ test("the sample is a person's step of the flow: it has no page in the project",
   );
 });
 
-test("the agent says one short line over each step: a sentence of at most nine words", () => {
-  for (const step of ONBOARDING_STEPS) {
-    const line = AGENT_HINT[step];
-    assert.ok(line.split(" ").length <= 9, `${step}: "${line}"`);
-    assert.equal((line.match(/[.!?]/g) ?? []).length, 1, `${step}: one sentence`);
-  }
+test("the agent introduces itself in one sentence", () => {
+  assert.equal((AGENT_INTRO.match(/[.!?]/g) ?? []).length, 1);
+  assert.ok(AGENT_INTRO.split(" ").length <= 13, AGENT_INTRO);
 });
 
 test("a step's title is at most five words", () => {

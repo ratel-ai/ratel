@@ -1,7 +1,6 @@
 import { readAgentCardAction } from "@/app/(console)/project/[projectId]/agent/card-actions";
 import { readSample } from "@/lib/agents/demo/sample";
 import { FAILING_TOOL, readSiteAgentFacts } from "@/lib/agents/demo/site-copilot";
-import { projectRoot } from "@/lib/console/navigation";
 import {
   guardRule,
   type SampleGuard,
@@ -32,22 +31,10 @@ export async function SampleStep({ organization, step, nextHref }: StepPanelProp
     sample?.projectId && sample.cardId && !sample.preparing
       ? await loadSampleLoop(sample.projectId, sample.cardId)
       : null;
-  const sampleHref = sample?.projectId ? projectRoot(sample.projectId) : null;
   return (
-    <StepPanelFrame
-      step={step}
-      done="You saw a finding, its fix and its guard."
-      donePreview={
-        sampleHref ? (
-          <a
-            href={sampleHref}
-            className="self-start text-sm text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
-          >
-            Open the sample project
-          </a>
-        ) : null
-      }
-    >
+    // No done note in place of the beats: the sample is the explanation of what Ratel does, so a
+    // person sees it also in a workspace where its card was decided before.
+    <StepPanelFrame step={{ ...step, state: step.state === "done" ? "todo" : step.state }}>
       {loop ? <SampleLoop {...loop} nextHref={nextHref} /> : <SamplePreparing />}
     </StepPanelFrame>
   );

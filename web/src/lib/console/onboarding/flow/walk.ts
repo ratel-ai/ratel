@@ -1,4 +1,10 @@
-import { isOnboardingStep, type OnboardingFlow, type OnboardingStepId, skippable } from "./steps";
+import {
+  isOnboardingStep,
+  ONBOARDING_STEPS,
+  type OnboardingFlow,
+  type OnboardingStepId,
+  skippable,
+} from "./steps";
 
 /**
  * How the console walks the flow: `/onboarding/<projectId>?step=<id>` shows one step at a time
@@ -75,6 +81,16 @@ export function flowHref(projectId: string): string {
   return `/onboarding/${encodeURIComponent(projectId)}`;
 }
 
+/**
+ * The closing screen of the first run (`?step=ready`): what is set, what happens next, and the
+ * way into the project. It is the walk's end and no step of the flow: nothing is done on it.
+ */
+export const READY = "ready";
+
+export function readyHref(projectId: string): string {
+  return `${flowHref(projectId)}?step=${READY}`;
+}
+
 /** A step's address in the console's flow. */
 export function flowStepHref(projectId: string, step: OnboardingStepId): string {
   return `${flowHref(projectId)}?step=${step}`;
@@ -119,9 +135,10 @@ export function dismissedSteps(flow: OnboardingFlow): OnboardingStepId[] {
 
 /**
  * The first trace is awaited: its step is still to do (a skipped one is not awaited) and the page
- * shows another step. The flow then says so in its pill, and the person goes on meanwhile.
+ * shows a step after it. The flow then says so in its pill, and the person goes on meanwhile. On
+ * a step before it (the sample) nothing is awaited yet: the person has not been asked for it.
  */
 export function awaitsFirstTrace(flow: OnboardingFlow, shown: OnboardingStepId): boolean {
-  if (shown === "traces") return false;
+  if (ONBOARDING_STEPS.indexOf(shown) <= ONBOARDING_STEPS.indexOf("traces")) return false;
   return flow.steps.some((step) => step.id === "traces" && step.state === "todo");
 }

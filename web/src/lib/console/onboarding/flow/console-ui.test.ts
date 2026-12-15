@@ -257,7 +257,7 @@ test("before the project exists, the flow counts every step but the hidden ones,
   assert.ok(!ids.includes("backfill"), "no backfill port: hidden");
   assert.ok(!ids.includes("sample"), "no sample card: hidden");
   assert.equal(ids.length, 9);
-  assert.equal(firstRun(flow).steps.length, 2, "the naming page's 1 / 2: the rest is for later");
+  assert.equal(firstRun(flow).steps.length, 3, "the naming page's 1 / 3: name, runs, dashboard");
 });
 
 test("the checklist lists the steps left and continues at the next one", () => {

@@ -9,8 +9,8 @@ import {
   OnboardingFlowView,
 } from "@/components/console/onboarding/flow/OnboardingFlowView";
 import { startStarterDrafts } from "@/components/console/onboarding/flow/starter-drafts";
-import { AGENT_HINT, STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
-import { flowHref } from "@/lib/console/onboarding/flow/walk";
+import { AGENT_INTRO, STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
+import { flowStepHref } from "@/lib/console/onboarding/flow/walk";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 
 /**
@@ -56,7 +56,8 @@ export function CreateProjectForm({
     if (!created) return;
     freshKeys.keep(created.id, { apiKey: created.apiKey, keyRevealable: created.keyRevealable });
     startStarterDrafts(created.id, description, name);
-    router.replace(flowHref(created.id));
+    // The walk goes step by step from here: the sample first, also in a workspace that saw it.
+    router.replace(flowStepHref(created.id, "sample"));
   }, [created, router, description, name]);
 
   // Until the next step's page lands, the form stays as it is, its button busy: the card then
@@ -72,7 +73,7 @@ export function CreateProjectForm({
       <OnboardingFlowView
         step="name"
         place={{ index: 1, total }}
-        guide={{ intro: true, text: AGENT_HINT.name }}
+        guide={{ intro: true, text: AGENT_INTRO }}
         panel={
           <form action={action} className="flex flex-col gap-8">
             {organization && <input type="hidden" name="organizationId" value={organization.id} />}

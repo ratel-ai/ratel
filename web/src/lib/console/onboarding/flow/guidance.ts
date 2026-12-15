@@ -144,23 +144,10 @@ export function stepHref(
 }
 
 /**
- * What the project agent says over each step of the console's flow: one short line, the one
- * reason the step is worth the person's time. A step has no other words above its content but
- * its title, so the line stays under ten words. The naming step's line is its introduction.
+ * What the project agent says when it introduces itself, on the naming step: the one line that
+ * says what Ratel is. The later steps carry a title and their content, with no line above.
  */
-export const AGENT_HINT: Readonly<Record<OnboardingStepId, string>> = {
-  name: "I watch your agent's runs and propose fixes.",
-  traces: "Now yours: send me your agent's runs.",
-  backfill: "Bring the runs you already traced elsewhere.",
-  sample: "This is what I do, on a sample agent.",
-  scorer: "Tell me what a good run looks like.",
-  alert: "Tell me when to call you.",
-  slack: "I post alerts and findings here.",
-  dashboards: "The figures you check, on one page.",
-  github: "I name the file and the line to fix.",
-  sandbox: "I test a change before you ship it.",
-  evals: "I compare each change against this run.",
-};
+export const AGENT_INTRO = "I read your agent's runs, find what goes wrong and propose the fix.";
 
 /** `onboarding_setup_guide`: how an agent walks the flow. A test checks every tool it names. */
 export const ONBOARDING_SETUP_GUIDE = `# Set up Ratel for an agent

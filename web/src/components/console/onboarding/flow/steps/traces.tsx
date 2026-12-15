@@ -1,3 +1,4 @@
+import { CircleCheck } from "lucide-react";
 import { ApiKeyCta } from "@/components/console/settings/ApiKeyCta";
 import { RunTimeline } from "@/components/console/traces/RunTimeline";
 import { composition } from "@/lib/composition";
@@ -43,16 +44,53 @@ export async function TracesStep({ project, step, nextHref, ratelUrl, ingestUrl 
         })
       : null,
   ]);
+  const setup = (
+    <TracesSetup
+      projectId={project.id}
+      projectName={project.name}
+      serviceName={project.slug}
+      ratelUrl={ratelUrl}
+      ingestUrl={ingestUrl}
+      importHref={composition.backfillState ? flowStepHref(project.id, "backfill") : null}
+      keyNote={
+        <p className="text-xs text-fg-subtle">
+          The key goes in <code className="font-mono text-fg-muted">{QUICKSTART_KEY_ENV}</code>.{" "}
+          <ApiKeyCta
+            projectId={project.id}
+            hasApiKey={hasApiKey}
+            className="text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
+          />
+        </p>
+      }
+    />
+  );
+  // A test trace proves the address and the key, and connects nothing: the ways in stay, under
+  // the note that it arrived.
+  if (done && trace?.test) {
+    return (
+      <StepPanelFrame step={{ ...step, state: "todo" }}>
+        <div className="flex flex-col gap-5">
+          <p className="flex items-start gap-2 text-ui text-fg-muted">
+            <CircleCheck
+              aria-hidden
+              strokeWidth={1.75}
+              className="mt-px size-4 shrink-0 text-success"
+            />
+            Test trace in. Now connect your agent.
+          </p>
+          {setup}
+        </div>
+      </StepPanelFrame>
+    );
+  }
   return (
     <StepPanelFrame
       step={step}
-      done={
-        trace?.test ? "Test trace in: the address and the key work." : "Your first trace is in."
-      }
+      done="Your first trace is in."
       donePreview={
         trace ? (
           <div className="flex flex-col gap-5">
-            {trace.timeline && !trace.test ? (
+            {trace.timeline ? (
               <RunTimeline timeline={trace.timeline} compact summary={false} />
             ) : null}
             <TraceCheckList
@@ -65,24 +103,7 @@ export async function TracesStep({ project, step, nextHref, ratelUrl, ingestUrl 
       }
     >
       <div className="flex flex-col gap-5">
-        <TracesSetup
-          projectId={project.id}
-          projectName={project.name}
-          serviceName={project.slug}
-          ratelUrl={ratelUrl}
-          ingestUrl={ingestUrl}
-          importHref={composition.backfillState ? flowStepHref(project.id, "backfill") : null}
-          keyNote={
-            <p className="text-xs text-fg-subtle">
-              The key goes in <code className="font-mono text-fg-muted">{QUICKSTART_KEY_ENV}</code>.{" "}
-              <ApiKeyCta
-                projectId={project.id}
-                hasApiKey={hasApiKey}
-                className="text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
-              />
-            </p>
-          }
-        />
+        {setup}
         <TracesWait projectId={project.id} nextHref={nextHref} />
       </div>
     </StepPanelFrame>

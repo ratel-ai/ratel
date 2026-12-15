@@ -4,14 +4,13 @@
  * scorer...); only a skip is stored (`store.ts`). The console's /onboarding and the MCP operations
  * (`onboarding_status`) read the same model.
  *
- * The first run is three screens, and it explains before it asks. A person who just signed up
- * does not know yet what Ratel is, so the sample comes right after the name: a finding, its fix
- * and its guard on the sample project, which is the explanation. Then the one thing Ratel cannot
- * work without, the person's own runs: a first trace, by the way that fits where the agent is
- * today, and an import of the runs traced elsewhere where the edition has one. The run ends
- * there. Everything else is for later (`LATER_STEPS`), from the Overview's checklist once runs
- * are in: a dashboard, an alert and a scorer mean little before there are runs to draw, watch and
- * grade, and Slack, GitHub, the sandbox and evals each need a setup of their own.
+ * The first run explains before it asks, and never ends on a dead end. A person who just signed
+ * up does not know yet what Ratel is, so the sample comes right after the name: a finding, its
+ * fix and its guard on the sample project, which is the explanation. Then the one thing Ratel
+ * cannot work without, the person's own runs: a first trace, by the way that fits where the
+ * agent is today, and an import of the runs traced elsewhere where the edition has one. Then a
+ * dashboard, and an alert once a run is in (an alert watches runs: before there is one it has
+ * nothing to watch). The rest is for later (`LATER_STEPS`), from the Overview's checklist.
  */
 
 export const ONBOARDING_STEPS = [
@@ -31,13 +30,12 @@ export const ONBOARDING_STEPS = [
 export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number];
 
 /**
- * The steps that are not part of the first run. The console's /onboarding ends before them; the
- * Overview's checklist and `onboarding_status` still list them, and each opens in the flow by its
- * address.
+ * The steps that are never part of the first run: a scorer asks for a judgment a new person
+ * cannot make yet, and Slack, GitHub, the sandbox and evals each need a setup of their own. The
+ * console's /onboarding ends before them; the Overview's checklist and `onboarding_status` still
+ * list them, and each opens in the flow by its address.
  */
 export const LATER_STEPS: ReadonlySet<OnboardingStepId> = new Set([
-  "dashboards",
-  "alert",
   "scorer",
   "slack",
   "github",
@@ -106,10 +104,14 @@ export function deriveFlow(
 
 /**
  * The first run of a flow: its steps without the ones for later, with its own next step and its
- * own end. The console's /onboarding walks this.
+ * own end. The alert step is in it only once the first trace is in. The console's /onboarding
+ * walks this.
  */
 export function firstRun(flow: OnboardingFlow): OnboardingFlow {
-  const steps = flow.steps.filter((step) => !laterStep(step.id));
+  const tracesIn = flow.steps.some((step) => step.id === "traces" && step.state === "done");
+  const steps = flow.steps.filter(
+    (step) => !laterStep(step.id) && (step.id !== "alert" || tracesIn),
+  );
   return {
     steps,
     next: steps.find((step) => step.state === "todo")?.id ?? null,

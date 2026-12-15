@@ -10,6 +10,8 @@ import {
   flowHref,
   flowLevel,
   flowStepHref,
+  READY,
+  readyHref,
   selectStep,
   stepAfter,
   stepBefore,
@@ -191,19 +193,27 @@ test("a dismissed step that later gets its data reads as done, and the checklist
   assert.equal(checklistVisible(later), false);
 });
 
-test("the first trace is awaited on every other step while its step is to do, not when skipped", () => {
-  const waiting = deriveFlow({ name: "done", traces: "todo", sample: "todo" }, new Set());
-  assert.equal(awaitsFirstTrace(waiting, "sample"), true);
+test("the first trace is awaited on the steps after its own while it is to do, not when skipped", () => {
+  const facts = { name: "done", sample: "todo", traces: "todo", dashboards: "todo" } as const;
+  const waiting = deriveFlow(facts, new Set());
+  assert.equal(awaitsFirstTrace(waiting, "dashboards"), true);
   assert.equal(awaitsFirstTrace(waiting, "traces"), false);
-  const skipped = deriveFlow({ name: "done", traces: "todo", sample: "todo" }, new Set(["traces"]));
-  assert.equal(awaitsFirstTrace(skipped, "sample"), false);
-  const arrived = deriveFlow({ name: "done", traces: "done", sample: "todo" }, new Set());
-  assert.equal(awaitsFirstTrace(arrived, "sample"), false);
+  assert.equal(awaitsFirstTrace(waiting, "sample"), false, "not asked for yet on a step before");
+  const skipped = deriveFlow(facts, new Set(["traces"]));
+  assert.equal(awaitsFirstTrace(skipped, "dashboards"), false);
+  const arrived = deriveFlow({ ...facts, traces: "done" }, new Set());
+  assert.equal(awaitsFirstTrace(arrived, "dashboards"), false);
 });
 
-test("the first run's walk ends on the person's runs: its places count without the steps for later", () => {
+test("the first run's walk ends on the dashboard while the first trace is awaited", () => {
   const first = firstRun(flowOf(ALL));
-  assert.deepEqual(stepPlace(first, "traces"), { index: 2, total: 2 });
-  assert.equal(stepAfter(first, "traces"), null, "the first run ends on the runs");
-  assert.equal(selectStep(first, "dashboards"), "traces", "a later step is not in the first run");
+  assert.deepEqual(stepPlace(first, "dashboards"), { index: 3, total: 3 });
+  assert.equal(stepAfter(first, "traces"), "dashboards", "later goes on, never out of the walk");
+  assert.equal(stepAfter(first, "dashboards"), null);
+  assert.equal(selectStep(first, "scorer"), "traces", "a later step is not in the first run");
+});
+
+test("the closing screen has its own address", () => {
+  assert.equal(readyHref("p-1"), "/onboarding/p-1?step=ready");
+  assert.equal(selectStep(firstRun(flowOf(ALL)), READY), "traces", "it is no step of the flow");
 });

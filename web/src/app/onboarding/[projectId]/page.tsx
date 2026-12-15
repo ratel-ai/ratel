@@ -10,24 +10,28 @@ import { OnboardingFlowView } from "@/components/console/onboarding/flow/Onboard
 import { StepActions } from "@/components/console/onboarding/flow/StepActions";
 import { StepSeen } from "@/components/console/onboarding/flow/StepSeen";
 import { STEP_PANELS } from "@/components/console/onboarding/flow/steps";
+import { ReadyActions, ReadyPanel } from "@/components/console/onboarding/flow/steps/ready";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
 import { projectRoot } from "@/lib/console/navigation";
-import { AGENT_HINT, RUNNING_LABEL, stepHref } from "@/lib/console/onboarding/flow/guidance";
+import { readFirstLook } from "@/lib/console/onboarding/flow/first-look";
+import { RUNNING_LABEL, stepHref } from "@/lib/console/onboarding/flow/guidance";
 import { flowForMember } from "@/lib/console/onboarding/flow/member";
+import { readyRows, readyTitle } from "@/lib/console/onboarding/flow/ready";
 import {
   firstRun,
   isOnboardingStep,
-  laterStep,
   type OnboardingFlow,
   type OnboardingStepId,
   skippable,
 } from "@/lib/console/onboarding/flow/steps";
+import { firstTraceRead } from "@/lib/console/onboarding/flow/trace-preview";
 import {
   awaitsFirstTrace,
-  flowHref,
   flowLevel,
   flowStepHref,
+  READY,
+  readyHref,
   selectStep,
   stepAfter,
   stepBefore,
@@ -36,6 +40,7 @@ import {
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { apiUrl, BASE_URL } from "@/lib/platform/app-config";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
 
 export const metadata = { title: "Set up your project" };
 
@@ -62,20 +67,78 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
   const whole = await flowForMember(project, user.externalId);
   if (!whole) notFound();
 
-  // The first run ends before the steps for later (sandbox, evals). One of them asked for by its
-  // address (the Overview's checklist links it) shows in the whole flow.
+  // The page walks the first run. A step outside it, asked for by its address (the Overview's
+  // checklist links it), shows in the whole flow.
   const requested = (await searchParams).step;
   const asked = Array.isArray(requested) ? requested[0] : requested;
-  const flow = isOnboardingStep(asked) && laterStep(asked) ? whole : firstRun(whole);
+  const first = firstRun(whole);
+  const outside =
+    isOnboardingStep(asked) &&
+    !first.steps.some((step) => step.id === asked) &&
+    whole.steps.some((step) => step.id === asked);
+  const flow = outside ? whole : first;
+  const ui = await composition.ui?.();
+  // The edition's backdrop follows the flow; it draws over the core's light, under the card.
+  const Backdrop = ui?.OnboardingArt?.Backdrop ?? OnboardingBackground;
+  const dashboard = projectRoot(project.id);
+
+  // The first run's closing screen: what is set, and the way into the project.
+  if (asked === READY) {
+    const last = first.steps.at(-1)?.id ?? "name";
+    const tracesIn = whole.steps.some((step) => step.id === "traces" && step.state === "done");
+    const distinctId = `project:${project.id}`;
+    const [look, trace] = tracesIn
+      ? await Promise.all([
+          loadOrFallback({
+            operation: "onboarding_first_look",
+            distinctId,
+            fallback: null,
+            load: () => readFirstLook(project.id),
+          }),
+          loadOrFallback({
+            operation: "onboarding_trace_preview",
+            distinctId,
+            fallback: null,
+            load: () => firstTraceRead(project.id),
+          }),
+        ])
+      : [null, null];
+    // The console's test trace proves the address: the agent itself is still to connect.
+    const testOnly = trace?.test ?? false;
+    return withConsoleAccessGate(
+      <>
+        <div className="fixed inset-0 -z-10">
+          <Backdrop level={1} step={last} />
+        </div>
+        <OnboardingFlowView
+          step={READY}
+          place={{ index: first.steps.length, total: first.steps.length }}
+          panel={
+            <ReadyPanel
+              title={readyTitle(whole, testOnly)}
+              rows={readyRows({ id: project.id, name: project.name }, whole, testOnly)}
+              look={testOnly ? null : look}
+            />
+          }
+          actions={
+            <ReadyActions prevHref={flowStepHref(project.id, last)} projectHref={dashboard} />
+          }
+        />
+        <BackgroundPill current={READY} trace={traceWatch(whole, null, project.id)} work={[]} />
+      </>,
+    );
+  }
+
+  // The walk ends on the closing screen; a step outside the first run ends in the project.
+  const end = outside ? null : readyHref(project.id);
   const selected = selectStep(flow, requested);
   const state = flow.steps.find((step) => step.id === selected)?.state ?? "todo";
   const before = stepBefore(flow, selected);
   const after = stepAfter(flow, selected);
   const Panel = STEP_PANELS[selected];
-  const ui = await composition.ui?.();
-  // The edition's backdrop follows the flow; it draws over the core's light, under the card.
-  const Backdrop = ui?.OnboardingArt?.Backdrop ?? OnboardingBackground;
-  const dashboard = projectRoot(project.id);
+  // The sample shows its beats again in a workspace that saw them: its row then offers to pass
+  // it by, as for a step to do.
+  const actionsState = selected === "sample" && state === "done" ? "todo" : state;
 
   // Gated here, not only in the layout: the layout's gate does not hold back this page's payload.
   return withConsoleAccessGate(
@@ -87,14 +150,12 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
       <OnboardingFlowView
         step={selected}
         place={stepPlace(flow, selected)}
-        guide={{ intro: false, text: AGENT_HINT[selected] }}
         panel={
           <Panel
             project={{ id: project.id, name: project.name, slug: project.slug }}
             organization={organization}
             step={{ id: selected, state }}
-            // After the last step the person starts working: the project, not the flow again.
-            nextHref={after ? flowStepHref(project.id, after) : dashboard}
+            nextHref={after ? flowStepHref(project.id, after) : (end ?? dashboard)}
             consoleHref={stepHref(selected, {
               projectId: project.id,
               organizationSlug: organization.slug,
@@ -107,12 +168,12 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
           <StepActions
             projectId={project.id}
             step={selected}
-            state={state}
+            state={actionsState}
             // The traces step is not skipped from here: its own action goes on while the trace
             // is awaited, and the pill below follows it.
             skippable={skippable(selected) && selected !== "traces"}
             prevHref={before ? flowStepHref(project.id, before) : null}
-            nextHref={after ? flowStepHref(project.id, after) : null}
+            nextHref={after ? flowStepHref(project.id, after) : end}
             dashboardHref={dashboard}
           />
         }
@@ -135,10 +196,12 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
 /** The first trace as the pill follows it: awaited from another step, or in. */
 function traceWatch(
   flow: OnboardingFlow,
-  shown: OnboardingStepId,
+  /** Null on the closing screen, which is no step. */
+  shown: OnboardingStepId | null,
   projectId: string,
 ): TraceWatch | null {
   const href = flowStepHref(projectId, "traces");
+  if (shown === null) return null;
   if (awaitsFirstTrace(flow, shown)) return { projectId, state: "awaited", href };
   const arrived = flow.steps.some((step) => step.id === "traces" && step.state === "done");
   return arrived ? { projectId, state: "in", href } : null;
