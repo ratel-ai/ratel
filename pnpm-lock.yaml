@@ -345,8 +345,8 @@ importers:
         specifier: ^1.45.0
         version: 1.45.0
       '@ratel-ai/sdk':
-        specifier: 0.16.0
-        version: 0.16.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7)
+        specifier: 0.17.0
+        version: 0.17.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7)
       '@ratel-ai/telemetry':
         specifier: ^0.5.1
         version: 0.5.1
@@ -485,7 +485,10 @@ importers:
         version: 0.301.2(@opentelemetry/api@1.10.0)
       '@ratel-ai/cloud-sdk':
         specifier: 0.6.0
-        version: 0.6.0(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(@ratel-ai/sdk@0.16.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7))
+        version: 0.6.0(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(@ratel-ai/sdk@0.17.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7))
+      '@ratel-ai/vercel-ai-sdk':
+        specifier: 0.6.0
+        version: 0.6.0(@opentelemetry/api@1.10.0)(@ratel-ai/sdk@0.17.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7))(ai@7.0.185(zod@4.6.7))
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -537,6 +540,9 @@ importers:
       drizzle-kit:
         specifier: ^0.31.10
         version: 0.31.11
+      esbuild:
+        specifier: ^0.25.12
+        version: 0.25.12
       pino-pretty:
         specifier: ^13.1.3
         version: 13.2.0
@@ -1908,8 +1914,8 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@ratel-ai/sdk-darwin-arm64@0.16.0':
-    resolution: {integrity: sha512-cwGC1l7MszJSWD8fZXZrCz8NScB2RnA30tC2eNpoAC9RTg1QlK0I4lRH1YmyH5ECC1+W5sZ/uoxauEqvP6753A==}
+  '@ratel-ai/sdk-darwin-arm64@0.17.0':
+    resolution: {integrity: sha512-aRVMJnyxgCizlw96tkMFpEWtexdV2oA4TEznmDR48VlbBDBvHEoggQ69xakiBRxbuAcZ1Pjt3eUXJtBwcpeKtg==}
     engines: {node: '>=20.0.0'}
     cpu: [arm64]
     os: [darwin]
@@ -1920,8 +1926,8 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@ratel-ai/sdk-darwin-x64@0.16.0':
-    resolution: {integrity: sha512-4GG27PDi6WETxk1h6RF39QXIi5ZP7E1G6+fYlsKD59D7krbXVCFhGOAxI+r+D4RRiiSzpvcr6Q2jG3wvtJElDg==}
+  '@ratel-ai/sdk-darwin-x64@0.17.0':
+    resolution: {integrity: sha512-Omjgq/fCgdQ6lo3fhXw2uHalI5T3dULL1BlYjaysjzaJPNACuFiFdn7DwrxbFWtA91m4Vmg13Bb8YWWrUqFqWw==}
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [darwin]
@@ -1933,8 +1939,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@ratel-ai/sdk-linux-arm64-gnu@0.16.0':
-    resolution: {integrity: sha512-YlwjIQNHMfAzZQW64PpTKiKLP8GGW/030SY0/4bS4LI+cuo8QBZyoCib2SXQN6vd6SOINV0qDaP0NY6p7Ncndg==}
+  '@ratel-ai/sdk-linux-arm64-gnu@0.17.0':
+    resolution: {integrity: sha512-eaXeXSxfe/oFpDrMAXRcUibo9g7cdi1bKi4RW3e18CsvAz/+3MKnYqj+9qRHtm6jLHNSNmawqzCC3yjADCFMyw==}
     engines: {node: '>=20.0.0'}
     cpu: [arm64]
     os: [linux]
@@ -1947,8 +1953,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@ratel-ai/sdk-linux-x64-gnu@0.16.0':
-    resolution: {integrity: sha512-s39dO2brjLz1HPAOMMeO+d4TTyHV3jibgezakTv0C0A9CLpyMVN2K+jjkIgv3iOTGQ0zYJ/d/Dsrck50fqM8ww==}
+  '@ratel-ai/sdk-linux-x64-gnu@0.17.0':
+    resolution: {integrity: sha512-tQNrBTTf5wAU/CIFcVfpEwM8ZpNA5N97j1RllBY6mrO8tqXspMCe7fCJPQtm2x9To+N8lv5GQDPBKiO5i7pabw==}
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [linux]
@@ -1960,8 +1966,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@ratel-ai/sdk-win32-x64-msvc@0.16.0':
-    resolution: {integrity: sha512-Tk1rodMTRqVsT9ktS6NnlRSy48tNhU1FliwY6uLg8dFrLx+3XMhHO7nl8R22q502DFJwKU5ocxePs3RBtiPtmA==}
+  '@ratel-ai/sdk-win32-x64-msvc@0.17.0':
+    resolution: {integrity: sha512-5+UYOsE3io9CgRaUHYzYwVutMgY0yrHkSjsoV71EOSFXGH253Te0Dvsb7Dx3sDPdQP4/xjTJxRc4QPxfRmMvpw==}
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [win32]
@@ -1970,8 +1976,8 @@ packages:
     resolution: {integrity: sha512-UdxLH7vHEU3UtPn1j2BfIzHXswFOa6QYKDaufZzD7xz4AWcFzECC5CmQhVWuf/ApDEN0T0uDmNcy02D/xpTuSw==}
     engines: {node: '>=20.6.0'}
 
-  '@ratel-ai/sdk@0.16.0':
-    resolution: {integrity: sha512-v4GcWdb49ZFuWfLjN7UewCWCiL4gUFSa7L3BPzIyC5wJ3jkLWK+07T5CTbWam3rYeN8W9YkkZShg56h/dE1FJw==}
+  '@ratel-ai/sdk@0.17.0':
+    resolution: {integrity: sha512-n/hgRjkEeeHZT3FcDaIUcJeHDj+gN4z3SrGWkp918T2NbPUDitHFkLO/UNGyhnW24a2KiS+B+VPJrSEUB6ERAQ==}
     engines: {node: '>=20.6.0'}
     peerDependencies:
       '@opentelemetry/exporter-logs-otlp-proto': '>=0.221.0 <1.0.0'
@@ -1999,6 +2005,20 @@ packages:
   '@ratel-ai/telemetry@0.6.0':
     resolution: {integrity: sha512-zbn8fCqDHjVTp2jxGiswS6X182xpQG4IcMzcLD4um3G6U778NDqR6IH6SSBWlrWVaEQC6Xa/ySh9FxPeVMUiog==}
     engines: {node: '>=20.6.0'}
+
+  '@ratel-ai/vercel-ai-sdk@0.6.0':
+    resolution: {integrity: sha512-g6kVWY+rW2JlISiai1PhDaMkCPhtvd7hXXkWJFcMam9CAzSKxqxajy/ID5ts6nhjPDLwsn1+hnr3ddhBXe4TbQ==}
+    engines: {node: '>=20.6.0'}
+    peerDependencies:
+      '@ai-sdk/otel': ^1.0.0
+      '@opentelemetry/api': ^1.9.0
+      '@ratel-ai/sdk': '>=0.17.0 <1.0.0'
+      ai: ^5.0.0 || ^6.0.0 || ^7.0.0
+    peerDependenciesMeta:
+      '@ai-sdk/otel':
+        optional: true
+      '@opentelemetry/api':
+        optional: true
 
   '@react-email/render@1.1.2':
     resolution: {integrity: sha512-RnRehYN3v9gVlNMehHPHhyp2RQo7+pSkHDtXPvg3s0GbzM9SQMW4Qrf8GRNvtpLC4gsI+Wt0VatNRUFqjvevbw==}
@@ -5489,41 +5509,41 @@ snapshots:
 
   '@posthog/types@1.427.0': {}
 
-  '@ratel-ai/cloud-sdk@0.6.0(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(@ratel-ai/sdk@0.16.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7))':
+  '@ratel-ai/cloud-sdk@0.6.0(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(@ratel-ai/sdk@0.17.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7))':
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/sdk-logs': 0.223.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace-base': 2.12.0(@opentelemetry/api@1.10.0)
-      '@ratel-ai/sdk': 0.16.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7)
+      '@ratel-ai/sdk': 0.17.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7)
 
   '@ratel-ai/sdk-darwin-arm64@0.13.0-rc.9':
     optional: true
 
-  '@ratel-ai/sdk-darwin-arm64@0.16.0':
+  '@ratel-ai/sdk-darwin-arm64@0.17.0':
     optional: true
 
   '@ratel-ai/sdk-darwin-x64@0.13.0-rc.9':
     optional: true
 
-  '@ratel-ai/sdk-darwin-x64@0.16.0':
+  '@ratel-ai/sdk-darwin-x64@0.17.0':
     optional: true
 
   '@ratel-ai/sdk-linux-arm64-gnu@0.13.0-rc.9':
     optional: true
 
-  '@ratel-ai/sdk-linux-arm64-gnu@0.16.0':
+  '@ratel-ai/sdk-linux-arm64-gnu@0.17.0':
     optional: true
 
   '@ratel-ai/sdk-linux-x64-gnu@0.13.0-rc.9':
     optional: true
 
-  '@ratel-ai/sdk-linux-x64-gnu@0.16.0':
+  '@ratel-ai/sdk-linux-x64-gnu@0.17.0':
     optional: true
 
   '@ratel-ai/sdk-win32-x64-msvc@0.13.0-rc.9':
     optional: true
 
-  '@ratel-ai/sdk-win32-x64-msvc@0.16.0':
+  '@ratel-ai/sdk-win32-x64-msvc@0.17.0':
     optional: true
 
   '@ratel-ai/sdk@0.13.0-rc.9(zod@4.6.7)':
@@ -5545,7 +5565,7 @@ snapshots:
       - supports-color
       - zod
 
-  '@ratel-ai/sdk@0.16.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7)':
+  '@ratel-ai/sdk@0.17.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7)':
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
       '@opentelemetry/api': 1.10.0
@@ -5556,11 +5576,11 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/sdk-logs': 0.223.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace-base': 2.12.0(@opentelemetry/api@1.10.0)
-      '@ratel-ai/sdk-darwin-arm64': 0.16.0
-      '@ratel-ai/sdk-darwin-x64': 0.16.0
-      '@ratel-ai/sdk-linux-arm64-gnu': 0.16.0
-      '@ratel-ai/sdk-linux-x64-gnu': 0.16.0
-      '@ratel-ai/sdk-win32-x64-msvc': 0.16.0
+      '@ratel-ai/sdk-darwin-arm64': 0.17.0
+      '@ratel-ai/sdk-darwin-x64': 0.17.0
+      '@ratel-ai/sdk-linux-arm64-gnu': 0.17.0
+      '@ratel-ai/sdk-linux-x64-gnu': 0.17.0
+      '@ratel-ai/sdk-win32-x64-msvc': 0.17.0
     transitivePeerDependencies:
       - '@cfworker/json-schema'
       - supports-color
@@ -5571,6 +5591,14 @@ snapshots:
   '@ratel-ai/telemetry@0.5.1': {}
 
   '@ratel-ai/telemetry@0.6.0': {}
+
+  '@ratel-ai/vercel-ai-sdk@0.6.0(@opentelemetry/api@1.10.0)(@ratel-ai/sdk@0.17.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7))(ai@7.0.185(zod@4.6.7))':
+    dependencies:
+      '@ratel-ai/sdk': 0.17.0(@opentelemetry/sdk-logs@0.223.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(zod@4.6.7)
+      '@ratel-ai/telemetry': 0.6.0
+      ai: 7.0.185(zod@4.6.7)
+    optionalDependencies:
+      '@opentelemetry/api': 1.10.0
 
   '@react-email/render@1.1.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:

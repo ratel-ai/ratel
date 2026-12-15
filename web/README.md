@@ -24,6 +24,7 @@ src/              the app's code (Next.js src folder)
   instrumentation.ts, proxy.ts (Cloud, copied from the edition folder)  Next.js hooks; they sit beside app/
 public/           static files
 scripts/          dev, seed, migration and build scripts
+sandbox/          the agents' eval entries for Ratel's sandbox evals (`project-agent/`: ratel.yaml, Dockerfile, eval.ts)
 Dockerfile        targets `oss` and `cloud`; build context is the repository root
 next.config.ts    Cache Components (Partial Prefetching off), the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, the default security headers (no page can be framed; set HSTS where you terminate TLS), standalone output
 config.example.json  a sample config file (see Configuration)

@@ -55,6 +55,7 @@ import { INVESTIGATION_AUTHOR } from "@/lib/views/health/issue-judge/investigate
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
+import { createProjectAgent, NO_MODEL_TEXT } from "./agent";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
@@ -75,9 +76,6 @@ import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
 
 /** The most proposal cards one turn of a chat makes. */
 const CHAT_MAX_CARDS = 5;
-
-export const NO_MODEL_TEXT =
-  "The agent has no model. Set ANTHROPIC_API_KEY, or ANTHROPIC_BACKEND=bedrock, and send the message again.";
 
 export async function agentRunJob(
   job: JobRecord,
@@ -254,7 +252,7 @@ export async function agentRunJob(
         maxSteps: shared.maxSteps,
       });
   }
-  return runAgentTurn(job, deps);
+  return createProjectAgent(deps).runTurn(job);
 }
 
 /** What every run shares: the store, the model, the budget, the metering and the hooks. */
