@@ -88,6 +88,10 @@ async function stored(deployment: Deployment) {
   // Not trace data: the time the migrations ran, and the commit stamps of the event writes.
   delete tables.install_defaults;
   delete tables.trace_event_commits;
+  // Gzip bytes, whose header holds the OS of the machine (byte 10: 0x13 on a Mac, 0x03 on Linux).
+  delete tables.otlp_raw_exports;
+  // A leftover table until a later release drops it (decision drop-later): never written.
+  delete tables.telemetry_backfills;
   return {
     ...tables,
     spans: await chRows(
