@@ -37,7 +37,7 @@ export default async function HomePage() {
       </ConsoleFrame>
     );
   }
-  // The scope first: an empty organization gets its sample project there.
+  // The scope first: an empty organization has no project, so the entry is /onboarding.
   const scope = await getConsoleScope();
   const [cookieStore, context] = await Promise.all([cookies(), getSessionContext()]);
   const lastProjectId = context

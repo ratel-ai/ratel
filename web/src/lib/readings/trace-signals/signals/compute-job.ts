@@ -87,6 +87,12 @@ import {
   type ReadingFacts,
 } from "@/lib/readings/trace-signals/signals/early-reading";
 import {
+  firstLookDue,
+  firstLookFloorFor,
+  firstReadingFields,
+  projectCreatedAt as projectCreatedAtFn,
+} from "@/lib/readings/trace-signals/signals/first-look";
+import {
   enqueueComputeJob as enqueueComputeJobFn,
   failSignalRun as failSignalRunFn,
   isRunTrigger,
@@ -148,6 +154,8 @@ export interface ComputeJobDeps {
   persist: typeof persistSignalRunFn;
   compute: typeof computeSignalsFn;
   observability: Pick<BackgroundObservability, "trackSystemEvent">;
+  /** When the project was made, for the first reading's event (`firstReadingFields`). */
+  projectCreatedAt?: (projectId: string) => Promise<Date | null>;
   /** What the project sends, per data point, for the page's setup card. */
   loadSetupCounts: typeof loadSetupCountsFn;
   /** Queue model-written workflow names after a run that found workflows. */
@@ -538,8 +546,18 @@ export async function computeProjectTraceSignals(
       corpusFingerprint: fingerprint,
       now: finishedAt,
     });
+    // The project's first reading carries how long after the project was made it landed.
+    const firstReading = firstReadingFields({
+      previous,
+      projectCreatedAt:
+        previous?.status === "completed"
+          ? null
+          : await (deps.projectCreatedAt ?? projectCreatedAtFn)(projectId),
+      finishedAt,
+    });
     const fields = {
       ...base,
+      ...firstReading,
       turns_scanned: result.turnsScanned,
       runs_placed: placement?.placed ?? null,
       placement_written: placement ? placement.set + placement.cleared : null,
@@ -1069,6 +1087,11 @@ export interface FirstBuildDeps {
   now: () => Date;
   /** Closed turns a first reading needs; the page's collecting meter counts to the same number. */
   floor: number;
+  /**
+   * Closed turns a first look needs (`first-look.ts`), or null for a project that gets none.
+   * Absent: none.
+   */
+  firstLookFloor?: (projectId: string) => Promise<number | null>;
 }
 
 /** Closed turns are counted over the build's seed window, which every run window covers. */
@@ -1120,7 +1143,8 @@ async function enqueueFixedReading(
  * reading gets a new one when the data its last reading lacked has arrived
  * (`enqueueFixedReading`), or, after an early reading (RC-224), the full one once that has
  * stood a while (`earlyRefreshDue`). Before the floor it does nothing, so a first ingest
- * batch whose turns are still open does not spend the first reading on a handful of turns.
+ * batch whose turns are still open does not spend the first reading on a handful of turns;
+ * but a project that gets a first look (`first-look.ts`) has one reading at that lower floor.
  * Coalesced like every compute enqueue. Never throws: a failed enqueue is logged and
  * reported, and the sweep is the backstop.
  */
@@ -1135,6 +1159,7 @@ export async function enqueueFirstSignalRun(
     countFixes: (id, since, fixes) => countFixesSinceFn(id, since, fixes),
     now: () => new Date(),
     floor: FIRST_READING_FLOOR,
+    firstLookFloor: firstLookFloorFor,
     ...overrides,
   };
   try {
@@ -1151,7 +1176,11 @@ export async function enqueueFirstSignalRun(
       new Date(now.getTime() - FIRST_READING_LOOKBACK_MS),
       now,
     );
-    if (closed < deps.floor) return false;
+    if (closed < deps.floor) {
+      // Under the usual floor: a first look, once, where the project gets one.
+      const lookFloor = (await deps.firstLookFloor?.(projectId)) ?? null;
+      if (!firstLookDue(latest, closed, lookFloor)) return false;
+    }
     return (await deps.enqueue(projectId, "first_build")) !== null;
   } catch (err) {
     logger.error({ err, project_id: projectId }, "first trace signal run enqueue failed");

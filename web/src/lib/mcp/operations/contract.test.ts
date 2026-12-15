@@ -22,7 +22,6 @@ const operations = [
     sessionIssues: true,
     issueArchive: true,
     clickhouse: false,
-    onboarding: true,
   }),
   ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true, clickhouse: false }),
 ].filter((operation, i, all) => all.findIndex((other) => other.id === operation.id) === i);

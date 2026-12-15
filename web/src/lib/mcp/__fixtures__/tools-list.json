@@ -73,6 +73,213 @@
     }
   },
   {
+    "name": "onboarding_setup_guide",
+    "title": "Read the onboarding guide",
+    "description": "Use this tool first to set up Ratel for an agent: it returns, as Markdown, how to create the project, walk its onboarding steps with onboarding_status and connect the agent's folder with ratel connect.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "title": "Read the onboarding guide",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "create_project",
+    "title": "Create a project",
+    "description": "Creates a project (one agent) in an organization you belong to, with the console's rules and the plan's project limit. It returns the project, never a key: the agent's key comes from `npx @ratel-ai/cli connect`. Needs a signed-in person (OAuth), not a project API key.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The project's name: the agent's, 2 to 60 characters."
+        },
+        "organizationId": {
+          "description": "The organization. Optional when you belong to one only.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "workspaceName": {
+          "description": "The workspace's name, for its first project, as the console's naming step asks the person who made it. Ignored once the workspace has a project; the edition may refuse it.",
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "annotations": {
+      "title": "Create a project",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "onboarding_status",
+    "title": "Read a project's onboarding steps",
+    "description": "The project's onboarding steps in order (name, the sample, traces, an import of past runs, dashboards and alert, then for later scorer, Slack, GitHub, sandbox and evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Read a project's onboarding steps",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "onboarding_skip_step",
+    "title": "Skip an onboarding step",
+    "description": "Changes the onboarding: marks a step of the project skipped, when the person does not want it, or (skipped false) brings it back. A step done later reads as done anyway. The name step cannot be skipped.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "step": {
+          "type": "string",
+          "enum": [
+            "name",
+            "sample",
+            "traces",
+            "backfill",
+            "dashboards",
+            "alert",
+            "scorer",
+            "slack",
+            "github",
+            "sandbox",
+            "evals"
+          ],
+          "description": "The step, as onboarding_status names it."
+        },
+        "skipped": {
+          "description": "False brings the step back. Default true.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "step"
+      ]
+    },
+    "annotations": {
+      "title": "Skip an onboarding step",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "draft_alert",
+    "title": "Draft an alert from words",
+    "description": "Drafts one alert from a sentence, or from a description of the agent: a name, a metric query, above or below, a threshold in the metric's unit (a rate from 0 to 1) and a window. summary reads the condition in words. Calls the project agent's model, under the limits of draft_widgets. Saves nothing: keep it with change_alert (create), adding destinationIds.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "words": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "What the alert watches and when it fires, at most 500 characters."
+        }
+      },
+      "required": [
+        "words"
+      ]
+    },
+    "annotations": {
+      "title": "Draft an alert from words",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "draft_scorer",
+    "title": "Draft a scorer from words",
+    "description": "Drafts one scorer from a sentence, or from a description of the agent: a name and the criteria a judge checks each run against, pass or fail. Calls the project agent's model, under the limits of draft_widgets. Saves nothing: keep it with change_scorer (create) as a judge scorer with these criteria as its prompt.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "words": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "What a good run does, or what the agent does, at most 500 characters."
+        }
+      },
+      "required": [
+        "words"
+      ]
+    },
+    "annotations": {
+      "title": "Draft a scorer from words",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
     "name": "get_overview",
     "title": "Get the Overview",
     "description": "Reads the Overview of a project as the signed-in person sees it: its widgets with their data, the dashboard widgets on it and the layout. Give widget, or dashboardId and widgetId, to read only that widget, also if it is removed. Without them, a removed widget has no data. With an API key, the layout is the default. Example: {\"widget\": \"health\", \"range\": \"30d\"}.",

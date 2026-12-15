@@ -101,3 +101,30 @@ test("a failing seed is reported and swallowed, and the claim stays", async () =
   assert.deepEqual(calls.tracked, ["demo_project_seed_failed"]);
   assert.deepEqual(calls.drained, []);
 });
+
+test("the project agent's rows are written for the seeded project, before the drain", async () => {
+  const order: string[] = [];
+  const { value } = deps({
+    seedAgent: async (input) => {
+      order.push(`agent:${input.projectId}:${input.organizationId}`);
+    },
+    scheduleDrain: () => {
+      order.push("drain");
+    },
+  });
+  assert.equal(await ensureSampleProject(context, value), PROJECT);
+  assert.deepEqual(order, [`agent:${PROJECT}:${ORG.id}`, "drain"]);
+});
+
+test("a failure of the agent's rows is reported and the sample stands", async () => {
+  const { value, calls } = deps({
+    seedAgent: async () => {
+      throw new Error("no cards table");
+    },
+  });
+  assert.equal(await ensureSampleProject(context, value), PROJECT);
+  assert.equal(calls.reported, 1);
+  assert.deepEqual(calls.recorded, [PROJECT]);
+  assert.deepEqual(calls.drained, [PROJECT]);
+  assert.deepEqual(calls.tracked, ["demo_project_seeded"]);
+});

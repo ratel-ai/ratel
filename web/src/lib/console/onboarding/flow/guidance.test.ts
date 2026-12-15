@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assembleOperations } from "@/lib/mcp/operations";
-import { CONNECT_COMMAND, ONBOARDING_SETUP_GUIDE, STEP_GUIDANCE, stepHref } from "./guidance";
+import {
+  AGENT_INTRO,
+  CONNECT_COMMAND,
+  ONBOARDING_SETUP_GUIDE,
+  STEP_GUIDANCE,
+  stepHref,
+} from "./guidance";
 import { ONBOARDING_STEPS } from "./steps";
 
 const ALL_TOOLS = new Set([
   "whoami",
   ...assembleOperations({
     evals: true,
-    onboarding: true,
   }).map((operation) => operation.id),
 ]);
 
@@ -58,4 +63,24 @@ test("each step links its console page; slack is the organization's", () => {
   assert.equal(stepHref("sandbox", ids), "/project/p-1/sandboxes");
   assert.equal(stepHref("evals", ids), "/project/p-1/evals");
   assert.equal(stepHref("name", ids), "/onboarding?organization=acme");
+});
+
+test("the sample is a person's step of the flow: it has no page in the project", () => {
+  assert.equal(STEP_GUIDANCE.sample.by, "person");
+  assert.equal(STEP_GUIDANCE.sample.tools, undefined);
+  assert.equal(
+    stepHref("sample", { projectId: "p-1", organizationSlug: "acme" }),
+    "/onboarding/p-1?step=sample",
+  );
+});
+
+test("the agent introduces itself in one sentence", () => {
+  assert.equal((AGENT_INTRO.match(/[.!?]/g) ?? []).length, 1);
+  assert.ok(AGENT_INTRO.split(" ").length <= 13, AGENT_INTRO);
+});
+
+test("a step's title is at most five words", () => {
+  for (const step of ONBOARDING_STEPS) {
+    assert.ok(STEP_GUIDANCE[step].title.split(" ").length <= 5, STEP_GUIDANCE[step].title);
+  }
 });

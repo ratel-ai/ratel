@@ -71,9 +71,13 @@ export function StepActions({
         ) : null}
         <span aria-hidden className="flex-1" />
         {open && skippable ? (
-          <QuietButton pending={pending} onClick={skip}>
-            {pending ? "Skipping…" : "Skip for now"}
-          </QuietButton>
+          // Hidden once the step says it worked and moves on by itself (`data-step-settled`,
+          // step-transitions.css): there is nothing left to skip.
+          <span data-step-skip className="contents">
+            <QuietButton pending={pending} onClick={skip}>
+              {pending ? "Skipping…" : "Skip for now"}
+            </QuietButton>
+          </span>
         ) : null}
         <span id={STEP_CTA_SLOT} className="contents" />
         {open ? null : (

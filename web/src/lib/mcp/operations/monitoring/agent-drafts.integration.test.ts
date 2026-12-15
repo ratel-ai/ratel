@@ -27,7 +27,6 @@ const SCORER = {
 let m: Monitoring;
 let current: TextModel | null;
 let asked: { system: string; user: string }[];
-let flagOn = true;
 
 beforeEach(async () => {
   asked = [];
@@ -37,12 +36,8 @@ beforeEach(async () => {
       return JSON.stringify(request.system.includes("scorer") ? SCORER : SLOW);
     },
   });
-  flagOn = true;
   m = await monitoring((deps) =>
-    agentDraftOperations(
-      () => ({ model: current, db: deps.db() as never }),
-      async () => flagOn,
-    ),
+    agentDraftOperations(() => ({ model: current, db: deps.db() as never })),
   );
 });
 
@@ -105,13 +100,12 @@ test("without a model the drafts say the deployment has none", async () => {
   }
 });
 
-test("the drafts call a model: they need mcp:write and the onboarding tools, and one person has a limit per minute", async () => {
+test("the drafts call a model: they need mcp:write, and one person has a limit per minute", async () => {
   for (const operation of agentDraftOperations()) assert.equal(operation.mutates, true);
   const ids = (options: Parameters<typeof assembleOperations>[0]) =>
     assembleOperations(options).map(({ id }) => id);
-  assert.ok(!ids({ includeWrites: false, onboarding: true }).includes("draft_alert"));
-  assert.ok(!ids({ onboarding: false }).includes("draft_alert"), "behind onboardingFlow");
-  assert.ok(ids({ onboarding: true }).includes("draft_scorer"));
+  assert.ok(!ids({ includeWrites: false }).includes("draft_alert"));
+  assert.ok(ids({}).includes("draft_scorer"));
 
   for (let index = 0; index < ASK_LIMITS.draftsPerPersonPerMinute; index += 1)
     await m.data("draft_alert", { words: `errors pass ${index}%` });
@@ -126,15 +120,6 @@ test("the drafts call a model: they need mcp:write and the onboarding tools, and
     { ...KEY_AUTH, scopes: ["mcp:read"] },
   )) as DispatchFailure;
   assert.equal(refused.error, "forbidden");
-});
-
-test("with onboardingFlow off for the project, the drafts are refused and call no model", async () => {
-  flagOn = false;
-  for (const id of ["draft_alert", "draft_scorer"]) {
-    const refused = (await m.call(id, { words: "errors pass 5%" })) as DispatchFailure;
-    assert.equal(refused.error, "forbidden", id);
-  }
-  assert.equal(asked.length, 0);
 });
 
 test("a model call that fails keeps its reservation in the day's spend, as a widget draft does", async () => {

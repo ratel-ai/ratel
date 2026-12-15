@@ -114,8 +114,6 @@ const FLAG_ENV = {
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   /** Agent health figures read the window they show. */
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
-  /** The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. */
-  onboardingFlow: "FF_ONBOARDING_FLOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
   /** The isometric map of the Overview in place of the flat agent flow map. */

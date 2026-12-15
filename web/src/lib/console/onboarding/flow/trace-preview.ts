@@ -3,6 +3,7 @@ import {
   type RunTimeline,
   type RunTimelineSpan,
 } from "@/lib/views/traces/run-timeline";
+import { type TraceCheckItem, traceCheck } from "./trace-check";
 
 /** What the preview reads: the newest trace, and its spans as the trace page reads them. */
 export type TracePreviewDeps = {
@@ -38,7 +39,46 @@ export async function firstTracePreview(
   deps: TracePreviewDeps = defaultDeps,
 ): Promise<RunTimeline | null> {
   const traceId = await deps.latestTraceId(projectId);
-  if (!traceId) return null;
+  return traceId ? tracePreview(projectId, traceId, deps) : null;
+}
+
+/** One trace's run, as the trace page draws it; null when it cannot be read or is not a run. */
+export async function tracePreview(
+  projectId: string,
+  traceId: string,
+  deps: Pick<TracePreviewDeps, "spans"> = defaultDeps,
+): Promise<RunTimeline | null> {
   const spans = await deps.spans(projectId, traceId);
   return spans && spans.length > 0 ? buildRunTimeline(spans) : null;
+}
+
+/** The newest trace as the traces step shows it once it arrived: its run, and its check. */
+export type FirstTraceRead = {
+  /** Null for a trace that is not a run: it has no timeline to draw. */
+  timeline: RunTimeline | null;
+  check: TraceCheckItem[];
+  /** The console's own test trace (`test-trace.ts`): it proves the address and the key only. */
+  test: boolean;
+};
+
+/** The attribute of the console's test span (`TEST_TRACE_ATTRIBUTE`). */
+const TEST_TRACE_KEY = "ratel.test_trace";
+
+/**
+ * The newest trace's run and what it lets Ratel read (`traceCheck`), from one read of its spans.
+ * Null with no trace yet, or one that cannot be read.
+ */
+export async function firstTraceRead(
+  projectId: string,
+  deps: TracePreviewDeps = defaultDeps,
+): Promise<FirstTraceRead | null> {
+  const traceId = await deps.latestTraceId(projectId);
+  if (!traceId) return null;
+  const spans = await deps.spans(projectId, traceId);
+  if (!spans || spans.length === 0) return null;
+  return {
+    timeline: buildRunTimeline(spans),
+    check: traceCheck(spans),
+    test: spans.some((span) => span.attributes[TEST_TRACE_KEY] === true),
+  };
 }

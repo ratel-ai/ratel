@@ -27,11 +27,7 @@ export async function EvalsStep({ project, step, nextHref }: StepPanelProps) {
           },
         });
   return (
-    <StepPanelFrame
-      step={step}
-      description="See what a change does before you ship it."
-      done="This project already has an eval run."
-    >
+    <StepPanelFrame step={step} done="First eval run done.">
       <EvalPicker
         projectId={project.id}
         nextHref={nextHref}

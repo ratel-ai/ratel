@@ -2,6 +2,7 @@ import { newProjectHref, projectRoot } from "@/lib/console/navigation";
 import { evalsHref } from "@/lib/views/evals/paths";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 import type { OnboardingStepId } from "./steps";
+import { flowStepHref } from "./walk";
 
 /**
  * What each onboarding step asks, and of whom: the console's /onboarding shows it to a person,
@@ -41,30 +42,24 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
     action: "Create the project with create_project, named after the agent it observes.",
     tools: ["create_project"],
   },
-  github: {
-    title: "Link the GitHub repository",
-    by: "person",
-    action:
-      "A person installs the Ratel GitHub App on the agent's repository and links it in the project's Settings › Repositories. Ratel then detects the code agents in it.",
-    tools: ["repository_list", "code_agent_list"],
-  },
-  slack: {
-    title: "Connect Slack",
-    by: "person",
-    action:
-      "A person installs the Ratel Slack app for the organization in its Settings › Slack, so alerts and the agents can post there.",
-  },
   traces: {
-    title: "Send the first trace",
+    title: "Connect your agent",
     by: "agent",
-    action: `Run \`${CONNECT_COMMAND}\` in the agent's folder: a person approves it in the browser and the CLI keeps the project's key. Then instrument the agent with the Ratel SDK and run it once. Never ask for a key or pass one to a tool.`,
+    action: `Run \`${CONNECT_COMMAND}\` in the agent's folder: a person approves it in the browser and the CLI keeps the project's key. Then instrument the agent with the Ratel SDK and run it once. If the install answers 404 (\`ratel connect\` is off there), a person creates a key in Settings › API keys and \`get_sdk_setup\` gives the snippets. Never ask for a key or pass one to a tool.`,
     command: CONNECT_COMMAND,
     tools: ["get_traces_ingest_diagnostics"],
   },
   backfill: {
     title: "Import past runs",
     by: "person",
-    action: "A person starts the import of the agent's past runs in the console.",
+    action:
+      "A person starts the import of the agent's past runs in the console. It is the fastest way to a first finding: the reading starts on the imported runs.",
+  },
+  sample: {
+    title: "What Ratel does",
+    by: "person",
+    action:
+      "A person looks at what Ratel does (find, fix, guard) on the sample project, in the console. Nothing is asked of them.",
   },
   scorer: {
     title: "Add a scorer",
@@ -79,6 +74,12 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
     action: "Create an alert on a figure that should wake someone up, with change_alert.",
     tools: ["list_alerts", "change_alert"],
   },
+  slack: {
+    title: "Connect Slack",
+    by: "person",
+    action:
+      "A person installs the Ratel Slack app for the organization in its Settings › Slack, so alerts and the agents can post there.",
+  },
   dashboards: {
     title: "Add a dashboard",
     by: "agent",
@@ -86,8 +87,15 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
       "Start from a template (list_dashboard_templates, import_dashboard) or build one with change_dashboard.",
     tools: ["list_dashboard_templates", "import_dashboard", "change_dashboard"],
   },
+  github: {
+    title: "Link the GitHub repository",
+    by: "person",
+    action:
+      "A person installs the Ratel GitHub App on the agent's repository and links it in the project's Settings › Repositories. Ratel then detects the code agents in it.",
+    tools: ["repository_list", "code_agent_list"],
+  },
   sandbox: {
-    title: "Push the agent to a sandbox",
+    title: "Push to a sandbox",
     by: "agent",
     action:
       "Follow steps 1 to 5 of evals_setup_guide: ratel init, ratel doctor, the secrets a person sets, and ratel push, until sandbox_list shows a ready version.",
@@ -119,6 +127,9 @@ export function stepHref(
       return `${root}/traces`;
     case "backfill":
       return root;
+    case "sample":
+      // The sample has no page of its own in the project: it is a step of the flow.
+      return flowStepHref(ids.projectId, "sample");
     case "scorer":
       return `${root}/scorers`;
     case "alert":
@@ -133,21 +144,10 @@ export function stepHref(
 }
 
 /**
- * What the project agent says over each step of the console's flow, in one short line: why the
- * step helps it help the person. The naming step's line is its introduction.
+ * What the project agent says when it introduces itself, on the naming step: the one line that
+ * says what Ratel is. The later steps carry a title and their content, with no line above.
  */
-export const AGENT_HINT: Readonly<Record<OnboardingStepId, string>> = {
-  name: "I watch your agent's runs, find what goes wrong and propose fixes. Name the project after the agent I watch.",
-  github: "Link the repository, and I can read the agent's code when I explain a failure.",
-  slack: "Connect Slack, and I post alerts and questions where your team works.",
-  traces: "Send one run. I start to read your agent's runs as soon as the first one arrives.",
-  backfill: "Import past runs, and I learn from what already happened.",
-  scorer: "Tell me what a good run does. I grade each run against it.",
-  alert: "Tell me when to call you. I watch the numbers and post when one crosses the line.",
-  dashboards: "Say which figures you check often. I keep them on one page.",
-  sandbox: "A sandbox lets me run your agent safely, to test a change before you ship it.",
-  evals: "Run the first eval. Then I compare each change against it.",
-};
+export const AGENT_INTRO = "I read your agent's runs, find what goes wrong and propose the fix.";
 
 /** `onboarding_setup_guide`: how an agent walks the flow. A test checks every tool it names. */
 export const ONBOARDING_SETUP_GUIDE = `# Set up Ratel for an agent
@@ -164,14 +164,15 @@ Call \`onboarding_status\` with the project. Do the step it names as \`next\`:
 
 - A step with \`personStep\` is a person's: relay the sentence and its \`consoleUrl\`, then go on with the next step you can do.
 - A step with \`command\` or \`tools\` is yours.
-- A \`running\` step waits on background work (a detection, a build, a run): go on, and look again later.
+- A \`running\` step waits on background work (an import, a detection, a build, a run): go on, and look again later.
+- The \`sample\` step is a person's look at the sample project. It never blocks you: go on with the next step.
 - A step the person does not want: \`onboarding_skip_step\`. \`skipped: false\` brings it back.
 
 Call \`onboarding_status\` again after each step, until \`complete\` is true.
 
 ## 3. The first trace
 
-Run \`${CONNECT_COMMAND}\` in the agent's folder. A person approves it in the browser, and the CLI keeps the project's key where the SDK reads it. Never ask for a key, never put one in a tool call, a file you commit or a message.
+Run \`${CONNECT_COMMAND}\` in the agent's folder. A person approves it in the browser, and the CLI keeps the project's key where the SDK reads it. If the install answers 404, \`ratel connect\` is off there: a person creates a key in Settings › API keys and puts it in the agent's environment, and \`get_sdk_setup\` gives the snippets. Never ask for a key, never put one in a tool call, a file you commit or a message.
 
 ## 4. Evals
 

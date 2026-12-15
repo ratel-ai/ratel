@@ -12,8 +12,11 @@ function fresh(overrides: Partial<OnboardingReadDeps> = {}): OnboardingReadDeps 
     codeAgents: async () => 0,
     detecting: async () => false,
     slackInstalled: async () => false,
+    githubReady: async () => true,
+    slackReady: async () => true,
     firstData: async () => false,
     backfill: async () => "todo",
+    sampleCard: async () => "open",
     scorers: async () => 0,
     alerts: async () => 0,
     dashboards: async () => 0,
@@ -24,24 +27,45 @@ function fresh(overrides: Partial<OnboardingReadDeps> = {}): OnboardingReadDeps 
   };
 }
 
-test("a new project has its name and every other step to do; next is github", async () => {
+test("a new project has its name and the sample, which asks for nothing; next is the traces", async () => {
   const flow = await readOnboardingFlow(PROJECT, fresh());
   assert.deepEqual(
     flow.steps.map(({ id, state }) => [id, state]),
     [
       ["name", "done"],
-      ["github", "todo"],
-      ["slack", "todo"],
+      ["sample", "done"],
       ["traces", "todo"],
       ["backfill", "todo"],
-      ["scorer", "todo"],
-      ["alert", "todo"],
       ["dashboards", "todo"],
+      ["alert", "todo"],
+      ["scorer", "todo"],
+      ["slack", "todo"],
+      ["github", "todo"],
       ["sandbox", "todo"],
       ["evals", "todo"],
     ],
   );
-  assert.equal(flow.next, "github");
+  assert.equal(flow.next, "traces");
+});
+
+test("sample: read for the project's organization; hidden with no card, done with one", async () => {
+  const asked: string[] = [];
+  const done = await readOnboardingFlow(
+    PROJECT,
+    fresh({
+      sampleCard: async (organizationId) => {
+        asked.push(organizationId);
+        return "decided";
+      },
+    }),
+  );
+  assert.deepEqual(asked, ["o-1"]);
+  assert.equal(done.steps.find((step) => step.id === "sample")?.state, "done");
+  const hidden = await readOnboardingFlow(PROJECT, fresh({ sampleCard: async () => null }));
+  assert.equal(
+    hidden.steps.some((step) => step.id === "sample"),
+    false,
+  );
 });
 
 test("each step reads its own data", async () => {
@@ -53,6 +77,7 @@ test("each step reads its own data", async () => {
       slackInstalled: async (organizationId) => organizationId === "o-1",
       firstData: async () => true,
       backfill: async () => "running",
+      sampleCard: async () => "decided",
       scorers: async () => 1,
       alerts: async () => 2,
       dashboards: async () => 1,
@@ -64,13 +89,14 @@ test("each step reads its own data", async () => {
     flow.steps.map(({ id, state }) => [id, state]),
     [
       ["name", "done"],
-      ["github", "running"],
-      ["slack", "done"],
+      ["sample", "done"],
       ["traces", "done"],
       ["backfill", "running"],
-      ["scorer", "done"],
-      ["alert", "done"],
       ["dashboards", "done"],
+      ["alert", "done"],
+      ["scorer", "done"],
+      ["slack", "done"],
+      ["github", "running"],
       ["sandbox", "done"],
       ["evals", "running"],
     ],
@@ -94,7 +120,7 @@ test("sandbox and evals are hidden with evals off; github shows for every projec
   assert.deepEqual(asked, ["evals:o-1/p-1"]);
   assert.deepEqual(
     flow.steps.map((step) => step.id),
-    ["name", "github", "slack", "traces", "backfill", "scorer", "alert", "dashboards"],
+    ["name", "sample", "traces", "backfill", "dashboards", "alert", "scorer", "slack", "github"],
   );
 });
 
@@ -112,11 +138,11 @@ test("backfill is hidden without the edition's port, or when it answers null", a
 test("a stored skip shows as skipped; an unknown stored step is ignored", async () => {
   const flow = await readOnboardingFlow(
     PROJECT,
-    fresh({ skipped: async () => ["github", "slack", "retired-step"] }),
+    fresh({ skipped: async () => ["traces", "backfill", "retired-step"] }),
   );
-  assert.equal(flow.steps[1]?.state, "skipped");
   assert.equal(flow.steps[2]?.state, "skipped");
-  assert.equal(flow.next, "traces");
+  assert.equal(flow.steps[3]?.state, "skipped");
+  assert.equal(flow.next, "dashboards");
 });
 
 test("before a project exists, the naming page's flow has every step to do, name next", async () => {
@@ -136,13 +162,14 @@ test("before a project exists, the naming page's flow has every step to do, name
     flow.steps.map(({ id, state }) => [id, state]),
     [
       ["name", "todo"],
-      ["github", "todo"],
-      ["slack", "todo"],
+      ["sample", "todo"],
       ["traces", "todo"],
       ["backfill", "todo"],
-      ["scorer", "todo"],
-      ["alert", "todo"],
       ["dashboards", "todo"],
+      ["alert", "todo"],
+      ["scorer", "todo"],
+      ["slack", "todo"],
+      ["github", "todo"],
       ["sandbox", "todo"],
       ["evals", "todo"],
     ],
@@ -156,10 +183,54 @@ test("before a project exists, the naming page's flow has every step to do, name
 test("the naming page's flow hides what the organization's switches and the edition hide", async () => {
   const flow = await readNamingFlow(
     { organizationId: "o-1" },
-    fresh({ switchOn: async () => false, backfill: undefined }),
+    fresh({ switchOn: async () => false, backfill: undefined, sampleCard: async () => null }),
   );
   assert.deepEqual(
     flow.steps.map(({ id }) => id),
-    ["name", "github", "slack", "traces", "scorer", "alert", "dashboards"],
+    ["name", "traces", "dashboards", "alert", "scorer", "slack", "github"],
   );
+});
+
+test("the naming page counts the sample step for an organization that gets its sample now", async () => {
+  const flow = await readNamingFlow(
+    { organizationId: "o-1", sampleComing: true },
+    fresh({ sampleCard: async () => assert.fail("a sample on its way has no card to read yet") }),
+  );
+  assert.equal(
+    flow.steps.some((step) => step.id === "sample"),
+    true,
+  );
+});
+
+test("GitHub and Slack are hidden where this install cannot do them in the flow", async () => {
+  const flow = await readOnboardingFlow(
+    PROJECT,
+    fresh({ githubReady: async () => false, slackReady: async () => false }),
+  );
+  const ids = flow.steps.map((step) => step.id);
+  assert.equal(ids.includes("github"), false, "no GitHub App: the step would lead out of the flow");
+  assert.equal(ids.includes("slack"), false, "no Slack app: the same");
+  const naming = await readNamingFlow(
+    { organizationId: "o-1" },
+    fresh({ githubReady: async () => false, slackReady: async () => false }),
+  );
+  assert.equal(
+    naming.steps.some((step) => step.id === "github" || step.id === "slack"),
+    false,
+  );
+});
+
+test("a repository linked or a Slack connected before stays shown, whatever the install says now", async () => {
+  const flow = await readOnboardingFlow(
+    PROJECT,
+    fresh({
+      linkedRepositories: async () => 1,
+      slackInstalled: async () => true,
+      githubReady: async () => false,
+      slackReady: async () => false,
+    }),
+  );
+  const state = Object.fromEntries(flow.steps.map((step) => [step.id, step.state]));
+  assert.equal(state.github, "done");
+  assert.equal(state.slack, "done");
 });
