@@ -1,6 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
+import { clickHouseOnly, isOnlyTable } from "@/lib/platform/clickhouse/only";
 import { telemetryBackfills } from "@/lib/platform/clickhouse/schema";
 import { type CopyDb, readVersion, selectRows, syncKeys, type TableReader } from "./write";
 
@@ -67,6 +68,16 @@ export function registerTelemetryTable(table: TelemetryTable): TelemetryTable {
 
 export function telemetryTables(): TelemetryTable[] {
   return [...tables.values()];
+}
+
+/**
+ * The tables the backfill and the reconcile copy from Postgres. With ClickHouse as the only store
+ * (`telemetry.clickhouse.only`), the four tables of `ONLY_TABLES` are not among them: Postgres
+ * holds no row of them, and a copy would delete each ClickHouse row as gone.
+ */
+export function copiedTables(): TelemetryTable[] {
+  const only = clickHouseOnly();
+  return telemetryTables().filter((table) => !(only && isOnlyTable(table.copy.table)));
 }
 
 /** Keys per sync: a page of the Postgres read and of the ClickHouse insert. */
@@ -150,7 +161,7 @@ async function dayRange(
   projectId: string,
 ): Promise<{ oldest: string; newest: string } | null> {
   const days: string[] = [];
-  for (const table of telemetryTables()) {
+  for (const table of copiedTables()) {
     const [pg] = await selectRows<{ oldest: string | null; newest: string | null }>(
       db,
       sql`select min(d.day)::text as oldest, max(d.day)::text as newest
@@ -266,7 +277,7 @@ export async function runBackfills(
   while (turn.length > 0 && now() - started < budget) {
     at %= turn.length;
     const backfill = turn[at] as (typeof turn)[number];
-    for (const table of telemetryTables()) {
+    for (const table of copiedTables()) {
       const done = await backfillDay(client, db, table, backfill.projectId, backfill.day);
       backfill.rows += done.copied;
       run.copied += done.copied;

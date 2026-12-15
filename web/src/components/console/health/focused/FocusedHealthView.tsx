@@ -10,10 +10,7 @@ import {
   type SummaryViewProps,
   TrailingCallouts,
 } from "@/components/console/health/v2/SummaryView";
-import {
-  HallucinationRateRow,
-  TaskCompletionRow,
-} from "@/components/console/health/v2/TaskCompletionRow";
+import { TaskStrip } from "@/components/console/health/v2/TaskStrip";
 import { groupedIssues } from "@/lib/views/health/grouped-issues";
 import { issueCategories } from "@/lib/views/health/issue-categories";
 import { archivedCount } from "@/lib/views/health/session-issues/one-list";
@@ -32,6 +29,18 @@ function FocusedReading(props: SummaryViewProps) {
   const { projectId, model, state, imports, inferredTools, billingHref, lockedPlan = null } = props;
   const { gap, lane, runLabel, rows, score, line } = readyReading(props);
   const progress = model.earlyProgress ?? null;
+  // Behind `sessionIssues`: Ratel's groups in place of the score's four levels.
+  const grouped = props.oneIssueList ? groupedIssues(rows, score, props.oneIssueList) : null;
+  const categories = grouped ? grouped.categories : issueCategories(rows, score);
+  // Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to.
+  const tasks =
+    props.taskCompletion || props.hallucinationRate ? (
+      <TaskStrip
+        card={props.taskCompletion ?? null}
+        hallucinations={props.hallucinationRate ?? null}
+        windowDays={model.windowDays}
+      />
+    ) : null;
   return (
     <>
       <LeadingCallouts
@@ -44,11 +53,15 @@ function FocusedReading(props: SummaryViewProps) {
       {score ? (
         <FocusedScore
           score={score}
+          categories={categories}
+          fixFirst={grouped?.fixFirst ?? []}
           early={!!model.earlyReading}
           progress={progress}
           coverage={model.coverage ?? null}
           now={props.now}
-        />
+        >
+          {tasks}
+        </FocusedScore>
       ) : gap ? (
         <FocusedGap gap={gap} lane={lane} />
       ) : null}
@@ -59,11 +72,14 @@ function FocusedReading(props: SummaryViewProps) {
         imports={imports}
         score={score}
       />
-      {/* Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to, right above the issues. */}
-      {props.taskCompletion ? (
-        <TaskCompletionRow card={props.taskCompletion} hallucinations={props.hallucinationRate} />
-      ) : props.hallucinationRate ? (
-        <HallucinationRateRow card={props.hallucinationRate} windowDays={model.windowDays} />
+      {/* Without a score, what the tasks came to stands in a card of its own. */}
+      {!score && tasks ? (
+        <section
+          aria-label="Task outcomes"
+          className="rounded-lg border border-line bg-raised p-5 shadow-card *:max-w-sm sm:p-6"
+        >
+          {tasks}
+        </section>
       ) : null}
       {/* Runs with no tool call have no tool figure to show. */}
       {model.noToolCalls ? (
@@ -75,9 +91,8 @@ function FocusedReading(props: SummaryViewProps) {
       ) : null}
       {/* Behind `sessionIssues`: the same Issues, under Ratel's groups, with the Pareto in one sentence and
           the session issues that have a proven fix; no Session issues section or page. Off, as today. */}
-      {props.oneIssueList ? (
+      {props.oneIssueList && grouped ? (
         (() => {
-          const grouped = groupedIssues(rows, score, props.oneIssueList);
           const listed = grouped.categories.reduce((sum, one) => sum + one.issues + one.early, 0);
           const archived = archivedCount(props.oneIssueList.archived);
           // The count in the line takes in the session issues listed with their fix, and says what
@@ -135,7 +150,7 @@ function FocusedReading(props: SummaryViewProps) {
         <>
           <IssueCategories
             projectId={projectId}
-            categories={issueCategories(rows, score)}
+            categories={categories}
             // What a plan or a gap hides could be in any category, and the score counts what a plan hides.
             complete={model.lockedCount === 0 && gap === null}
             line={line}

@@ -1,6 +1,8 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { traceTurns } from "@/lib/ledger/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { loadAskSourcesByTurn } from "@/lib/readings/trace-signals/workflows/label-queries";
@@ -105,16 +107,29 @@ async function rootSpanAttributes(
       link(turn.key.slice(OTLP_TURN_PREFIX.length), turn.id);
   const out = new Map<string, Record<string, unknown>[]>();
   if (turnsByTrace.size === 0) return out;
-  const rows = await db
-    .select({ traceId: otelSpans.traceId, attributes: otelSpans.attributes })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        inArray(otelSpans.traceId, [...turnsByTrace.keys()]),
-        isNull(otelSpans.parentSpanId),
-      ),
-    );
+  const client = await telemetryReadClient();
+  const rows = client
+    ? (
+        await chRows<{ traceId: string; attributesJson: string }>(
+          client,
+          ch`SELECT trace_id AS traceId, attributes_json AS attributesJson FROM spans FINAL
+            WHERE project_id = ${projectId} AND trace_id IN ${[...turnsByTrace.keys()]}
+              AND parent_span_id IS NULL`,
+        )
+      ).map((row) => ({
+        traceId: row.traceId,
+        attributes: JSON.parse(row.attributesJson) as Record<string, unknown>,
+      }))
+    : await db
+        .select({ traceId: otelSpans.traceId, attributes: otelSpans.attributes })
+        .from(otelSpans)
+        .where(
+          and(
+            eq(otelSpans.projectId, projectId),
+            inArray(otelSpans.traceId, [...turnsByTrace.keys()]),
+            isNull(otelSpans.parentSpanId),
+          ),
+        );
   for (const row of rows) {
     for (const turnId of turnsByTrace.get(row.traceId) ?? [])
       out.set(turnId, [...(out.get(turnId) ?? []), row.attributes]);

@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
+import type { ClickHouseClient } from "@clickhouse/client";
 import { inArray, sql } from "drizzle-orm";
 import type { CardAction, CardEvidence, CardVisual } from "@/lib/agents/cards/types";
 import { agentCards, agentMemoryItems, agentMessages, agentThreads } from "@/lib/agents/schema";
 import type { MessagePart } from "@/lib/agents/threads/types";
 import { DEMO_AGENT_QUESTION } from "@/lib/console/onboarding/tour-steps";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 
 /**
@@ -20,7 +23,8 @@ import type { getDb } from "@/lib/platform/db/client";
  *     track_material_delivery fail so often?";
  *   - a few project memory items.
  *
- * Every figure comes from the project's own `otel_spans`. Every row has a stable id (from the
+ * Every figure comes from the project's own spans: ClickHouse's `spans` when the trace reads use
+ * it (with `telemetry.clickhouse.only`, `otel_spans` holds no row), else `otel_spans`. Every row has a stable id (from the
  * project id and a key), and a run deletes those ids before it inserts them, so a rerun leaves
  * one copy. `scripts/seed.mts` runs it after the traces are in.
  */
@@ -363,6 +367,8 @@ export async function readSiteAgentFacts(
   nowMs: number,
   db: Db,
 ): Promise<SiteAgentFacts> {
+  const client = await telemetryReadClient();
+  if (client) return readSiteAgentFactsCh(client, projectId, nowMs);
   const since = new Date(nowMs - 30 * DAY_MS).toISOString();
   const weekSince = new Date(nowMs - 7 * DAY_MS).toISOString();
   const toolSpan = `execute_tool ${FAILING_TOOL}`;
@@ -415,6 +421,64 @@ export async function readSiteAgentFacts(
     },
     weekRuns: week?.runs ?? 0,
     weekRunsWithToolErrors: Math.min(week?.failed ?? 0, week?.runs ?? 0),
+    weekCostUsd: Number(week?.cost ?? 0),
+  };
+}
+
+/** `readSiteAgentFacts` on ClickHouse: the same four reads of the project's spans. */
+async function readSiteAgentFactsCh(
+  client: ClickHouseClient,
+  projectId: string,
+  nowMs: number,
+): Promise<SiteAgentFacts> {
+  const since = new Date(nowMs - 30 * DAY_MS);
+  const weekSince = new Date(nowMs - 7 * DAY_MS);
+  const toolSpan = `execute_tool ${FAILING_TOOL}`;
+  const [tool] = await chRows<{ calls: string; failures: string; timeouts: string }>(
+    client,
+    ch`SELECT count() AS calls, countIf(status_code = 2) AS failures,
+        countIf(status_code = 2 AND duration_ms >= ${TIMEOUT_MS}) AS timeouts
+      FROM spans FINAL
+      WHERE project_id = ${projectId} AND name = ${toolSpan} AND started_at >= ${since}`,
+  );
+  const failed = await chRows<{ trace_id: string }>(
+    client,
+    ch`SELECT trace_id FROM spans FINAL
+      WHERE project_id = ${projectId} AND name = ${toolSpan} AND status_code = 2
+        AND started_at >= ${since}
+      GROUP BY trace_id
+      ORDER BY max(started_at) DESC
+      LIMIT ${raw(String(MAX_TRACES))}`,
+  );
+  const unused = await chRows<{ name: string; calls: string }>(
+    client,
+    ch`SELECT name, count() AS calls FROM spans FINAL
+      WHERE project_id = ${projectId} AND started_at >= ${since}
+        AND name IN ${UNUSED_TOOLS.map((name) => `execute_tool ${name}`)}
+      GROUP BY name`,
+  );
+  const [week] = await chRows<{ runs: string; failed: string; cost: string | null }>(
+    client,
+    ch`SELECT countIf(operation_name = 'invoke_agent') AS runs,
+        uniqExactIf(trace_id, status_code = 2 AND operation_name = 'execute_tool') AS failed,
+        toString(sum(cost_usd)) AS cost
+      FROM spans FINAL
+      WHERE project_id = ${projectId} AND started_at >= ${weekSince}`,
+  );
+  const callsOf = (name: string) =>
+    Number(unused.find((row) => row.name === `execute_tool ${name}`)?.calls ?? 0);
+  const runs = Number(week?.runs ?? 0);
+  return {
+    toolCalls: Number(tool?.calls ?? 0),
+    toolFailures: Number(tool?.failures ?? 0),
+    toolTimeouts: Number(tool?.timeouts ?? 0),
+    failedTraceIds: failed.map((row) => row.trace_id),
+    unusedCalls: {
+      export_project_report: callsOf("export_project_report"),
+      update_daily_log: callsOf("update_daily_log"),
+    },
+    weekRuns: runs,
+    weekRunsWithToolErrors: Math.min(Number(week?.failed ?? 0), runs),
     weekCostUsd: Number(week?.cost ?? 0),
   };
 }

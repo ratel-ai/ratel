@@ -1,7 +1,10 @@
 import { type SQL, sql } from "drizzle-orm";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import {
   type ChangedTrace,
@@ -30,7 +33,7 @@ import {
  * - The end user is the raw `trace_events.end_user_id`, the value ingest stores.
  */
 
-export type SessionUserBackfillDb = Pick<ReturnType<typeof getDb>, "execute">;
+export type SessionUserBackfillDb = Pick<ReturnType<typeof getDb>, "execute" | "transaction">;
 
 export interface SessionUserBackfillOptions {
   /** One project only. Absent, every project. */
@@ -72,8 +75,14 @@ export async function backfillSessionUserIds(
   for (;;) {
     const batch = await nextBatch(db, projectId, after, batchSize);
     if (batch.length === 0) return progress;
-    progress.spans += await fillSpans(db, batch, apply);
-    progress.summaries += await fillSummaries(db, batch, apply);
+    const values = await traced(batch);
+    // With ClickHouse as the only store, on a stage of the batch's traces (`clickhouse-stage.ts`).
+    const filled = await onClickHouseStage(db, batch, async (on) => ({
+      spans: await fillSpans(on, values, apply),
+      summaries: await fillSummaries(on, values, apply),
+    }));
+    progress.spans += filled.spans;
+    progress.summaries += filled.summaries;
     progress.traces += batch.length;
     progress.batches += 1;
     onBatch?.({ ...progress });
@@ -113,6 +122,22 @@ async function nextBatch(
   after: ChangedTrace,
   limit: number,
 ): Promise<ChangedTrace[]> {
+  // ClickHouse is the only store of the events (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client) {
+    const rows = await chRows<{ projectId: string; traceId: string }>(
+      client,
+      ch`SELECT DISTINCT project_id AS projectId, assumeNotNull(trace_id) AS traceId
+        FROM trace_events FINAL
+        WHERE trace_id IS NOT NULL
+          AND (project_id, assumeNotNull(trace_id)) > (${after.projectId}, ${after.traceId})
+          AND (${raw(CH_HAS_SESSION)} OR end_user_id IS NOT NULL)
+          ${projectId ? ch`AND project_id = ${projectId}` : raw("")}
+        ORDER BY projectId, traceId
+        LIMIT ${raw(String(limit))}`,
+    );
+    return rows;
+  }
   const result = await db.execute(sql`
     select distinct te.project_id, te.trace_id from trace_events te
     where te.trace_id is not null
@@ -128,15 +153,12 @@ async function nextBatch(
 }
 
 /** Fill the null columns of the batch's spans from `trace_events`; the count of spans. */
-async function fillSpans(
-  db: SessionUserBackfillDb,
-  batch: readonly ChangedTrace[],
-  apply: boolean,
-): Promise<number> {
+async function fillSpans(db: SessionUserBackfillDb, values: SQL, apply: boolean): Promise<number> {
   const match = sql`
     where s.project_id = v.project_id and s.trace_id = v.trace_id
       and ((s.session_id is null and v.session_id is not null)
         or (s.end_user_id is null and v.end_user_id is not null))`;
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   const result = apply
     ? await executeAndWrite(
         db,
@@ -147,9 +169,9 @@ async function fillSpans(
           from traced v
           ${match}
           returning s.project_id, s.id::text as row_key`,
-        traced(batch),
+        values,
       )
-    : await db.execute(sql`with ${traced(batch)} select 1 from otel_spans s, traced v ${match}`);
+    : await db.execute(sql`with ${values} select 1 from otel_spans s, traced v ${match}`);
   return rowsOf(result).length;
 }
 
@@ -160,7 +182,7 @@ async function fillSpans(
  */
 async function fillSummaries(
   db: SessionUserBackfillDb,
-  batch: readonly ChangedTrace[],
+  traces: SQL,
   apply: boolean,
 ): Promise<number> {
   const values = sql`
@@ -176,6 +198,7 @@ async function fillSummaries(
     where t.project_id = f.project_id and t.trace_id = f.trace_id
       and ((t.session_id is null and f.session_id is not null)
         or (t.end_user_id is null and f.end_user_id is not null))`;
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   const result = apply
     ? await executeAndWrite(
         db,
@@ -186,15 +209,60 @@ async function fillSummaries(
           from filled f
           ${match}
           returning t.project_id, t.trace_id as row_key`,
-        sql`${traced(batch)}, ${values}`,
+        sql`${traces}, ${values}`,
       )
-    : await db.execute(sql`with ${traced(batch)}, ${values}
+    : await db.execute(sql`with ${traces}, ${values}
           select 1 from otel_trace_summaries t, filled f ${match}`);
   return rowsOf(result).length;
 }
 
-/** The CTE `traced`: each trace of the batch with its earliest session and end user in `trace_events`. */
-function traced(batch: readonly ChangedTrace[]): SQL {
+/** `HAS_SESSION` in ClickHouse. */
+const CH_HAS_SESSION = "(session_id IS NOT NULL AND session_id != ifNull(trace_id, ''))";
+
+/**
+ * The CTE `traced`: each trace of the batch with its earliest session and end user in
+ * `trace_events`. With ClickHouse as the only store of the events, the values come from there.
+ */
+async function traced(batch: readonly ChangedTrace[]): Promise<SQL> {
+  const client = await onlyReadClient();
+  if (client) {
+    const rows = await chRows<{
+      projectId: string;
+      traceId: string;
+      sessionId: string | null;
+      endUserId: string | null;
+      hasSession: number;
+    }>(
+      client,
+      ch`SELECT project_id AS projectId, assumeNotNull(trace_id) AS traceId,
+          session_id AS sessionId, end_user_id AS endUserId,
+          ${raw(CH_HAS_SESSION)} AS hasSession
+        FROM trace_events FINAL
+        WHERE concat(project_id, ' ', ifNull(trace_id, '')) IN ${batch.map(
+          (trace) => `${trace.projectId} ${trace.traceId}`,
+        )}
+          AND (${raw(CH_HAS_SESSION)} OR end_user_id IS NOT NULL)
+        ORDER BY event_time, id`,
+    );
+    const earliest = new Map<string, { sessionId: string | null; endUserId: string | null }>();
+    for (const row of rows) {
+      const key = `${row.projectId} ${row.traceId}`;
+      const values = earliest.get(key) ?? { sessionId: null, endUserId: null };
+      if (Number(row.hasSession) === 1 && values.sessionId === null)
+        values.sessionId = row.sessionId;
+      if (row.endUserId !== null && values.endUserId === null) values.endUserId = row.endUserId;
+      earliest.set(key, values);
+    }
+    const tuples = sql.join(
+      batch.map((trace) => {
+        const values = earliest.get(`${trace.projectId} ${trace.traceId}`);
+        return sql`(${trace.projectId}::uuid, ${trace.traceId}::text,
+          ${values?.sessionId ?? null}::text, ${values?.endUserId ?? null}::text)`;
+      }),
+      sql`, `,
+    );
+    return sql`traced (project_id, trace_id, session_id, end_user_id) as (values ${tuples})`;
+  }
   const keys = sql.join(
     batch.map((trace) => sql`(${trace.projectId}::uuid, ${trace.traceId}::text)`),
     sql`, `,

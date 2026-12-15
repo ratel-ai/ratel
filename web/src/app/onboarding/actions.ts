@@ -60,6 +60,7 @@ export async function createProjectAction(
       dbConfigured: isDbConfigured,
       session: async () => (await getSessionContext()) ?? null,
       actingAs: () => supportSessionActingAs(),
+      mayCreateProjects: async () => (await composition.session.mayCreateProjects?.()) ?? true,
       listProjects: (id) => listProjectsForOrganization(id),
       createProject: (input) => createProject(input),
       createApiKey: (input) => createApiKey(input),

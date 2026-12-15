@@ -1,8 +1,18 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ClickHouseClient } from "@clickhouse/client";
+import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { type SQL, sql } from "drizzle-orm";
 import { clickHouse, clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
+import {
+  type BuiltRow,
+  clickHouseOnly,
+  isOnlyTable,
+  ONLY_TABLES,
+  type OnlyTable,
+  readAfterWriteSettings,
+  withOnlyRetries,
+  writeVersion,
+} from "@/lib/platform/clickhouse/only";
 import { clickHouseMigrated } from "@/lib/platform/clickhouse/readiness-state";
 import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
@@ -24,6 +34,11 @@ import { getLogger } from "@/lib/platform/logger";
  * logged and counted (`telemetry_write_failures`); the caller goes on. The reconcile and the
  * backfill repair what it missed. Without a ClickHouse URL nothing runs and the driver is never
  * loaded.
+ *
+ * With `telemetry.clickhouse.only` (`only.ts`), the four tables of `ONLY_TABLES` have no Postgres
+ * row to read back: their write sites build the rows and write them with `writeClickHouseRows`,
+ * which waits for the work in the same way but throws when the write fails. A read-back of one of
+ * them (`writeClickHouse`) then throws instead of turning each key into a delete.
  */
 
 const logger = getLogger("clickhouse-write");
@@ -35,7 +50,8 @@ const logger = getLogger("clickhouse-write");
  * - `scores`: `<scorer id>:<trace id>`
  * - `scorers`: the scorer id
  * - `model_calls`: the `events.id`
- * - `tool_calls`: the `trace_events.id`
+ * - `tool_calls`, `trace_events`: the `trace_events.id`
+ * - `trace_event_hits`: the `trace_events.id` of the hits' event (all its hits at once)
  */
 export const COPIED_TABLES = [
   "spans",
@@ -46,6 +62,8 @@ export const COPIED_TABLES = [
   "model_calls",
   "tool_calls",
   "trace_tasks",
+  "trace_events",
+  "trace_event_hits",
 ] as const;
 export type CopiedTable = (typeof COPIED_TABLES)[number];
 
@@ -111,6 +129,7 @@ export async function insertClickHouseRows(
   client: ClickHouseClient,
   table: string,
   rows: readonly CopyRow[],
+  settings: ClickHouseSettings = {},
 ): Promise<void> {
   if (rows.length === 0) return;
   const values = rows.map((row) =>
@@ -121,7 +140,7 @@ export async function insertClickHouseRows(
     values,
     format: "JSONEachRow",
     // Many small writes: ClickHouse batches them, and the write returns once they are stored.
-    clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
+    clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1, ...settings },
   });
 }
 
@@ -184,6 +203,7 @@ export async function deleteMovedClickHouseRows(
   sortKey: SortKey,
   rows: readonly CopyRow[],
   version: number,
+  settings: ClickHouseSettings = {},
 ): Promise<void> {
   if (rows.length === 0) return;
   const name = quoteIdentifier(table);
@@ -214,6 +234,7 @@ export async function deleteMovedClickHouseRows(
         AND arrayConcat([toString(${keyExpr})], ${sortKeySql(sortKey)}) IN {moved:Array(Array(String))}
       ORDER BY version DESC
       LIMIT 1 BY ${keyExpr}, ${sortKeySql(sortKey)}`,
+    clickhouse_settings: settings,
     query_params: {
       version,
       projectId,
@@ -278,7 +299,19 @@ export async function syncKeys(
 
 // --- the dual write -------------------------------------------------------------------------------
 
-type Pending = { db: ReadDb; writes: { reader: TableReader; rows: ChangedRow[] }[] };
+/** A write of built rows (`writeClickHouseRows`): one table, one project. */
+type OnlyWrite = {
+  db: ReadDb | null;
+  writer: OnlyWriter;
+  projectId: string;
+  rows: BuiltRow[];
+  moved: boolean;
+};
+type Pending = {
+  db: ReadDb;
+  writes: { reader: TableReader; rows: ChangedRow[] }[];
+  only: OnlyWrite[];
+};
 const pendingWrites = new AsyncLocalStorage<Pending>();
 
 /**
@@ -288,10 +321,16 @@ const pendingWrites = new AsyncLocalStorage<Pending>();
  * `withClickHouseWrites(db, () => db.transaction(async (tx) => ...))`.
  */
 export async function withClickHouseWrites<T>(db: ReadDb, work: () => Promise<T>): Promise<T> {
-  if (!clickHouseWritesEnabled() || pendingWrites.getStore()) return work();
-  const pending: Pending = { db, writes: [] };
+  if (pendingWrites.getStore()) return work();
+  const only = clickHouseOnly();
+  if (!only && !clickHouseWritesEnabled()) return work();
+  const pending: Pending = { db, writes: [], only: [] };
   const result = await pendingWrites.run(pending, work);
-  for (const write of pending.writes) await writeNow(pending.db, write.reader, write.rows);
+  if (clickHouseWritesEnabled()) {
+    for (const write of pending.writes) await writeNow(pending.db, write.reader, write.rows);
+  }
+  // With the setting on, these throw: the unit of work fails and is tried again.
+  for (const write of pending.only) await writeOnlyNow(write);
   return result;
 }
 
@@ -306,7 +345,11 @@ export async function writeClickHouse(
   reader: TableReader,
   rows: readonly ChangedRow[],
 ): Promise<void> {
-  if (rows.length === 0 || !clickHouseWritesEnabled()) return;
+  if (rows.length === 0) return;
+  refuseOnlyReadBack(reader.table);
+  // A stage writes its rows when it ends (`withClickHouseStage`).
+  if (isOnlyTable(reader.table) && stagedTables.getStore()?.has(reader.table)) return;
+  if (!clickHouseWritesEnabled()) return;
   const pending = pendingWrites.getStore();
   if (pending) {
     pending.writes.push({ reader, rows: [...rows] });
@@ -325,7 +368,7 @@ export async function writeClickHouseWhere(
   reader: TableReader,
   select: SQL,
 ): Promise<void> {
-  if (!clickHouseWritesEnabled()) return;
+  if (!clickHouseWritesEnabled() && !clickHouseOnly()) return;
   const rows = await selectRows<{ project_id: string; row_key: string }>(
     db,
     sql`select distinct m.project_id::text as project_id, m.row_key::text as row_key
@@ -359,6 +402,93 @@ export async function executeAndWrite(
     rows.map((row) => ({ projectId: String(row.project_id), key: String(row.row_key) })),
   );
   return result;
+}
+
+/**
+ * With the setting on, Postgres holds no row of the four tables, so a read-back would write each
+ * key as a delete: it throws. A site that changes rows of them builds the rows instead
+ * (`writeClickHouseRows`).
+ */
+function refuseOnlyReadBack(table: CopiedTable): void {
+  if (!isOnlyTable(table) || !clickHouseOnly()) return;
+  if (stagedTables.getStore()?.has(table)) return;
+  throw new Error(
+    `CLICKHOUSE_ONLY: ${ONLY_TABLES[table]} has no Postgres rows to write to ClickHouse; build the ${table} rows (writeClickHouseRows)`,
+  );
+}
+
+/**
+ * The tables of the four whose Postgres rows are a stage here: temporary copies of ClickHouse rows
+ * that a job changes in place with its own SQL (`synthesis/traces/clickhouse-stage.ts`). A read-back
+ * of them is allowed, and their writes wait for the stage, which writes the rows that changed.
+ */
+const stagedTables = new AsyncLocalStorage<ReadonlySet<OnlyTable>>();
+
+export function runWithStagedTables<T>(
+  tables: ReadonlySet<OnlyTable>,
+  work: () => Promise<T>,
+): Promise<T> {
+  return stagedTables.run(tables, work);
+}
+
+/** What a write of built rows needs of its table: the reader's table, key and sorting key. */
+export type OnlyWriter = Pick<TableReader, "keyExpr" | "sortKey"> & { table: OnlyTable };
+
+/**
+ * Writes rows that a write site built (each table's builder) to one of the four tables, with the
+ * setting `telemetry.clickhouse.only` on: no Postgres read. Inside `withClickHouseWrites` it waits
+ * until the work is done; outside, it writes at once. A failure throws after three tries
+ * (`ClickHouseOnlyWriteError`). With `moved`, a row whose sorting key changed (a rewritten span
+ * with another start) is deleted under its old key. `db`, when given, counts a failure in
+ * `telemetry_write_failures`. With `now`, it writes at once also inside `withClickHouseWrites`: a
+ * failure then fails the transaction around it too (the trace events, whose Postgres counters must
+ * not commit without them).
+ */
+export async function writeClickHouseRows(
+  db: ReadDb | null,
+  writer: OnlyWriter,
+  projectId: string,
+  rows: readonly BuiltRow[],
+  { moved = false, now = false }: { moved?: boolean; now?: boolean } = {},
+): Promise<void> {
+  if (rows.length === 0) return;
+  const write: OnlyWrite = { db, writer, projectId, rows: [...rows], moved };
+  const pending = pendingWrites.getStore();
+  if (pending && !now) {
+    pending.only.push(write);
+    return;
+  }
+  await writeOnlyNow(write);
+}
+
+async function writeOnlyNow({ db, writer, projectId, rows, moved }: OnlyWrite): Promise<void> {
+  for (let offset = 0; offset < rows.length; offset += WRITE_CHUNK) {
+    const chunk = rows.slice(offset, offset + WRITE_CHUNK);
+    await withOnlyRetries(
+      writer.table,
+      projectId,
+      chunk.length,
+      async (client) => {
+        // With a cluster, every replica holds the rows when this returns (`readAfterWriteSettings`).
+        const settings = await readAfterWriteSettings(client);
+        await insertClickHouseRows(client, writer.table, chunk as CopyRow[], settings);
+        if (moved && writer.sortKey) {
+          await deleteMovedClickHouseRows(
+            client,
+            writer.table,
+            projectId,
+            writer.keyExpr,
+            writer.sortKey,
+            chunk as CopyRow[],
+            writeVersion(),
+            settings,
+          );
+        }
+      },
+      (message) =>
+        db ? countWriteFailure(db, writer.table, chunk.length, message) : Promise.resolve(),
+    );
+  }
 }
 
 /** Keys per ClickHouse write: one Postgres read and one insert. */
@@ -413,10 +543,20 @@ async function recordWriteFailure(
 ): Promise<void> {
   const message = error instanceof Error ? error.message : String(error);
   logger.warn({ table, projectId, rows: keys.length, error: message }, "clickhouse_write_failed");
+  await countWriteFailure(db, table, keys.length, message);
+}
+
+/** Counts a failed write per table in `telemetry_write_failures`. Never throws. */
+async function countWriteFailure(
+  db: ReadDb,
+  table: CopiedTable,
+  rows: number,
+  message: string,
+): Promise<void> {
   try {
     await db.execute(sql`insert into telemetry_write_failures as f
         (table_name, failures, rows, last_failed_at, last_error)
-      values (${table}, 1, ${keys.length}, now(), ${message.slice(0, 1_000)})
+      values (${table}, 1, ${rows}, now(), ${message.slice(0, 1_000)})
       on conflict (table_name) do update set failures = f.failures + 1,
         rows = f.rows + excluded.rows, last_failed_at = excluded.last_failed_at,
         last_error = excluded.last_error`);

@@ -6,10 +6,11 @@ import { decodeTraceExport, MAX_SPANS } from "@/lib/ingest/otlp/traces-export";
 import type { Envelope } from "@/lib/ingest/queue/envelope";
 import type { EnvelopeHandler } from "@/lib/ingest/queue/port/envelope-queue";
 import { readOtlpExport } from "@/lib/ingest/queue/process";
-import { toolCallsReader } from "@/lib/ingest/trace-events/clickhouse-write";
+import { traceEventsReader } from "@/lib/ingest/trace-events/clickhouse-write";
 import { deterministicEventId, parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { MAX_BATCH_EVENTS, parseRuntimeEventsBody } from "@/lib/ingest/trace-events/route-handler";
 import { traceTasksReader } from "@/lib/ledger/turns/clickhouse-write";
+import { clickHouseOnly } from "@/lib/platform/clickhouse/only";
 import {
   executeAndWrite,
   withClickHouseWrites,
@@ -124,6 +125,19 @@ export function traceIdsOf(envelope: Envelope): string[] {
 const CHUNK = 500;
 
 /**
+ * A REBUILD removes the range's rows from Postgres and reads the stored spans there. With ClickHouse
+ * as the only store of spans, logs and trace events (`telemetry.clickhouse.only`) those rows are not
+ * in Postgres: it would remove nothing and keep the old rows. FILL works as with Postgres (it stores
+ * through the ingest, which writes ClickHouse and finds the stored events there).
+ */
+function refuseRebuildWithClickHouseOnly(): void {
+  if (clickHouseOnly())
+    throw new Error(
+      "CLICKHOUSE_ONLY: a REBUILD removes Postgres rows, and the spans, logs and trace events are in ClickHouse only; replay with --mode fill",
+    );
+}
+
+/**
  * Takes the traces out of a REBUILD that have a stored span no replayed envelope holds: stored before
  * their organization was on a topic, or while this runs. Removing them would lose that span. They are
  * filled instead. Returns how many.
@@ -155,6 +169,7 @@ export async function keepPartialTraces(db: ReplayDb, range: ReplayRange): Promi
  * again. Readings that jobs make over the whole window (intents, health) follow when those jobs run.
  */
 export async function removeRange(db: ReplayDb, range: ReplayRange): Promise<void> {
+  refuseRebuildWithClickHouseOnly();
   // ClickHouse (ADR-0025): each removed row, and the task lists of the traces, once all is removed.
   await withClickHouseWrites(db, () => removeRangeRows(db, range));
 }
@@ -173,9 +188,11 @@ async function removeRangeRows(db: ReplayDb, range: ReplayRange): Promise<void> 
         delete from trace_turns where project_id = ${projectId} and id in (
           select s.turn_id from trace_turn_steps s join trace_events e on e.id = s.trace_event_id
           where e.project_id = ${projectId} and e.trace_id = any(${list}) and e.ingest_source = 'otlp')`);
+      // The removed events, with their hits and tool calls (`traceEventsReader.cascade`).
+      // clickhouse-only: a REBUILD, the only caller, is refused with the setting on (refuseRebuildWithClickHouseOnly).
       await executeAndWrite(
         db,
-        toolCallsReader,
+        traceEventsReader,
         sql`delete from trace_events
           where project_id = ${projectId} and trace_id = any(${list}) and ingest_source = 'otlp'
           returning project_id, id::text as row_key`,
@@ -197,6 +214,7 @@ async function removeRangeRows(db: ReplayDb, range: ReplayRange): Promise<void> 
   }
   for (const [projectId, ids] of range.logIds) {
     for (const logIds of chunks(ids)) {
+      // clickhouse-only: a REBUILD, the only caller, is refused with the setting on (refuseRebuildWithClickHouseOnly).
       await executeAndWrite(
         db,
         logsReader,
@@ -225,8 +243,9 @@ async function removeRuntimeEvents(
   eventIds: string[],
 ): Promise<void> {
   const list = uuidArray(eventIds);
-  // ClickHouse (ADR-0025): the task lists of the events' traces, and the removed tool calls. Their
-  // keys are found before the delete; `removeRange` writes them once all is removed.
+  // ClickHouse (ADR-0025): the task lists of the events' traces, and the removed events with their
+  // hits and tool calls. Their keys are found before the delete; `removeRange` writes them once
+  // all is removed.
   await writeClickHouseWhere(
     db,
     traceTasksReader,
@@ -235,7 +254,7 @@ async function removeRuntimeEvents(
   );
   await writeClickHouseWhere(
     db,
-    toolCallsReader,
+    traceEventsReader,
     sql`select project_id, id::text from trace_events
       where project_id = ${projectId} and id = any(${list}) and ingest_source = 'runtime'`,
   );
@@ -243,6 +262,7 @@ async function removeRuntimeEvents(
     delete from trace_turns where project_id = ${projectId} and id in (
       select s.turn_id from trace_turn_steps s where s.trace_event_id = any(${list}))`);
   // The types consolidation counts: a tool call's end, well or badly.
+  // clickhouse-only: a REBUILD, the only caller, is refused with the setting on (refuseRebuildWithClickHouseOnly).
   await db.execute(sql`
     with gone as (
       delete from trace_events
@@ -290,6 +310,7 @@ export async function rebuildRange(
   range: ReplayRange,
   options: RebuildOptions = {},
 ): Promise<{ keptTraces: number; attempts: number }> {
+  refuseRebuildWithClickHouseOnly();
   const { attempts = 5, backoffMs = 250, sleep = wait, onRetry } = options;
   for (let attempt = 1; ; attempt += 1) {
     // `keepPartialTraces` takes traces out of the range: of a try that rolled back, none.

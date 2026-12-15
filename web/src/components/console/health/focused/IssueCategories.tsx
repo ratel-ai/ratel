@@ -4,7 +4,6 @@ import { Badge, StatusDot } from "@ratel/design-system/badge";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
-import { DotMeter } from "@ratel/design-system/dot-matrix";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
@@ -38,6 +37,9 @@ import type { ReadIssueRow } from "@/lib/views/health/issue-judge/read-questions
 import type { IssueRow } from "@/lib/views/health/issue-rows";
 import type { ArchivedIssues as ArchivedIssuesModel } from "@/lib/views/health/session-issues/one-list";
 import { settle } from "@/lib/views/quality/suggestions";
+
+/** Four short lists read as one: no column heads on screen, no line under the last row. */
+const FLAT_TABLE = "relative [&_thead]:sr-only [&_tbody_tr:last-child>td]:border-b-0";
 
 /**
  * A category as the section draws it: a level of the Health score, or one of Ratel's groups
@@ -237,7 +239,7 @@ export function IssueCategories({
         ) : null}
         <div
           className={cn(
-            "divide-y divide-line rounded-lg border border-line",
+            "divide-y divide-line overflow-hidden rounded-lg border border-line bg-raised shadow-card",
             categories.length === 0 && "hidden",
           )}
         >
@@ -368,14 +370,14 @@ function Category({
               open && "rotate-90",
             )}
           />
-          <span
-            className={cn(
-              "min-w-0 flex-1 text-sm font-semibold",
-              category.healthy ? "text-fg-muted" : "text-fg",
-            )}
-          >
+          <span className={cn("font-semibold", category.healthy ? "text-fg-muted" : "text-fg")}>
             {category.label}
           </span>
+          {category.healthy ? null : (
+            <span className="text-fg-subtle tabular-nums">{countLine(category, complete)}</span>
+          )}
+          <span className="flex-1" />
+          {category.rates.length > 0 ? <Rates rates={category.rates} /> : null}
           {category.healthy ? (
             <span className="inline-flex shrink-0 items-center gap-1.5 text-fg-subtle">
               {healthy ? (
@@ -383,24 +385,18 @@ function Category({
               ) : null}
               {healthy ? "Healthy" : "Nothing to show"}
             </span>
-          ) : (
-            <span className="flex shrink-0 items-center gap-3 text-ui text-fg-muted tabular-nums">
-              <span>{countLine(category, complete)}</span>
-              {category.lost ? (
-                <span className="font-medium text-fg">
-                  <span aria-hidden>{"\u2212"}</span>
-                  <span className="sr-only">minus </span>
-                  {category.lost}&nbsp;{category.lost === 1 ? "pt" : "pts"}
-                </span>
-              ) : null}
+          ) : category.lost ? (
+            <span className="min-w-12 shrink-0 text-right font-medium text-fg tabular-nums">
+              <span aria-hidden>{"\u2212"}</span>
+              <span className="sr-only">minus </span>
+              {category.lost}&nbsp;{category.lost === 1 ? "pt" : "pts"}
             </span>
-          )}
+          ) : null}
         </button>
       </h3>
       {/* Closed rows stay in the page, so a `#signal-<id>` link still finds its target. */}
       <div id={`${id}-body`} hidden={!open}>
-        <div className="flex flex-col gap-4 px-4 pt-1 pb-4">
-          {category.rates.length > 0 ? <Rates rates={category.rates} /> : null}
+        <div className="flex flex-col border-t border-line">
           {category.rows.length > 0 ? (
             <DataTable
               caption={`${category.label}: issues, ${category.lost === null ? "worst" : "most points"} first`}
@@ -409,9 +405,13 @@ function Category({
               rowKey={(row) => row.key}
               selectedKey={selectedKey}
               onRowOpen={onRowOpen}
+              // The categories read as one list: the column heads are only read aloud.
+              className={FLAT_TABLE}
             />
           ) : (category.sessionRows?.length ?? 0) === 0 ? (
-            <p className="text-ui text-fg-subtle">{emptyLine(category, complete)}</p>
+            <p className="px-4 py-2 pl-10 text-ui text-fg-subtle">
+              {emptyLine(category, complete)}
+            </p>
           ) : null}
           {category.sessionRows && category.sessionRows.length > 0 ? (
             <SessionFixTable
@@ -447,32 +447,17 @@ function emptyLine({ lost, rates }: ShownCategory, complete: boolean): string {
   return "No issues here in the latest reading.";
 }
 
-/** The measured rates of the category: how often it went well. */
+/** The measured rates of the category, in its header: how often it went well. */
 function Rates({ rates }: { rates: readonly CategoryRate[] }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
-      {rates.map((rate) => {
-        const percent = Math.round(rate.good * 100);
-        return (
-          <div
-            key={rate.pillar}
-            data-health-rate={rate.pillar}
-            className="flex min-w-0 flex-col gap-1"
-          >
-            <dt className="truncate text-xs text-fg-subtle">{rate.label}</dt>
-            <dd className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-fg tabular-nums">{percent}%</span>
-              <DotMeter
-                value={rate.good}
-                cells={10}
-                tone="neutral"
-                label={`${rate.label}: ${percent}%`}
-              />
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
+    <span className="flex flex-wrap gap-x-4 text-fg-subtle max-sm:order-last max-sm:basis-full max-sm:pl-6">
+      {rates.map((rate) => (
+        <span key={rate.pillar} data-health-rate={rate.pillar} className="whitespace-nowrap">
+          {rate.label}{" "}
+          <span className="text-fg-muted tabular-nums">{Math.round(rate.good * 100)}%</span>
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -549,6 +534,7 @@ function SessionFixTable({
       rows={rows}
       rowKey={(row) => row.id}
       onRowOpen={(row) => router.push(row.fix.href)}
+      className={FLAT_TABLE}
     />
   );
 }

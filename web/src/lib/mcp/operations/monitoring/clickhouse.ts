@@ -8,6 +8,11 @@ import { projectScoped } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { backfillState, startBackfill } from "@/lib/platform/clickhouse/backfill";
 import { clickHouse } from "@/lib/platform/clickhouse/client";
+import {
+  type CopyBackState,
+  copyBackState,
+  startCopyBack,
+} from "@/lib/platform/clickhouse/copy-back";
 import { checkClickHouseMigrations } from "@/lib/platform/clickhouse/readiness";
 import {
   clickHouseReadiness,
@@ -103,6 +108,7 @@ export function clickHouseOperations(deps: ClickHouseOpsDeps = defaultDeps): Mcp
               lastError: row.last_error,
             })),
             backfill: await backfillState(db, ctx.projectId),
+            copyBack: await copyBackState(db, ctx.projectId),
             reconcile: runs
               .filter((run) => run.name.startsWith("reconcile"))
               .map((run) => ({
@@ -138,6 +144,43 @@ export function clickHouseOperations(deps: ClickHouseOpsDeps = defaultDeps): Mcp
         return {
           data: state,
           hint: "It runs a part each minute; read its progress with get_clickhouse_sync_status.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "copy_back_project_telemetry",
+      domain: "writes",
+      title: "Copy the project's trace data from ClickHouse back to Postgres",
+      description:
+        "The way back from ClickHouse as the only store: copy the project's rows of spans, logs, traces, scores, trace events and their hits from ClickHouse to Postgres for the UTC days fromDay to toDay (both included, 400 days at most). It upserts the live version of each row; a row Postgres has with the same values is left as it is, so a second run changes nothing, and it never deletes a Postgres row. Turn the setting telemetry.clickhouse.only off first, so new rows go to both stores again. It runs in the background, a day each minute, newest first; a copy that runs starts again with the new range. This operation and get_clickhouse_sync_status report its progress and the rows read and written per table.",
+      keywords: ["copy back", "clickhouse to postgres", "way back", "restore postgres telemetry"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        fromDay: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .describe("The first UTC day, YYYY-MM-DD."),
+        toDay: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .describe("The last UTC day, YYYY-MM-DD."),
+      }),
+      async execute(ctx, params) {
+        await client();
+        let state: CopyBackState;
+        try {
+          state = await startCopyBack(deps.db(), ctx.projectId, params.fromDay, params.toDay);
+        } catch (error) {
+          throw new McpOperationError(
+            "invalid_params",
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+        return {
+          data: state,
+          hint: "It copies a day each minute; read its progress with get_clickhouse_sync_status (copyBack).",
         };
       },
     }),

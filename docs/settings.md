@@ -90,8 +90,10 @@ Where telemetry is stored besides Postgres (ADR-0025).
 | `CLICKHOUSE_DATABASE` | `telemetry.clickhouse.database` | `ratel` | The database of the telemetry tables. |
 | `CLICKHOUSE_CLUSTER` | `telemetry.clickhouse.cluster` | unset | Set: the tables are `Replicated*` and created `ON CLUSTER` this cluster. |
 | `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `telemetry.clickhouse.requestTimeoutMs` | `30000` | How long one request to ClickHouse may take, in milliseconds. |
+| `CLICKHOUSE_READS` | `telemetry.clickhouse.reads` | `clickhouse` | Where the trace pages read telemetry when `url` is set: `clickhouse` (the default) or `postgres`, to go back while Postgres is still the record. Without `url`: Postgres. Values: `clickhouse`, `postgres`. |
 | `CLICKHOUSE_RQL_USER` | `telemetry.clickhouse.rqlUser` | `ratel_rql` | The login of RQL on ClickHouse: a user that can only read the views of the database `rql`, one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with this password and derives the project key from it. Unset password: RQL never runs on ClickHouse. |
 | `CLICKHOUSE_RQL_PASSWORD` | `telemetry.clickhouse.rqlPassword` | unset | **Secret.** The RQL user's password. Unset: RQL never runs on ClickHouse. |
+| `CLICKHOUSE_ONLY` | `telemetry.clickhouse.only` | off | ClickHouse is the only store of the trace data: `otel_spans`, `otel_logs`, `otel_trace_summaries` and `trace_scores` get no Postgres row, and a failed ClickHouse write fails the batch (`lib/platform/clickhouse/write.ts`). Needs `url`. Off: the dual write. Values: `true`, `1`, `false` or `0`. |
 
 ## Secrets
 
@@ -105,6 +107,7 @@ Where telemetry is stored besides Postgres (ADR-0025).
 | --- | --- | --- | --- |
 | `RATEL_ADMIN_EMAIL` | `login.adminEmail` | unset | The open-source console's first admin, made at boot while the install has no account (ADR-0027). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints a one-time setup link instead. Ignored once an account exists, and by the Cloud edition. |
 | `RATEL_ADMIN_PASSWORD` | `login.adminPassword` | unset | **Secret.** The first admin's password, at least 12 characters; used only with `RATEL_ADMIN_EMAIL`, and only while the install has no account. The installer generates it and prints it once. |
+| `RATEL_DEMO_LAUNCH` | `login.demoLaunch` | unset | `1` lets a one-time demo link (`scripts/demo-link.sh`, which `install.sh --demo` runs) sign a browser in as the demo visitor, a member with no password, while every project is a demo (ADR-0027). A new project that is not a demo, or `0`, ends those sessions. The installer sets it for a private install with `--demo` and removes it for a public one. Ignored by the Cloud edition. Values: `1` for on; anything else is off. |
 | `RATEL_BOOTSTRAP_API_KEY` | `login.bootstrapApiKey` | unset | **Secret.** An API key you choose, `rtl_` and 32 or more letters, digits, `-` or `_`, for an install with no browser (a CI job, a script). The open-source boot stores its hash once, in the oldest project, or in a new "Default" project; later boots find it and do nothing. Ignored by the Cloud edition. |
 | `RATEL_OIDC_ISSUER` | `login.oidc.issuer` | unset | An OpenID Connect provider for the open-source console's sign-in (ADR-0027), for example `https://accounts.google.com`. Set it with the client id and secret, and with the allowed domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`. |
 | `RATEL_OIDC_CLIENT_ID` | `login.oidc.clientId` | unset | The console's client id at the OIDC provider. |

@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "@/lib/ingest/trace-events/maintenance";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { intentGraphRuntimeStatus, traceEvents } from "@/lib/ingest/trace-events/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { IntentGraphDb } from "@/lib/readings/intent-graph/queries";
 import { intentGraphShadowTurns } from "@/lib/readings/intent-graph/schema";
@@ -14,12 +16,21 @@ import {
   type QualitySelections,
 } from "@/lib/synthesis/quality/queries";
 import { boostExperimentName } from "./boost-view";
+import {
+  boostingGraphKeysSinceCh,
+  firstBoostFromGraphAtCh,
+  outcomesAroundLiveCh,
+  type RuntimeGraph,
+} from "./clickhouse-trace-events";
 
 /**
  * The Boost reads Adaptive ranking compares a graph with: what a runtime reported, or the fold's
  * shadow turns, and the outcomes around the moment a graph went live. They read the quality
  * selections, so they sit above the graph's own queries. Owned (ADR-0004): cut from upstream's
  * `intent-graph/queries.ts`.
+ *
+ * Their `trace_events` and `trace_event_hits` reads take ClickHouse when the deployment reads its
+ * telemetry there (`platform/clickhouse/read-store.ts`, `clickhouse-trace-events.ts`).
  */
 
 /** `otel_logs` keeps 30 days, so that is the widest window a boost read can see. */
@@ -44,30 +55,56 @@ export async function loadShadowSelections(
   db: IntentGraphDb = getDb(),
   limit: number = MAX_SELECTIONS,
 ): Promise<ShadowSelection[]> {
-  const rows = await db
-    .select({
-      searchEventId: intentGraphShadowTurns.searchEventId,
-      occurredAt: intentGraphShadowTurns.occurredAt,
-      plainIds: intentGraphShadowTurns.plainIds,
-      boostedIds: intentGraphShadowTurns.boostedIds,
-      live: intentGraphShadowTurns.live,
-      reported: intentGraphShadowTurns.reported,
-      invokedToolId: intentGraphShadowTurns.invokedToolId,
-      // The search itself, for the examples beside a tool: gone once the event ages out.
-      query: traceEvents.query,
-    })
-    .from(intentGraphShadowTurns)
-    .leftJoin(traceEvents, eq(traceEvents.id, intentGraphShadowTurns.searchEventId))
-    .where(
-      and(
-        eq(intentGraphShadowTurns.projectId, projectId),
-        eq(intentGraphShadowTurns.graphKey, graphKey),
-        gte(intentGraphShadowTurns.occurredAt, since),
-        isNotNull(intentGraphShadowTurns.invokedToolId),
-      ),
-    )
-    .orderBy(desc(intentGraphShadowTurns.occurredAt), desc(intentGraphShadowTurns.searchEventId))
-    .limit(limit);
+  const shadow = {
+    searchEventId: intentGraphShadowTurns.searchEventId,
+    occurredAt: intentGraphShadowTurns.occurredAt,
+    plainIds: intentGraphShadowTurns.plainIds,
+    boostedIds: intentGraphShadowTurns.boostedIds,
+    live: intentGraphShadowTurns.live,
+    reported: intentGraphShadowTurns.reported,
+    invokedToolId: intentGraphShadowTurns.invokedToolId,
+  };
+  const where = and(
+    eq(intentGraphShadowTurns.projectId, projectId),
+    eq(intentGraphShadowTurns.graphKey, graphKey),
+    gte(intentGraphShadowTurns.occurredAt, since),
+    isNotNull(intentGraphShadowTurns.invokedToolId),
+  );
+  const order = [
+    desc(intentGraphShadowTurns.occurredAt),
+    desc(intentGraphShadowTurns.searchEventId),
+  ] as const;
+  const clickHouse = await telemetryReadClient();
+  let rows: ShadowRow[];
+  if (clickHouse) {
+    // The search itself, for the examples beside a tool: gone once the event ages out.
+    const turns = await db
+      .select(shadow)
+      .from(intentGraphShadowTurns)
+      .where(where)
+      .orderBy(...order)
+      .limit(limit);
+    const events = await readTraceEvents(
+      db,
+      projectId,
+      { ids: turns.map((row) => row.searchEventId) },
+      ["id", "query"],
+    );
+    const queries = new Map(events.map((event) => [event.id, event.query]));
+    rows = turns.map((row) => ({ ...row, query: queries.get(row.searchEventId) ?? null }));
+  } else {
+    rows = await db
+      .select({
+        ...shadow,
+        // The search itself, for the examples beside a tool: gone once the event ages out.
+        query: traceEvents.query,
+      })
+      .from(intentGraphShadowTurns)
+      .leftJoin(traceEvents, eq(traceEvents.id, intentGraphShadowTurns.searchEventId))
+      .where(where)
+      .orderBy(...order)
+      .limit(limit);
+  }
   return rows.reverse().map((row) => ({
     selectionId: row.searchEventId,
     occurredAt: row.occurredAt,
@@ -89,6 +126,11 @@ export async function loadShadowSelections(
     reported: row.reported,
   }));
 }
+
+type ShadowRow = Pick<
+  typeof intentGraphShadowTurns.$inferSelect,
+  "searchEventId" | "occurredAt" | "plainIds" | "boostedIds" | "live" | "reported" | "invokedToolId"
+> & { query: string | null };
 
 export interface BoostSelections extends QualitySelections {
   /** True when some selection is Cloud's own lexical replay rather than what a runtime reported. */
@@ -181,6 +223,17 @@ export async function loadOutcomesAroundLive(
   const sourceId = cloudGraphSource(graphKey);
   const from = new Date(liveAt.getTime() - days * 86_400_000);
   const until = new Date(Math.min(now.getTime(), liveAt.getTime() + days * 86_400_000));
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    const rows = await outcomesAroundLiveCh(clickHouse, {
+      projectId,
+      sourceId,
+      liveAt,
+      from,
+      until,
+    });
+    return { before: outcomesOf(rows, false), after: outcomesOf(rows, true) };
+  }
   const sourceFilter = sourceId === null ? sql`true` : sql`e.source_id = ${sourceId}`;
   const rows = await db.execute<{
     after: boolean;
@@ -239,15 +292,44 @@ export async function loadOutcomesAroundLive(
            (select count(*) from confirmed c where c.after = p.after and c.rank < 5)::int as at5
     from (values (false), (true)) as p(after)
   `);
-  const of = (after: boolean): RuntimeOutcomes => {
-    const r = rows.rows.find((row) => row.after === after);
-    const confirmed = Number(r?.confirmed ?? 0);
-    return {
-      turns: Number(r?.turns ?? 0),
-      recallAt5: confirmed === 0 ? null : Number(r?.at5 ?? 0) / confirmed,
-    };
+  return { before: outcomesOf(rows.rows, false), after: outcomesOf(rows.rows, true) };
+}
+
+function outcomesOf(
+  rows: readonly { after: boolean; turns: number; confirmed: number; at5: number }[],
+  after: boolean,
+): RuntimeOutcomes {
+  const r = rows.find((row) => row.after === after);
+  const confirmed = Number(r?.confirmed ?? 0);
+  return {
+    turns: Number(r?.turns ?? 0),
+    recallAt5: confirmed === 0 ? null : Number(r?.at5 ?? 0) / confirmed,
   };
-  return { before: of(false), after: of(true) };
+}
+
+/** The project's runtimes ranking from a graph (this one, or any): the status rows of the CH reads. */
+async function runtimeGraphs(
+  db: IntentGraphDb,
+  projectId: string,
+  graphKey: string | null,
+): Promise<RuntimeGraph[]> {
+  const rows = await db
+    .select({
+      sourceId: intentGraphRuntimeStatus.sourceId,
+      graphKey: intentGraphRuntimeStatus.graphKey,
+    })
+    .from(intentGraphRuntimeStatus)
+    .where(
+      and(
+        eq(intentGraphRuntimeStatus.projectId, projectId),
+        graphKey === null
+          ? isNotNull(intentGraphRuntimeStatus.graphKey)
+          : eq(intentGraphRuntimeStatus.graphKey, graphKey),
+      ),
+    );
+  return rows.flatMap((row) =>
+    row.graphKey === null ? [] : [{ sourceId: row.sourceId, graphKey: row.graphKey }],
+  );
 }
 
 /**
@@ -292,6 +374,14 @@ export async function listBoostingGraphKeysSince(
   since: Date,
   db: IntentGraphDb = getDb(),
 ): Promise<Set<string>> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse)
+    return boostingGraphKeysSinceCh(
+      clickHouse,
+      projectId,
+      since,
+      await runtimeGraphs(db, projectId, null),
+    );
   const rows = await db.execute<{ graph_key: string }>(sql`
     with current as (${switchedToCurrentGraph} where s.project_id = ${projectId} and s.graph_key is not null)
     select distinct c.graph_key
@@ -322,6 +412,14 @@ export async function firstBoostFromGraphAt(
   now: Date = new Date(),
 ): Promise<Date | null> {
   const windowStart = new Date(now.getTime() - RUNTIME_EVENT_RETENTION_DAYS * 86_400_000);
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse)
+    return firstBoostFromGraphAtCh(
+      clickHouse,
+      projectId,
+      windowStart,
+      await runtimeGraphs(db, projectId, graphKey),
+    );
   const rows = await db.execute<{ at: string | Date | null }>(sql`
     with current as (${switchedToCurrentGraph} where s.project_id = ${projectId} and s.graph_key = ${graphKey})
     select min(${boostEventTime}) as at

@@ -10,6 +10,7 @@ import {
   addDays,
   backfillDay,
   COPY_STEP_BUDGET_MS,
+  copiedTables,
   dayOf,
   startBackfill,
   type TelemetryTable,
@@ -207,7 +208,7 @@ export async function reconcile(
   };
   for (const projectId of projectIds) {
     if (backfilling.has(projectId)) continue;
-    project: for (const table of telemetryTables().filter((candidate) => candidate.reconcile)) {
+    project: for (const table of copiedTables().filter((candidate) => candidate.reconcile)) {
       const cutoff = now() - RECONCILE_SETTLE_MS;
       const { pg, ch } = await counts(client, db, table, projectId, from, to, cutoff);
       for (const day of new Set([...pg.keys(), ...ch.keys()])) {

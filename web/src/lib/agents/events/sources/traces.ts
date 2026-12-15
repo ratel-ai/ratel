@@ -1,5 +1,7 @@
 import { and, gte, inArray, lt, sql } from "drizzle-orm";
 import type { CardSeverity } from "@/lib/agents/cards/domain";
+import { traceWindowsCh } from "@/lib/agents/clickhouse-reads";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import type { AgentEventInput, EventSource } from "../types";
@@ -29,25 +31,28 @@ export function tracesEventSource(db: () => Db): EventSource {
       const to = windows[windows.length - 1].end;
       const t = otelTraceSummaries;
       const bucket = sql<Date>`to_timestamp(floor(extract(epoch from ${t.startedAt}) / ${WINDOW_SECONDS}) * ${WINDOW_SECONDS})`;
-      const rows = await db()
-        .select({
-          projectId: t.projectId,
-          windowStart: bucket,
-          traces: sql<number>`count(*)::int`,
-          errors: sql<number>`count(*) filter (where ${t.hasError})::int`,
-          p50: sql<number>`percentile_cont(0.5) within group (order by ${t.durationMs})::float8`,
-          p95: sql<number>`percentile_cont(0.95) within group (order by ${t.durationMs})::float8`,
-          costUsd: sql<number>`coalesce(sum(${t.costUsd}), 0)::float8`,
-        })
-        .from(t)
-        .where(
-          and(
-            inArray(t.projectId, [...organizationOf.keys()]),
-            gte(t.startedAt, from),
-            lt(t.startedAt, to),
-          ),
-        )
-        .groupBy(t.projectId, bucket);
+      const client = await telemetryReadClient();
+      const rows = client
+        ? await traceWindowsCh(client, [...organizationOf.keys()], from, to, WINDOW_MS)
+        : await db()
+            .select({
+              projectId: t.projectId,
+              windowStart: bucket,
+              traces: sql<number>`count(*)::int`,
+              errors: sql<number>`count(*) filter (where ${t.hasError})::int`,
+              p50: sql<number>`percentile_cont(0.5) within group (order by ${t.durationMs})::float8`,
+              p95: sql<number>`percentile_cont(0.95) within group (order by ${t.durationMs})::float8`,
+              costUsd: sql<number>`coalesce(sum(${t.costUsd}), 0)::float8`,
+            })
+            .from(t)
+            .where(
+              and(
+                inArray(t.projectId, [...organizationOf.keys()]),
+                gte(t.startedAt, from),
+                lt(t.startedAt, to),
+              ),
+            )
+            .groupBy(t.projectId, bucket);
       return rows.map((row): AgentEventInput => {
         const start = new Date(row.windowStart);
         const errorRate = row.traces > 0 ? row.errors / row.traces : 0;

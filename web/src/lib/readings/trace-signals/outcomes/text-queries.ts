@@ -4,7 +4,16 @@ import { buildTraceContentView } from "@/lib/ingest/otlp/content-view";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { events, otelSpans } from "@/lib/ingest/otlp/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
+import {
+  chDate,
+  eventsById,
+  payloadFilled,
+  payloadText,
+  TRACE_EVENTS,
+} from "@/lib/readings/trace-event-reads";
 import { replyTextOf } from "@/lib/readings/trace-signals/self-corrections/replies";
 
 /**
@@ -63,28 +72,47 @@ export async function loadSessionMessages(
   const to = new Date(range.to.getTime() + AFTER_MS);
   const at = sql<Date>`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
   const out: SessionMessage[] = [];
+  const client = await telemetryReadClient();
   for (const ids of chunks([...new Set(sessionIds)])) {
-    const rows = await db
-      .select({
-        sessionId: traceEvents.sessionId,
-        turnId: sql<
-          string | null
-        >`coalesce(${traceEvents.turnId}, ${traceEvents.payload} ->> 'turn_id')`,
-        traceId: traceEvents.traceId,
-        text: sql<string | null>`${traceEvents.payload} ->> 'user_message'`,
-        at: at.mapWith((value: string | Date) => new Date(value)),
-      })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          eq(traceEvents.type, "turn_start"),
-          inArray(traceEvents.sessionId, ids),
-          sql`${at} >= ${from} and ${at} <= ${to}`,
-          sql`coalesce(${traceEvents.payload} ->> 'user_message', '') <> ''`,
-        ),
-      )
-      .orderBy(asc(at));
+    const rows = client
+      ? (
+          await chRows<{
+            sessionId: string | null;
+            turnId: string | null;
+            traceId: string | null;
+            text: string | null;
+            at: string;
+          }>(
+            client,
+            ch`SELECT session_id AS sessionId, coalesce(turn_id, ${payloadText("turn_id")}) AS turnId,
+                trace_id AS traceId, ${payloadText("user_message")} AS text, event_time AS at
+              FROM ${TRACE_EVENTS}
+              WHERE project_id = ${projectId} AND type = 'turn_start' AND session_id IN ${ids}
+                AND event_time >= ${from} AND event_time <= ${to} AND ${payloadFilled("user_message")}
+              ORDER BY event_time, id`,
+          )
+        ).map((row) => ({ ...row, at: chDate(row.at) }))
+      : await db
+          .select({
+            sessionId: traceEvents.sessionId,
+            turnId: sql<
+              string | null
+            >`coalesce(${traceEvents.turnId}, ${traceEvents.payload} ->> 'turn_id')`,
+            traceId: traceEvents.traceId,
+            text: sql<string | null>`${traceEvents.payload} ->> 'user_message'`,
+            at: at.mapWith((value: string | Date) => new Date(value)),
+          })
+          .from(traceEvents)
+          .where(
+            and(
+              eq(traceEvents.projectId, projectId),
+              eq(traceEvents.type, "turn_start"),
+              inArray(traceEvents.sessionId, ids),
+              sql`${at} >= ${from} and ${at} <= ${to}`,
+              sql`coalesce(${traceEvents.payload} ->> 'user_message', '') <> ''`,
+            ),
+          )
+          .orderBy(asc(at));
     for (const row of rows) {
       const text = row.text?.trim();
       if (!row.sessionId || !row.turnId || !text) continue;
@@ -115,25 +143,43 @@ export async function loadOtlpSessionPrompts(
   const to = new Date(range.to.getTime() + AFTER_MS);
   const at = sql<Date>`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
   const out: SessionMessage[] = [];
+  const client = await telemetryReadClient();
   for (const ids of chunks([...new Set(sessionIds)])) {
-    const rows = await db
-      .select({
-        sessionId: traceEvents.sessionId,
-        traceId: traceEvents.traceId,
-        text: sql<string | null>`${traceEvents.payload} ->> 'prompt'`,
-        at: at.mapWith((value: string | Date) => new Date(value)),
-      })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          eq(traceEvents.type, OTLP_MODEL_CALL),
-          inArray(traceEvents.sessionId, ids),
-          sql`${at} >= ${from} and ${at} <= ${to}`,
-          sql`coalesce(${traceEvents.payload} ->> 'prompt', '') <> ''`,
-        ),
-      )
-      .orderBy(asc(at));
+    const rows = client
+      ? (
+          await chRows<{
+            sessionId: string | null;
+            traceId: string | null;
+            text: string | null;
+            at: string;
+          }>(
+            client,
+            ch`SELECT session_id AS sessionId, trace_id AS traceId, ${payloadText("prompt")} AS text,
+                event_time AS at
+              FROM ${TRACE_EVENTS}
+              WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL} AND session_id IN ${ids}
+                AND event_time >= ${from} AND event_time <= ${to} AND ${payloadFilled("prompt")}
+              ORDER BY event_time, id`,
+          )
+        ).map((row) => ({ ...row, at: chDate(row.at) }))
+      : await db
+          .select({
+            sessionId: traceEvents.sessionId,
+            traceId: traceEvents.traceId,
+            text: sql<string | null>`${traceEvents.payload} ->> 'prompt'`,
+            at: at.mapWith((value: string | Date) => new Date(value)),
+          })
+          .from(traceEvents)
+          .where(
+            and(
+              eq(traceEvents.projectId, projectId),
+              eq(traceEvents.type, OTLP_MODEL_CALL),
+              inArray(traceEvents.sessionId, ids),
+              sql`${at} >= ${from} and ${at} <= ${to}`,
+              sql`coalesce(${traceEvents.payload} ->> 'prompt', '') <> ''`,
+            ),
+          )
+          .orderBy(asc(at));
     const seen = new Set<string>();
     for (const row of rows) {
       const text = row.text?.trim();
@@ -182,21 +228,35 @@ export async function loadReplies(
     }
     const missing = ids.filter((id) => !out.has(id));
     if (missing.length === 0) continue;
-    const rows = await db
-      .select({
-        traceId: otelSpans.traceId,
-        spanId: otelSpans.spanId,
-        output: sql<unknown>`${otelSpans.attributes} -> ${GEN_AI.outputMessages}`,
-      })
-      .from(otelSpans)
-      .where(
-        and(
-          eq(otelSpans.projectId, projectId),
-          inArray(otelSpans.traceId, missing),
-          sql`jsonb_exists(${otelSpans.attributes}, ${GEN_AI.outputMessages})`,
-        ),
-      )
-      .orderBy(asc(otelSpans.endedAt));
+    const client = await telemetryReadClient();
+    const rows = client
+      ? (
+          await chRows<{ traceId: string; spanId: string; output: string }>(
+            client,
+            // The raw JSON of the attribute, as `->` reads it.
+            ch`SELECT trace_id AS traceId, span_id AS spanId,
+                JSONExtractRaw(attributes_json, ${GEN_AI.outputMessages}) AS output
+              FROM spans FINAL
+              WHERE project_id = ${projectId} AND trace_id IN ${missing}
+                AND JSONHas(attributes_json, ${GEN_AI.outputMessages})
+              ORDER BY ended_at`,
+          )
+        ).map((row) => ({ ...row, output: JSON.parse(row.output) as unknown }))
+      : await db
+          .select({
+            traceId: otelSpans.traceId,
+            spanId: otelSpans.spanId,
+            output: sql<unknown>`${otelSpans.attributes} -> ${GEN_AI.outputMessages}`,
+          })
+          .from(otelSpans)
+          .where(
+            and(
+              eq(otelSpans.projectId, projectId),
+              inArray(otelSpans.traceId, missing),
+              sql`jsonb_exists(${otelSpans.attributes}, ${GEN_AI.outputMessages})`,
+            ),
+          )
+          .orderBy(asc(otelSpans.endedAt));
     for (const row of rows) {
       const view = buildTraceContentView([
         {
@@ -224,6 +284,17 @@ export async function loadSearchQueries(
   db: TextDb = getDb(),
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
+  const client = await telemetryReadClient();
+  if (client) {
+    const rows = await eventsById<{ id: string; query: string | null }>(
+      client,
+      projectId,
+      eventIds,
+      ch`id, query`,
+    );
+    for (const row of rows) if (row.query?.trim()) out.set(row.id, row.query);
+    return out;
+  }
   for (const ids of chunks([...new Set(eventIds)])) {
     const rows = await db
       .select({ id: traceEvents.id, query: traceEvents.query })
@@ -246,11 +317,19 @@ export async function loadTurnReplies(
 ): Promise<Map<string, string>> {
   const eventIds = [...new Set(turns.flatMap(([, ids]) => ids))];
   const traceOf = new Map<string, string>();
+  const client = await telemetryReadClient();
   for (const ids of chunks(eventIds)) {
-    const rows = await db
-      .select({ id: traceEvents.id, traceId: traceEvents.traceId })
-      .from(traceEvents)
-      .where(and(eq(traceEvents.projectId, projectId), inArray(traceEvents.id, ids)));
+    const rows = client
+      ? await eventsById<{ id: string; traceId: string | null }>(
+          client,
+          projectId,
+          ids,
+          ch`id, trace_id AS traceId`,
+        )
+      : await db
+          .select({ id: traceEvents.id, traceId: traceEvents.traceId })
+          .from(traceEvents)
+          .where(and(eq(traceEvents.projectId, projectId), inArray(traceEvents.id, ids)));
     for (const row of rows) if (row.traceId) traceOf.set(row.id, row.traceId);
   }
   const turnTrace = new Map<string, string>();
@@ -291,15 +370,25 @@ export async function loadNextScopeReplies(
   let first = Number.POSITIVE_INFINITY;
   let last = Number.NEGATIVE_INFINITY;
   const stepAt = sql<Date>`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
+  const client = await telemetryReadClient();
   for (const ids of chunks(eventIds)) {
-    const rows = await db
-      .select({
-        id: traceEvents.id,
-        traceId: traceEvents.traceId,
-        at: stepAt.mapWith((value: string | Date) => new Date(value)),
-      })
-      .from(traceEvents)
-      .where(and(eq(traceEvents.projectId, projectId), inArray(traceEvents.id, ids)));
+    const rows = client
+      ? (
+          await eventsById<{ id: string; traceId: string | null; at: string }>(
+            client,
+            projectId,
+            ids,
+            ch`id, trace_id AS traceId, event_time AS at`,
+          )
+        ).map((row) => ({ ...row, at: chDate(row.at) }))
+      : await db
+          .select({
+            id: traceEvents.id,
+            traceId: traceEvents.traceId,
+            at: stepAt.mapWith((value: string | Date) => new Date(value)),
+          })
+          .from(traceEvents)
+          .where(and(eq(traceEvents.projectId, projectId), inArray(traceEvents.id, ids)));
     for (const row of rows) {
       if (!row.traceId) continue;
       traceOf.set(row.id, row.traceId);
@@ -315,22 +404,38 @@ export async function loadNextScopeReplies(
   const scopes = new Map<string, { list: string[]; at: Map<string, number> }>();
   const worded = new Set<string>();
   for (const ids of chunks([...new Set(turns.map(([, sessionId]) => sessionId))])) {
-    const rows = await db
-      .select({
-        sessionId: traceEvents.sessionId,
-        traceId: traceEvents.traceId,
-        worded: sql<boolean>`coalesce(${traceEvents.payload} ->> 'user_message', '') <> ''`,
-      })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          eq(traceEvents.type, "turn_start"),
-          inArray(traceEvents.sessionId, ids),
-          sql`${stepAt} >= ${from} and ${stepAt} <= ${to}`,
-        ),
-      )
-      .orderBy(asc(stepAt), asc(traceEvents.id));
+    const rows = client
+      ? (
+          await chRows<{
+            sessionId: string | null;
+            traceId: string | null;
+            worded: boolean | number;
+          }>(
+            client,
+            ch`SELECT session_id AS sessionId, trace_id AS traceId,
+                ${payloadFilled("user_message")} AS worded
+              FROM ${TRACE_EVENTS}
+              WHERE project_id = ${projectId} AND type = 'turn_start' AND session_id IN ${ids}
+                AND event_time >= ${from} AND event_time <= ${to}
+              ORDER BY event_time, id`,
+          )
+        ).map((row) => ({ ...row, worded: Boolean(row.worded) }))
+      : await db
+          .select({
+            sessionId: traceEvents.sessionId,
+            traceId: traceEvents.traceId,
+            worded: sql<boolean>`coalesce(${traceEvents.payload} ->> 'user_message', '') <> ''`,
+          })
+          .from(traceEvents)
+          .where(
+            and(
+              eq(traceEvents.projectId, projectId),
+              eq(traceEvents.type, "turn_start"),
+              inArray(traceEvents.sessionId, ids),
+              sql`${stepAt} >= ${from} and ${stepAt} <= ${to}`,
+            ),
+          )
+          .orderBy(asc(stepAt), asc(traceEvents.id));
     for (const row of rows) {
       if (!row.sessionId || !row.traceId) continue;
       if (row.worded) worded.add(row.traceId);

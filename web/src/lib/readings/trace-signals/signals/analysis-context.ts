@@ -1,13 +1,16 @@
-import { and, asc, desc, eq, gte, inArray, lt, max, sql, sum } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, max, notInArray, sql, sum } from "drizzle-orm";
 import { loadCatalogInventory } from "@/lib/ingest/runtime-catalog/inventory";
 import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
 import { toolUsageCounters, traceEvents } from "@/lib/ingest/trace-events/schema";
 import { ledgerStartedAt, type SignalsDb } from "@/lib/ledger/closed-turns";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { intentGraphClusters } from "@/lib/readings/intent-graph/schema";
+import { chDate, payloadFilled, payloadHas, TRACE_EVENTS } from "@/lib/readings/trace-event-reads";
 import type { AwaitedFix } from "@/lib/readings/trace-signals/signals/data-fixes";
 import { loadOtelFacts } from "@/lib/readings/trace-signals/signals/otel-facts-query";
 import type {
@@ -64,7 +67,16 @@ export async function countFixesSince(
     if (fixes.includes("turn_ids")) out.turn_ids = row?.declared ?? 0;
     if (fixes.includes("tool_calls")) out.tool_calls = row?.tools ?? 0;
   }
-  if (fixes.includes("user_messages")) {
+  const client = fixes.includes("user_messages") ? await telemetryReadClient() : null;
+  if (client) {
+    const [row] = await chRows<{ n: number }>(
+      client,
+      ch`SELECT count() AS n FROM ${TRACE_EVENTS}
+        WHERE project_id = ${projectId} AND type = 'turn_start' AND received_at >= ${since}
+          AND ${payloadFilled("user_message")}`,
+    );
+    out.user_messages = Number(row?.n ?? 0);
+  } else if (fixes.includes("user_messages")) {
     const [row] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(traceEvents)
@@ -210,20 +222,33 @@ export async function loadExperimentSearches(
   range: { from: Date; to: Date },
   db: Pick<SignalsDb, "select"> = getDb(),
 ): Promise<Map<string, number[]>> {
-  const rows = await db
-    .select({ sessionId: traceEvents.sessionId, occurredAt: traceEvents.occurredAt })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        sql`starts_with(${traceEvents.type}, 'experiment_')`,
-        sql`${traceEvents.sessionId} is not null`,
-        gte(traceEvents.occurredAt, range.from),
-        lt(traceEvents.occurredAt, range.to),
-      ),
-    )
-    .orderBy(desc(traceEvents.occurredAt))
-    .limit(MAX_EXPERIMENT_EVENTS);
+  const client = await telemetryReadClient();
+  const rows = client
+    ? (
+        await chRows<{ sessionId: string; occurredAt: string }>(
+          client,
+          ch`SELECT session_id AS sessionId, occurred_at AS occurredAt FROM ${TRACE_EVENTS}
+            WHERE project_id = ${projectId} AND startsWith(type, 'experiment_')
+              AND session_id IS NOT NULL
+              AND occurred_at >= ${range.from} AND occurred_at < ${range.to}
+            ORDER BY occurred_at DESC
+            LIMIT ${MAX_EXPERIMENT_EVENTS}`,
+        )
+      ).map((row) => ({ sessionId: row.sessionId, occurredAt: chDate(row.occurredAt) }))
+    : await db
+        .select({ sessionId: traceEvents.sessionId, occurredAt: traceEvents.occurredAt })
+        .from(traceEvents)
+        .where(
+          and(
+            eq(traceEvents.projectId, projectId),
+            sql`starts_with(${traceEvents.type}, 'experiment_')`,
+            sql`${traceEvents.sessionId} is not null`,
+            gte(traceEvents.occurredAt, range.from),
+            lt(traceEvents.occurredAt, range.to),
+          ),
+        )
+        .orderBy(desc(traceEvents.occurredAt))
+        .limit(MAX_EXPERIMENT_EVENTS);
   const bySession = new Map<string, number[]>();
   for (const row of rows) {
     if (!row.sessionId || !row.occurredAt) continue;
@@ -289,6 +314,8 @@ export async function loadSucceededTools(
   db: Pick<SignalsDb, "select"> = getDb(),
 ): Promise<Set<string>> {
   if (toolIds.length === 0) return new Set();
+  const client = await telemetryReadClient();
+  if (client) return succeededToolsFromClickHouse(client, projectId, toolIds, window, db);
   const rows = await db
     .select({ targetId: traceTurnSteps.targetId })
     .from(traceTurnSteps)
@@ -303,6 +330,50 @@ export async function loadSucceededTools(
         inArray(traceTurnSteps.targetId, [...toolIds]),
         eq(traceTurnSteps.outcome, "ok"),
         sql`${traceEvents.payload} -> 'result_no_such_tool' is null`,
+        gte(traceTurnSteps.occurredAt, window.windowStart),
+        lt(traceTurnSteps.occurredAt, window.windowEnd),
+      ),
+    )
+    .groupBy(traceTurnSteps.targetId);
+  return new Set(rows.flatMap((r) => (r.targetId ? [r.targetId] : [])));
+}
+
+/** How far a step's time may be from its event's, for the window of the events' read. */
+const STEP_EVENT_SLACK_MS = 24 * 60 * 60_000;
+
+/**
+ * `loadSucceededTools` on ClickHouse (ADR-0025), in two steps: the window's tool events whose
+ * result said no such tool exists, from ClickHouse (few), then the ok steps without them.
+ */
+async function succeededToolsFromClickHouse(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  projectId: string,
+  toolIds: readonly string[],
+  window: { windowStart: Date; windowEnd: Date },
+  db: Pick<SignalsDb, "select">,
+): Promise<Set<string>> {
+  const flagged = await chRows<{ id: string }>(
+    client,
+    ch`SELECT id FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND ${payloadHas("result_no_such_tool")}
+        AND event_time >= ${new Date(window.windowStart.getTime() - STEP_EVENT_SLACK_MS)}
+        AND event_time < ${new Date(window.windowEnd.getTime() + STEP_EVENT_SLACK_MS)}`,
+  );
+  const rows = await db
+    .select({ targetId: traceTurnSteps.targetId })
+    .from(traceTurnSteps)
+    .where(
+      and(
+        eq(traceTurnSteps.projectId, projectId),
+        eq(traceTurnSteps.targetType, "tool"),
+        inArray(traceTurnSteps.targetId, [...toolIds]),
+        eq(traceTurnSteps.outcome, "ok"),
+        flagged.length > 0
+          ? notInArray(
+              traceTurnSteps.traceEventId,
+              flagged.map((row) => row.id),
+            )
+          : undefined,
         gte(traceTurnSteps.occurredAt, window.windowStart),
         lt(traceTurnSteps.occurredAt, window.windowEnd),
       ),

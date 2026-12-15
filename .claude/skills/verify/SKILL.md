@@ -29,6 +29,13 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   Never use a folder that git tracks.
 - `--turns N`: the turns to seed. Default 200, enough for a 30-day health reading.
 - `--keep`: leave the app and the database up after a PASS. The script prints how to stop them.
+- `--clickhouse-only`: a throwaway ClickHouse too, with `telemetry.clickhouse.only` on
+  (`CLICKHOUSE_ONLY=1`). Before step 6 it waits for the summary sweep (a minute: the sweep reads a
+  span once it is 60 s old). A step 8 then fails unless `otel_spans`, `otel_logs`,
+  `otel_trace_summaries`, `trace_scores`, `trace_events` and `trace_event_hits` hold 0 rows, and
+  ClickHouse holds the project's spans, traces and trace events. The counts are in
+  `table-counts.txt`. The CI job `clickhouse` runs it.
+- `--no-browser`: skip step 7 (no `agent-browser` needed).
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
 
 The script does these steps. Each step waits for a condition, never for a fixed time:

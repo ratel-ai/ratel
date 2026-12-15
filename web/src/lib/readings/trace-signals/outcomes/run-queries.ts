@@ -1,7 +1,10 @@
 import { and, eq, gte, inArray, lt, max, sql } from "drizzle-orm";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
+import { eventsById, payloadText, TRACE_EVENTS } from "@/lib/readings/trace-event-reads";
 import type {
   FusionCause,
   FusionSource,
@@ -63,6 +66,18 @@ export async function loadErrorMessages(
   db: OutcomesDb = getDb(),
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
+  const client = await telemetryReadClient();
+  if (client) {
+    // ClickHouse (ADR-0025): the same messages from the copy of the events.
+    const rows = await eventsById<{ id: string; message: string | null }>(
+      client,
+      projectId,
+      eventIds,
+      ch`id, coalesce(error_message, ${payloadText("error")}) AS message`,
+    );
+    for (const row of rows) if (row.message) out.set(row.id, row.message);
+    return out;
+  }
   for (const ids of chunks([...new Set(eventIds)])) {
     const rows = await db
       .select({
@@ -552,37 +567,62 @@ export async function loadRunEndings(
   db: OutcomesDb = getDb(),
 ): Promise<Map<string, RunEndings>> {
   const out = new Map<string, RunEndings>();
+  const client = await telemetryReadClient();
   for (const ids of chunks([...new Set(traceIds)])) {
     const list = sql`array[${sql.join(
       ids.map((id) => sql`${id}`),
       sql`, `,
     )}]::text[]`;
-    const calls = await db.execute<{
+    type CallRow = {
       trace_id: string;
-      at_ms: string | number;
+      at_ms: string | number | null;
       output_tokens: number | null;
       finish_reason: string | null;
-      failed: boolean;
-    }>(sql`
+      failed: boolean | number;
+    };
+    // On ClickHouse (ADR-0025) the calls come from the copy of the events.
+    const calls: CallRow[] = client
+      ? await chRows<CallRow>(
+          client,
+          ch`SELECT trace_id,
+              if(occurred_at IS NULL, NULL,
+                intDiv(toUnixTimestamp64Micro(occurred_at) + 500, 1000)) AS at_ms,
+              output_tokens, ${payloadText("finish_reason")} AS finish_reason,
+              coalesce(error_message, ${payloadText("error")}) IS NOT NULL AS failed
+            FROM ${TRACE_EVENTS}
+            WHERE project_id = ${projectId} AND type = 'otlp_model_call' AND trace_id IN ${ids}`,
+        )
+      : (
+          await db.execute<CallRow>(sql`
       select trace_id, (extract(epoch from occurred_at) * 1000)::bigint as at_ms, output_tokens,
              payload->>'finish_reason' as finish_reason,
              coalesce(error_message, payload->>'error') is not null as failed
         from trace_events
-       where project_id = ${projectId} and type = 'otlp_model_call' and trace_id = any(${list})`);
-    for (const row of calls.rows) {
+       where project_id = ${projectId} and type = 'otlp_model_call' and trace_id = any(${list})`)
+        ).rows;
+    for (const row of calls) {
       const entry = out.get(row.trace_id) ?? { calls: [], failed: false };
       entry.calls.push({
         at: Number(row.at_ms),
         finishReason: row.finish_reason,
         outputTokens: row.output_tokens === null ? null : Number(row.output_tokens),
-        failed: row.failed === true,
+        failed: row.failed === true || row.failed === 1,
       });
       out.set(row.trace_id, entry);
     }
-    const failed = await db.execute<{ trace_id: string }>(sql`
+    // The summaries come from ClickHouse when the telemetry reads go there (ADR-0025).
+    const failed = client
+      ? await chRows<{ trace_id: string }>(
+          client,
+          ch`SELECT trace_id FROM traces FINAL
+            WHERE project_id = ${projectId} AND has_error AND trace_id IN ${ids}`,
+        )
+      : (
+          await db.execute<{ trace_id: string }>(sql`
       select trace_id from otel_trace_summaries
-       where project_id = ${projectId} and has_error and trace_id = any(${list})`);
-    for (const row of failed.rows) {
+       where project_id = ${projectId} and has_error and trace_id = any(${list})`)
+        ).rows;
+    for (const row of failed) {
       const entry = out.get(row.trace_id);
       if (entry) entry.failed = true;
     }

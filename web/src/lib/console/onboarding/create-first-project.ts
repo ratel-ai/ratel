@@ -16,6 +16,10 @@ import type { trackProductEvent } from "@/lib/platform/telemetry";
  * the plan's cap, a stale session) are tested without a database or the composition.
  */
 
+/** The refusal for a reader who may use its projects but not create one (the demo visitor). */
+const NO_NEW_PROJECTS =
+  "This sign-in opens the sample project only. To create your own project, sign in as an admin.";
+
 export type CreateProjectState =
   | null
   | { ok: false; error: string }
@@ -49,6 +53,8 @@ export type CreateFirstProjectDeps = {
   session: () => Promise<FirstProjectSession | null>;
   /** The session port's support session; any value refuses the write. */
   actingAs: () => Promise<ActingAs>;
+  /** `SessionPort.mayCreateProjects`: false refuses the project and its key. Absent: allowed. */
+  mayCreateProjects?: () => Promise<boolean>;
   listProjects: (organizationId: string) => Promise<{ slug: string; isDemo?: boolean | null }[]>;
   createProject: (input: { organizationId: string; name: string; slug: string }) => Promise<{
     id: string;
@@ -132,6 +138,9 @@ async function createProject(
   }
   if (await deps.actingAs()) {
     return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
+  }
+  if (deps.mayCreateProjects && !(await deps.mayCreateProjects())) {
+    return { ok: false, error: NO_NEW_PROJECTS };
   }
 
   const session = await deps.session();
