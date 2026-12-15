@@ -689,7 +689,7 @@ jobs:
           PY
           # `/` streams its redirect (HTTP 200, docs/adr/0023-streamed-not-found.md), so curl
           # follows it as the browser does: the target is in the page's NEXT_REDIRECT. An empty
-          # organization gets no sample project: the entry is the onboarding.
+          # organization has no project yet: the entry is the onboarding.
           root=$(curl --fail --silent --show-error --cookie "$jar" http://127.0.0.1:3000/)
           target=$(grep -o -m1 'NEXT_REDIRECT;[a-z]*;/[^;]*' <<<"$root" | cut -d';' -f3)
           echo "/ signed in: $target"
@@ -698,16 +698,20 @@ jobs:
           # reading at the first match, which fails curl's next write under pipefail.
           grep --quiet 'What does your agent do?' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" "http://127.0.0.1:3000$target")"
           # The organization is a constant and the accounts are the login's own `local_*`
-          # tables: the open-source schema has none of Cloud's identity tables. A signed-in visit
-          # seeds nothing (no project, no seed mark), also after a restart and a second visit.
+          # tables: the open-source schema has none of Cloud's identity tables. The visit to the
+          # onboarding makes the sample project after its response (one project, one seed mark),
+          # and a restart with a second visit makes no other one.
           counts() {
             docker compose exec -T db psql -U ratel -d ratel -Atc \
               "select (select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('organizations', 'users', 'memberships')), (select count(*) from projects), (select count(*) from sample_project_seeds)"
           }
-          test "$(counts)" = "0|0|0"
+          for _ in $(seq 60); do [ "$(counts)" = "0|1|1" ] && break; sleep 2; done
+          test "$(counts)" = "0|1|1"
           docker compose up --detach --wait --wait-timeout 120
           curl --fail --silent --show-error --location --output /dev/null --cookie "$jar" http://127.0.0.1:3000/
-          test "$(counts)" = "0|0|0"
+          curl --fail --silent --show-error --location --output /dev/null --cookie "$jar" http://127.0.0.1:3000/onboarding
+          sleep 5
+          test "$(counts)" = "0|1|1"
       - name: Demo data
         run: |
           docker compose --profile demo run --rm demo
