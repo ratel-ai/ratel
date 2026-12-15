@@ -342,16 +342,43 @@ function cappedClients(
   const room = new Map<string, number>();
   for (const call of calls)
     if (call.agent === null) room.set(call.server, (room.get(call.server) ?? 0) + call.calls);
-  const total = new Map<string, number>();
-  for (const row of clients) total.set(row.server, (total.get(row.server) ?? 0) + row.calls);
-  return clients.flatMap((row) => {
-    const share = Math.min(1, (room.get(row.server) ?? 0) / (total.get(row.server) ?? 1));
-    if (share === 1) return [row];
-    const count = Math.round(row.calls * share);
-    return count > 0
-      ? [{ ...row, calls: count, errors: Math.min(count, Math.round(row.errors * share)) }]
-      : [];
+  const byServer = new Map<string, SystemsRows["clients"][number][]>();
+  for (const row of clients) byServer.set(row.server, [...(byServer.get(row.server) ?? []), row]);
+  return [...byServer].flatMap(([server, rows]) => {
+    const total = rows.reduce((sum, row) => sum + row.calls, 0);
+    const cap = room.get(server) ?? 0;
+    if (cap >= total) return rows;
+    const counts = largestRemainder(
+      rows.map((row) => (row.calls * cap) / total),
+      cap,
+    );
+    return rows.flatMap((row, i) => {
+      const count = counts[i] ?? 0;
+      if (count === 0) return [];
+      return [
+        {
+          ...row,
+          calls: count,
+          errors: Math.min(count, Math.round((row.errors * count) / row.calls)),
+        },
+      ];
+    });
   });
+}
+
+/** Whole numbers that add up to `total`: each share's floor, then one more to the larger remainders. */
+function largestRemainder(shares: readonly number[], total: number): number[] {
+  const counts = shares.map(Math.floor);
+  let left = total - counts.reduce((sum, count) => sum + count, 0);
+  const order = shares
+    .map((share, i) => ({ i, rest: share - Math.floor(share) }))
+    .sort((x, y) => y.rest - x.rest || x.i - y.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    counts[i] = (counts[i] ?? 0) + 1;
+    left--;
+  }
+  return counts;
 }
 
 /**

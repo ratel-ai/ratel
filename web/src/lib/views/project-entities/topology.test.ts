@@ -143,6 +143,30 @@ test("an MCP client's calls that an agent already makes are not drawn twice", ()
       ["client:cursor", 1],
     ],
   );
+  // The shares add up to the room exactly, the larger remainders first; no call is made up.
+  const shares = (room: number, clients: number[]) =>
+    topologyModel(
+      rows({
+        servers: [server("a", 99, "provided")],
+        calls: [{ agent: null, server: "a", calls: room, errors: 0 }],
+        systems: {
+          providers: [],
+          providerCalls: [],
+          clients: clients.map((calls, i) => ({ client: `c${i}`, server: "a", calls, errors: 0 })),
+        },
+      }),
+    )
+      .edges.filter((edge) => edge.kind === "client")
+      .map((edge) => [edge.from, edge.count]);
+  assert.deepEqual(shares(2, [1, 1, 1]), [
+    ["client:c0", 1],
+    ["client:c1", 1],
+  ]);
+  assert.deepEqual(shares(3, [5, 5]), [
+    ["client:c0", 2],
+    ["client:c1", 1],
+  ]);
+  assert.deepEqual(shares(1, [1, 1, 1]), [["client:c0", 1]]);
 });
 
 test("an agent seen only at the end of an edge is a node; a hidden one is not", () => {

@@ -224,6 +224,11 @@ export function IsoCanvas({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      // The camera moves the map: a scroll of the frame (a focused card the browser shows) would stay.
+      onScroll={(event) => {
+        event.currentTarget.scrollTop = 0;
+        event.currentTarget.scrollLeft = 0;
+      }}
     >
       <style>{PULSE_STYLES}</style>
       <div
@@ -331,7 +336,11 @@ export function IsoCanvas({
               origin={origin}
               href={hrefs[card.id] ?? null}
               faded={lit !== null && !lit.has(card.id)}
-              onFocus={() => setFocus(card.id)}
+              onFocus={() => {
+                setFocus(card.id);
+                // From the keyboard, a card off the frame comes into view.
+                if (frame.current?.querySelector(":focus-visible")) lookAt(card.id);
+              }}
               onBlur={() => setFocus(null)}
               plate={plates.get(tile.plate)}
             />

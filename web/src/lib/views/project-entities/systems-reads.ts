@@ -1,5 +1,6 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { sql } from "drizzle-orm";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import { chTime, readRows } from "./clickhouse-read";
 import type { EntityWindow } from "./queries";
@@ -57,9 +58,15 @@ type ReadDb = Pick<ReturnType<typeof getDb>, "execute">;
 /** The read limit of each grouping: far more than the map draws. */
 const MAX_ROWS = 2_000;
 
-/** The systems rows from Postgres. */
+/**
+ * The systems rows from Postgres, or from ClickHouse when the trace reads use it
+ * (`telemetryReadClient`, as `listAgentMcpCalls`): with ClickHouse as the only store, Postgres
+ * holds no span.
+ */
 export function postgresSystems(db: ReadDb): SystemsSource {
   return async (projectId, window) => {
+    const client = await telemetryReadClient();
+    if (client) return clickHouseSystems(client)(projectId, window);
     const scope = sql`s.project_id = ${projectId}
       and s.started_at >= ${window.since.toISOString()}::timestamptz
       and s.started_at < ${window.until.toISOString()}::timestamptz`;
