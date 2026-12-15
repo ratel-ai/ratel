@@ -71,6 +71,11 @@ export interface GroupedIssues {
    */
   withFix: readonly string[];
   /**
+   * By row id, what its "Fix first" or "Prioritize" badge says on hover: the Pareto, this row's
+   * part of the failed calls, and what to do next.
+   */
+  notes: Readonly<Record<string, string>>;
+  /**
    * "2 issues cause 85% of the failed calls: A, and B. Fix them first." ("Prioritize them." when
    * one of them has no fix of its own); null when nothing failed.
    */
@@ -155,6 +160,31 @@ export function groupedParetoLead(
     title,
     detail: `${one ? "It causes" : "They cause"} ${part} the failed calls${named}.`,
   };
+}
+
+/** A share of the failed calls as words: "all" from 99.5%, else "61%". */
+function partOf(share: number): string {
+  return share >= 0.995 ? "all" : `${Math.round(share * 100)}%`;
+}
+
+/**
+ * What a marked row's badge says on hover: how many issues cause how much of the failed calls,
+ * this row's own part, and the next step: its fix, or its turns when it has no fix of its own.
+ * "2 issues cause 85% of the failed calls; this one causes 61% of them. It has no fix yet: start
+ * from its turns." Null for a row the Pareto does not mark. Pure.
+ */
+export function firstNote(pareto: OneListPareto, id: string, withFix: boolean): string | null {
+  if (!pareto.fixFirst.has(id)) return null;
+  const few = pareto.fixFirst.size;
+  const own = pareto.shares.get(id) ?? 0;
+  const next = withFix ? "Open its fix." : "It has no fix yet: start from its turns.";
+  if (few === 1) {
+    const part = partOf(own);
+    return `This issue causes ${part === "all" ? "all" : `${part} of`} the failed calls. ${next}`;
+  }
+  const whole = partOf(pareto.share);
+  const ownPart = partOf(own);
+  return `${few} issues cause ${whole === "all" ? "all" : `${whole} of`} the failed calls; this one causes ${ownPart === "all" ? "all" : ownPart} of them. ${next}`;
 }
 
 /** "A", "A and B", "A, B and C", "A, B, C and 2 more". */
@@ -334,6 +364,12 @@ export function groupedIssues(
     pareto,
     fixFirst,
     withFix,
+    notes: Object.fromEntries(
+      fixFirst.flatMap((id) => {
+        const note = firstNote(pareto, id, fixable.has(id));
+        return note ? [[id, note]] : [];
+      }),
+    ),
     sentence: groupedParetoSentence(pareto, titles, new Set(withFix)),
     lead: groupedParetoLead(pareto, titles, new Set(withFix)),
   };

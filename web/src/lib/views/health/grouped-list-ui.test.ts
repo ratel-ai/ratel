@@ -76,6 +76,7 @@ const draw = (
         ...(withLead ? { lead: grouped.lead } : {}),
         fixFirst: grouped.fixFirst,
         withFix: grouped.withFix,
+        notes: grouped.notes,
         complete: true,
         line: "3 issues.",
         windowLabel: null,
@@ -209,4 +210,9 @@ test("a named row without a fix of its own says Prioritize, and so does the call
   const badge = retryRow.indexOf("data-issue-prioritize");
   assert.ok(badge >= 0 && (next === -1 || badge < next));
   assert.match(html, />Prioritize</);
+  // Each badge explains itself on hover: the Pareto, the row's own part, what next.
+  const notes = attributeValues(html, "data-issue-first-note");
+  assert.equal(notes.length, 2);
+  assert.ok(notes.some((note) => /this one causes 50% of them\. Open its fix\.$/.test(note)));
+  assert.ok(notes.some((note) => /It has no fix yet: start from its turns\.$/.test(note)));
 });

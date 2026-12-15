@@ -7,6 +7,7 @@ import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
+import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -66,6 +67,8 @@ interface IssueCategoriesProps {
    * every one is marked "Fix first".
    */
   withFix?: readonly string[];
+  /** By row key, what its badge says on hover: the Pareto and the row's own part of it. */
+  notes?: Readonly<Record<string, string>>;
   /** Every issue that counts is known, so an empty category is a healthy one. */
   complete: boolean;
   /** "9 issues across 17 tools, worst first." */
@@ -127,6 +130,7 @@ export function IssueCategories({
   lead = null,
   fixFirst = [],
   withFix,
+  notes = {},
   archive = null,
   tracesFirst = false,
   closeOnOutsideClick = false,
@@ -134,7 +138,10 @@ export function IssueCategories({
 }: IssueCategoriesProps) {
   const fixable = withFix ? new Set(withFix) : null;
   const first = new Map<string, FirstMark>(
-    fixFirst.map((key) => [key, !fixable || fixable.has(key) ? "fix" : "prioritize"]),
+    fixFirst.map((key) => [
+      key,
+      { kind: !fixable || fixable.has(key) ? "fix" : "prioritize", note: notes[key] ?? null },
+    ]),
   );
   const archivedTotal = archive?.count ?? 0;
   const byModelsCount = (byModels?.reads.length ?? 0) + (byModels?.found.length ?? 0);
@@ -309,8 +316,40 @@ function startsOpen({ lost, issues, quiet }: ShownCategory): boolean {
   return lost === null ? issues > 0 : lost > 0;
 }
 
-/** How a row the sentence names is marked: "Fix first" with a fix of its own, else "Prioritize". */
-type FirstMark = "fix" | "prioritize";
+/** "Fix first" or "Prioritize"; with a note, it explains itself on hover and on focus. */
+function FirstBadge({ mark }: { mark: FirstMark }) {
+  const marker =
+    mark.kind === "fix" ? { "data-issue-fix-first": "" } : { "data-issue-prioritize": "" };
+  const badge = <Badge>{mark.kind === "fix" ? "Fix first" : "Prioritize"}</Badge>;
+  if (!mark.note) {
+    return (
+      <span className="shrink-0" {...marker}>
+        {badge}
+      </span>
+    );
+  }
+  return (
+    <Tooltip content={<span className="block max-w-72">{mark.note}</span>}>
+      <span
+        tabIndex={0}
+        className="shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        data-issue-first-note={mark.note}
+        {...marker}
+      >
+        {badge}
+      </span>
+    </Tooltip>
+  );
+}
+
+/**
+ * How a row the sentence names is marked: "Fix first" with a fix of its own, else "Prioritize";
+ * and what the badge says on hover.
+ */
+interface FirstMark {
+  kind: "fix" | "prioritize";
+  note: string | null;
+}
 
 /** The issue column with "Fix first" or "Prioritize" after the title of the rows the sentence names. */
 function withFixFirst<T>(
@@ -328,15 +367,7 @@ function withFixFirst<T>(
             return (
               <span className="flex min-w-0 items-center gap-2">
                 {column.cell(row)}
-                {mark === "fix" ? (
-                  <span className="shrink-0" data-issue-fix-first="">
-                    <Badge>Fix first</Badge>
-                  </span>
-                ) : (
-                  <span className="shrink-0" data-issue-prioritize="">
-                    <Badge>Prioritize</Badge>
-                  </span>
-                )}
+                <FirstBadge mark={mark} />
               </span>
             );
           },

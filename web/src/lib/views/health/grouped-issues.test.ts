@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  firstNote,
   groupedIssues,
   groupedParetoLead,
   groupedParetoSentence,
@@ -365,4 +366,47 @@ test("the callout says what to do first in a few words, and names the issues by 
   // A title not known: what they cause, without names.
   assert.equal(groupedParetoLead(pareto(["x"], 1))!.detail, "It causes all the failed calls.");
   assert.equal(groupedParetoLead(pareto([], 0)), null);
+});
+
+test("a marked row's badge says on hover how many issues cause how much, its own part, and what next", () => {
+  const pareto = paretoOfCalls([
+    { id: "a", calls: 61 },
+    { id: "b", calls: 24 },
+    { id: "c", calls: 15 },
+  ]);
+  assert.equal(
+    firstNote(pareto, "a", false),
+    "2 issues cause 85% of the failed calls; this one causes 61% of them. It has no fix yet: start from its turns.",
+  );
+  assert.equal(
+    firstNote(pareto, "b", true),
+    "2 issues cause 85% of the failed calls; this one causes 24% of them. Open its fix.",
+  );
+  // Not marked: no note.
+  assert.equal(firstNote(pareto, "c", false), null);
+  // One issue alone.
+  const alone = paretoOfCalls([
+    { id: "a", calls: 9 },
+    { id: "b", calls: 1 },
+  ]);
+  assert.equal(
+    firstNote(alone, "a", true),
+    "This issue causes 90% of the failed calls. Open its fix.",
+  );
+  assert.equal(
+    firstNote(paretoOfCalls([{ id: "a", calls: 3 }]), "a", false),
+    "This issue causes all the failed calls. It has no fix yet: start from its turns.",
+  );
+  // groupedIssues gives each marked row its note, with or without its own fix.
+  const grouped = groupedIssues(
+    [row("retry", "identical_retry", 1)],
+    null,
+    list(
+      [{ id: "s-fix", group: "errors", calls: 50, withFix: true }],
+      [{ signalId: "retry", calls: 50 }],
+    ),
+  );
+  assert.deepEqual(Object.keys(grouped.notes).sort(), ["retry", "s-fix"]);
+  assert.match(grouped.notes.retry ?? "", /this one causes 50% of them\. It has no fix yet/);
+  assert.match(grouped.notes["s-fix"] ?? "", /Open its fix\.$/);
 });

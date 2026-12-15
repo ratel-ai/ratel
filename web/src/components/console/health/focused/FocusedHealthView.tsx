@@ -115,6 +115,7 @@ function FocusedReading(props: SummaryViewProps) {
               lead={grouped.lead}
               fixFirst={grouped.fixFirst}
               withFix={grouped.withFix}
+              notes={grouped.notes}
               tracesFirst
               closeOnOutsideClick
               complete={model.lockedCount === 0 && gap === null}
