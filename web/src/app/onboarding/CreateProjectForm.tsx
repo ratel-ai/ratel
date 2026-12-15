@@ -4,7 +4,10 @@ import { Input, Textarea } from "@ratel/design-system/input";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useActionState, useEffect, useState } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
-import { OnboardingFlowView } from "@/components/console/onboarding/flow/OnboardingFlowView";
+import {
+  OnboardingFlowFrame,
+  OnboardingFlowView,
+} from "@/components/console/onboarding/flow/OnboardingFlowView";
 import { startStarterDrafts } from "@/components/console/onboarding/flow/starter-drafts";
 import { AGENT_HINT, STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
 import { flowHref } from "@/lib/console/onboarding/flow/walk";
@@ -57,90 +60,94 @@ export function CreateProjectForm({
   }, [created, router, description, name]);
 
   // Until the next step's page lands, the form stays as it is, its button busy: the card then
-  // turns into that step (`StepMotion`) instead of swapping to a message first.
+  // turns into that step (`StepMotion`), the form fading out as the step fades in, instead of
+  // swapping to a message first.
   const busy = pending || created !== null;
 
   return (
-    <OnboardingFlowView
+    <OnboardingFlowFrame
       flow="new"
-      step="name"
       closeHref={organization ? `/org/${encodeURIComponent(organization.slug)}` : undefined}
-      place={{ index: 1, total }}
-      guide={{ intro: true, text: AGENT_HINT.name }}
-      panel={
-        <form action={action} className="flex flex-col gap-8">
-          {organization && <input type="hidden" name="organizationId" value={organization.id} />}
-          <h1
-            id="step-name"
-            className="pr-10 font-display text-2xl font-semibold tracking-tight text-balance text-fg"
-          >
-            {workspaceName !== null ? "Name your workspace" : STEP_GUIDANCE.name.title}
-          </h1>
-          <div className="flex flex-col gap-5">
-            {workspaceName !== null ? (
-              <Field id="workspaceName" label="Workspace">
+    >
+      <OnboardingFlowView
+        step="name"
+        place={{ index: 1, total }}
+        guide={{ intro: true, text: AGENT_HINT.name }}
+        panel={
+          <form action={action} className="flex flex-col gap-8">
+            {organization && <input type="hidden" name="organizationId" value={organization.id} />}
+            <h1
+              id="step-name"
+              className="pr-10 font-display text-2xl font-semibold tracking-tight text-balance text-fg"
+            >
+              {workspaceName !== null ? "Name your workspace" : STEP_GUIDANCE.name.title}
+            </h1>
+            <div className="flex flex-col gap-5">
+              {workspaceName !== null ? (
+                <Field id="workspaceName" label="Workspace">
+                  <Input
+                    id="workspaceName"
+                    name="workspaceName"
+                    required
+                    autoComplete="off"
+                    data-1p-ignore
+                    data-lpignore="true"
+                    data-bwignore
+                    data-form-type="other"
+                    value={workspace}
+                    onChange={(event) => setWorkspace(event.currentTarget.value)}
+                    maxLength={64}
+                    readOnly={busy}
+                  />
+                </Field>
+              ) : null}
+              <Field id="name" label={workspaceName !== null ? "First project" : null}>
                 <Input
-                  id="workspaceName"
-                  name="workspaceName"
-                  required
+                  id="name"
+                  name="name"
                   autoComplete="off"
                   data-1p-ignore
                   data-lpignore="true"
                   data-bwignore
                   data-form-type="other"
-                  value={workspace}
-                  onChange={(event) => setWorkspace(event.currentTarget.value)}
-                  maxLength={64}
+                  aria-labelledby={workspaceName !== null ? undefined : "step-name"}
+                  required
+                  autoFocus
+                  placeholder="support-copilot"
+                  maxLength={60}
+                  value={name}
+                  onChange={(event) => setName(event.currentTarget.value)}
                   readOnly={busy}
                 />
               </Field>
-            ) : null}
-            <Field id="name" label={workspaceName !== null ? "First project" : null}>
-              <Input
-                id="name"
-                name="name"
-                autoComplete="off"
-                data-1p-ignore
-                data-lpignore="true"
-                data-bwignore
-                data-form-type="other"
-                aria-labelledby={workspaceName !== null ? undefined : "step-name"}
-                required
-                autoFocus
-                placeholder="support-copilot"
-                maxLength={60}
-                value={name}
-                onChange={(event) => setName(event.currentTarget.value)}
-                readOnly={busy}
-              />
-            </Field>
-            <Field id="description" label="What does your agent do? (optional)">
-              <Textarea
-                id="description"
-                aria-describedby="description-hint"
-                value={description}
-                onChange={(event) => setDescription(event.currentTarget.value)}
-                placeholder="Answers customer questions about orders and refunds for an online shop."
-                maxLength={500}
-                readOnly={busy}
-                className="min-h-20"
-              />
-              <p id="description-hint" className="text-xs text-fg-subtle">
-                With it, I draft a scorer, an alert and a dashboard for you to review.
-              </p>
-            </Field>
-            {state && !state.ok ? (
-              <p role="alert" className="text-ui text-danger">
-                {state.error}
-              </p>
-            ) : null}
-          </div>
-          <Button type="submit" variant="primary" loading={busy} className="self-end">
-            Create project
-          </Button>
-        </form>
-      }
-    />
+              <Field id="description" label="What does your agent do? (optional)">
+                <Textarea
+                  id="description"
+                  aria-describedby="description-hint"
+                  value={description}
+                  onChange={(event) => setDescription(event.currentTarget.value)}
+                  placeholder="Answers customer questions about orders and refunds for an online shop."
+                  maxLength={500}
+                  readOnly={busy}
+                  className="min-h-20"
+                />
+                <p id="description-hint" className="text-xs text-fg-subtle">
+                  With it, I draft a scorer, an alert and a dashboard for you to review.
+                </p>
+              </Field>
+              {state && !state.ok ? (
+                <p role="alert" className="text-ui text-danger">
+                  {state.error}
+                </p>
+              ) : null}
+            </div>
+            <Button type="submit" variant="primary" loading={busy} className="self-end">
+              Create project
+            </Button>
+          </form>
+        }
+      />
+    </OnboardingFlowFrame>
   );
 }
 

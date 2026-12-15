@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { CelebrationBadger } from "@/components/console/badgers/honeybadgers";
+import { FLOW_MAIN } from "@/components/console/onboarding/flow/OnboardingFlowView";
 import { LegacyOnboardingBackground } from "@/components/console/onboarding/LegacyOnboardingBackground";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
@@ -121,7 +122,7 @@ export default async function OnboardingPage({
     <main
       className={
         readyStep
-          ? "relative flex min-h-dvh items-start justify-center px-4 py-10 sm:px-6 sm:pt-[12vh] sm:pb-16"
+          ? FLOW_MAIN
           : "relative flex min-h-dvh items-center justify-center px-4 py-10 sm:py-16"
       }
     >

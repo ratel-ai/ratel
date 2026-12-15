@@ -1,6 +1,8 @@
 "use client";
 
 import { buttonVariants } from "@ratel/design-system/button-variants";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { Pending } from "@ratel/design-system/pending";
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -54,6 +56,8 @@ export function StepActions({
   const open = state === "todo" || state === "skipped";
   return (
     <div className="flex flex-col gap-4">
+      {/* While the next step loads, the step dims (`StepContent`); it stays usable. */}
+      <Pending when={pending} reach="region" />
       <div className="flex items-center gap-5">
         {prevHref ? (
           <Link
@@ -62,6 +66,7 @@ export function StepActions({
           >
             <ChevronLeft aria-hidden className="size-4" />
             Back
+            <LinkPending reach="region" />
           </Link>
         ) : null}
         <span aria-hidden className="flex-1" />
@@ -74,6 +79,7 @@ export function StepActions({
         {open ? null : (
           <Link href={forward} className={buttonVariants({ variant: "primary" })}>
             {nextHref ? "Continue" : "Finish"}
+            <LinkPending reach="region" />
           </Link>
         )}
       </div>
