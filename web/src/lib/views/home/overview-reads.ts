@@ -14,6 +14,7 @@ import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
+import { featureEnabled } from "@/lib/platform/experimental-features";
 import { type RecentBurst, readRecentBursts } from "@/lib/readings/session-issues/bursts";
 import {
   type AgentHealthPlanLimits,
@@ -134,6 +135,21 @@ export const readBursts = async (at: OverviewReadScope): Promise<RecentBurst[]> 
         readRecentBursts(db, { projectId: at.projectId, now: at.now }),
       )
     : [];
+
+/**
+ * Whether the map widget draws the isometric map (`isometricMap`) in place of the flat one, for
+ * the project's organization. Off when it cannot be read.
+ */
+export const readIsometricMap = async (at: OverviewReadScope): Promise<boolean> => {
+  try {
+    return await featureEnabled("isometricMap", {
+      organizationId: at.organization.id,
+      projectId: at.projectId,
+    });
+  } catch {
+    return false;
+  }
+};
 
 export const readPendingRewrites = (at: OverviewReadScope): Promise<number> =>
   supplementary(at, "overview_pending_rewrites", (db) => countPendingRewrites(at.projectId, db));

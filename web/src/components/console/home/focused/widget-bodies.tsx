@@ -13,6 +13,7 @@ import {
   WidgetEmpty,
 } from "@/components/console/home/focused/WidgetEmpty";
 import { focusedStats, isSdkOnly } from "@/components/console/home/overview-stats";
+import { IsoMap } from "@/components/console/topology/iso/IsoMap";
 import { TopologyMap } from "@/components/console/topology/TopologyMap";
 import { fmtCount } from "@/lib/platform/format";
 import { healthUnlockLine } from "@/lib/views/health/unlock";
@@ -73,9 +74,18 @@ export function widgetBody(
     }
     case "topology": {
       const { topology } = data;
-      return topology === "failed" ? (
-        <NotLoaded title="The map did not load." href={reload} />
-      ) : (
+      if (topology === "failed") return <NotLoaded title="The map did not load." href={reload} />;
+      if (topology && data.isometricMap)
+        return (
+          <IsoMap
+            projectId={data.project.id}
+            graph={topology}
+            range={rangeParam}
+            linked={linked}
+            empty={at}
+          />
+        );
+      return (
         topology && (
           <TopologyMap
             projectId={data.project.id}
