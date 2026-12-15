@@ -135,7 +135,6 @@ const empty = ({ layout = DEFAULT_LAYOUT }: Parameters<typeof loadFocusedOvervie
   telemetryRead: true,
   hasTelemetry: true,
   tracesSeen: "in_window" as const,
-  isometricMap: false,
   layout,
   metrics: null,
   topology: null,
