@@ -427,7 +427,8 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
-          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc
+          --import ./scripts/test-clickhouse.mts --test --test-force-exit
           --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
