@@ -140,10 +140,47 @@ export function testProcessClickHouse(): TestClickHouse | undefined {
   return processClickHouse;
 }
 
+/**
+ * An async insert waits for the server's busy window (50 ms) before it is written. A test inserts
+ * one small batch after the other, so the window was most of the time of the suite. The settings
+ * are on the test user, not on the client: the RQL login refuses settings.
+ */
+async function shortenInsertWait(): Promise<void> {
+  const client = await openClickHouse(testClickHouseSettings("default"), { database: null });
+  try {
+    await client.command({
+      query: `CREATE SETTINGS PROFILE IF NOT EXISTS ratel_test_inserts
+        SETTINGS async_insert_use_adaptive_busy_timeout = 0, async_insert_busy_timeout_max_ms = 1
+        TO CURRENT_USER`,
+    });
+  } finally {
+    await client.close();
+  }
+}
+
+/**
+ * Merges the parts of this process's tables. A fixture leaves one part per insert, and each
+ * `FINAL` read pays for every part: a suite with many reads of one fixture calls this after it.
+ */
+export async function mergeTestClickHouseParts(): Promise<void> {
+  if (!processClickHouse) return;
+  const { client } = processClickHouse;
+  const tables = await client.query({
+    query: `SELECT DISTINCT table FROM system.parts
+      WHERE database = currentDatabase() AND active`,
+    format: "JSONEachRow",
+  });
+  for (const { table } of await tables.json<{ table: string }>())
+    await client.command({ query: `OPTIMIZE TABLE ${quoteIdentifier(table)} FINAL` });
+}
+
 /** The test preload's one call: makes this process's database and points the settings at it. */
 export async function useTestClickHouseForProcess(): Promise<TestClickHouse | undefined> {
   if (!TEST_CLICKHOUSE_URL) return undefined;
-  processClickHouse ??= await createTestClickHouse();
+  if (!processClickHouse) {
+    await shortenInsertWait();
+    processClickHouse = await createTestClickHouse();
+  }
   await setClickHouseForWrites(processClickHouse.settings);
   resetConfigForTests();
   return processClickHouse;
