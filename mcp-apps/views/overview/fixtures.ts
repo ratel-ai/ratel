@@ -49,7 +49,6 @@ const DATA: Omit<FocusedOverviewData, "lastEventAt"> = {
   root: ROOT,
   window: 7,
   // The MCP App draws the flat map: the isometric one is the console's.
-  isometricMap: false,
   rangeParam: "7d",
   telemetryRead: true,
   hasTelemetry: true,

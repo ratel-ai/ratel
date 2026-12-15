@@ -99,10 +99,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "rqlClickhouseShadow",
     note: "A sample of RQL runs also runs on the other engine and logs a difference in rows; the answer never changes. Off without a ClickHouse URL and the RQL password.",
   },
-  {
-    key: "isometricMap",
-    note: "The console's Overview draws its map isometric: one plate per GitHub repository, and a card per system (agents, workflows, MCP servers, LLM providers, MCP clients) with its failures, cost, p95 time and evals. get_overview gives the same graph.",
-  },
 ];
 
 export interface AccountOperationDeps {

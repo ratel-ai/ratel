@@ -8,7 +8,7 @@ import { nodeText, plural } from "../topology-text";
 import { IsoCanvas } from "./IsoCanvas";
 
 /**
- * The isometric map of a project's systems (behind `isometricMap`): a plate per GitHub
+ * The isometric map of a project's systems (the console Overview's map): a plate per GitHub
  * repository, a card per system with its failures, cost, p95 time and evals, and the flows
  * between them. A list says the same to a screen reader.
  */

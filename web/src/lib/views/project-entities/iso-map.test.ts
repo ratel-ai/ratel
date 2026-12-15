@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { consoleWidgetBody } from "@/components/console/home/focused/console-widget-bodies";
-import type { WidgetData } from "@/components/console/home/focused/widget-bodies";
+import { type WidgetData, widgetBody } from "@/components/console/home/focused/widget-bodies";
 import { IsoMap } from "@/components/console/topology/iso/IsoMap";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { findDsViolations } from "../../../../eslint-rules/ds-tokens.mjs";
@@ -121,8 +121,8 @@ test("an empty map keeps its designed state", () => {
   assert.ok(text.includes("No agents or MCP servers in this window"));
 });
 
-test("the isometricMap switch picks the map the widget draws", () => {
-  const data = (isometricMap: boolean): WidgetData => ({
+test("the console's map widget draws the isometric map, the MCP App's the flat one", () => {
+  const data: WidgetData = {
     project: { id: PROJECT_ID, name: "Support bot", slug: "support-bot", isDemo: false },
     root: `/project/${PROJECT_ID}`,
     window: 30,
@@ -131,12 +131,11 @@ test("the isometricMap switch picks the map the widget draws", () => {
     telemetryRead: true,
     hasTelemetry: true,
     tracesSeen: "in_window",
-    isometricMap,
     topology: GRAPH,
-  });
-  const on = render(consoleWidgetBody("topology", data(true), true) as never);
-  const off = render(consoleWidgetBody("topology", data(false), true) as never);
-  assert.ok(on.includes('data-topology="isometric"'));
-  assert.ok(!off.includes('data-topology="isometric"'));
-  assert.ok(off.includes('data-topology=""'), "off: the flat map");
+  };
+  const inConsole = render(consoleWidgetBody("topology", data, true) as never);
+  const app = render(widgetBody("topology", data, true) as never);
+  assert.ok(inConsole.includes('data-topology="isometric"'));
+  assert.ok(!app.includes('data-topology="isometric"'));
+  assert.ok(app.includes('data-topology=""'), "the MCP App: the flat map");
 });
