@@ -153,6 +153,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE` | `flags.rqlClickhouse` | unset | RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE_SHADOW` | `flags.rqlClickhouseShadow` | unset | A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
+| `FF_ISOMETRIC_MAP` | `flags.isometricMap` | unset | The isometric map of the Overview in place of the flat agent flow map. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
@@ -282,7 +283,7 @@ Model overrides; unset, each job uses its own default.
 | --- | --- | --- | --- |
 | `SANDBOX_SECRETS_KEY` | `sandboxes.secretsKey` | unset | **Secret.** Seals sandbox secrets: 32 random bytes in base64 (`lib/platform/sealed-secrets.ts`). |
 | `SANDBOX_PROVIDER` | `sandboxes.provider` | unset | The VM service: `ratel` (the VMs of Ratel Cloud, with `ratelCloud.apiKey`; refused in the Cloud composition), `boat`, or `local-docker` (the local Docker daemon, for development and proof only: refused in production and in the Cloud composition). Unset: `boat` when its key is set, else `ratel` when the Ratel Cloud key is set. Values: `ratel`, `boat`, `local-docker`. |
-| `BOAT_API_KEY` | `sandboxes.boatApiKey` | unset | **Secret.** The API key of the VM service. With none, Sandboxes shows "not configured". |
+| `BOAT_API_KEY` | `sandboxes.boatApiKey` | unset | **Secret.** The API key of the VM service. With none, Sandboxes shows "not configured". Make it with the `evals` preset: Ratel calls `sandbox.create`, `sandbox.read`, `sandbox.delete-own`, `exec`, `file.read`, `file.write`, `snapshot.read`, `snapshot.write` and `network.write`. The `ci` preset lacks `network.write`, and each build fails. |
 | `BOAT_API_URL` | `sandboxes.boatApiUrl` | `https://boat.dev/api/v1` | The base URL of the API of the VM service. |
 | `BOAT_VM_TYPE` | `sandboxes.boatVmType` | `small` | The machine size of each VM. Values: `small`, `default`, `large`, `xlarge`. |
 | `SANDBOX_DEPLOYMENT_ID` | `sandboxes.deploymentId` | unset | The label of each VM this deployment starts. The sweep deletes only VMs with this label, so deployments that share one VM service account do not delete the VMs of each other. Unset: a hash of the public URL, else of the base URL (`sandboxDeploymentId`). |

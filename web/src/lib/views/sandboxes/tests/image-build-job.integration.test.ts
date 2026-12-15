@@ -408,6 +408,22 @@ test("a refusal of the sandbox service fails the version with a reason that name
   }
 });
 
+test("a scoped key that the smoke VM start refuses fails the version with the reason of the key", async () => {
+  const t = await setup();
+  const reason =
+    "The sandbox service refused the request: the sandbox API key lacks an action (api_key_action_forbidden). The key needs the evals preset (sandbox.create, snapshot.read, network.write).";
+  const provider: SandboxProvider = {
+    ...t.provider,
+    startVm: async (request) => {
+      if (request.purpose !== "smoke") return t.provider.startVm(request);
+      throw new ProviderRefused("refused (status 403)", 403, reason, "api_key_action_forbidden");
+    },
+  };
+  assert.deepEqual(await t.run({ provider }), { status: "failed" });
+  const failed = await t.read();
+  assert.equal(failed.reason, reason);
+});
+
 test("a smoke VM that does not start fails the version, and its snapshot is deleted", async () => {
   const t = await setup();
   const provider: SandboxProvider = {

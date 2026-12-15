@@ -3,8 +3,8 @@ import { test } from "node:test";
 import type { AgentStore } from "../agents/ports/store";
 import type { McpServerList } from "../mcp-servers/queries";
 import {
-  MAX_TOPOLOGY_AGENTS,
-  MAX_TOPOLOGY_SERVERS,
+  MAX_MAP_AGENTS,
+  MAX_MAP_SERVERS,
   readTopology,
   type TopologyDeps,
   type TopologyRows,
@@ -38,7 +38,7 @@ test("no row is an empty graph", () => {
   assert.deepEqual(topologyModel(rows()), {
     nodes: [],
     edges: [],
-    omitted: { agents: 0, servers: 0, atLeast: false },
+    omitted: { agents: 0, servers: 0, providers: 0, clients: 0, atLeast: false },
   });
 });
 
@@ -80,6 +80,95 @@ test("calls with no agent come from one project node", () => {
   ]);
 });
 
+test("server calls an MCP client made come from the client, not from the project", () => {
+  const graph = topologyModel(
+    rows({
+      servers: [server("a", 10, "provided"), server("b", 3, "provided")],
+      calls: [
+        { agent: null, server: "a", calls: 10, errors: 3 },
+        { agent: null, server: "b", calls: 3, errors: 0 },
+      ],
+      systems: {
+        providers: [],
+        providerCalls: [],
+        clients: [
+          { client: "codex", server: "a", calls: 6, errors: 2 },
+          { client: "cursor", server: "a", calls: 1, errors: 0 },
+          { client: "codex", server: "b", calls: 3, errors: 0 },
+        ],
+      },
+    }),
+  );
+  const project = graph.nodes.find((node) => node.kind === "project");
+  assert.deepEqual([project?.count, project?.errorRate], [3, 1 / 3]);
+  assert.deepEqual(
+    graph.edges.map(({ from, to, count, errors }) => `${from} > ${to}: ${count}, ${errors}`),
+    [
+      "client:codex > mcp:a: 6, 2",
+      "client:codex > mcp:b: 3, 0",
+      "project > mcp:a: 3, 1",
+      "client:cursor > mcp:a: 1, 0",
+    ],
+  );
+});
+
+test("an MCP client's calls that an agent already makes are not drawn twice", () => {
+  const graph = topologyModel(
+    rows({
+      agents: [agent("main", 5)],
+      servers: [server("a", 10, "provided")],
+      // Eight calls came through the agent; two have no agent: the clients can only have made two.
+      calls: [
+        { agent: "main", server: "a", calls: 8, errors: 0 },
+        { agent: null, server: "a", calls: 2, errors: 0 },
+      ],
+      systems: {
+        providers: [],
+        providerCalls: [],
+        clients: [
+          { client: "codex", server: "a", calls: 6, errors: 2 },
+          { client: "cursor", server: "a", calls: 4, errors: 0 },
+        ],
+      },
+    }),
+  );
+  assert.deepEqual(
+    graph.edges.map(({ from, to, count, errors }) => `${from} > ${to}: ${count}, ${errors}`),
+    ["agent:main > mcp:a: 8, 0", "client:codex > mcp:a: 1, 0", "client:cursor > mcp:a: 1, 0"],
+  );
+  assert.deepEqual(
+    graph.nodes.filter((node) => node.kind === "client").map((node) => [node.id, node.count]),
+    [
+      ["client:codex", 1],
+      ["client:cursor", 1],
+    ],
+  );
+  // The shares add up to the room exactly, the larger remainders first; no call is made up.
+  const shares = (room: number, clients: number[]) =>
+    topologyModel(
+      rows({
+        servers: [server("a", 99, "provided")],
+        calls: [{ agent: null, server: "a", calls: room, errors: 0 }],
+        systems: {
+          providers: [],
+          providerCalls: [],
+          clients: clients.map((calls, i) => ({ client: `c${i}`, server: "a", calls, errors: 0 })),
+        },
+      }),
+    )
+      .edges.filter((edge) => edge.kind === "client")
+      .map((edge) => [edge.from, edge.count]);
+  assert.deepEqual(shares(2, [1, 1, 1]), [
+    ["client:c0", 1],
+    ["client:c1", 1],
+  ]);
+  assert.deepEqual(shares(3, [5, 5]), [
+    ["client:c0", 2],
+    ["client:c1", 1],
+  ]);
+  assert.deepEqual(shares(1, [1, 1, 1]), [["client:c0", 1]]);
+});
+
 test("an agent seen only at the end of an edge is a node; a hidden one is not", () => {
   const graph = topologyModel(
     rows({
@@ -111,14 +200,20 @@ test("an agent and a server with one key stay two nodes", () => {
 test("the caps keep the busiest nodes and report the rest as counts", () => {
   const graph = topologyModel(
     rows({
-      agents: Array.from({ length: MAX_TOPOLOGY_AGENTS + 3 }, (_, i) => agent(`a${i}`, i)),
-      servers: Array.from({ length: MAX_TOPOLOGY_SERVERS + 2 }, (_, i) => server(`s${i}`, i)),
+      agents: Array.from({ length: MAX_MAP_AGENTS + 3 }, (_, i) => agent(`a${i}`, i)),
+      servers: Array.from({ length: MAX_MAP_SERVERS + 2 }, (_, i) => server(`s${i}`, i)),
       calls: [{ agent: "a0", server: "s9", calls: 1, errors: 0 }],
     }),
   );
-  assert.equal(graph.nodes.length, MAX_TOPOLOGY_AGENTS + MAX_TOPOLOGY_SERVERS);
-  assert.equal(graph.nodes[0].key, `a${MAX_TOPOLOGY_AGENTS + 2}`);
-  assert.deepEqual(graph.omitted, { agents: 3, servers: 2, atLeast: false });
+  assert.equal(graph.nodes.length, MAX_MAP_AGENTS + MAX_MAP_SERVERS);
+  assert.equal(graph.nodes[0].key, `a${MAX_MAP_AGENTS + 2}`);
+  assert.deepEqual(graph.omitted, {
+    agents: 3,
+    servers: 2,
+    providers: 0,
+    clients: 0,
+    atLeast: false,
+  });
   assert.deepEqual(graph.edges, [], "no edge to a node left out");
 });
 

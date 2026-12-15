@@ -18,6 +18,7 @@ import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listMcpServers, type McpServerWindow } from "../mcp-servers/queries";
 import { clickHouseAgentMcpCalls, clickHouseMcpServers } from "./clickhouse-mcp";
 import { listAgentMcpCalls } from "./queries";
+import { clickHouseSystems, postgresSystems } from "./systems-reads";
 import { readTopology } from "./topology";
 import { createTopologyReads } from "./topology-reads";
 
@@ -37,6 +38,8 @@ const WINDOW = { since: new Date(T0), until: new Date(T0 + 24 * HOUR) };
 const TRACES = 300;
 const SERVERS = ["docs", "search-mcp", "files", "Ünicode-srv"];
 const CALLERS = ["a", "b", null];
+const PROVIDERS = ["anthropic", "openai", "gcp.gemini"];
+const MCP_CLIENTS = ["codex", "claude-code"];
 
 type Db = NonNullable<Parameters<typeof insertOtelSpans>[2]> &
   Pick<ReturnType<typeof getDb>, "execute">;
@@ -123,6 +126,29 @@ test("ClickHouse gives the Postgres servers list: each side's stats, sessions, v
     assert.deepEqual(await fromClickHouse(PROJECT_ID, window), expected, window.environment ?? "");
   }
 });
+
+test("ClickHouse gives the Postgres LLM providers and MCP clients", { skip }, async () => {
+  const expected = await postgresSystems(db)(PROJECT_ID, WINDOW);
+  assert.equal(expected.providers.length, PROVIDERS.length);
+  assert.ok(expected.providerCalls.some((row) => row.agent === null));
+  assert.ok(expected.providerCalls.some((row) => row.costUsd !== null));
+  assert.ok(expected.clients.length >= MCP_CLIENTS.length);
+  const actual = await clickHouseSystems(ch.client)(PROJECT_ID, WINDOW);
+  const key = (row: object) => JSON.stringify(row);
+  const sort = <T extends object>(rows: T[]) =>
+    [...rows].sort((a, b) => (key(a) < key(b) ? -1 : 1));
+  assert.deepEqual(sort(actual.providers), sort(expected.providers));
+  assert.deepEqual(
+    sort(actual.providerCalls.map((row) => ({ ...row, costUsd: cents(row.costUsd) }))),
+    sort(expected.providerCalls.map((row) => ({ ...row, costUsd: cents(row.costUsd) }))),
+  );
+  assert.deepEqual(sort(actual.clients), sort(expected.clients));
+});
+
+/** A sum of prices to the cent: the two stores add their decimals in their own order. */
+function cents(value: number | null): number | null {
+  return value === null ? null : Math.round(value * 100);
+}
 
 test("with ClickHouse ready, the whole map reads ClickHouse: no statement to Postgres names a telemetry table", {
   skip,
@@ -211,6 +237,20 @@ function randomSpans(random: (below: number) => number): NewOtelSpan[] {
       attributes: { "deployment.environment": environment },
     });
     spans.push(parent);
+    // A model call of a caller (or of no agent), priced but for every fourth.
+    spans.push(
+      span(trace, id(98), base - 40, {
+        name: "chat",
+        spanClass: "llm_call",
+        providerName: PROVIDERS[index % PROVIDERS.length],
+        ...(CALLERS[index % 3]
+          ? { agentKey: CALLERS[index % 3], agentSource: "sdk" as const }
+          : {}),
+        costUsd: index % 4 === 0 ? null : `0.0${(index % 9) + 1}`,
+        statusCode: index % 5 === 0 ? 2 : 1,
+        durationMs: 100 + ((index * 37) % 900),
+      }),
+    );
     for (let cluster = 0; cluster < 1 + random(2); cluster += 1) {
       const tool = apart ? "search" : `search-${cluster}`;
       const at = base + (apart ? cluster * 500 : 0);
@@ -243,6 +283,7 @@ function randomSpans(random: (below: number) => number): NewOtelSpan[] {
             name: `tools/call ${tool}`,
             parentSpanId: linkedTo?.spanId ?? null,
             mcpSessionId: random(2) === 0 ? `session-${index % 7}` : null,
+            mcpClient: (index + n) % 3 === 0 ? null : MCP_CLIENTS[(index + n) % 2],
             ...(caller ? { agentKey: caller, agentSource: "sdk" as const } : {}),
             statusCode: random(4) === 0 ? 2 : 1,
             attributes: {

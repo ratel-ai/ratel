@@ -124,6 +124,11 @@ export class ProviderRefused extends Error {
      * name (Ratel Cloud) names its service here.
      */
     readonly accountReason?: string,
+    /**
+     * The error code of the service, when it is safe to log and show: a plain word with no text
+     * of the service and no name of the service. The log of a refusal keeps it.
+     */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ProviderRefused";
@@ -149,6 +154,19 @@ export function accountRefusedReason(error: unknown): string | null {
   if (error.accountReason) return error.accountReason;
   const why = ACCOUNT_REFUSALS[error.status];
   return why ? `The sandbox service refused the request: ${why}.` : null;
+}
+
+/**
+ * The fields of a log line of a refusal of the account: its status and its safe code, never its
+ * message (the logger hides the message of an error with an `accountReason`). Null for another
+ * error, also for a refusal that is an infrastructure failure (a 404 or 409 of a VM that is gone):
+ * that one keeps its error log.
+ */
+export function refusalLogFields(
+  error: unknown,
+): { provider_status: number; provider_code: string | null } | null {
+  if (!(error instanceof ProviderRefused) || !accountRefusedReason(error)) return null;
+  return { provider_status: error.status, provider_code: error.code ?? null };
 }
 
 /** The version cannot build. The message is for the developer. */

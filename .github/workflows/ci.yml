@@ -456,6 +456,7 @@ jobs:
           src/lib/synthesis/catalog/trace-events-clickhouse.integration.test.ts
           src/lib/mcp/operations/trace-events-clickhouse.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp-prefilter.integration.test.ts
+          src/lib/readings/intent-engine/clickhouse-only.integration.test.ts
       # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
       # project backfill (`clickhouse-backfill-fixture.ts`).
       - name: RQL integration tests on ClickHouse

@@ -57,14 +57,13 @@ async function ProjectHomeContent({ params, searchParams }: ProjectHomePageProps
     cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
   });
   const inSupportSession = await isRestrictedBySupportSession();
-  const { range, peek } = await searchParams;
+  const { peek } = await searchParams;
   const hasData =
     project.isDemo || (await readFirstData(project.id).catch(() => ({ arrived: true }))).arrived;
   return (
     <FocusedOverviewPage
       project={project}
       organization={organization}
-      range={range}
       peek={peek}
       // The tour points at numbers, issues and cards: on a project with no run yet it would
       // cover the one thing the page asks for, the first run.

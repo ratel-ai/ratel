@@ -10,13 +10,16 @@ import {
 } from "./clickhouse-mcp";
 import { listAgentMcpCalls } from "./queries";
 import { type StoreChoiceDeps, storeRead } from "./store-choice";
+import { postgresSystemFacts } from "./systems-facts";
+import { clickHouseSystems, postgresSystems, type SystemsSource } from "./systems-reads";
 import type { TopologyDeps } from "./topology";
 
 /**
  * The reads of the Overview map (RTL-18): the agents activity, the MCP servers and the calls per
  * agent and server, each from the store `store-choice.ts` chooses. With ClickHouse ready, the map
- * reads no telemetry table of Postgres. Their log events start with `agents_activity_`,
- * `mcp_servers_` and `agent_mcp_calls_`.
+ * reads no telemetry table of Postgres but for the cost: the cost pipeline (`event_metrics`) is in
+ * Postgres, and it finds the agent of a call in `otel_spans`. Their log events start with
+ * `agents_activity_`, `mcp_servers_`, `agent_mcp_calls_` and `map_systems_`.
  */
 
 type Deps = Partial<StoreChoiceDeps> & { client?: ClickHouseClientSource };
@@ -33,7 +36,27 @@ export function createTopologyReads(db: BoundReadDb, deps: Deps = {}): TopologyD
         deps,
       ),
     },
+    systems: systemsSource(postgresSystems(db), deps),
+    facts: postgresSystemFacts(db),
   };
+}
+
+/** The LLM providers and the MCP clients: ClickHouse when the deployment can read it, `postgres` otherwise. */
+export function systemsSource(
+  postgres: SystemsSource,
+  { client = clickHouse, ...choice }: Deps = {},
+): SystemsSource {
+  return storeRead(
+    {
+      name: "map_systems",
+      postgres,
+      clickhouse: async () => {
+        const open = await client();
+        return open ? clickHouseSystems(open) : null;
+      },
+    },
+    choice,
+  );
 }
 
 /** The servers list: ClickHouse when the deployment can read it, `postgres` otherwise. */

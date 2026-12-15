@@ -24,6 +24,7 @@ import {
   ProviderAtCapacity,
   ProviderRateLimited,
   ProviderUnavailable,
+  refusalLogFields,
   type SandboxProvider,
 } from "./ports/sandbox-provider";
 import type { SecretStore } from "./ports/secret-store";
@@ -297,7 +298,9 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
     // A container or a file that stays could reach the next run.
     if (!ran.cleaned) await deleteVm(vm, vmRef, deps);
   } catch (error) {
-    logger.error({ ...logged(run), err: error }, "sandbox run broke");
+    const refusal = refusalLogFields(error);
+    if (refusal) logger.warn({ ...logged(run), ...refusal }, "sandbox service refused the run");
+    else logger.error({ ...logged(run), err: error }, "sandbox run broke");
     await deleteVm(vm, vmRef, deps);
     const errorCode = accountRefusedReason(error) ? "provider_refused" : "infra_error";
     await deps.runs

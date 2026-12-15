@@ -52,7 +52,7 @@ shows it on its signed-out landing.
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
 `onboardingFlow`, `agentConnect`, `rqlClickhouse`,
-`rqlClickhouseShadow`, `sessionIssues`, `sessionIssueModel`) and the
+`rqlClickhouseShadow`, `sessionIssues`, `sessionIssueModel`, `isometricMap`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port

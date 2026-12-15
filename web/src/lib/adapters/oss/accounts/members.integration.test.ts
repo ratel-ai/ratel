@@ -66,7 +66,8 @@ describe("invites", () => {
 
   it("an expired, revoked or wrong link fails", async () => {
     const { db, admin } = await fixture();
-    const now = new Date("2026-12-08T10:00:00Z");
+    // A minute ago, not a fixed date: the list below reads the real clock, and a fixed date expires.
+    const now = new Date(Date.now() - 60_000);
     const old = await createInvite(db, { role: "member", createdBy: admin.id }, now);
     const later = new Date(now.getTime() + INVITE_TTL_MS + 1);
     assert.equal((await acceptInvite(db, { ...joiner, token: old.token }, later)).ok, false);

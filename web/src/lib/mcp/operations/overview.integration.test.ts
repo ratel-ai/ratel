@@ -135,6 +135,7 @@ const empty = ({ layout = DEFAULT_LAYOUT }: Parameters<typeof loadFocusedOvervie
   telemetryRead: true,
   hasTelemetry: true,
   tracesSeen: "in_window" as const,
+  isometricMap: false,
   layout,
   metrics: null,
   topology: null,
@@ -361,6 +362,13 @@ test("a low-confidence score says so to an agent too", async () => {
     },
   });
   assert.deepEqual(dataOf(await call("get_overview")).health.lowConfidence, lowConfidence);
+});
+
+test("without a range, get_overview reads the page's 30 days", async () => {
+  const { call } = await setup();
+  const overview = dataOf(await call("get_overview"));
+  assert.equal(overview.range, "30d");
+  assert.equal(overview.href, `/project/${PROJECT_ID}`);
 });
 
 test("the numbers are the web loader's, for both ranges", async () => {

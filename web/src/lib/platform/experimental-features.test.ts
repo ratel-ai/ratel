@@ -32,13 +32,14 @@ test("its own flag turns it on in either edition, and only it", () => {
   }
 });
 
-test("D4: a fresh open-source install has Sentiment, Hallucinations and MCP Apps on", () => {
+test("D4: a fresh open-source install has Sentiment, Hallucinations, MCP Apps and the isometric map on", () => {
   assert.deepEqual(
     CORE_FLAGS.filter((flag) => experimentalFeatureEnabled(flag, settings(), OSS)),
-    ["mcpApps", "sentimentAnalysis", "hallucinationDetection"],
+    ["mcpApps", "sentimentAnalysis", "hallucinationDetection", "isometricMap"],
   );
   assert.deepEqual([...OSS_DEFAULT_ON].sort(), [
     "hallucinationDetection",
+    "isometricMap",
     "mcpApps",
     "sentimentAnalysis",
   ]);
