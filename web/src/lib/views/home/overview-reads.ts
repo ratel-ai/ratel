@@ -13,7 +13,6 @@ import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { getLogger } from "@/lib/platform/logger";
 import { type RecentBurst, readRecentBursts } from "@/lib/readings/session-issues/bursts";
 import {
@@ -149,33 +148,18 @@ export const readBursts = async (at: OverviewReadScope): Promise<RecentBurst[]> 
     : [];
 
 /**
- * Whether the map widget draws the isometric map (`isometricMap`) in place of the flat one, for
- * the project's organization. Off when it cannot be read.
- */
-export const readIsometricMap = async (at: OverviewReadScope): Promise<boolean> => {
-  try {
-    return await featureEnabled("isometricMap", {
-      organizationId: at.organization.id,
-      projectId: at.projectId,
-    });
-  } catch {
-    return false;
-  }
-};
-
-/**
- * The map's graph. With `isometricMap` on it also reads the systems the isometric map draws
- * (LLM providers, MCP clients) and their facts (repositories, evals, cost), in a transaction of
- * their own: when that read fails or runs out of time, the map still draws, without them.
+ * The map's graph. It also reads the systems the isometric map draws (LLM providers, MCP clients)
+ * and their facts (repositories, evals, cost), in a transaction of their own: when that read fails
+ * or runs out of time, the map still draws, without them.
  */
 export const readTopologyMap = async (at: OverviewReadScope): Promise<Topology> => {
-  const extras = (await readIsometricMap(at)) ? readMapExtras(at) : null;
+  const extras = readMapExtras(at);
   return withStatementTimeout(
     (db) =>
       readTopology(at.projectId, at.current, {
         ...createTopologyReads(db),
-        systems: extras && (() => extras.then((read) => read.systems)),
-        facts: extras && (() => extras.then((read) => read.facts)),
+        systems: () => extras.then((read) => read.systems),
+        facts: () => extras.then((read) => read.facts),
       }),
     { operation: "overview_focused_topology", timeoutMs: supplementaryReadTimeoutMs(), db: at.db },
   );

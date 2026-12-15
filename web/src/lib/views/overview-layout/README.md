@@ -64,7 +64,4 @@ and draws it alone too. Nobody's layout is reset, and nothing is migrated:
 - Only a value that does not parse, or that names a widget twice, reads as the default. It is not
   overwritten: every change but reset is refused with `unreadable`.
 
-A flag can also change the default place of a widget: `offeredWidgets` gives the map 11 rows with
-`isometricMap` on. `offered.ts` reads the flags one time for the web, MCP and the agent's jobs.
-
 A removed widget is stored as `hidden: true`.

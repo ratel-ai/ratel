@@ -11,7 +11,7 @@ import type { OverviewWidgetId } from "@/lib/views/overview-layout/domain/layout
 
 /**
  * The widget bodies of the console's Overview: those of `widget-bodies.tsx`, with the isometric
- * map where `isometricMap` is on. Apart, so that an MCP App view, which draws the flat map, does
+ * map in place of the flat one. Apart, so that an MCP App view, which draws the flat map, does
  * not bundle the isometric one.
  */
 
@@ -33,7 +33,7 @@ export function consoleWidgetBody(
   peekHref?: PeekHref,
 ): ReactNode {
   const { topology } = data;
-  if (id !== "topology" || !data.isometricMap || !topology || topology === "failed")
+  if (id !== "topology" || !topology || topology === "failed")
     return widgetBody(id, data, linked, peekHref);
   return (
     <IsoMap

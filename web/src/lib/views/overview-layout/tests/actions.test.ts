@@ -159,11 +159,10 @@ test("the page offers no save when the layout was not read", async () => {
     ...db,
     store: { ...db.store, read: () => Promise.reject(new Error("statement timeout")) },
   });
-  const page = { ...DEFAULT, catalog: WIDGET_CATALOG };
-  const unsaved = { ...page, layout: DEFAULT_LAYOUT, revision: "", read: false };
+  const unsaved = { ...DEFAULT, layout: DEFAULT_LAYOUT, revision: "", read: false };
   assert.deepEqual(await pageLayout("p1", thrown), unsaved);
   assert.deepEqual(await pageLayout("p1", deps(null, db)), unsaved);
-  assert.deepEqual(await pageLayout("p1", deps(PERSON, db)), { ...page, read: true });
+  assert.deepEqual(await pageLayout("p1", deps(PERSON, db)), { ...DEFAULT, read: true });
 });
 
 // — The history ——————————————————————————————————————————————————————————————
@@ -207,10 +206,10 @@ test("a save that changes nothing is no entry, and writes nothing", async () => 
 test("a drag is one entry that names the widget the person took", async () => {
   const at = deps(PERSON, memory());
   const places = [
-    { id: "topology", x: 0, y: 0, w: 12, h: 7 },
-    { id: "metrics", x: 0, y: 7, w: 12, h: 3 },
-    { id: "health", x: 0, y: 10, w: 4, h: 6 },
-    { id: "attention", x: 4, y: 10, w: 8, h: 6 },
+    { id: "topology", x: 0, y: 0, w: 12, h: 11 },
+    { id: "metrics", x: 0, y: 11, w: 12, h: 3 },
+    { id: "health", x: 0, y: 14, w: 4, h: 6 },
+    { id: "attention", x: 4, y: 14, w: 8, h: 6 },
   ];
   await change({ kind: "arrange", widget: "topology", places }, at);
   await change(
