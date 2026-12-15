@@ -29,6 +29,7 @@ import {
   createRqlTestClickHouse,
   type RqlTestClickHouse,
 } from "@/lib/synthesis/rql/tests/clickhouse-support";
+import { dashboardTimeWindow } from "@/lib/views/dashboards/time-window";
 import "@/lib/views/scorers/clickhouse-write";
 import "@/lib/views/scorers/metrics";
 
@@ -182,6 +183,36 @@ test("the values of a group-by are the same from both stores", { skip }, async (
         );
         assert.deepEqual(fromCh, pg, `${groupBy} ${JSON.stringify(filters)}`);
       }
+});
+
+test("a dashboard's exact and relative ranges read their instants from both stores (RTL-35)", {
+  skip,
+}, async () => {
+  // Nov 2 has t1 (09:10), t2 (09:40), t3 (11:00) and s1 (13:00).
+  const count = metricQuery("trace_count", "count");
+  const now = new Date("2026-11-02T12:00:00Z");
+  const cases = [
+    { search: { range: "custom", from: "2026-11-02", to: "2026-11-02" }, traces: 4 },
+    {
+      search: { range: "exact", from: "2026-11-02T09:00:00.000Z", to: "2026-11-02T10:00:00.000Z" },
+      traces: 2,
+    },
+    { search: { from: "now-3h", to: "now" }, traces: 3 },
+  ];
+  for (const { search, traces } of cases) {
+    const scope: QueryScope = dashboardTimeWindow(search, "30d", now).resolved;
+    for (const store of ["postgres", "clickhouse"] as const) {
+      const read = await withTelemetryReads(store, () =>
+        runQuery(PROJECT, count, scope, database.db),
+      );
+      assert.equal(
+        (read as { series: { total: number }[] }).series[0].total,
+        traces,
+        `${store} ${JSON.stringify(search)}`,
+      );
+    }
+    await same(count, scope);
+  }
 });
 
 test("the reads go to ClickHouse when it is on", { skip }, async () => {
