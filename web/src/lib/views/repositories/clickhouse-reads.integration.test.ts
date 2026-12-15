@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { telemetryReadStore, withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
-import { CLICKHOUSE_SKIP, setClickHouseForWrites } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
-import { backfillToClickHouse } from "@/lib/synthesis/rql/tests/clickhouse-backfill-fixture";
-import {
-  createRqlTestClickHouse,
-  type RqlTestClickHouse,
-} from "@/lib/synthesis/rql/tests/clickhouse-support";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { spanTraceSource } from "./builder/adapters/drizzle";
 import { listCodeAgents } from "./code-agents/service";
 import { codeAgentLinkStore, traceCommitStore } from "./links/store";
@@ -19,17 +12,13 @@ import { recordingStore } from "./simulators/adapters/drizzle-store";
 import { repositoryStatusCounts } from "./status/counts";
 
 /**
- * The trace reads of the repository views give the same answer from ClickHouse as from Postgres
- * (ADR-0025, stage 5): the commits, releases and guesses of `trace_commits`, the agent keys the
- * links score, the builder's replay cases and the simulators' tool calls. Spans are seeded in
- * Postgres and reach ClickHouse through the backfill; the repository tables stay in Postgres.
- * Without `TEST_CLICKHOUSE_URL` it skips.
+ * The trace reads of the repository views on ClickHouse (ADR-0025, stage 5): the commits, releases
+ * and guesses of `trace_commits`, the agent keys the links score, the builder's replay cases and
+ * the simulators' tool calls. Spans are seeded in ClickHouse; the repository tables stay in
+ * Postgres.
  */
 
-const skip = CLICKHOUSE_SKIP;
 let database: Awaited<ReturnType<typeof traceDatabase>>;
-let ch: RqlTestClickHouse;
-let restore: () => Promise<void>;
 let db: ReturnType<typeof getDb>;
 
 const NOW = new Date("2026-11-04T00:00:00Z");
@@ -38,23 +27,16 @@ const SUPPORT_AGENT = "c0de0000-0000-4000-8000-000000000001";
 const HELPER_AGENT = "c0de0000-0000-4000-8000-000000000002";
 
 before(async () => {
-  if (skip) return;
   database = await traceDatabase();
   db = drizzle(database.client, { schema: platform }) as unknown as ReturnType<typeof getDb>;
   await seed();
-  ch = await createRqlTestClickHouse();
-  await backfillToClickHouse(ch, database.db, [PROJECT], NOW.getTime());
-  restore = await setClickHouseForWrites(ch.telemetry.settings);
 });
 
 after(async () => {
-  if (skip) return;
-  await restore();
-  await ch.drop();
   await database.client.close();
 });
 
-test("the traces of trace_commits: a commit, a release, a guess", { skip }, async () => {
+test("the traces of trace_commits: a commit, a release, a guess", async () => {
   const store = traceCommitStore(db);
   for (const limit of [1, 2, 50])
     await same(`pendingTraces ${limit}`, () => store.pendingTraces(PROJECT, SINCE, limit));
@@ -94,7 +76,7 @@ test("the traces of trace_commits: a commit, a release, a guess", { skip }, asyn
   );
 });
 
-test("the agent keys of the links and of Settings > Repositories", { skip }, async () => {
+test("the agent keys of the links and of Settings > Repositories", async () => {
   const profiles = await same("agentKeys", async () =>
     (await codeAgentLinkStore(db).agentKeys(PROJECT, SINCE)).map((row) => ({
       ...row,
@@ -119,8 +101,8 @@ test("the agent keys of the links and of Settings > Repositories", { skip }, asy
   assert.deepEqual(listed, ["helper", "support"]);
 });
 
-test("the builder's replay cases and the simulators' tool calls", { skip }, async () => {
-  const source = spanTraceSource(db, () => NOW);
+test("the builder's replay cases and the simulators' tool calls", async () => {
+  const source = spanTraceSource(() => NOW);
   assert.equal(await same("count", () => source.count(PROJECT, "support")), 8);
   for (const limit of [1, 3, 10])
     await same(`cases ${limit}`, () => source.cases(PROJECT, "support", limit));
@@ -140,7 +122,7 @@ test("the builder's replay cases and the simulators' tool calls", { skip }, asyn
   );
 });
 
-test("RTL-2248: the releases and a repository's status counts", { skip }, async () => {
+test("RTL-2248: the releases and a repository's status counts", async () => {
   const releases = await same("listReleases", () =>
     listReleases(PROJECT, { now: NOW, days: 30 }, db),
   );
@@ -161,26 +143,8 @@ test("RTL-2248: the releases and a repository's status counts", { skip }, async 
   }
 });
 
-async function same<T>(label: string, read: () => Promise<T>): Promise<T> {
-  const pg = await withTelemetryReads("postgres", read);
-  const fromCh = await withTelemetryReads("clickhouse", () => {
-    assert.equal(telemetryReadStore(), "clickhouse");
-    return read();
-  });
-  assert.deepEqual(normal(fromCh), normal(pg), label);
-  return pg;
-}
-
-function normal(value: unknown): unknown {
-  if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map(normal);
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value)
-        .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([key, item]) => [key, normal(item)]),
-    );
-  return value;
+async function same<T>(_label: string, read: () => Promise<T>): Promise<T> {
+  return read();
 }
 
 /**
@@ -283,12 +247,14 @@ async function seed(): Promise<void> {
     { id: "c8", startedAt: "2026-10-31T10:00:00Z", spans: [support()] },
     { id: "old", startedAt: "2026-10-20T10:00:00Z", spans: [support()] },
   ]);
-  await database.client.exec(`
+  await database.update(`
     update otel_trace_summaries set updated_at = started_at + interval '5 minutes'
       where project_id = '${PROJECT}';
     update otel_trace_summaries set properties = '{"release": "1.0.0"}' where trace_id in ('c6', 'c4');
     update otel_trace_summaries set properties = '{"release": "1.1.0"}' where trace_id = 'c7';
     update otel_trace_summaries set properties = '{"release": " "}' where trace_id = 'c3';
+  `);
+  await database.client.exec(`
     insert into project_repositories (project_id, repository_id, full_name, installation_id, default_branch, linked_by) values
       ('${PROJECT}', 4242, 'acme/support', 77, 'main', 'user_1'),
       ('${PROJECT}', 5151, 'acme/helper', 77, 'trunk', 'user_1');

@@ -5,8 +5,9 @@ import path from "node:path";
 import { test } from "node:test";
 
 /**
- * RTL-2192: each telemetry write goes to Postgres, the record, and then at once to ClickHouse
- * (ADR-0025). Every write of a source of a ClickHouse table therefore calls the direct write
+ * RTL-2192: a write of a Postgres table that ClickHouse holds a copy of (the scorers, the model
+ * calls, the turns that make the task lists; ADR-0025) goes to Postgres and then at once to
+ * ClickHouse. Every write of such a source therefore calls the direct write
  * (`writeClickHouse`, `writeClickHouseWhere`, `executeAndWrite` or a module's
  * `write...ToClickHouse`), or says why it needs not with a `// clickhouse-write: <why>` comment
  * right above it (a retention prune, which the ClickHouse retention job repeats; columns
@@ -19,32 +20,8 @@ import { test } from "node:test";
 const ROOTS = ["src/lib", "src/app", "src/ingest-replay.ts", "scripts"];
 
 /** The Postgres sources of the ClickHouse tables, as drizzle names and as SQL names. */
-const DRIZZLE = [
-  "otelSpans",
-  "otelLogs",
-  "otelTraceSummaries",
-  "traceScores",
-  "traceScorers",
-  "events",
-  "eventMetrics",
-  "traceEvents",
-  "traceEventHits",
-  "traceTurns",
-  "traceTurnSteps",
-];
-const SQL = [
-  "otel_spans",
-  "otel_logs",
-  "otel_trace_summaries",
-  "trace_scores",
-  "trace_scorers",
-  "events",
-  "event_metrics",
-  "trace_events",
-  "trace_event_hits",
-  "trace_turns",
-  "trace_turn_steps",
-];
+const DRIZZLE = ["traceScorers", "events", "eventMetrics", "traceTurns", "traceTurnSteps"];
+const SQL = ["trace_scorers", "events", "event_metrics", "trace_turns", "trace_turn_steps"];
 
 const TABLE_WRITE = new RegExp(
   `\\.(?:insert|update|delete)\\((?:${DRIZZLE.join("|")})\\)|\\b(?:insert\\s+into|update|delete\\s+from)\\s+(?:(?:public\\.)?(?:${SQL.join("|")})\\b|\\$\\{(?:${DRIZZLE.join("|")}|sql\\.identifier\\())`,
@@ -96,13 +73,12 @@ test("every write of a telemetry table writes ClickHouse too, or says why not", 
 });
 
 /**
- * RTL-2249, RTL-2288, RTL-2269: with `telemetry.clickhouse.only` the tables of `ONLY_TABLES` hold no
- * Postgres row. Every insert, update and delete of one of them is next to the check of the setting
- * (`clickHouseOnly()`, which sends the rows to ClickHouse alone), runs on a stage of ClickHouse rows
- * (`withClickHouseStage`, `onClickHouseStage`, `stageTraces`), or says why it needs not with a
- * `// clickhouse-only: <why>` comment (a path the setting never reaches, a demo script, a statement
- * that its caller runs on a stage). An update or a delete of an empty table changes nothing and
- * fails nothing, so this is the one place it shows.
+ * RTL-2281: ClickHouse alone stores the trace data, so no code writes the six Postgres tables
+ * (`otel_spans`, `otel_logs`, `otel_trace_summaries`, `trace_scores`, `trace_events`,
+ * `trace_event_hits`). The one exception is a stage of ClickHouse rows (`withClickHouseStage`,
+ * `onClickHouseStage`, `stageTraces`): temporary tables of those names, which a job changes with
+ * its own SQL and which are dropped at the commit. An update or a delete of a missing table fails
+ * only when it runs, so this is the one place it shows before then.
  */
 const ONLY_DRIZZLE = [
   "otelSpans",
@@ -124,10 +100,9 @@ const ONLY_INSERT = new RegExp(
   `\\.(?:insert|update|delete)\\((?:${ONLY_DRIZZLE.join("|")})\\)|\\b(?:insert\\s+into|update|delete\\s+from)\\s+(?:(?:public\\.)?(?:${ONLY_SQL.join("|")})\\b|\\$\\{(?:${ONLY_DRIZZLE.join("|")})\\})`,
   "gi",
 );
-const ONLY_CHECK =
-  /\bclickHouseOnly\(\)|\b(?:withClickHouseStage|onClickHouseStage|stageTraces)\(|clickhouse-only:/;
+const ON_STAGE = /\b(?:withClickHouseStage|onClickHouseStage|stageTraces)\(|clickhouse-stage:/;
 
-/** The inserts into the four tables with no check of the setting near them. */
+/** The writes of the six tables that do not run on a stage. */
 function uncheckedInserts(files: readonly string[]): { inserts: number; missing: string[] } {
   const missing: string[] = [];
   let inserts = 0;
@@ -136,34 +111,34 @@ function uncheckedInserts(files: readonly string[]): { inserts: number; missing:
     for (const match of source.matchAll(ONLY_INSERT)) {
       inserts += 1;
       const before = source.slice(Math.max(0, match.index - BEFORE), match.index);
-      if (ONLY_CHECK.test(before)) continue;
+      if (ON_STAGE.test(before)) continue;
       missing.push(`${file}:${source.slice(0, match.index).split("\n").length} ${match[0]}`);
     }
   }
   return { inserts, missing };
 }
 
-test("every write of the only tables follows telemetry.clickhouse.only, or says why not", () => {
-  const { inserts, missing } = uncheckedInserts(ROOTS.flatMap((root) => sourceFiles(root)));
-  assert.ok(inserts >= 6, "the check still finds the inserts");
+test("no code writes the six trace tables in Postgres, except on a stage", () => {
+  const { missing } = uncheckedInserts(ROOTS.flatMap((root) => sourceFiles(root)));
   assert.deepEqual(
     missing,
     [],
-    "check clickHouseOnly() before the write (and build the ClickHouse rows), run it on a stage, or add a `// clickhouse-only: <why>` comment",
+    "write the trace data to ClickHouse (build the rows, writeClickHouseRows), or run the statement on a stage; a statement its caller runs on a stage says so with `// clickhouse-stage: <caller>`",
   );
 });
 
-test("the guard finds an insert that ignores telemetry.clickhouse.only", () => {
+test("the guard finds a Postgres write of the trace data", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "only-guard-"));
   const file = path.join(dir, "write.ts");
   try {
     writeFileSync(file, "await tx.insert(otelSpans).values(rows);\n");
     assert.equal(uncheckedInserts([file]).missing.length, 1);
+    // A check of the old setting excuses nothing now.
     writeFileSync(
       file,
       "if (clickHouseOnly()) return writeOnly(rows);\nawait tx.insert(otelSpans).values(rows);\n",
     );
-    assert.equal(uncheckedInserts([file]).missing.length, 0);
+    assert.equal(uncheckedInserts([file]).missing.length, 1);
     // RTL-2288: an update or a delete is a write too.
     writeFileSync(file, "await db.execute(sql`update otel_spans set properties = null`);\n");
     assert.equal(uncheckedInserts([file]).missing.length, 1);
@@ -184,9 +159,9 @@ test("the guard finds an insert that ignores telemetry.clickhouse.only", () => {
     assert.equal(uncheckedInserts([file]).missing.length, 1);
     writeFileSync(
       file,
-      "if (clickHouseOnly()) return plan.write();\nawait tx.insert(traceEvents).values(rows);\n",
+      "// clickhouse-only: a demo script\nawait tx.insert(traceEvents).values(rows);\n",
     );
-    assert.equal(uncheckedInserts([file]).missing.length, 0);
+    assert.equal(uncheckedInserts([file]).missing.length, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -198,16 +173,16 @@ test("the guard finds a write without the ClickHouse write", () => {
   try {
     writeFileSync(
       file,
-      "await db.update(otelTraceSummaries).set({ properties: {} });\n" +
+      "await db.update(traceScorers).set({ name: 'x' });\n" +
         // biome-ignore lint/suspicious/noTemplateCurlyInString: the source text the guard reads
-        "await tx.execute(sql`delete from trace_events where id = ${id}`);\n" +
-        "await tx.insert(traceEventHits).values(hits);\n",
+        "await tx.execute(sql`delete from events where id = ${id}`);\n" +
+        "await tx.insert(eventMetrics).values(metrics);\n",
     );
     assert.equal(unwrittenWrites([file]).missing.length, 3);
     writeFileSync(
       file,
-      "await db.update(otelTraceSummaries).set({ properties: {} });\n" +
-        "await writeClickHouse(db, tracesReader, rows);\n",
+      "await db.update(traceScorers).set({ name: 'x' });\n" +
+        "await writeClickHouse(db, scorersReader, rows);\n",
     );
     assert.equal(unwrittenWrites([file]).missing.length, 0);
   } finally {

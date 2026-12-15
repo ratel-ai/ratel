@@ -1,7 +1,7 @@
-import { and, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
 import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "@/lib/ingest/trace-events/maintenance";
-import { intentGraphRuntimeStatus, traceEvents } from "@/lib/ingest/trace-events/schema";
+import { intentGraphRuntimeStatus } from "@/lib/ingest/trace-events/schema";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { IntentGraphDb } from "@/lib/readings/intent-graph/queries";
@@ -29,8 +29,7 @@ import {
  * selections, so they sit above the graph's own queries. Owned (ADR-0004): cut from upstream's
  * `intent-graph/queries.ts`.
  *
- * Their `trace_events` and `trace_event_hits` reads take ClickHouse when the deployment reads its
- * telemetry there (`platform/clickhouse/read-store.ts`, `clickhouse-trace-events.ts`).
+ * Their `trace_events` and `trace_event_hits` reads run on ClickHouse (`clickhouse-trace-events.ts`).
  */
 
 /** `otel_logs` keeps 30 days, so that is the widest window a boost read can see. */
@@ -74,37 +73,24 @@ export async function loadShadowSelections(
     desc(intentGraphShadowTurns.occurredAt),
     desc(intentGraphShadowTurns.searchEventId),
   ] as const;
-  const clickHouse = await telemetryReadClient();
-  let rows: ShadowRow[];
-  if (clickHouse) {
-    // The search itself, for the examples beside a tool: gone once the event ages out.
-    const turns = await db
-      .select(shadow)
-      .from(intentGraphShadowTurns)
-      .where(where)
-      .orderBy(...order)
-      .limit(limit);
-    const events = await readTraceEvents(
-      db,
-      projectId,
-      { ids: turns.map((row) => row.searchEventId) },
-      ["id", "query"],
-    );
-    const queries = new Map(events.map((event) => [event.id, event.query]));
-    rows = turns.map((row) => ({ ...row, query: queries.get(row.searchEventId) ?? null }));
-  } else {
-    rows = await db
-      .select({
-        ...shadow,
-        // The search itself, for the examples beside a tool: gone once the event ages out.
-        query: traceEvents.query,
-      })
-      .from(intentGraphShadowTurns)
-      .leftJoin(traceEvents, eq(traceEvents.id, intentGraphShadowTurns.searchEventId))
-      .where(where)
-      .orderBy(...order)
-      .limit(limit);
-  }
+  // The search itself, for the examples beside a tool: gone once the event ages out.
+  const turns = await db
+    .select(shadow)
+    .from(intentGraphShadowTurns)
+    .where(where)
+    .orderBy(...order)
+    .limit(limit);
+  const events = await readTraceEvents(
+    db,
+    projectId,
+    { ids: turns.map((row) => row.searchEventId) },
+    ["id", "query"],
+  );
+  const queries = new Map(events.map((event) => [event.id, event.query]));
+  const rows: ShadowRow[] = turns.map((row) => ({
+    ...row,
+    query: queries.get(row.searchEventId) ?? null,
+  }));
   return rows.reverse().map((row) => ({
     selectionId: row.searchEventId,
     occurredAt: row.occurredAt,
@@ -217,82 +203,19 @@ export async function loadOutcomesAroundLive(
   graphKey: string,
   liveAt: Date,
   days: number = 14,
-  db: IntentGraphDb = getDb(),
   now: Date = new Date(),
 ): Promise<{ before: RuntimeOutcomes; after: RuntimeOutcomes }> {
   const sourceId = cloudGraphSource(graphKey);
   const from = new Date(liveAt.getTime() - days * 86_400_000);
   const until = new Date(Math.min(now.getTime(), liveAt.getTime() + days * 86_400_000));
-  const clickHouse = await telemetryReadClient();
-  if (clickHouse) {
-    const rows = await outcomesAroundLiveCh(clickHouse, {
-      projectId,
-      sourceId,
-      liveAt,
-      from,
-      until,
-    });
-    return { before: outcomesOf(rows, false), after: outcomesOf(rows, true) };
-  }
-  const sourceFilter = sourceId === null ? sql`true` : sql`e.source_id = ${sourceId}`;
-  const rows = await db.execute<{
-    after: boolean;
-    turns: number;
-    confirmed: number;
-    at5: number;
-  }>(sql`
-    with events as (
-      select e.id, e.type, e.session_id, e.tool_id,
-             coalesce(e.turn_id, e.payload ->> 'turn_id') as turn,
-             coalesce(e.occurred_at, e.received_at) as at,
-             coalesce(e.occurred_at, e.received_at) >= ${liveAt} as after
-      from trace_events e
-      where e.project_id = ${projectId}
-        and e.ingest_source = 'runtime'
-        and e.type in ('search', 'invoke_start')
-        and e.received_at >= ${from} and e.received_at < ${until}
-        and ${sourceFilter}
-    ),
-    turns as (
-      select session_id, turn, bool_or(after) as after
-      from events
-      where turn is not null and type = 'search'
-      group by session_id, turn
-    ),
-    -- Each row's search is the latest search at or before it in its turn.
-    -- Searches are numbered within the turn in time order (searches first
-    -- within one instant), every row carries the number of the latest search
-    -- so far, and an invoke joins its search on that number: one sort and a
-    -- hash join, linear in the window. A lateral self-join over the
-    -- materialized CTE was invokes x events and took seconds at a few
-    -- thousand turns.
-    numbered as (
-      select e.id, e.type, e.session_id, e.turn, e.tool_id, e.after,
-             count(*) filter (where e.type = 'search')
-               over (partition by e.session_id, e.turn
-                     order by e.at, case when e.type = 'search' then 0 else 1 end, e.id
-                     rows between unbounded preceding and current row) as search_no
-      from events e
-      where e.turn is not null
-    ),
-    confirmed as (
-      select i.after,
-             (select min(h.rank)
-                from trace_event_hits h
-               where h.trace_event_id = s.id and h.target_type = 'tool' and h.target_id = i.tool_id) as rank
-      from numbered i
-      join numbered s
-        on s.session_id = i.session_id and s.turn = i.turn and s.search_no = i.search_no and s.type = 'search'
-      where i.type = 'invoke_start' and i.tool_id is not null
-        and exists (select 1 from trace_event_hits h where h.trace_event_id = s.id and h.target_type = 'tool')
-    )
-    select p.after,
-           (select count(*) from turns t where t.after = p.after)::int as turns,
-           (select count(*) from confirmed c where c.after = p.after)::int as confirmed,
-           (select count(*) from confirmed c where c.after = p.after and c.rank < 5)::int as at5
-    from (values (false), (true)) as p(after)
-  `);
-  return { before: outcomesOf(rows.rows, false), after: outcomesOf(rows.rows, true) };
+  const rows = await outcomesAroundLiveCh(await telemetryReadClient(), {
+    projectId,
+    sourceId,
+    liveAt,
+    from,
+    until,
+  });
+  return { before: outcomesOf(rows, false), after: outcomesOf(rows, true) };
 }
 
 function outcomesOf(
@@ -333,37 +256,6 @@ async function runtimeGraphs(
 }
 
 /**
- * A boost is credited to the graph its source was ranking from at the time,
- * not to the source's current graph: `usage_boost` names no graph, so a boost
- * from before the source moved onto its current graph belonged to the graph
- * it was on then. The bound is the source's first status report naming the
- * current graph after its last report naming a different one, read from the
- * status events the source sent; null when it never named another graph.
- * Keeps a runtime that moved from graph A to B from moving B's online start
- * back before the switch.
- */
-const boostEventTime = sql`coalesce(e.occurred_at, e.received_at)`;
-const switchedToCurrentGraph = sql`
-  select s.source_id, s.graph_key,
-         (select min(coalesce(c.occurred_at, c.received_at))
-            from trace_events c
-           where c.project_id = s.project_id
-             and c.source_id = s.source_id
-             and c.type = 'usage_ranking_status'
-             and c.payload ->> 'graph_key' = s.graph_key
-             and coalesce(c.occurred_at, c.received_at) > o.last_other) as switched_at
-    from intent_graph_runtime_status s
-    cross join lateral (
-      select max(coalesce(r.occurred_at, r.received_at)) as last_other
-        from trace_events r
-       where r.project_id = s.project_id
-         and r.source_id = s.source_id
-         and r.type = 'usage_ranking_status'
-         and r.payload ->> 'graph_key' is not null
-         and r.payload ->> 'graph_key' <> s.graph_key
-    ) o`;
-
-/**
  * Graph keys some runtime boosted from since `since`: a `usage_boost` from a
  * source while it was ranking from that key. What separates a live graph
  * nobody uses from one that is changing results. Bounded to `since` on the
@@ -374,28 +266,12 @@ export async function listBoostingGraphKeysSince(
   since: Date,
   db: IntentGraphDb = getDb(),
 ): Promise<Set<string>> {
-  const clickHouse = await telemetryReadClient();
-  if (clickHouse)
-    return boostingGraphKeysSinceCh(
-      clickHouse,
-      projectId,
-      since,
-      await runtimeGraphs(db, projectId, null),
-    );
-  const rows = await db.execute<{ graph_key: string }>(sql`
-    with current as (${switchedToCurrentGraph} where s.project_id = ${projectId} and s.graph_key is not null)
-    select distinct c.graph_key
-    from trace_events e
-    join current c on c.source_id = e.source_id
-    where e.project_id = ${projectId}
-      and e.type = 'usage_boost'
-      and ${boostEventTime} >= ${since}
-      and (c.switched_at is null or ${boostEventTime} >= c.switched_at)
-      -- A boost event with no matched query group changed nothing: the runtime
-      -- emits one per search even on an empty graph.
-      and e.payload ->> 'intent' is not null
-  `);
-  return new Set(rows.rows.map((r) => r.graph_key));
+  return boostingGraphKeysSinceCh(
+    await telemetryReadClient(),
+    projectId,
+    since,
+    await runtimeGraphs(db, projectId, null),
+  );
 }
 
 /**
@@ -412,27 +288,10 @@ export async function firstBoostFromGraphAt(
   now: Date = new Date(),
 ): Promise<Date | null> {
   const windowStart = new Date(now.getTime() - RUNTIME_EVENT_RETENTION_DAYS * 86_400_000);
-  const clickHouse = await telemetryReadClient();
-  if (clickHouse)
-    return firstBoostFromGraphAtCh(
-      clickHouse,
-      projectId,
-      windowStart,
-      await runtimeGraphs(db, projectId, graphKey),
-    );
-  const rows = await db.execute<{ at: string | Date | null }>(sql`
-    with current as (${switchedToCurrentGraph} where s.project_id = ${projectId} and s.graph_key = ${graphKey})
-    select min(${boostEventTime}) as at
-    from trace_events e
-    join current c on c.source_id = e.source_id
-    where e.project_id = ${projectId}
-      and e.type = 'usage_boost'
-      and ${boostEventTime} >= greatest(${windowStart}, coalesce(c.switched_at, ${windowStart}))
-      -- A boost event with no matched query group changed nothing: the runtime
-      -- emits one per search even on an empty graph.
-      and e.payload ->> 'intent' is not null
-  `);
-  const at = rows.rows[0]?.at ?? null;
-  if (at === null) return null;
-  return at instanceof Date ? at : new Date(at);
+  return firstBoostFromGraphAtCh(
+    await telemetryReadClient(),
+    projectId,
+    windowStart,
+    await runtimeGraphs(db, projectId, graphKey),
+  );
 }

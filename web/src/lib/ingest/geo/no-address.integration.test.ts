@@ -11,12 +11,10 @@ import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
+import { chTablesWith, chTestRows, settleSpans } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import {
-  recomputeTraceSummaries,
-  type TraceSummaryExecutor,
-} from "@/lib/synthesis/traces/summary-refresh";
+import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -51,7 +49,7 @@ test("an address becomes codes on the trace, and is in no stored row", async () 
   assert.deepEqual(await rowsWith(ADDRESS), []);
   assert.deepEqual(await rowsWith("37.771234"), []);
   // The search does find what is stored.
-  assert.ok((await rowsWith("US-CA")).includes("otel_trace_summaries"));
+  assert.ok((await rowsWith("US-CA")).includes("traces"));
 });
 
 test("a batch that fails to be located is stored, and counts as one that carries an address", async () => {
@@ -150,18 +148,23 @@ function deps(lookup: typeof LOOKUP): PersistSpansDeps {
   } satisfies Partial<PersistSpansDeps> as unknown as PersistSpansDeps;
 }
 
+/** The trace's place, from its summary in ClickHouse, once the summary sweep has read its spans. */
 async function summary(trace: number) {
   const traceId = String(trace).padStart(32, "0");
-  await recomputeTraceSummaries(db as TraceSummaryExecutor, [{ projectId: PROJECT, traceId }]);
-  const { rows } = await client.query(
-    "select geo_country, geo_region from otel_trace_summaries where trace_id = $1",
-    [traceId],
+  await settleSpans();
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  const [row] = await chTestRows<{ geo_country: string | null; geo_region: string | null }>(
+    `SELECT geo_country, geo_region FROM traces FINAL WHERE trace_id = '${traceId}'`,
   );
-  return rows[0];
+  return row;
 }
 
-/** The tables with a row that holds the text anywhere. */
+/** The tables, in Postgres and in ClickHouse, with a row that holds the text anywhere. */
 async function rowsWith(text: string): Promise<string[]> {
+  return [...(await postgresRowsWith(text)), ...(await chTablesWith(text))];
+}
+
+async function postgresRowsWith(text: string): Promise<string[]> {
   const { rows } = await client.query<{ name: string }>(
     "select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'",
   );

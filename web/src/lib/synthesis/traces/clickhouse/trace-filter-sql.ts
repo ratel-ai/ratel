@@ -8,9 +8,9 @@ import type { TraceFilter } from "../trace-filters";
 export type CommitTraces = ReadonlyMap<string, readonly string[]>;
 
 /**
- * `traceFilterCondition` (`../trace-filters.ts`) on the ClickHouse `traces` table, read by bare
- * column names. A task filter reads `trace_tasks`, which holds each trace's tasks as the Postgres
- * task filter finds them (the turn ledger), so no read goes back to Postgres. A commit filter reads
+ * The condition of a trace filter (`TraceFilter`) on the ClickHouse `traces` table, read by bare
+ * column names. A task filter reads `trace_tasks`, which holds each trace's tasks from the turn
+ * ledger, so no read goes back to Postgres. A commit filter reads
  * the trace ids of `commitTraces`. Values of one property are alternatives (OR); properties
  * combine (AND). Null when it filters nothing.
  */

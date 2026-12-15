@@ -21,7 +21,7 @@ export interface ComparisonFilterSelection {
 
 /**
  * Shared contract for the ranking-shadow calibration view (calibration v2).
- * Rows are read from `otel_logs`: one `ratel.experiment.comparison` record per
+ * Rows are read from the ClickHouse `logs`: one `ratel.experiment.comparison` record per
  * shadow-tested selection, joined with both arms' `ratel.experiment.results`
  * records on `experiment_selection_id`. Comparison records ride the OTel Logs
  * signal, so they are a census even when arm spans are trace-sampled.

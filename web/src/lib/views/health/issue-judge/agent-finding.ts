@@ -73,7 +73,7 @@ export async function recordAgentFinding(
   const evidence = citeByEvent(
     input.answer.evidence,
     sessions,
-    await spanAliases(input.projectId, sessions, deps.db),
+    await spanAliases(input.projectId, sessions),
   );
   const checked = checkAnswer(JSON.stringify({ ...input.answer, evidence }), sessions);
   // A `normal` issue is the agent's usual way of working: there is nothing to fix.

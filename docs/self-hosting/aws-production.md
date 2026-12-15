@@ -26,7 +26,7 @@ and this stack puts the console on a public load balancer, so the template refus
 - **Postgres on RDS:** version 16, encrypted, with 7 days of backups.
 - **ClickHouse on one EC2 server:** the store of the telemetry tables
   ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), with its data on a disk of its own. RQL
-  reads it (`FF_RQL_CLICKHOUSE=1`). A snapshot of the disk is taken each day and kept for 7 days.
+  reads it as its own user. A snapshot of the disk is taken each day and kept for 7 days.
 - **A load balancer:** HTTPS with a certificate when you give a domain, HTTP only without one.
 - **Secrets in Secrets Manager**, made by the stack: the database and ClickHouse passwords, the
   hash salt, the secret key and the first admin's password. You type none of them.

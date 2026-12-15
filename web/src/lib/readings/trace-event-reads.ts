@@ -14,14 +14,14 @@ import {
 import type { getDb } from "@/lib/platform/db/client";
 
 /**
- * The ClickHouse side of the readings' trace-event reads (ADR-0025): the same rows as the
- * Postgres queries of `trace_events`, from the copy of migration 0013. The table keeps the
- * payload as JSON text, so the payload helpers below give what Postgres's `->>`, `?` and
- * `jsonb_typeof` give. A join with the turn ledger or a reading's table (they stay in
- * Postgres) is two steps: the ids from Postgres, then the events by id from here.
+ * The readings' trace-event reads (ADR-0025): `trace_events` and `trace_event_hits` are read
+ * from ClickHouse (migration 0013). The table keeps the payload as JSON text, so the payload
+ * helpers below give what Postgres's `->>`, `?` and `jsonb_typeof` gave. A join with the turn
+ * ledger or a reading's table (they stay in Postgres) is two steps: the ids from Postgres, then
+ * the events by id from here.
  *
- * The copy is written after the Postgres commit and waits for its insert, so a job that
- * starts after the ingest reads the events it wrote.
+ * The ingest waits for its ClickHouse insert, so a job that starts after the ingest reads the
+ * events it wrote.
  */
 
 /** The live rows of `trace_events` (deleted ones and old versions merged away). */

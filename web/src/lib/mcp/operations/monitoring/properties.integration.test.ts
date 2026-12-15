@@ -11,6 +11,9 @@ import {
 import { tracePropertyStorage } from "@/lib/synthesis/traces/property-storage";
 import { propertyReadOperations, propertyWriteOperations } from "./properties";
 import {
+  chTable,
+  clearTraceData,
+  insertTrace,
   KEY_AUTH,
   type Monitoring,
   monitoring,
@@ -47,9 +50,8 @@ before(async () => {
   });
 });
 beforeEach(async () => {
-  await m.client.exec(
-    "delete from trace_property_keys; delete from jobs; delete from otel_trace_summaries",
-  );
+  await m.client.exec("delete from trace_property_keys; delete from jobs");
+  await clearTraceData();
   await recordPropertyKeys(
     PROJECT,
     [
@@ -59,12 +61,15 @@ beforeEach(async () => {
     ],
     m.db,
   );
-  await m.client.exec(`
-    insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-      input_tokens, output_tokens, cost_usd, spans_max_received_at, properties)
-    values ('${PROJECT}', 't1', now(), 1, false, 0, 0, 0, now(), '{"organization":"acme"}'),
-      ('${OTHER}', 't2', now(), 1, false, 0, 0, 0, now(), '{"organization":"acme"}');
-  `);
+  await insertTrace(m.client, "t1", 1, false, {
+    properties: { organization: "acme" },
+    startedAt: new Date(),
+  });
+  await insertTrace(m.client, "t2", 1, false, {
+    projectId: OTHER,
+    properties: { organization: "acme" },
+    startedAt: new Date(),
+  });
   limit.value = undefined;
   m.events.length = 0;
 });
@@ -135,8 +140,10 @@ test("an admin indexes, stops and erases through MCP; a member and a key cannot"
   const stopped = await change({ action: "stop", name: "organization", erase: true });
   assert.ok(stopped.ok, JSON.stringify(stopped));
   assert.deepEqual((stopped.data as { erased: object }).erased, { spans: 0, traces: 1 });
-  const { rows } = await m.client.query<{ project_id: string; properties: unknown }>(
-    "select project_id, properties from otel_trace_summaries order by project_id",
+  const rows = await chTable<{ project_id: string; properties: unknown }>(
+    "traces",
+    "project_id, properties",
+    "ORDER BY project_id",
   );
   // The other project keeps its value.
   assert.deepEqual(rows, [

@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { QUERY_VERSION } from "@/lib/contracts/query";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -55,12 +56,22 @@ beforeEach(async () => {
       ('${PROJECT}', 'region', 'detected', 'user', 3),
       ('${OTHER}', 'other_only_property', 'indexed', 'user', 9);
   `);
-  await client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at, properties)
-     values ($1, $2, $3, 100, false, 1, 1, 0, $3, $3, $4)`,
-    [PROJECT, TRACE_ID, new Date(NOW.getTime() - 3_600_000), { plan: PROPERTY_VALUE }],
-  );
+  const started = new Date(NOW.getTime() - 3_600_000);
+  await seedTraceSummaries([
+    {
+      projectId: PROJECT,
+      traceId: TRACE_ID,
+      startedAt: started,
+      durationMs: 100,
+      hasError: false,
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: "0",
+      spansMaxReceivedAt: started,
+      updatedAt: started,
+      properties: { plan: PROPERTY_VALUE },
+    },
+  ]);
   db = drizzle(client, { schema }) as unknown as ReturnType<typeof getDb>;
 });
 

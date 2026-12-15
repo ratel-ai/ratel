@@ -67,8 +67,7 @@ const defaultDeps: TabSummaryDeps = {
     supplementary("sessions", (db) => getSessionsAggregate(projectId, options, db)),
   spans: (projectId, options) =>
     supplementary("spans", (db) => getSpansAggregate(projectId, options, db)),
-  logs: (projectId, options) =>
-    supplementary("logs", (db) => getLogsAggregate(projectId, options, db)),
+  logs: (projectId, options) => getLogsAggregate(projectId, options),
   logError: (message, error, fields) => logger.error({ ...fields, err: error }, message),
   reportServerException,
 };

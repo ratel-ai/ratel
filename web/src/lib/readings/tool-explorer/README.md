@@ -41,4 +41,4 @@ and completes with the crafter seam empty). Run them with
 `npx -y node@24 --import tsx --test --test-force-exit lib/readings/tool-explorer/*.test.ts`
 from `src`.
 
-`errorMessagesFor` reads the events' error messages from ClickHouse when the telemetry reads go there (ADR-0025), else from Postgres as before.
+`errorMessagesFor` reads the events' error messages from ClickHouse (ADR-0025).

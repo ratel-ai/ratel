@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
@@ -18,6 +17,7 @@ import {
   transitionProposal,
 } from "@/lib/synthesis/match-quality/queries";
 import { dismissCraftProposal, restoreCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
+import { seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { listJudgeCandidates } from "@/lib/views/health/issue-judge/store";
 import { readProblemsPage } from "@/lib/views/health/session-issues/page-load";
 import { DEFAULT_PROBLEMS_QUERY } from "@/lib/views/health/session-issues/paths";
@@ -58,7 +58,7 @@ after(async () => {
 async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
   opened.push(client);
-  await insertProblemsDemo(client, PROJECT_ID, demo.events);
+  await seedProblemsDemo(PROJECT_ID, demo.events);
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "scheduled" },

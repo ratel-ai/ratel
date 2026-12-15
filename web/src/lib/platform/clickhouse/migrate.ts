@@ -222,7 +222,7 @@ export type ClickHouseMigrationFailure = {
  * as before. A ClickHouse error does not: it is logged as `clickhouse_migration_failed` with the
  * file and the error text, the later ClickHouse migrators do not run, and the step ends. The app
  * then leaves ClickHouse unused until the journals are complete (`readiness.ts`). Returns the
- * ClickHouse failure, or null. With `clickHouseRequired` (the setting `telemetry.clickhouse.only`:
+ * ClickHouse failure, or null. With `clickHouseRequired` (the app's boot and `scripts/migrate.mts`:
  * ClickHouse is the only store of the trace data), a ClickHouse error is logged and then thrown,
  * as a Postgres error is.
  */

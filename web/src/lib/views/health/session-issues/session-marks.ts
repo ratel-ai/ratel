@@ -117,18 +117,10 @@ export async function readSessionIssue(
     // still one of its examples when the stored issue says so, and is shown whole.
     const example = await isStoredExample(db, projectId, parsed, sessionId);
     if (!example) return { state: "not_found", id: issueId, kind: parsed.kind };
-    const steps = await readSessionStory(
-      db,
-      projectId,
-      sessionId,
-      request.window,
-      timeline,
-      new Set(),
-    );
+    const steps = await readSessionStory(projectId, sessionId, request.window, timeline, new Set());
     return { state: "example", id: issueId, kind: parsed.kind, steps };
   }
   const steps = await readSessionStory(
-    db,
     projectId,
     sessionId,
     request.window,

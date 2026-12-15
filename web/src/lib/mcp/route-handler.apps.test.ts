@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { resetConfigForTests, resolveConfig } from "@/config";
 import { buildMcpAppCatalog, type McpAppCatalog } from "@/lib/mcp/apps/catalog";
 import { VIEW_SESSION_PREFIX } from "@/lib/mcp/apps/client-views";
@@ -20,6 +20,17 @@ import { createMcpRouteHandler, type McpRouteDeps } from "@/lib/mcp/route-handle
 import { asToolResult, VIEW_INSTRUCTIONS, viewHint } from "@/lib/mcp/server";
 import { STAGE_META_KEY } from "@/lib/mcp/stages";
 import { createTokenBucketRateLimiter } from "@/lib/platform/rate-limit";
+
+// The pinned tools/list is the list without a ClickHouse URL: the test preload's URL would add the
+// operator's ClickHouse tools (monitoring/clickhouse.test.ts has them), and these tests read no
+// telemetry.
+const clickHouseUrl = process.env.CLICKHOUSE_URL;
+delete process.env.CLICKHOUSE_URL;
+resetConfigForTests();
+after(() => {
+  if (clickHouseUrl !== undefined) process.env.CLICKHOUSE_URL = clickHouseUrl;
+  resetConfigForTests();
+});
 
 /**
  * MCP Apps over the real POST /api/mcp handler (`mcpApps`): with the

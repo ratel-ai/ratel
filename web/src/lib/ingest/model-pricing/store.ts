@@ -1,7 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, desc, eq, gte, isNotNull, or, sql } from "drizzle-orm";
 import { projectModelPrices } from "@/lib/ingest/model-pricing/schema";
-import { events, otelSpans } from "@/lib/ingest/otlp/schema";
+import { events } from "@/lib/ingest/otlp/schema";
 import type { ModelPrice, PriceOverrides } from "@/lib/ingest/pricing";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
@@ -113,32 +113,10 @@ export async function listSeenModels(
 ): Promise<SeenModel[]> {
   const since = new Date(now.getTime() - SEEN_WINDOW_DAYS * 86_400_000);
   const calls = sql<number>`count(*)::int`;
-  const unpriced = (cost: typeof otelSpans.costUsd | typeof events.costUsd) =>
+  const unpriced = (cost: typeof events.costUsd) =>
     sql<number>`(count(*) filter (where ${cost} is null))::int`;
 
-  // The spans' store of the trace reads: ClickHouse when it serves them (`read-store.ts`). On
-  // Postgres this GROUP BY reads each span of 30 days, which takes minutes on a busy project.
-  const client = await telemetryReadClient();
-  const spanRows = client
-    ? await seenSpanModels(client, projectId, since)
-    : await db
-        .select({
-          model: sql<string>`${otelSpans.model}`,
-          calls,
-          unpricedCalls: unpriced(otelSpans.costUsd),
-        })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            gte(otelSpans.startedAt, since),
-            isNotNull(otelSpans.model),
-            or(isNotNull(otelSpans.inputTokens), isNotNull(otelSpans.outputTokens)),
-          ),
-        )
-        .groupBy(otelSpans.model)
-        .orderBy(desc(calls), asc(otelSpans.model))
-        .limit(MAX_SEEN_MODELS);
+  const spanRows = await seenSpanModels(await telemetryReadClient(), projectId, since);
   const eventRows = await db
     .select({ model: sql<string>`${events.model}`, calls, unpricedCalls: unpriced(events.costUsd) })
     .from(events)

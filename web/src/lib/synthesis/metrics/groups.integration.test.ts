@@ -11,7 +11,7 @@ import {
 } from "@/lib/contracts/query";
 import { type GroupedResult, runGrouped, topGroupValues } from "@/lib/synthesis/metrics/groups";
 import { QueryError, runQuery } from "@/lib/synthesis/metrics/query";
-import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import "@/lib/views/scorers/metrics";
 
 /**
@@ -103,6 +103,7 @@ before(async () => {
         turn(OTHER_PROJECT, "o1", "checkout"),
       ].join(",\n")};
   `);
+  await database.copyToClickHouse();
 });
 
 after(() => database.client.close());

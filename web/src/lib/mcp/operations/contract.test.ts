@@ -14,14 +14,16 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * slipping in because nobody thought about it.
  */
 // Every tool any caller can get: the MCP route's list with every switch on, and the Project
-// Agent's own toolset, which alone lists the session issue agent tools.
+// Agent's own toolset, which alone lists the session issue agent tools. The operator's ClickHouse
+// tools are left out (the test preload sets a ClickHouse URL): monitoring/clickhouse.test.ts has them.
 const operations = [
   ...assembleOperations({
     evals: true,
     sessionIssues: true,
     issueArchive: true,
+    clickhouse: false,
   }),
-  ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true }),
+  ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true, clickhouse: false }),
 ].filter((operation, i, all) => all.findIndex((other) => other.id === operation.id) === i);
 
 test("ids are unique, snake_case, and stable-looking", () => {
@@ -90,7 +92,7 @@ test("write operations are exactly those declaring mutates", () => {
 });
 
 test("read-only assembly drops every mutating operation", () => {
-  const readOnly = assembleOperations({ includeWrites: false });
+  const readOnly = assembleOperations({ includeWrites: false, clickhouse: false });
 
   assert.equal(
     readOnly.filter((operation) => operation.mutates).length,

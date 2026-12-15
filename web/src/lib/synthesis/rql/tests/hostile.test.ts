@@ -1,38 +1,41 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compileRql } from "../compile";
+import { printed } from "./test-support";
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
-/** The words the compiler prints. Anything else in the SQL came from somewhere else. */
+/** The words the printer writes. Anything else in the SQL came from somewhere else. */
 const COMPILER_WORDS = new Set(
   (
     "select distinct as from where and or not group by having order asc desc nulls first last limit " +
-    "is null true false between in like ilike count sum avg min max percentile_cont within date_bin " +
-    "timestamptz array filter double precision case when then else end coalesce cross join lateral unnest any"
+    "is null true false between in like ilike count sum avg min max coalesce if ifNull isNull has " +
+    "countIf array join arrayDistinct left on fromUnixTimestamp64Milli toInt64 floor " +
+    "toUnixTimestamp64Milli toDateTime64 toFloat64 DateTime64 UTC String Int64 Float64 Bool " +
+    "quantileExactInclusiveOrNull mapContains NULL"
   ).split(" "),
 );
 
 /**
- * The SQL less every token the compiler prints: catalog names in double quotes, typed
- * placeholders, the bucket origin, its words and its punctuation. A query whose text reached the
+ * The ClickHouse SQL less every token the printer writes: catalog names in double quotes, typed
+ * placeholders, numbers of its own, its words and its punctuation. A query whose text reached the
  * SQL leaves a residue.
  */
 function residue(sql: string): string {
   return sql
-    .replace("timestamptz '2000-01-03 00:00:00+00'", " ")
+    .replace(/\{p\d+:[A-Za-z0-9]+(?:\(3, 'UTC'\))?\}/g, " ")
     .replace(/"[a-z_][a-z0-9_]*"/g, " ")
-    .replace(/\$\d+::(?:text|bigint|double precision|boolean|timestamptz|interval)/g, " ")
-    .replace(/\b0\.(?:5|9|95|99)\b/g, " ")
-    .replace(/\b[01]\.0\b/g, " ")
-    .replace(/[a-z_]+/g, (word) => (COMPILER_WORDS.has(word) ? " " : word))
+    .replace(/'UTC'/g, " ")
+    .replace(/\b\d+(?:\.\d+)?\b/g, " ")
+    .replace(/\b[a-z]+OrNull\b/g, " ")
+    .replace(/[A-Za-z_][A-Za-z0-9_]*/g, (word) => (COMPILER_WORDS.has(word) ? " " : word))
     .replace(/[(),.*=<>+\-/@[\]:]/g, " ")
     .trim();
 }
 
 /**
  * The library lexer reads `--`, `'`, a backslash, a nested `/*` and a non-ASCII character in a
- * block comment unlike Postgres. Postgres never reads the query text, so that changes no safety.
+ * block comment unlike Postgres. The database never reads the query text, so that changes no safety.
  * The guard refuses a `$` there. The test keeps them out of the block comment, and keeps them in
  * the literals.
  */
@@ -57,12 +60,11 @@ test("hostile literals are parameters, and no text of the query reaches the SQL"
       order by a desc limit 10`;
     const result = await compileRql(text, { now: NOW });
     if (!result.ok) assert.fail(`${value}: ${result.error.code} ${result.error.message}`);
-    assert.equal(residue(result.sql), "", `${value}\n${result.sql}`);
-    assert.ok(result.params.includes(value), value);
-    assert.ok(!result.sql.includes(value));
-    assert.ok(
-      !result.sql.includes("--") && !result.sql.includes("/*") && !result.sql.includes(";"),
-    );
+    const { sql, params } = printed(result);
+    assert.equal(residue(sql), "", `${value}\n${sql}`);
+    assert.ok(params.includes(value), value);
+    assert.ok(!sql.includes(value));
+    assert.ok(!sql.includes("--") && !sql.includes("/*") && !sql.includes(";"));
   }
 });
 
@@ -74,9 +76,10 @@ test("hostile literals in rate, coalesce and each are parameters too", async () 
       group by model, env having rate(contains(tools, ${literal})) >= 0`;
     const result = await compileRql(text, { now: NOW, filter: { models: [value] } });
     if (!result.ok) assert.fail(`${value}: ${result.error.code} ${result.error.message}`);
-    assert.equal(residue(result.sql), "", `${value}\n${result.sql}`);
-    assert.ok(result.params.includes(value), value);
-    assert.ok(!result.sql.includes(value));
+    const { sql, params } = printed(result);
+    assert.equal(residue(sql), "", `${value}\n${sql}`);
+    assert.ok(params.includes(value), value);
+    assert.ok(!sql.includes(value));
   }
 });
 
@@ -93,7 +96,8 @@ test("each query the docs give compiles to SQL with no residue", async () => {
   for (const text of queries) {
     const result = await compileRql(text, { now: NOW });
     if (!result.ok) assert.fail(`${text}: ${result.error.message}`);
-    assert.equal(residue(result.sql), "", result.sql);
+    const { sql } = printed(result);
+    assert.equal(residue(sql), "", sql);
   }
 });
 
@@ -109,6 +113,6 @@ test("an alias is a name of the result, never text for the SQL", async () => {
     now: NOW,
   });
   assert.ok(result.ok);
-  assert.equal(residue(result.sql), "");
+  assert.equal(residue(printed(result).sql), "");
   assert.equal(result.columns.length, 1);
 });

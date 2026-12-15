@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { type StepFlowQuery, stepFlowQuery } from "@/lib/contracts/query";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { runQuery } from "@/lib/synthesis/metrics/query";
 import { runStepFlow, type StepFlowResult, stepPaths } from "@/lib/synthesis/metrics/step-flow";
 import { foldStepFlow } from "@/lib/synthesis/metrics/step-flow-columns";
-import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 
 /**
  * t1 search > read > answer > send > close   prod     agent planner   intent Refunds (OTLP turn)
@@ -64,12 +66,27 @@ before(async () => {
     { id: "t5", startedAt: "2026-11-03T00:00:00Z", spans: [{ tool: "search" }] },
   ]);
   const turn = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const event = (id: string, clientEventId: string, traceId: string, type: string, at: string) => ({
+    id,
+    projectId: PROJECT,
+    clientEventId,
+    traceId,
+    type,
+    schemaVersion: 1,
+    sessionId: "s",
+    occurredAt: new Date(at),
+    payload: {},
+  });
+  await seedTraceEvents([
+    {
+      ...event(randomUUID(), "e1", "t3", "skill_invoke", "2026-11-02T11:00:09Z"),
+      skillId: "refund",
+    },
+    event(turn(9), "e2", "t2", "invoke_start", "2026-11-02T10:00:01Z"),
+  ]);
   await database.client.exec(`
     insert into projects (id, organization_id, name, slug) values
       ('${OTHER_PROJECT}', '${ORG}', 'Other', 'other');
-    insert into trace_events (id, project_id, client_event_id, trace_id, type, schema_version, session_id, occurred_at, skill_id, payload)
-    values (gen_random_uuid(), '${PROJECT}', 'e1', 't3', 'skill_invoke', 1, 's', '2026-11-02T11:00:09Z', 'refund', '{}'),
-      ('${turn(9)}', '${PROJECT}', 'e2', 't2', 'invoke_start', 1, 's', '2026-11-02T10:00:01Z', null, '{}');
     insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, started_at, ended_at, last_received_at) values
       ('${turn(1)}', '${PROJECT}', 's', 'otlp:t1', 'otlp', 'otlp', '2026-11-02T09:00:00Z', '2026-11-02T09:01:00Z', '2026-11-02T09:01:00Z'),
       ('${turn(2)}', '${PROJECT}', 's', 'declared:x', 'declared', 'runtime', '2026-11-02T10:00:00Z', '2026-11-02T10:01:00Z', '2026-11-02T10:01:00Z'),

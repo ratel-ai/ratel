@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, describe, mock, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import {
   type Aggregation,
   type Bucket,
@@ -9,6 +9,9 @@ import {
   QUERY_VERSION,
   type SqlQuery,
 } from "@/lib/contracts/query";
+import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { mergeTestClickHouseParts } from "@/lib/platform/clickhouse/test-support";
+import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import {
   METRICS,
   type MetricDefinition,
@@ -27,20 +30,22 @@ import {
   PROJECT,
   seedMetricParity,
   traceDatabase,
-} from "@/lib/synthesis/metrics/trace-fixture";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
+} from "@/lib/synthesis/metrics/test-support";
 import { inProcessAstParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
-import type { RqlExecutor } from "@/lib/synthesis/rql/ports/executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 import { evaluationWindow, nextState } from "@/lib/views/alerts/domain";
 import { metricAsRql } from "@/lib/views/dashboards/metric-rql";
 import { sqlAsMetric } from "@/lib/views/dashboards/sql-chart";
 import type { MetricChartKind } from "@/lib/views/dashboards/types";
 import { formOf } from "@/lib/views/dashboards/widget";
+import { scorersReader } from "@/lib/views/scorers/clickhouse-write";
 import "@/lib/views/scorers/metrics";
 import { shareOfFile } from "./parity-files";
 
@@ -51,34 +56,21 @@ import { shareOfFile } from "./parity-files";
  * a page filter. A cell is one widget under one page filter. The alert part reads by known time,
  * as a metric rule does, with late traces and an empty window.
  *
- * The form side reads Postgres. The RQL side runs on the engine the test file gives: Postgres (the
- * files of `POSTGRES_FILES`, each with a share of the matrix), or ClickHouse after the backfill of
- * the fixture (`metric-rql-parity-clickhouse.integration.test.ts`, the whole matrix).
+ * Both sides read the ClickHouse database of the test process, where the fixture writes its
+ * traces and scores; RQL runs as its user of RQL over its views. Each file of `PARITY_FILES` runs a
+ * share of the matrix.
  */
 
 export type TraceDatabase = Awaited<ReturnType<typeof traceDatabase>>;
 
-/** The RQL side of the suite: its executor over the seeded fixture, and how to close it. */
-export interface ParityEngine {
-  name: string;
-  skip?: string | false;
-  open(database: TraceDatabase): Promise<{ executor: RqlExecutor; close(): Promise<void> }>;
-}
-
-/** One process of CI needs more than a minute for the whole matrix on Postgres. */
-const POSTGRES_FILES = [
+/** One process of CI needs more than a minute for the whole matrix. */
+const PARITY_FILES = [
   "metric-rql-parity.integration.test.ts",
   "metric-rql-parity-2.integration.test.ts",
   "metric-rql-parity-3.integration.test.ts",
+  "metric-rql-parity-4.integration.test.ts",
+  "metric-rql-parity-5.integration.test.ts",
 ];
-
-/** The Postgres engine: the RQL pool over the fixture's own database. */
-const POSTGRES_PARITY_ENGINE: ParityEngine = {
-  name: "postgres",
-  async open(database) {
-    return { executor: createPgRqlExecutor(pglitePoolOf(database.client)), close: async () => {} };
-  },
-};
 
 type Shape = Bucket | "total";
 /** A measure with one of its aggregations. */
@@ -125,26 +117,33 @@ const MATRIX: readonly Measure[] = METRICS.flatMap((metric) =>
 let database: TraceDatabase;
 let cells = 0;
 
-/** The share of `file` (its `import.meta.filename`) of the matrix, with RQL on Postgres. */
-export function postgresParitySuite(file: string): void {
-  metricRqlParitySuite(POSTGRES_PARITY_ENGINE, shareOfFile(MATRIX, POSTGRES_FILES, file));
-  // The executor stops a run on `Date`, 2 seconds for an alert rule: a held machine passes no time here.
-  before(() => mock.timers.enable({ apis: ["Date"] }));
-}
-
-export function metricRqlParitySuite(engine: ParityEngine, share = MATRIX): void {
-  if (engine.skip) {
-    test(`metric and RQL parity on ${engine.name}`, { skip: engine.skip }, () => {});
-    return;
-  }
-  let close = async () => {};
+/** The share of `file` (its `import.meta.filename`) of the matrix. */
+export function metricRqlParitySuite(file: string): void {
+  const share = shareOfFile(MATRIX, PARITY_FILES, file);
+  let ch: RqlTestClickHouse | undefined;
   before(async () => {
     database = await traceDatabase();
     await seedMetricParity(database);
-    const opened = await engine.open(database);
-    close = opened.close;
+    // The scorers the fixture writes in Postgres reach ClickHouse as the scorer store writes them.
+    for (const scorerId of Object.values(PARITY_SCORERS))
+      await writeClickHouse(database.db as never, scorersReader, [
+        { projectId: PROJECT, key: scorerId },
+      ]);
+    // The model calls of the fixture's events reach ClickHouse as ingest writes them: RQL reads
+    // `prompts` there.
+    const events = await database.client.query<{ id: string }>(
+      "select id::text as id from events where project_id = $1",
+      [PROJECT],
+    );
+    await writeClickHouse(
+      database.db as never,
+      modelCallsReader,
+      events.rows.map(({ id }) => ({ projectId: PROJECT, key: id })),
+    );
+    await mergeTestClickHouseParts();
+    ch = await createProcessRqlClickHouse();
     metricSeams.sql = sqlQueryRunner({
-      run: { executor: opened.executor, gate: createRqlGate(), observe: async () => {} },
+      run: { executor: ch.executor, gate: createRqlGate(), observe: async () => {} },
       alertGate: createRqlGate(),
       // The suite compiles about 3,600 texts in one project. The worker pool counts their wall time
       // against the project's parse time per minute, and stops a text at a deadline: a busy machine
@@ -155,7 +154,7 @@ export function metricRqlParitySuite(engine: ParityEngine, share = MATRIX): void
   });
 
   after(async () => {
-    await close();
+    await ch?.drop();
     await database.client.close();
   });
 
@@ -271,7 +270,7 @@ function matrix(share: readonly Measure[]): void {
     console.log(
       `metric and RQL parity: ${cells} cells, ${share.length} of ${MATRIX.length} measures`,
     );
-    assert.ok(cells > 1000, `${cells} cells`);
+    assert.ok(cells > 600, `${cells} cells`);
   });
 }
 
@@ -318,8 +317,10 @@ async function expectSame(list: readonly Cell[]): Promise<void> {
     const chart: MetricChartKind =
       shape !== "total" ? "line" : query.dimensions.length > 0 ? "table" : "number";
     const text = metricAsRql(formOf(query), chart, shape === "total" ? "hour" : shape);
-    const form = await runQuery(PROJECT, query, scope, database.db);
-    const rql = await runRql(text, scope);
+    const [form, rql] = await Promise.all([
+      runQuery(PROJECT, query, scope, database.db),
+      runRql(text, scope),
+    ]);
     const expected = formValues(form, shape);
     const actual = rqlValues(rql, query, shape);
     if (JSON.stringify(actual) !== JSON.stringify(expected))

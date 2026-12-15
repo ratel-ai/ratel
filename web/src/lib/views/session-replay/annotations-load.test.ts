@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedLogs, seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -57,9 +58,6 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
     insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, search_type, hit_count, hit_ids, target_type, target_id, outcome) values
       ('${TURN}', '${PROJECT}', 1, 'search', 'search', '${SEARCH_EVENT}', '2026-10-20T10:00:02Z', '2026-10-20T10:00:02Z', 'search', 2, '{get_trace,search_docs}', null, null, null),
       ('${TURN}', '${PROJECT}', 2, 'invoke', 'invoke_start', '${INVOKE_EVENT}', '2026-10-20T10:00:04Z', '2026-10-20T10:00:04Z', null, null, null, 'tool', 'search_docs', 'ok');
-    insert into trace_events (id, project_id, type, client_event_id, trace_id, occurred_at, query, payload) values
-      ('${SEARCH_EVENT}', '${PROJECT}', 'search', 'c1', 'tr1', '2026-10-20T10:00:02Z', '${SECRET_QUERY}', '{}'),
-      ('${INVOKE_EVENT}', '${PROJECT}', 'invoke_start', 'c2', 'tr1', '2026-10-20T10:00:04Z', null, '{}');
     insert into events (id, project_id, trace_id, occurred_at, model, input_tokens, payload) values
       ('${CALL_1}', '${PROJECT}', 'tr1', '2026-10-20T10:00:01Z', 'm', 400, '${payload}'),
       ('${CALL_2}', '${PROJECT}', 'tr1', '2026-10-20T10:00:03Z', 'm', 900, '{"provider":"anthropic","model":"m","ts":"x","messages":[]}');
@@ -68,10 +66,41 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
       ('${CALL_2}', '${PROJECT}', '2026-10-20T10:00:03Z', 900, 4, ${metrics(600)});
     insert into match_quality_labels (project_id, query_key, query, entry_id, source, observed_at) values
       ('${PROJECT}', 'find the trace for order 4711', '${SECRET_QUERY}', 'get_trace', 'judge', '2026-10-20T10:00:00Z');
-    insert into otel_logs (id, project_id, occurred_at, event_name, trace_id, experiment_selection_id, experiment_attrs, attributes) values
-      ('66666666-6666-4666-8666-666666666661', '${PROJECT}', '2026-10-20T10:00:02Z', 'ratel.experiment.comparison', 'tr1', 'sel-1', '{"ratel.experiment.agreement.exact_order": false}', '{}'),
-      ('66666666-6666-4666-8666-666666666662', '${PROJECT}', '2026-10-20T10:00:02Z', 'ratel.experiment.comparison', 'tr1', 'sel-2', '{"ratel.experiment.agreement.exact_order": true}', '{}');
   `);
+  const event = (
+    id: string,
+    type: string,
+    clientEventId: string,
+    at: string,
+    query: string | null,
+  ) => ({
+    id,
+    projectId: PROJECT,
+    type,
+    clientEventId,
+    traceId: "tr1",
+    occurredAt: new Date(at),
+    query,
+    payload: {},
+  });
+  await seedTraceEvents([
+    event(SEARCH_EVENT, "search", "c1", "2026-10-20T10:00:02Z", SECRET_QUERY),
+    event(INVOKE_EVENT, "invoke_start", "c2", "2026-10-20T10:00:04Z", null),
+  ]);
+  const comparison = (id: string, selectionId: string, exactOrder: boolean) => ({
+    id,
+    projectId: PROJECT,
+    occurredAt: new Date("2026-10-20T10:00:02Z"),
+    eventName: "ratel.experiment.comparison",
+    traceId: "tr1",
+    experimentSelectionId: selectionId,
+    experimentAttrs: { "ratel.experiment.agreement.exact_order": exactOrder },
+    attributes: {},
+  });
+  await seedLogs([
+    comparison("66666666-6666-4666-8666-666666666661", "sel-1", false),
+    comparison("66666666-6666-4666-8666-666666666662", "sel-2", true),
+  ]);
   return { client, db: drizzle(client, { schema }) as unknown as Db };
 }
 

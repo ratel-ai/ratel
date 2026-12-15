@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
+import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 import { createFreshPGlite } from "@/lib/platform/db/test-support";
 import {
   type Deployment,
@@ -39,11 +41,11 @@ async function deployment(
   return result;
 }
 
-const logTimes = async ({ client }: Deployment) => {
-  const { rows } = await client.query<{ name: string; at: Date }>(
-    "select event_name as name, occurred_at as at from otel_logs order by 1",
+const logTimes = async (_deployment: Deployment) => {
+  const rows = await chTestRows<{ name: string; at: string }>(
+    "SELECT event_name AS name, toString(occurred_at) AS at FROM logs FINAL ORDER BY 1",
   );
-  return new Map(rows.map(({ name, at }) => [name, at.toISOString()]));
+  return new Map(rows.map(({ name, at }) => [name, fromChDateTime(at).toISOString()]));
 };
 
 for (const [label, key] of [

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -28,10 +30,14 @@ import { loadTaskScorers } from "./task-scores";
  */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
-const PROJECT = "11111111-1111-4111-8111-111111111111";
+/** Each setup is a project of its own: the test process's ClickHouse keeps earlier tests' rows. */
+let PROJECT = "11111111-1111-4111-8111-111111111111";
+let setups = 0;
 type Db = ReturnType<typeof getDb>;
 
 async function setup() {
+  setups += 1;
+  PROJECT = `11111111-1111-4111-8111-${String(setups).padStart(12, "0")}`;
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Test', 'test');
@@ -67,16 +73,26 @@ async function addTurn(
       task,
     ],
   );
+  // The trace's task list, as the ledger writes it after its turns.
+  await writeTurnTracesToClickHouse(drizzle(client, { schema }) as unknown as Db, PROJECT, [id]);
   return id;
 }
 
-async function addSummary(client: PGlite, trace: string) {
-  await client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at)
-     values ($1, $2, now() - interval '10 minutes', 1000, false, 1, 1, 0.01, now(), now() - interval '60 seconds')`,
-    [PROJECT, trace],
-  );
+async function addSummary(_client: PGlite, trace: string, updatedAgeMs = 60_000) {
+  await seedTraceSummaries([
+    {
+      projectId: PROJECT,
+      traceId: trace,
+      startedAt: new Date(Date.now() - 600_000),
+      durationMs: 1000,
+      hasError: false,
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: "0.01",
+      spansMaxReceivedAt: new Date(),
+      updatedAt: new Date(Date.now() - updatedAgeMs),
+    },
+  ]);
 }
 
 /** A judge engine that counts its calls. */
@@ -265,11 +281,8 @@ test("a run open past the hold is passed, and the scorer goes on", async () => {
   try {
     await addTurn(client, "task-a", { trace: "t-stale", status: "open" });
     await addTurn(client, "task-a", { trace: "t-done" });
-    await addSummary(client, "t-stale");
+    await addSummary(client, "t-stale", 2 * 3_600_000);
     await addSummary(client, "t-done");
-    await client.exec(
-      `update otel_trace_summaries set updated_at = now() - interval '2 hours' where trace_id = 't-stale'`,
-    );
     const id = await createScorer(
       PROJECT,
       {

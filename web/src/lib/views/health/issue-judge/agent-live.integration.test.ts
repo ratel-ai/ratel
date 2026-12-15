@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { INVOKE_TOOL_ID } from "@ratel-ai/sdk";
@@ -16,11 +16,11 @@ import { runAgentTurn } from "@/lib/agents/runtime/run";
 import { createMemoryThreadStore } from "@/lib/agents/threads/test-support";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { issueFindingOperations } from "@/lib/mcp/operations/issue-finding";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
+import { ch, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-sql";
 import type { Organization } from "@/lib/platform/organizations";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
@@ -30,6 +30,7 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
+import { chTestRows, seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
 import { recordAgentFinding } from "./agent-finding";
 import { proposeIssue } from "./find";
@@ -69,7 +70,7 @@ after(async () => {
 async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
   opened.push(client);
-  await insertProblemsDemo(client, PROJECT_ID, demo.events);
+  await seedProblemsDemo(PROJECT_ID, demo.events);
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "scheduled" },
@@ -87,10 +88,10 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
     PROJECT_ID,
   ]);
   // Span ids as the read tools show them: 16 hex.
-  await client.query(
-    `update trace_events set span_id = substr(md5(id::text), 1, 16) where project_id = $1`,
-    [PROJECT_ID],
-  );
+  await seedProblemsDemo(PROJECT_ID, demo.events, (row) => ({
+    ...row,
+    spanId: createHash("md5").update(row.id).digest("hex").slice(0, 16),
+  }));
   return { client, db };
 }
 
@@ -122,21 +123,21 @@ async function plant(
  * builds them: the session, and its steps' trace events in order.
  */
 async function turnsWithSteps(client: PGlite, limit: number) {
-  const { rows: sessions } = await client.query<{ session_id: string }>(
-    `select session_id from trace_events
-      where project_id = $1 and session_id is not null
-      group by session_id having count(*) >= 4
-      order by session_id limit $2`,
-    [PROJECT_ID, limit],
+  const sessions = await chTestRows<{ session_id: string }>(
+    ch`SELECT session_id FROM trace_events FINAL
+      WHERE project_id = ${PROJECT_ID} AND session_id IS NOT NULL
+      GROUP BY session_id HAVING count() >= 4
+      ORDER BY session_id LIMIT ${raw(String(limit))}`,
   );
   const out: Array<{ id: string; session_id: string; events: string[] }> = [];
   for (const { session_id } of sessions) {
-    const { rows: events } = await client.query<{ id: string; type: string; at: string }>(
-      `select id::text as id, type, coalesce(occurred_at, received_at)::text as at from trace_events
-        where project_id = $1 and session_id = $2
-        order by coalesce(occurred_at, received_at), id limit 3`,
-      [PROJECT_ID, session_id],
-    );
+    const events = (
+      await chTestRows<{ id: string; type: string; at: string }>(
+        ch`SELECT id, type, toString(event_time) AS at FROM trace_events FINAL
+          WHERE project_id = ${PROJECT_ID} AND session_id = ${session_id}
+          ORDER BY event_time, id LIMIT 3`,
+      )
+    ).map((event) => ({ ...event, at: fromChDateTime(event.at).toISOString() }));
     const { rows } = await client.query<{ id: string }>(
       `insert into trace_turns (project_id, session_id, turn_key, turn_source, lane, status,
          started_at, ended_at, last_received_at)
@@ -242,13 +243,12 @@ const finding = (evidence: Array<{ sessionId: string; eventId: string }>) => ({
   group: "repeated_work",
 });
 
-const spanOf = async (client: PGlite, eventId: string) =>
+const spanOf = async (eventId: string) =>
   (
-    await client.query<{ span_id: string }>(
-      `select span_id from trace_events where id::text = $1`,
-      [eventId],
+    await chTestRows<{ span_id: string }>(
+      ch`SELECT span_id FROM trace_events FINAL WHERE project_id = ${PROJECT_ID} AND id = ${eventId}`,
     )
-  ).rows[0]!.span_id;
+  )[0]!.span_id;
 
 test("each Agent health evidence shape gives its sessions and events", async () => {
   const { client, db } = await seeded();
@@ -333,22 +333,20 @@ test("a citation by span id of an event in the issue is kept; one outside the is
   assert.match(thread.text, /small budget/);
 
   // A step outside the issue: in another turn, or in another session.
-  const { rows: outside } = await client.query<{ id: string; session_id: string }>(
-    `select id::text as id, session_id from trace_events
-      where project_id = $1 and session_id = $2 and not (id::text = any($3::text[])) limit 1`,
-    [PROJECT_ID, turn.session_id, turn.events],
+  const outside = await chTestRows<{ id: string; session_id: string }>(
+    ch`SELECT id, session_id FROM trace_events FINAL
+      WHERE project_id = ${PROJECT_ID} AND session_id = ${turn.session_id}
+        AND id NOT IN ${turn.events} ORDER BY event_time, id LIMIT 1`,
   );
   const result = await call(record(db), thread.threadId, {
     ...finding([
-      { sessionId: turn.session_id, eventId: await spanOf(client, turn.events[0]!) },
+      { sessionId: turn.session_id, eventId: await spanOf(turn.events[0]!) },
       {
         sessionId: turn.session_id,
-        eventId: (await spanOf(client, turn.events[1]!)).toUpperCase(),
+        eventId: (await spanOf(turn.events[1]!)).toUpperCase(),
       },
-      ...(outside[0]
-        ? [{ sessionId: turn.session_id, eventId: await spanOf(client, outside[0].id) }]
-        : []),
-      { sessionId: other.session_id, eventId: await spanOf(client, other.events[0]!) },
+      ...(outside[0] ? [{ sessionId: turn.session_id, eventId: await spanOf(outside[0].id) }] : []),
+      { sessionId: other.session_id, eventId: await spanOf(other.events[0]!) },
       { sessionId: turn.session_id, eventId: "0000000000000000" },
     ]),
   });
@@ -461,7 +459,7 @@ test("a scripted agent that spends to its budget still records its finding; with
   const run = async (signalId: string, turn: typeof first, warn: boolean) => {
     const thread = threads.find((t) => t.text.includes(`health:${signalId}`));
     assert.ok(thread);
-    const citation = { sessionId: turn.session_id, eventId: await spanOf(client, turn.events[0]!) };
+    const citation = { sessionId: turn.session_id, eventId: await spanOf(turn.events[0]!) };
     const scripted = spendingAgent(citation);
     const budgetUsd = 0.5;
     const maxSteps = 30;
@@ -536,10 +534,10 @@ test("a sweep stopped on its budget leaves no proposal pending", async () => {
   assert.equal(opened.sweep?.status, "opened");
   const sweep = threads.find((t) => t.text.startsWith("Find session issues"));
   assert.ok(sweep);
-  const { rows: failed } = await client.query<{ session_id: string }>(
-    `select distinct session_id from trace_events
-      where project_id = $1 and tool_id = 'get_order' and type like '%error%' limit 3`,
-    [PROJECT_ID],
+  const failed = await chTestRows<{ session_id: string }>(
+    ch`SELECT DISTINCT session_id FROM trace_events FINAL
+      WHERE project_id = ${PROJECT_ID} AND tool_id = 'get_order' AND type LIKE '%error%'
+      ORDER BY session_id LIMIT 3`,
   );
   const propose = operations(db).find((op) => op.id === "propose_session_issue") as McpOperation;
   const ask = (question: string) =>

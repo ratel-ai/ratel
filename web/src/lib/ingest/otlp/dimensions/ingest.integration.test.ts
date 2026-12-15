@@ -9,6 +9,7 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { ApiKey } from "@/lib/platform/projects/schema";
 import {
   type Db,
@@ -22,7 +23,8 @@ import { handleTracesRequest, type TracesHandlerDeps } from "../route-handler";
 /**
  * Entity dimensions end to end (RC-772): OTLP exports POSTed to the traces
  * route against a migrated database, then the dimension columns read back
- * from `otel_spans`, and the MCP server of a tool row from `trace_events.server`.
+ * from the stored spans, and the MCP server of a tool row from `trace_events.server` (both in
+ * ClickHouse).
  */
 
 const FIXTURES = join(process.cwd(), "src/lib/ingest/otlp/__fixtures__/entity-dimensions");
@@ -77,6 +79,7 @@ async function ingest(
   files: readonly string[],
   overrides: Partial<RouteDeps> = {},
 ): Promise<{ client: PGlite; db: Db }> {
+  await clearTraceTables();
   const { client, db } = await setupDb();
   for (const file of files) {
     const res = await handleTracesRequest(
@@ -102,9 +105,10 @@ type Dimensions = [
   mcpSession: string | null,
 ];
 
-async function spanDimensions(client: PGlite): Promise<Record<string, Dimensions>> {
-  const { rows } = await client.query<Record<string, string | null>>(
-    `select span_id, agent_key, agent_source, caller_agent_key, mcp_server, mcp_server_source, mcp_role, mcp_session_id from otel_spans`,
+async function spanDimensions(_client: PGlite): Promise<Record<string, Dimensions>> {
+  const rows = await chTestRows<Record<string, string | null>>(
+    `SELECT span_id, agent_key, agent_source, caller_agent_key, mcp_server, mcp_server_source, mcp_role, mcp_session_id
+       FROM spans FINAL`,
   );
   return Object.fromEntries(
     rows.map((r) => [
@@ -119,6 +123,14 @@ async function spanDimensions(client: PGlite): Promise<Record<string, Dimensions
         r.mcp_session_id,
       ],
     ]),
+  );
+}
+
+/** The derived rows of the OTLP spans, from `trace_events` in ClickHouse. */
+function otlpEvents() {
+  return chTestRows(
+    `SELECT type, span_id, tool_id, server, JSONExtract(payload, 'agent', 'Nullable(String)') AS payload_agent
+       FROM trace_events FINAL WHERE ingest_source = 'otlp' ORDER BY type, span_id`,
   );
 }
 
@@ -149,10 +161,7 @@ test("the dimensions are the same when the server's export comes first", async (
 
 test("the MCP tool row names its server in trace_events.server; the other derived rows keep it null", async () => {
   const { client } = await ingest(["agent.otlp.json", "mcp-server.otlp.json"]);
-  const { rows } = await client.query(
-    `select type, span_id, tool_id, server, payload ->> 'agent' as payload_agent
-     from trace_events where ingest_source = 'otlp' order by type, span_id`,
-  );
+  const rows = await otlpEvents();
   assert.deepEqual(rows, [
     {
       type: "agent_run",
@@ -182,9 +191,12 @@ test("the MCP tool row names its server in trace_events.server; the other derive
 
 test("an MCP server that exports alone stores its call with its own name as the server", async () => {
   const { client } = await ingest(["mcp-server.otlp.json"]);
-  const { rows } = await client.query(
-    `select type, span_id, tool_id, source_id, server, payload ? 'agent' as has_agent from trace_events where ingest_source = 'otlp'`,
-  );
+  const rows = (
+    await chTestRows<Record<string, unknown>>(
+      `SELECT type, span_id, tool_id, source_id, server, JSONHas(payload, 'agent') AS has_agent
+         FROM trace_events FINAL WHERE ingest_source = 'otlp'`,
+    )
+  ).map((row) => ({ ...row, has_agent: row.has_agent === 1 }));
   assert.deepEqual(rows, [
     {
       type: "invoke_end",
@@ -200,9 +212,9 @@ test("an MCP server that exports alone stores its call with its own name as the 
 
 test("a provided MCP call keeps its client in mcp_client, and the client is no agent: list_agents does not show it (FCI-90)", async () => {
   const { client, db } = await ingest(["agent.otlp.json", "mcp-client-call.otlp.json"]);
-  const { rows } = await client.query(
-    `select span_id, agent_key, mcp_role, mcp_client from otel_spans
-     where span_id in ('8888888888888888', '9999999999999999', '${RESEARCHER}') order by span_id`,
+  const rows = await chTestRows(
+    `SELECT span_id, agent_key, mcp_role, mcp_client FROM spans FINAL
+      WHERE span_id IN ('8888888888888888', '9999999999999999', '${RESEARCHER}') ORDER BY span_id`,
   );
   assert.deepEqual(rows, [
     { span_id: RESEARCHER, agent_key: "researcher", mcp_role: null, mcp_client: null },
@@ -256,10 +268,7 @@ test("a derivation that throws is logged, and the batch is still stored: null di
   for (const dimensions of Object.values(spans))
     assert.deepEqual(dimensions, [null, null, null, null, null, null, null]);
 
-  const { rows } = await client.query(
-    `select type, span_id, tool_id, server, payload ->> 'agent' as payload_agent
-     from trace_events where ingest_source = 'otlp' order by type, span_id`,
-  );
+  const rows = await otlpEvents();
   assert.deepEqual(rows, [
     {
       type: "agent_run",
@@ -286,6 +295,6 @@ test("a derivation that throws is logged, and the batch is still stored: null di
   const { rows: events } = await client.query<{ n: number }>(
     `select count(*)::int as n from events`,
   );
-  assert.equal(events[0]!.n, 1, "the model call's events row is stored too");
+  assert.equal(events[0]?.n, 1, "the model call's events row is stored too");
   await client.close();
 });

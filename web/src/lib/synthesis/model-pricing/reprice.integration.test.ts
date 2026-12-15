@@ -1,19 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { deleteModelPrice, saveModelPrice } from "@/lib/ingest/model-pricing/store";
+import { and, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { traceFilterCondition } from "@/lib/synthesis/traces/clickhouse/trace-filter-sql";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
-import { traceFilterMatch } from "@/lib/synthesis/traces/trace-filters";
 import { repriceProjectModel, repriceStored, repriceUnpriced } from "./reprice";
 
 /**
  * RC-482: stored rows keep the cost they were ingested with. A price added
  * later (built-in or the project's own) reaches them only through a re-price.
+ * The spans and summaries are in ClickHouse (ADR-0025); the events stay in Postgres.
  */
 
 const ORG = "22222222-2222-4222-8222-222222222221";
@@ -25,7 +28,16 @@ const ELSEWHERE = "11111111-1111-4111-8111-111111111113";
 
 type Db = ReturnType<typeof getDb>;
 
+const clickHouse = () => {
+  const test = testProcessClickHouse();
+  if (!test) throw new Error("ClickHouse is required: set TEST_CLICKHOUSE_URL");
+  return test.client;
+};
+
 async function setup(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
+  // The runs without a project read every project's spans: each test starts with none.
+  for (const table of ["spans", "traces", "model_calls"])
+    await clickHouse().command({ query: `TRUNCATE TABLE ${table}` });
   const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Org', 'org'), ('${OTHER_ORG}', 'Other', 'other');
@@ -37,7 +49,7 @@ async function setup(open = createMigratedPGlite): Promise<{ client: PGlite; db:
 
 let spanSeq = 0;
 async function span(
-  client: PGlite,
+  _client: PGlite,
   projectId: string,
   model: string | null,
   usage: { input: number | null; output: number | null; cached?: number; written?: number },
@@ -50,23 +62,30 @@ async function span(
     ...(usage.written ? { "gen_ai.usage.cache_creation.input_tokens": usage.written } : {}),
     ...extraAttributes,
   };
-  // Received a second ago: the summary sweep takes only spans received before its own start, and
-  // PGlite's clock moves in whole milliseconds, so a span received "now" can tie with it.
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, model, input_tokens, output_tokens, cached_tokens, cost_usd, attributes, received_at)
-     values ($1, $2, 'trace', $3, 'chat', 1, 'llm_call', now(), now(), 1, 0, $4, $5, $6, $7, $8, $9, now() - interval '1 second')`,
-    [
+  const now = new Date();
+  await seedSpans([
+    {
       id,
       projectId,
-      `span${spanSeq}`,
+      traceId: "trace",
+      spanId: `span${spanSeq}`,
+      name: "chat",
+      kind: 1,
+      spanClass: "llm_call",
+      startedAt: now,
+      endedAt: now,
+      durationMs: 1,
+      statusCode: 0,
       model,
-      usage.input,
-      usage.output,
-      usage.cached ?? null,
+      inputTokens: usage.input,
+      outputTokens: usage.output,
+      cachedTokens: usage.cached ?? null,
       costUsd,
-      JSON.stringify(attributes),
-    ],
-  );
+      attributes,
+      // Received before the summary sweep's least lag, so a sweep sees it.
+      receivedAt: new Date(now.getTime() - 120_000),
+    },
+  ]);
   return id;
 }
 
@@ -93,13 +112,17 @@ async function event(
   return id;
 }
 
-async function spanCost(client: PGlite, id: string): Promise<string | null> {
-  const { rows } = await client.query<{ cost: string | null }>(
-    `select cost_usd::text as cost from otel_spans where id = $1`,
-    [id],
+/** The cost of a span in ClickHouse, as Postgres printed `numeric(12,6)`. */
+async function spanCost(_client: PGlite, id: string): Promise<string | null> {
+  const [row] = await chRows<{ cost: string | null }>(
+    clickHouse(),
+    ch`SELECT toString(cost_usd) AS cost FROM spans FINAL WHERE id = ${id}`,
   );
-  return rows[0]!.cost;
+  return fixed(row!.cost);
 }
+
+const fixed = (value: string | null): string | null =>
+  value === null ? null : Number(value).toFixed(6);
 
 async function eventCosts(client: PGlite, id: string): Promise<[string | null, string | null]> {
   const { rows } = await client.query<{ event: string | null; metric: string | null }>(
@@ -518,24 +541,26 @@ test("a re-price restates the summaries of the re-priced traces, so the min-cost
 });
 
 async function summary(
-  client: PGlite,
+  _client: PGlite,
   projectId: string,
 ): Promise<{ cost: string; updatedAt: string }> {
-  const { rows } = await client.query<{ cost: string; updatedAt: string }>(
-    `select cost_usd::text as cost, updated_at::text as "updatedAt" from otel_trace_summaries where project_id = $1 and trace_id = 'trace'`,
-    [projectId],
+  const [row] = await chRows<{ cost: string; updatedAt: string }>(
+    clickHouse(),
+    ch`SELECT toString(cost_usd) AS cost, toString(updated_at) AS updatedAt FROM traces FINAL
+      WHERE project_id = ${projectId} AND trace_id = 'trace'`,
   );
-  return rows[0]!;
+  return { ...row!, cost: fixed(row!.cost)! };
 }
 
-async function overOneDollar(db: Db, projectId: string): Promise<string[]> {
-  const match = traceFilterMatch(projectId, { minCostUsd: 1 }, sql`t.trace_id`)!;
-  const result = await db.execute(
-    sql`select t.trace_id from otel_trace_summaries t where t.project_id = ${projectId} and ${match}`,
+async function overOneDollar(_db: Db, projectId: string): Promise<string[]> {
+  const rows = await chRows<{ trace_id: string }>(
+    clickHouse(),
+    ch`SELECT trace_id FROM traces FINAL WHERE ${and(
+      ch`project_id = ${projectId}`,
+      traceFilterCondition(projectId, { minCostUsd: 1 }) ?? undefined,
+    )}`,
   );
-  return (result as unknown as { rows: Array<{ trace_id: string }> }).rows.map(
-    (row) => row.trace_id,
-  );
+  return rows.map((row) => row.trace_id);
 }
 
 test("a stored call with no book price keeps, or gets, the cost its emitter sent (AOBS-3)", async () => {

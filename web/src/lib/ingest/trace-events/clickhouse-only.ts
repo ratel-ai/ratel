@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import type { ClickHouseClient } from "@clickhouse/client";
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import {
   type BuildableHit,
   type BuildableTraceEvent,
@@ -8,6 +9,7 @@ import {
   buildTraceEventRow,
   isToolCall,
 } from "@/lib/ingest/trace-events/clickhouse-write";
+import { traceEventCommits } from "@/lib/ingest/trace-events/schema";
 import {
   type BuiltRow,
   type OnlyTable,
@@ -15,18 +17,20 @@ import {
   writeVersion,
 } from "@/lib/platform/clickhouse/only";
 import { deleteClickHouseRows, writeClickHouseRows } from "@/lib/platform/clickhouse/write";
+import type { getDb } from "@/lib/platform/db/client";
 
 /**
- * The consolidation of trace events with ClickHouse as their only store (`telemetry.clickhouse.only`,
- * RTL-2269): what `consolidate.ts` does with Postgres statements, on the rows ClickHouse holds.
- * - A stored id is the `ON CONFLICT DO NOTHING` of Postgres: the event is not stored again, its
- *   hits are not written and it is not counted. An SDK event rewrites a stored event of another
- *   source (`runtimeParentUpdate`), unless the batch only adds rows.
+ * The consolidation of trace events in ClickHouse, their only store (ADR-0025, RTL-2269):
+ * - A stored id is not stored again: its hits are not written and it is not counted. An SDK event
+ *   rewrites a stored event of another source, unless the batch only adds rows.
  * - The OTLP events that an SDK event replaces are deleted, with their hits and tool call.
  * - The reads come first ({@link planTraceEventsInClickHouse}); the writes come last, inside the
  *   Postgres transaction of the batch ({@link ClickHousePlan.write}): a failed write throws, the
  *   counters and sources of the batch roll back, and the queue tries the batch again. Hits and tool
  *   calls are written before their events, so a batch that failed half way writes them again.
+ * - The transaction records its write stamp in `trace_event_commits` ({@link stampTraceEventWrite}).
+ *   A stored event whose stamp has no row there was written by a transaction that did not commit
+ *   (killed at the commit): the plan stores and counts it again, so the retry equals a clean run.
  */
 
 const EVENTS = { table: "trace_events", keyExpr: "id" } as const;
@@ -39,6 +43,8 @@ export type CandidateEvent = { row: BuildableTraceEvent; hits: readonly Buildabl
 export type ClickHousePlan = {
   /** The ids the batch stores (new and rewritten), as Postgres's `returning`. */
   stored: Set<string>;
+  /** Whether {@link ClickHousePlan.write} writes anything. */
+  pending: boolean;
   /**
    * Writes the deletes, the hits, the tool calls and the events, received at `receivedAt` (a Date,
    * or a time text of `eventWriteStamp`). Throws when a write fails.
@@ -47,16 +53,57 @@ export type ClickHousePlan = {
 };
 
 type ExecuteDb = { execute: (query: SQL) => Promise<unknown> };
+type SelectDb = Pick<ReturnType<typeof getDb>, "select">;
 
 /**
- * The turn build reads events up to the start of the oldest open transaction that writes
- * `trace_events` (`turnEventsHorizon` in `ledger/turns/queries.ts`), found by its lock. With the
- * events in ClickHouse alone, a transaction that writes them takes the same lock first, so the
- * build waits for it as for a Postgres write. Call it inside the transaction.
+ * The turn build reads events up to the start of the oldest open transaction that writes trace
+ * events (`turnEventsHorizon` in `ledger/turns/queries.ts`), found by its lock on
+ * `trace_event_commits`. A transaction that writes events to ClickHouse takes that lock first, so
+ * the build waits for it. Call it inside the transaction, before the reads of the plan.
+ *
+ * `keys` are the events the transaction writes (their ids and `event_id`s): it locks them until it
+ * ends ({@link EVENT_LOCK_BUCKETS}). No unique key of Postgres stops two batches with the same events
+ * (a Kafka worker and a lane worker, a retry beside the first try): the second waits, then reads
+ * ClickHouse after the first committed, finds the events, and stores and counts nothing twice.
+ * Batches with other events do not wait for each other.
  */
-export async function lockTraceEventWrites(tx: ExecuteDb): Promise<void> {
-  await tx.execute(sql`lock table trace_events in row exclusive mode`);
+export async function lockTraceEventWrites(
+  tx: ExecuteDb,
+  projectId: string,
+  keys: Iterable<string>,
+): Promise<void> {
+  await tx.execute(sql`lock table ${traceEventCommits} in row exclusive mode`);
+  const locks = eventLockKeys(projectId, keys);
+  if (locks.length === 0) return;
+  // In one statement, in the order of the array: two batches never wait for each other in a circle.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(k) from unnest(${`{${locks.join(",")}}`}::bigint[]) as k`,
+  );
 }
+
+/**
+ * The events of a project are locked by bucket: at most this many locks a transaction, so a large
+ * batch stays within the lock table of Postgres (`max_locks_per_transaction`). Two batches with
+ * other events wait for each other only when they share a bucket.
+ */
+export const EVENT_LOCK_BUCKETS = 256;
+
+/** The advisory lock keys of these events of the project, distinct and in ascending order. */
+export function eventLockKeys(projectId: string, keys: Iterable<string>): string[] {
+  const buckets = new Set<number>();
+  for (const key of keys) buckets.add(Number(hash64(key) % BigInt(EVENT_LOCK_BUCKETS)));
+  return [...buckets]
+    .map((bucket) => BigInt.asIntN(64, hash64(`trace_events:${projectId}:${bucket}`)))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(String);
+}
+
+function hash64(text: string): bigint {
+  return createHash("sha256").update(text).digest().readBigUInt64BE(0);
+}
+
+/** The Postgres clock now, as ClickHouse time text with its microseconds. */
+const NOW_STAMP = sql`to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')`;
 
 /**
  * The receipt time of events written now, from the Postgres clock (`clock_timestamp()`), as
@@ -64,15 +111,70 @@ export async function lockTraceEventWrites(tx: ExecuteDb): Promise<void> {
  * build's horizon needs, whatever the clock of this host.
  */
 export async function eventWriteStamp(tx: ExecuteDb): Promise<string> {
-  const result = (await tx.execute(
-    sql`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as at`,
-  )) as { rows: { at: string }[] };
+  const result = (await tx.execute(sql`select ${NOW_STAMP} as at`)) as { rows: { at: string }[] };
   const at = result.rows[0]?.at;
   if (!at) throw new Error("the Postgres clock gave no time");
   return at;
 }
 
-/** Runs a read of the setting, tried three times; then it throws and fails the batch. */
+/**
+ * The stamp of the events a transaction writes now ({@link eventWriteStamp}), recorded in
+ * `trace_event_commits`: the row commits with the transaction, or not at all. Every writer of
+ * `trace_events` rows inside a Postgres transaction takes its `received_at` from here.
+ */
+export async function stampTraceEventWrite(tx: ExecuteDb, projectId: string): Promise<string> {
+  const stamp = await eventWriteStamp(tx);
+  await tx.execute(sql`insert into ${traceEventCommits} (project_id, write_stamp)
+    values (${projectId}::uuid, ${stamp}) on conflict do nothing`);
+  return stamp;
+}
+
+/**
+ * Gives the project its first `trace_event_commits` row, committed on its own before the
+ * transaction that writes events (call it outside that transaction): events stamped before the
+ * project's oldest row count as committed (written before the table, or pruned), so the oldest row
+ * must be older than any write the table has to vouch for, the first one included.
+ */
+export async function anchorTraceEventCommits(db: ExecuteDb, projectId: string): Promise<void> {
+  await db.execute(sql`insert into ${traceEventCommits} (project_id, write_stamp)
+    select ${projectId}::uuid, ${NOW_STAMP}
+    where not exists (select 1 from ${traceEventCommits} where project_id = ${projectId}::uuid)
+    on conflict do nothing`);
+}
+
+/**
+ * The stamps of `stamps` that no committed transaction recorded. A stamp older than the project's
+ * oldest row of `trace_event_commits` is taken as committed: written before the table, or its row
+ * was pruned (`pruneExpiredTraceEventCommits`), long after any retry.
+ */
+async function uncommittedStamps(
+  db: SelectDb,
+  projectId: string,
+  stamps: readonly string[],
+): Promise<Set<string>> {
+  if (stamps.length === 0) return new Set();
+  const [oldest] = await db
+    .select({ stamp: sql<string | null>`min(${traceEventCommits.writeStamp})` })
+    .from(traceEventCommits)
+    .where(eq(traceEventCommits.projectId, projectId));
+  const since = oldest?.stamp;
+  if (!since) return new Set();
+  const recent = [...new Set(stamps)].filter((stamp) => stamp >= since);
+  if (recent.length === 0) return new Set();
+  const committed = await db
+    .select({ stamp: traceEventCommits.writeStamp })
+    .from(traceEventCommits)
+    .where(
+      and(
+        eq(traceEventCommits.projectId, projectId),
+        inArray(traceEventCommits.writeStamp, recent),
+      ),
+    );
+  const done = new Set(committed.map((row) => row.stamp));
+  return new Set(recent.filter((stamp) => !done.has(stamp)));
+}
+
+/** Runs a ClickHouse read, tried three times; then it throws and fails the batch. */
 function read<T>(
   table: OnlyTable,
   projectId: string,
@@ -125,12 +227,17 @@ type StoredHit = {
 /**
  * Reads what ClickHouse holds for these events and decides what the batch stores. `supersede` are
  * the `event_id`s of the batch's SDK events: the OTLP events with one of them are deleted (none when
- * `appendOnly`).
+ * `appendOnly`). `db` (the batch's transaction) reads `trace_event_commits`: a stored event that no
+ * committed transaction wrote is stored again, keeping its stored hits.
  */
 export async function planTraceEventsInClickHouse(
   projectId: string,
   candidates: readonly CandidateEvent[],
-  { appendOnly, supersede }: { appendOnly: boolean; supersede: readonly string[] },
+  {
+    appendOnly,
+    supersede,
+    db,
+  }: { appendOnly: boolean; supersede: readonly string[]; db?: SelectDb },
 ): Promise<ClickHousePlan> {
   const ids = candidates.map(({ row }) => row.id);
   const replaced =
@@ -146,19 +253,28 @@ export async function planTraceEventsInClickHouse(
           ),
         );
   const deleted = new Set(replaced.map((row) => row.id));
-  const storedSource = new Map(
-    (
-      await read("trace_events", projectId, ids.length, (client) =>
-        rowsOf<{ id: string; ingest_source: string | null }>(
-          client,
-          `SELECT id, ingest_source FROM trace_events FINAL
-            WHERE project_id = {projectId:String} AND id IN {ids:Array(String)} AND is_deleted = 0`,
-          { projectId, ids },
-        ),
-      )
+  const storedRows = (
+    await read("trace_events", projectId, ids.length, (client) =>
+      rowsOf<{ id: string; ingest_source: string | null; stamp: string }>(
+        client,
+        `SELECT id, ingest_source, toString(received_at) AS stamp
+          FROM trace_events FINAL
+          WHERE project_id = {projectId:String} AND id IN {ids:Array(String)} AND is_deleted = 0`,
+        { projectId, ids },
+      ),
     )
-      .filter((row) => !deleted.has(row.id))
-      .map((row) => [row.id, row.ingest_source]),
+  ).filter((row) => !deleted.has(row.id));
+  const storedSource = new Map(storedRows.map((row) => [row.id, row.ingest_source]));
+  // Written by a transaction that did not commit: stored again, as if absent, with its hits.
+  const uncommitted = db
+    ? await uncommittedStamps(
+        db,
+        projectId,
+        storedRows.map((row) => row.stamp),
+      )
+    : new Set<string>();
+  const notCommitted = new Set(
+    storedRows.filter((row) => uncommitted.has(row.stamp)).map((row) => row.id),
   );
 
   const fresh: CandidateEvent[] = [];
@@ -166,15 +282,16 @@ export async function planTraceEventsInClickHouse(
   for (const candidate of candidates) {
     if (!storedSource.has(candidate.row.id)) fresh.push(candidate);
     else if (
-      !appendOnly &&
-      candidate.row.ingestSource === "runtime" &&
-      storedSource.get(candidate.row.id) !== "runtime"
+      notCommitted.has(candidate.row.id) ||
+      (!appendOnly &&
+        candidate.row.ingestSource === "runtime" &&
+        storedSource.get(candidate.row.id) !== "runtime")
     )
       rewritten.push(candidate);
   }
 
-  // A rewritten event keeps its stored hits (Postgres's hits are `on conflict do nothing`); they
-  // take the event's new time and source, as the read-back joins them to it.
+  // A rewritten event keeps its stored hits (a hit is never replaced); they take the event's new
+  // time and source.
   const rewrittenIds = rewritten.map(({ row }) => row.id);
   const storedHits =
     rewrittenIds.length === 0
@@ -197,11 +314,12 @@ export async function planTraceEventsInClickHouse(
   }));
   return {
     stored: new Set(toStore.map(({ row }) => row.id)),
+    pending: toStore.length > 0 || deleted.size > 0,
     write: async (receivedAt: Date | string = new Date()) => {
       if (toStore.length === 0 && deleted.size === 0) return;
       const deleteVersion = writeVersion();
       const gone = [...deleted];
-      // A rewritten event that is no tool call now has none (Postgres's view drops it).
+      // A rewritten event that is no tool call now has none.
       const noToolCall = rewritten.filter(({ row }) => !isToolCall(row)).map(({ row }) => row.id);
       await remove(EVENTS, projectId, gone, deleteVersion);
       await remove(HITS, projectId, gone, deleteVersion);

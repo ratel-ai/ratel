@@ -1,6 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import type { BuildableTraceEvent } from "@/lib/ingest/trace-events/clickhouse-write";
 import { listClosedTurnsPage } from "@/lib/ledger/closed-turns";
 import { buildFixtureTurns, fixtureRows, type TurnFixture } from "@/lib/ledger/test-support";
 import {
@@ -8,6 +9,9 @@ import {
   getTraceTurnsCursor,
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { clearProjectTraceRows, TRACE_TABLES } from "@/lib/platform/clickhouse/test-rows";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite, organizations } from "@/lib/platform/db/test-support";
@@ -71,8 +75,9 @@ import { chooseRunBasis } from "@/lib/readings/trace-signals/workflows/run-basis
 
 /**
  * PGlite scaffolding shared by the signal integration tests: a migrated database with one
- * organization and project, a ledger seeded from turn fixtures (turns, steps and the
- * `trace_events` rows they point at), and the compute job's deps bound to that database.
+ * organization and project, a ledger seeded from turn fixtures (turns and steps in PGlite, the
+ * `trace_events` rows they point at in the test process's ClickHouse, ADR-0025), and the compute
+ * job's deps bound to that database.
  *
  * Owned (ADR-0004): organizations carry no plan column here (the limits come from the
  * entitlements port), and the deps have no feature flag and no tool-explorer enqueue.
@@ -83,7 +88,16 @@ export const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 
 export type Db = ReturnType<typeof getDb>;
 
+/**
+ * Removes {@link PROJECT_ID}'s rows from the process's ClickHouse trace tables. ClickHouse is one
+ * database per test process, not per {@link setupDb}, so each setup clears them.
+ */
+export async function clearClickHouseProject(projectId: string = PROJECT_ID): Promise<void> {
+  if (testProcessClickHouse()) await clearProjectTraceRows(projectId);
+}
+
 export async function setupDb(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
+  await clearClickHouseProject();
   const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -93,35 +107,50 @@ export async function setupDb(open = createMigratedPGlite): Promise<{ client: PG
   return { client, db: drizzle(client, { schema }) as unknown as Db };
 }
 
+/** A fixture event as the app writes it to ClickHouse's `trace_events`. */
+export type SeededEvent = BuildableTraceEvent;
+
 /**
- * Writes the fixtures' `trace_events` rows and their built (closed) turns into the
- * ledger, and sets the build cursor as a build would.
+ * Writes the fixtures' `trace_events` rows to ClickHouse. `edit` changes an event before it is
+ * written (an ingest source, a payload, an error message). Written again, an event replaces
+ * the one before (a newer version).
  */
-export async function seedLedger(
-  client: PGlite,
-  db: Db,
+export async function seedFixtureEvents(
   fixtures: readonly TurnFixture[],
+  edit: (row: SeededEvent) => SeededEvent = (row) => row,
 ): Promise<void> {
   const { rows } = fixtureRows(fixtures);
-  for (const row of rows) {
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id,
-         tool_id, query, trace_id, payload)
-       values ($1, $2, $3, $4, $5, $6, $10, $7, $8, $9, '{}'::jsonb)`,
-      [
-        row.id,
-        PROJECT_ID,
-        row.type,
-        row.sessionId,
-        row.occurredAt?.toISOString() ?? null,
-        row.receivedAt.toISOString(),
-        row.toolId,
-        row.query,
-        row.traceId,
-        row.id,
-      ],
-    );
-  }
+  await seedTraceEvents(
+    rows.map((row) =>
+      edit({
+        id: row.id,
+        projectId: PROJECT_ID,
+        type: row.type,
+        sessionId: row.sessionId,
+        occurredAt: row.occurredAt ?? null,
+        receivedAt: row.receivedAt,
+        clientEventId: row.id,
+        toolId: row.toolId,
+        query: row.query,
+        traceId: row.traceId,
+        payload: {},
+      }),
+    ),
+  );
+}
+
+/**
+ * Writes the fixtures' `trace_events` rows to ClickHouse ({@link seedFixtureEvents}) and their
+ * built (closed) turns into the ledger, and sets the build cursor as a build would.
+ */
+export async function seedLedger(
+  _client: PGlite,
+  db: Db,
+  fixtures: readonly TurnFixture[],
+  edit?: (row: SeededEvent) => SeededEvent,
+): Promise<void> {
+  await seedFixtureEvents(fixtures, edit);
+  const { rows } = fixtureRows(fixtures);
   const turns = buildFixtureTurns(fixtures);
   const through = new Date(Math.max(...rows.map((r) => r.receivedAt.getTime()))).toISOString();
   await writeTurnPage(
@@ -145,8 +174,8 @@ export function outcomeTestDeps(
     ...outcomeRunDeps(budget, null),
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
     loadBasis: async (p, w) => chooseRunBasis(await loadRunBasisCounts(p, w, db)),
-    loadErrors: (p, ids) => loadErrorMessages(p, ids, db),
-    loadSearchQueries: (p, ids) => loadSearchQueries(p, ids, db),
+    loadErrors: (p, ids) => loadErrorMessages(p, ids),
+    loadSearchQueries: (p, ids) => loadSearchQueries(p, ids),
     loadLastCalls: (p, ids) => loadLastCalls(p, ids, db),
     replaceTurnRows: (p, range, rows, at) => replaceTurnOutcomes(p, range, rows, at, db),
     loadSessionTurns: (p, ids) => loadSessionTurns(p, ids, db),
@@ -157,7 +186,7 @@ export function outcomeTestDeps(
     loadNextScopeReplies: (p, turns) => loadNextScopeReplies(p, turns, db),
     writeReplyReactions: (p, rows) => writeReplyReactions(p, rows, db),
     writeTurnResults: (p, rows) => writeTurnResults(p, rows, db),
-    loadRunEndings: (p, ids) => loadRunEndings(p, ids, db),
+    loadRunEndings: (p, ids) => loadRunEndings(p, ids),
     // Off unless a test turns it on: the reading as it was before `sessionIssues`.
     noAnswerSwitch: async () => false,
     ...over,
@@ -212,7 +241,7 @@ export function jobDeps(
         enabled: async () => true,
         listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
         loadBasis: async (p, w) => chooseRunBasis(await loadRunBasisCounts(p, w, db)),
-        loadCallFacts: (p, ids) => loadCallFacts(p, ids, db),
+        loadCallFacts: (p, ids) => loadCallFacts(p, ids),
         loadCatalog: (p) => loadCatalogIdentities(p, (id) => loadCatalogNames(id, db)),
         loadReplyTexts: (p, turns) => loadTurnReplies(p, turns, db),
         loadFalseSuccessTurns: (p, range) => loadFalseSuccessTurns(p, range, db),
@@ -241,6 +270,22 @@ export function jobDeps(
     now: () => now,
     ...over,
   };
+}
+
+/** How many of the project's rows a ClickHouse trace table holds (`FINAL`: one per key). */
+export async function countClickHouse(
+  table: (typeof TRACE_TABLES)[number],
+  projectId: string = PROJECT_ID,
+): Promise<number> {
+  const ch = testProcessClickHouse();
+  if (!ch) throw new Error("no ClickHouse for this test process: set TEST_CLICKHOUSE_URL");
+  const result = await ch.client.query({
+    query: `SELECT count() AS n FROM ${table} FINAL WHERE project_id = {projectId:String}`,
+    query_params: { projectId },
+    format: "JSONEachRow",
+  });
+  const [row] = await result.json<{ n: string | number }>();
+  return Number(row?.n ?? 0);
 }
 
 export async function count(client: PGlite, sql: string): Promise<number> {

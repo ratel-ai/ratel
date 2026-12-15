@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { QUERY_VERSION } from "@/lib/contracts/query";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import { RQL_TABLES } from "@/lib/synthesis/rql/domain/catalog";
 import { usageKey } from "@/lib/synthesis/rql/domain/usage";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import { createProcessRqlClickHouse } from "@/lib/synthesis/rql/tests/clickhouse-support";
 import {
   type CompletionUsageDeps,
   createSavedUsageCache,
@@ -126,17 +126,24 @@ test("the saved queries and property names of one project do not reach another",
 test("by default the columns are read through RQL, for this project only", async () => {
   const { client, db } = await seeded();
   after(() => client.close());
-  const executor = createPgRqlExecutor(pglitePoolOf(client));
+  const rql = await createProcessRqlClickHouse();
+  after(() => rql.drop());
+  const executor = rql.executor;
   const now = new Date("2026-11-27T12:00:00Z");
-  const trace = (project: string, id: string, session: string | null) =>
-    client.query(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-         input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at, session_id)
-       values ($1, $2, '2026-11-26T10:00:00Z', 10, false, 0, 0, 0, now(), now(), $3)`,
-      [project, id, session],
-    );
-  await trace(PROJECT_ID, "t1", null);
-  await trace(OTHER, "o1", "s-1");
+  const trace = (projectId: string, traceId: string, sessionId: string | null) => ({
+    projectId,
+    traceId,
+    startedAt: new Date("2026-11-26T10:00:00Z"),
+    durationMs: 10,
+    hasError: false,
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: "0",
+    spansMaxReceivedAt: now,
+    updatedAt: now,
+    sessionId,
+  });
+  await seedTraceSummaries([trace(PROJECT_ID, "t1", null), trace(OTHER, "o1", "s-1")]);
   const run = { executor, gate: createRqlGate() };
   const own = await load(PROJECT_ID, { db, now, run });
   const other = await load(OTHER, { db, now, run });
@@ -163,10 +170,9 @@ test("the sample never waits for a console place: a busy project keeps its start
       return undefined;
     },
   };
-  const usage = await load(PROJECT_ID, {
-    db,
-    run: { executor: createPgRqlExecutor(pglitePoolOf(client)), gate: busy },
-  });
+  const rql = await createProcessRqlClickHouse();
+  after(() => rql.drop());
+  const usage = await load(PROJECT_ID, { db, run: { executor: rql.executor, gate: busy } });
   assert.deepEqual(usage.columnsWithData, {});
   // The saved queries still count.
   assert.equal(usage.uses[usageKey("column", "cost_usd")], 1);

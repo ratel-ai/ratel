@@ -5,17 +5,8 @@ import { clickHouse } from "@/lib/platform/clickhouse/client";
 import { clickHouseWritesEnabled } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { buildQueuedAgentRuns, pruneAgentRunRollup, type RollupCursor } from "./agent-run-rollup";
-import { runBackfills } from "./backfill";
-import { runCopyBacks } from "./copy-back";
-import {
-  deleteExpired,
-  deleteRemovedProjects,
-  due,
-  onCluster,
-  reconcileDue,
-  recordRun,
-} from "./reconcile";
 import { telemetryCopyRuns } from "./schema";
+import { deleteExpired, deleteRemovedProjects, due, onCluster, recordRun } from "./upkeep";
 import type { CopyDb } from "./write";
 
 const DAY_MS = 86_400_000;
@@ -27,9 +18,9 @@ const ROLLUP_PRUNE = "agent_run_rollup_prune";
 const PRUNE_LIMIT = 50_000;
 
 /**
- * A step that runs only with a ClickHouse URL, on the shared client and database. Each step is
- * idempotent (counts and compare-and-repair, copies by key, deletes of what is due), so a
- * short-lived connection failure gets one retry in the same tick.
+ * A step that runs once the ClickHouse migrations are complete, on the shared client and
+ * database. Each step is idempotent (builds by cursor, deletes of what is due), so a short-lived
+ * connection failure gets one retry in the same tick.
  */
 function step(
   name: string,
@@ -51,30 +42,14 @@ function step(
 }
 
 /**
- * The periodic work beside the dual write to ClickHouse (ADR-0025): the rows of deleted projects,
- * the backfills that are not done, the reconciles that are due, the build of the agent run rollup
- * (ADR-0029) and once a day its prune, and once a day the retention.
- * Nothing runs without a ClickHouse URL.
+ * The periodic work on the telemetry in ClickHouse (ADR-0025): the rows of deleted projects, the
+ * build of the agent run rollup (ADR-0029) and once a day its prune, and once a day the retention.
  */
 export const clickHouseRegistration: Registration = {
   drainSteps: [
     step("clickhouse_project_deletes", async (client, db) => ({
       clickHouseProjectsDeleted: await deleteRemovedProjects(client, db),
     })),
-    step("clickhouse_backfill", async (client, db) => {
-      const run = await runBackfills(client, db);
-      return run.projects > 0
-        ? { backfillDays: run.days, backfillCopied: run.copied, backfillDeleted: run.deleted }
-        : undefined;
-    }),
-    // The way back (`copy-back.ts`): the copies from ClickHouse to Postgres an operator started.
-    step("clickhouse_copy_back", async (client, db) => {
-      const run = await runCopyBacks(client, db);
-      return run.projects > 0
-        ? { copyBackDays: run.days, copyBackWritten: run.written }
-        : undefined;
-    }),
-    step("clickhouse_reconcile", (client, db) => reconcileDue(client, db)),
     step("clickhouse_agent_run_rollup", async (client, db) => {
       const run = await buildQueuedAgentRuns(client, copyRunCursor(db, ROLLUP_BUILD));
       return run.statements > 0 ? { agentRunRollupTraceDays: run.traceDays } : undefined;

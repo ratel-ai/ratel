@@ -8,11 +8,7 @@ import type {
   SessionOutcomeRowDraft,
   TurnOutcomeRowDraft,
 } from "@/lib/readings/trace-signals/outcomes/rows";
-import {
-  type OutcomeRunDeps,
-  recordOutcomes,
-  type StoredOutcomes,
-} from "@/lib/readings/trace-signals/outcomes/run";
+import { type OutcomeRunDeps, recordOutcomes } from "@/lib/readings/trace-signals/outcomes/run";
 import type { RunEndings, TurnResultRow } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import { outcomeLines, storedOutcomesOf } from "@/lib/readings/trace-signals/outcomes/summary";
 import { fresh, signalTurns } from "@/lib/readings/trace-signals/signals/test-fixtures";

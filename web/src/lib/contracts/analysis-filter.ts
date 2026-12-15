@@ -15,4 +15,9 @@ export interface AnalysisFilterPort {
     projectId: string | SQLWrapper,
     traceId: SQLWrapper,
   ): Promise<SQL | undefined>;
+  /**
+   * The trace ids of the project that analysis must skip, first seen since `since`: the reads of
+   * ClickHouse leave them out (`platform/clickhouse/analyzed.ts`). Absent or empty: none.
+   */
+  skippedTraceIds?(projectId: string, since: Date): Promise<readonly string[]>;
 }

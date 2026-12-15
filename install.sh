@@ -37,9 +37,9 @@ README_SERVER_URL="https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting
 MIN_COMPOSE=2.24
 MIN_RAM_MB=4096
 MIN_DISK_MB=5120
-# The three secrets docs/self-hosting/install.md "On a server" asks for, the external scheduler's bearer, and the key
-# that seals sandbox secrets (base64, the others hex: see new_secret).
-ENV_SECRETS="POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET SANDBOX_SECRETS_KEY"
+# The three secrets docs/self-hosting/install.md "On a server" asks for, the external scheduler's bearer, the key
+# that seals sandbox secrets (base64, the others hex: see new_secret), and the two ClickHouse passwords.
+ENV_SECRETS="POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET SANDBOX_SECRETS_KEY CLICKHOUSE_PASSWORD CLICKHOUSE_RQL_PASSWORD"
 SUDO=""
 # The published image, and the public access mode: docker-compose.caddy.yml runs this image in front of web.
 IMAGE=ratelai/ratel

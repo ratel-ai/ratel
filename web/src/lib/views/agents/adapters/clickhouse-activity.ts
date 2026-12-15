@@ -11,11 +11,11 @@ import type { AgentWindow } from "../domain/types";
 import type { AgentActivitySource, AgentHandoffRow, AgentStatsRow } from "../ports/store";
 
 /**
- * The agents activity over ClickHouse (RTL-17, ADR-0025 stage 5, ADR-0029): the same rows as
- * `postgresAgentActivity` in `drizzle-store.ts`, from the agent run rollup and the tables `spans`
- * and `traces`.
+ * The agents activity over ClickHouse (RTL-17, ADR-0025 stage 5, ADR-0029): the rows of
+ * `readActivity` in `drizzle-store.ts`, from the agent run rollup and the tables `spans` and
+ * `traces`.
  *
- * Rules, as in Postgres:
+ * Rules:
  * - A run is one agent's spans in one trace. Its latency is from its first span's start to its last
  *   span's end; it failed when one of its spans has status 2 or an `error.type` attribute
  *   (`spans.is_error`, or the same rule on the attribute keys in the span read).
@@ -24,8 +24,8 @@ import type { AgentActivitySource, AgentHandoffRow, AgentStatsRow } from "../por
  *   both ends leaves no edge.
  * - The environment filter keeps the traces of that environment that started at most a day before
  *   the window.
- * - p95 is `quantileExactInclusive`: the linear interpolation of Postgres' `percentile_cont`.
- * - At most 200 agents (busiest first), 500 handoffs and 5,000 agent days, cut as Postgres cuts them.
+ * - p95 is `quantileExactInclusive`: a linear interpolation.
+ * - At most 200 agents (busiest first), 500 handoffs and 5,000 agent days.
  *
  * Two reads give the same rows:
  * - The rollup read (ADR-0029), when the rollup covers the window (`agent_run_rollup_coverage`).
@@ -353,7 +353,7 @@ function handoffsOf(agents: readonly AgentScanRow[]): AgentHandoffRow[] {
     .slice(0, MAX_HANDOFFS);
 }
 
-/** The runs per agent and day, by key and day, as Postgres cuts them. */
+/** The runs per agent and day, by key and day. */
 function dailyOf(agents: readonly AgentScanRow[]) {
   return agents
     .flatMap((agent) =>

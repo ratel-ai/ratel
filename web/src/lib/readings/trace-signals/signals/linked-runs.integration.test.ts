@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { listClosedTurnsPage } from "@/lib/ledger/closed-turns";
 import { turn } from "@/lib/ledger/test-support";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { loadAnalysisContext } from "@/lib/readings/trace-signals/signals/analysis-context";
 import {
   type ComputeDeps,
@@ -28,32 +30,39 @@ import { loadTurnDetail } from "@/lib/views/traces/turn-detail";
  */
 
 const END = new Date("2026-09-02T00:00:00Z");
-const MENU = JSON.stringify(["find_task", "assign_task", "archive_board"]);
+const MENU = ["find_task", "assign_task", "archive_board"];
 
-async function insertModelCall(
-  client: PGlite,
-  opts: { session: string; trace: string; at: number; n: number; prompt?: string },
-) {
-  const payload = JSON.stringify({
-    type: "otlp_model_call",
-    derived_from: "otlp",
-    model: "claude-sonnet-4-6",
-    menu: JSON.parse(MENU),
-    ...(opts.prompt ? { prompt: opts.prompt } : {}),
-  });
-  await client.query(
-    `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, ingest_source, client_event_id,
-       trace_id, took_ms, input_tokens, output_tokens, payload)
-     values (gen_random_uuid(), $1, 'otlp_model_call', $2, $3, $3, 'otlp', $4, $5, 800, 2000, 200, $6::jsonb)`,
-    [
-      PROJECT_ID,
-      opts.session,
-      new Date(opts.at).toISOString(),
-      `otlp:model:${opts.trace}:${opts.n}`,
-      opts.trace,
-      payload,
-    ],
-  );
+async function insertModelCall(opts: {
+  session: string;
+  trace: string;
+  at: number;
+  n: number;
+  prompt?: string;
+}) {
+  const at = new Date(opts.at);
+  await seedTraceEvents([
+    {
+      id: randomUUID(),
+      projectId: PROJECT_ID,
+      type: "otlp_model_call",
+      sessionId: opts.session,
+      occurredAt: at,
+      receivedAt: at,
+      ingestSource: "otlp",
+      clientEventId: `otlp:model:${opts.trace}:${opts.n}`,
+      traceId: opts.trace,
+      tookMs: 800,
+      inputTokens: 2000,
+      outputTokens: 200,
+      payload: {
+        type: "otlp_model_call",
+        derived_from: "otlp",
+        model: "claude-sonnet-4-6",
+        menu: MENU,
+        ...(opts.prompt ? { prompt: opts.prompt } : {}),
+      },
+    },
+  ]);
 }
 
 /** Ten SDK runs whose agent also sends three model calls each (same session). */
@@ -68,7 +77,7 @@ async function seedSdkWithModelCalls(client: PGlite, db: Db) {
   for (const [i, fixture] of fixtures.entries()) {
     const start = fixture.rows()[0]!.occurredAt!.getTime();
     for (let n = 0; n < 3; n++) {
-      await insertModelCall(client, {
+      await insertModelCall({
         session: `both-${i}`,
         trace: `both-trace-${i}`,
         at: start - 1_000 + n * 1_500,
@@ -86,14 +95,15 @@ async function seedOtelAgent(client: PGlite, db: Db) {
       .end("find_task")
       .end("archive_board"),
   );
-  await seedLedger(client, db, fixtures);
-  await client.exec(
-    `update trace_events set ingest_source = 'otlp', payload = '{"derived_from":"otlp"}'::jsonb where session_id like 'solo-%'`,
-  );
+  await seedLedger(client, db, fixtures, (row) => ({
+    ...row,
+    ingestSource: "otlp",
+    payload: { derived_from: "otlp" },
+  }));
   for (const [i, fixture] of fixtures.entries()) {
     const at = fixture.rows()[0]!.occurredAt!.getTime();
     for (let n = 0; n < 2; n++)
-      await insertModelCall(client, { session: `solo-${i}`, trace: `solo-${i}`, at: at + n, n });
+      await insertModelCall({ session: `solo-${i}`, trace: `solo-${i}`, at: at + n, n });
   }
 }
 
@@ -217,7 +227,7 @@ test("SDK runs whose events carry the OTel trace id link to that trace's model c
     const start = fixture.rows()[0]!.occurredAt!.getTime();
     const trace = `${i}`.padStart(32, "a");
     for (let n = 0; n < 2; n++)
-      await insertModelCall(client, { session: trace, trace, at: start + n * 500, n });
+      await insertModelCall({ session: trace, trace, at: start + n * 500, n });
   }
   const { result } = await computeSignals(PROJECT_ID, signalWindow(END, 7), deps(db));
   assert.deepEqual(result.linking, { sdkRuns: 6, linkedRuns: 6 });

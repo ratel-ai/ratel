@@ -3,7 +3,7 @@ import { projects } from "@/lib/platform/projects/schema";
 
 /**
  * Agent overrides (RC-776): what a person corrected in the agents detection
- * found (`otel_spans.agent_key`, RC-772). One row per project and agent key:
+ * found (`spans.agent_key`, RC-772). One row per project and agent key:
  * a display name, hidden, or merged into another key. The Agents reads apply
  * them at read time, so stored spans never change and every override is
  * reversible. A merge is one hop (`./domain/overrides.ts`).

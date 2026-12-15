@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
@@ -12,6 +11,7 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { liveArchiveDeps, setIssueArchived } from "@/lib/views/fixes/archive";
+import { seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { oneListPareto, oneListRows } from "../session-issues/one-list";
 import { readProblemsPage } from "../session-issues/page-load";
 import { DEFAULT_PROBLEMS_QUERY, type ProblemsQuery } from "../session-issues/paths";
@@ -43,7 +43,7 @@ after(async () => {
 async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
   opened.push(client);
-  await insertProblemsDemo(client, PROJECT_ID, buildProblemsDemo({ anchorMs: ANCHOR_MS }).events);
+  await seedProblemsDemo(PROJECT_ID, buildProblemsDemo({ anchorMs: ANCHOR_MS }).events);
   return { client, db };
 }
 
@@ -124,7 +124,7 @@ test("with the switch off, or content not allowed, nothing is asked and nothing 
 test("failed runs come first, the asks stay under the cap, and a question passes only past both bounds", async () => {
   const { client, db } = await seeded();
   const window = { from: new Date(NOW.getTime() - 7 * 24 * HOUR), to: NOW };
-  const all = await listReadRuns(db as unknown as BoundReadDb, PROJECT_ID, window, 500);
+  const all = await listReadRuns(PROJECT_ID, window, 500);
   const firstPlain = all.findIndex((run) => !run.flagged);
   assert.ok(firstPlain > 0, "the demo has failed runs");
   assert.ok(

@@ -801,8 +801,6 @@ Resources:
             - { Name: CLICKHOUSE_URL, Value: !Sub "http://${ClickHouse.PrivateIp}:8123" }
             - { Name: CLICKHOUSE_USER, Value: ratel }
             - { Name: CLICKHOUSE_DATABASE, Value: ratel }
-            # RQL reads the telemetry tables in ClickHouse.
-            - { Name: FF_RQL_CLICKHOUSE, Value: "1" }
             - !If [WithKafka, { Name: INGEST_KAFKA_WRITE, Value: "1" }, !Ref AWS::NoValue]
             - !If [WithKafka, { Name: INGEST_KAFKA_WRITE_TOPIC, Value: ratel-ingest }, !Ref AWS::NoValue]
             - !If [WithKafka, { Name: INGEST_QUEUE, Value: kafka }, !Ref AWS::NoValue]
@@ -861,7 +859,6 @@ Resources:
             - { Name: CLICKHOUSE_URL, Value: !Sub "http://${ClickHouse.PrivateIp}:8123" }
             - { Name: CLICKHOUSE_USER, Value: ratel }
             - { Name: CLICKHOUSE_DATABASE, Value: ratel }
-            - { Name: FF_RQL_CLICKHOUSE, Value: "1" }
             - !If [WithKafka, { Name: INGEST_KAFKA_WRITE, Value: "1" }, !Ref AWS::NoValue]
             - !If [WithKafka, { Name: INGEST_KAFKA_WRITE_TOPIC, Value: ratel-ingest }, !Ref AWS::NoValue]
             - !If [WithKafka, { Name: INGEST_QUEUE, Value: kafka }, !Ref AWS::NoValue]

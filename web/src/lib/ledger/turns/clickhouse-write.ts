@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
-import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
-import { onlyClient, onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { onlyClient } from "@/lib/platform/clickhouse/only";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import {
   type CopyRow,
   chTime,
@@ -10,7 +10,6 @@ import {
   selectRows,
   type TableReader,
   writeClickHouse,
-  writeClickHouseWhere,
 } from "@/lib/platform/clickhouse/write";
 import { chEventsOfTraces, chTracesOfEvents } from "./clickhouse-reads";
 
@@ -34,88 +33,45 @@ export async function writeTurnTracesToClickHouse(
 ): Promise<void> {
   if (turnIds.length === 0) return;
   const ids = keyList(turnIds, "uuid");
-  // ClickHouse is the only store of the events (`telemetry.clickhouse.only`): the traces of the
-  // steps' events come from there. Read now, before a delete of the steps.
-  const client = await onlyReadClient();
-  if (client) {
-    const turns = await selectRows<{ trace_id: string }>(
-      db,
-      sql`select substr(tt.turn_key, 6) as trace_id from trace_turns tt
-        where tt.project_id = ${projectId}::uuid and tt.id in ${ids} and tt.turn_key like 'otlp:%'`,
-    );
-    const steps = await selectRows<{ id: string }>(
-      db,
-      sql`select distinct st.trace_event_id::text as id from trace_turn_steps st
-        where st.project_id = ${projectId}::uuid and st.turn_id in ${ids}
-          and st.trace_event_id is not null`,
-    );
-    const traces = await chTracesOfEvents(
-      client,
-      projectId,
-      steps.map((step) => step.id),
-    );
-    const keys = new Set([...turns.map((turn) => turn.trace_id), ...traces.values()]);
-    await writeClickHouse(
-      db,
-      traceTasksReader,
-      [...keys].map((key) => ({ projectId, key })),
-    );
-    return;
-  }
-  await writeClickHouseWhere(
+  // ClickHouse is the only store of the events: the traces of the steps' events come from there.
+  // Read now, before a delete of the steps.
+  const client = await onlyClient();
+  const turns = await selectRows<{ trace_id: string }>(
+    db,
+    sql`select substr(tt.turn_key, 6) as trace_id from trace_turns tt
+      where tt.project_id = ${projectId}::uuid and tt.id in ${ids} and tt.turn_key like 'otlp:%'`,
+  );
+  const steps = await selectRows<{ id: string }>(
+    db,
+    sql`select distinct st.trace_event_id::text as id from trace_turn_steps st
+      where st.project_id = ${projectId}::uuid and st.turn_id in ${ids}
+        and st.trace_event_id is not null`,
+  );
+  const traces = await chTracesOfEvents(
+    client,
+    projectId,
+    steps.map((step) => step.id),
+  );
+  const keys = new Set([...turns.map((turn) => turn.trace_id), ...traces.values()]);
+  await writeClickHouse(
     db,
     traceTasksReader,
-    sql`select tt.project_id, substr(tt.turn_key, 6) from trace_turns tt
-      where tt.project_id = ${projectId}::uuid and tt.id in ${ids} and tt.turn_key like 'otlp:%'
-      union
-      select e.project_id, e.trace_id from trace_turn_steps st
-      join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
-      where st.project_id = ${projectId}::uuid and st.turn_id in ${ids} and e.trace_id is not null`,
+    [...keys].map((key) => ({ projectId, key })),
   );
 }
 
 export const traceTasksReader: TableReader = {
   table: "trace_tasks",
   keyExpr: "trace_id",
-  read: async (db, projectId, keys, version) => {
-    if (await onlyReadClient()) return readTasksWithClickHouse(db, projectId, keys, version);
-    const rows = await selectRows<CopyRow & { tasks: string[] }>(
-      db,
-      sql`select ${projectId}::text as project_id, k.trace_id,
-          array(
-            select x.workflow_id from (
-              select tt.workflow_id from trace_turns tt
-              where tt.project_id = ${projectId}::uuid and tt.turn_key = 'otlp:' || k.trace_id
-                and tt.workflow_id is not null
-              union
-              select tt.workflow_id from trace_events e
-              join trace_turn_steps st on st.project_id = e.project_id and st.trace_event_id = e.id
-              join trace_turns tt on tt.project_id = st.project_id and tt.id = st.turn_id
-              where e.project_id = ${projectId}::uuid and e.trace_id = k.trace_id
-                and tt.workflow_id is not null
-            ) x order by x.workflow_id
-          )::text[] as tasks,
-          ${chTime(sql`coalesce(
-            (select t.started_at from otel_trace_summaries t
-              where t.project_id = ${projectId}::uuid and t.trace_id = k.trace_id),
-            (select min(coalesce(e.occurred_at, e.received_at)) from trace_events e
-              where e.project_id = ${projectId}::uuid and e.trace_id = k.trace_id),
-            now())`)} as trace_started_at,
-          ${chTime(sql`now()`)} as updated_at, ${version}::int8 as version, 0 as is_deleted,
-          k.trace_id as _key
-        from ${keyList(keys)} as k (trace_id)`,
-    );
-    // A trace with no task has no row: the copy deletes it.
-    return rows.filter((row) => row.tasks.length > 0);
-  },
+  read: (db, projectId, keys, version) => readTasks(db, projectId, keys, version),
 };
 
 /**
- * `traceTasksReader.read` with the events and the summaries in ClickHouse alone: the events of each
- * trace and its start come from ClickHouse (`traces`, else the first event), the turns and their
- * steps from Postgres. The same rows.
+ * The task lists of these traces: the events of each trace and its start come from ClickHouse
+ * (`traces`, else the first event), the turns and their steps from Postgres. A trace with no task
+ * has no row: the copy deletes it.
  */
-async function readTasksWithClickHouse(
+async function readTasks(
   db: ReadDb,
   projectId: string,
   keys: readonly string[],
@@ -169,21 +125,4 @@ async function readTasksWithClickHouse(
     }));
 }
 
-registerTelemetryTable({
-  copy: traceTasksReader,
-  chDay: "trace_started_at",
-  // The traces that may have tasks that day: those that started then, and the OTLP turns with a task.
-  pgDays: (projectId, from, to) =>
-    sql`select t.trace_id as row_key, (t.started_at at time zone 'UTC')::date as day
-      from otel_trace_summaries t
-      where t.project_id = ${projectId}::uuid
-        and t.started_at >= ${from}::timestamptz and t.started_at < ${to}::timestamptz
-      union
-      select substr(tt.turn_key, 6), (tt.started_at at time zone 'UTC')::date
-      from trace_turns tt
-      where tt.project_id = ${projectId}::uuid and tt.turn_key like 'otlp:%'
-        and tt.workflow_id is not null
-        and tt.started_at >= ${from}::timestamptz and tt.started_at < ${to}::timestamptz`,
-  // A task list is derived: its rows are not rows of a Postgres table to count.
-  reconcile: false,
-});
+registerTelemetryTable({ table: "trace_tasks" });

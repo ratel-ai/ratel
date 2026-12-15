@@ -8,6 +8,7 @@ import {
 } from "@opentelemetry/sdk-trace-base";
 import { DEFAULT_GEO_ATTRIBUTES } from "@/lib/ingest/geo/attributes";
 import { loadGeoAttributes } from "@/lib/ingest/geo/store";
+import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 import { changeAlert } from "@/lib/views/alerts/actions";
 import { getAlertRule, listAlertRules } from "@/lib/views/alerts/store";
 import { changeScorer } from "@/lib/views/scorers/actions";
@@ -23,6 +24,7 @@ import { alertReadOperations, alertWriteOperations } from "./alerts";
 import { locationReadOperations, locationWriteOperations } from "./locations";
 import { scorerReadOperations, scorerWriteOperations } from "./scorers";
 import {
+  clearTraceData,
   insertTrace,
   KEY_AUTH,
   type Monitoring,
@@ -82,8 +84,9 @@ before(async () => {
 });
 beforeEach(async () => {
   await m.client.exec(
-    "delete from trace_scorers; delete from alert_rules; delete from alert_destinations; delete from slack_connections; delete from otel_trace_summaries",
+    "delete from trace_scorers; delete from alert_rules; delete from alert_destinations; delete from slack_connections",
   );
+  await clearTraceData();
   m.set.channels = { ok: true, channels: [], partial: false };
   m.set.access = { ok: true, teamId: "T1", name: "alerts" };
   m.set.post = { ok: true };
@@ -343,8 +346,8 @@ test("a test runs a draft or a saved scorer on recent traces and stores nothing"
   });
   const saved = await m.data<{ results: object[] }>("test_scorer", { scorerId });
   assert.equal(saved.results.length, 2);
-  const stored = await m.client.query("select 1 from trace_scores");
-  assert.equal(stored.rows.length, 0);
+  const stored = await chTestRows("SELECT 1 FROM scores FINAL WHERE is_deleted = 0");
+  assert.equal(stored.length, 0);
 });
 
 test("an alert made through MCP equals the one the web app makes", async () => {

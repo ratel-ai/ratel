@@ -6,7 +6,10 @@ import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
+import {
+  readTraceSummaries,
+  truncateTraceTables,
+} from "@/lib/synthesis/traces/clickhouse-test-reads";
 import { refreshTraceSummaries, type TraceSummaryRefreshDb } from "./summary-refresh";
 
 // RP-1803: the per-run columns the investigations took from otel_spans by hand.
@@ -64,17 +67,7 @@ test("refresh stores tool_calls, llm_calls, first_input_tokens, idle_ms and max_
 
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
 
-  const [row] = await db
-    .select({
-      toolCalls: otelTraceSummaries.toolCalls,
-      llmCalls: otelTraceSummaries.llmCalls,
-      firstInputTokens: otelTraceSummaries.firstInputTokens,
-      idleMs: otelTraceSummaries.idleMs,
-      maxGapMs: otelTraceSummaries.maxGapMs,
-      finishReason: otelTraceSummaries.finishReason,
-      ttftMs: otelTraceSummaries.ttftMs,
-    })
-    .from(otelTraceSummaries);
+  const row = await runColumns();
   assert.equal(row?.llmCalls, 2);
   // RP-1807: the slowest first token of the run's model calls, so one stall shows.
   assert.equal(row?.ttftMs, 1_500);
@@ -95,17 +88,7 @@ test("a run with no model or tool span gets zero counts and no idle figures", as
 
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
 
-  const [row] = await db
-    .select({
-      toolCalls: otelTraceSummaries.toolCalls,
-      llmCalls: otelTraceSummaries.llmCalls,
-      firstInputTokens: otelTraceSummaries.firstInputTokens,
-      idleMs: otelTraceSummaries.idleMs,
-      maxGapMs: otelTraceSummaries.maxGapMs,
-      finishReason: otelTraceSummaries.finishReason,
-      ttftMs: otelTraceSummaries.ttftMs,
-    })
-    .from(otelTraceSummaries);
+  const row = await runColumns();
   assert.deepEqual(row, {
     toolCalls: 0,
     llmCalls: 0,
@@ -176,14 +159,35 @@ test("a root span that reports a failed outcome sets run_failed with no error sp
   await client.close();
 });
 
-async function failure(db: TestDb) {
-  const [row] = await db
-    .select({ hasError: otelTraceSummaries.hasError, runFailed: otelTraceSummaries.runFailed })
-    .from(otelTraceSummaries);
-  return row;
+async function runColumns() {
+  const [row] = await readTraceSummaries(PROJECT_ID);
+  return {
+    toolCalls: row?.toolCalls,
+    llmCalls: row?.llmCalls,
+    firstInputTokens: row?.firstInputTokens,
+    idleMs: row?.idleMs,
+    maxGapMs: row?.maxGapMs,
+    finishReason: row?.finishReason,
+    ttftMs: row?.ttftMs,
+  } as {
+    toolCalls?: number | null;
+    llmCalls?: number | null;
+    firstInputTokens?: number | null;
+    idleMs?: number | null;
+    maxGapMs?: number | null;
+    finishReason?: string | null;
+    ttftMs?: number | null;
+  };
+}
+
+async function failure(_db: TestDb) {
+  const [row] = await readTraceSummaries(PROJECT_ID);
+  return { hasError: row?.hasError, runFailed: row?.runFailed };
 }
 
 async function setup() {
+  // The sweep walks every project's spans: each test starts from an empty ClickHouse.
+  await truncateTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');

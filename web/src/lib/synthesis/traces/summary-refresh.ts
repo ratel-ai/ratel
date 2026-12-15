@@ -1,13 +1,11 @@
-import { and, asc, eq, lt, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { GEO_COUNTRY_KEY, GEO_REGION_KEY } from "@/lib/ingest/geo/locate";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
-import { clickHouseOnly, onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { onlyClient } from "@/lib/platform/clickhouse/only";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
-import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
+import { withClickHouseWrites } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { settledBefore } from "@/lib/platform/db/settled-before";
 import { stageTraces, withClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
-import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import { lastModelCallFailedSql, rootFailedSql } from "@/lib/synthesis/traces/run-status-sql";
 import { traceSummaryCursor } from "@/lib/synthesis/traces/schema";
 
@@ -15,8 +13,8 @@ export { settledBefore };
 
 /**
  * The sweep only ever works inside its own transaction, so the injectable
- * surface is `transaction` (and `execute`, which reads the summaries it wrote for ClickHouse once
- * it commits) — everything else runs on the handed-out `tx`.
+ * surface is `transaction` (and `execute`, which counts a failed ClickHouse write) — everything
+ * else runs on the handed-out `tx`.
  */
 export type TraceSummaryRefreshDb = Pick<ReturnType<typeof getDb>, "transaction" | "execute">;
 
@@ -31,7 +29,7 @@ export interface ChangedTrace {
 }
 
 interface SweepCursor {
-  /** Postgres text at full precision: a Date would drop the microseconds and re-read spans. */
+  /** Text at full precision: a Date would drop the microseconds and re-read spans. */
   receivedAt: string;
   spanRowId: string;
 }
@@ -184,14 +182,13 @@ const RUN_GAPS = sql.raw(`work as (
         greatest(inner_max_ms, lead_ms, tail_ms)::double precision as max_gap_ms
       from work_bounds
     )`);
-const EPOCH = "1970-01-01 00:00:00+00";
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const MAX_INTERVAL_MS = 2_000_000_000;
 
 /**
- * Fold newly-received spans into the `otel_trace_summaries` silver table.
+ * Fold newly-received spans into the trace summaries (`traces` in ClickHouse).
  *
- * Runs off a `(received_at, id)` watermark over `otel_spans_received_at_idx`:
+ * Runs off a `(received_at, id)` watermark over the `spans` rows in ClickHouse:
  * each batch collects the traces touched by the next span slice and recomputes
  * those traces **in full**, then advances the cursor in the same transaction.
  * Full recompute (rather than an additive upsert) is what makes the sweep
@@ -255,8 +252,8 @@ export async function recomputeTraceSummaries(
 ): Promise<number> {
   const changed = distinctTraces(traces);
   if (changed.length === 0) return 0;
-  // With ClickHouse as the only store, the spans and summaries of these traces are put on the
-  // caller's stage, and the stage writes the summaries that changed (`clickhouse-stage.ts`).
+  // The spans and summaries of these traces are put on the caller's stage, and the stage writes
+  // the summaries that changed to ClickHouse (`clickhouse-stage.ts`).
   await stageTraces(changed);
   for (let offset = 0; offset < changed.length; offset += TRACE_SUMMARY_RECOMPUTE_CHUNK_SIZE) {
     await recomputeSummaries(
@@ -264,65 +261,23 @@ export async function recomputeTraceSummaries(
       changed.slice(offset, offset + TRACE_SUMMARY_RECOMPUTE_CHUNK_SIZE),
     );
   }
-  // These summaries, to ClickHouse (ADR-0025): after the commit inside `withClickHouseWrites`.
-  await writeClickHouse(
-    db,
-    tracesReader,
-    changed.map((trace) => ({ projectId: trace.projectId, key: trace.traceId })),
-  );
   return changed.length;
 }
 
-/** One transaction: claim the lock, read a span slice, recompute, advance. */
+/**
+ * One transaction: claim the lock, read a span slice, recompute, advance. The walk is on
+ * (received_at, id) over the `spans` rows in ClickHouse, the recompute on a stage; the cursor is
+ * in Postgres. A span is seen once it is older than the lag, at least
+ * {@link CLICKHOUSE_VISIBILITY_LAG_MS}: its `received_at` is set before its write, and a write can
+ * take its three tries.
+ */
 async function sweepOneBatch(
   tx: SweepTransaction,
   batchSize: number,
   visibilityLagMs: number,
 ): Promise<BatchOutcome | null> {
   if (!(await tryAdvisoryLock(tx))) return null;
-
-  if (clickHouseOnly()) return sweepClickHouseBatch(tx, batchSize, visibilityLagMs);
-  const cursor = await readCursor(tx);
-  const spans = await tx
-    .select({
-      id: otelSpans.id,
-      projectId: otelSpans.projectId,
-      traceId: otelSpans.traceId,
-      // Unmapped, so the driver's text comes back with its microseconds.
-      receivedAt: sql<string>`${otelSpans.receivedAt}`,
-    })
-    .from(otelSpans)
-    .where(
-      and(
-        // Row-wise comparison so the walk stays on (received_at, id).
-        sql`(${otelSpans.receivedAt}, ${otelSpans.id}) > (${cursor.receivedAt}::timestamptz, ${cursor.spanRowId}::uuid)`,
-        lt(otelSpans.receivedAt, settledBefore(visibilityLagMs)),
-      ),
-    )
-    .orderBy(asc(otelSpans.receivedAt), asc(otelSpans.id))
-    .limit(batchSize);
-  if (spans.length === 0) return { spansScanned: 0, tracesRecomputed: 0 };
-
-  const changed = await recomputeTraceSummaries(tx, spans);
-  const last = spans[spans.length - 1]!;
-  await advanceCursor(tx, { receivedAt: last.receivedAt, spanRowId: last.id });
-
-  return { spansScanned: spans.length, tracesRecomputed: changed };
-}
-
-/**
- * `sweepOneBatch` with ClickHouse as the only store: the same walk on (received_at, id), over the
- * `spans` rows, and the same recompute, on a stage. The cursor stays in Postgres. A span is seen
- * once it is older than the lag, at least {@link CLICKHOUSE_VISIBILITY_LAG_MS}: its `received_at`
- * is set before its write, and a write can take its three tries.
- */
-async function sweepClickHouseBatch(
-  tx: SweepTransaction,
-  batchSize: number,
-  visibilityLagMs: number,
-): Promise<BatchOutcome> {
-  const client = await onlyReadClient();
-  if (!client) throw new Error("CLICKHOUSE_ONLY: no ClickHouse client for the summary sweep");
+  const client = await onlyClient();
   const [cursor] = (
     (await tx.execute(sql`
       select to_char(received_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as received_at,
@@ -356,7 +311,7 @@ async function sweepClickHouseBatch(
   return { spansScanned: spans.length, tracesRecomputed: changed };
 }
 
-/** The least lag of the sweep with ClickHouse as the only store. */
+/** The least lag of the sweep. */
 export const CLICKHOUSE_VISIBILITY_LAG_MS = 60_000;
 
 /**
@@ -444,8 +399,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
     ),
     ${TRACE_PROPERTIES},
     ${RUN_GAPS}
-    -- clickhouse-write: recomputeTraceSummaries, the only caller, writes the traces.
-    -- clickhouse-only: recomputeTraceSummaries, the only caller, runs it on a stage with the setting on.
+    -- clickhouse-stage: recomputeTraceSummaries, the only caller, runs it on a stage.
     insert into otel_trace_summaries (
       project_id, trace_id, started_at, duration_ms, has_error,
       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at,
@@ -535,19 +489,6 @@ async function tryAdvisoryLock(tx: SweepTransaction): Promise<boolean> {
   );
   const [row] = (result as unknown as { rows?: Array<{ locked?: unknown }> }).rows ?? [];
   return row?.locked === true;
-}
-
-/** The watermark, or the epoch when the sweep has never run (so it backfills). */
-async function readCursor(tx: SweepTransaction): Promise<SweepCursor> {
-  const [row] = await tx
-    .select({
-      receivedAt: traceSummaryCursor.receivedAt,
-      spanRowId: traceSummaryCursor.spanRowId,
-    })
-    .from(traceSummaryCursor)
-    .where(eq(traceSummaryCursor.id, TRACE_SUMMARY_CURSOR_ID));
-
-  return row ?? { receivedAt: EPOCH, spanRowId: NIL_UUID };
 }
 
 async function advanceCursor(tx: SweepTransaction, cursor: SweepCursor): Promise<void> {

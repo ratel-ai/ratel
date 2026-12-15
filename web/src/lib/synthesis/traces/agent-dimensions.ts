@@ -4,7 +4,7 @@
  * skill it loaded and which agent (the main agent or a sub-agent type) made
  * it. AOBS-7 adds where the work was done: the chat (the conversation of the
  * span), and the task and the repository of the span's run. Pure names and labels, safe for the client; the SQL that reads them is
- * in `span-dimensions.ts`.
+ * in `clickhouse/span-sql.ts`.
  */
 
 export const AGENT_DIMENSIONS = [

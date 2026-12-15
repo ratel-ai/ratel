@@ -65,11 +65,18 @@ test("with the setting on, a trace event that is only in ClickHouse gets its int
   try {
     const { accepted } = await consolidateTraceEvents(P, [searchEvent("q1", at)], db);
     assert.equal(accepted, 1);
-    const [pg] = await selectRows<{ n: number }>(
+    // The Postgres table is left over and empty here, or dropped (a later release).
+    const [left] = await selectRows<{ present: boolean }>(
       db,
-      sql`select count(*)::int as n from trace_events`,
+      sql`select to_regclass('public.trace_events') is not null as present`,
     );
-    assert.equal(pg?.n, 0, "trace_events has no Postgres row");
+    if (left?.present) {
+      const [pg] = await selectRows<{ n: number }>(
+        db,
+        sql`select count(*)::int as n from public.trace_events`,
+      );
+      assert.equal(pg?.n, 0, "trace_events has no Postgres row");
+    }
     const stored = await ch.client.query({
       query: "SELECT toString(id) AS id FROM trace_events FINAL",
       format: "JSONEachRow",

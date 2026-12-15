@@ -2,12 +2,10 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-sql";
 
 /**
- * The trace reads of the agents on ClickHouse (ADR-0025): the twins of the `otel_trace_summaries`
- * and `trace_scores` reads of the event sources (`events/sources/traces.ts`, `scorers.ts`) and of
- * the trace sweep's digest (`routines/system/sweep.ts`). They read `traces` and `scores` with
- * FINAL; the scorers' names stay in Postgres. The caller picks the store
- * (`platform/clickhouse/read-store.ts`). A percentile is `quantileExactInclusive`, the twin of
- * `percentile_cont`.
+ * The trace reads of the agents (ADR-0025): the trace summary and score reads of the event
+ * sources (`events/sources/traces.ts`, `scorers.ts`) and of the trace sweep's digest
+ * (`routines/system/sweep.ts`). They read `traces` and `scores` with FINAL; the scorers' names
+ * stay in Postgres. A percentile is `quantileExactInclusive`.
  */
 
 /** The start of a time's window of `windowMs`, counted from the epoch as `to_timestamp(floor(…))`. */

@@ -55,7 +55,7 @@ const AGGREGATES: Record<Aggregation, string> = {
   p95: "quantileExactInclusive(0.95)(m)",
 };
 
-/** The group of a dimension, as `SUMMARY_GROUPS` and the scorer source group. */
+/** The group of a dimension, as the scorer source group. */
 export function chDimensionGroup(dimension: Dimension): ChMetricGroup | undefined {
   switch (dimension) {
     case "model":
@@ -123,10 +123,39 @@ function traceRows(projectId: string, condition: ChSql | null): ChSql {
     FROM traces FINAL WHERE project_id = ${projectId}`;
 }
 
+/**
+ * Whether a filter keeps a score whose trace has no summary (a trace that is gone): as a score's
+ * trace columns are then null, only the clauses that ask for no value hold (`withoutProperties`,
+ * `without`), as the RQL view `scores` reads them.
+ */
+function keepsMissingTrace(filter: TraceFilter): boolean {
+  const some = (values: readonly string[] | undefined) =>
+    (values ?? []).some((value) => value.trim() !== "");
+  const positive = (value: number | undefined) =>
+    value !== undefined && Number.isFinite(value) && value > 0;
+  const matchesValue =
+    some(filter.models) ||
+    some(filter.tools) ||
+    some(filter.services) ||
+    some(filter.environments) ||
+    some(filter.agents) ||
+    some(filter.mcpServers) ||
+    some(filter.users) ||
+    some(filter.sessions) ||
+    some(filter.tasks) ||
+    some(filter.commits) ||
+    filter.status !== undefined ||
+    positive(filter.minCostUsd) ||
+    positive(filter.minTokens) ||
+    Object.values(filter.properties ?? {}).some((values) => some(values));
+  return !matchesValue && (filter.and ?? []).every(keepsMissingTrace);
+}
+
 /** The base rows `b` of a source: one per trace, or one per score with its trace's columns. */
 function baseRows(
   source: ChMetricSource,
   projectId: string,
+  filter: TraceFilter,
   condition: ChSql | null,
   withTasks: boolean,
 ): ChSql {
@@ -135,7 +164,12 @@ function baseRows(
       ? traceRows(projectId, condition)
       : ch`SELECT r.trace_started_at AS trace_started_at, r.scored_at AS scored_at,
             r.scorer_id AS scorer_id, r.value AS value, r.passed AS passed, c.name AS scorer_name,
-            ${raw(TRACE_COLUMNS.map((column) => `s.${column} AS ${column}`).join(", "))}
+            ${raw(
+              TRACE_COLUMNS.slice(0, -1)
+                .map((column) => `s.${column} AS ${column}`)
+                .join(", "),
+            )},
+            if(ifNull(s.trace_id, '') = '', ${raw(keepsMissingTrace(filter) ? "true" : "false")}, s.kept) AS kept
           FROM (SELECT * FROM scores FINAL WHERE project_id = ${projectId}) AS r
           INNER JOIN (SELECT scorer_id, name FROM scorers FINAL WHERE project_id = ${projectId}) AS c
             ON c.scorer_id = r.scorer_id
@@ -226,7 +260,7 @@ export function aggregateCh(
       SELECT ${groups.length > 0 ? grp : raw("CAST([], 'Array(String)')")} AS grp,
         ${groups.length > 0 ? labels : raw("CAST([], 'Array(Nullable(String))')")} AS labels,
         ${bucketText} AS bucket, ${raw(read.value)} AS m
-      FROM (${baseRows(source, projectId, condition, withTasks)}) AS b
+      FROM (${baseRows(source, projectId, filter, condition, withTasks)}) AS b
         ${join(
           groups.map(({ arrayJoin }) => arrayJoin),
           "",

@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import {
   GROUP_LIMITS,
   type GroupBy,
@@ -10,19 +9,10 @@ import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
 import { topGroupValuesCh } from "@/lib/synthesis/metrics/clickhouse";
 import { groupQuery } from "@/lib/synthesis/metrics/group-query";
-import {
-  type MetricsDb,
-  type QueryResult,
-  rowsOf,
-  runnableQuery,
-} from "@/lib/synthesis/metrics/query";
+import { type MetricsDb, type QueryResult, runnableQuery } from "@/lib/synthesis/metrics/query";
 import { createRqlGate, type RqlGate } from "@/lib/synthesis/rql/domain/gate";
 import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
-import {
-  type TraceFilter,
-  traceFilterCondition,
-  traceTasks,
-} from "@/lib/synthesis/traces/trace-filters";
+import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 
 /**
  * A group-by of the Flow, Step flow, Funnel and Map kinds (RTL-398): one small result per value of
@@ -121,57 +111,20 @@ export async function topGroupValues(
   const filter = withClause<TraceFilter>(own, scope.filter);
   const property = propertyOf(checked.groupBy);
   const limit = checked.groupLimit ?? GROUP_LIMITS.default;
-  const client = await telemetryReadClient();
-  if (client) {
-    const by = checked.groupBy;
-    const rows = await topGroupValuesCh(
-      client,
-      projectId,
-      property !== undefined
-        ? { property }
-        : by === "task"
-          ? "task"
-          : by === "user"
-            ? "user"
-            : "session",
-      filter,
-      scope,
-      limit,
-    );
-    return {
-      values: rows.map(({ value, traces }) => ({ value, traces: Number(traces) })),
-      distinct: Number(rows[0]?.value_count ?? 0),
-    };
-  }
-  const condition = traceFilterCondition(projectId, filter);
-  const time = scope.by === "known" ? sql`s.updated_at` : sql`s.started_at`;
-  const { join, value } =
+  const by = checked.groupBy;
+  const rows = await topGroupValuesCh(
+    await telemetryReadClient(),
+    projectId,
     property !== undefined
-      ? { join: sql``, value: sql`(s.properties ->> ${property}::text)` }
-      : checked.groupBy === "task"
-        ? {
-            join: sql`left join lateral unnest(${traceTasks(sql`s`)}) g(v) on true`,
-            value: sql`g.v`,
-          }
-        : {
-            join: sql``,
-            value: checked.groupBy === "user" ? sql`s.end_user_id` : sql`s.session_id`,
-          };
-  const rows = rowsOf<{ value: string | null; traces: number; value_count: number }>(
-    await db.execute(sql`
-      with counted as (
-        select ${value} as value, count(*)::int as traces
-        from otel_trace_summaries s ${join}
-        where s.project_id = ${projectId}
-          and ${time} >= ${scope.since.toISOString()}::timestamptz
-          and ${time} < ${scope.until.toISOString()}::timestamptz
-          ${condition ? sql`and ${condition}` : sql``}
-        group by 1
-      )
-      select value, traces, (count(*) over ())::int as value_count
-      from counted
-      order by traces desc, value collate "C" nulls last
-      limit ${limit}`),
+      ? { property }
+      : by === "task"
+        ? "task"
+        : by === "user"
+          ? "user"
+          : "session",
+    filter,
+    scope,
+    limit,
   );
   return {
     values: rows.map(({ value, traces }) => ({ value, traces: Number(traces) })),

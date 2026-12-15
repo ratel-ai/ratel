@@ -8,12 +8,15 @@ import {
   propertyExport,
   testPropertyIngest,
 } from "@/lib/ingest/properties/test-support";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
-import { compileRql } from "@/lib/synthesis/rql/compile";
-import { createRqlGate, runRql } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
 import { listAttributeKeys } from "./attribute-keys";
+import {
+  readSpans,
+  testClickHouseClient,
+  truncateTraceTables,
+  updateClickHouse,
+} from "./clickhouse-test-reads";
 import {
   backfillSpanAttributes,
   spanAttributeBackfillOptionsFromArgs,
@@ -22,7 +25,8 @@ import {
 /**
  * RTL-1775 for spans stored before ingest kept the sender's own keys: an export shaped like a
  * customer's agent root (custom string, number and boolean keys, a locale and a user id) is read
- * with `attributes['key']` once ingest stores it today.
+ * from the span's `attributes` map in ClickHouse (what RQL's `attributes['key']` reads) once
+ * ingest stores it today.
  */
 
 const TRACE = "2f131929ea05fadfc05999420733677e";
@@ -73,39 +77,56 @@ function customExport() {
   };
 }
 
-async function rqlOf(client: Awaited<ReturnType<typeof setupDb>>["client"]) {
-  const pool = pglitePoolOf(client);
-  const deps = {
-    executor: createPgRqlExecutor(pool),
-    gate: createRqlGate(),
-    observe: async () => {},
-    organizationOf: async () => undefined,
-  };
-  const run = async (text: string) => {
-    const compiled = await compileRql(text, { now: NOW, properties: { indexed: [] } });
-    if (!compiled.ok) assert.fail(`${compiled.error.code}: ${compiled.error.message}`);
-    const result = await runRql(compiled, { projectId: PROJECT_ID }, deps);
-    if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
-    return result.rows;
-  };
-  return { run, end: () => pool.end() };
+/** The custom keys of the project's stored spans, from their `attributes` map; null when absent. */
+async function customValues(): Promise<(string | null)[][]> {
+  const keys = [
+    "tenderscan.market",
+    "eira.locale",
+    "user.id",
+    "tenderscan.results.count",
+    "tenderscan.cache.hit",
+  ];
+  const rows = await chRows<{ values: (string | null)[] }>(
+    testClickHouseClient(),
+    ch`SELECT arrayMap(k -> if(mapContains(attributes, k), attributes[k], NULL), ${keys}) AS values
+      FROM spans FINAL WHERE is_deleted = 0 AND project_id = ${PROJECT_ID}`,
+  );
+  return rows.map((row) => row.values);
 }
 
-const SELECT_CUSTOM =
-  "select attributes['tenderscan.market'] as market, attributes['eira.locale'] as locale, attributes['user.id'] as end_user, attributes['tenderscan.results.count'] as results, attributes['tenderscan.cache.hit'] as hit from events";
+/** A database with no trace data of another test: they share the project id. */
+async function setup() {
+  await truncateTraceTables();
+  return setupDb();
+}
 
-test("ingest today keeps the sender's own keys: RQL reads them and the attribute keys list them", async () => {
-  const { client, db } = await setupDb();
+/** Stores these attributes on every span, as a row written before RTL-1775 holds them. */
+async function storeAttributes(attributes: Record<string, string>, truncated?: boolean) {
+  const quote = (value: string) => `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+  const map = Object.entries(attributes)
+    .map(([key, value]) => `${quote(key)}, ${quote(value)}`)
+    .join(", ");
+  await updateClickHouse(
+    "spans",
+    `attributes = map(${map}), attributes_json = ${quote(JSON.stringify(attributes))}${
+      truncated === undefined ? "" : `, attrs_truncated = ${truncated}`
+    }`,
+    `project_id = '${PROJECT_ID}'`,
+  );
+}
+
+const SELECT_CUSTOM = [["it", "it-IT", "user-test-1", "12", "true"]];
+
+test("ingest today keeps the sender's own keys: the span's attributes hold them and the attribute keys list them", async () => {
+  const { db } = await setup();
   await ingestPropertyExport(db, customExport(), {
     properties: testPropertyIngest(db).capture,
   });
-  const rql = await rqlOf(client);
 
-  assert.deepEqual(await rql.run(SELECT_CUSTOM), [["it", "it-IT", "user-test-1", "12", "true"]]);
+  assert.deepEqual(await customValues(), SELECT_CUSTOM);
   const keys = (await listAttributeKeys(PROJECT_ID, WINDOW, db)).keys.map((key) => key.key);
   for (const key of ["tenderscan.market", "eira.locale", "user.id", "tenderscan.cache.hit"])
     assert.ok(keys.includes(key), `${key} is listed`);
-  await rql.end();
 });
 
 /** What ingest stored before RTL-1775: the gen_ai keys and the location codes, no key of the sender's. */
@@ -115,15 +136,15 @@ const OLD_ATTRIBUTES = {
   "ratel.geo.country": "IT",
 };
 
-async function storedAttributes(client: Awaited<ReturnType<typeof setupDb>>["client"]) {
-  const { rows } = await client.query<{ attributes: Record<string, unknown>; received_at: Date }>(
-    "select attributes, received_at from otel_spans",
-  );
-  return rows;
+async function storedAttributes() {
+  return (await readSpans(PROJECT_ID)).map((row) => ({
+    attributes: row.attributes as Record<string, unknown>,
+    received_at: row.receivedAt,
+  }));
 }
 
 test("the fill gives spans stored before RTL-1775 the sender's keys from the raw store", async () => {
-  const { client, db } = await setupDb();
+  const { db } = await setup();
   // The project reads its latitude from a key of its own: a span never stores it.
   await saveGeoAttributes(
     PROJECT_ID,
@@ -131,22 +152,19 @@ test("the fill gives spans stored before RTL-1775 the sender's keys from the raw
     db,
   );
   await ingestPropertyExport(db, customExport());
-  await client.query("update otel_spans set attributes = $1::jsonb", [
-    JSON.stringify(OLD_ATTRIBUTES),
-  ]);
-  const before = await storedAttributes(client);
-  const rql = await rqlOf(client);
-  assert.deepEqual(await rql.run(SELECT_CUSTOM), [[null, null, null, null, null]]);
+  await storeAttributes(OLD_ATTRIBUTES);
+  const before = await storedAttributes();
+  assert.deepEqual(await customValues(), [[null, null, null, null, null]]);
 
   const dry = await backfillSpanAttributes(db, { projectId: PROJECT_ID });
   assert.equal(dry.exports, 1);
   assert.equal(dry.spans, 1);
-  assert.deepEqual(await storedAttributes(client), before, "a dry run writes nothing");
+  assert.deepEqual(await storedAttributes(), before, "a dry run writes nothing");
 
   const applied = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
   assert.equal(applied.spans, 1);
-  assert.deepEqual(await rql.run(SELECT_CUSTOM), [["it", "it-IT", "user-test-1", "12", "true"]]);
-  const [after] = await storedAttributes(client);
+  assert.deepEqual(await customValues(), SELECT_CUSTOM);
+  const [after] = await storedAttributes();
   assert.equal(after.attributes["ratel.geo.country"], "IT", "a stored key stays");
   assert.equal(after.attributes["tenderscan.where_lat"], undefined, "a location key is not stored");
   assert.deepEqual(
@@ -159,7 +177,6 @@ test("the fill gives spans stored before RTL-1775 the sender's keys from the raw
 
   const again = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
   assert.equal(again.spans, 0, "a second run writes nothing");
-  await rql.end();
 });
 
 /** Each property of the project as the settings section and `list_trace_properties` show it. */
@@ -173,7 +190,7 @@ async function propertiesOf(db: Awaited<ReturnType<typeof setupDb>>["db"]) {
 
 test("the fill records the property keys live ingest records, and a second run writes nothing", async () => {
   // Live ingest today: the keys it records for the export.
-  const live = await setupDb();
+  const live = await setup();
   await ingestPropertyExport(live.db, customExport(), {
     properties: testPropertyIngest(live.db).capture,
   });
@@ -184,11 +201,9 @@ test("the fill records the property keys live ingest records, and a second run w
   );
 
   // The same export stored before RTL-1775, with no key recorded.
-  const { client, db } = await setupDb();
+  const { client, db } = await setup();
   await ingestPropertyExport(db, customExport());
-  await client.query("update otel_spans set attributes = $1::jsonb", [
-    JSON.stringify(OLD_ATTRIBUTES),
-  ]);
+  await storeAttributes(OLD_ATTRIBUTES);
   assert.deepEqual(await propertiesOf(db), []);
 
   const dry = await backfillSpanAttributes(db, { projectId: PROJECT_ID });
@@ -208,7 +223,7 @@ test("the fill records the property keys live ingest records, and a second run w
 });
 
 test("the fill records the keys of spans that hold their attributes already", async () => {
-  const { db } = await setupDb();
+  const { db } = await setup();
   // Stored by ingest today, but no key was recorded.
   await ingestPropertyExport(db, customExport());
   const applied = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
@@ -221,7 +236,7 @@ test("the fill records the keys of spans that hold their attributes already", as
 });
 
 test("the fill never counts a known key again, and queues the fill of a standard property as ingest", async () => {
-  const { client, db } = await setupDb();
+  const { client, db } = await setup();
   await ingestPropertyExport(db, propertyExport(TRACE));
   await recordPropertyKeys(PROJECT_ID, [{ name: "app.plan", source: "user", count: 5 }], db);
   const applied = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
@@ -241,27 +256,19 @@ test("the fill never counts a known key again, and queues the fill of a standard
 });
 
 test("the fill never replaces a value a span stores, and keeps the size bound", async () => {
-  const { client, db } = await setupDb();
+  const { db } = await setup();
   await ingestPropertyExport(db, customExport());
   // A stored value of the key wins, and a span 3 bytes under the 16 KiB bound takes no more keys.
   const base = { ...OLD_ATTRIBUTES, "tenderscan.market": "fr", "app.note": "" };
   const pad = 16 * 1024 - 3 - Buffer.byteLength(JSON.stringify(base));
   const near = { ...base, "app.note": "x".repeat(pad) };
-  await client.query("update otel_spans set attributes = $1::jsonb, attrs_truncated = false", [
-    JSON.stringify(near),
-  ]);
+  await storeAttributes(near, false);
 
   const applied = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
   assert.equal(applied.spans, 1);
-  const read = async () =>
-    (
-      await client.query<{ attributes: Record<string, unknown>; attrs_truncated: boolean }>(
-        "select attributes, attrs_truncated from otel_spans",
-      )
-    ).rows[0];
-  const row = await read();
-  assert.deepEqual(row.attributes, near, "no key fits: the span stays as it is");
-  assert.equal(row.attrs_truncated, true, "the dropped keys mark the span truncated");
+  const [row] = await readSpans(PROJECT_ID);
+  assert.deepEqual(row?.attributes, near, "no key fits: the span stays as it is");
+  assert.equal(row?.attrsTruncated, true, "the dropped keys mark the span truncated");
   const again = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
   assert.equal(again.spans, 0);
 });

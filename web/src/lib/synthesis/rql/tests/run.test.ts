@@ -5,11 +5,11 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
+import { resetConfigForTests } from "@/config";
 import { FEATURE_TRACER } from "@/lib/contracts/feature-spans";
 import { compileRql, RQL_LIMITS, type RqlCompiled } from "../compile";
-import { cutCellsSql } from "../domain/result";
 import type { RqlExecution, RqlExecutor } from "../ports/executor";
-import { RqlSetupError } from "../ports/executor";
+import { RqlQueryError, RqlSetupError } from "../ports/executor";
 import { createRqlGate, type RqlRunDeps, type RqlRunObservation, runRql } from "../run";
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
@@ -58,13 +58,11 @@ test("the runner asks for one row more than the limit, with the project and the 
   await runRql(query, { projectId: PROJECT }, deps(executor).deps);
   assert.equal(runs.length, 1);
   assert.equal(runs[0].projectId, PROJECT);
-  // The query of the compiler, inside the SQL that cuts each long cell in the database.
-  assert.equal(runs[0].sql, cutCellsSql(query.sql, query.columns));
-  assert.ok(runs[0].sql.includes(`(${query.sql})`));
-  assert.deepEqual(
-    runs[0].params,
-    query.params.map((value, i) => (i === query.limitParam ? 6 : value)),
-  );
+  // The checked query of the compiler, its columns, and the limit plus one.
+  assert.equal(runs[0].query, query.query);
+  assert.deepEqual(runs[0].columns, query.columns);
+  assert.equal(runs[0].limit, 6);
+  assert.equal(runs[0].maxBytes, RQL_LIMITS.maxResultBytes);
   assert.equal(runs[0].timeoutMs, RQL_LIMITS.timeoutMs);
 });
 
@@ -161,7 +159,7 @@ test("one query over the parallel cap of a project is refused, another project s
 test("a failed query frees its place in the gate", async () => {
   const query = await compiled("select trace_id from traces");
   const { executor } = fakeExecutor(async () => {
-    throw Object.assign(new Error("boom"), { code: "XX000" });
+    throw new RqlQueryError("failed", "boom");
   });
   const { deps: shared } = deps(executor);
   for (let i = 0; i < RQL_LIMITS.parallelQueriesPerProject + 1; i++) {
@@ -171,30 +169,14 @@ test("a failed query frees its place in the gate", async () => {
   }
 });
 
-test("Postgres errors map to RQL errors with a code, a message and a fix", async () => {
+test("database errors map to RQL errors with a code, a message and a fix", async () => {
   const query = await compiled("select trace_id from traces");
   const cases: [unknown, string][] = [
-    [
-      Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }),
-      "rql_timeout",
-    ],
-    [
-      Object.assign(new Error("permission denied for table otel_spans"), { code: "42501" }),
-      "rql_permission_denied",
-    ],
-    [
-      Object.assign(new Error("cannot execute INSERT in a read-only transaction"), {
-        code: "25006",
-      }),
-      "rql_read_only",
-    ],
-    [
-      new RqlSetupError(
-        Object.assign(new Error('role "ratel_rql" does not exist'), { code: "22023" }),
-      ),
-      "rql_unavailable",
-    ],
-    [Object.assign(new Error("division by zero"), { code: "22012" }), "rql_query_failed"],
+    [new RqlQueryError("timeout", "the query ran too long"), "rql_timeout"],
+    [new RqlQueryError("permission", "ACCESS_DENIED"), "rql_permission_denied"],
+    [new RqlQueryError("read_only", "READONLY"), "rql_read_only"],
+    [new RqlSetupError(new Error("AUTHENTICATION_FAILED")), "rql_unavailable"],
+    [new RqlQueryError("failed", "division by zero"), "rql_query_failed"],
   ];
   for (const [error, code] of cases) {
     const { executor } = fakeExecutor(async () => {
@@ -210,9 +192,7 @@ test("Postgres errors map to RQL errors with a code, a message and a fix", async
     { projectId: PROJECT },
     deps(
       fakeExecutor(async () => {
-        throw Object.assign(new Error("canceling statement due to statement timeout"), {
-          code: "57014",
-        });
+        throw new RqlQueryError("timeout", "the query ran too long");
       }).executor,
     ).deps,
   );
@@ -241,7 +221,6 @@ test("each run is observed with numbers and an outcome code, never the query or 
   assert.deepEqual(Object.keys(observation).sort(), [
     "columnCount",
     "durationMs",
-    "engine",
     "outcome",
     "projectId",
     "rowCount",
@@ -281,4 +260,26 @@ test("each run is one feature.rql.run span with the same numbers and no query te
   assert.equal(typeof span?.attributes["rql.duration_ms"], "number");
   assert.ok(!JSON.stringify(span?.attributes).includes("secret-svc"));
   assert.ok(!JSON.stringify(span?.attributes).includes("select"));
+});
+
+test("a run without CLICKHOUSE_RQL_PASSWORD fails with an error that names the setting", async (t) => {
+  const saved = process.env.CLICKHOUSE_RQL_PASSWORD;
+  delete process.env.CLICKHOUSE_RQL_PASSWORD;
+  resetConfigForTests();
+  t.after(() => {
+    if (saved === undefined) delete process.env.CLICKHOUSE_RQL_PASSWORD;
+    else process.env.CLICKHOUSE_RQL_PASSWORD = saved;
+    resetConfigForTests();
+  });
+  const query = await compiled("select trace_id from traces");
+  // No executor: the process's ClickHouse executor, which needs the password.
+  const result = await runRql(
+    query,
+    { projectId: PROJECT },
+    { gate: createRqlGate(), organizationOf: async () => "org", observe: async () => {} },
+  );
+  assert.ok(!result.ok);
+  assert.equal(result.error.code, "rql_unavailable");
+  assert.match(result.error.message, /CLICKHOUSE_RQL_PASSWORD/);
+  assert.match(result.error.fix, /CLICKHOUSE_RQL_PASSWORD/);
 });

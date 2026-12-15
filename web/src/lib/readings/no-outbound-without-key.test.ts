@@ -28,10 +28,7 @@ import {
   advanceIntentGraphFoldCursor,
   getIntentGraph,
   getIntentGraphFoldCursor,
-  listFoldableTraceEvents,
   listIntentGraphRuntimeStatus,
-  listLastFoldedAsks,
-  listTraceEventHitsForEvents,
   putIntentGraph,
   syncIntentGraphLiveFromStatus,
   upsertIntentGraphShadowTurns,
@@ -75,6 +72,10 @@ import {
 } from "@/lib/readings/topics/queries";
 import { traceTopics } from "@/lib/readings/topics/schema";
 import { SENTIMENT_FRAMING } from "@/lib/readings/topics/sentiment";
+import {
+  clearTraceEvents,
+  dropTraceEventForeignKeys,
+} from "@/lib/readings/trace-event-test-support";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
   jobDeps,
@@ -117,7 +118,10 @@ const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 type Db = EngineDb & Parameters<typeof insertTraceEvents>[2];
 
 async function setup(): Promise<Db> {
+  // The events are written to this process's ClickHouse, shared by the file's tests.
+  await clearTraceEvents();
   const client = await createMigratedPGlite();
+  await dropTraceEventForeignKeys(client);
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug)
@@ -197,10 +201,6 @@ test("the graph fold and the engine run on a seeded database with no key and no 
       commitLagMs: 0,
       getCursor: (p, tx) => getIntentGraphFoldCursor(p, tx ?? db),
       advanceCursor: (p, t, tx) => advanceIntentGraphFoldCursor(p, t, tx ?? db),
-      listEvents: (p, since, tx, limit, lag) =>
-        listFoldableTraceEvents(p, since, tx ?? db, limit, lag),
-      listHits: (ids, tx) => listTraceEventHitsForEvents(ids, tx ?? db),
-      listLastFoldedAsks: (p, ids, cursor, tx) => listLastFoldedAsks(p, ids, cursor, tx ?? db),
       getIntentGraph: (p, k, tx) => getIntentGraph(p, k, tx ?? db),
       putIntentGraph: (input, tx) => putIntentGraph(input, tx ?? db),
       upsertShadowTurns: (p, k, turns, liveAt, tx) =>
@@ -219,10 +219,6 @@ test("the graph fold and the engine run on a seeded database with no key and no 
       commitLagMs: 0,
       // The real naming collaborators, read from an environment without a key.
       nameDeps: () => defaultNameDeps(NO_KEYS),
-      listEvents: (p, since, tx, limit, lag, options) =>
-        listFoldableTraceEvents(p, since, tx ?? db, limit, lag, options),
-      listHits: (ids, tx) => listTraceEventHitsForEvents(ids, tx ?? db),
-      listLastFoldedAsks: (p, ids, cursor, tx) => listLastFoldedAsks(p, ids, cursor, tx ?? db),
       loadCatalogTools: (p) => loadCatalogTools(p, db as never),
       enqueueClusterIntentsJob: async () => null,
       trackServerEvent: async () => {},
@@ -317,7 +313,7 @@ test("the signal run, the explorer and the label job complete on the built ledge
             loadWorkflows: (pp) => loadPreviousWorkflows(pp, sdb),
             intentsForTurns: (pp, turns) => intentsForTurns(pp, turns, sdb),
             loadIntentTexts: (pp, ids) => loadIntentTexts(pp, ids, sdb),
-            loadErrorMessages: (pp, ids) => errorMessagesFor(pp, ids, sdb),
+            loadErrorMessages: errorMessagesFor,
           }),
         observability: { trackSystemEvent: async () => undefined },
         now: () => later,
@@ -394,7 +390,7 @@ test("the signal run, the explorer and the label job complete on the built ledge
       listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, sdb, limit),
       loadAsks: (p, ids) => loadAskSourcesByTurn(p, ids, sdb),
       readingStart: (p, w, max) => readingStart(p, w, max, sdb),
-      loadModelOnlyTraces: (p, w, before, max) => loadModelOnlyTraces(p, w, before, max, sdb),
+      loadModelOnlyTraces,
       loadRefusedTraces: (p, ids) => loadRefusedTraces(p, ids, sdb),
       loadTurnTasks: (p, ids) => loadTurnTasks(p, ids, sdb),
       loadHelperTools: (p) => loadHelperTools(p, sdb),

@@ -8,7 +8,6 @@ import {
   problemsDemoEventId,
   problemsDemoRows,
 } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { organizations } from "@/lib/platform/db/test-support";
 import type { Organization } from "@/lib/platform/organizations";
@@ -35,6 +34,7 @@ import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { measureFix } from "@/lib/views/fixes/session-effect";
 import { sessionIssueFixKind } from "@/lib/views/fixes/session-issues";
+import { deleteTraceEvents, seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import {
   measureAppliedFixes,
   SESSION_ISSUE_MISSES_TO_RESOLVE,
@@ -111,7 +111,7 @@ const opened: PGlite[] = [];
 async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
   opened.push(client);
-  await insertProblemsDemo(client, PROJECT_ID, demo.events);
+  await seedProblemsDemo(PROJECT_ID, demo.events);
   // A project's first reading here is a quick week (the early reading); the tests are about the full window,
   // so that first reading is made here, with the store step off as the shared deps leave it.
   await computeProjectTraceSignals(
@@ -285,10 +285,7 @@ test("a second run updates the same rows; an issue missed twice in a row resolve
   // One issue's sessions leave the window: every session it was seen in is an example, so deleting them removes it.
   const gone = removable(before);
   assert.ok(gone, "an issue small enough to remove whole");
-  await client.query(`delete from trace_events where project_id = $1 and session_id = any($2)`, [
-    PROJECT_ID,
-    gone.example_session_ids,
-  ]);
+  await deleteTraceEvents(PROJECT_ID, gone.example_session_ids);
 
   const third = await run(db, runAt(2));
   const missedOnce = (await stored(client, `id = '${gone.id}'`))[0]!;
@@ -319,8 +316,8 @@ test("a second run updates the same rows; an issue missed twice in a row resolve
   );
 
   // The sessions come back: the same row reopens, with its first sighting.
-  await client.query(`delete from trace_events where project_id = $1`, [PROJECT_ID]);
-  await insertProblemsDemo(client, PROJECT_ID, demo.events);
+  await deleteTraceEvents(PROJECT_ID);
+  await seedProblemsDemo(PROJECT_ID, demo.events);
   const again = await run(db, runAt(5));
   const reopened = (await stored(client, `id = '${gone.id}'`))[0]!;
   assert.deepEqual(
@@ -342,10 +339,7 @@ test("a row a person marked fixed or muted keeps that status, found or missed", 
   assert.ok(fixed && muted);
   await client.query(`update trace_session_issues set status = 'fixed' where id = $1`, [fixed.id]);
   await client.query(`update trace_session_issues set status = 'muted' where id = $1`, [muted.id]);
-  await client.query(`delete from trace_events where project_id = $1 and session_id = any($2)`, [
-    PROJECT_ID,
-    muted.example_session_ids,
-  ]);
+  await deleteTraceEvents(PROJECT_ID, muted.example_session_ids);
 
   const second = await run(db, runAt(1));
   await run(db, runAt(2));
@@ -517,7 +511,7 @@ test("Fixes reads the stored issues, never the events: with the flag on each iss
     );
   }
   // The events can go: Fixes reads the stored rows.
-  await client.query(`delete from trace_events where project_id = $1`, [PROJECT_ID]);
+  await deleteTraceEvents(PROJECT_ID);
   assert.deepEqual(
     (await load(true)).open.map((fix) => fix.id),
     on.open.map((fix) => fix.id),

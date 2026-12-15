@@ -1,29 +1,10 @@
-import { bigint, date, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import { projects } from "@/lib/platform/projects/schema";
+import { bigint, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 /**
- * The Postgres side of the telemetry store in ClickHouse (ADR-0025): the backfill, the deleted
- * projects, the periodic jobs and the failed writes. Each telemetry write goes to Postgres and then
- * at once to ClickHouse (`write.ts`); these tables are only the bookkeeping around it.
+ * The Postgres side of the telemetry store in ClickHouse (ADR-0025): the deleted projects, the
+ * periodic jobs and the failed writes. ClickHouse is the only store of the trace data; these
+ * tables are only the bookkeeping around it.
  */
-
-/**
- * A project's backfill to ClickHouse: it copies each day of each copied table, newest day first,
- * from `newest_day` to `oldest_day`. `next_day` is the day it does next; null when it is done. A
- * stopped backfill goes on from `next_day`.
- */
-export const telemetryBackfills = pgTable("telemetry_backfills", {
-  projectId: uuid("project_id")
-    .primaryKey()
-    .references(() => projects.id, { onDelete: "cascade" }),
-  newestDay: date("newest_day", { mode: "string" }).notNull(),
-  oldestDay: date("oldest_day", { mode: "string" }).notNull(),
-  nextDay: date("next_day", { mode: "string" }),
-  rowsCopied: bigint("rows_copied", { mode: "number" }).notNull().default(0),
-  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  finishedAt: timestamp("finished_at", { withTimezone: true }),
-});
 
 /** Projects deleted in Postgres whose ClickHouse rows are still to delete. No foreign key: the project is gone. */
 export const telemetryProjectDeletes = pgTable("telemetry_project_deletes", {

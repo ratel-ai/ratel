@@ -236,9 +236,9 @@ Model keys are optional, and so is the vendor of each kind of model (`MODEL_PROV
 
 **TLS.** Terminate it at the proxy and keep `BASE_URL` on the `https://` address, since the console's snippets are built from it.
 
-**Backups.** All state is in the Postgres volume (`ratel_pgdata`). Dump it with `docker compose exec -T db pg_dump -U ratel ratel > ratel.sql`, and restore into an empty database with `docker compose exec -T db psql -U ratel ratel < ratel.sql`. Keep `.env` too: a lost `TRACE_SIGNALS_HASH_SALT` splits old hashes from new, and a lost `RATEL_SECRET_KEY` cannot open the stored Slack secrets.
+**Backups.** The state is in two volumes: Postgres (`ratel_pgdata`) and ClickHouse (`ratel_chdata`, the trace data). Dump it with `docker compose exec -T db pg_dump -U ratel ratel > ratel.sql`, and restore into an empty database with `docker compose exec -T db psql -U ratel ratel < ratel.sql`. Keep `.env` too: a lost `TRACE_SIGNALS_HASH_SALT` splits old hashes from new, and a lost `RATEL_SECRET_KEY` cannot open the stored Slack secrets.
 
-**Upgrades.** Rerun the installer. By hand: check out the release's tag, set `RATEL_VERSION` in `.env` to the same version and run `docker compose up -d --wait`. The volume stays, also when the running version was built from source: its old `ratel-web` and `ratel-worker` images can then be deleted. Migrations run on boot and only add to the schema, so a rollback means restoring the dump you took before the upgrade and running the earlier version.
+**Upgrades.** Rerun the installer. By hand: check out the release's tag, set `RATEL_VERSION` in `.env` to the same version and run `docker compose up -d --wait`. The volume stays, also when the running version was built from source: its old `ratel-web` and `ratel-worker` images can then be deleted. Migrations run on boot. They add to the schema, except the migration that drops the Postgres trace tables (see [Upgrade to ClickHouse as the only store](#upgrade-to-clickhouse-as-the-only-store)). A rollback means restoring the dump you took before the upgrade and running the earlier version.
 
 **Supported versions.** Fixes, security fixes included, ship as a patch of the newest minor release (`X.Y`). An older minor gets no patch: upgrade to the newest release to get the fix. Each release is installed and used by a smoke test before its image is tagged ([RELEASING.md](../../RELEASING.md#smoke-test)). [SECURITY.md](../../SECURITY.md) tells how to report a vulnerability.
 
@@ -257,13 +257,34 @@ Two containers run the app from the same image: `web` serves the console and the
 
 `POSTGRES_PASSWORD` is read only when the database is first created. Changing it later means deleting the data with the last command.
 
-ClickHouse, the store of telemetry ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is optional for now. `docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_RQL_PASSWORD` and `CLICKHOUSE_ONLY` for `web` and `worker`; `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_ONLY` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`. With it, the app writes the trace data to both stores and reads it from ClickHouse, and `FF_RQL_CLICKHOUSE=1` makes RQL read its tables `traces`, `sessions`, `users`, `events` and `scores` there.
+ClickHouse, the store of the trace data ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is required: the app does not start without `CLICKHOUSE_URL`. `docker-compose.yml` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_RQL_PASSWORD` for `web` and `worker`; `CLICKHOUSE_VERSION`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_RQL_PASSWORD` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`, and the installer makes both passwords. ClickHouse is the only store of the trace data (spans, logs, trace summaries, scores, trace events and their hits): the app writes and reads them there, and RQL runs there as its own user, with `CLICKHOUSE_RQL_PASSWORD`. Like `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` is read only when its volume is first created.
 
-To make ClickHouse the only store of the trace data (spans, logs, trace summaries, scores, trace events and their hits):
+### Upgrade to ClickHouse as the only store
 
-1. Run with `docker-compose.clickhouse.yml` as above.
-2. Backfill the history: run the MCP operation `backfill_project_telemetry` for each project, and read `get_clickhouse_sync_status` until each backfill is done.
-3. Check: `get_clickhouse_sync_status` shows complete migrations, no failed writes and no reconcile difference.
-4. Set `CLICKHOUSE_ONLY=1` in `.env` and run `up -d` again.
+This release needs ClickHouse, and it no longer reads or writes the six Postgres tables of trace
+data (`otel_spans`, `otel_logs`, `otel_trace_summaries`, `trace_scores`, `trace_events`,
+`trace_event_hits`). **The tables stay in Postgres until a later release drops them**, with the
+rows they had before step 4. This release has no backfill and no copy back. An install that stored trace data in
+Postgres moves it to ClickHouse first, on the last release that has the backfill (the MCP
+operation `backfill_project_telemetry`):
 
-To go back, unset `CLICKHOUSE_ONLY`, run `up -d`, then run `copy_back_project_telemetry` for the days with the setting on (the steps are in ADR-0025, "The way back").
+1. Upgrade to that release and add ClickHouse: set `CLICKHOUSE_PASSWORD` and
+   `CLICKHOUSE_RQL_PASSWORD` in `.env`, and run `docker compose up -d --wait`. The app writes both
+   stores. An install that used `docker-compose.clickhouse.yml` keeps its data: the service and
+   its volume have the same names. Remove `-f docker-compose.clickhouse.yml` (and the file from
+   `COMPOSE_FILE`) from your commands.
+2. Run `backfill_project_telemetry` for each project with history.
+3. Wait until the backfill is complete for every table. `get_clickhouse_sync_status` shows each
+   backfill done, no failed write, and no reconcile difference. Check the row counts of
+   `trace_events` and `trace_event_hits` too, not only the spans: for each project, ClickHouse
+   must hold as many as Postgres.
+4. Turn on ClickHouse as the only store: set `CLICKHOUSE_ONLY=1` (`telemetry.clickhouse.only`)
+   and run `docker compose up -d --wait`.
+5. Run like this for a day. Check that the console shows new traces, and that
+   `get_clickhouse_sync_status` shows no failed write.
+6. Dump Postgres (see **Backups**). Keep the dump: a later release drops the six tables.
+
+> **Warning:** to go back to Postgres, run the copy back (`copy_back_project_telemetry`) and remove
+> `CLICKHOUSE_ONLY` **before** you upgrade. After the upgrade, the copy back no longer exists.
+
+7. Upgrade to this release. The Postgres trace tables stay, but nothing reads or writes them.

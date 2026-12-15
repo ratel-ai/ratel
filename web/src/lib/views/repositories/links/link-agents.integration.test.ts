@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -41,23 +42,28 @@ async function span(
   model?: string,
   extra: SpanExtra = {},
 ) {
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, model, attributes, agent_key, scope_name, provider_name, caller_agent_key)
-     values ($1, $2, $3, $4, 'work', 1, 'other', $5, $5, 1, 0, $6, $7, $8, $9, $10, $11)`,
-    [
-      randomUUID(),
-      extra.project ?? PROJECT,
-      randomUUID().replaceAll("-", ""),
-      randomUUID().replaceAll("-", "").slice(0, 16),
-      new Date(NOW.getTime() - 60 * 60_000),
-      model ?? null,
-      JSON.stringify(attributes),
+  const at = new Date(NOW.getTime() - 60 * 60_000);
+  await seedSpans([
+    {
+      id: randomUUID(),
+      projectId: extra.project ?? PROJECT,
+      traceId: randomUUID().replaceAll("-", ""),
+      spanId: randomUUID().replaceAll("-", "").slice(0, 16),
+      name: "work",
+      kind: 1,
+      spanClass: "other",
+      startedAt: at,
+      endedAt: at,
+      durationMs: 1,
+      statusCode: 0,
+      model: model ?? null,
+      attributes,
       agentKey,
-      extra.scope ?? null,
-      extra.provider ?? null,
-      extra.caller ?? null,
-    ],
-  );
+      scopeName: extra.scope ?? null,
+      providerName: extra.provider ?? null,
+      callerAgentKey: extra.caller ?? null,
+    },
+  ]);
 }
 
 const store = () => codeAgentLinkStore(db);

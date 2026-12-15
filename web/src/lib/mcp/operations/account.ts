@@ -88,14 +88,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
   },
   {
-    key: "rqlClickhouse",
-    note: "RQL (run_rql, dashboards, Explore) reads ClickHouse for traces, sessions, users, events and scores; prompts, tool_calls and alert runs stay on Postgres. Off without a ClickHouse URL and the RQL password.",
-  },
-  {
-    key: "rqlClickhouseShadow",
-    note: "A sample of RQL runs also runs on the other engine and logs a difference in rows; the answer never changes. Off without a ClickHouse URL and the RQL password.",
-  },
-  {
     key: "isometricMap",
     note: "The console's Overview draws its map isometric: one plate per GitHub repository, and a card per system (agents, workflows, MCP servers, LLM providers, MCP clients) with its failures, cost, p95 time and evals. get_overview gives the same graph.",
   },

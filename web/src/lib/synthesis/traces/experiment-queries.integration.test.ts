@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -23,8 +24,12 @@ import {
 } from "./experiment-queries";
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
-const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
-const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
+/**
+ * The spans and events are in ClickHouse, one database for the test process: each test has its
+ * own projects (`setup`), so no test reads another's traces.
+ */
+let PROJECT_ID = "";
+let OTHER_PROJECT_ID = "";
 const WINDOW = {
   since: new Date("2026-07-30T00:00:00.000Z"),
   until: new Date("2026-07-31T00:00:00.000Z"),
@@ -99,7 +104,7 @@ test("listExperimentArmAggregates counts traces once per arm within project and 
     db,
   );
 
-  const aggregates = await listExperimentArmAggregates(PROJECT_ID, WINDOW, db);
+  const aggregates = await listExperimentArmAggregates(PROJECT_ID, WINDOW);
 
   assert.deepEqual(aggregates, [
     {
@@ -151,7 +156,7 @@ test("listExperimentArmAggregates scopes whole traces by root and reports arm sp
     db,
   );
 
-  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW, db), [
+  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW), [
     {
       experimentName: "boundary",
       arm: "variant",
@@ -195,7 +200,7 @@ test("listExperimentArmAggregates uses the earliest surviving span for rootless 
     db,
   );
 
-  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW, db), [
+  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW), [
     {
       experimentName: "rootless",
       arm: "control",
@@ -237,7 +242,7 @@ test("listExperimentArmAggregates excludes multi-root traces whose earliest root
     db,
   );
 
-  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW, db), []);
+  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW), []);
   await client.close();
 });
 
@@ -283,7 +288,7 @@ test("listExperimentArmAggregates includes multi-root traces by their earliest r
     db,
   );
 
-  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW, db), [
+  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW), [
     {
       experimentName: "straddle-in",
       arm: "control",
@@ -296,9 +301,10 @@ test("listExperimentArmAggregates includes multi-root traces by their earliest r
   // listArmSearchSpans orders by the representative's own startedAt, so P
   // (rep 02:00) must precede Q (rep 10:00). Picking P's later root would flip it.
   assert.deepEqual(
-    (await listArmSearchSpans(PROJECT_ID, "straddle-in", WINDOW, db)).map(
-      ({ traceId: id, arm }) => ({ traceId: id, arm }),
-    ),
+    (await listArmSearchSpans(PROJECT_ID, "straddle-in", WINDOW)).map(({ traceId: id, arm }) => ({
+      traceId: id,
+      arm,
+    })),
     [
       { traceId: traceId(110), arm: "control" },
       { traceId: traceId(111), arm: "control" },
@@ -340,7 +346,7 @@ test("listExperimentArmAggregates resolves wide single-root traces from one repr
   );
   await insertOtelSpans(PROJECT_ID, spans, db);
 
-  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW, db), [
+  assert.deepEqual(await listExperimentArmAggregates(PROJECT_ID, WINDOW), [
     {
       experimentName: "wide",
       arm: "control",
@@ -373,7 +379,7 @@ test("countMultiArmTraces distinguishes shadow traces from split traces", async 
     db,
   );
 
-  assert.deepEqual(await countMultiArmTraces(PROJECT_ID, WINDOW, db), [
+  assert.deepEqual(await countMultiArmTraces(PROJECT_ID, WINDOW), [
     { experimentName: "mixed", traceCount: 1 },
     { experimentName: "shadow", traceCount: 1 },
   ]);
@@ -417,7 +423,7 @@ test("countMultiArmTraces applies the window to the trace root", async () => {
     db,
   );
 
-  assert.deepEqual(await countMultiArmTraces(PROJECT_ID, WINDOW, db), [
+  assert.deepEqual(await countMultiArmTraces(PROJECT_ID, WINDOW), [
     { experimentName: "inside-shadow", traceCount: 1 },
   ]);
   await client.close();
@@ -448,14 +454,11 @@ test("listExperimentDetectionAggregates folds arm and multi-arm rollups from one
     db,
   );
 
-  const combined = await listExperimentDetectionAggregates(PROJECT_ID, WINDOW, db);
+  const combined = await listExperimentDetectionAggregates(PROJECT_ID, WINDOW);
 
   // The two public wrappers are exactly the two halves of this one scan.
-  assert.deepEqual(
-    combined.armAggregates,
-    await listExperimentArmAggregates(PROJECT_ID, WINDOW, db),
-  );
-  assert.deepEqual(combined.multiArmCounts, await countMultiArmTraces(PROJECT_ID, WINDOW, db));
+  assert.deepEqual(combined.armAggregates, await listExperimentArmAggregates(PROJECT_ID, WINDOW));
+  assert.deepEqual(combined.multiArmCounts, await countMultiArmTraces(PROJECT_ID, WINDOW));
 
   assert.deepEqual(combined.armAggregates, [
     {
@@ -562,7 +565,7 @@ test("getArmMetricAggregates computes trace-level arm metrics", async () => {
     db,
   );
 
-  assert.deepEqual(await getArmMetricAggregates(PROJECT_ID, "metrics", WINDOW, db), [
+  assert.deepEqual(await getArmMetricAggregates(PROJECT_ID, "metrics", WINDOW), [
     {
       arm: "control",
       traceCount: 2,
@@ -597,7 +600,7 @@ test("listArmSearchSpans hydrates rankings through derived trace-event ids", asy
   const { client, db } = await setup();
   await insertRankingFixture(db);
 
-  assert.deepEqual(await listArmSearchSpans(PROJECT_ID, "rankings", WINDOW, db), [
+  assert.deepEqual(await listArmSearchSpans(PROJECT_ID, "rankings", WINDOW), [
     {
       arm: "control",
       traceId: traceId(40),
@@ -893,6 +896,8 @@ test("experiment service preserves unknown search hit counts", async () => {
 });
 
 async function setup(): Promise<{ client: PGlite; db: TestDb }> {
+  PROJECT_ID = randomUUID();
+  OTHER_PROJECT_ID = randomUUID();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug)
@@ -1047,20 +1052,3 @@ function spanId(value: number): string {
 function traceId(value: number): string {
   return value.toString(16).padStart(32, "0");
 }
-
-test("experiment detection query materializes trace-root stages", async () => {
-  const queries: string[] = [];
-  const client = {
-    async query(query: string) {
-      queries.push(query);
-      return { rows: [] };
-    },
-  } as unknown as PGlite;
-  const db = drizzle({ client, schema }) as unknown as ExperimentQueriesDb;
-
-  await listExperimentDetectionAggregates(PROJECT_ID, WINDOW, db);
-
-  assert.equal(queries.length, 1);
-  assert.match(queries[0]!, /with "experiment_detection_window_traces" as materialized \(/i);
-  assert.match(queries[0]!, /"experiment_detection_reps" as materialized \(/i);
-});

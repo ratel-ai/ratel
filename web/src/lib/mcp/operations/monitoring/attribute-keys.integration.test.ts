@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { DispatchSuccess } from "@/lib/mcp/dispatch";
 import { DAY_MS } from "@/lib/mcp/windows";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import { ATTRIBUTE_KEY_LIMITS, listAttributeKeys } from "@/lib/synthesis/traces/attribute-keys";
 import { rqlOperations } from "./rql";
 import { type Monitoring, monitoring, NOW, OTHER, PROJECT, personAuth } from "./test-support";
@@ -41,21 +42,23 @@ function insertSpan(
 ) {
   spans += 1;
   const at = new Date(NOW.getTime() - (options.hoursAgo ?? 1) * HOUR_MS + spans);
-  return m.client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class,
-       operation_name, started_at, ended_at, duration_ms, status_code, attributes)
-     values ($1, $2, $3, $4, 'span', 1, $5, $6, $7, $7, 1, 1, $8)`,
-    [
-      randomUUID(),
-      options.project ?? PROJECT,
-      "a".repeat(32),
-      spans.toString(16).padStart(16, "0"),
-      options.spanClass ?? "other",
-      options.operation ?? null,
-      at,
-      JSON.stringify(attributes),
-    ],
-  );
+  return seedSpans([
+    {
+      id: randomUUID(),
+      projectId: options.project ?? PROJECT,
+      traceId: "a".repeat(32),
+      spanId: spans.toString(16).padStart(16, "0"),
+      name: "span",
+      kind: 1,
+      spanClass: options.spanClass ?? "other",
+      operationName: options.operation ?? null,
+      startedAt: at,
+      endedAt: at,
+      durationMs: 1,
+      statusCode: 1,
+      attributes,
+    },
+  ]);
 }
 
 async function keys(params: object = {}): Promise<Keys> {

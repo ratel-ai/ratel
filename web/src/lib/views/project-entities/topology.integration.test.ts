@@ -19,7 +19,12 @@ import { readTopology, type Topology } from "./topology";
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
-const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+/**
+ * Each seed is a project of its own: the test process's ClickHouse keeps the spans of the earlier
+ * tests, and the tests reuse span ids.
+ */
+let PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+let seeds = 0;
 const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
 const DAY = 86_400_000;
 const T0 = Date.parse("2026-11-10T00:00:00.000Z");
@@ -413,6 +418,8 @@ function spanId(index: number): string {
 }
 
 async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
+  seeds += 1;
+  PROJECT_ID = `11111111-1111-4111-8111-${String(seeds).padStart(12, "0")}`;
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');

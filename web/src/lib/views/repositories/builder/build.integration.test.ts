@@ -16,6 +16,8 @@ import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import { createRatelCloudClient } from "@/lib/platform/ratel-cloud/client";
 import { sealSecret } from "@/lib/platform/sealed-secrets";
 import { createDrizzleBuildStore as createImageBuildStore } from "@/lib/views/sandboxes/adapters/drizzle-build-store";
@@ -98,6 +100,8 @@ let t: {
 };
 
 beforeEach(async () => {
+  // Each test starts with no traces: the test process's ClickHouse keeps the earlier tests' spans.
+  await testProcessClickHouse()!.client.command({ query: "TRUNCATE TABLE spans" });
   const { client, db } = await createSandboxDb();
   await createDrizzleCodeAgentStore(db).save(
     { projectId: PROJECT_ID, repositoryId: 4242, sha: SHA, now: NOW },
@@ -144,19 +148,26 @@ async function seedTraces(count: number) {
   for (let i = 0; i < count; i += 1) {
     const traceId = randomUUID().replaceAll("-", "");
     const at = new Date(NOW.getTime() - (i + 1) * 60_000);
-    const span = async (attributes: Record<string, string>, offsetMs: number) =>
-      t.client.query(
-        `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes, agent_key)
-         values ($1, $2, $3, $4, 'span', 1, 'genai', $5, $5, 1, 0, $6, 'support-agent')`,
-        [
-          randomUUID(),
-          PROJECT_ID,
+    const span = async (attributes: Record<string, string>, offsetMs: number) => {
+      const started = new Date(at.getTime() + offsetMs);
+      await seedSpans([
+        {
+          id: randomUUID(),
+          projectId: PROJECT_ID,
           traceId,
-          randomUUID().replaceAll("-", "").slice(0, 16),
-          new Date(at.getTime() + offsetMs),
-          JSON.stringify(attributes),
-        ],
-      );
+          spanId: randomUUID().replaceAll("-", "").slice(0, 16),
+          name: "span",
+          kind: 1,
+          spanClass: "genai",
+          startedAt: started,
+          endedAt: started,
+          durationMs: 1,
+          statusCode: 0,
+          attributes,
+          agentKey: "support-agent",
+        },
+      ]);
+    };
     await span(
       {
         "gen_ai.input.messages": JSON.stringify([
@@ -292,7 +303,7 @@ function jobDeps(port: SandboxBuilderPort, budgets: { repo_builder?: number } = 
     builds: createDrizzleBuildStore(t.db),
     agent: buildAgentOf(t.db),
     tarball: async () => emptyTarball(),
-    traces: spanTraceSource(t.db, () => NOW),
+    traces: spanTraceSource(() => NOW),
     builder: port,
     vms: t.builderVms,
     keys: buildKeys(t.db),
@@ -327,7 +338,7 @@ function drainDeps(runner: ReplayRunner = replay()): BuildDrainDeps {
   return {
     builds: createDrizzleBuildStore(t.db),
     agentKeyOf: agentKeyOf(t.db),
-    traces: spanTraceSource(t.db, () => NOW),
+    traces: spanTraceSource(() => NOW),
     versions: buildVersions(t.db),
     replay: runner,
     organizationOf: async () => ORGANIZATION_ID,
@@ -482,7 +493,7 @@ test("a second push replaces the queued build: one build, the newer commit, one 
     {
       builds: createDrizzleBuildStore(t.db),
       agentKeyOf: agentKeyOf(t.db),
-      traces: spanTraceSource(t.db, () => NOW),
+      traces: spanTraceSource(() => NOW),
       queue: drainDeps().queue,
     },
   );
@@ -669,7 +680,7 @@ test("two queued builds of one agent started at once: only one claims, the other
     {
       builds: createDrizzleBuildStore(t.db),
       agentKeyOf: agentKeyOf(t.db),
-      traces: spanTraceSource(t.db, () => NOW),
+      traces: spanTraceSource(() => NOW),
       queue: drainDeps().queue,
     },
   );

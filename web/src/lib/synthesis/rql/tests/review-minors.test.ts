@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compileRql, RQL_LIMITS } from "../compile";
 import { compileQuery } from "../domain/compile";
+import { printed } from "./test-support";
 
 /** The small findings of the review of the RQL core: each one a refusal or a fixed answer. */
 
@@ -43,9 +44,12 @@ test("a week of time_bucket starts on Monday", async () => {
     { now: NOW },
   );
   assert.ok(result.ok);
-  const origin = /timestamptz '([^']+)'/.exec(result.sql)?.[1];
+  // The origin of the buckets, in Unix milliseconds: a Monday at midnight UTC.
+  const origin = /\((\d+) \+ floor\(/.exec(printed(result).sql)?.[1];
   assert.ok(origin);
-  assert.equal(new Date(origin.replace(" ", "T").replace("+00", "Z")).getUTCDay(), 1);
+  const day = new Date(Number(origin));
+  assert.equal(day.getUTCDay(), 1);
+  assert.equal(day.getUTCHours(), 0);
 });
 
 test("a timestamp that does not exist on the calendar is refused, not moved", async () => {

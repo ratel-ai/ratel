@@ -58,14 +58,14 @@ export function createRqlGate(max: number = RQL_LIMITS.parallelQueriesPerProject
   };
 }
 
-/** Who asks for a place of the RQL pool. An alert rule's query takes a place of the alert kind. */
+/** Who asks for a place of RQL. An alert rule's query takes a place of the alert kind. */
 export interface RqlPlaceOwner {
   organizationId: string;
   projectId: string;
   alert?: boolean;
 }
 
-/** The caps of the places: `total` is the connections of the RQL pool. */
+/** The caps of the places: `total` is the queries the process runs at the same time. */
 export interface RqlPlaceCaps {
   total: number;
   perOrganization: number;
@@ -73,9 +73,8 @@ export interface RqlPlaceCaps {
 }
 
 /**
- * The places of the RQL pool, for all organizations together, in this process. A run holds one
- * from before its connection to its end, so the runs that hold a place never wait for a
- * connection. One organization holds `perOrganization` places at most, and `alertsPerOrganization`
+ * The places of RQL, for all organizations together, in this process. A run holds one from
+ * before its query to its end. One organization holds `perOrganization` places at most, and `alertsPerOrganization`
  * more for its alert rules: fewer than `total`, so at least one place stays for the other organizations.
  *
  * `wait` gives the function that frees the place, or `undefined` when none came free in `waitMs`.

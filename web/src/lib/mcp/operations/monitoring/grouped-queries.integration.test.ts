@@ -32,11 +32,7 @@ before(async () => {
     ["d".repeat(32), "secret", OTHER],
   ];
   for (const [traceId, plan, projectId] of plans) {
-    await insertTrace(m.client, traceId);
-    await m.client.query(
-      "update otel_trace_summaries set project_id = $1, properties = $2 where trace_id = $3",
-      [projectId, JSON.stringify({ plan }), traceId],
-    );
+    await insertTrace(m.client, traceId, 100, false, { projectId, properties: { plan } });
   }
   await m.client.exec(`
     insert into trace_property_keys (project_id, name, state, source, seen_count) values

@@ -13,6 +13,7 @@ import {
   endsAtOnce,
   fromThread,
   idle,
+  printed,
   startedThreads,
   stopClock,
   threadSignals,
@@ -413,7 +414,7 @@ test("the compiler parses in the worker: a query compiles, and twice the same", 
   const first = await fromThread(compileRql(text, { now: NOW }));
   const second = await fromThread(compileRql(text, { now: NOW }));
   assert.ok(first.ok && second.ok);
-  assert.equal(first.sql, second.sql);
+  assert.deepEqual(printed(first), printed(second));
 });
 
 test("a text at the length cap compiles or is refused, and its parse has the deadline parseTimeoutMs", async (t) => {

@@ -3,7 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { ConfigError, getConfig, resetConfigForTests, resolveConfig } from "@/config";
+import {
+  ConfigError,
+  checkClickHouseRequired,
+  getConfig,
+  resetConfigForTests,
+  resolveConfig,
+} from "@/config";
 import { CORE_FLAGS } from "@/lib/contracts/feature-flags";
 
 const dir = mkdtempSync(path.join(tmpdir(), "ratel-config-"));
@@ -124,13 +130,6 @@ test("file only", () => {
   assert.equal(config.database.poolMax, 4);
   assert.equal(config.app.name, "Ratel Staging");
   assert.equal(config.flags.rankingCatalogDrift, true);
-});
-
-test("RQL_DATABASE_URL is the RQL database, unset by default", () => {
-  assert.equal(resolveConfig().database.rqlUrl, undefined);
-  const config = resolveConfig({ env: { RQL_DATABASE_URL: " postgres://rql@replica/ratel " } });
-  assert.equal(config.database.rqlUrl, "postgres://rql@replica/ratel");
-  assert.equal(resolveConfig({ env: { RQL_DATABASE_URL: "" } }).database.rqlUrl, undefined);
 });
 
 test("CONFIG_PATH in the environment names the file", () => {
@@ -259,8 +258,6 @@ test("each flag has its own env var and file key", () => {
     FF_UNIFIED_RUN_STATUS: "1",
     FF_HEALTH_FIXED_WINDOW: "1",
     FF_AGENT_CONNECT: "1",
-    FF_RQL_CLICKHOUSE: "1",
-    FF_RQL_CLICKHOUSE_SHADOW: "1",
     FF_ISOMETRIC_MAP: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
@@ -290,8 +287,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "unifiedRunStatus",
       "healthFixedWindow",
       "agentConnect",
-      "rqlClickhouse",
-      "rqlClickhouseShadow",
       "isometricMap",
     ],
   );
@@ -410,15 +405,16 @@ test("an OIDC issuer without its client or without allowed users fails at boot",
   );
 });
 
-test("CLICKHOUSE_ONLY is off by default and stops the start without CLICKHOUSE_URL", () => {
-  assert.equal(resolveConfig().telemetry.clickhouse.only, false);
-  const error = configErrorOf(() => resolveConfig({ env: { CLICKHOUSE_ONLY: "1" } }));
+test("a server does not start without CLICKHOUSE_URL: the error names the setting", () => {
+  const error = configErrorOf(() => checkClickHouseRequired(resolveConfig()));
   assert.equal(error.path, "telemetry.clickhouse.url");
-  assert.match(error.message, /CLICKHOUSE_ONLY=1 needs CLICKHOUSE_URL/);
-  const on = resolveConfig({
-    env: { CLICKHOUSE_ONLY: "true", CLICKHOUSE_URL: "http://localhost:8123" },
-  }).telemetry.clickhouse;
-  assert.equal(on.only, true);
+  assert.match(
+    error.message,
+    /CLICKHOUSE_URL \(or "telemetry\.clickhouse\.url" in the config file\) is not set/,
+  );
+  assert.doesNotThrow(() =>
+    checkClickHouseRequired(resolveConfig({ env: { CLICKHOUSE_URL: "http://localhost:8123" } })),
+  );
 });
 
 test("ClickHouse is off by default and reads its settings from the environment or the file", () => {

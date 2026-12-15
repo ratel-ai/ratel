@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { ClickHouseClient } from "@clickhouse/client";
 import { openClickHouse } from "@/lib/platform/clickhouse/client";
-import { CLICKHOUSE_SKIP, testClickHouseSettings } from "@/lib/platform/clickhouse/test-support";
+import { testClickHouseSettings } from "@/lib/platform/clickhouse/test-support";
 import { compileRql, type RqlPageFilter } from "../compile";
 import {
   CLICKHOUSE_RQL_SETTINGS,
@@ -17,9 +17,9 @@ import { shapeRows } from "../domain/result";
 
 /**
  * The ClickHouse printer on a ClickHouse server: each RQL function, the page filter, the totals
- * tables and the cell cut give the rows Postgres gives on the same data (the expected rows here
- * are the Postgres answers). The tables stand in for the views of the database `rql`, with the
- * RQL types; the views themselves are RTL-2167. Skips without `TEST_CLICKHOUSE_URL`.
+ * tables and the cell cut give the rows of standard SQL on the same data (the expected rows here
+ * were the answers of Postgres). The tables stand in for the views of the database `rql`, with the
+ * RQL types; the views themselves are RTL-2167.
  */
 
 const NOW = new Date("2026-11-26T00:00:00.000Z");
@@ -36,7 +36,6 @@ const TRACE_COLUMNS = `
   session_id Nullable(String), user_id Nullable(String), properties Map(String, String)`;
 
 before(async () => {
-  if (CLICKHOUSE_SKIP) return;
   database = `rql_test_${randomBytes(6).toString("hex")}`;
   const admin = await openClickHouse(testClickHouseSettings(database), { database: null });
   await admin.command({ query: `CREATE DATABASE ${database}` });
@@ -145,7 +144,6 @@ before(async () => {
 });
 
 after(async () => {
-  if (CLICKHOUSE_SKIP) return;
   await client.command({ query: `DROP DATABASE IF EXISTS ${database}` });
   await client.close();
 });
@@ -357,7 +355,7 @@ const CASES: [string, string, unknown[][], RqlPageFilter?][] = [
 ];
 
 for (const [name, text, expected, filter] of CASES)
-  test(`ClickHouse: ${name}`, { skip: CLICKHOUSE_SKIP }, async () => {
+  test(`ClickHouse: ${name}`, async () => {
     const got = await rows(text, filter);
     assert.equal(got.length, expected.length, JSON.stringify(got));
     for (const [i, row] of got.entries())
@@ -369,7 +367,7 @@ for (const [name, text, expected, filter] of CASES)
       }
   });
 
-test("ClickHouse: a division by zero is an error", { skip: CLICKHOUSE_SKIP }, async () => {
+test("ClickHouse: a division by zero is an error", async () => {
   await assert.rejects(
     rows("select sum(cost_usd) / count_if(service_name = 'none') from traces"),
     (error: unknown) => {
@@ -380,7 +378,7 @@ test("ClickHouse: a division by zero is an error", { skip: CLICKHOUSE_SKIP }, as
   );
 });
 
-test("ClickHouse: a long text and a long list are cut", { skip: CLICKHOUSE_SKIP }, async () => {
+test("ClickHouse: a long text and a long list are cut", async () => {
   const long = "x".repeat(20_000);
   await client.insert({
     table: "events",

@@ -4,12 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { type ConfigOverride, resolveConfig } from "@/config";
-import { OSS_EDITION } from "@/lib/composition/ports";
-import "@/lib/ingest/otlp/clickhouse-write";
-import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
+import { resetConfigForTests } from "@/config";
 import { clickHouseOperations } from "@/lib/mcp/operations/monitoring/clickhouse";
-import { clickHouseReadyForRql, openClickHouse } from "@/lib/platform/clickhouse/client";
+import { openClickHouse } from "@/lib/platform/clickhouse/client";
 import {
   CLICKHOUSE_MIGRATIONS_DIR,
   JOURNAL_TABLE,
@@ -19,7 +16,6 @@ import {
 } from "@/lib/platform/clickhouse/migrate";
 import { checkClickHouseMigrations } from "@/lib/platform/clickhouse/readiness";
 import {
-  CLICKHOUSE_SKIP,
   setClickHouseForWrites,
   testClickHouseSettings,
 } from "@/lib/platform/clickhouse/test-support";
@@ -27,42 +23,36 @@ import { clickHouseWritesEnabled } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { deploymentCanRun } from "@/lib/platform/experimental-features";
-import { RQL_CLICKHOUSE_TABLES } from "../clickhouse/access";
 import { migrateRqlClickHouse } from "../clickhouse/migrate";
-import { chooseRqlEngine } from "../engine";
+import { compileRql } from "../compile";
+import { createRqlGate, runRql } from "../run";
 import { createRqlTestClickHouse, type RqlTestClickHouse } from "./clickhouse-support";
 
 /**
  * A ClickHouse fault cannot stop a deploy (ADR-0025): the migration step logs a refused statement
  * and ends with success after the Postgres migrations, and the app leaves a ClickHouse whose
- * journals lack a file unused (no write, RQL on Postgres) until a new start finds them complete.
+ * journals lack a file unused (no write) until a new start finds them complete. RQL needs the
+ * password of its user: without it, a query fails with an error that names the setting.
  */
 
-const skip = CLICKHOUSE_SKIP;
 const ORG = "22222222-2222-4222-8222-222222222222";
 const P = "11111111-1111-4111-8111-111111111111";
-const SUBJECT = { organizationId: ORG, projectId: P };
 type Db = ReturnType<typeof getDb>;
 
 let ch: RqlTestClickHouse;
 let folder: string;
 
 before(async () => {
-  if (skip) return;
   ch = await createRqlTestClickHouse();
   folder = mkdtempSync(join(tmpdir(), "ratel-ch-migrations-"));
 });
 
 after(async () => {
-  if (skip) return;
   rmSync(folder, { recursive: true, force: true });
   await ch.drop();
 });
 
-test("a ClickHouse that refuses a statement: the step logs clickhouse_migration_failed, applies Postgres and succeeds", {
-  skip,
-}, async () => {
+test("a ClickHouse that refuses a statement: the step logs clickhouse_migration_failed, applies Postgres and succeeds", async () => {
   // The real files, then one whose statement ClickHouse refuses.
   for (const file of readdirSync(CLICKHOUSE_MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"))) {
     copyFileSync(join(CLICKHOUSE_MIGRATIONS_DIR, file), join(folder, file));
@@ -122,9 +112,7 @@ test("a Postgres migration error still fails the step, and ClickHouse is not mig
   assert.equal(clickHouseRan, false);
 });
 
-test("a journal that lacks a file: no ClickHouse write, RQL on Postgres, the status names it; after the migration a new start uses ClickHouse", {
-  skip,
-}, async () => {
+test("a journal that lacks a file: ClickHouse writes are off and the status names it; after the migration a new start turns them on", async () => {
   const db = await setup();
   const settings = { ...ch.telemetry.settings, rqlUser: ch.user, rqlPassword: ch.password };
   const restore = await setClickHouseForWrites(settings);
@@ -139,13 +127,6 @@ test("a journal that lacks a file: no ClickHouse write, RQL on Postgres, the sta
     await checkClickHouseMigrations(settings);
 
     assert.equal(clickHouseWritesEnabled(), false);
-    await insertOtelSpans(P, [span(1)], db);
-    assert.equal(await spansInClickHouse(), 0, "no ClickHouse write");
-    const config = rqlConfig(settings);
-    assert.equal(clickHouseReadyForRql(config.config), false);
-    assert.equal(deploymentCanRun("rqlClickhouse", config.config), false);
-    assert.equal(deploymentCanRun("rqlClickhouseShadow", config.config), false);
-    assert.equal(await chooseRqlEngine(run(), SUBJECT, config), "postgres");
     const status = (await statusOp(db).execute({ projectId: P } as never, { projectId: P })) as {
       data: { migrations: { ready: boolean; missing: { journal: string; file: string }[] } };
     };
@@ -158,10 +139,6 @@ test("a journal that lacks a file: no ClickHouse write, RQL on Postgres, the sta
     await checkClickHouseMigrations(settings);
 
     assert.equal(clickHouseWritesEnabled(), true);
-    await insertOtelSpans(P, [span(2)], db);
-    assert.equal(await spansInClickHouse(), 1, "the new span is written to ClickHouse");
-    assert.equal(clickHouseReadyForRql(config.config), true);
-    assert.equal(await chooseRqlEngine(run(), SUBJECT, config), "clickhouse");
     const ready = (await statusOp(db).execute({ projectId: P } as never, { projectId: P })) as {
       data: { migrations: { ready: boolean; missing: unknown[] } };
     };
@@ -171,6 +148,29 @@ test("a journal that lacks a file: no ClickHouse write, RQL on Postgres, the sta
     );
   } finally {
     await restore();
+  }
+});
+
+test("RQL without CLICKHOUSE_RQL_PASSWORD fails with rql_unavailable, which names the setting", async () => {
+  const saved = process.env.CLICKHOUSE_RQL_PASSWORD;
+  delete process.env.CLICKHOUSE_RQL_PASSWORD;
+  resetConfigForTests();
+  try {
+    const compiled = await compileRql("select count(*) from traces", { now: new Date() });
+    assert.ok(compiled.ok, JSON.stringify(compiled));
+    const result = await runRql(
+      compiled,
+      { projectId: P },
+      { gate: createRqlGate(), observe: async () => {}, organizationOf: async () => ORG },
+    );
+    assert.ok(!result.ok, JSON.stringify(result));
+    assert.equal(result.error.code, "rql_unavailable");
+    assert.match(result.error.message, /CLICKHOUSE_RQL_PASSWORD/);
+    assert.match(result.error.fix, /CLICKHOUSE_RQL_PASSWORD/);
+  } finally {
+    if (saved === undefined) delete process.env.CLICKHOUSE_RQL_PASSWORD;
+    else process.env.CLICKHOUSE_RQL_PASSWORD = saved;
+    resetConfigForTests();
   }
 });
 
@@ -189,31 +189,6 @@ function statusOp(db: Db) {
   return op;
 }
 
-function rqlConfig(settings: ReturnType<typeof testClickHouseSettings>) {
-  const config = resolveConfig({
-    override: {
-      flags: { rqlClickhouse: true },
-      telemetry: { clickhouse: settings },
-    } as ConfigOverride,
-  });
-  return { config, flags: { config, edition: OSS_EDITION, port: undefined, decisions: undefined } };
-}
-
-/** A checked run on `traces`, a table that RQL runs on ClickHouse when the switch is on. */
-function run(): Parameters<typeof chooseRqlEngine>[0] {
-  assert.ok(RQL_CLICKHOUSE_TABLES.includes("traces"));
-  return { table: "traces", alert: false, checked: true };
-}
-
-async function spansInClickHouse(): Promise<number> {
-  const result = await ch.telemetry.client.query({
-    query: "SELECT count() AS n FROM spans FINAL WHERE project_id = {p:String}",
-    query_params: { p: P },
-    format: "JSONEachRow",
-  });
-  return Number(((await result.json()) as { n: string }[])[0]?.n);
-}
-
 async function setup(): Promise<Db> {
   const client = await createMigratedPGlite();
   await client.exec(`
@@ -221,24 +196,4 @@ async function setup(): Promise<Db> {
     insert into projects (id, organization_id, name, slug) values ('${P}', '${ORG}', 'Agent', 'agent');
   `);
   return drizzle(client, { schema }) as unknown as Db;
-}
-
-function span(n: number) {
-  const startedAt = new Date(Date.UTC(2026, 11, 1, 10, 0, n));
-  return {
-    id: `00000000-0000-8000-8000-${n.toString(16).padStart(12, "0")}`,
-    projectId: P,
-    receivedAt: startedAt,
-    traceId: `t${n}`,
-    spanId: n.toString(16).padStart(16, "0"),
-    parentSpanId: null,
-    name: "agent.run",
-    kind: 1,
-    spanClass: "other",
-    startedAt,
-    endedAt: new Date(startedAt.getTime() + 100),
-    durationMs: 100,
-    statusCode: 1,
-    attributes: {},
-  };
 }

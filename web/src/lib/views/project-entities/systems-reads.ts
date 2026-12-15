@@ -1,15 +1,12 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { sql } from "drizzle-orm";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
-import type { getDb } from "@/lib/platform/db/client";
 import { chTime, readRows } from "./clickhouse-read";
 import type { EntityWindow } from "./queries";
 
 /**
  * The systems of the Overview map that are not agents or MCP servers, read from the spans: the
  * LLM providers (the `llm_call` spans by `provider_name`) and the MCP clients (the provided MCP
- * spans by `mcp_client`, FCI-90). Each read has a Postgres and a ClickHouse form with the same
- * rows; `topology-reads.ts` picks the store.
+ * spans by `mcp_client`, FCI-90), over `spans FINAL` in ClickHouse.
  *
  * The agent of an LLM call is the span's own, else its caller's. The reads return raw keys: the
  * map applies the merges of the agents.
@@ -53,52 +50,16 @@ export interface SystemsRows {
 
 export type SystemsSource = (projectId: string, window: EntityWindow) => Promise<SystemsRows>;
 
-type ReadDb = Pick<ReturnType<typeof getDb>, "execute">;
-
 /** The read limit of each grouping: far more than the map draws. */
 const MAX_ROWS = 2_000;
 
-/**
- * The systems rows from Postgres, or from ClickHouse when the trace reads use it
- * (`telemetryReadClient`, as `listAgentMcpCalls`): with ClickHouse as the only store, Postgres
- * holds no span.
- */
-export function postgresSystems(db: ReadDb): SystemsSource {
-  return async (projectId, window) => {
-    const client = await telemetryReadClient();
-    if (client) return clickHouseSystems(client)(projectId, window);
-    const scope = sql`s.project_id = ${projectId}
-      and s.started_at >= ${window.since.toISOString()}::timestamptz
-      and s.started_at < ${window.until.toISOString()}::timestamptz`;
-    const failed = sql`(s.status_code = 2 or s.attributes ? 'error.type')`;
-    const [providers, providerCalls, clients] = await Promise.all([
-      db.execute(sql`
-        select s.provider_name as provider, count(*)::int as calls,
-          (count(*) filter (where ${failed}))::int as errors,
-          coalesce(percentile_cont(0.95) within group (order by s.duration_ms), 0)::float8 as p95_ms
-        from otel_spans s
-        where ${scope} and s.span_class = 'llm_call' and s.provider_name is not null
-        group by 1 order by calls desc, provider limit ${MAX_ROWS}`),
-      db.execute(sql`
-        select coalesce(s.agent_key, s.caller_agent_key) as agent, s.provider_name as provider,
-          count(*)::int as calls, (count(*) filter (where ${failed}))::int as errors,
-          sum(s.cost_usd)::float8 as cost
-        from otel_spans s
-        where ${scope} and s.span_class = 'llm_call' and s.provider_name is not null
-        group by 1, 2 order by calls desc, provider limit ${MAX_ROWS}`),
-      db.execute(sql`
-        select s.mcp_client as client, s.mcp_server as server, count(*)::int as calls,
-          (count(*) filter (where ${failed}))::int as errors
-        from otel_spans s
-        where ${scope} and s.mcp_server is not null and s.mcp_role = 'provided'
-          and s.mcp_client is not null
-        group by 1, 2 order by calls desc, client, server limit ${MAX_ROWS}`),
-    ]);
-    return systemsOf(rowsOf(providers), rowsOf(providerCalls), rowsOf(clients));
-  };
+/** The systems rows of the project, from ClickHouse: the only store of the spans. */
+export function listSystems(): SystemsSource {
+  return async (projectId, window) =>
+    clickHouseSystems(await telemetryReadClient())(projectId, window);
 }
 
-/** The systems rows from ClickHouse: the same groupings over `spans FINAL`. */
+/** The systems rows from ClickHouse: the groupings over `spans FINAL`. */
 export function clickHouseSystems(client: ClickHouseClient): SystemsSource {
   return async (projectId, window) => {
     const params = {
@@ -184,8 +145,4 @@ function systemsOf(
       errors: Number(row.errors),
     })),
   };
-}
-
-function rowsOf(result: unknown): RawRow[] {
-  return (Array.isArray(result) ? result : (result as { rows: RawRow[] }).rows) as RawRow[];
 }

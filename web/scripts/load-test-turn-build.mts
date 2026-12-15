@@ -15,7 +15,8 @@
  * stored by `insertTraceEvents`, the write path of the runtime-events route. The builds call
  * `buildProjectTraceTurns` with its production queries; only the follow-up enqueue and the
  * telemetry are stubbed. When the senders are done, builds run until one reads
- * nothing. Refuses a database that is not on this machine: it deletes the project's rows.
+ * nothing. Refuses a database that is not on this machine: it deletes the project's rows (the
+ * trace events in the ClickHouse of `CLICKHOUSE_URL`, their only store).
  */
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -43,15 +44,26 @@ const { parseTraceEvents } = await import("@/lib/ingest/trace-events/parse");
 const { insertTraceEvents } = await import("@/lib/ingest/trace-events/queries");
 const { buildProjectTraceTurns } = await import("@/lib/ledger/turns/build-job");
 const { LOCAL_ORGANIZATION_ID: ORG } = await import("@/lib/adapters/oss/session");
+const { onlyClient } = await import("@/lib/platform/clickhouse/only");
+const { checkClickHouseMigrations } = await import("@/lib/platform/clickhouse/readiness");
 
 assertLocalDatabase("run the turn build load test");
 const db = getDb();
 const PROJECT = "cccccccc-0000-4000-8000-000000000013";
 
 await db.execute(sql`delete from projects where id = ${PROJECT}`);
-for (const table of ["trace_turn_steps", "trace_turns", "trace_event_hits", "trace_events"]) {
-  // clickhouse-write: the cleanup of a local load test; it never writes ClickHouse.
+for (const table of ["trace_turn_steps", "trace_turns"]) {
+  // clickhouse-write: the cleanup of a local load test; the turns have no ClickHouse rows.
   await db.execute(sql`delete from ${sql.identifier(table)} where project_id = ${PROJECT}`);
+}
+// The trace events are in ClickHouse, their only store: the project's rows of an earlier run go.
+await checkClickHouseMigrations();
+const clickHouse = await onlyClient();
+for (const table of ["trace_event_hits", "trace_events", "tool_calls"]) {
+  await clickHouse.command({
+    query: `DELETE FROM ${table} WHERE project_id = {project:String}`,
+    query_params: { project: PROJECT },
+  });
 }
 await db.execute(
   sql`insert into projects (id, organization_id, name, slug) values (${PROJECT}, ${ORG}, 'Turn build load', 'turn-build-load')`,
@@ -125,27 +137,49 @@ const liveBuilds = buildMs.length;
 // The builds that ingest asks for after the last commits, until one reads nothing.
 while ((await build()).pages > 0) {}
 
-const [counts] = (
+// The sessions and their newest receipt time from ClickHouse, the turns from Postgres.
+const sessions = new Map(
+  (
+    (await (
+      await clickHouse.query({
+        query: `SELECT session_id, toUnixTimestamp64Milli(max(received_at)) AS last_ms
+          FROM trace_events FINAL
+          WHERE project_id = {project:String} AND is_deleted = 0 AND session_id IS NOT NULL
+          GROUP BY session_id`,
+        query_params: { project: PROJECT },
+        format: "JSONEachRow",
+      })
+    ).json()) as { session_id: string; last_ms: string }[]
+  ).map((row) => [row.session_id, Number(row.last_ms)]),
+);
+const turns = (
   (await db.execute(sql`
-    select
-      (select count(distinct session_id)::int from trace_events where project_id = ${PROJECT}) as runs,
-      (select count(distinct e.session_id)::int from trace_events e
-        where e.project_id = ${PROJECT}
-          and not exists (select 1 from trace_turns t
-            where t.project_id = e.project_id and t.session_id = e.session_id)) as without_turn,
-      (select round(percentile_cont(0.5) within group (order by d))::int from (
-        select extract(epoch from (t.created_at - max(e.received_at))) * 1000 as d
-        from trace_turns t join trace_events e
-          on e.project_id = t.project_id and e.session_id = t.session_id
-        where t.project_id = ${PROJECT} group by t.id) s) as turn_lag_p50_ms,
-      (select round(percentile_cont(0.95) within group (order by d))::int from (
-        select extract(epoch from (t.created_at - max(e.received_at))) * 1000 as d
-        from trace_turns t join trace_events e
-          on e.project_id = t.project_id and e.session_id = t.session_id
-        where t.project_id = ${PROJECT} group by t.id) s) as turn_lag_p95_ms`)) as unknown as {
-    rows: Array<Record<string, number>>;
+    select session_id, (extract(epoch from created_at) * 1000)::float8 as created_ms
+    from trace_turns where project_id = ${PROJECT}`)) as unknown as {
+    rows: Array<{ session_id: string | null; created_ms: number }>;
   }
 ).rows;
+const turned = new Set(turns.map((turn) => turn.session_id));
+const lags = turns
+  .flatMap((turn) => {
+    const last = turn.session_id === null ? undefined : sessions.get(turn.session_id);
+    return last === undefined ? [] : [turn.created_ms - last];
+  })
+  .sort((a, b) => a - b);
+const percentile = (p: number) => {
+  if (lags.length === 0) return null;
+  // As `percentile_cont`: linear between the two nearest values.
+  const at = p * (lags.length - 1);
+  const low = lags[Math.floor(at)] ?? 0;
+  const high = lags[Math.ceil(at)] ?? low;
+  return Math.round(low + (high - low) * (at - Math.floor(at)));
+};
+const counts = {
+  runs: sessions.size,
+  without_turn: [...sessions.keys()].filter((session) => !turned.has(session)).length,
+  turn_lag_p50_ms: percentile(0.5),
+  turn_lag_p95_ms: percentile(0.95),
+};
 
 const sorted = [...buildMs].sort((a, b) => a - b);
 const pct = (p: number) => Math.round(sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? 0);

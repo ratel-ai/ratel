@@ -18,10 +18,10 @@ import type { TurnEventHit } from "../types";
 import type { TurnEventPageRow } from "./queries";
 
 /**
- * The ledger's reads of trace events on ClickHouse, with `telemetry.clickhouse.only` (RTL-2271):
- * Postgres then holds no `trace_events` row. The ledger itself (`trace_turns`, `trace_turn_steps`,
- * the build cursor) stays in Postgres. Each read gives what its Postgres read in `queries.ts`,
- * `closed-turns.ts`, `sources.ts` or `clickhouse-write.ts` gives.
+ * The ledger's reads of trace events on ClickHouse, their only store (RTL-2271): Postgres holds
+ * no `trace_events` row. The ledger itself (`trace_turns`, `trace_turn_steps`, the build cursor)
+ * stays in Postgres. The readers are `queries.ts`, `closed-turns.ts`, `sources.ts` and
+ * `clickhouse-write.ts`.
  *
  * A cursor or a horizon is Postgres text (`received_at::text`, with its microseconds and its zone);
  * ClickHouse reads it with `parseDateTime64BestEffort`, so no microsecond is lost on the way. A

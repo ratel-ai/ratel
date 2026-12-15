@@ -8,6 +8,7 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -113,18 +114,24 @@ async function ingest(text: ExportText): Promise<StoredRow[]> {
       routeDeps(db),
     );
     assert.equal(res.status, 202);
-    const { rows } = await client.query<StoredRow>(
-      `select type, span_id, payload ->> 'prompt' as prompt, payload ->> 'agent' as agent,
-              error_message
-         from trace_events where ingest_source = 'otlp' order by type, span_id`,
+    return await chTestRows<StoredRow>(
+      `SELECT type, span_id, ${PROMPT} AS prompt, ${AGENT} AS agent, error_message
+         FROM trace_events FINAL WHERE ingest_source = 'otlp' ORDER BY type, span_id`,
     );
-    return rows;
   } finally {
     await client.close();
   }
 }
 
+/** `payload ->> 'key'` on the ClickHouse payload (JSON text). */
+const payloadText = (key: string) =>
+  `if(JSONHas(payload, '${key}') AND JSONType(payload, '${key}') != 'Null', JSONExtractString(payload, '${key}'), NULL)`;
+const PROMPT = payloadText("prompt");
+const AGENT = payloadText("agent");
+
 async function setup(): Promise<{ client: PGlite; db: Db }> {
+  // The trace events are stored in ClickHouse: every run starts with empty tables.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug)

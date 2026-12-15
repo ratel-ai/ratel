@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import pg from "pg";
+import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 import { MIGRATIONS_DIR } from "@/lib/platform/db/test-support";
 import type { EnvelopeConsumer } from "../port/envelope-queue";
 import {
@@ -21,9 +22,10 @@ import { createKafkaClient } from "./client";
 /**
  * The whole path of a self-hoster with Kafka (ADR-0010), in one process as `APP_ROLE=all` runs it: the
  * real routes with `INGEST_KAFKA_WRITE=1` publish the three signals, and the consumer that
- * `instrumentation-node.ts` starts for this role stores them in Postgres. Every setting comes from the
- * environment, as in the self-hosting guide (docs/self-hosting/kafka.md). Needs `TEST_KAFKA_BROKERS`
- * and `TEST_POSTGRES_URL` (a server on which databases can be made).
+ * `instrumentation-node.ts` starts for this role stores them: the trace data in ClickHouse (ADR-0025),
+ * the rejects in Postgres. Every setting comes from the environment, as in the self-hosting guide
+ * (docs/self-hosting/kafka.md). Needs `TEST_KAFKA_BROKERS`, `TEST_POSTGRES_URL` (a server on which
+ * databases can be made) and `TEST_CLICKHOUSE_URL` (the test preload points the app at it).
  */
 const brokers = process.env.TEST_KAFKA_BROKERS;
 const server = process.env.TEST_POSTGRES_URL;
@@ -133,6 +135,14 @@ if (!brokers || !server) {
     return rows[0].n;
   }
 
+  /** The rows of a table of the trace data in the test process's ClickHouse. */
+  async function chCount(table: string, projectId: string): Promise<number> {
+    const [{ n }] = await chTestRows<{ n: number }>(
+      `SELECT toInt32(count()) AS n FROM ${table} WHERE toString(project_id) = '${projectId}'`,
+    );
+    return n;
+  }
+
   async function until(condition: () => Promise<boolean>, ms: number): Promise<boolean> {
     const deadline = Date.now() + ms;
     while (Date.now() < deadline) {
@@ -171,9 +181,9 @@ if (!brokers || !server) {
 
       const stored = await until(
         async () =>
-          (await count("otel_spans", projectId)) > 0 &&
-          (await count("otel_logs", projectId)) > 0 &&
-          (await count("trace_events", projectId)) > 0 &&
+          (await chCount("spans", projectId)) > 0 &&
+          (await chCount("logs", projectId)) > 0 &&
+          (await chCount("trace_events", projectId)) > 0 &&
           (await count("trace_event_rejects", projectId)) > 0,
         60_000,
       );

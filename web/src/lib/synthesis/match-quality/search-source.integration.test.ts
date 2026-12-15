@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import type { BuildableTraceEvent } from "@/lib/ingest/trace-events/clickhouse-write";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite, organizations } from "@/lib/platform/db/test-support";
@@ -24,7 +25,11 @@ test("only projects with a search that has text and an event time inside the win
   await db
     .insert(projects)
     .values(ids.map((id, i) => ({ id, organizationId: ORG, name: `P${i}`, slug: `p${i}` })));
-  const event = (projectId: string, n: number, over: Partial<typeof traceEvents.$inferInsert>) => ({
+  const event = (
+    projectId: string,
+    n: number,
+    over: Partial<BuildableTraceEvent>,
+  ): BuildableTraceEvent => ({
     id: `33333333-3333-4333-8333-33333333333${n}`,
     projectId,
     type: "search",
@@ -35,7 +40,8 @@ test("only projects with a search that has text and an event time inside the win
     payload: {},
     ...over,
   });
-  await db.insert(traceEvents).values([
+  // The events are in ClickHouse (the test preload gives this process its own database).
+  await seedTraceEvents([
     event(IN_WINDOW, 1, {}),
     event(OUT_OF_WINDOW, 2, {
       occurredAt: new Date("2026-09-01T00:00:00Z"),

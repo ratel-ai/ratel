@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
 import { LOCAL_ORGANIZATION_ID } from "@/lib/adapters/oss/session";
 import { seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
 import { insertOtelLogs, insertOtelSpans } from "@/lib/ingest/otlp/queries";
@@ -17,22 +16,13 @@ import {
   loadRunTraceTurns,
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
-import { telemetryReadStore, withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
-import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
-import {
-  CLICKHOUSE_SKIP,
-  createTestClickHouse,
-  setClickHouseForWrites,
-  type TestClickHouse,
-} from "@/lib/platform/clickhouse/test-support";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import "@/lib/ingest/otlp/clickhouse-write";
-import "@/lib/ingest/trace-events/clickhouse-write";
 import "@/lib/ledger/turns/clickhouse-write";
-import "@/lib/synthesis/traces/clickhouse-write";
 import { listAttributeKeys } from "@/lib/synthesis/traces/attribute-keys";
+import { receiveSpansAt } from "@/lib/synthesis/traces/clickhouse-test-reads";
 import { type EventCursor, listProjectEvents } from "@/lib/synthesis/traces/events-queries";
 import { getPropertyFacets } from "@/lib/synthesis/traces/property-facets";
 import { getTraceAggregates, listTraces } from "@/lib/synthesis/traces/queries";
@@ -46,14 +36,14 @@ import {
   getSpansAggregate,
 } from "@/lib/synthesis/traces-sessions/tab-aggregates";
 import type { SessionsFilter } from "@/lib/synthesis/traces-sessions/view";
+import { clearTraceData, traceClickHouse } from "./test-support";
 
 /**
- * The trace reads beyond `queries.ts` give the same rows from ClickHouse as from Postgres
- * (ADR-0025): the Logs tab, the runs list's tools and asks, the attribute keys, the property and
- * trace filter facets, the Sessions list, the tab summaries, and the trace list and aggregates
- * filtered by commit. The Site Copilot seed, a few traces with properties, log records and commits
- * go to Postgres (PGlite) and, by the dual write, to ClickHouse; each read runs on both stores.
- * Against `TEST_CLICKHOUSE_URL`; without it, only the switch test runs.
+ * The trace reads beyond `queries.ts` on ClickHouse (ADR-0025): the Logs tab, the runs list's
+ * tools and asks, the attribute keys, the property and trace filter facets, the Sessions list, the
+ * tab summaries, and the trace list and aggregates filtered by commit. The Site Copilot seed and a
+ * few traces with properties and log records go to the test process's ClickHouse by the app's
+ * writers; the commits and the turn ledger are in Postgres (PGlite).
  */
 
 const ORG = LOCAL_ORGANIZATION_ID;
@@ -66,18 +56,13 @@ const SHA_B = "b".repeat(40);
 
 type Db = ReturnType<typeof getDb>;
 
-const skip = CLICKHOUSE_SKIP;
-let ch: TestClickHouse;
-let restore: () => Promise<void>;
 let db: Db;
 let pglite: { close(): Promise<void> };
 let projectId: string;
 let traceIds: string[];
 
 before(async () => {
-  if (skip) return;
-  ch = await createTestClickHouse();
-  restore = await setClickHouseForWrites(ch.settings);
+  await clearTraceData();
   const client = await createMigratedPGlite();
   pglite = client;
   await client.exec(`insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme')`);
@@ -88,16 +73,19 @@ before(async () => {
   );
   projectId = seeded.projectId;
   await seedExtras(projectId);
+  // The sweep reads a span once it is a minute old: the seed's spans were received now.
+  await receiveSpansAt(new Date(Date.now() - 120_000), projectId);
   for (let i = 0; i < 50; i += 1) {
     const refreshed = await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
     if (refreshed.caughtUp) break;
   }
   await buildTurns(projectId);
   traceIds = (
-    await db.execute<{ trace_id: string }>(
-      sql`select distinct trace_id from otel_spans where project_id = ${projectId} order by trace_id`,
+    await chRows<{ trace_id: string }>(
+      traceClickHouse(),
+      ch`SELECT DISTINCT trace_id FROM spans FINAL WHERE project_id = ${projectId} ORDER BY trace_id`,
     )
-  ).rows.map((row) => row.trace_id);
+  ).map((row) => row.trace_id);
   // The commits of three traces: two of A (one named by a tag), one of B.
   await db.execute(sql`insert into trace_commits (project_id, trace_id, sha, source, confidence, ref)
     values (${projectId}, ${traceIds[0]}, ${SHA_A}, 'release_tag', 1, 'v1.0'),
@@ -106,32 +94,11 @@ before(async () => {
 });
 
 after(async () => {
-  if (skip) return;
-  await restore();
-  await ch.drop();
   // An open PGlite keeps the test process running.
   await pglite.close();
 });
 
-test("without a ClickHouse URL each reader reads Postgres", () => {
-  const saved = process.env.CLICKHOUSE_URL;
-  setClickHouseReadinessForTest(true);
-  try {
-    delete process.env.CLICKHOUSE_URL;
-    resetConfigForTests();
-    assert.equal(
-      withTelemetryReads("clickhouse", () => telemetryReadStore()),
-      "postgres",
-    );
-  } finally {
-    if (saved === undefined) delete process.env.CLICKHOUSE_URL;
-    else process.env.CLICKHOUSE_URL = saved;
-    resetConfigForTests();
-    setClickHouseReadinessForTest(!skip);
-  }
-});
-
-test("the seed reached both stores", { skip }, async () => {
+test("the seed is stored", async () => {
   assert.ok(traceIds.length >= 10, `${traceIds.length} traces`);
   const turns = await db.execute<{ n: number }>(
     sql`select count(*)::int as n from trace_turns where project_id = ${projectId} and session_id is not null`,
@@ -139,7 +106,7 @@ test("the seed reached both stores", { skip }, async () => {
   assert.ok((turns.rows[0]?.n ?? 0) > 0, "the ledger has turns");
 });
 
-test("the Logs tab is the same from both stores", { skip }, async () => {
+test("the Logs tab reads", async () => {
   const cases = [
     {},
     WINDOW,
@@ -149,7 +116,7 @@ test("the Logs tab is the same from both stores", { skip }, async () => {
     { since: new Date(ANCHOR - 86_400_000), until: WINDOW.until },
   ];
   for (const options of cases) {
-    const page = await same(`listProjectEvents ${JSON.stringify(options)}`, () =>
+    const page = await read(`listProjectEvents ${JSON.stringify(options)}`, () =>
       listProjectEvents(projectId, options, db),
     );
     assert.ok(Object.keys(options).length > 0 || page.items.length >= 5, "the records are read");
@@ -158,7 +125,7 @@ test("the Logs tab is the same from both stores", { skip }, async () => {
   let cursor: EventCursor | undefined;
   let pages = 0;
   do {
-    const page = await same(`listProjectEvents page ${pages}`, () =>
+    const page = await read(`listProjectEvents page ${pages}`, () =>
       listProjectEvents(projectId, { limit: 2, cursor }, db),
     );
     cursor = page.nextCursor ?? undefined;
@@ -167,31 +134,31 @@ test("the Logs tab is the same from both stores", { skip }, async () => {
   assert.ok(pages >= 3, `${pages} pages`);
 });
 
-test("the runs list's tools and asks are the same from both stores", { skip }, async () => {
-  const tools = await same("listRunTools", () => listRunTools(projectId, traceIds, db));
+test("the runs list's tools and asks read", async () => {
+  const tools = await read("listRunTools", () => listRunTools(projectId, traceIds, db));
   assert.ok(
     [...tools.values()].some((list) => list.length > 0),
     "a run called a tool",
   );
-  await same("listRunAsks", () => listRunAsks(projectId, traceIds, db));
-  await same("listRunTools none", () => listRunTools(projectId, ["no-such-trace"], db));
+  await read("listRunAsks", () => listRunAsks(projectId, traceIds, db));
+  await read("listRunTools none", () => listRunTools(projectId, ["no-such-trace"], db));
 });
 
-test("the attribute keys are the same from both stores", { skip }, async () => {
-  const keys = await same("listAttributeKeys", () => listAttributeKeys(projectId, WINDOW, db));
+test("the attribute keys read", async () => {
+  const keys = await read("listAttributeKeys", () => listAttributeKeys(projectId, WINDOW, db));
   assert.ok(keys.keys.length > 5, `${keys.keys.length} keys`);
-  await same("listAttributeKeys 5", () => listAttributeKeys(projectId, WINDOW, db, { keys: 5 }));
-  await same("listAttributeKeys empty window", () =>
+  await read("listAttributeKeys 5", () => listAttributeKeys(projectId, WINDOW, db, { keys: 5 }));
+  await read("listAttributeKeys empty window", () =>
     listAttributeKeys(projectId, { since: new Date(0), until: new Date(1) }, db),
   );
 });
 
-test("the property and trace filter facets are the same from both stores", { skip }, async () => {
-  const properties = await same("getPropertyFacets", () =>
+test("the property and trace filter facets read", async () => {
+  const properties = await read("getPropertyFacets", () =>
     getPropertyFacets(projectId, ["release", "plan", "missing"], WINDOW, db),
   );
   assert.equal(properties.plan?.length, 2);
-  await same("getPropertyFacets 1", () =>
+  await read("getPropertyFacets 1", () =>
     getPropertyFacets(projectId, ["plan"], { since: WINDOW.since }, db, 1),
   );
   for (const options of [
@@ -201,7 +168,7 @@ test("the property and trace filter facets are the same from both stores", { ski
     { entities: true, releases: true },
   ]) {
     for (const window of [WINDOW, LAST_DAYS, {}]) {
-      const facets = await same(`getTraceFilterFacets ${JSON.stringify({ options, window })}`, () =>
+      const facets = await read(`getTraceFilterFacets ${JSON.stringify({ options, window })}`, () =>
         getTraceFilterFacets(projectId, window, db, undefined, options),
       );
       assert.ok(facets.model.length > 0, "models");
@@ -213,10 +180,10 @@ test("the property and trace filter facets are the same from both stores", { ski
       }
     }
   }
-  await same("getTraceFilterFacets 2", () => getTraceFilterFacets(projectId, WINDOW, db, 2));
+  await read("getTraceFilterFacets 2", () => getTraceFilterFacets(projectId, WINDOW, db, 2));
 });
 
-test("the Sessions list is the same from both stores", { skip }, async () => {
+test("the Sessions list reads", async () => {
   const facets = await getTraceFilterFacets(projectId, WINDOW, db);
   const cases: { filter: SessionsFilter; traces?: TraceFilter }[] = [
     { filter: "all" },
@@ -233,7 +200,7 @@ test("the Sessions list is the same from both stores", { skip }, async () => {
     let cursor: string | null = null;
     let pages = 0;
     do {
-      const page = await same(`listSessionList ${JSON.stringify(options)} ${pages}`, () =>
+      const page = await read(`listSessionList ${JSON.stringify(options)} ${pages}`, () =>
         listSessionList(projectId, { ...options, cursor, limit: 4, now: NOW }, db),
       );
       if (options.filter === "all" && !options.traces) sessions += page.items.length;
@@ -244,9 +211,7 @@ test("the Sessions list is the same from both stores", { skip }, async () => {
   assert.ok(sessions >= 4, `${sessions} sessions`);
 });
 
-test("RTL-25: a time range gives the same Sessions list and summary on both stores", {
-  skip,
-}, async () => {
+test("RTL-25: a time range gives the Sessions list and its summary", async () => {
   // Exact instants inside hours (the picker's exact and relative ranges), a day range, and a
   // range with nothing in it. A session is in a range by its last activity, on both stores.
   const ranges = [
@@ -265,7 +230,7 @@ test("RTL-25: a time range gives the same Sessions list and summary on both stor
       let cursor: string | null = null;
       let pages = 0;
       do {
-        const page = await same(`listSessionList ${filter} ${JSON.stringify(range)} ${pages}`, () =>
+        const page = await read(`listSessionList ${filter} ${JSON.stringify(range)} ${pages}`, () =>
           listSessionList(projectId, { filter, ...range, cursor, limit: 2, now: NOW }, db),
         );
         ids.push(...page.items.map((row) => row.id));
@@ -281,17 +246,17 @@ test("RTL-25: a time range gives the same Sessions list and summary on both stor
       } while (cursor && pages < 30);
       assert.equal(new Set(ids).size, ids.length, "no session repeats across pages");
       if (filter === "all") {
-        const summary = await same(`getSessionsAggregate ${JSON.stringify(range)}`, () =>
+        const summary = await read(`getSessionsAggregate ${JSON.stringify(range)}`, () =>
           getSessionsAggregate(projectId, { ...range, volumeBucket: "hour" }, db),
         );
         assert.equal(summary.count, ids.length, "the summary counts the listed sessions");
         inSome += ids.length;
       }
     }
-    const turns = await same(`listTraces summaryWindow ${JSON.stringify(range)}`, () =>
+    const turns = await read(`listTraces summaryWindow ${JSON.stringify(range)}`, () =>
       listTraces(projectId, { ...range, summaryWindow: true }, db),
     );
-    await same(`getTraceAggregates summaryWindow ${JSON.stringify(range)}`, () =>
+    await read(`getTraceAggregates summaryWindow ${JSON.stringify(range)}`, () =>
       getTraceAggregates(projectId, { ...range, summaryWindow: true }, db),
     );
     for (const row of turns.items) {
@@ -301,31 +266,31 @@ test("RTL-25: a time range gives the same Sessions list and summary on both stor
         "turn in range",
       );
     }
-    await same(`getSpansAggregate ${JSON.stringify(range)}`, () =>
+    await read(`getSpansAggregate ${JSON.stringify(range)}`, () =>
       getSpansAggregate(projectId, { ...range, volumeBucket: "hour" }, db),
     );
-    await same(`getLogsAggregate ${JSON.stringify(range)}`, () =>
-      getLogsAggregate(projectId, { ...range, volumeBucket: "hour" }, db),
+    await read(`getLogsAggregate ${JSON.stringify(range)}`, () =>
+      getLogsAggregate(projectId, { ...range, volumeBucket: "hour" }),
     );
-    await same(`listProjectEvents ${JSON.stringify(range)}`, () =>
+    await read(`listProjectEvents ${JSON.stringify(range)}`, () =>
       listProjectEvents(projectId, range, db),
     );
   }
   assert.ok(inSome > 0, "some range holds sessions");
 });
 
-test("the tab summaries are the same from both stores", { skip }, async () => {
+test("the tab summaries read", async () => {
   for (const window of [WINDOW, LAST_DAYS]) {
     for (const volumeBucket of ["day", "hour"] as const) {
       const options = { ...window, volumeBucket };
-      const sessions = await same(`getSessionsAggregate ${JSON.stringify(options)}`, () =>
+      const sessions = await read(`getSessionsAggregate ${JSON.stringify(options)}`, () =>
         getSessionsAggregate(projectId, options, db),
       );
-      const spans = await same(`getSpansAggregate ${JSON.stringify(options)}`, () =>
+      const spans = await read(`getSpansAggregate ${JSON.stringify(options)}`, () =>
         getSpansAggregate(projectId, options, db),
       );
-      const logs = await same(`getLogsAggregate ${JSON.stringify(options)}`, () =>
-        getLogsAggregate(projectId, options, db),
+      const logs = await read(`getLogsAggregate ${JSON.stringify(options)}`, () =>
+        getLogsAggregate(projectId, options),
       );
       if (window === WINDOW) {
         assert.ok(sessions.count > 0 && spans.count > 0 && logs.count > 0, "each tab counts");
@@ -334,19 +299,19 @@ test("the tab summaries are the same from both stores", { skip }, async () => {
   }
 });
 
-test("the trace list and aggregates filter by commit on both stores", { skip }, async () => {
+test("the trace list and aggregates filter by commit", async () => {
   for (const traces of [
     { commits: [SHA_A] },
     { commits: [SHA_B, "c".repeat(40)] },
     { commits: ["d".repeat(40)] },
     { and: [{ commits: [SHA_A] }, { commits: [SHA_B] }] },
   ] satisfies TraceFilter[]) {
-    const page = await same(`listTraces ${JSON.stringify(traces)}`, () =>
+    const page = await read(`listTraces ${JSON.stringify(traces)}`, () =>
       listTraces(projectId, { ...WINDOW, traces }, db),
     );
     const expected = traces.commits?.includes(SHA_A) ? 2 : traces.commits?.includes(SHA_B) ? 1 : 0;
     assert.equal(page.items.length, expected, JSON.stringify(traces));
-    await same(`getTraceAggregates ${JSON.stringify(traces)}`, () =>
+    await read(`getTraceAggregates ${JSON.stringify(traces)}`, () =>
       getTraceAggregates(projectId, { ...WINDOW, traces }, db),
     );
   }
@@ -354,30 +319,13 @@ test("the trace list and aggregates filter by commit on both stores", { skip }, 
 
 // --- helpers ----------------------------------------------------------------------------------
 
-/** Runs `read` on Postgres and on ClickHouse, asserts the two are equal and returns it. */
-async function same<T>(label: string, read: () => Promise<T>): Promise<T> {
-  const pg = await withTelemetryReads("postgres", read);
-  const fromCh = await withTelemetryReads("clickhouse", read);
-  assert.deepEqual(normal(fromCh), normal(pg), label);
-  return pg;
-}
-
-/** Numbers to 9 significant digits, Maps as sorted entries: what may differ only by the float sum order. */
-function normal(value: unknown): unknown {
-  if (typeof value === "number") return Number(value.toPrecision(9));
-  if (value instanceof Date) return value.toISOString();
-  if (value instanceof Map) {
-    return [...value.entries()].sort(([a], [b]) => String(a).localeCompare(String(b))).map(normal);
+/** Runs `query`; a failing ClickHouse query fails the test with `label`. */
+async function read<T>(label: string, query: () => Promise<T>): Promise<T> {
+  try {
+    return await query();
+  } catch (error) {
+    throw new Error(label, { cause: error });
   }
-  if (Array.isArray(value)) return value.map(normal);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, item]) => item !== undefined)
-        .map(([key, item]) => [key, normal(item)]),
-    );
-  }
-  return value;
 }
 
 /** The ledger build of the seed, run on the test database, then its idle turns closed. */

@@ -1,11 +1,11 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
+import type { ClickHouseClient } from "@clickhouse/client";
+import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
-import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import {
   chAgentKeyProfiles,
+  chKeyRelations,
   chPendingTraces,
   chUnversionedTraces,
   chVersionedTraces,
@@ -16,7 +16,6 @@ import { codeAgents } from "../code-agents/schema";
 import { githubEvents } from "../events/schema";
 import { projectRepositories, repositoryCommits } from "../schema";
 import type { LinkAgentsDeps } from "./link-agents";
-import { USABLE_VERSION_SQL } from "./release-tags";
 import { codeAgentLinkConflicts, codeAgentLinks, traceCommits } from "./schema";
 import type {
   LinkedRepository,
@@ -35,12 +34,6 @@ type Db = Pick<
 const MAX_AGENT_KEYS = 200;
 /** The most deployments, and the most pushes, one inference reads per repository. */
 const MAX_COMMIT_EVENTS = 200;
-/** OpenTelemetry's VCS key, which the SDKs set on each span or on the resource. */
-const COMMIT_ATTRIBUTE = "vcs.ref.head.revision";
-/** OpenTelemetry's release key, on the resource: ingest keeps it in each span's `attributes`. */
-const VERSION_ATTRIBUTE = "service.version";
-/** The namespace of the service, which can name a monorepo's tags as the service name does. */
-const NAMESPACE_ATTRIBUTE = "service.namespace";
 
 /** The sources that `insert` replaces, weakest first (`schema.ts`); `manual` is not one. */
 const SOURCE_STRENGTH = sql.raw(`'{inferred,deployment,release_tag,attribute}'`);
@@ -70,119 +63,26 @@ export function traceCommitStore(
 
     async pendingTraces(projectId, since, limit): Promise<PendingTrace[]> {
       const client = await telemetryReadClient();
-      if (client)
-        return pageThrough(
-          (offset, size) => chPendingTraces(client, projectId, since, offset, size),
-          (rows) => withWeakCommit(db, projectId, rows, ["inferred", "deployment", "release_tag"]),
-          limit,
-        );
-      // The span attribute itself, not a trace property: `commit` stays the customer's own key.
-      // The root span first, on the index that orders a trace's spans root first.
-      const commit = sql<string>`(
-        select ${otelSpans.attributes}->>${COMMIT_ATTRIBUTE} from ${otelSpans}
-        where ${otelSpans.projectId} = ${otelTraceSummaries.projectId}
-          and ${otelSpans.traceId} = ${otelTraceSummaries.traceId}
-          and ${otelSpans.attributes} ? ${COMMIT_ATTRIBUTE}
-        order by (${otelSpans.parentSpanId} is null) desc, ${otelSpans.startedAt}
-        limit 1
-      )`;
-      return db
-        .select({ traceId: otelTraceSummaries.traceId, commit })
-        .from(otelTraceSummaries)
-        .leftJoin(
-          traceCommits,
-          and(
-            eq(traceCommits.projectId, otelTraceSummaries.projectId),
-            eq(traceCommits.traceId, otelTraceSummaries.traceId),
-          ),
-        )
-        .where(
-          and(
-            eq(otelTraceSummaries.projectId, projectId),
-            gte(otelTraceSummaries.updatedAt, since),
-            sql`${commit} ~* '^[0-9a-f]{7,40}$'`,
-            // An attribute replaces each weaker source.
-            sql`(${traceCommits.traceId} is null or ${traceCommits.source} in ('inferred', 'deployment', 'release_tag'))`,
-          ),
-        )
-        .orderBy(otelTraceSummaries.updatedAt)
-        .limit(limit);
+      return pageThrough(
+        (offset, size) => chPendingTraces(client, projectId, since, offset, size),
+        (rows) => withWeakCommit(db, projectId, rows, ["inferred", "deployment", "release_tag"]),
+        limit,
+      );
     },
 
     async versionedTraces(projectId, since, limit): Promise<VersionedTrace[]> {
       const client = await telemetryReadClient();
-      if (client) {
-        const rows = await pageThrough(
-          (offset, size) => chVersionedTraces(client, projectId, since, offset, size),
-          (page) => withWeakCommit(db, projectId, page, ["inferred", "deployment"]),
-          limit,
-        );
-        return rows.map((row) => ({
-          traceId: row.traceId,
-          version: row.version,
-          services: [row.service, row.namespace].filter((name): name is string => Boolean(name)),
-          agents: row.agents,
-        }));
-      }
-      // The root span's version first, as the commit above; only a release or a sha.
-      const release = sql<{
-        version: string;
-        service: string | null;
-        namespace: string | null;
-      } | null>`(
-        select jsonb_build_object(
-          'version', trim(${otelSpans.attributes}->>${VERSION_ATTRIBUTE}),
-          'service', ${otelSpans.serviceName},
-          'namespace', ${otelSpans.attributes}->>${NAMESPACE_ATTRIBUTE}
-        ) from ${otelSpans}
-        where ${otelSpans.projectId} = ${otelTraceSummaries.projectId}
-          and ${otelSpans.traceId} = ${otelTraceSummaries.traceId}
-          and ${otelSpans.attributes} ? ${VERSION_ATTRIBUTE}
-          and trim(${otelSpans.attributes}->>${VERSION_ATTRIBUTE}) ~* ${USABLE_VERSION_SQL}
-        order by (${otelSpans.parentSpanId} is null) desc, ${otelSpans.startedAt}
-        limit 1
-      )`;
-      const rows = await db
-        .select({
-          traceId: otelTraceSummaries.traceId,
-          agents: otelTraceSummaries.agents,
-          release,
-        })
-        .from(otelTraceSummaries)
-        .leftJoin(
-          traceCommits,
-          and(
-            eq(traceCommits.projectId, otelTraceSummaries.projectId),
-            eq(traceCommits.traceId, otelTraceSummaries.traceId),
-          ),
-        )
-        .where(
-          and(
-            eq(otelTraceSummaries.projectId, projectId),
-            gte(otelTraceSummaries.updatedAt, since),
-            sql`${release} is not null`,
-            // A release tag replaces a deployment or a guess.
-            sql`(${traceCommits.traceId} is null or ${traceCommits.source} in ('inferred', 'deployment'))`,
-          ),
-        )
-        // Newest first: a version no tag names stays in the window for an hour, and must not keep
-        // the newer traces out.
-        .orderBy(desc(otelTraceSummaries.updatedAt))
-        .limit(limit);
-      return rows.flatMap((row) =>
-        row.release?.version
-          ? [
-              {
-                traceId: row.traceId,
-                version: row.release.version,
-                services: [row.release.service, row.release.namespace].filter(
-                  (name): name is string => Boolean(name),
-                ),
-                agents: row.agents ?? [],
-              },
-            ]
-          : [],
+      const rows = await pageThrough(
+        (offset, size) => chVersionedTraces(client, projectId, since, offset, size),
+        (page) => withWeakCommit(db, projectId, page, ["inferred", "deployment"]),
+        limit,
       );
+      return rows.map((row) => ({
+        traceId: row.traceId,
+        version: row.version,
+        services: [row.service, row.namespace].filter((name): name is string => Boolean(name)),
+        agents: row.agents,
+      }));
     },
 
     async linkedRepositories(projectId): Promise<LinkedRepository[]> {
@@ -216,79 +116,7 @@ export function traceCommitStore(
     },
 
     async unattributedTraces(projectId, since, limit): Promise<UnattributedTrace[]> {
-      const client = await telemetryReadClient();
-      if (client) return chUnattributedTraces(client, db, projectId, since, limit);
-      const rows = await db
-        .select({
-          traceId: otelTraceSummaries.traceId,
-          startedAt: otelTraceSummaries.startedAt,
-          environment: otelTraceSummaries.environment,
-          repositoryId: codeAgents.repositoryId,
-        })
-        .from(otelTraceSummaries)
-        .innerJoin(
-          codeAgentLinks,
-          and(
-            eq(codeAgentLinks.projectId, otelTraceSummaries.projectId),
-            sql`${codeAgentLinks.agentKey} = any(${otelTraceSummaries.agents})`,
-          ),
-        )
-        .innerJoin(codeAgents, eq(codeAgents.id, codeAgentLinks.codeAgentId))
-        .innerJoin(
-          projectRepositories,
-          and(
-            eq(projectRepositories.projectId, codeAgents.projectId),
-            eq(projectRepositories.repositoryId, codeAgents.repositoryId),
-          ),
-        )
-        .leftJoin(
-          traceCommits,
-          and(
-            eq(traceCommits.projectId, otelTraceSummaries.projectId),
-            eq(traceCommits.traceId, otelTraceSummaries.traceId),
-          ),
-        )
-        .where(
-          and(
-            eq(otelTraceSummaries.projectId, projectId),
-            gte(otelTraceSummaries.updatedAt, since),
-            isNull(traceCommits.traceId),
-            // A trace that names its release gets the release's commit or none, never a guess.
-            sql`not exists (
-              select 1 from ${otelSpans}
-              where ${otelSpans.projectId} = ${otelTraceSummaries.projectId}
-                and ${otelSpans.traceId} = ${otelTraceSummaries.traceId}
-                and ${otelSpans.attributes} ? ${VERSION_ATTRIBUTE}
-                and trim(${otelSpans.attributes}->>${VERSION_ATTRIBUTE}) ~* ${USABLE_VERSION_SQL}
-            )`,
-            // Only traces that `inferCommit` answers: a trace with nothing before it never leaves
-            // this set, and 500 of them would keep the newer ones out.
-            sql`exists (
-              select 1 from ${githubEvents} e
-              where e.project_id = ${otelTraceSummaries.projectId}
-                and e.repository_id = ${codeAgents.repositoryId}
-                and e.sha is not null
-                and e.occurred_at <= ${otelTraceSummaries.startedAt}
-                and (
-                  (e.type = 'push' and e.branch = ${projectRepositories.defaultBranch})
-                  or (
-                    e.type = 'deployment_status' and e.conclusion = 'success'
-                    and case
-                      when nullif(trim(${otelTraceSummaries.environment}), '') is null
-                        then e.branch = ${projectRepositories.defaultBranch}
-                      else nullif(trim(e.environment), '') is null
-                        or lower(trim(e.environment)) = lower(trim(${otelTraceSummaries.environment}))
-                    end
-                  )
-                )
-            )`,
-          ),
-        )
-        .orderBy(otelTraceSummaries.updatedAt, codeAgents.id)
-        .limit(limit);
-      // A trace of two linked agent keys takes the first code agent's repository.
-      const seen = new Set<string>();
-      return rows.filter((row) => !seen.has(row.traceId) && seen.add(row.traceId));
+      return chUnattributedTraces(await telemetryReadClient(), db, projectId, since, limit);
     },
 
     async commitEvents(projectId, repositoryId, until) {
@@ -420,7 +248,7 @@ async function withWeakCommit<T extends { traceId: string }>(
  * trace and linked code agent with no recorded commit and an event `inferCommit` can use.
  */
 async function chUnattributedTraces(
-  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  client: ClickHouseClient,
   db: Db,
   projectId: string,
   since: Date,
@@ -585,62 +413,20 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
     },
 
     async agentKeys(projectId, since) {
-      const tool = sql`${otelSpans.attributes}->>'gen_ai.tool.name'`;
-      const prompt = sql`left(${otelSpans.attributes}->>'gen_ai.system_instructions', 4000)`;
       // Prompts are long: only the last day's count, the rest reads 7 days.
       const promptSince = new Date(Math.max(since.getTime(), Date.now() - 24 * 60 * 60_000));
-      const client = await telemetryReadClient();
-      if (client) return chAgentKeyProfiles(client, projectId, since, promptSince, MAX_AGENT_KEYS);
-      const rows = await db
-        .select({
-          agentKey: sql<string>`${otelSpans.agentKey}`,
-          models: sql<string[]>`array_remove(array_agg(distinct ${otelSpans.model}), null)`,
-          tools: sql<string[]>`array_remove(array_agg(distinct ${tool}), null)`,
-          prompts: sql<
-            string[]
-          >`coalesce(array_remove(array_agg(distinct ${prompt}) filter (where ${otelSpans.startedAt} >= ${promptSince}), null), '{}')`,
-          scopes: sql<string[]>`array_remove(array_agg(distinct ${otelSpans.scopeName}), null)`,
-          providers: sql<
-            string[]
-          >`array_remove(array_agg(distinct ${otelSpans.providerName}), null)`,
-          callers: sql<
-            string[]
-          >`array_remove(array_agg(distinct ${otelSpans.callerAgentKey}), null)`,
-        })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            sql`${otelSpans.agentKey} is not null`,
-            gte(otelSpans.startedAt, since),
-          ),
-        )
-        .groupBy(otelSpans.agentKey)
-        .orderBy(sql`count(*) desc`)
-        .limit(MAX_AGENT_KEYS);
-      return rows;
+      return chAgentKeyProfiles(
+        await telemetryReadClient(),
+        projectId,
+        since,
+        promptSince,
+        MAX_AGENT_KEYS,
+      );
     },
 
     /** The agent keys of the spans since `since` and the keys they run under: no prompts or tools. */
-    keyRelations: (projectId, since) =>
-      db
-        .select({
-          agentKey: sql<string>`${otelSpans.agentKey}`,
-          callers: sql<
-            string[]
-          >`array_remove(array_agg(distinct ${otelSpans.callerAgentKey}), null)`,
-        })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            sql`${otelSpans.agentKey} is not null`,
-            gte(otelSpans.startedAt, since),
-          ),
-        )
-        .groupBy(otelSpans.agentKey)
-        .orderBy(sql`count(*) desc`)
-        .limit(MAX_AGENT_KEYS),
+    keyRelations: async (projectId, since) =>
+      chKeyRelations(await telemetryReadClient(), projectId, since, MAX_AGENT_KEYS),
 
     links: (projectId) =>
       db

@@ -155,7 +155,7 @@ test("the production template keeps every secret out of its parameters and its t
   assert.doesNotMatch(tasks, /Value: !Ref BootstrapApiKey/, "the key reaches the task as a secret, not as plain text");
 });
 
-test("in the production template only web migrates, and RQL reads ClickHouse", () => {
+test("in the production template only web migrates, and RQL has its ClickHouse password", () => {
   const cfn = read("deploy/cloudformation/ratel-production.yaml");
   const web = cfn.slice(cfn.indexOf("\n  WebTask:\n"), cfn.indexOf("\n  WorkerTask:\n"));
   const worker = cfn.slice(cfn.indexOf("\n  WorkerTask:\n"), cfn.indexOf("\n  WebService:\n"));
@@ -163,7 +163,8 @@ test("in the production template only web migrates, and RQL reads ClickHouse", (
   assert.doesNotMatch(worker, /DATABASE_MIGRATE_ON_BOOT/);
   assert.match(worker, /Name: NEXT_MANUAL_SIG_HANDLE, Value: "true"/);
   for (const task of [web, worker]) {
-    assert.match(task, /Name: FF_RQL_CLICKHOUSE, Value: "1"/);
+    assert.match(task, /Name: CLICKHOUSE_RQL_PASSWORD, ValueFrom: !Ref ClickHouseRqlPassword/);
+    assert.doesNotMatch(task, /FF_RQL_CLICKHOUSE/);
     assert.match(task, /Name: CLICKHOUSE_URL, Value: !Sub "http:\/\/\$\{ClickHouse\.PrivateIp\}:8123"/);
     assert.match(task, /Name: RATEL_INSECURE_DEFAULTS, Value: "0"/);
   }

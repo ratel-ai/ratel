@@ -74,7 +74,7 @@ export function definitionOf(scorer: TaskScorer): ScorerDefinition {
 
 /**
  * The closed turn of these tasks each trace belongs to: by the turn's `otlp:<trace id>` key, or by
- * its steps' events, as `traces.ts#taskTraces` reads a task's traces. The earliest one wins.
+ * its steps' events (from ClickHouse). The earliest one wins.
  */
 async function closedTurnsOf(
   projectId: string,
@@ -112,8 +112,8 @@ async function closedTurnsOf(
 }
 
 /**
- * The events of these traces, for a query whose other tables stay in Postgres: `trace_events`, or
- * ClickHouse's rows when the trace reads use it (RTL-2267).
+ * The events of these traces, for a query whose other tables stay in Postgres: ClickHouse's rows
+ * (RTL-2267).
  */
 async function eventsOfTraces(projectId: string, traceIds: readonly string[]): Promise<SQL> {
   return traceEventsFrom(await telemetryReadClient(), projectId, ch`trace_id IN ${[...traceIds]}`, [

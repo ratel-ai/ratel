@@ -102,7 +102,7 @@ export interface AssembleOptions {
    */
   evals?: boolean;
   /**
-   * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
+   * List the ClickHouse tool (`get_clickhouse_sync_status`).
    * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
    */
   clickhouse?: boolean;

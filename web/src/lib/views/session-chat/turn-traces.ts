@@ -1,5 +1,4 @@
-import { and, eq, inArray, isNull, min } from "drizzle-orm";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { and, eq, inArray } from "drizzle-orm";
 import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
@@ -60,30 +59,17 @@ export async function loadTurnTraceIds(
   }
 
   const all = [...new Set([...candidates.values()].flatMap((set) => [...set]))];
-  const client = all.length ? await telemetryReadClient() : null;
-  const starts = client
+  const starts = all.length
     ? (
         await chRows<{ traceId: string; started: string }>(
-          client,
+          await telemetryReadClient(),
           ch`SELECT trace_id AS traceId, toString(min(started_at)) AS started FROM spans FINAL
             WHERE project_id = ${projectId} AND trace_id IN ${all} AND parent_span_id IS NULL
             GROUP BY trace_id`,
         )
       ).map(({ traceId, started }) => ({ traceId, startedAt: fromChDateTime(started) }))
-    : all.length
-      ? await db
-          .select({ traceId: otelSpans.traceId, startedAt: min(otelSpans.startedAt) })
-          .from(otelSpans)
-          .where(
-            and(
-              eq(otelSpans.projectId, projectId),
-              inArray(otelSpans.traceId, all),
-              isNull(otelSpans.parentSpanId),
-            ),
-          )
-          .groupBy(otelSpans.traceId)
-      : [];
-  const startOf = new Map(starts.map((row) => [row.traceId, row.startedAt?.getTime() ?? 0]));
+    : [];
+  const startOf = new Map(starts.map((row) => [row.traceId, row.startedAt.getTime()]));
   return new Map(
     [...candidates].map(([turnId, traces]) => [
       turnId,

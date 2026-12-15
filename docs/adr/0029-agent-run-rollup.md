@@ -88,11 +88,11 @@ twice, and keeps a deleted span.
    waiting (a mutation with a subquery is refused on a replicated table, and a parameter over 128 KiB
    by the server). A run that reaches the limit runs again at the next tick.
 7. **A failed write.** The view runs in the insert of `spans`. When the insert of a mark fails, the
-   whole insert fails, and the dual write tries it again (three times). When every try fails, the
-   write is counted in `telemetry_write_failures`, as any failed write of telemetry. The spans may
-   be stored without their mark then; the repair is the same as for a changed span that the
-   reconcile cannot see: a backfill of the project (`backfill_project_telemetry`), which writes its
-   spans again and so marks them.
+   whole insert fails, and the write tries it again (three times). When every try fails, the
+   write is counted in `telemetry_write_failures`, as any failed write of telemetry, and thrown:
+   the batch fails, and the queue writes its spans again, and so marks them. (Amended 2026-12-15:
+   before, the repair was a backfill of the project, `backfill_project_telemetry`, which is
+   removed.)
 
 ### Why not a sum or a sketch per hour
 

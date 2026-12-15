@@ -34,6 +34,8 @@ import {
 const UNIT_PROCESS = fileURLToPath(new URL("./unit-process.mjs", import.meta.url));
 const BLOCKING_STDOUT = new URL("./blocking-stdout.mjs", import.meta.url).href;
 const REPORT_BEFORE_EXIT = new URL("../report-before-exit.mjs", import.meta.url).href;
+// Each test process gets its own ClickHouse database, with TEST_CLICKHOUSE_URL (ClickHouse is required).
+const TEST_CLICKHOUSE = new URL("../test-clickhouse.mts", import.meta.url).href;
 const DATA = "scripts/test-shards";
 const cwd = process.cwd();
 const nightly = process.env.TEST_NIGHTLY_DIR;
@@ -91,12 +93,13 @@ async function runShard({ unit, isolated }, index, all, lane) {
       ],
       concurrency: Number(process.env.TEST_CONCURRENCY || 4),
       // Only for the test processes. `forceExit: true` also stops this one, before its report ends.
-      // The preloads do not replace each other: one keeps a logger out of the report, and the other
-      // fails a file that stops before its last test.
+      // The preloads do not replace each other: one keeps a logger out of the report, another
+      // fails a file that stops before its last test, and the last gives it its ClickHouse.
       execArgv: [
         "--test-force-exit",
         ...["--import", BLOCKING_STDOUT],
         ...["--import", REPORT_BEFORE_EXIT],
+        ...["--import", TEST_CLICKHOUSE],
       ],
     });
 

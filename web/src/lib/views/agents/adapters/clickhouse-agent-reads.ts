@@ -5,9 +5,8 @@ import type { AgentHandoffRow, AgentStatsRow } from "../ports/store";
 
 /**
  * The reads of the Agents page beyond its activity over ClickHouse (RTL-2248, ADR-0025 stage 5):
- * the same rows as the queries of `drizzle-store.ts` (`agentStatsQuery`, `agentToolsQuery`,
- * `agentMcpServersQuery`, `handoffsQuery`, `agentEnvironmentsQuery`, `projectsWithAgentsQuery`),
- * by the rules of `clickhouse-activity.ts` (runs, merges, environments, dedupe with `FINAL`). The
+ * the stats, tools, MCP servers, handoffs, environments and the projects with agents, by the
+ * rules of `clickhouse-activity.ts` (runs, merges, environments, dedupe with `FINAL`). The
  * list query is that file's agents scan with an optional set of source keys: a copy, so that the
  * activity reader stays as it is.
  */
@@ -20,9 +19,7 @@ const DAY_MS = 86_400_000;
 const DAY_US = 86_400_000_000;
 
 /**
- * The other reads of the Agents page over ClickHouse (RTL-2248): the same rows as the queries of
- * `drizzle-store.ts` (`agentStatsQuery`, `agentToolsQuery`, `agentMcpServersQuery`,
- * `handoffsQuery`, `agentEnvironmentsQuery`, `projectsWithAgentsQuery`), by the rules above.
+ * The other reads of the Agents page over ClickHouse (RTL-2248), by the rules above.
  */
 export interface AgentTelemetryReads {
   environments(projectId: string, window: AgentWindow): Promise<string[]>;

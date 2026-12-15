@@ -42,7 +42,7 @@ To run every leg again, bump `CACHE_VERSION` in `.github/workflows/ci.yml`.
 | `docs/**` with the ending `.md` or `.gif` | Read by people and by `markdown-links.yml`. The tests read only `docs/schemas/*.json`, which stays in the hash | |
 | `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `RELEASING.md`, `SECURITY.md`, `llms.txt` | Read by people, agents and release-please | |
 | `README.md`, `docs/self-hosting/aws-production.md` | Read by people | `platform-checks`: `scripts/deploy-buttons.test.mjs` reads them |
-| `.claude/**`, `examples/**` | No workspace package, no script and no test names them | `clickhouse`: it runs `.claude/skills/verify/verify.sh --clickhouse-only`, which runs `mint-key.mts` |
+| `.claude/**`, `examples/**` | No workspace package, no script and no test names them | `clickhouse`: it runs `.claude/skills/verify/verify.sh --no-browser`, which runs `mint-key.mts` |
 | `.github/dependabot.yml` and the other workflows (`claude`, `deploy-templates`, `image`, `markdown-links`, `mark-passed`, `nightly`, `pr-title`, `release-please`) | A leg is a job of `ci.yml`. The tests of these files run in `changes`, which always runs | `platform-checks`: `scripts/deploy-buttons.test.mjs` reads `deploy-templates.yml` |
 
 No leg can read a file that its hash leaves out:

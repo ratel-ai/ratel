@@ -9,7 +9,6 @@ import {
 } from "@/lib/console/onboarding/flow/sample-loop";
 import { tracePreview } from "@/lib/console/onboarding/flow/trace-preview";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
-import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { StepPanelFrame } from "./frame";
@@ -50,7 +49,7 @@ async function loadSampleLoop(projectId: string, cardId: string) {
       operation: "onboarding_sample_facts",
       distinctId,
       fallback: null,
-      load: () => readSiteAgentFacts(projectId, Date.now(), getDb()),
+      load: () => readSiteAgentFacts(projectId, Date.now()),
     }),
     loadOrFallback({
       operation: "onboarding_sample_fixes",

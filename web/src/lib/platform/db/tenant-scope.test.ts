@@ -43,7 +43,8 @@ test("every telemetry table read names a project, or says why it reads them all"
       unscoped.push(`${file}:${source.slice(0, match.index).split("\n").length} ${match[0]}`);
     }
   }
-  assert.ok(reads > 50, "the check still finds the telemetry reads");
+  // The trace tables moved to ClickHouse (ADR-0025); `events` and `otlp_raw_exports` stay here.
+  assert.ok(reads > 5, "the check still finds the telemetry reads");
   assert.deepEqual(
     unscoped,
     [],

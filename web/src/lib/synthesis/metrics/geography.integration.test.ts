@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { type GeographyQuery, geographyQuery } from "@/lib/contracts/query";
+import { seedScores } from "@/lib/platform/clickhouse/seed/test-support";
 import { type GeographyResult, runGeography } from "@/lib/synthesis/metrics/geography";
 import { runQuery } from "@/lib/synthesis/metrics/query";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import "@/lib/views/scorers/metrics";
 
 /**
@@ -45,11 +46,17 @@ before(async () => {
   await database.client.exec(`
     insert into trace_scorers (id, project_id, name, kind, config, created_by, updated_by) values
       ('${POLITE}', '${PROJECT}', 'Polite', 'judge', '{}', 'a', 'a');
-    insert into trace_scores (project_id, scorer_id, trace_id, value, passed, trace_started_at) values
-      ('${PROJECT}', '${POLITE}', 't1', 0, false, '2026-11-02'),
-      ('${PROJECT}', '${POLITE}', 't2', 1, true, '2026-11-02'),
-      ('${PROJECT}', '${POLITE}', 't5', 1, true, '2026-11-02');
   `);
+  const score = (traceId: string, passed: boolean) => ({
+    projectId: PROJECT,
+    scorerId: POLITE,
+    traceId,
+    value: passed ? 1 : 0,
+    passed,
+    traceStartedAt: new Date("2026-11-02T00:00:00Z"),
+  });
+  await seedScores([score("t1", false), score("t2", true), score("t5", true)]);
+  await database.copyToClickHouse();
 });
 
 after(() => database.client.close());
@@ -95,7 +102,7 @@ test("the query's filter and the dashboard's must both match, per country and pe
 test("the result says whether addresses are resolved", async () => {
   const query = geographyQuery("trace_count", "count");
   assert.equal((await run(query)).resolvesAddresses, false);
-  const on = await runGeography(PROJECT, query, SCOPE, database.db, async () => true);
+  const on = await runGeography(PROJECT, query, SCOPE, async () => true);
   assert.equal(on.resolvesAddresses, true);
 });
 

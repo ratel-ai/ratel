@@ -14,7 +14,7 @@ lower layer and nothing imports it.
 | `errors.ts`, `serialize.ts`, `windows.ts`, `public-origin.ts` | the error codes and bodies, row caps and truncation, time windows, the origin a client reached (the caller's address is `platform/http/client-address.ts`, which ingest limits share) |
 | `naming.ts` | the routing and family keywords and the internal product names a tool id must not use (owned; `operations/naming.test.ts` enforces it) |
 | `operations/scope.ts` | `list_projects`, `get_project_overview`, `describeCaller` for `whoami` |
-| `operations/catalog.ts`, `writes.ts`, `writes-runtime.ts` | skills and tools as declared and as observed; the skill writes, imports and runtime overrides With the trace reads on ClickHouse, the runtime events, the tool call figures, the joins and the skill run counts the operations read come from `operations/trace-events-clickhouse.ts` (`onTraceStore`), and the sources stay on Postgres; `trace-events-clickhouse.integration.test.ts` runs the operations on both stores (RTL-2268) |
+| `operations/catalog.ts`, `writes.ts`, `writes-runtime.ts` | skills and tools as declared and as observed; the skill writes, imports and runtime overrides. The runtime events, the tool call figures, the joins and the skill run counts are read from ClickHouse by `operations/trace-events-clickhouse.ts` (`onTraceStore`). The SDK sources stay in Postgres. `trace-events-clickhouse.integration.test.ts` runs these operations on seeded ClickHouse rows |
 | `operations/onboarding.ts` | the onboarding flow (`/onboarding`): `onboarding_setup_guide` (the guide, `console/onboarding/flow/guidance.ts`), `create_project` (the console's project creation without a key, plan cap included; a signed-in person only, never a project key), `onboarding_status` (each step done, running, todo or skipped, in the flow's order, the first run (name, sample, runs, dashboard) before the steps for later, the next one, a person's step as `personStep` and `consoleUrl`, the traces step as `ratel connect`), `onboarding_skip_step`. Listed only with `onboardingFlow` on for the caller |
 | `operations/agent-config.ts` | prompts and models (ADR-0019): `list_prompts`, `get_prompt`, `create_prompt`, `edit_prompt`, `publish_prompt`, `archive_prompt` and the same six for models, the actions of the Prompts and Models pages; listed for every caller |
 | `operations/observability.ts`, `calibration.ts` | traces, spans, cost by day and by tool, ingest diagnostics; experiments and their mismatches |
@@ -76,9 +76,8 @@ RQL (Ratel Query Language, `synthesis/rql`) answers a trace question that no que
   (`listAttributeKeysAction`, over 30 days, 200 keys). `list_trace_properties` cannot: it lists only the keys a
   project can index, so it leaves out `gen_ai.*`, `ratel.*` and the other keys a span row keeps. It
   takes `since`/`until` (default: the last 24 hours; a longer window is cut to 30 days) and `limit`
-  (100 keys by default, at most 200; more keys mark the result `truncated`). One statement on the
-  primary pool, filtered on the project, under a `statement_timeout` of 5 seconds: it reads the
-  newest 5,000 spans of the window from `otel_spans_project_started_trace_idx` and expands the
+  (100 keys by default, at most 200; more keys mark the result `truncated`). One ClickHouse
+  statement on the project's spans: it reads the newest 5,000 spans of the window and expands the
   attributes of those rows only, so its cost does not grow with the window. `sample.complete` is
   false when the window holds more spans. Each key has `spans`, `share`, `types` (the `type` of
   RQL's `events`) and `distinctValues`. It has `values` (the 3 most frequent, cut to 80 characters)

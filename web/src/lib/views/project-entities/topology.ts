@@ -7,7 +7,7 @@ import { listMcpServers, type McpServerList, type McpServerWindow } from "../mcp
 import { AGENT_ERROR_PILL_RATE, type Handoff } from "./agents-model";
 import { type AgentMcpCalls, type EntityWindow, listAgentMcpCalls } from "./queries";
 import { type EvalCorrectness, postgresSystemFacts, type SystemFacts } from "./systems-facts";
-import { postgresSystems, type SystemsRows } from "./systems-reads";
+import { listSystems, type SystemsRows } from "./systems-reads";
 import { errorTone, evalTone, p95Tone } from "./topology-view";
 
 /**
@@ -143,9 +143,7 @@ export async function readTopology(
     deps.agents.readActivity(projectId, window, { showHidden: true }),
     mcpReads.servers(projectId, window),
     mcpReads.calls(projectId, window, view.merges),
-    deps.systems === null
-      ? undefined
-      : (deps.systems ?? postgresSystems(deps.db))(projectId, window),
+    deps.systems === null ? undefined : (deps.systems ?? listSystems())(projectId, window),
     deps.facts === null
       ? undefined
       : (deps.facts ?? postgresSystemFacts(deps.db))(projectId, window),

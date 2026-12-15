@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
+import { clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
@@ -22,6 +25,8 @@ const T0 = new Date("2026-12-01T10:00:00Z");
 type Db = ReturnType<typeof getDb>;
 
 async function setup(): Promise<{ client: PGlite; db: Db }> {
+  // The spans are stored in ClickHouse: every test starts with empty tables.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -31,7 +36,7 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
   return { client, db: drizzle(client) as unknown as Db };
 }
 
-/** An OTLP turn stored before 0146 (no source), and its root span. */
+/** An OTLP turn stored before 0146 (no source), and its root span (in ClickHouse). */
 async function oldTurn(
   client: PGlite,
   traceId: string,
@@ -43,19 +48,25 @@ async function oldTurn(
      values ($1, 's', $2, 'otlp', 'otlp', 'closed', $3, $3, $3)`,
     [PROJECT_ID, `otlp:${traceId}`, T0.toISOString()],
   );
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class,
-       started_at, ended_at, duration_ms, status_code, attributes, agent_key, mcp_server, mcp_role)
-     values (gen_random_uuid(), $1, $2, $2, 'root', 1, 'other', $3, $3, 0, 0, '{}'::jsonb, $4, $5, $6)`,
-    [
-      PROJECT_ID,
+  await seedSpans([
+    {
+      id: randomUUID(),
+      projectId: PROJECT_ID,
       traceId,
-      T0.toISOString(),
-      root.agentKey ?? null,
-      root.mcpServer ?? null,
-      root.mcpServer ? "provided" : null,
-    ],
-  );
+      spanId: traceId,
+      name: "root",
+      kind: 1,
+      spanClass: "other",
+      startedAt: T0,
+      endedAt: T0,
+      durationMs: 0,
+      statusCode: 0,
+      attributes: {},
+      agentKey: root.agentKey ?? null,
+      mcpServer: root.mcpServer ?? null,
+      mcpRole: root.mcpServer ? "provided" : null,
+    },
+  ]);
 }
 
 async function sources(client: PGlite): Promise<Record<string, string>> {

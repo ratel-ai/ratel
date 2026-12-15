@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runDrainTick } from "@/lib/jobs/drain";
 import type { BackgroundObservabilityDeps } from "@/lib/jobs/observability";
-import { otlpRawPruneStep, refreshStep, retentionSteps, tracesRegistration } from "./register";
+import { otlpRawPruneStep, refreshStep, tracesRegistration } from "./register";
 import type { TraceSummaryRefreshResult } from "./summary-refresh";
 
 const result = (spansScanned: number): TraceSummaryRefreshResult => ({
@@ -13,21 +13,18 @@ const result = (spansScanned: number): TraceSummaryRefreshResult => ({
   lockContended: false,
 });
 
-test("traces register the raw prune, then the refresh between upstream's retention prunes, and the property fill job", () => {
+test("traces register the raw prune, then the refresh, and the property fill job", () => {
   assert.deepEqual(Object.keys(tracesRegistration.jobs ?? {}), ["fill_trace_properties"]);
   assert.deepEqual(
     (tracesRegistration.drainSteps ?? []).map((s) => [s.name, s.phase, s.retentionOnly ?? false]),
     [
       ["otlp_raw_prune", "after", false],
-      ["otel_spans_prune", "after", true],
-      ["otel_logs_prune", "after", true],
       ["trace_summary_refresh", "after", false],
-      ["trace_summary_prune", "after", true],
     ],
   );
 });
 
-/** One tick over the traces steps with counting prunes; returns the call order and the heartbeat. */
+/** One tick over the traces steps with a counting raw prune; returns the call order and the heartbeat. */
 async function tick(retentionEnabled: boolean) {
   const calls: string[] = [];
   const heartbeats: Record<string, unknown>[] = [];
@@ -39,15 +36,6 @@ async function tick(retentionEnabled: boolean) {
     now: () => 0,
     logError: () => {},
   };
-  const prune = (name: string, deleted: number) => async () => {
-    calls.push(name);
-    return deleted;
-  };
-  const { spans, logs, summaries } = retentionSteps({
-    pruneExpiredOtelSpans: prune("spans", 14),
-    pruneExpiredOtelLogs: prune("logs", 15),
-    pruneExpiredTraceSummaries: prune("summaries", 20),
-  });
   const refresh = refreshStep(
     async () => {
       calls.push("refresh");
@@ -55,41 +43,25 @@ async function tick(retentionEnabled: boolean) {
     },
     async () => {},
   );
-  const raw = otlpRawPruneStep(prune("raw", 3));
-  const summary = await runDrainTick({
-    steps: [raw, spans, logs, refresh, summaries],
+  const raw = otlpRawPruneStep(async () => {
+    calls.push("raw");
+    return 3;
+  });
+  await runDrainTick({
+    steps: [raw, refresh],
     drainProjectJobs: async () => ({ done: 0, failed: 0 }),
     retentionEnabled,
     observability,
   });
-  return { calls, heartbeat: heartbeats[0] ?? {}, summary };
+  return { calls, heartbeat: heartbeats[0] ?? {} };
 }
 
-test("with retention on, a tick prunes spans and logs before the refresh and summaries after it", async () => {
-  const { calls, heartbeat } = await tick(true);
-  assert.deepEqual(calls, ["raw", "spans", "logs", "refresh", "summaries"]);
-  assert.equal(heartbeat.otlpRawExportsPruned, 3);
-  assert.equal(heartbeat.otelSpansPruned, 14);
-  assert.equal(heartbeat.otelLogsPruned, 15);
-  assert.equal(heartbeat.traceSummariesPruned, 20);
-});
-
-test("with retention off, a tick deletes nothing and still refreshes", async () => {
-  const { calls, heartbeat, summary } = await tick(false);
-  // Raw OTLP bodies expire whatever retention says, as upstream prunes them.
-  assert.deepEqual(calls, ["raw", "refresh"]);
-  assert.equal(heartbeat.otlpRawExportsPruned, 3);
-  assert.equal(heartbeat.otelSpansPruned, undefined);
-  assert.equal(heartbeat.otelLogsPruned, undefined);
-  assert.equal(heartbeat.traceSummariesPruned, undefined);
-  assert.deepEqual(
-    [
-      summary.steps.otel_spans_prune,
-      summary.steps.otel_logs_prune,
-      summary.steps.trace_summary_prune,
-    ],
-    ["skipped", "skipped", "skipped"],
-  );
+test("raw OTLP bodies expire whatever retention says, before the refresh", async () => {
+  for (const retentionEnabled of [true, false]) {
+    const { calls, heartbeat } = await tick(retentionEnabled);
+    assert.deepEqual(calls, ["raw", "refresh"]);
+    assert.equal(heartbeat.otlpRawExportsPruned, 3);
+  }
 });
 
 test("the refresh step reports under upstream's heartbeat keys and emits its event when it did work", async () => {

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
+import { clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
@@ -21,6 +23,7 @@ const OTHER = "11111111-1111-4111-8111-111111111112";
 type Db = ReturnType<typeof getDb>;
 
 async function setup(): Promise<{ client: PGlite; db: Db }> {
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Org', 'org');
@@ -59,17 +62,38 @@ test("seen models are the project's recent model calls, with how many have no co
   try {
     const now = new Date();
     const old = new Date(now.getTime() - 60 * 86_400_000);
-    await client.query(
-      `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, model, input_tokens, output_tokens, cost_usd, attributes)
-       values
-        ('a0000000-0000-4000-8000-000000000001', $1, 't1', 's1', 'chat', 1, 'llm_call', $3, $3, 1, 0, 'gpt-4o', 10, 5, null, '{}'),
-        ('a0000000-0000-4000-8000-000000000002', $1, 't1', 's2', 'chat', 1, 'llm_call', $3, $3, 1, 0, 'gpt-4o', 10, 5, null, '{}'),
-        ('a0000000-0000-4000-8000-000000000003', $1, 't1', 's3', 'chat', 1, 'llm_call', $3, $3, 1, 0, 'claude-sonnet-5-5', 10, 5, 0.1, '{}'),
-        ('a0000000-0000-4000-8000-000000000004', $1, 't1', 's4', 'tool', 1, 'tool', $3, $3, 1, 0, null, null, null, null, '{}'),
-        ('a0000000-0000-4000-8000-000000000005', $1, 't1', 's5', 'chat', 1, 'llm_call', $4, $4, 1, 0, 'old-model', 10, 5, null, '{}'),
-        ('a0000000-0000-4000-8000-000000000006', $2, 't2', 's6', 'chat', 1, 'llm_call', $3, $3, 1, 0, 'other-project-model', 10, 5, null, '{}')`,
-      [PROJECT, OTHER, now.toISOString(), old.toISOString()],
-    );
+    const span = (
+      n: number,
+      projectId: string,
+      startedAt: Date,
+      model: string | null,
+      more: { spanClass?: string; costUsd?: string | null } = {},
+    ) => ({
+      id: `a0000000-0000-4000-8000-00000000000${n}`,
+      projectId,
+      traceId: projectId === PROJECT ? "t1" : "t2",
+      spanId: `s${n}`,
+      name: model ? "chat" : "tool",
+      kind: 1,
+      spanClass: more.spanClass ?? "llm_call",
+      startedAt,
+      endedAt: startedAt,
+      durationMs: 1,
+      statusCode: 0,
+      model,
+      inputTokens: model ? 10 : null,
+      outputTokens: model ? 5 : null,
+      costUsd: more.costUsd ?? null,
+      attributes: {},
+    });
+    await seedSpans([
+      span(1, PROJECT, now, "gpt-4o"),
+      span(2, PROJECT, now, "gpt-4o"),
+      span(3, PROJECT, now, "claude-sonnet-5-5", { costUsd: "0.1" }),
+      span(4, PROJECT, now, null, { spanClass: "tool" }),
+      span(5, PROJECT, old, "old-model"),
+      span(6, OTHER, now, "other-project-model"),
+    ]);
     await client.query(
       `insert into events (project_id, occurred_at, model, input_tokens, output_tokens, cost_usd)
        values ($1, $2, 'mistral-small-2603', 10, 5, null)`,

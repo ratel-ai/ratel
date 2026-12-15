@@ -290,7 +290,7 @@ jobs:
       - name: Shellcheck install.sh, reset-password.sh and demo-link.sh
         run: shellcheck -s sh install.sh scripts/reset-password.sh scripts/demo-link.sh
 
-  # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
+  # @ratel/platform tests (PGlite, and the ClickHouse the trace data needs), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.
   # web/scripts/test-shards/ splits the files by measured time. When the shards drift apart, run
   # `pnpm --filter @ratel/platform test:timings <run id> …` and commit the new times. The slow files
@@ -305,6 +305,17 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    services:
+      clickhouse: &clickhouse-service
+        image: clickhouse/clickhouse-server:25.8-alpine
+        env:
+          CLICKHOUSE_USER: ratel
+          CLICKHOUSE_PASSWORD: ratel
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports: ["8123:8123"]
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune platform-test .
@@ -319,11 +330,15 @@ jobs:
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_SHARD: ${{ matrix.shard }}/10
+          # Two files at a time: ClickHouse runs on the same four cores.
+          TEST_CONCURRENCY: 2
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: pnpm --filter @ratel/platform test:ci
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
   # direct send stores, the two ingest queues at once on one database, a REBUILD racing the
-  # worker, and the turn build racing an open ingest (two connections, which PGlite does not have).
+  # worker, two batches with the same trace events at once, and the turn build racing an open
+  # ingest (two connections, which PGlite does not have).
   kafka-ingest:
     name: kafka-ingest (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
@@ -357,6 +372,7 @@ jobs:
           KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
           KAFKA_MESSAGE_MAX_BYTES: 8388608
         ports: ["9092:9092"]
+      clickhouse: *clickhouse-service
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune kafka-ingest .
@@ -372,19 +388,23 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_KAFKA_BROKERS: localhost:9092
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
-          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc
+          --import ./scripts/test-clickhouse.mts --test --test-force-exit
           --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
+          src/lib/ingest/trace-events/consolidate-race.test.ts
           src/lib/ledger/turns/build-job.concurrency.test.ts
 
   # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper, the read
   # side of RQL (views, the user of RQL and its row policies, the executor) and the telemetry
-  # readers of the console, each compared on both stores, against a real server.
-  # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
-  # Shard 1 also runs the app with `telemetry.clickhouse.only` on (the verify skill), and ends with
-  # a count of the six Postgres trace tables: each must hold 0 rows.
+  # readers of the console, against a real server.
+  # ClickHouse is required (ADR-0025): every job that runs web tests starts it, and a test in CI
+  # fails rather than skip without TEST_CLICKHOUSE_URL (`lib/platform/clickhouse/test-support.ts`).
+  # Shard 1 also runs the app (the verify skill), and ends with a count of the six Postgres trace
+  # tables: each must be dropped or hold 0 rows.
   clickhouse:
     name: clickhouse (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
@@ -396,16 +416,7 @@ jobs:
       matrix:
         shard: [1, 2]
     services:
-      clickhouse:
-        image: clickhouse/clickhouse-server:25.8-alpine
-        env:
-          CLICKHOUSE_USER: ratel
-          CLICKHOUSE_PASSWORD: ratel
-          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
-        ports: ["8123:8123"]
-        options: >-
-          --ulimit nofile=262144:262144
-          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
+      clickhouse: *clickhouse-service
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune clickhouse .
@@ -421,67 +432,44 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
-          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc
+          --import ./scripts/test-clickhouse.mts --test --test-force-exit
           --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
-          src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
           "src/lib/synthesis/traces/clickhouse/*.test.ts"
-          src/lib/views/dashboards/widget-reads-clickhouse.integration.test.ts
-          src/lib/views/traces/telemetry-readers-clickhouse.integration.test.ts
           src/lib/views/agents/tests/clickhouse-activity.integration.test.ts
           src/lib/views/agents/tests/clickhouse-agent-reads.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp.integration.test.ts
-          src/lib/views/project-entities/clickhouse-entities.integration.test.ts
           src/lib/views/repositories/clickhouse-reads.integration.test.ts
-          src/lib/views/session-replay/clickhouse-reads.integration.test.ts
           src/lib/views/task-evals/clickhouse-readers.integration.test.ts
           src/lib/synthesis/quality/quality-reads-clickhouse.integration.test.ts
-          src/lib/views/scorers/scorer-reads-clickhouse.integration.test.ts
-          src/lib/readings/trace-signals/trace-events-clickhouse.integration.test.ts
-          src/lib/readings/trace-event-reads-clickhouse.integration.test.ts
-          src/lib/views/session-replay/trace-events-clickhouse.integration.test.ts
           src/lib/views/health/clickhouse-trace-events.integration.test.ts
           src/lib/views/home/clickhouse-trace-events.integration.test.ts
           src/lib/views/intents/clickhouse-trace-events.integration.test.ts
           src/lib/views/scorers/clickhouse-trace-events.integration.test.ts
           src/lib/views/scorers/sweep-tasks-clickhouse.integration.test.ts
           src/lib/views/eval-gate/clickhouse-trace-events.integration.test.ts
-          src/lib/views/traces/sentiment/clickhouse-trace-events.integration.test.ts
           src/lib/views/quality/trace-events-clickhouse.integration.test.ts
           src/lib/views/adaptive-ranking/clickhouse-trace-events.integration.test.ts
           src/lib/synthesis/match-quality/trace-events-clickhouse.integration.test.ts
-          src/lib/synthesis/metrics/trace-events-clickhouse.integration.test.ts
           src/lib/synthesis/catalog/trace-events-clickhouse.integration.test.ts
           src/lib/mcp/operations/trace-events-clickhouse.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp-prefilter.integration.test.ts
           src/lib/readings/intent-engine/clickhouse-only.integration.test.ts
-      # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
-      # project backfill (`clickhouse-backfill-fixture.ts`).
-      - name: RQL integration tests on ClickHouse
-        env:
-          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
-          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
-          TEST_RQL_ENGINE: clickhouse
-        run: >
-          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
-          --test-shard=${{ matrix.shard }}/2
-          --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
-          src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
-          src/lib/synthesis/rql/tests/subquery.integration.test.ts
-      # RTL-2252: the app on its own Postgres and ClickHouse with CLICKHOUSE_ONLY=1: the migrations,
-      # the seed through the OTLP route, the drain, the summary sweep, two MCP reads (one of them RQL
-      # on ClickHouse). Its last step fails unless otel_spans, otel_logs, otel_trace_summaries,
-      # trace_scores, trace_events and trace_event_hits hold 0 rows. No browser on the runner.
-      - name: The app with telemetry.clickhouse.only on, and the Postgres trace tables empty
+      # RTL-2252: the app on its own Postgres and ClickHouse: the migrations, the seed through the
+      # OTLP route, the drain, the summary sweep, two MCP reads (one of them RQL). Its last step
+      # fails unless otel_spans, otel_logs, otel_trace_summaries, trace_scores, trace_events and
+      # trace_event_hits are dropped or hold 0 rows. No browser on the runner.
+      - name: The app, with the trace data in ClickHouse alone
         if: matrix.shard == 1
         env:
-          VERIFY_OUT: ${{ runner.temp }}/verify-clickhouse-only
-        run: .claude/skills/verify/verify.sh --clickhouse-only --no-browser
-      - name: Logs of the run with the setting on
+          VERIFY_OUT: ${{ runner.temp }}/verify-clickhouse
+        run: .claude/skills/verify/verify.sh --no-browser
+      - name: Logs of the app run
         if: failure() && matrix.shard == 1
-        run: tail -n 200 "${{ runner.temp }}"/verify-clickhouse-only/*.log
+        run: tail -n 200 "${{ runner.temp }}"/verify-clickhouse/*.log
 
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.

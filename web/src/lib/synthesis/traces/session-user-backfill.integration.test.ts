@@ -5,6 +5,13 @@ import { BARE_TRACE, ingestSessionUserExport, TRACE } from "@/lib/ingest/otlp/te
 import { setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import {
+  readSpans,
+  readTraceSummaries,
+  receiveSpansAt,
+  truncateTraceTables,
+  updateClickHouse,
+} from "./clickhouse-test-reads";
+import {
   backfillSessionUserIds,
   sessionUserBackfillOptionsFromArgs,
 } from "./session-user-backfill";
@@ -12,31 +19,45 @@ import {
 /**
  * The backfill against a real schema: spans and summaries stored before
  * migration 0056 (no session or end-user value) get the values ingest and the
- * sweep give the same export, read from `trace_events` by trace id.
+ * sweep give the same export, read from ClickHouse's `trace_events` by trace id.
  */
 
-async function snapshot(client: PGlite): Promise<{ spans: unknown[]; summaries: unknown[] }> {
-  const spans = await client.query(
-    `select span_id, session_id, end_user_id, received_at from otel_spans order by span_id`,
-  );
-  const summaries = await client.query(
-    `select trace_id, session_id, end_user_id, updated_at from otel_trace_summaries order by trace_id`,
-  );
-  return { spans: spans.rows, summaries: summaries.rows };
+/** The stored spans and summaries, from ClickHouse. */
+async function snapshot(_client?: PGlite): Promise<{ spans: unknown[]; summaries: unknown[] }> {
+  const spans = (await readSpans()).map((row) => ({
+    span_id: row.spanId,
+    session_id: row.sessionId,
+    end_user_id: row.endUserId,
+    received_at: row.receivedAt,
+  }));
+  const summaries = (await readTraceSummaries()).map((row) => ({
+    trace_id: row.traceId,
+    session_id: row.sessionId,
+    end_user_id: row.endUserId,
+    updated_at: row.updatedAt,
+  }));
+  return { spans, summaries };
 }
 
 /** The rows as they were before migration 0056. */
-async function forgetIds(client: PGlite): Promise<void> {
-  await client.exec(`
-    update otel_spans set session_id = null, end_user_id = null;
-    update otel_trace_summaries set session_id = null, end_user_id = null;
-  `);
+async function forgetIds(): Promise<void> {
+  await updateClickHouse("spans", "session_id = NULL, end_user_id = NULL");
+  await updateClickHouse("traces", "session_id = NULL, end_user_id = NULL");
+}
+
+/** A database with the export ingested and swept, and no other project's trace data. */
+async function setup() {
+  await truncateTraceTables();
+  const { client, db } = await setupDb();
+  await ingestSessionUserExport(db);
+  // The sweep reads a span once it is a minute old.
+  await receiveSpansAt(new Date(Date.now() - 120_000));
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  return { client, db };
 }
 
 test("the backfill gives old spans and summaries the ingest values, and a second run changes nothing", async () => {
-  const { client, db } = await setupDb();
-  await ingestSessionUserExport(db);
-  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  const { client, db } = await setup();
   const atIngest = await snapshot(client);
   assert.deepEqual(
     (atIngest.summaries as Array<Record<string, unknown>>).map((row) => [
@@ -49,7 +70,7 @@ test("the backfill gives old spans and summaries the ingest values, and a second
       [BARE_TRACE, null, null],
     ],
   );
-  await forgetIds(client);
+  await forgetIds();
   const forgotten = await snapshot(client);
 
   const dryRun = await backfillSessionUserIds(db, { batchSize: 1 });
@@ -74,14 +95,10 @@ test("the backfill gives old spans and summaries the ingest values, and a second
 });
 
 test("the backfill keeps a value ingest wrote and stays in its project", async () => {
-  const { client, db } = await setupDb();
-  await ingestSessionUserExport(db);
-  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
-  await client.exec(`
-    update otel_spans set end_user_id = null;
-    update otel_spans set session_id = 'kept' where parent_span_id is null;
-    update otel_trace_summaries set end_user_id = null;
-  `);
+  const { client, db } = await setup();
+  await updateClickHouse("spans", "end_user_id = NULL");
+  await updateClickHouse("spans", "session_id = 'kept'", "parent_span_id IS NULL");
+  await updateClickHouse("traces", "end_user_id = NULL");
 
   const other = await backfillSessionUserIds(db, {
     apply: true,
@@ -90,20 +107,22 @@ test("the backfill keeps a value ingest wrote and stays in its project", async (
   assert.deepEqual(other, { traces: 0, spans: 0, summaries: 0, batches: 0 });
 
   await backfillSessionUserIds(db, { apply: true });
-  const { rows } = await client.query(
-    `select parent_span_id is null as root, session_id, end_user_id from otel_spans
-     where trace_id = $1 order by root desc`,
-    [TRACE],
-  );
+  const rows = (await readSpans())
+    .filter((row) => row.traceId === TRACE)
+    .map((row) => ({
+      root: row.parentSpanId === null,
+      session_id: row.sessionId,
+      end_user_id: row.endUserId,
+    }))
+    .sort((a, b) => Number(b.root) - Number(a.root));
   assert.deepEqual(rows, [
     { root: true, session_id: "kept", end_user_id: "user-7" },
     { root: false, session_id: "conv-42", end_user_id: "user-7" },
   ]);
-  const summary = await client.query(
-    `select session_id, end_user_id from otel_trace_summaries where trace_id = $1`,
-    [TRACE],
-  );
-  assert.deepEqual(summary.rows, [{ session_id: "conv-42", end_user_id: "user-7" }]);
+  const summary = (await readTraceSummaries())
+    .filter((row) => row.traceId === TRACE)
+    .map((row) => ({ session_id: row.sessionId, end_user_id: row.endUserId }));
+  assert.deepEqual(summary, [{ session_id: "conv-42", end_user_id: "user-7" }]);
   await client.close();
 });
 

@@ -7,8 +7,8 @@ import {
   freezeEvidence,
   MIN_CAPTURED_QUERIES,
   MIN_EVALUABLE_SEARCHES,
-  observeRetrieval,
   pickTunedArm,
+  summarizeRetrieval,
 } from "./evidence";
 import type { RunCensus } from "./types";
 
@@ -257,36 +257,17 @@ test("almost no captured query text declines and names the fix", () => {
 
 // — retrieval observation ---------------------------------------------------
 
-type FakeRow = { payload: unknown; topK: number | null };
-
-/** The minimum drizzle chain `observeRetrieval` walks. */
-function fakeDb(rows: FakeRow[]) {
-  const chain = {
-    from: () => chain,
-    where: () => chain,
-    orderBy: () => chain,
-    limit: async () => rows,
-  };
-  return { select: () => chain } as never;
-}
-
-const WINDOW = { since: new Date("2026-09-01T00:00:00Z"), until: new Date("2026-09-14T00:00:00Z") };
-
 test("a stage list written as prose is split rather than discarded", async () => {
-  const observed = await observeRetrieval(
-    "p",
-    WINDOW,
-    fakeDb([{ payload: { stages: "bm25 -> dense -> rrf" }, topK: null }]),
-  );
+  const observed = summarizeRetrieval([
+    { payload: { stages: "bm25 -> dense -> rrf" }, topK: null },
+  ]);
   assert.deepEqual(observed.stages, ["bm25", "dense", "rrf"]);
 });
 
 test("stages reported as objects are read by name", async () => {
-  const observed = await observeRetrieval(
-    "p",
-    WINDOW,
-    fakeDb([{ payload: { stages: [{ name: "bm25", ms: 3 }, { stage: "dense" }] }, topK: null }]),
-  );
+  const observed = summarizeRetrieval([
+    { payload: { stages: [{ name: "bm25", ms: 3 }, { stage: "dense" }] }, topK: null },
+  ]);
   assert.deepEqual(observed.stages, ["bm25", "dense"]);
 });
 

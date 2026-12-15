@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -24,8 +25,12 @@ import {
 } from "./experiment-calibration-queries";
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
-const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
-const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
+/**
+ * The logs and spans are in ClickHouse, one database for the test process: each test has its own
+ * projects (`setup`), so no test reads another's records.
+ */
+let PROJECT_ID = "";
+let OTHER_PROJECT_ID = "";
 const SINCE = new Date("2026-07-01T00:00:00.000Z");
 const UNTIL = new Date("2026-08-01T00:00:00.000Z");
 const WINDOW = { since: SINCE, until: UNTIL };
@@ -68,13 +73,13 @@ test("countExperimentComparisons counts comparison records per experiment within
   await insertRecords(db, OTHER_PROJECT_ID, [logRecord("comparison", "2026-07-10T10:05:00.000Z")]);
 
   assert.deepEqual(
-    await countExperimentComparisons(PROJECT_ID, ["ranking", "other", "missing"], WINDOW, db),
+    await countExperimentComparisons(PROJECT_ID, ["ranking", "other", "missing"], WINDOW),
     [
       { experimentName: "other", comparisonCount: 1, mismatchCount: 0 },
       { experimentName: "ranking", comparisonCount: 2, mismatchCount: 1 },
     ],
   );
-  assert.deepEqual(await countExperimentComparisons(PROJECT_ID, [], WINDOW, db), []);
+  assert.deepEqual(await countExperimentComparisons(PROJECT_ID, [], WINDOW), []);
   await client.close();
 });
 
@@ -134,23 +139,15 @@ test("ranking comparison filters count categories and paginate newest-first", as
           { scope: "mismatch", facets: ["outcome"], match: "any" },
           { scope: "all", facets: [], match: "any" },
         ] satisfies ComparisonFilterSelection[]
-      ).map((selection) =>
-        countRankingComparisons(PROJECT_ID, "ranking", WINDOW, { selection }, db),
-      ),
+      ).map((selection) => countRankingComparisons(PROJECT_ID, "ranking", WINDOW, { selection })),
     ),
     [5, 1, 2, 1, 1, 1, 6],
   );
-  const page = await listRankingComparisons(
-    PROJECT_ID,
-    "ranking",
-    WINDOW,
-    {
-      selection: { scope: "mismatch", facets: [], match: "any" },
-      limit: 2,
-      offset: 2,
-    },
-    db,
-  );
+  const page = await listRankingComparisons(PROJECT_ID, "ranking", WINDOW, {
+    selection: { scope: "mismatch", facets: [], match: "any" },
+    limit: 2,
+    offset: 2,
+  });
   assert.deepEqual(
     page.map((row) => row.occurredAt.toISOString()),
     ["2026-07-10T10:02:00.000Z", "2026-07-10T10:01:00.000Z"],
@@ -209,7 +206,7 @@ test("facet filters overlap instead of excluding each other, and combine with an
   ]);
 
   const count = (selection: ComparisonFilterSelection) =>
-    countRankingComparisons(PROJECT_ID, "ranking", WINDOW, { selection }, db);
+    countRankingComparisons(PROJECT_ID, "ranking", WINDOW, { selection });
   const facets = (
     facets: ComparisonFacet[],
     match: ComparisonFilterSelection["match"] = "any",
@@ -232,13 +229,9 @@ test("facet filters overlap instead of excluding each other, and combine with an
     [6, 4, 3, 3, 1, 1, 5, 1, 0, 7, 1],
   );
 
-  const reordered = await listRankingComparisons(
-    PROJECT_ID,
-    "ranking",
-    WINDOW,
-    { selection: facets(["order"]) },
-    db,
-  );
+  const reordered = await listRankingComparisons(PROJECT_ID, "ranking", WINDOW, {
+    selection: facets(["order"]),
+  });
   assert.deepEqual(
     reordered.map((row) => row.occurredAt.toISOString()),
     ["2026-07-10T10:05:00.000Z", "2026-07-10T10:01:00.000Z", "2026-07-10T10:00:00.000Z"],
@@ -338,7 +331,7 @@ test("getRankingComparisonSummary groups agreement metrics by served/shadow arm 
     }),
   ]);
 
-  assert.deepEqual(await getRankingComparisonSummary(PROJECT_ID, "ranking", WINDOW, db), [
+  assert.deepEqual(await getRankingComparisonSummary(PROJECT_ID, "ranking", WINDOW), [
     {
       servedArm: "baseline",
       shadowArm: "candidate",
@@ -424,7 +417,7 @@ test("getRankingComparisonSummary aggregates per-side outcomes, error rate, and 
     }),
   ]);
 
-  assert.deepEqual(await getRankingComparisonSummary(PROJECT_ID, "ranking", WINDOW, db), [
+  assert.deepEqual(await getRankingComparisonSummary(PROJECT_ID, "ranking", WINDOW), [
     {
       servedArm: "baseline",
       shadowArm: "candidate",
@@ -662,22 +655,18 @@ test("listRankingComparisons maps comparison rows newest-first and stitches per-
     shadowResultScores: null,
   };
 
-  assert.deepEqual(await listRankingComparisons(PROJECT_ID, "ranking", WINDOW, {}, db), [
+  assert.deepEqual(await listRankingComparisons(PROJECT_ID, "ranking", WINDOW, {}), [
     row3,
     row2,
     row1,
   ]);
   assert.deepEqual(
-    await listRankingComparisons(
-      PROJECT_ID,
-      "ranking",
-      WINDOW,
-      { selection: { scope: "mismatch", facets: [], match: "any" } },
-      db,
-    ),
+    await listRankingComparisons(PROJECT_ID, "ranking", WINDOW, {
+      selection: { scope: "mismatch", facets: [], match: "any" },
+    }),
     [row2],
   );
-  assert.deepEqual(await listRankingComparisons(PROJECT_ID, "ranking", WINDOW, { limit: 2 }, db), [
+  assert.deepEqual(await listRankingComparisons(PROJECT_ID, "ranking", WINDOW, { limit: 2 }), [
     row3,
     row2,
   ]);
@@ -738,7 +727,7 @@ test("malformed experiment attrs degrade to nulls instead of throwing", async ()
     ),
   ]);
 
-  assert.deepEqual(await listRankingComparisons(PROJECT_ID, "ranking", WINDOW, {}, db), [
+  assert.deepEqual(await listRankingComparisons(PROJECT_ID, "ranking", WINDOW, {}), [
     {
       selectionId: "s-mixed",
       occurredAt: new Date("2026-07-10T10:01:00.000Z"),
@@ -787,7 +776,7 @@ test("malformed experiment attrs degrade to nulls instead of throwing", async ()
     },
   ]);
   // The malformed row has no served arm, so only the mixed pair aggregates.
-  assert.deepEqual(await getRankingComparisonSummary(PROJECT_ID, "ranking", WINDOW, db), [
+  assert.deepEqual(await getRankingComparisonSummary(PROJECT_ID, "ranking", WINDOW), [
     {
       servedArm: "baseline",
       shadowArm: "candidate",
@@ -866,7 +855,7 @@ test("getSelectionDetail returns ordered selection records with span probe", asy
   // A span for the same trace in another project must not count.
   await insertSpan(db, OTHER_PROJECT_ID, decodedSpan(TRACE_UNSAMPLED));
 
-  const detail = await getSelectionDetail(PROJECT_ID, "s-detail", db);
+  const detail = await getSelectionDetail(PROJECT_ID, "s-detail");
   assert.ok(detail);
   const { records, ...header } = detail;
   assert.deepEqual(header, {
@@ -924,19 +913,21 @@ test("getSelectionDetail returns ordered selection records with span probe", asy
   );
   assert.equal(new Set(records.map((record) => record.id)).size, 3);
 
-  const noSpan = await getSelectionDetail(PROJECT_ID, "s-no-span", db);
+  const noSpan = await getSelectionDetail(PROJECT_ID, "s-no-span");
   assert.equal(noSpan?.traceId, TRACE_UNSAMPLED);
   assert.equal(noSpan?.traceHasSpans, false);
 
-  const noTrace = await getSelectionDetail(PROJECT_ID, "s-no-trace", db);
+  const noTrace = await getSelectionDetail(PROJECT_ID, "s-no-trace");
   assert.equal(noTrace?.traceId, null);
   assert.equal(noTrace?.traceHasSpans, false);
 
-  assert.equal(await getSelectionDetail(PROJECT_ID, "s-unknown", db), null);
+  assert.equal(await getSelectionDetail(PROJECT_ID, "s-unknown"), null);
   await client.close();
 });
 
 async function setup(): Promise<{ client: PGlite; db: TestDb }> {
+  PROJECT_ID = randomUUID();
+  OTHER_PROJECT_ID = randomUUID();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug)
@@ -1132,7 +1123,7 @@ test("listComparedQueries groups by query, worst disagreement first", async () =
     }),
   ]);
 
-  const rows = await listComparedQueries(PROJECT_ID, WINDOW, 20, db);
+  const rows = await listComparedQueries(PROJECT_ID, WINDOW, 20);
 
   assert.deepEqual(
     rows.map(({ query, comparisons, mismatches }) => ({
@@ -1167,7 +1158,7 @@ test("listComparedQueries honours its limit and returns nothing for an empty pro
     }),
   ]);
 
-  assert.equal((await listComparedQueries(PROJECT_ID, WINDOW, 1, db)).length, 1);
-  assert.deepEqual(await listComparedQueries(OTHER_PROJECT_ID, WINDOW, 20, db), []);
+  assert.equal((await listComparedQueries(PROJECT_ID, WINDOW, 1)).length, 1);
+  assert.deepEqual(await listComparedQueries(OTHER_PROJECT_ID, WINDOW, 20), []);
   await client.close();
 });

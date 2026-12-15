@@ -8,6 +8,7 @@ import { resetConfigForTests, resolveConfig } from "@/config";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
 import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
 import { jobs } from "@/lib/jobs/schema";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -38,6 +39,26 @@ const configDir = mkdtempSync(path.join(tmpdir(), "fix-drafts-"));
 process.env.CONFIG_PATH = path.join(configDir, "config.json");
 writeFileSync(process.env.CONFIG_PATH, JSON.stringify({ evalGate: { mockModel: true } }));
 resetConfigForTests();
+
+/** A run's trace event in the test process's ClickHouse; the session is the trace. */
+const event = (
+  id: string,
+  type: string,
+  session: string,
+  clientEventId: string,
+  query: string | null = null,
+) => ({
+  id,
+  projectId: PROJECT,
+  type,
+  sessionId: session,
+  occurredAt: NOW,
+  receivedAt: NOW,
+  clientEventId,
+  traceId: session,
+  query,
+  payload: {},
+});
 
 async function setup() {
   const client = await createMigratedPGlite();
@@ -76,11 +97,10 @@ async function setup() {
       values ($1, $2, $3, $3, 'declared', 'runtime', 'closed', $4, $4, $4, 1, 1)`,
       [turnId, PROJECT, `test-${n}`, NOW],
     );
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, query, payload)
-      values ($1, $2, 'search', $3, $4, $4, $6, $3, 'where is my order', '{}'), ($5, $2, 'invoke_end', $3, $4, $4, $7, $3, null, '{}')`,
-      [searchId, PROJECT, `test-${n}`, NOW, invokeId, `draft-search-${n}`, `draft-invoke-${n}`],
-    );
+    await seedTraceEvents([
+      event(searchId, "search", `test-${n}`, `draft-search-${n}`, "where is my order"),
+      event(invokeId, "invoke_end", `test-${n}`, `draft-invoke-${n}`),
+    ]);
     await client.query(
       `insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, search_ordinal, search_type, hit_ids, hit_count)
       values ($1, $2, 1, 'search', 'search', $3, $4, $4, 1, 'search', '{}', 0)`,
@@ -245,11 +265,15 @@ test("with the gate on a missing draft queues once and never names Quality", asy
 test("the draft analyst reads the tool's evidence ask without a later unrelated search", async () => {
   const { client, db, fix } = await setup();
   try {
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, query, payload)
-      values ('dddddddd-dddd-4ddd-8ddd-000000000001', $1, 'search', 'test-1', $2, $2, 'unrelated', 'test-1', 'list all invoices', '{}')`,
-      [PROJECT, NOW],
-    );
+    await seedTraceEvents([
+      event(
+        "dddddddd-dddd-4ddd-8ddd-000000000001",
+        "search",
+        "test-1",
+        "unrelated",
+        "list all invoices",
+      ),
+    ]);
     await client.query(
       `insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, search_ordinal, search_type, hit_ids, hit_count)
       values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', $1, 3, 'search', 'search', 'dddddddd-dddd-4ddd-8ddd-000000000001', $2, $2, 2, 'search', '{}', 0)`,

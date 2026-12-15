@@ -4,8 +4,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { chMapOf, chTimeOf, numericText, pgJsonText, writeVersion } from "./only";
 
 /**
- * The helpers of the builders of `telemetry.clickhouse.only` make the text Postgres makes, so a
- * built row is the row the read-back gives (`chTime`, `chMap`, `jsonb::text`, `numeric::text`):
+ * The helpers of the builders make the text Postgres made, so a built row is the row the old
+ * read-back of the dual write gave (`chTime`, `chMap`, `jsonb::text`, `numeric::text`):
  * each is compared with Postgres itself (PGlite).
  */
 

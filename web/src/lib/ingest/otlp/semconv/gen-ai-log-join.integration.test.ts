@@ -16,6 +16,7 @@ import {
   type GenAiLogStore,
 } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { ApiKey } from "@/lib/platform/projects/schema";
@@ -144,10 +145,13 @@ test("logs with no stored call yet restate nothing and insert no events row", as
   const { client, db } = await setup();
   assert.equal((await sendLogs(db, DETAILS)).status, 202);
 
-  const counts = await client.query<{ events: number; logs: number }>(
-    "select (select count(*)::int from events) as events, (select count(*)::int from otel_logs) as logs",
+  const counts = await client.query<{ events: number }>(
+    "select count(*)::int as events from events",
   );
-  assert.deepEqual(counts.rows, [{ events: 0, logs: 1 }]);
+  const [logs] = await chTestRows<{ logs: number }>(
+    "SELECT toInt32(count()) AS logs FROM logs FINAL",
+  );
+  assert.deepEqual([{ ...counts.rows[0], logs: Number(logs?.logs) }], [{ events: 0, logs: 1 }]);
   await client.close();
 });
 
@@ -258,6 +262,8 @@ test("spans first, the price read fails at the restate: the call is restated and
 });
 
 async function setup(): Promise<{ client: PGlite; db: Db }> {
+  // The spans and the logs are stored in ClickHouse: every test starts with empty tables.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
