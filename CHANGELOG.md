@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.18.0](https://github.com/ratel-ai/ratel/compare/v0.17.0...v0.18.0) (2026-12-15)
+
+
+### Features
+
+* **dashboards:** shared time picker on dashboards (RTL-35) ([#803](https://github.com/ratel-ai/ratel/issues/803)) ([13dee83](https://github.com/ratel-ai/ratel/commit/13dee835688a2152600cfa24714aa95723da6671))
+* **fixes:** group fixes by test status on the Improvements page ([#791](https://github.com/ratel-ai/ratel/issues/791)) ([edb7e3e](https://github.com/ratel-ai/ratel/commit/edb7e3ed61b1d859c1269a25398904a655c7b998))
+* **onboarding:** agent-guided, describe-first setup steps (RTL-28..34) ([#796](https://github.com/ratel-ai/ratel/issues/796)) ([12179ab](https://github.com/ratel-ai/ratel/commit/12179ab8ab3233008e321f33494b0a1da20bba7f))
+* **traces:** one layout for Sessions, Turns, Spans and Logs ([#792](https://github.com/ratel-ai/ratel/issues/792)) ([5a20703](https://github.com/ratel-ai/ratel/commit/5a207039943f318bfaa49e3c26aca03db3ebd378))
+
+
+### Performance Improvements
+
+* **settings:** stream model pricing section and cache seen models ([#800](https://github.com/ratel-ai/ratel/issues/800)) ([d55151c](https://github.com/ratel-ai/ratel/commit/d55151cb445c8080a64fc973806450f5c7dddf21))
+
 ## [0.17.0](https://github.com/ratel-ai/ratel/compare/v0.16.0...v0.17.0) (2026-12-14)
 
 
