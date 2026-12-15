@@ -38,6 +38,16 @@ function inRouter(search: string, children: ReactNode): ReactElement {
 
 function render(search: string, filterFacets: typeof EMPTY_TRACE_FILTER_FACETS | null): string {
   const view = createElement(SessionListView, {
+    timeWindow: {
+      preset: "7d",
+      from: "2026-10-09",
+      to: "2026-10-15",
+      today: "2026-10-15",
+      since: "2026-10-09T00:00:00.000Z",
+      until: "2026-10-16T00:00:00.000Z",
+      fromText: "2026-10-09 00:00:00",
+      toText: "2026-10-16 00:00:00",
+    },
     projectId: PROJECT,
     filter: "all",
     rows: [],
@@ -71,6 +81,16 @@ const ENTITY_SEARCH = "?facetModel=gpt-4o&facetAgent=researcher&facetServer=docs
 
 function renderEntities(entities: boolean | undefined): string {
   const view = createElement(SessionListView, {
+    timeWindow: {
+      preset: "7d",
+      from: "2026-10-09",
+      to: "2026-10-15",
+      today: "2026-10-15",
+      since: "2026-10-09T00:00:00.000Z",
+      until: "2026-10-16T00:00:00.000Z",
+      fromText: "2026-10-09 00:00:00",
+      toText: "2026-10-16 00:00:00",
+    },
     projectId: PROJECT,
     filter: "all",
     rows: [],

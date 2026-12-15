@@ -23,7 +23,9 @@ export type SessionsEmptyKind =
   | "events-only"
   | "no-sessions"
   | "filtered"
-  | "no-failed";
+  | "no-failed"
+  /** RTL-25: the project has sessions, none whose last activity is in the window. */
+  | "outside-window";
 
 /** The span attribute that puts turns in one session (`lib/otlp/attr-resolve.ts` reads it first). */
 export const SESSION_ID_ATTRIBUTE = "gen_ai.conversation.id";
@@ -59,15 +61,19 @@ export function sessionsEmptyKind({
   filtered,
   hasEvents,
   hasSpans,
+  latestSessionAt = null,
 }: {
   filter: SessionsFilter;
   /** Property filters are set. */
   filtered: boolean;
   hasEvents: boolean;
   hasSpans: boolean;
+  /** The project's latest session activity, in any window; null without sessions. */
+  latestSessionAt?: string | null;
 }): SessionsEmptyKind {
   if (filtered) return "filtered";
   if (filter === "failed") return "no-failed";
+  if (latestSessionAt) return "outside-window";
   if (hasSpans) return "no-sessions";
   return hasEvents ? "events-only" : "no-telemetry";
 }

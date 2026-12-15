@@ -1,3 +1,4 @@
+import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { SpansView } from "@/components/console/traces/SpansView";
 import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
@@ -31,6 +32,7 @@ import {
   presetCovering,
   searchFromParams,
 } from "@/lib/synthesis/traces/v2/filters";
+import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
   resolveOperationsView,
   resolveSpanListView,
@@ -39,6 +41,11 @@ import {
   type TraceListSearchParams,
   toSpanSummaryView,
 } from "@/lib/synthesis/traces/view";
+import { resolveWidgetRange } from "@/lib/views/dashboards/range";
+import { exploreTracesHref } from "@/lib/views/explore/links";
+
+/** The Spans filters Explore reads the same way: model, service, environment and errors only. */
+const EXPLORE_SHARED_FILTERS = ["facetModel", "facetService", "facetEnvironment", "errorOnly"];
 
 /** Name, model and tool, and the coding-agent dimensions (AOBS-5). */
 const GROUPS: ReadonlySet<string> = new Set(["name", "model", "tool", ...AGENT_DIMENSIONS]);
@@ -146,13 +153,18 @@ export async function SpansPageV2({
   return (
     <SpansView
       projectId={project.id}
+      actions={
+        // Explore reads turn filters: only the filters that mean the same there carry over.
+        <ExploreLink
+          href={exploreTracesHref(
+            project.id,
+            exploreSearch(searchFromParams(params)),
+            resolveWidgetRange(params, now),
+          )}
+        />
+      }
       now={now.toISOString()}
-      timeWindow={{
-        preset: view.range.preset,
-        from: view.range.from,
-        to: view.range.to,
-        today: now.toISOString().slice(0, 10),
-      }}
+      timeWindow={traceTimeWindow(params, view.range, now)}
       facets={facets}
       groupBy={groupBy}
       noDimensionValue={noDimensionValue}
@@ -180,4 +192,13 @@ export async function SpansPageV2({
       }
     />
   );
+}
+
+function exploreSearch(search: string): string {
+  const params = new URLSearchParams(search.replace(/^\?/, ""));
+  const shared = new URLSearchParams();
+  for (const key of EXPLORE_SHARED_FILTERS)
+    for (const value of params.getAll(key)) shared.append(key, value);
+  const text = shared.toString();
+  return text ? `?${text}` : "";
 }

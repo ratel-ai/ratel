@@ -10,14 +10,15 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import { RANGE_PRESETS } from "@/lib/synthesis/dashboard";
 import { getTracesIngestDiagnostics } from "@/lib/synthesis/traces/queries";
 import {
-  defaultTraceFilterFacetWindow,
   EMPTY_TRACE_FILTER_FACETS,
   getTraceFilterFacets,
 } from "@/lib/synthesis/traces/trace-filters";
 import {
   hasFilters,
+  presetCovering,
   searchFromParams,
   traceFilterFromSearch,
 } from "@/lib/synthesis/traces/v2/filters";
@@ -25,12 +26,15 @@ import {
   loadSessionListPage,
   type SessionListPage as SessionsPage,
 } from "@/lib/synthesis/traces/v2/sessions-list";
+import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
+import { resolveTraceRange } from "@/lib/synthesis/traces/view";
 import {
   parseSessionsFilter,
   SESSIONS_FILTER_PARAM,
   type SessionsEmptyKind,
   sessionsEmptyKind,
 } from "@/lib/synthesis/traces-sessions/view";
+import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 import { askCopy, firstMessageFallback, readsAsRuns } from "@/lib/views/project-profile/copy";
 import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
@@ -38,7 +42,8 @@ import { SessionListView } from "./SessionListView";
 
 /**
  * The Sessions tab (RC-503): the first page of
- * sessions, newest last update first, under All or Failed. Further pages load
+ * sessions, newest last update first, under All or Failed, whose last activity is in the tab's
+ * window (RTL-25). Further pages load
  * as the person scrolls (`/api/projects/:id/traces/sessions`).
  */
 export async function SessionListPage({
@@ -56,6 +61,8 @@ export async function SessionListPage({
 
   const filter = parseSessionsFilter(searchParams[SESSIONS_FILTER_PARAM]);
   const now = new Date();
+  // RTL-25: the tab's one window, the same interval for the list, the facets and the summary.
+  const range = resolveTraceRange(searchParams, now);
   // RC-506: the property filters, matched on the per-trace rollup.
   const search = searchFromParams(searchParams);
   // RC-790: the Agent and MCP server filters. Always on here: the core has no
@@ -75,7 +82,14 @@ export async function SessionListPage({
         operation: "traces_session_list_page",
         distinctId,
         fallback: null,
-        load: () => loadSessionListPage(project.id, { filter, now, traces }),
+        load: () =>
+          loadSessionListPage(project.id, {
+            filter,
+            now,
+            traces,
+            since: range.since,
+            until: range.until,
+          }),
       }),
     ),
     timed("traces.facets", () =>
@@ -83,13 +97,13 @@ export async function SessionListPage({
         operation: "trace_filter_facets",
         distinctId,
         fallback: EMPTY_TRACE_FILTER_FACETS,
-        // Sessions have no time window: the facets use the Turns default range.
+        // The filters offer the values seen in the tab's window.
         load: () =>
           withStatementTimeout(
             (db) =>
               getTraceFilterFacets(
                 project.id,
-                defaultTraceFilterFacetWindow(now),
+                { since: range.since, until: range.until },
                 db,
                 undefined,
                 // RAT-2217: the Release and Commit filters offer the window's releases and commits.
@@ -107,26 +121,57 @@ export async function SessionListPage({
   ]);
   // RC-752: turns with no session read "No sessions yet", not "No turns yet".
   let empty: SessionsEmptyKind | null = null;
+  let latestSessionAt: string | null = null;
   if (page && page.items.length === 0) {
     const filtered = hasFilters("rollup", search, filterOptions);
-    const diagnostics =
-      filtered || filter === "failed"
-        ? { hasEvents: false, hasSpans: false }
-        : await timed("traces.diagnostics", () => getTracesIngestDiagnostics(project.id));
+    const unfiltered = !filtered && filter !== "failed";
+    const [diagnostics, latest] = unfiltered
+      ? await Promise.all([
+          timed("traces.diagnostics", () => getTracesIngestDiagnostics(project.id)),
+          // RTL-25: the latest session in any window, so an empty window says so.
+          loadOrFallback<SessionsPage | null>({
+            operation: "traces_session_list_latest",
+            distinctId,
+            fallback: null,
+            load: () => loadSessionListPage(project.id, { filter, now, limit: 1 }),
+          }),
+        ])
+      : [{ hasEvents: false, hasSpans: false }, null];
+    latestSessionAt = latest?.items[0]?.lastActivityAt ?? null;
     empty = sessionsEmptyKind({
       filter,
       filtered,
       hasEvents: diagnostics.hasEvents,
       hasSpans: diagnostics.hasSpans,
+      latestSessionAt,
     });
   }
+  const wider = presetCovering(
+    latestSessionAt,
+    range.preset,
+    (preset) => resolveTraceRange({ range: preset }, now).from,
+  );
   // Nothing sent yet: the empty state points at the key onboarding made, or asks for one.
   const hasApiKey = empty === "no-telemetry" && (await hasUsableApiKey(project.id));
 
   return (
     <SessionListView
       projectId={project.id}
-      actions={<ExploreLink href={exploreTracesHref(project.id, search, null)} />}
+      actions={
+        <ExploreLink
+          href={exploreTracesHref(project.id, search, resolveWidgetRange(searchParams, now))}
+        />
+      }
+      timeWindow={traceTimeWindow(searchParams, range, now)}
+      latestAt={latestSessionAt}
+      widerPreset={
+        wider
+          ? {
+              id: wider,
+              label: RANGE_PRESETS.find((preset) => preset.id === wider)?.label ?? wider,
+            }
+          : null
+      }
       filter={filter}
       rows={page?.items ?? []}
       nextCursor={page?.nextCursor ?? null}

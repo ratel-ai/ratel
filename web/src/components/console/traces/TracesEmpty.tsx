@@ -11,7 +11,14 @@ import { TURN_NOUN } from "@/lib/synthesis/traces/v2/run-noun";
 
 export type TracesEmptyKind = "no-telemetry" | "events-only" | "outside-window" | "filtered";
 
-const NOUN = { runs: "runs", spans: "spans", logs: "logs" } as const;
+const NOUN = { runs: "runs", spans: "spans", logs: "logs", sessions: "sessions" } as const;
+/** How "nothing in this window" names the latest record: a session by its last activity (RTL-25). */
+const LATEST_VERB: Readonly<Record<keyof typeof NOUN, string>> = {
+  runs: "started",
+  spans: "started",
+  logs: "started",
+  sessions: "was last active",
+};
 
 /**
  * Every way a Traces list can be empty (DESIGN.md, Empty states): nothing
@@ -108,7 +115,7 @@ export function TracesEmpty({
           title={`No ${noun} in this window`}
           description={
             latestAt
-              ? `The latest one started ${formatTimestamp(latestAt)}.`
+              ? `The latest one ${LATEST_VERB[unit]} ${formatTimestamp(latestAt)}.`
               : "Try a wider window."
           }
           action={

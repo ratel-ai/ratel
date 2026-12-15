@@ -8,7 +8,9 @@ import {
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { LogsView } from "@/components/console/traces/LogsView";
+import { RunsView } from "@/components/console/traces/RunsView";
 import { SpansView } from "@/components/console/traces/SpansView";
 import { MINI_VOLUME_HEIGHT } from "@/components/console/traces-sessions/MiniVolume";
 import { SessionListView } from "@/components/console/traces-sessions/SessionListView";
@@ -16,9 +18,10 @@ import {
   type TabSummaryState,
   TabSummaryView,
 } from "@/components/console/traces-sessions/TabSummary";
-import { EMPTY_TRACE_FACETS } from "@/lib/synthesis/traces/queries";
+import { EMPTY_TRACE_AGGREGATE, EMPTY_TRACE_FACETS } from "@/lib/synthesis/traces/queries";
+import { runStats } from "@/lib/synthesis/traces/v2/runs";
 import { buildVolumeModel } from "@/lib/synthesis/traces/v2/volume";
-import { TRACES_WINDOWS, type TracesWindow } from "./timeframe";
+import type { TracesWindow } from "./timeframe";
 
 /** RC-312, RC-331: the summary inside each Traces tab, rendered as the app renders it. */
 
@@ -29,6 +32,10 @@ const TIME_WINDOW = {
   from: "2026-11-02",
   to: "2026-11-08",
   today: "2026-11-08",
+  since: "2026-11-02T00:00:00.000Z",
+  until: "2026-11-09T00:00:00.000Z",
+  fromText: "2026-11-02 00:00:00",
+  toText: "2026-11-09 00:00:00",
 };
 const VOLUME = buildVolumeModel({
   from: "2026-11-08",
@@ -68,7 +75,7 @@ function text(html: string): string {
 }
 
 function summary(state: TabSummaryState): string {
-  return renderToStaticMarkup(createElement(TabSummaryView, { state, onWindowChange: () => {} }));
+  return renderToStaticMarkup(createElement(TabSummaryView, { state }));
 }
 
 function ok(tab: "sessions" | "spans" | "logs", window: TracesWindow = "7d"): TabSummaryState {
@@ -116,19 +123,42 @@ function ok(tab: "sessions" | "spans" | "logs", window: TracesWindow = "7d"): Ta
   };
 }
 
+const EXPLORE = createElement(ExploreLink, { href: `/project/${PROJECT}/explore` });
+
 const VIEWS = {
   sessions: () =>
     createElement(SessionListView, {
       projectId: PROJECT,
+      timeWindow: TIME_WINDOW,
+      actions: EXPLORE,
       filter: "all",
       rows: [],
       nextCursor: null,
       now: NOW,
       empty: null,
     }),
+  turns: () =>
+    createElement(RunsView, {
+      projectId: PROJECT,
+      actions: EXPLORE,
+      now: NOW,
+      timeWindow: TIME_WINDOW,
+      rows: [],
+      stats: runStats({ ...EMPTY_TRACE_AGGREGATE, count: 52 }),
+      volume: VOLUME,
+      facets: EMPTY_TRACE_FACETS,
+      sort: { id: "started", direction: "desc" },
+      nextCursor: null,
+      paged: false,
+      empty: null,
+      latestRunAt: null,
+      widerPreset: null,
+      experiment: null,
+    }),
   spans: () =>
     createElement(SpansView, {
       projectId: PROJECT,
+      actions: EXPLORE,
       now: NOW,
       timeWindow: TIME_WINDOW,
       facets: EMPTY_TRACE_FACETS,
@@ -145,6 +175,7 @@ const VIEWS = {
   logs: () =>
     createElement(LogsView, {
       projectId: PROJECT,
+      actions: EXPLORE,
       now: NOW,
       timeWindow: TIME_WINDOW,
       logs: [],
@@ -157,18 +188,14 @@ const VIEWS = {
 
 function tab(name: keyof typeof VIEWS): string {
   const path = `/project/${PROJECT}/traces${name === "sessions" ? "" : `/${name}`}`;
-  return renderToStaticMarkup(inRouter(path, "?window=30d", VIEWS[name]()));
+  return renderToStaticMarkup(inRouter(path, "?range=7d", VIEWS[name]()));
 }
 
-test("each tab's summary shows each timeframe, picked, with only that tab's numbers", () => {
-  for (const window of TRACES_WINDOWS) {
-    const html = summary(ok("sessions", window));
-    assert.match(html, new RegExp(`data-tab-summary="sessions" data-window="${window}"`));
-    assert.match(text(html), /24 hours 7 days 30 days/, "the three timeframes");
-    assert.equal(
-      html.match(/aria-pressed="true"[^>]*>([^<]*)/)?.[1],
-      { "24h": "24 hours", "7d": "7 days", "30d": "30 days" }[window],
-    );
+test("each tab's summary has only that tab's numbers, and no time control of its own (RTL-25)", () => {
+  for (const name of ["sessions", "spans", "logs"] as const) {
+    const html = summary(ok(name));
+    assert.match(html, new RegExp(`data-tab-summary="${name}" data-summary-scope="list"`));
+    assert.doesNotMatch(html, /Time range:|aria-label="Timeframe"/, "the picker is in the header");
   }
   assert.match(
     text(summary(ok("sessions"))),
@@ -232,28 +259,78 @@ test("an empty timeframe's chart says there is nothing, with no scale", () => {
 
 test("while reading, and when the aggregate was too slow, the summary says so and is not an error page", () => {
   assert.match(
-    text(summary({ status: "loading", tab: "spans", window: "30d" })),
-    /Reading last 30 days/,
+    text(summary({ status: "loading", tab: "spans", window: null })),
+    /Reading this window/,
   );
-  const slow = summary({ status: "unavailable", tab: "logs", window: "24h" });
+  const slow = summary({ status: "unavailable", tab: "logs", window: null });
   assert.match(slow, /data-summary-state="unavailable"/);
   assert.match(
     text(slow),
-    /The numbers for last 24 hours are not available right now\. The list below still works\./,
+    /The numbers for this window are not available right now\. The list below still works\./,
   );
-  assert.match(text(slow), /24 hours 7 days 30 days/, "the timeframe can still change");
 });
 
-test("each tab has its own summary under the tabs, with the URL's timeframe, and nothing above the tabs, with no flag (RC-591)", () => {
+test("each tab has its own summary under the tabs, and nothing above the tabs, with no flag (RC-591)", () => {
+  for (const name of ["sessions", "spans", "logs"] as const)
+    assert.match(
+      tab(name),
+      new RegExp(`data-tab-summary="${name}" data-summary-scope="list"`),
+      `${name}: the summary reads the tab's one window (RTL-25)`,
+    );
   for (const name of ["sessions", "spans", "logs"] as const) {
     const html = tab(name);
     assert.equal(html.match(/data-tab-summary="/g)?.length, 1, `${name}: one summary`);
-    assert.match(html, new RegExp(`data-tab-summary="${name}" data-window="30d"`));
     const tabs = html.indexOf('aria-label="Traces sections"');
     assert.ok(tabs >= 0, `${name}: the tabs are drawn`);
     assert.ok(
       html.indexOf("data-tab-summary") > tabs,
       `${name}: the summary sits inside the tab, under the tabs`,
     );
+  }
+});
+
+test("every Traces tab puts each control in the same place (RTL-25)", () => {
+  for (const name of ["sessions", "turns", "spans", "logs"] as const) {
+    const html = tab(name);
+    const at = (marker: string) => {
+      const index = html.indexOf(marker);
+      assert.ok(index >= 0, `${name}: has ${marker}`);
+      return index;
+    };
+    const order = [
+      "<h1",
+      "data-time-range-picker",
+      ">Explore<",
+      'aria-label="Traces sections"',
+      'data-traces-slot="summary"',
+      'data-summary-state="',
+      "data-summary-chart",
+      'data-traces-slot="filters"',
+      'data-traces-slot="table"',
+    ].map(at);
+    assert.deepEqual(
+      order,
+      [...order].sort((left, right) => left - right),
+      `${name}: title, time range and Explore, tabs, then numbers left of the chart, then filters over the table`,
+    );
+    const header = html.slice(0, at('aria-label="Traces sections"'));
+    assert.match(
+      header,
+      /aria-label="Time range: Last 7 days, UTC"/,
+      `${name}: the range and its time zone, top right`,
+    );
+    assert.equal(
+      html.match(/aria-label="Timeframe"|aria-label="Time range:/g)?.length,
+      1,
+      `${name}: exactly one time control`,
+    );
+  }
+});
+
+test("the Traces header title uses the design's tracking, scoped to this page (RTL-25)", () => {
+  for (const name of ["sessions", "turns", "spans", "logs"] as const) {
+    const html = tab(name);
+    const header = html.match(/<header class="([^"]*)"/)?.[1] ?? "";
+    assert.match(header, /\[&amp;_h1\]:tracking-\[-0\.01em\]/, `${name}: the title at -0.01em`);
   }
 });

@@ -1,6 +1,9 @@
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListSkeleton } from "@/components/console/traces/TracesSkeletons";
 import type { EventListSearchParams } from "@/lib/synthesis/traces/events-view";
+import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
+import { legacyWindowSearch } from "@/lib/synthesis/traces/v2/time-range";
 import { LogsPageV2 } from "./logs-v2";
 
 export const metadata = { title: "Logs" };
@@ -24,5 +27,9 @@ export default function ScopedTraceLogsPage(props: ScopedTraceLogsPageProps) {
 
 async function ScopedTraceLogsPageContent({ params, searchParams }: ScopedTraceLogsPageProps) {
   const { projectId } = await params;
-  return <LogsPageV2 projectId={projectId} searchParams={await searchParams} />;
+  const query = await searchParams;
+  // RTL-25: an old link's `?window=` (the Sessions, Spans and Logs timeframe) reads as the same range.
+  const moved = legacyWindowSearch(searchFromParams(query));
+  if (moved !== null) redirect(`/project/${encodeURIComponent(projectId)}/traces/logs${moved}`);
+  return <LogsPageV2 projectId={projectId} searchParams={query} />;
 }

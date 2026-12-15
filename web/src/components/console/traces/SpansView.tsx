@@ -4,13 +4,13 @@ import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable, type SortDirection } from "@ratel/design-system/data-table";
-import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Pending } from "@ratel/design-system/pending";
 import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { Select } from "@ratel/design-system/select";
 import { EmptyState } from "@ratel/design-system/states";
 import { Layers } from "lucide-react";
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { TabSummary } from "@/components/console/traces-sessions/TabSummary";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import {
@@ -41,6 +41,7 @@ import {
 } from "@/lib/synthesis/traces/v2/format";
 import { TURN_NOUN } from "@/lib/synthesis/traces/v2/run-noun";
 import { STEP_KIND_LABEL, stepKind, stepTitle } from "@/lib/synthesis/traces/v2/span-kind";
+import type { TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import type { SpanSummaryView } from "@/lib/synthesis/traces/view";
 import { RelativeTime, TruncatedText } from "./cells";
 import { KIND_DOT } from "./kind";
@@ -48,15 +49,18 @@ import { useTraceNavigation } from "./navigation";
 import { ListFooter } from "./RunsTable";
 import { TraceFilterBar } from "./TraceFilterBar";
 import { TracesEmpty, type TracesEmptyKind } from "./TracesEmpty";
-import { type TimeWindow, TracesHeader } from "./TracesHeader";
+import { TracesTabLayout } from "./TracesTabLayout";
+import { TracesTimePicker } from "./TracesTimePicker";
 
 export type SpanSort = "started" | "duration" | "tokens" | "cost";
 export type OperationSortId = "key" | "count" | "errorRate" | "p50" | "p95" | "cost" | "tokens";
 
 export interface SpansViewProps {
   projectId: string;
+  /** The header's right side: Explore. */
+  actions?: ReactNode;
   now: string;
-  timeWindow: TimeWindow;
+  timeWindow: TraceTimeWindow;
   facets: Pick<
     TraceFacets,
     "model" | "tool" | "service" | "environment" | "experiment" | "arm" | "name"
@@ -119,15 +123,13 @@ export function SpansView(props: SpansViewProps) {
   const listSearch = withoutCursor(search);
 
   return (
-    <Page>
-      <TracesHeader
-        projectId={projectId}
-        search={search}
-        timeWindow={timeWindow}
-        onSearchChange={go}
-      />
-      <PageBody wide className="gap-6">
-        <TabSummary projectId={projectId} tab="spans" />
+    <TracesTabLayout
+      projectId={projectId}
+      search={search}
+      explore={props.actions}
+      timePicker={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
+      summary={<TabSummary projectId={projectId} tab="spans" timeWindow={timeWindow} />}
+      filters={
         <TraceFilterBar
           tab="spans"
           search={search}
@@ -149,85 +151,86 @@ export function SpansView(props: SpansViewProps) {
             </span>
           }
         />
-        {empty && props.noDimensionValue && isAgentDimension(groupBy) ? (
-          <div className="rounded-lg border border-line bg-raised">
-            <EmptyState
-              icon={Layers}
-              title={`No ${AGENT_DIMENSION_LABEL[groupBy].toLowerCase()} on these spans`}
-              description={NO_DIMENSION_HINT[groupBy]}
-              action={
-                <Button
-                  variant="secondary"
-                  onClick={() => go((current) => withGroupBy(current, null))}
-                >
-                  Show all spans
-                </Button>
-              }
+      }
+    >
+      {empty && props.noDimensionValue && isAgentDimension(groupBy) ? (
+        <div className="rounded-lg border border-line bg-raised">
+          <EmptyState
+            icon={Layers}
+            title={`No ${AGENT_DIMENSION_LABEL[groupBy].toLowerCase()} on these spans`}
+            description={NO_DIMENSION_HINT[groupBy]}
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => go((current) => withGroupBy(current, null))}
+              >
+                Show all spans
+              </Button>
+            }
+          />
+        </div>
+      ) : empty ? (
+        <div className="rounded-lg border border-line bg-raised">
+          <TracesEmpty
+            kind={empty}
+            unit="spans"
+            projectId={projectId}
+            hasApiKey={props.hasApiKey}
+            latestAt={props.latestAt}
+            onClearFilters={() => go((current) => withoutFilters("spans", current))}
+            onWiden={
+              props.widerPreset
+                ? {
+                    label: `Show ${props.widerPreset.label.toLowerCase()}`,
+                    run: () => go((current) => withRangePreset(current, props.widerPreset!.id)),
+                  }
+                : undefined
+            }
+          />
+        </div>
+      ) : (
+        <section
+          aria-label={groupBy ? `Steps by ${GROUP_LABEL[groupBy].toLowerCase()}` : "Steps"}
+          className={cn("flex flex-col gap-3", DIMMING_REGION)}
+          aria-busy={pending || undefined}
+        >
+          <Pending when={pending} reach="region" />
+          {groupBy ? (
+            <OperationsTable
+              rows={props.operations}
+              groupBy={groupBy}
+              sort={props.sort}
+              sortHref={(id) => (direction) => `${pathname}${withSort(search, id, direction)}`}
+              onOpen={(row) => go((current) => withDrillDown(current, groupBy, row.key))}
             />
-          </div>
-        ) : empty ? (
-          <div className="rounded-lg border border-line bg-raised">
-            <TracesEmpty
-              kind={empty}
-              unit="spans"
-              projectId={projectId}
-              hasApiKey={props.hasApiKey}
-              latestAt={props.latestAt}
-              onClearFilters={() => go((current) => withoutFilters("spans", current))}
-              onWiden={
-                props.widerPreset
-                  ? {
-                      label: `Show ${props.widerPreset.label.toLowerCase()}`,
-                      run: () => go((current) => withRangePreset(current, props.widerPreset!.id)),
-                    }
-                  : undefined
-              }
-            />
-          </div>
-        ) : (
-          <section
-            aria-label={groupBy ? `Steps by ${GROUP_LABEL[groupBy].toLowerCase()}` : "Steps"}
-            className={cn("flex flex-col gap-3", DIMMING_REGION)}
-            aria-busy={pending || undefined}
-          >
-            <Pending when={pending} reach="region" />
-            {groupBy ? (
-              <OperationsTable
-                rows={props.operations}
-                groupBy={groupBy}
+          ) : (
+            <>
+              <SpansTable
+                rows={props.spans}
+                now={now}
                 sort={props.sort}
                 sortHref={(id) => (direction) => `${pathname}${withSort(search, id, direction)}`}
-                onOpen={(row) => go((current) => withDrillDown(current, groupBy, row.key))}
+                onOpen={(row) =>
+                  router.push(
+                    `${tracesPath}/${encodeURIComponent(row.traceId)}${withSpan(listSearch, row.spanId)}`,
+                  )
+                }
               />
-            ) : (
-              <>
-                <SpansTable
-                  rows={props.spans}
-                  now={now}
-                  sort={props.sort}
-                  sortHref={(id) => (direction) => `${pathname}${withSort(search, id, direction)}`}
-                  onOpen={(row) =>
-                    router.push(
-                      `${tracesPath}/${encodeURIComponent(row.traceId)}${withSpan(listSearch, row.spanId)}`,
-                    )
-                  }
-                />
-                <ListFooter
-                  count={props.spans.length}
-                  noun="span"
-                  nextHref={
-                    props.nextCursor !== null
-                      ? `${pathname}${withCursor(search, props.nextCursor)}`
-                      : null
-                  }
-                  firstHref={props.paged ? `${pathname}${listSearch}` : null}
-                />
-              </>
-            )}
-          </section>
-        )}
-      </PageBody>
-    </Page>
+              <ListFooter
+                count={props.spans.length}
+                noun="span"
+                nextHref={
+                  props.nextCursor !== null
+                    ? `${pathname}${withCursor(search, props.nextCursor)}`
+                    : null
+                }
+                firstHref={props.paged ? `${pathname}${listSearch}` : null}
+              />
+            </>
+          )}
+        </section>
+      )}
+    </TracesTabLayout>
   );
 }
 

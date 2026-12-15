@@ -1,6 +1,5 @@
 "use client";
 
-import { Badge } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
@@ -43,16 +42,16 @@ export function TruncatedText({ text, className }: { text: string; className?: s
   );
 }
 
-/** Up to three tools as badges, then a count. */
+/** Up to `max` tools in mono, then a count of the rest. */
 export function ToolBadges({ tools, max = 3 }: { tools: readonly string[]; max?: number }) {
   const { shown, more } = visibleTools(tools, max);
   if (shown.length === 0) return <span className="sr-only">No tools</span>;
   return (
     <span className="flex min-w-0 items-center gap-1 overflow-hidden">
       {shown.map((tool) => (
-        <Badge key={tool} className="max-w-32 min-w-0">
-          <span className="truncate">{tool}</span>
-        </Badge>
+        <span key={tool} className="min-w-0 truncate font-mono text-xs text-fg-muted">
+          {tool}
+        </span>
       ))}
       {more > 0 ? (
         <Tooltip content={tools.slice(max).join(", ")}>
