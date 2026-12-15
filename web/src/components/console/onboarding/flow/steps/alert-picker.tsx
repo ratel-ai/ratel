@@ -210,6 +210,7 @@ export function AlertPicker({
             review={shown}
             onChange={setReview}
             thresholdMissing={thresholdMissing}
+            preview={starters.length > 0}
           />
         ) : null}
         {starters.length > 0 ? (
@@ -243,6 +244,7 @@ export function AlertPicker({
             review={shown}
             onChange={setReview}
             thresholdMissing={thresholdMissing}
+            preview={starters.length > 0}
           />
         ) : null}
       </fieldset>
@@ -262,11 +264,14 @@ function AlertReview({
   review,
   onChange,
   thresholdMissing,
+  preview,
 }: {
   projectId: string;
   review: Review;
   onChange: (next: Review) => void;
   thresholdMissing: boolean;
+  /** The project's numbers make a base (`starters`): the last week is worth drawing. */
+  preview: boolean;
 }) {
   const watched = watchValue(review.condition.query) ?? WATCH_OPTIONS[0]?.value ?? "";
   return (
@@ -317,6 +322,9 @@ function AlertReview({
         onChange={(condition) => onChange({ ...review, condition })}
         thresholdMissing={thresholdMissing}
         plainErrors
+        // In the flow the fields say enough; the last week is drawn only where there is one.
+        note={false}
+        preview={preview}
       />
     </div>
   );

@@ -34,7 +34,7 @@ import { agentModelConfig } from "@/lib/agents/config";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
-import { flowForMember } from "@/lib/console/onboarding/flow/member";
+import { readOnboardingFlow } from "@/lib/console/onboarding/flow/readers";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { timed } from "@/lib/contracts/timing-spans";
@@ -161,7 +161,7 @@ export async function FocusedOverviewPage({
         </span>
       }
       onboarding={
-        // No skeleton: the checklist shows only with `onboardingFlow` on and steps left.
+        // No skeleton: the checklist shows only with steps left.
         project.isDemo ? null : (
           <Suspense fallback={null}>
             <OnboardingSection
@@ -230,7 +230,7 @@ async function StatusSection({ projectId, window, now }: At & { now: Date }) {
 }
 
 /**
- * The setup steps left, with `onboardingFlow` on for this member. A failed read shows nothing: the
+ * The setup steps left. A failed read shows nothing: the
  * checklist is a reminder, the Overview works without it.
  */
 async function OnboardingSection({
@@ -246,10 +246,7 @@ async function OnboardingSection({
     operation: "overview_onboarding_checklist",
     distinctId: `project:${project.id}`,
     fallback: null,
-    load: async () => {
-      const scope = await findProjectScope(project.id);
-      return flowForMember({ id: project.id, organizationId }, scope?.user.externalId);
-    },
+    load: () => readOnboardingFlow({ id: project.id, organizationId }),
   });
   if (!flow) return null;
   return <OnboardingChecklist projectId={project.id} flow={flow} canDismiss={canDismiss} />;

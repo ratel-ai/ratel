@@ -136,14 +136,13 @@ setting needs a comment there, unless it is a tuning threshold.
 
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
 `piiRedaction`, `evals`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `onboardingFlow`, `agentConnect`,
+`unifiedRunStatus`, `healthFixedWindow`, `agentConnect`,
 `rqlClickhouse`, `rqlClickhouseShadow`, `sessionIssues`, `sessionIssueModel`, `isometricMap`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_PII_REDACTION`, `FF_EVALS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
-`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_SESSION_ISSUES`, `FF_SESSION_ISSUE_MODEL` and `FF_ISOMETRIC_MAP`. `onboardingFlow` gates the onboarding steps and their MCP
-operations, and sends an empty organization to `/onboarding` instead of seeding the sample project.
+`FF_AGENT_CONNECT`,
+`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_SESSION_ISSUES`, `FF_SESSION_ISSUE_MODEL` and `FF_ISOMETRIC_MAP`.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and

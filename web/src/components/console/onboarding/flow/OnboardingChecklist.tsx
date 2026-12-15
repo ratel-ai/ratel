@@ -1,11 +1,8 @@
-import { buttonVariants } from "@ratel/design-system/button-variants";
-import { cn } from "@ratel/design-system/cn";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
 import type { OnboardingFlow } from "@/lib/console/onboarding/flow/steps";
 import {
-  checklistDone,
   checklistItems,
   checklistVisible,
   dismissedSteps,
@@ -17,18 +14,18 @@ import { ChecklistDismiss } from "./ChecklistDismiss";
 /** The checklist shows this many of the steps left; the rest are a count. */
 export const CHECKLIST_SHOWN = 3;
 
-/** What a step left says under its name. */
+/** What a step says over its name, when its state is worth a word: one to do says nothing. */
 const STATE_LABEL: Partial<Record<WalkState, string>> = {
-  next: "Next",
   running: "Running",
-  todo: "To do",
   skipped: "Skipped",
 };
 
 /**
- * The Overview's reminder of the setup steps left, across the page: how far along it is, the way
- * back into `/onboarding` at the next step, and the next three steps, each a link to its page.
- * Nothing once the flow is complete, dismissed, or waiting only on background work.
+ * The Overview's next steps, across the page: the next three things worth adding once runs are
+ * in (a scorer, Slack, GitHub...), each a link to its step. They are offers, not unfinished
+ * setup: the first run ended on its closing screen, so nothing here counts steps or asks the
+ * person to "finish". Nothing once all are done or dismissed, while only background work is
+ * left, or while the first trace is still to come.
  */
 export function OnboardingChecklist({
   projectId,
@@ -42,8 +39,6 @@ export function OnboardingChecklist({
 }) {
   if (!checklistVisible(flow) || !flow.next) return null;
   const items = checklistItems(flow);
-  const total = flow.steps.length;
-  const done = checklistDone(flow);
   const more = items.length - CHECKLIST_SHOWN;
   return (
     <section
@@ -51,40 +46,19 @@ export function OnboardingChecklist({
       className="w-full overflow-hidden rounded-xl bg-raised ring-1 ring-line/60"
     >
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4">
-        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-2">
-          <h2 id="onboarding-checklist" className="text-sm font-medium text-fg">
-            Finish setting up
-          </h2>
-          <div className="flex items-center gap-3">
-            <div aria-hidden className="h-1 w-32 shrink-0 overflow-hidden rounded-full bg-line/60">
-              <div
-                className="h-full rounded-full bg-accent"
-                style={{ width: `${(done / Math.max(1, total)) * 100}%` }}
-              />
-            </div>
-            <p className="text-xs text-fg-muted tabular-nums">
-              {done} of {total} steps done
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          {canDismiss ? (
-            <ChecklistDismiss projectId={projectId} steps={dismissedSteps(flow)} />
-          ) : null}
-          <Link
-            href={flowStepHref(projectId, flow.next)}
-            className={buttonVariants({ variant: "primary", size: "sm" })}
-          >
-            Continue setup
-          </Link>
-        </div>
+        <h2 id="onboarding-checklist" className="min-w-0 flex-1 text-sm font-medium text-fg">
+          Next steps
+        </h2>
+        {canDismiss ? (
+          <ChecklistDismiss projectId={projectId} steps={dismissedSteps(flow)} />
+        ) : null}
       </div>
       <ol
-        aria-label="Setup steps left"
+        aria-label="Next steps"
         className="grid border-t border-line/60 sm:auto-cols-fr sm:grid-flow-col sm:divide-x sm:divide-line/60 max-sm:divide-y max-sm:divide-line/60"
       >
         {items.slice(0, CHECKLIST_SHOWN).map((item) => {
-          const next = item.state === "next";
+          const label = STATE_LABEL[item.state];
           return (
             <li key={item.id} className="min-w-0">
               <Link
@@ -92,15 +66,7 @@ export function OnboardingChecklist({
                 className="group flex h-full items-center gap-3 px-5 py-3.5 outline-none transition-colors duration-120 hover:bg-hover/50 focus-visible:bg-hover/50"
               >
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span
-                    className={cn(
-                      "flex items-center gap-1.5 text-xs",
-                      next ? "text-accent" : "text-fg-subtle",
-                    )}
-                  >
-                    {next ? <span aria-hidden className="size-1.5 rounded-full bg-accent" /> : null}
-                    {STATE_LABEL[item.state] ?? ""}
-                  </span>
+                  {label ? <span className="text-xs text-fg-subtle">{label}</span> : null}
                   <span className="truncate text-ui font-medium text-fg">
                     {STEP_GUIDANCE[item.id].title}
                   </span>
@@ -116,7 +82,7 @@ export function OnboardingChecklist({
       </ol>
       {more > 0 ? (
         <p className="border-t border-line/60 px-5 py-2.5 text-xs text-fg-subtle tabular-nums">
-          {more === 1 ? "1 more step after these" : `${more} more steps after these`}
+          {more === 1 ? "1 more" : `${more} more`}
         </p>
       ) : null}
     </section>

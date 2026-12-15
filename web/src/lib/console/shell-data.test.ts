@@ -37,9 +37,6 @@ function deps() {
       reads.push(`many:${ids.join(",")}`);
       return rows.filter((p) => ids.includes(p.organizationId));
     },
-    ensureSampleProject: async () => {
-      throw new Error("not empty");
-    },
   };
   return { reads, d };
 }
@@ -120,7 +117,7 @@ test("the account carries the profile photo the session has, and upstream's name
   );
 });
 
-test("an empty organization gets the sample project, unless the onboarding flow takes it to /onboarding", async () => {
+test("an empty organization gets no sample project: the console entry opens /onboarding", async () => {
   const empty = { id: "o-empty", name: "Empty", slug: "empty" };
   const session: Session = {
     user,
@@ -128,32 +125,14 @@ test("an empty organization gets the sample project, unless the onboarding flow 
     role: "admin",
     memberships: [{ organization: empty, role: "admin" }],
   };
-  const sample = project("sample", empty.id);
-  const run = async (onboardingFlow: boolean) => {
-    const seeded: string[] = [];
-    let created = false;
-    const scope = await loadConsoleScope(session, {
-      listProjects: async () => (created ? [sample] : []),
-      listProjectsForOrganizations: async () => [],
-      ensureSampleProject: async ({ organization }) => {
-        seeded.push(organization.id);
-        created = true;
-        return sample.id;
-      },
-      onboardingFlow: async (organizationId) => {
-        assert.equal(organizationId, empty.id);
-        return onboardingFlow;
-      },
-    });
-    return { scope, seeded };
-  };
-  const off = await run(false);
-  assert.deepEqual(off.seeded, ["o-empty"]);
-  assert.deepEqual(
-    off.scope.projects.map((p) => p.id),
-    ["sample"],
-  );
-  const on = await run(true);
-  assert.deepEqual(on.seeded, [], "no sample project behind the switch");
-  assert.deepEqual(on.scope.projects, [], "no project: the console entry opens /onboarding");
+  const reads: string[] = [];
+  const scope = await loadConsoleScope(session, {
+    listProjects: async (id) => {
+      reads.push(id);
+      return [];
+    },
+    listProjectsForOrganizations: async () => [],
+  });
+  assert.deepEqual(scope.projects, []);
+  assert.deepEqual(reads, ["o-empty"], "one read, no seed and no second read");
 });

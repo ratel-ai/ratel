@@ -26,11 +26,7 @@ export async function DashboardsStep({ project, step, nextHref }: StepPanelProps
         });
   const describe = askConfigured() && !(await isRestrictedBySupportSession());
   return (
-    <StepPanelFrame
-      step={step}
-      description="Keep the figures you check often on one page."
-      done="This project already has a dashboard."
-    >
+    <StepPanelFrame step={step} done="Dashboard added.">
       <DashboardPicker
         projectId={project.id}
         nextHref={nextHref}

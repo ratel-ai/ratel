@@ -12,17 +12,15 @@ import { EvalPicker } from "@/components/console/onboarding/flow/steps/eval-pick
 import { GitHubStepPanel } from "@/components/console/onboarding/flow/steps/github";
 import { ScorerPicker } from "@/components/console/onboarding/flow/steps/scorer-picker";
 import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack";
-import { resolveConfig } from "@/config";
 import type { DashboardChoice } from "@/lib/console/onboarding/flow/dashboard-choices";
 import type { FormContext } from "@/lib/views/evals/eval-form";
 import { alertStarters } from "./alert-starters";
 import { firstEvalSetup } from "./first-eval";
-import { onboardingFlowEnabled } from "./gate";
-import { flowForMember } from "./member";
 import { readNamingFlow } from "./readers";
 import { scorerStarters } from "./scorer-starters";
 import {
   deriveFlow,
+  firstRun,
   ONBOARDING_STEPS,
   type OnboardingFacts,
   type OnboardingStepId,
@@ -65,11 +63,13 @@ test("every step of the flow has a panel, and no panel is for a step the flow la
   assert.deepEqual(Object.keys(STEP_PANELS).sort(), [...ONBOARDING_STEPS].sort());
 });
 
-// Traces, backfill, GitHub, Slack and the alert read (a key, the edition's imports, the
-// repositories, the Slack connection, the project's numbers): the page renders them on the server.
+// Traces, backfill, the sample, GitHub, Slack and the alert read (a key, the edition's imports,
+// the sample project, the repositories, the Slack connection, the project's numbers): the page
+// renders them on the server.
 const READING_PANELS: readonly OnboardingStepId[] = [
   "traces",
   "backfill",
+  "sample",
   "github",
   "slack",
   "alert",
@@ -141,7 +141,7 @@ test("the scorer step asks for the person's words first, the starters the traces
   assert.doesNotMatch(scorer(false), /Answers the request/, "no content, no judge of it");
 });
 
-test("the dashboards step asks for words first, two or three templates under them, a quiet note", () => {
+test("the dashboards step asks for no words: templates to pick, the field behind a link", () => {
   const picker = (choices: DashboardChoice[], describe = true) =>
     html(
       createElement(DashboardPicker, { projectId: PROJECT, nextHref: "/next", choices, describe }),
@@ -150,13 +150,20 @@ test("the dashboards step asks for words first, two or three templates under the
     { id: "cost", name: "Cost", description: "Spend by model.", missing: [] },
     { id: "quality", name: "Quality", description: "Traces.", missing: ["No traces yet"] },
   ]);
-  const field = some.indexOf(">Describe the dashboard<");
-  assert.ok(field >= 0 && field < some.indexOf("Cost"), "the field comes first");
-  assert.match(some, />Generate</);
-  assert.match(some, /Or start from a template/);
+  assert.doesNotMatch(some, />Describe the dashboard<|>Generate</, "nothing to write at first");
+  assert.match(some, />Describe your own</);
   assert.match(some, /No traces yet\. It fills in once the data arrives\./);
   assert.doesNotMatch(some, /text-warning/, "a missing table is a quiet note, not a warning");
   assert.doesNotMatch(some, /href=/);
+  assert.match(
+    some,
+    /<input[^>]*(checked=""[^>]*value="cost"|value="cost"[^>]*checked="")/,
+    "the first template is chosen",
+  );
+  // With no template to pick, the field is the step.
+  const none = picker([]);
+  assert.match(none, />Describe the dashboard</);
+  assert.match(none, />Generate</);
   const noModel = picker([], false);
   assert.doesNotMatch(noModel, /Describe the dashboard|Generate/);
   assert.match(noModel, /aria-label="Dashboard name"/);
@@ -214,8 +221,10 @@ test("a done step says so instead of its how-to and links nowhere; a skipped one
       panelProps("scorer", "done"),
     )) as ReactElement,
   );
-  assert.match(done, /This project already has a scorer/);
+  assert.match(done, /Scorer added\./);
   assert.doesNotMatch(done, /href=/, "a done step links nowhere: the flow goes on under the card");
+  // A step has its title and no subtitle: the agent's line over it is its one sentence.
+  assert.doesNotMatch(done, /<header[^>]*>(?:(?!<\/header>).)*<p /, "no line under the title");
   const running = html(
     createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "running")),
   );
@@ -236,33 +245,45 @@ test("the name step shows the project's name and service name, read-only", () =>
 });
 
 test("before the project exists, the flow counts every step but the hidden ones, the name first", async () => {
-  const flow = await readNamingFlow({ organizationId: "org-1" }, { switchOn: async () => true });
+  const flow = await readNamingFlow(
+    { organizationId: "org-1" },
+    {
+      switchOn: async () => true,
+      sampleCard: async () => null,
+      githubReady: async () => true,
+      slackReady: async () => true,
+    },
+  );
   const ids = flow.steps.map((step) => step.id);
   assert.equal(ids[0], "name");
+  assert.equal(ids[1], "traces", "the person's own runs come right after the name");
   assert.equal(ids.at(-1), "evals");
   assert.ok(!ids.includes("backfill"), "no backfill port: hidden");
-  assert.equal(ids.length, 9, "the naming page's 1 / 9");
+  assert.ok(!ids.includes("sample"), "no sample card: hidden");
+  assert.equal(ids.length, 9);
+  assert.equal(firstRun(flow).steps.length, 3, "the naming page's 1 / 3: name, runs, dashboard");
 });
 
 test("the checklist lists the steps left and continues at the next one", () => {
-  const flow = flowOf({ name: "done", github: "running", traces: "todo", alert: "done" });
+  const flow = flowOf({ name: "done", traces: "done", github: "running", scorer: "todo" });
   const out = html(
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: true }),
   );
-  assert.match(out, /Finish setting up/);
-  assert.match(out, /2 of 4 steps done/);
-  assert.match(out, new RegExp(`href="/onboarding/${PROJECT}\\?step=traces"[^>]*>Continue setup`));
+  assert.match(out, /Next steps/);
+  // Offers, not unfinished setup: no count of steps, no "finish", no "continue setup".
+  assert.doesNotMatch(out, /steps done|Finish setting up|Continue setup|To do/);
   const listed = [...out.matchAll(/\?step=([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(listed)], ["traces", "github"], "the next first, then the list");
-  assert.doesNotMatch(out, /step=name|step=alert/, "done steps are not listed");
+  assert.deepEqual([...new Set(listed)], ["scorer", "github"], "the next first, then the list");
+  assert.doesNotMatch(out, /step=name|step=traces/, "done steps are not listed");
   assert.match(out, />Dismiss</);
 });
 
 test("the checklist shows the next three steps left and counts the rest", () => {
   const flow = flowOf({
     name: "done",
+    traces: "done",
     slack: "todo",
-    traces: "todo",
+    github: "todo",
     scorer: "todo",
     alert: "todo",
     dashboards: "todo",
@@ -271,8 +292,8 @@ test("the checklist shows the next three steps left and counts the rest", () => 
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: true }),
   );
   const listed = [...out.matchAll(/<li[^>]*>.*?\?step=([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(listed, ["slack", "traces", "scorer"]);
-  assert.match(out, /2 more steps after these/);
+  assert.deepEqual(listed, ["dashboards", "alert", "scorer"]);
+  assert.match(out, />2 more</);
 });
 
 test("the checklist is not drawn once complete, nor when only background work is left", () => {
@@ -293,11 +314,11 @@ test("the checklist is not drawn once complete, nor when only background work is
 });
 
 test("inside a support session the checklist offers no dismissal", () => {
-  const flow = flowOf({ name: "done", traces: "todo" });
+  const flow = flowOf({ name: "done", traces: "done", alert: "todo" });
   const out = html(
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: false }),
   );
-  assert.match(out, /Continue setup/);
+  assert.match(out, /Next steps/);
   assert.doesNotMatch(out, /Dismiss/);
 });
 
@@ -336,7 +357,7 @@ test("a done or running step goes on", () => {
 
 test("the step's own action goes in the row under the step, after Skip for now", () => {
   const out = actions("todo", "/next");
-  assert.match(out, />Skip for now<\/button><span id="onboarding-step-cta"/);
+  assert.match(out, />Skip for now<\/button><\/span><span id="onboarding-step-cta"/);
   const picker = html(
     createElement(ScorerPicker, {
       projectId: PROJECT,
@@ -350,47 +371,4 @@ test("the step's own action goes in the row under the step, after Skip for now",
 test("the last step finishes at the dashboard, and the name step offers no skip", () => {
   assert.match(actions("done", null), new RegExp(`href="/project/${PROJECT}"[^>]*>Finish<`));
   assert.doesNotMatch(actions("todo", "/next", false), /Skip/);
-});
-
-const project = { id: PROJECT, organizationId: "org-1" };
-const aFlow = flowOf({ name: "done", traces: "todo" });
-
-/** The real switch, decided by this config in the open-source edition. */
-function switchFrom(flags: { onboardingFlow?: boolean }) {
-  const config = resolveConfig({ override: { flags } });
-  return (subject: Parameters<typeof onboardingFlowEnabled>[0]) =>
-    onboardingFlowEnabled(subject, { config, edition: "Ratel OSS", port: undefined });
-}
-
-test("with onboardingFlow off the flow is not read: the page is not found and no checklist shows", async () => {
-  let reads = 0;
-  const flow = await flowForMember(project, "user-1", {
-    enabled: switchFrom({}),
-    readFlow: async () => {
-      reads += 1;
-      return aFlow;
-    },
-  });
-  assert.equal(flow, null);
-  assert.equal(reads, 0);
-});
-
-test("with onboardingFlow on the member gets the project's flow", async () => {
-  const flow = await flowForMember(project, "user-1", {
-    enabled: switchFrom({ onboardingFlow: true }),
-    readFlow: async () => aFlow,
-  });
-  assert.equal(flow, aFlow);
-});
-
-test("the switch is asked for the organization, the project and the member", async () => {
-  const subjects: unknown[] = [];
-  await flowForMember(project, "user-1", {
-    enabled: async (subject) => {
-      subjects.push(subject);
-      return false;
-    },
-    readFlow: async () => aFlow,
-  });
-  assert.deepEqual(subjects, [{ organizationId: "org-1", projectId: PROJECT, actor: "user-1" }]);
 });

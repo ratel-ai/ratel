@@ -85,7 +85,6 @@ test("the first project lands with a Default key, revealed once", async () => {
     slug: "support-copilot",
     apiKey: "rtl_secret-value",
     keyRevealable: false,
-    showCaptureConsent: true,
   });
   assert.deepEqual(h.created, [
     { organizationId: ORG.id, name: "Support Copilot", slug: "support-copilot" },

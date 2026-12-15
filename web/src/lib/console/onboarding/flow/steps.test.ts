@@ -3,29 +3,72 @@ import { test } from "node:test";
 import {
   deriveFlow,
   evalsFact,
+  firstRun,
   githubFact,
   isOnboardingStep,
+  laterStep,
   ONBOARDING_STEPS,
+  sampleFact,
   sandboxFact,
   skippable,
 } from "./steps";
 
-test("the steps come in Roby's order", () => {
+test("the steps explain before they ask: the sample, the person's runs, then the rest", () => {
   assert.deepEqual(
     [...ONBOARDING_STEPS],
     [
       "name",
-      "github",
-      "slack",
+      "sample",
       "traces",
       "backfill",
-      "scorer",
-      "alert",
       "dashboards",
+      "alert",
+      "scorer",
+      "slack",
+      "github",
       "sandbox",
       "evals",
     ],
   );
+});
+
+test("the first run: name, sample, runs and a dashboard; an alert once a run is in", () => {
+  for (const step of ["scorer", "slack", "github", "sandbox", "evals"] as const) {
+    assert.equal(laterStep(step), true, step);
+  }
+  const all = { sample: "todo", backfill: "todo", dashboards: "todo", alert: "todo" } as const;
+  const waiting = firstRun(
+    deriveFlow({ name: "done", traces: "todo", ...all, scorer: "todo", github: "todo" }, new Set()),
+  );
+  assert.deepEqual(
+    waiting.steps.map((step) => step.id),
+    ["name", "sample", "traces", "backfill", "dashboards"],
+    "an alert has nothing to watch before the first run",
+  );
+  const connected = firstRun(
+    deriveFlow({ name: "done", traces: "done", ...all, scorer: "todo" }, new Set()),
+  );
+  assert.deepEqual(
+    connected.steps.map((step) => step.id),
+    ["name", "sample", "traces", "backfill", "dashboards", "alert"],
+  );
+  assert.equal(connected.next, "sample");
+  assert.equal(connected.complete, false);
+});
+
+test("the first run is complete while the steps for later are still to do", () => {
+  const flow = deriveFlow({ name: "done", traces: "done", sandbox: "todo" }, new Set());
+  assert.equal(flow.complete, false);
+  assert.equal(flow.next, "sandbox");
+  const first = firstRun(flow);
+  assert.equal(first.complete, true);
+  assert.equal(first.next, null);
+});
+
+test("sample: no card hides the step; with a sample it asks for nothing, so it is done", () => {
+  assert.equal(sampleFact(null), undefined);
+  assert.equal(sampleFact("open"), "done");
+  assert.equal(sampleFact("decided"), "done");
 });
 
 test("a step with no fact is hidden: its switch is off, or the edition has none", () => {
@@ -38,20 +81,20 @@ test("a step with no fact is hidden: its switch is off, or the edition has none"
 
 test("the next step is the first one to do; done, running and skipped ones are passed", () => {
   const flow = deriveFlow(
-    { name: "done", github: "running", slack: "todo", traces: "todo", scorer: "todo" },
-    new Set(["slack"]),
+    { name: "done", backfill: "running", sample: "todo", scorer: "todo", alert: "todo" },
+    new Set(["sample"]),
   );
   assert.deepEqual(
     flow.steps.map(({ id, state }) => [id, state]),
     [
       ["name", "done"],
-      ["github", "running"],
-      ["slack", "skipped"],
-      ["traces", "todo"],
+      ["sample", "skipped"],
+      ["backfill", "running"],
+      ["alert", "todo"],
       ["scorer", "todo"],
     ],
   );
-  assert.equal(flow.next, "traces");
+  assert.equal(flow.next, "alert");
   assert.equal(flow.complete, false);
 });
 

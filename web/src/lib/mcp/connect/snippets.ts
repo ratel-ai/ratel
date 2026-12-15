@@ -299,6 +299,11 @@ export const MCP_CAPABILITY_GROUPS: ReadonlyArray<{
     examples: ["get_project_overview", "list_projects"],
   },
   {
+    title: "Onboarding",
+    blurb: "Create a project and walk its setup steps",
+    examples: ["onboarding_setup_guide", "onboarding_status"],
+  },
+  {
     title: "Catalog",
     blurb: "Skills and tools, declared and observed",
     examples: ["list_skills", "get_catalog_status", "list_declared_tools"],

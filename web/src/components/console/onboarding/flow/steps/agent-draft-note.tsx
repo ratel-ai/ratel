@@ -18,16 +18,14 @@ export function AgentDraftNote({
     return (
       <p className="flex items-center gap-2 text-xs text-fg-subtle">
         <DotLoader label="Your project agent is drafting this from your description" size="sm" />
-        <span aria-hidden>Drafting this from your description…</span>
+        <span aria-hidden>Drafting from your description…</span>
       </p>
     );
   return (
     <div className="flex items-start gap-3 text-xs text-fg-subtle">
       <span className="flex min-w-0 flex-1 items-start gap-2">
         <BadgerMark aria-hidden className="mt-0.5 h-2.5 w-auto shrink-0 text-fg-subtle" />
-        <span>
-          Drafted by your project agent from your description. Change it, save it or skip it.
-        </span>
+        <span>Drafted from your description.</span>
       </span>
       {onDismiss ? (
         <Button

@@ -56,9 +56,6 @@ export const RELAY_PRIVACY_LEVELS = ["Off", "Redacted", "Tool details", "Full co
 
 export const CAPTURE_TOGGLE_LABEL = "Include content capture";
 
-/** The switch's label before the `onboardingFlow` switch, for the legacy form. Delete it with the switch. */
-export const LEGACY_CAPTURE_TOGGLE_LABEL = "Include content capture in my snippet";
-
 /**
  * Under the switch: what it adds, in plain words. A framework with its own capture setting (Eve's
  * tracePolicy) follows that one; the agent prompt says so, not this line.

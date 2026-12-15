@@ -39,11 +39,7 @@ export async function AlertStep({ project, step, nextHref }: StepPanelProps) {
   const describe =
     !done && models.text("alert_draft") !== null && !(await isRestrictedBySupportSession());
   return (
-    <StepPanelFrame
-      step={step}
-      description="Hear when errors, cost or slow runs cross a line."
-      done="This project already has an alert."
-    >
+    <StepPanelFrame step={step} done="Alert added.">
       <AlertPicker
         projectId={project.id}
         nextHref={nextHref}

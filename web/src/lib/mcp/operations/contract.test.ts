@@ -20,7 +20,6 @@ const operations = [
     evals: true,
     sessionIssues: true,
     issueArchive: true,
-    onboarding: true,
   }),
   ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true }),
 ].filter((operation, i, all) => all.findIndex((other) => other.id === operation.id) === i);
