@@ -3,11 +3,11 @@
 import { cn } from "@ratel/design-system/cn";
 import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { Skeleton } from "@ratel/design-system/states";
+import { useParams } from "next/navigation";
 import {
   createContext,
   type ReactNode,
   useContext,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -38,17 +38,24 @@ type Shown = StepPlace & { total: number };
 /** The copy of the step that left, waiting for the next step to cross-fade with it. */
 type Ghost = { node: HTMLElement; opacity: number };
 
-/** What the card showed last, across mounts of the card. One flow is open at a time. */
-const last: {
+type Last = {
   /** The flow shown: a project's id, or "new" before the project exists. */
   flow: string | null;
   entered: boolean;
   height: number | null;
   step: Shown | null;
   ghost: Ghost | null;
-} = { flow: null, entered: false, height: null, step: null, ghost: null };
+};
 
-/** Cards mounted now: a step's copy is forgotten once no card is left to show it. */
+const FORGOTTEN: Last = { flow: null, entered: false, height: null, step: null, ghost: null };
+
+/**
+ * What the card showed last, across mounts of the card (from the naming step's route to the
+ * project's), forgotten once the person leaves the flow. One flow is open at a time.
+ */
+const last: Last = { ...FORGOTTEN };
+
+/** Cards mounted now: the visit ends when none is left. */
 let mountedFrames = 0;
 
 type FrameApi = {
@@ -65,8 +72,9 @@ const SHIFT_MIN_WIDTH = 640;
 /**
  * The card around the steps: what stays on it (`chrome`: the badger and the close button), the
  * progress bar, and the box that holds the step at its measured height. It enters once per visit.
- * Another project's flow, or a new project's naming step, is another visit: what the card showed
- * last is forgotten. The naming step and the steps of the project it makes are one visit.
+ * Leaving the flow, another project's flow or a new project's naming step starts another visit:
+ * what the card showed last is forgotten. The naming step and the steps of the project it makes
+ * are one visit.
  */
 export function FlowFrame({
   flow,
@@ -75,7 +83,7 @@ export function FlowFrame({
   chrome,
   children,
 }: {
-  /** A project's id, "new" on the naming step, or null while the route does not know it yet. */
+  /** A project's id, "new" on the naming step, or null for the route's project (a skeleton's). */
   flow: string | null;
   /** The frame's own box: width, and the room above the card for the badger. */
   className: string;
@@ -85,13 +93,15 @@ export function FlowFrame({
   chrome: ReactNode;
   children: ReactNode;
 }) {
+  const route = useParams<{ projectId?: string }>();
+  const shownFlow = flow ?? route?.projectId ?? null;
   const [enters] = useState(() => {
     // Read before the card's parts read `last`: they render after it.
-    if (flow === null) return !last.entered;
+    if (shownFlow === null) return !last.entered;
     const another =
-      flow === "new" || (last.flow !== null && last.flow !== "new" && last.flow !== flow);
-    if (another) Object.assign(last, { entered: false, height: null, step: null, ghost: null });
-    last.flow = flow;
+      shownFlow === "new" || (last.flow !== null && last.flow !== "new" && last.flow !== shownFlow);
+    if (another) Object.assign(last, FORGOTTEN);
+    last.flow = shownFlow;
     return !last.entered;
   });
   const [place, setPlace] = useState(() =>
@@ -100,14 +110,14 @@ export function FlowFrame({
   const shown = useRef<Shown | null>(last.step);
   const ghosts = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     last.entered = true;
     mountedFrames += 1;
     return () => {
       mountedFrames -= 1;
-      // Leaving the flow: no card picks the copy up (a new route's card mounts in the same commit).
+      // A new route's card mounts in the same commit; with none, the person left the flow.
       queueMicrotask(() => {
-        if (mountedFrames === 0) last.ghost = null;
+        if (mountedFrames === 0) Object.assign(last, FORGOTTEN);
       });
     };
   }, []);
@@ -174,8 +184,9 @@ function FlowProgress({ place }: { place: { index: number; total: number } | nul
 /**
  * One step's content in the card. When it mounts it tells the card, which plays the change from
  * the step before; when it unmounts it leaves a copy of itself for the next step to fade over.
- * Keyed by the step: Next keeps the page mounted from one `?step=` to the next, and the old
- * step's content must still be drawn when its copy is taken.
+ * Keyed by the step, so each step mounts its own: Next keeps the last pages hidden (in an
+ * `<Activity>`) rather than removing them, or updates the page in place, and the old step must
+ * still be drawn as it was when its copy is taken.
  */
 export function StepContent(props: {
   step: string;
@@ -204,8 +215,8 @@ function StepBody({
     const element = node.current;
     if (!element) return;
     frame?.arrive({ id: step, index, total }, element);
-    // On unmount this runs before React takes the step out of the page (and before it changes
-    // anything in it): the copy is the step as it was drawn.
+    // When the step goes (unmounted, or hidden in Next's `<Activity>`), this runs before React
+    // removes or hides it: the copy is the step as it was drawn.
     return () => {
       last.ghost = ghostOf(element);
     };
@@ -349,13 +360,15 @@ function play(
 }
 
 /**
- * The new step takes the focus that the old one lost (a click on Back or Continue removed the
- * focused link): its heading, so a screen reader reads where the person is. A focus the person
- * placed elsewhere stays.
+ * The new step takes the focus that the old one had (Back or Continue, now gone or hidden): its
+ * heading, so a screen reader reads where the person is. A focus the person placed elsewhere,
+ * still shown, stays.
  */
 function focusStep(node: HTMLElement) {
   const active = document.activeElement;
-  if (active && active !== document.body && document.contains(active)) return;
+  // A hidden element (Next keeps the last pages in a hidden `<Activity>`) has no boxes.
+  const shown = active && active !== document.body && active.getClientRects().length > 0;
+  if (shown) return;
   const heading = node.querySelector<HTMLElement>("h1");
   if (!heading) return;
   if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");

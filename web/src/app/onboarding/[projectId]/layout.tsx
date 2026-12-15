@@ -20,8 +20,8 @@ type Props = { children: ReactNode; params: Promise<{ projectId: string }> };
 
 /**
  * The frame of the onboarding flow after the project is named: the page, its backdrop and the
- * card. A layout, so the card stays mounted while `?step=` changes (Next mounts the page again for
- * each one): only the step's content changes in it (`StepMotion`). The step's Suspense is here
+ * card. A layout, so the card stays mounted while `?step=` changes (each one is a page of its own
+ * to Next): only the step's content changes in it (`StepMotion`). The step's Suspense is here
  * too: while the next step loads, the step shown stays, live, instead of an empty card. Behind
  * `onboardingFlow`, like the page; off, the route is not found.
  */
