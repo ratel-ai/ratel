@@ -3,12 +3,9 @@
 import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
-import { toast } from "@ratel/design-system/toast";
-import { BellRing, Check } from "lucide-react";
+import { ArrowDown, BellRing, Check, CircleX, Wrench } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
-import { actOnAgentCardAction } from "@/app/(console)/project/[projectId]/agent/card-actions";
-import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
 import { RunTimeline } from "@/components/console/traces/RunTimeline";
 import {
   beatAfter,
@@ -21,7 +18,6 @@ import {
 } from "@/lib/console/onboarding/flow/sample-loop";
 import type { RunTimeline as RunTimelineModel } from "@/lib/views/traces/run-timeline";
 import { StepCta } from "../step-cta";
-import { SuccessThenNext } from "./success-then-next";
 
 /** How often a beat that waits on the sample (its seed, its first reading) reads the page again. */
 const WAIT_REFRESH_MS = 3_000;
@@ -50,61 +46,41 @@ export function SamplePreparing() {
 }
 
 /**
- * The sample step's three beats, one at a time in the step's own surface, each shown and not
- * told. The finding: the share of a tool's calls that fail, as one big number over a thin bar,
- * and one run behind it as the trace page draws it. The fix: its title and the prompt to copy.
- * The guard: the alert the project agent proposes, as its name and its rule; Accept makes it in
- * the sample project, with the card's own action. The beat's action is the step's action
- * (`StepCta`); the beats above it go back. Accepting ends the step: it says so, then the flow
- * moves on.
+ * The sample step: what Ratel does, in three beats on an example agent, each shown and not told.
+ * Find: the share of a tool's calls that fail, as one big number over a thin bar, and one run
+ * behind it as the trace page draws it. Fix: the failing call, an arrow, and the change Ratel
+ * writes for it. Guard: the alert that watches it from then on, as its name and its rule. The
+ * beats explain; nothing is made and nothing is asked: Next, Next, then the flow goes on. The
+ * beat's action is the step's action (`StepCta`); the beats above it go back.
  */
 export function SampleLoop({
-  sampleProjectId,
   finding,
   timeline,
   fix,
   guard,
   nextHref,
 }: {
-  sampleProjectId: string;
   finding: SampleFinding;
   /** One run with a failed call of the tool, as the trace page draws it. */
   timeline: RunTimelineModel | null;
   /** Null while the sample's first reading is still being made. */
   fix: SampleFix | null;
-  /** Null when the card cannot be read: the beat then only leads on. */
+  /** Null when the card cannot be read: the beat then says it in a line. */
   guard: SampleGuard | null;
   nextHref: string;
 }) {
   const router = useRouter();
   const [beat, setBeat] = useState<SampleBeat>("finding");
-  const [accepting, setAccepting] = useState(false);
-  const [accepted, setAccepted] = useState(false);
   useRefreshWhile(beat === "fix" && fix === null);
   const after = beatAfter(beat);
 
-  async function accept() {
-    if (!guard) return;
-    setAccepting(true);
-    const result = await actOnAgentCardAction({
-      projectId: sampleProjectId,
-      cardId: guard.cardId,
-      action: "accept",
-    }).catch(() => ({ ok: false as const, error: "The request did not finish. Try again." }));
-    if (!result.ok) {
-      setAccepting(false);
-      toast({ title: "Couldn't accept the card", description: result.error, tone: "danger" });
-      return;
-    }
-    // Kept busy: the success line takes the beat's place, then the flow moves on.
-    setAccepted(true);
-  }
-
-  if (accepted) return <SuccessThenNext message="The alert is on." nextHref={nextHref} />;
-
   return (
     <div className="flex flex-col gap-5">
-      <BeatTrail current={beat} onSelect={setBeat} />
+      <div className="flex flex-col gap-3">
+        {/* Said once, above the beats: what follows is an example, not the person's agent. */}
+        <p className="text-xs font-medium tracking-wider text-fg-subtle uppercase">Example agent</p>
+        <BeatTrail current={beat} onSelect={setBeat} />
+      </div>
       {/* Keyed: a new beat fades in, as a step does. */}
       <div key={beat} className="onboarding-beat flex flex-col gap-5">
         {beat === "finding" ? (
@@ -125,33 +101,27 @@ export function SampleLoop({
                   style={{ width: `${Math.min(100, finding.share)}%` }}
                 />
               </div>
-              <p className="text-xs text-fg-subtle tabular-nums">
-                {finding.failures} of {finding.calls} calls, last 30 days
-              </p>
             </div>
             {timeline ? <RunTimeline timeline={timeline} compact summary={false} /> : null}
           </>
         ) : null}
         {beat === "fix" ? (
           fix ? (
-            <>
-              <Claim>{fix.title}</Claim>
-              <div className="overflow-hidden rounded-lg bg-rail">
-                <pre
-                  // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
-                  tabIndex={0}
-                  className="max-h-36 scroll-fade-b overflow-y-auto px-3 py-3 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset sm:p-4"
-                >
-                  <code translate="no">{fix.prompt}</code>
-                </pre>
-              </div>
-              <CopyChangeButton
-                text={fix.prompt}
-                label="Copy prompt"
-                variant="secondary"
-                className="self-start"
+            // The problem, an arrow, the change: read top to bottom without a sentence.
+            <div className="flex flex-col items-stretch gap-2">
+              <BeatRow
+                tone="danger"
+                icon={<CircleX aria-hidden strokeWidth={1.75} className="size-4 text-danger" />}
+                title={<ToolName>{finding.tool}</ToolName>}
+                detail={`${finding.share}% of calls fail`}
               />
-            </>
+              <ArrowDown aria-hidden className="size-4 self-center text-fg-subtle" />
+              <BeatRow
+                icon={<Wrench aria-hidden strokeWidth={1.75} className="size-4 text-success" />}
+                title={fix.title}
+                detail="A prompt for your coding agent"
+              />
+            </div>
           ) : (
             <p role="status" className="flex items-center gap-2.5 text-ui text-fg-muted">
               <DotLoader label="Reading the sample's runs for the fix" size="sm" />
@@ -160,41 +130,46 @@ export function SampleLoop({
           )
         ) : null}
         {beat === "guard" ? (
-          guard ? (
-            // The alert as the thing it is: a name and a rule, in the row of a step's choices.
-            <div className="flex items-start gap-3 rounded-xl px-4 py-3 ring-1 ring-line/40">
-              <BellRing
-                aria-hidden
-                strokeWidth={1.75}
-                className="mt-0.5 size-4 shrink-0 text-fg-subtle"
-              />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <p className="text-ui font-medium text-fg [overflow-wrap:anywhere]">
-                  {guard.title}
-                </p>
-                {guard.rule ? <p className="text-xs text-fg-subtle">{guard.rule}</p> : null}
-              </div>
-            </div>
-          ) : (
-            <Claim>An alert guards the fix.</Claim>
-          )
+          <BeatRow
+            icon={<BellRing aria-hidden strokeWidth={1.75} className="size-4 text-fg-subtle" />}
+            title={guard?.title ?? "An alert watches the fix"}
+            detail={guard?.rule ?? null}
+          />
         ) : null}
       </div>
       <StepCta>
-        {after ? (
-          <Button variant="primary" onClick={() => setBeat(after)}>
-            {after === "fix" ? "See the fix" : "See the guard"}
-          </Button>
-        ) : guard?.open ? (
-          <Button variant="primary" loading={accepting} onClick={accept}>
-            Accept the alert
-          </Button>
-        ) : (
-          <Button variant="primary" onClick={() => router.push(nextHref)}>
-            Continue
-          </Button>
-        )}
+        <Button variant="primary" onClick={() => (after ? setBeat(after) : router.push(nextHref))}>
+          {after ? "Next" : "Continue"}
+        </Button>
       </StepCta>
+    </div>
+  );
+}
+
+/** One thing of a beat as a row: its mark, its name and a few words under it. */
+function BeatRow({
+  icon,
+  title,
+  detail,
+  tone,
+}: {
+  icon: ReactNode;
+  title: ReactNode;
+  detail: string | null;
+  tone?: "danger";
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-start gap-3 rounded-xl px-4 py-3 ring-1",
+        tone === "danger" ? "ring-danger/40" : "ring-line/40",
+      )}
+    >
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <p className="text-ui font-medium text-fg [overflow-wrap:anywhere]">{title}</p>
+        {detail ? <p className="text-xs text-fg-subtle">{detail}</p> : null}
+      </div>
     </div>
   );
 }
@@ -246,11 +221,6 @@ function BeatTrail({
       })}
     </ol>
   );
-}
-
-/** A beat's one claim, where a beat has words: what to change. */
-function Claim({ children }: { children: ReactNode }) {
-  return <p className="text-pretty text-ui font-medium text-fg">{children}</p>;
 }
 
 function ToolName({ children }: { children: ReactNode }) {

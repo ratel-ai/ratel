@@ -5,8 +5,8 @@
  * (`onboarding_status`) read the same model.
  *
  * The first run explains before it asks, and never ends on a dead end. A person who just signed
- * up does not know yet what Ratel is, so the sample comes right after the name: a finding, its
- * fix and its guard on the sample project, which is the explanation. Then the one thing Ratel
+ * up does not know yet what Ratel is, so the sample comes right after the name: what Ratel does
+ * in three parts (find, fix, guard) on an example agent, to look at and click through. Then the one thing Ratel
  * cannot work without, the person's own runs: a first trace, by the way that fits where the
  * agent is today, and an import of the runs traced elsewhere where the edition has one. Then a
  * dashboard, and an alert once a run is in (an alert watches runs: before there is one it has
@@ -120,13 +120,13 @@ export function firstRun(flow: OnboardingFlow): OnboardingFlow {
 }
 
 /**
- * The sample step, from the proposal card of the organization's sample project: open is to do,
- * decided (accepted, rejected or expired) is done. With no card (no sample project, or one seeded
+ * The sample step, from the proposal card of the organization's sample project. The step shows
+ * what Ratel does on an example and asks for nothing, so with a sample it is done from the start:
+ * it never sits on a list of things left to do. With no card (no sample project, or one seeded
  * before the cards) the step is hidden.
  */
 export function sampleFact(card: "open" | "decided" | null): StepFact | undefined {
-  if (card === null) return undefined;
-  return card === "open" ? "todo" : "done";
+  return card === null ? undefined : "done";
 }
 
 /**

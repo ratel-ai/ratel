@@ -16,8 +16,7 @@ import { TracesWait } from "./traces-wait";
 import type { StepPanelProps } from "./types";
 
 /**
- * The first trace: the prompt for the coding agent, or the SDK snippets, and a test trace to
- * prove the address. The person does not wait on this step: its action goes on, and the flow's
+ * The first trace: the prompt for the coding agent, or the SDK snippets. The person does not wait on this step: its action goes on, and the flow's
  * pill says when the trace is in. Once it arrived, the newest trace's run shows in place, with
  * what it lets Ratel read (`traceCheck`) and how far the first reading is (`firstLook`); a failed
  * read shows only the note.
@@ -64,8 +63,8 @@ export async function TracesStep({ project, step, nextHref, ratelUrl, ingestUrl 
       }
     />
   );
-  // A test trace proves the address and the key, and connects nothing: the ways in stay, under
-  // the note that it arrived.
+  // A test trace (the Overview's setup guide sends one) proves the address and the key, and
+  // connects nothing: the ways in stay, under the note that it arrived.
   if (done && trace?.test) {
     return (
       <StepPanelFrame step={{ ...step, state: "todo" }}>

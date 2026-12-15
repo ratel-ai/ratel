@@ -27,13 +27,13 @@ function fresh(overrides: Partial<OnboardingReadDeps> = {}): OnboardingReadDeps 
   };
 }
 
-test("a new project has its name and every other step to do; next is the sample", async () => {
+test("a new project has its name and the sample, which asks for nothing; next is the traces", async () => {
   const flow = await readOnboardingFlow(PROJECT, fresh());
   assert.deepEqual(
     flow.steps.map(({ id, state }) => [id, state]),
     [
       ["name", "done"],
-      ["sample", "todo"],
+      ["sample", "done"],
       ["traces", "todo"],
       ["backfill", "todo"],
       ["dashboards", "todo"],
@@ -45,10 +45,10 @@ test("a new project has its name and every other step to do; next is the sample"
       ["evals", "todo"],
     ],
   );
-  assert.equal(flow.next, "sample");
+  assert.equal(flow.next, "traces");
 });
 
-test("sample: read for the project's organization; hidden with no card, done once decided", async () => {
+test("sample: read for the project's organization; hidden with no card, done with one", async () => {
   const asked: string[] = [];
   const done = await readOnboardingFlow(
     PROJECT,
@@ -138,11 +138,11 @@ test("backfill is hidden without the edition's port, or when it answers null", a
 test("a stored skip shows as skipped; an unknown stored step is ignored", async () => {
   const flow = await readOnboardingFlow(
     PROJECT,
-    fresh({ skipped: async () => ["sample", "traces", "retired-step"] }),
+    fresh({ skipped: async () => ["traces", "backfill", "retired-step"] }),
   );
-  assert.equal(flow.steps[1]?.state, "skipped");
   assert.equal(flow.steps[2]?.state, "skipped");
-  assert.equal(flow.next, "backfill");
+  assert.equal(flow.steps[3]?.state, "skipped");
+  assert.equal(flow.next, "dashboards");
 });
 
 test("before a project exists, the naming page's flow has every step to do, name next", async () => {

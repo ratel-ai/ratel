@@ -1,8 +1,9 @@
 /**
  * The sample step of the onboarding: three beats on the sample project (Site Copilot), each from
  * the sample's own data. The finding is a tool that fails, read from its spans; the fix is the one
- * the Fixes page lists for that tool; the guard is the project agent's proposal card, an alert
- * that Accept makes. Each beat is shown, not told: a number, a run, a prompt, a rule. Pure: the
+ * the Fixes page lists for that tool; the guard is the alert the project agent proposes. The
+ * beats explain what Ratel does on an example: nothing is made, the person clicks through. Each
+ * beat is shown, not told: a number, a run, a change, a rule. Pure: the
  * step's panel reads the data and asks here for the few figures and words it shows.
  */
 
@@ -11,7 +12,7 @@ export const SAMPLE_BEATS = ["finding", "fix", "guard"] as const;
 export type SampleBeat = (typeof SAMPLE_BEATS)[number];
 
 export const SAMPLE_BEAT_LABEL: Readonly<Record<SampleBeat, string>> = {
-  finding: "Finding",
+  finding: "Find",
   fix: "Fix",
   guard: "Guard",
 };

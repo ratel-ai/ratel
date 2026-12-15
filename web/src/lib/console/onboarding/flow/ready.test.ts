@@ -63,3 +63,42 @@ test("a test trace alone is not the agent: the screen still waits for its first 
   assert.equal(traces?.state, "waiting");
   assert.equal(traces?.action, "Connect");
 });
+
+test("Slack and GitHub are offered on the screen when the install can connect them", () => {
+  const flow = deriveFlow(
+    { name: "done", traces: "done", slack: "todo", github: "todo" },
+    new Set(["github"]),
+  );
+  assert.deepEqual(
+    readyRows(PROJECT, flow).filter((row) => row.state === "offer"),
+    [
+      {
+        id: "slack",
+        state: "offer",
+        label: "Slack",
+        href: "/onboarding/p-1?step=slack",
+        action: "Connect",
+      },
+      {
+        id: "github",
+        state: "offer",
+        label: "GitHub",
+        href: "/onboarding/p-1?step=github",
+        action: "Connect",
+      },
+    ],
+  );
+});
+
+test("a connected one reads as set, and one the install cannot do has no row", () => {
+  const flow = deriveFlow({ name: "done", traces: "done", slack: "done" }, new Set());
+  const rows = readyRows(PROJECT, flow);
+  assert.deepEqual(
+    rows.find((row) => row.id === "slack"),
+    { id: "slack", state: "done", label: "Slack connected" },
+  );
+  assert.equal(
+    rows.some((row) => row.id === "github"),
+    false,
+  );
+});

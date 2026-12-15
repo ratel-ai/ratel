@@ -56,10 +56,10 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
       "A person starts the import of the agent's past runs in the console. It is the fastest way to a first finding: the reading starts on the imported runs.",
   },
   sample: {
-    title: "See what Ratel finds",
+    title: "What Ratel does",
     by: "person",
     action:
-      "A person looks at a finding, its fix and its guard on the sample project, in the console, while the first runs of their own agent are on their way.",
+      "A person looks at what Ratel does (find, fix, guard) on the sample project, in the console. Nothing is asked of them.",
   },
   scorer: {
     title: "Add a scorer",

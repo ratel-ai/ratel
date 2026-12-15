@@ -31,6 +31,7 @@ import {
   flowLevel,
   flowStepHref,
   READY,
+  READY_OFFERS,
   readyHref,
   selectStep,
   stepAfter,
@@ -128,12 +129,15 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
     );
   }
 
-  // The walk ends on the closing screen; a step outside the first run ends in the project.
-  const end = outside ? null : readyHref(project.id);
   const selected = selectStep(flow, requested);
+  // The walk ends on the closing screen; a step outside the first run ends in the project. A
+  // connection the closing screen offers (Slack, GitHub) is between that screen and itself.
+  const offered = outside && READY_OFFERS.has(selected);
+  const end = outside && !offered ? null : readyHref(project.id);
   const state = flow.steps.find((step) => step.id === selected)?.state ?? "todo";
-  const before = stepBefore(flow, selected);
-  const after = stepAfter(flow, selected);
+  const before = offered ? null : stepBefore(flow, selected);
+  const after = offered ? null : stepAfter(flow, selected);
+  const back = offered ? readyHref(project.id) : before ? flowStepHref(project.id, before) : null;
   const Panel = STEP_PANELS[selected];
   // The sample shows its beats again in a workspace that saw them: its row then offers to pass
   // it by, as for a step to do.
@@ -171,7 +175,7 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
             // The traces step is not skipped from here: its own action goes on while the trace
             // is awaited, and the pill below follows it.
             skippable={skippable(selected) && selected !== "traces"}
-            prevHref={before ? flowStepHref(project.id, before) : null}
+            prevHref={back}
             nextHref={after ? flowStepHref(project.id, after) : end}
             dashboardHref={dashboard}
           />

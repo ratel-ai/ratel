@@ -3,6 +3,8 @@ import { test } from "node:test";
 import {
   beatAfter,
   guardRule,
+  SAMPLE_BEAT_LABEL,
+  SAMPLE_BEATS,
   type SampleFixSource,
   sampleFinding,
   sampleFix,
@@ -105,4 +107,11 @@ test("the beats go finding, fix, guard", () => {
   assert.equal(beatAfter("finding"), "fix");
   assert.equal(beatAfter("fix"), "guard");
   assert.equal(beatAfter("guard"), null);
+});
+
+test("the three beats are what Ratel does, one word each", () => {
+  assert.deepEqual(
+    SAMPLE_BEATS.map((beat) => SAMPLE_BEAT_LABEL[beat]),
+    ["Find", "Fix", "Guard"],
+  );
 });

@@ -65,9 +65,9 @@ test("the first run is complete while the steps for later are still to do", () =
   assert.equal(first.next, null);
 });
 
-test("sample: no card hides the step, an open card is to do, a decided one is done", () => {
+test("sample: no card hides the step; with a sample it asks for nothing, so it is done", () => {
   assert.equal(sampleFact(null), undefined);
-  assert.equal(sampleFact("open"), "todo");
+  assert.equal(sampleFact("open"), "done");
   assert.equal(sampleFact("decided"), "done");
 });
 

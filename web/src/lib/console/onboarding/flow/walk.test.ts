@@ -11,6 +11,7 @@ import {
   flowLevel,
   flowStepHref,
   READY,
+  READY_OFFERS,
   readyHref,
   selectStep,
   stepAfter,
@@ -216,4 +217,8 @@ test("the first run's walk ends on the dashboard while the first trace is awaite
 test("the closing screen has its own address", () => {
   assert.equal(readyHref("p-1"), "/onboarding/p-1?step=ready");
   assert.equal(selectStep(firstRun(flowOf(ALL)), READY), "traces", "it is no step of the flow");
+});
+
+test("the closing screen offers Slack and GitHub, and no other step", () => {
+  assert.deepEqual([...READY_OFFERS].sort(), ["github", "slack"]);
 });

@@ -41,9 +41,11 @@ type Draft = {
 };
 
 /**
- * The dashboards step done in place: the person describes the dashboard first, the project's
- * model drafts its charts (`draftWidgetsAction`), and the person names it and picks the charts to
- * keep. Under the field, two or three templates of the templates page. Nothing is made until "Add
+ * The dashboards step done in place, with nothing to write: the step opens on the project agent's
+ * draft, or else on two or three templates of the templates page with the first one chosen, so
+ * one click adds a dashboard. "Describe your own" opens the field: the project's model drafts the
+ * charts from the person's words (`draftWidgetsAction`), and the person names the dashboard and
+ * picks the charts to keep. Nothing is made until "Add
  * dashboard", with the dashboards page's own action; then the flow goes on. No query shows: a
  * chart is its title. With a project description, the step opens on the project agent's draft
  * (`useStarterDraft`) until the person generates another or starts over. Without a model the
@@ -71,6 +73,9 @@ export function DashboardPicker({
   const [problem, setProblem] = useState<string | null>(null);
   const [chosen, setPicked] = useState<string>(DRAFT);
   const [adding, setAdding] = useState(false);
+  // The field to describe a dashboard is closed at first: a person who just arrived picks, and
+  // writes only when they ask to.
+  const [describing, setDescribing] = useState(false);
   const field = useId();
   // The newest ask: an older answer that comes back later is dropped.
   const asking = useRef(0);
@@ -92,8 +97,12 @@ export function DashboardPicker({
     );
     setTitle((current) => current || agentDraft.title);
   }, [agentDraft]);
-  // A refresh can bring a shorter list: a template no longer on it falls back to the field.
-  const picked = choices.some((item) => item.id === chosen) ? chosen : DRAFT;
+  // With no draft and no template there is nothing to pick: the field is then the step.
+  const writing = describing || (choices.length === 0 && !draft && agent?.status !== "pending");
+  // With nothing drafted and the field closed, the first template is chosen: one click adds it.
+  const preset = canDescribe && !writing && !draft ? (choices[0]?.id ?? DRAFT) : DRAFT;
+  // A refresh can bring a shorter list: a template no longer on it falls back to the preset.
+  const picked = choices.some((item) => item.id === chosen) ? chosen : preset;
   const keptWidgets = draft ? draft.widgets.filter((_, index) => draft.kept[index]) : [];
   const name = ownDashboardName(canDescribe ? title : words);
   const ready =
@@ -202,32 +211,36 @@ export function DashboardPicker({
               picked !== DRAFT && "opacity-60",
             )}
           >
-            <label htmlFor={field} className="text-sm font-medium text-fg-muted">
-              Describe the dashboard
-            </label>
             {agent?.status === "pending" && !draft ? <AgentDraftNote pending /> : null}
-            <Textarea
-              id={field}
-              value={words}
-              onChange={(event) => setWords(event.currentTarget.value)}
-              onFocus={() => setPicked(DRAFT)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void generate();
-              }}
-              placeholder="Cost and errors by model, and the slowest tools."
-              maxLength={500}
-              className="min-h-20"
-            />
-            <Button
-              variant="secondary"
-              className="self-start"
-              loading={drafting}
-              disabled={!words.trim()}
-              onClick={generate}
-            >
-              <Sparkles aria-hidden className="size-4" />
-              {draft ? "Generate again" : "Generate"}
-            </Button>
+            {writing ? (
+              <>
+                <label htmlFor={field} className="text-sm font-medium text-fg-muted">
+                  Describe the dashboard
+                </label>
+                <Textarea
+                  id={field}
+                  value={words}
+                  onChange={(event) => setWords(event.currentTarget.value)}
+                  onFocus={() => setPicked(DRAFT)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void generate();
+                  }}
+                  placeholder="Cost and errors by model, and the slowest tools."
+                  maxLength={500}
+                  className="min-h-20"
+                />
+                <Button
+                  variant="secondary"
+                  className="self-start"
+                  loading={drafting}
+                  disabled={!words.trim()}
+                  onClick={generate}
+                >
+                  <Sparkles aria-hidden className="size-4" />
+                  {draft ? "Generate again" : "Generate"}
+                </Button>
+              </>
+            ) : null}
             {problem ? (
               <p role="status" className="text-xs text-fg-subtle">
                 {problem}
@@ -277,7 +290,9 @@ export function DashboardPicker({
             at a time. "Start over" brings them back. */}
         {choices.length > 0 && !(draft?.fromAgent && picked === DRAFT) ? (
           <div className="flex flex-col gap-2">
-            <p className="text-xs font-medium text-fg-subtle">Or start from a template</p>
+            {writing ? (
+              <p className="text-xs font-medium text-fg-subtle">Or start from a template</p>
+            ) : null}
             {choices.map((choice) => (
               <ChoiceOption
                 key={choice.id}
@@ -295,6 +310,18 @@ export function DashboardPicker({
               />
             ))}
           </div>
+        ) : null}
+        {canDescribe && !writing ? (
+          <button
+            type="button"
+            onClick={() => {
+              setDescribing(true);
+              setPicked(DRAFT);
+            }}
+            className="self-start text-ui text-fg-subtle underline-offset-4 transition-colors duration-120 hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+          >
+            Describe your own
+          </button>
         ) : null}
       </fieldset>
       <StepCta>

@@ -141,7 +141,7 @@ test("the scorer step asks for the person's words first, the starters the traces
   assert.doesNotMatch(scorer(false), /Answers the request/, "no content, no judge of it");
 });
 
-test("the dashboards step asks for words first, two or three templates under them, a quiet note", () => {
+test("the dashboards step asks for no words: templates to pick, the field behind a link", () => {
   const picker = (choices: DashboardChoice[], describe = true) =>
     html(
       createElement(DashboardPicker, { projectId: PROJECT, nextHref: "/next", choices, describe }),
@@ -150,13 +150,20 @@ test("the dashboards step asks for words first, two or three templates under the
     { id: "cost", name: "Cost", description: "Spend by model.", missing: [] },
     { id: "quality", name: "Quality", description: "Traces.", missing: ["No traces yet"] },
   ]);
-  const field = some.indexOf(">Describe the dashboard<");
-  assert.ok(field >= 0 && field < some.indexOf("Cost"), "the field comes first");
-  assert.match(some, />Generate</);
-  assert.match(some, /Or start from a template/);
+  assert.doesNotMatch(some, />Describe the dashboard<|>Generate</, "nothing to write at first");
+  assert.match(some, />Describe your own</);
   assert.match(some, /No traces yet\. It fills in once the data arrives\./);
   assert.doesNotMatch(some, /text-warning/, "a missing table is a quiet note, not a warning");
   assert.doesNotMatch(some, /href=/);
+  assert.match(
+    some,
+    /<input[^>]*(checked=""[^>]*value="cost"|value="cost"[^>]*checked="")/,
+    "the first template is chosen",
+  );
+  // With no template to pick, the field is the step.
+  const none = picker([]);
+  assert.match(none, />Describe the dashboard</);
+  assert.match(none, />Generate</);
   const noModel = picker([], false);
   assert.doesNotMatch(noModel, /Describe the dashboard|Generate/);
   assert.match(noModel, /aria-label="Dashboard name"/);

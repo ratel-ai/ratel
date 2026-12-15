@@ -91,6 +91,12 @@ export function readyHref(projectId: string): string {
   return `${flowHref(projectId)}?step=${READY}`;
 }
 
+/**
+ * The steps the closing screen offers as connections (`readyRows`): each is done in the flow's
+ * card and comes back to that screen, which then offers the other one.
+ */
+export const READY_OFFERS: ReadonlySet<OnboardingStepId> = new Set(["slack", "github"]);
+
 /** A step's address in the console's flow. */
 export function flowStepHref(projectId: string, step: OnboardingStepId): string {
   return `${flowHref(projectId)}?step=${step}`;

@@ -19,9 +19,9 @@ import type { StepPanelProps } from "./types";
 /**
  * The sample step: while the person's own runs are on their way, a finding, its fix and its guard
  * on the sample project (Site Copilot), each from the sample's own data. The finding is read from
- * its spans, the fix is the one its Fixes page lists for the tool, and the guard is the project
- * agent's proposal card: Accept makes the alert, with the card's own action. The step is done once
- * the card is decided. A sample still being seeded shows as being prepared; a read that fails
+ * its spans, the fix is the one its Fixes page lists for the tool, and the guard is the alert of
+ * the project agent's proposal card. It explains what Ratel does and asks for nothing: nothing is
+ * made from here. A sample still being seeded shows as being prepared; a read that fails
  * leaves the beat out, and the step can always be skipped. The step shows and does not tell: a
  * number, a run, a prompt and a rule, with next to no prose.
  */
@@ -87,7 +87,6 @@ async function loadSampleLoop(projectId: string, cardId: string) {
       }
     : null;
   return {
-    sampleProjectId: projectId,
     finding,
     timeline,
     fix,
