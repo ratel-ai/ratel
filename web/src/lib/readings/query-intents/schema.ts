@@ -1,5 +1,4 @@
 import { index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { projects } from "@/lib/platform/projects/schema";
 
 /**
@@ -54,10 +53,10 @@ export const queryIntentOccurrences = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    // The source event this occurrence was categorized from (provenance + idempotency).
-    traceEventId: uuid("trace_event_id")
-      .notNull()
-      .references(() => traceEvents.id, { onDelete: "cascade" }),
+    // The source event this occurrence was categorized from (provenance + idempotency). No
+    // foreign key (RTL-2297): with `telemetry.clickhouse.only` on, the event is only in
+    // ClickHouse. The row goes with its project, not with its trace event.
+    traceEventId: uuid("trace_event_id").notNull(),
     // Which intent of the source event this row is (0-based, always 0 today).
     intentIndex: integer("intent_index").notNull().default(0),
     // Denormalized from the source event, so a reader never joins back for the raw phrasing.
