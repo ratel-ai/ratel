@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
 import { CLICKHOUSE_SKIP, setClickHouseForWrites } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
@@ -60,6 +61,38 @@ test("a task-scoped scorer's sweep scores the same traces from both stores", { s
   assert.deepEqual(fromCh, pg);
   assert.deepEqual(pg.scored, ["otlp-a", "runtime-a"]);
   assert.deepEqual(pg.other, ["otlp-b"]);
+});
+
+test("scorers with nothing to read do not use up the sweep's time", { skip }, async () => {
+  const draft = checkDraft({});
+  const ids: string[] = [];
+  for (let n = 0; n < 12; n += 1) ids.push(await createScorer(PROJECT, draft, "u1", db));
+  const [behind = "", ...caughtUp] = ids;
+  const [last] = await chRows<{ at: string; id: string }>(
+    chServer.telemetry.client,
+    ch`SELECT toString(tupleElement(m, 1)) AS at, tupleElement(m, 2) AS id
+      FROM (SELECT max((updated_at, trace_id)) AS m FROM traces)`,
+  );
+  assert.ok(last);
+  // The caught-up ones come first in the sweep's order, as every scorer of an idle project does.
+  await client.query(
+    `update trace_scorers set cursor_at = $1::timestamptz, cursor_trace_id = $2 where id = any($3)`,
+    [`${last.at}+00`, last.id, caughtUp],
+  );
+  await client.query(
+    `update trace_scorers set cursor_at = $1::timestamptz, cursor_trace_id = '',
+      created_at = now() - interval '1 day' where id = $2`,
+    [`${last.at}+00`, behind],
+  );
+  let clock = 0;
+  const result = await withTelemetryReads("clickhouse", () =>
+    // Each look at the clock costs a second: there is time for three scorers, not for twelve.
+    sweepScorers({ timeBudgetMs: 4_000, now: () => (clock += 1_000), judge: { engine: null } }, db),
+  );
+  await client.query("update trace_scorers set enabled = false where id = any($1)", [ids]);
+  assert.equal(result.scorers, 12);
+  assert.equal(result.caughtUp, true);
+  assert.equal(result.tracesScanned, TRACES.length);
 });
 
 /** Two scorers (task-a, task-b) swept with every read on `store`: the traces each scored. */

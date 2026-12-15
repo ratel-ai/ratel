@@ -10,6 +10,7 @@ import type { ParsedHit, ParsedTraceEvent } from "@/lib/ingest/trace-events/pars
 import "@/lib/ingest/trace-events/clickhouse-write";
 import { backfillTurnSources } from "@/lib/ledger/turns/backfill-sources";
 import { type BuildJobDeps, buildProjectTraceTurns } from "@/lib/ledger/turns/build-job";
+import { chTimeParam } from "@/lib/ledger/turns/clickhouse-reads";
 import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
 import {
   closeIdleTraceTurns,
@@ -22,6 +23,7 @@ import {
   loadRunTraceTurns,
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
+import { chRows, ch as chSql } from "@/lib/platform/clickhouse/read-sql";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
@@ -363,3 +365,14 @@ async function setup(): Promise<Db> {
     await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
   return drizzle(client, { schema }) as unknown as Db;
 }
+
+test("a build behind a writer of unknown start reads no event, and does not fail", {
+  skip: CLICKHOUSE_SKIP,
+}, async () => {
+  // The horizon is then Postgres's `-infinity` (`turnEventsHorizon`), which ClickHouse cannot parse.
+  const [row] = await chRows<{ before: number }>(
+    ch.client,
+    chSql`SELECT toDateTime64('1970-01-02', 6, 'UTC') < ${chTimeParam("-infinity")} AS before`,
+  );
+  assert.equal(Number(row?.before), 0);
+});

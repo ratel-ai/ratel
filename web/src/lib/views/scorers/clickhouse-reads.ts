@@ -147,6 +147,49 @@ export interface SweepCursor {
   placed?: string | null;
 }
 
+/** The place of a trace in the order of the sweep: its `updated_at` as ClickHouse text, and its id. */
+export type SweepPosition = readonly [updatedAt: string, traceId: string];
+
+/**
+ * The last trace of each project that a sweep can take now: of all that settled, and of those whose
+ * tasks are placed too. One read for every project, so the sweep reads no slice for a scorer whose
+ * cursor is there already. A project without a settled trace has no entry. Without `FINAL`: an older
+ * version of a trace can only name a later place, which costs one empty slice.
+ */
+export async function lastSweepPositionsCh(
+  client: ClickHouseClient,
+  projects: readonly { projectId: string; placed: string | null }[],
+  settled: string,
+): Promise<Map<string, { settled: SweepPosition; placed: SweepPosition }>> {
+  const ids = projects.map(({ projectId }) => projectId);
+  const placed = projects.map((project) => project.placed ?? "1970-01-01 00:00:00");
+  const rows = await chRows<{
+    projectId: string;
+    settledAt: string;
+    settledId: string;
+    placedAt: string;
+    placedId: string;
+  }>(
+    client,
+    ch`SELECT projectId, toString(tupleElement(s, 1)) AS settledAt, tupleElement(s, 2) AS settledId,
+        toString(tupleElement(p, 1)) AS placedAt, tupleElement(p, 2) AS placedId
+      FROM (
+        SELECT project_id AS projectId, max((updated_at, trace_id)) AS s,
+          maxIf((updated_at, trace_id), updated_at <
+            ${param(placed, "Array(DateTime64(6, 'UTC'))")}[indexOf(${param(ids, "Array(String)")}, project_id)]) AS p
+        FROM traces
+        WHERE project_id IN ${ids} AND updated_at < ${at(settled)}
+        GROUP BY project_id
+      )`,
+  );
+  return new Map(
+    rows.map((row) => [
+      row.projectId,
+      { settled: [row.settledAt, row.settledId], placed: [row.placedAt, row.placedId] },
+    ]),
+  );
+}
+
 /**
  * The slice of the sweep (`sweepOneBatch`) on ClickHouse: the traces after the cursor that
  * settled, in cursor order. `matches` is the scorer's filter and receipt bound only: the caller
