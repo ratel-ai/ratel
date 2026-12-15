@@ -9,19 +9,15 @@ import type { DashboardModel } from "@/lib/synthesis/dashboard";
  * every rule here is tested without a database.
  */
 
+/** The windows the loader reads. `get_overview` takes either; the page always reads the default. */
 export const OVERVIEW_WINDOWS = [7, 30] as const;
 export type OverviewWindow = (typeof OVERVIEW_WINDOWS)[number];
-export const DEFAULT_OVERVIEW_WINDOW: OverviewWindow = 7;
+/** The Overview page's window: the last 30 days. It has no switch. */
+export const DEFAULT_OVERVIEW_WINDOW: OverviewWindow = 30;
 
 /** The `?range=` value for a window, shared with Traces so links carry over. */
 export function overviewRangeParam(window: OverviewWindow): `${OverviewWindow}d` {
   return `${window}d`;
-}
-
-/** Reads `?range=`; anything but `30d` is the default week. */
-export function parseOverviewWindow(raw: string | readonly string[] | undefined): OverviewWindow {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  return value === "30d" ? 30 : DEFAULT_OVERVIEW_WINDOW;
 }
 
 const DAY_MS = 86_400_000;

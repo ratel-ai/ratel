@@ -8,7 +8,7 @@ An organization holds projects, and each project is one agent's view. The projec
 
 | Group | Page | What it shows |
 |---|---|---|
-| | **Overview** | The project at a glance: activity over the last 7 or 30 days, and what needs attention. |
+| | **Overview** | The project at a glance: activity over the last 30 days, and what needs attention. |
 | | **Improvements** | **Need you** is the one list of changes that would make your agent find and finish more. **Shipped** shows what went live, and the fix each change came from. |
 | | **Agent Health** | What your agent gets wrong: the issues, and a report that prints. |
 | Investigate | **Traces** | Every run step by step, with spans, operations and logs, a session replayed as a chat, and two traces side by side. |
@@ -52,6 +52,7 @@ Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools ar
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
 | Onboarding flow (`onboardingFlow`) | `FF_ONBOARDING_FLOW` | experimental | Nothing |
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
+| Isometric Overview map (`isometricMap`) | `FF_ISOMETRIC_MAP` | on | Nothing. A repository plate needs a linked GitHub repository, and eval chips need eval runs |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 

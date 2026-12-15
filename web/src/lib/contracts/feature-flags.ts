@@ -46,6 +46,10 @@ export const CORE_FLAGS = [
   // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
   // once on for every organization.
   "agentConnect",
+  // Owner: rstagi. The isometric map of the Overview (one plate per GitHub repository, a card per
+  // system with its failures, cost, p95 time and evals) in place of the flat agent flow map.
+  // Remove once it is on for every organization.
+  "isometricMap",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];
@@ -58,6 +62,7 @@ export const OSS_DEFAULT_ON: readonly CoreFlag[] = [
   "sentimentAnalysis",
   "hallucinationDetection",
   "mcpApps",
+  "isometricMap",
 ];
 
 /**

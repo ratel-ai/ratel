@@ -31,7 +31,7 @@ const map = (graph: Topology, linked: boolean, tracesSeen: TracesSeen | null = "
       graph,
       range: "7d",
       linked,
-      empty: { root: `/project/${PROJECT_ID}`, window: 7, tracesSeen },
+      empty: { window: 7, tracesSeen },
     }),
   );
 
@@ -93,7 +93,7 @@ test("nothing yet is a designed state", () => {
   assert.match(visibleText(none), /No traces yet.*Send traces.*Set up tracing/);
   assert.match(
     visibleText(map(graph, true, "before")),
-    /No traces in the last 7 days.*Show 30 days/,
+    /No traces in the last 7 days.*Set up tracing/,
   );
   // The drawing is a picture and not data: hidden from a screen reader, no text, and it is still.
   assert.match(none, /aria-hidden="true"[^>]*><svg[^>]*data-topology-ghost/);
@@ -101,7 +101,7 @@ test("nothing yet is a designed state", () => {
 });
 
 test("what the caps left out is counted", () => {
-  const omitted = { agents: 3, servers: 1, atLeast: true };
+  const omitted = { agents: 3, servers: 1, providers: 0, clients: 0, atLeast: true };
   assert.match(
     visibleText(map({ ...GRAPH, omitted }, false)),
     /Not drawn: at least 3 agents and 1 MCP server with less traffic\./,

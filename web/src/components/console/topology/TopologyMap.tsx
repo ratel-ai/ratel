@@ -11,6 +11,7 @@ import type {
   TopologyNodeKind,
 } from "@/lib/views/project-entities/topology";
 import { topologyLayout } from "@/lib/views/project-entities/topology-layout";
+import { flatTopology } from "@/lib/views/project-entities/topology-view";
 import { edgeText, nodeText, plural } from "./topology-text";
 
 /**
@@ -20,11 +21,11 @@ import { edgeText, nodeText, plural } from "./topology-text";
  */
 export function TopologyMap({
   projectId,
-  graph,
   range,
   linked,
   bare = false,
   empty,
+  graph: whole,
 }: {
   projectId: string;
   graph: Topology;
@@ -37,6 +38,7 @@ export function TopologyMap({
   /** What an empty map says. */
   empty: EmptyWindow;
 }) {
+  const graph = flatTopology(whole);
   const layout = topologyLayout(graph);
   const hrefOf = (node: TopologyNode) => (linked ? nodeHref(projectId, node, range) : null);
   const has = (kind: TopologyNodeKind) => graph.nodes.some((node) => node.kind === kind);
