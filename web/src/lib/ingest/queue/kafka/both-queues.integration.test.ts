@@ -110,9 +110,18 @@ async function serverDeployment(url: string): Promise<ServerDeployment> {
   return deployment;
 }
 
-/** Without the raw copies (one per accepted request) and the usage counter, which are compared apart. */
+/**
+ * Without the raw copies (one per accepted request) and the usage counter, which are compared apart.
+ */
 async function rowsOf(deployment: Deployment) {
-  const { otlp_raw_exports: raw, test_event_usage: usage, ...dump } = await dumpTables(deployment);
+  // `trace_event_commits` has one row per write that committed: a batch tried again after a kill
+  // adds one, though its events are stored once.
+  const {
+    otlp_raw_exports: raw,
+    test_event_usage: usage,
+    trace_event_commits: _commits,
+    ...dump
+  } = await dumpTables(deployment);
   // A record without a time takes the time of accept, or of the store.
   dump.otel_logs = dump.otel_logs.map((row) =>
     row.includes('"ratel.note"') ? row.replace(/"occurred_at":"[^"]+"/, '"occurred_at":null') : row,

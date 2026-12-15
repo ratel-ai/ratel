@@ -330,6 +330,8 @@ jobs:
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_SHARD: ${{ matrix.shard }}/10
+          # Two files at a time: ClickHouse runs on the same four cores.
+          TEST_CONCURRENCY: 2
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: pnpm --filter @ratel/platform test:ci
 

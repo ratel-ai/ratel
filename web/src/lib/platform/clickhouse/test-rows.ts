@@ -39,6 +39,30 @@ export async function clearTraceTables(): Promise<void> {
     await client().command({ query: `TRUNCATE TABLE IF EXISTS ${table}` });
 }
 
+/**
+ * Removes one project's rows from the trace tables. A table with no other project's rows is
+ * truncated: a delete only masks the rows, and each later read pays for the masked parts.
+ */
+export async function clearProjectTraceRows(projectId: string): Promise<void> {
+  const query_params = { projectId };
+  for (const table of TRACE_TABLES) {
+    const result = await client().query({
+      query: `SELECT DISTINCT project_id = {projectId:String} AS own FROM ${table}`,
+      query_params,
+      format: "JSONEachRow",
+    });
+    const kinds = await result.json<{ own: number }>();
+    if (!kinds.some(({ own }) => own)) continue;
+    if (kinds.length === 1) await client().command({ query: `TRUNCATE TABLE ${table}` });
+    else
+      await client().command({
+        query: `DELETE FROM ${table} WHERE project_id = {projectId:String}`,
+        query_params,
+        clickhouse_settings: { lightweight_deletes_sync: "2" },
+      });
+  }
+}
+
 /** Runs a ClickHouse statement that returns no rows (an `INSERT … SELECT` that changes test rows). */
 export async function chTestCommand(query: string): Promise<void> {
   await client().command({ query });
