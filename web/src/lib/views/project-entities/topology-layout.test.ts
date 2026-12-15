@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { nameWidth, roundedPath } from "./map-drawing";
-import {
-  MAX_TOPOLOGY_AGENTS,
-  MAX_TOPOLOGY_SERVERS,
-  type Topology,
-  topologyModel,
-} from "./topology";
+import { type Topology, topologyModel } from "./topology";
 import {
   type Box,
   edgeView,
@@ -18,6 +13,7 @@ import {
   topologyLayout,
   wholeBox,
 } from "./topology-layout";
+import { flatTopology, MAX_TOPOLOGY_AGENTS, MAX_TOPOLOGY_SERVERS } from "./topology-view";
 
 const agent = (key: string, calls: number) => ({ key, displayName: key, calls, errorRate: 0 });
 const server = (key: string, calls: number) => ({
@@ -34,20 +30,22 @@ function graph(
   servers: string[] = [],
   calls: [string | null, string][] = [],
 ): Topology {
-  return topologyModel({
-    agents: agents.map((key, i) => agent(key, 100 - i)),
-    handoffs: handoffs.map(([from, to], i) => ({
-      from,
-      to,
-      fromName: from,
-      toName: to,
-      count: 50 - i,
-    })),
-    servers: servers.map((key, i) => server(key, 40 - i)),
-    calls: calls.map(([by, to], i) => ({ agent: by, server: to, calls: 30 - i, errors: 0 })),
-    hidden: new Set(),
-    names: new Map(),
-  });
+  return flatTopology(
+    topologyModel({
+      agents: agents.map((key, i) => agent(key, 100 - i)),
+      handoffs: handoffs.map(([from, to], i) => ({
+        from,
+        to,
+        fromName: from,
+        toName: to,
+        count: 50 - i,
+      })),
+      servers: servers.map((key, i) => server(key, 40 - i)),
+      calls: calls.map(([by, to], i) => ({ agent: by, server: to, calls: 30 - i, errors: 0 })),
+      hidden: new Set(),
+      names: new Map(),
+    }),
+  );
 }
 
 function assertSound(of: Topology): TopologyLayout {
@@ -172,7 +170,7 @@ test("a capped graph", () => {
     servers,
     servers.map((key) => ["a0", key]),
   );
-  assert.deepEqual(of.omitted, { agents: 4, servers: 4, atLeast: false });
+  assert.deepEqual(of.omitted, { agents: 4, servers: 4, providers: 0, clients: 0, atLeast: false });
   assertSound(of);
 });
 

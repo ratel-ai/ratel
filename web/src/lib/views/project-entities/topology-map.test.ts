@@ -101,7 +101,7 @@ test("nothing yet is a designed state", () => {
 });
 
 test("what the caps left out is counted", () => {
-  const omitted = { agents: 3, servers: 1, atLeast: true };
+  const omitted = { agents: 3, servers: 1, providers: 0, clients: 0, atLeast: true };
   assert.match(
     visibleText(map({ ...GRAPH, omitted }, false)),
     /Not drawn: at least 3 agents and 1 MCP server with less traffic\./,

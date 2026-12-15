@@ -32,7 +32,7 @@ import {
 export type WidgetBodies = Readonly<Record<OverviewWidgetId, ReactNode>> &
   Readonly<Partial<Record<OverviewItemId, ReactNode>>>;
 
-type PeekHref = (peek: string) => string;
+export type PeekHref = (peek: string) => string;
 
 /** What one widget's body is drawn from: the page's base and that widget's own data. */
 export type WidgetData = FocusedOverviewBase &
@@ -73,9 +73,9 @@ export function widgetBody(
     }
     case "topology": {
       const { topology } = data;
-      return topology === "failed" ? (
-        <NotLoaded title="The map did not load." href={reload} />
-      ) : (
+      // The console draws the isometric map (`console-widget-bodies.tsx`); here, the flat one.
+      if (topology === "failed") return <NotLoaded title="The map did not load." href={reload} />;
+      return (
         topology && (
           <TopologyMap
             projectId={data.project.id}

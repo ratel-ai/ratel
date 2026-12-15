@@ -14,6 +14,8 @@ import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
+import { featureEnabled } from "@/lib/platform/experimental-features";
+import { getLogger } from "@/lib/platform/logger";
 import { type RecentBurst, readRecentBursts } from "@/lib/readings/session-issues/bursts";
 import {
   type AgentHealthPlanLimits,
@@ -42,6 +44,10 @@ import { loadHealthPageModel } from "@/lib/views/health/page-model";
 import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
 import type { FixesSlice, IntentsRead, TasksRead } from "@/lib/views/home/glance";
 import { readIntents, readTasks } from "@/lib/views/home/glance-queries";
+import type { SystemFacts } from "@/lib/views/project-entities/systems-facts";
+import type { SystemsRows } from "@/lib/views/project-entities/systems-reads";
+import { readTopology, type Topology } from "@/lib/views/project-entities/topology";
+import { createTopologyReads } from "@/lib/views/project-entities/topology-reads";
 
 /**
  * The Overview's reads, one function each, under a statement timeout. Every one may throw: the
@@ -134,6 +140,39 @@ export const readBursts = async (at: OverviewReadScope): Promise<RecentBurst[]> 
         readRecentBursts(db, { projectId: at.projectId, now: at.now }),
       )
     : [];
+
+/**
+ * Whether the map widget draws the isometric map (`isometricMap`) in place of the flat one, for
+ * the project's organization. Off when it cannot be read.
+ */
+export const readIsometricMap = async (at: OverviewReadScope): Promise<boolean> => {
+  try {
+    return await featureEnabled("isometricMap", {
+      organizationId: at.organization.id,
+      projectId: at.projectId,
+    });
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The map's graph. With `isometricMap` on it also reads the systems the isometric map draws
+ * (LLM providers, MCP clients) and their facts (repositories, evals, cost), in a transaction of
+ * their own: when that read fails or runs out of time, the map still draws, without them.
+ */
+export const readTopologyMap = async (at: OverviewReadScope): Promise<Topology> => {
+  const extras = (await readIsometricMap(at)) ? readMapExtras(at) : null;
+  return withStatementTimeout(
+    (db) =>
+      readTopology(at.projectId, at.current, {
+        ...createTopologyReads(db),
+        systems: extras && (() => extras.then((read) => read.systems)),
+        facts: extras && (() => extras.then((read) => read.facts)),
+      }),
+    { operation: "overview_focused_topology", timeoutMs: supplementaryReadTimeoutMs(), db: at.db },
+  );
+};
 
 export const readPendingRewrites = (at: OverviewReadScope): Promise<number> =>
   supplementary(at, "overview_pending_rewrites", (db) => countPendingRewrites(at.projectId, db));
@@ -327,3 +366,25 @@ export function latestEventAt({
   if (span === null) return event;
   return event > span ? event : span;
 }
+
+const log = getLogger("views.overview-reads");
+
+/** The isometric map's extra reads; empty when they fail. */
+function readMapExtras(
+  at: OverviewReadScope,
+): Promise<{ systems: SystemsRows; facts: SystemFacts }> {
+  return supplementary(at, "overview_map_systems", async (db) => {
+    const reads = createTopologyReads(db);
+    const [systems, facts] = await Promise.all([
+      reads.systems?.(at.projectId, at.current),
+      reads.facts?.(at.projectId, at.current),
+    ]);
+    return { systems: systems ?? NO_SYSTEMS, facts: facts ?? NO_FACTS };
+  }).catch((error: unknown) => {
+    log.warn({ event: "overview_map_systems_failed", error: String(error) });
+    return { systems: NO_SYSTEMS, facts: NO_FACTS };
+  });
+}
+
+const NO_SYSTEMS: SystemsRows = { providers: [], providerCalls: [], clients: [] };
+const NO_FACTS: SystemFacts = { repos: new Map(), evals: new Map(), costByProvider: new Map() };
