@@ -2,7 +2,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { all, type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
-import type { traceEvents } from "./schema";
+import type { TraceEvent } from "./schema";
 
 /**
  * Reads of `trace_events` rows from ClickHouse (ADR-0025, RTL-2267). A row comes back in the shape
@@ -10,7 +10,7 @@ import type { traceEvents } from "./schema";
  * `numeric` text.
  */
 
-export type TraceEventRow = typeof traceEvents.$inferSelect;
+export type TraceEventRow = TraceEvent;
 export type TraceEventColumn = keyof TraceEventRow;
 export type TraceEventsDb = Pick<ReturnType<typeof getDb>, "select">;
 
@@ -52,6 +52,9 @@ const CH_COLUMNS: Record<TraceEventColumn, string> = {
   costUsd: "cost_usd",
   payload: "payload",
 };
+
+/** Every column of a trace event row. */
+export const TRACE_EVENT_COLUMNS = Object.keys(CH_COLUMNS) as TraceEventColumn[];
 
 const TIMES = new Set<TraceEventColumn>(["occurredAt", "receivedAt"]);
 

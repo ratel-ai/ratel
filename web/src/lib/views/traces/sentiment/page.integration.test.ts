@@ -108,11 +108,6 @@ async function seeded(): Promise<{ client: PGlite; db: Db; seededFixtures: TurnF
       ('${GROUP}', '${PROJECT_ID}', 1, 'update task', 'Update a task', '["${WAY}"]'::jsonb),
       ('${LONE}', '${PROJECT_ID}', 0, 'find a task', null, '[]'::jsonb);
     insert into intent_clusters (id, project_id, level, parent_id, label) values ('${WAY}', '${PROJECT_ID}', 0, '${GROUP}', 'mark task done');
-    -- The assignments still reference Postgres trace_events by a foreign key (until RTL-2282), so the searches keep a bare row there.
-    insert into trace_events (id, project_id, type, received_at, client_event_id, payload)
-    select s.trace_event_id, s.project_id, 'search', s.occurred_at, s.trace_event_id::text, '{}'::jsonb
-      from trace_turn_steps s join trace_turns t on t.id = s.turn_id
-     where s.kind = 'search' and s.ordinal = 1 and t.session_id < 's-18';
     insert into intent_cluster_assignments (project_id, trace_event_id, cluster_id, kind, session_id, occurred_at)
     select s.project_id, s.trace_event_id, case when t.session_id < 's-12' then '${WAY}'::uuid else '${LONE}'::uuid end, 'search', t.session_id, s.occurred_at
       from trace_turn_steps s join trace_turns t on t.id = s.turn_id

@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import type { BuildableTraceEvent } from "@/lib/ingest/trace-events/clickhouse-write";
 import { deterministicEventId, parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { IntentGraphDocument } from "@/lib/readings/intent-types/wire";
-import { copyTraceEventsToClickHouse } from "@/lib/views/traces/trace-events-test-support";
 import { readBreakdownInput, resetBreakdownCache } from "./breakdown-queries";
 import { loadAskOutcomes, resetAskOutcomeCache } from "./map/queries";
 import { loadExampleAsks } from "./topics-examples";
@@ -33,7 +34,6 @@ before(async () => {
   client = await createMigratedPGlite();
   db = drizzle(client, { schema }) as unknown as BoundReadDb;
   await seed();
-  await copyTraceEventsToClickHouse(db as never, [PROJECT]);
 });
 
 after(async () => {
@@ -109,11 +109,6 @@ async function seed(): Promise<void> {
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'Site', 'site');
-    insert into trace_events (id, project_id, type, client_event_id, received_at, occurred_at, payload, session_id, query, trace_id, ingest_source) values
-      ('${S0}', '${PROJECT}', 'search', 's0', '${AT}', '${AT}', '{}', 's-r', ' ', null, 'runtime'),
-      ('${S1}', '${PROJECT}', 'search', 's1', '${AT}', '${AT}', '{}', 's-r', 'check po-1', null, 'runtime'),
-      ('${P1}', '${PROJECT}', 'otlp_model_call', 'p1', '${AT}', '2026-10-19T10:01:00Z', '{"prompt":"is the pour on track"}', null, null, 'tr-1', 'otlp'),
-      ('${P2}', '${PROJECT}', 'otlp_model_call', 'p2', '${AT}', '2026-10-19T10:05:00Z', '{"prompt":"a later prompt"}', null, null, 'tr-1', 'otlp');
     insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at) values
       ('${TURN}', '${PROJECT}', 's-r', 'inferred:${S0}', 'inferred', 'runtime', 'closed', '${AT}', '${AT}', '${AT}'),
       ('${OTLP_TURN}', '${PROJECT}', 'conv-1', 'otlp:tr-1', 'otlp', 'otlp', 'closed', '${AT}', '${AT}', '${AT}');
@@ -135,6 +130,38 @@ async function seed(): Promise<void> {
     insert into trace_topics (project_id, topic_id, name, input_hash) values
       ('${PROJECT}', 'delivery', 'Delivery status', 'h1'), ('${PROJECT}', 'schedule', 'Schedule status', 'h2');
   `);
+  const at = new Date(AT);
+  const event = (
+    id: string,
+    clientEventId: string,
+    type: string,
+    fields: Partial<BuildableTraceEvent>,
+  ): BuildableTraceEvent => ({
+    id,
+    projectId: PROJECT,
+    type,
+    clientEventId,
+    receivedAt: at,
+    occurredAt: at,
+    payload: {},
+    ...fields,
+  });
+  await seedTraceEvents([
+    event(S0, "s0", "search", { sessionId: "s-r", query: " ", ingestSource: "runtime" }),
+    event(S1, "s1", "search", { sessionId: "s-r", query: "check po-1", ingestSource: "runtime" }),
+    event(P1, "p1", "otlp_model_call", {
+      occurredAt: new Date("2026-10-19T10:01:00Z"),
+      payload: { prompt: "is the pour on track" },
+      traceId: "tr-1",
+      ingestSource: "otlp",
+    }),
+    event(P2, "p2", "otlp_model_call", {
+      occurredAt: new Date("2026-10-19T10:05:00Z"),
+      payload: { prompt: "a later prompt" },
+      traceId: "tr-1",
+      ingestSource: "otlp",
+    }),
+  ]);
   const document: IntentGraphDocument = {
     v: 1,
     built_from_ts: MAP_NOW.getTime() - 86_400_000,

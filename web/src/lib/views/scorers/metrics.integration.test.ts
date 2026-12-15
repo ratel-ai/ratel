@@ -8,7 +8,7 @@ import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { resolveRange } from "@/lib/synthesis/dashboard";
 import { type MetricsDb, QueryError, runQuery } from "@/lib/synthesis/metrics/query";
-import type { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
+import type { NewTraceSummary } from "@/lib/synthesis/traces/schema";
 import { scorersReader } from "./clickhouse-write";
 import { traceScorers } from "./schema";
 import { checkDraft, judgeDraft } from "./test-support";
@@ -197,7 +197,7 @@ function summary(
   models: string[],
   serviceName: string,
   environment: string,
-): typeof otelTraceSummaries.$inferInsert {
+): NewTraceSummary {
   return {
     projectId: PROJECT,
     traceId,

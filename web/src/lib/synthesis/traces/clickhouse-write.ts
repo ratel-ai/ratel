@@ -2,7 +2,7 @@ import { spanRetentionDays } from "@/lib/jobs/retention";
 import { type BuiltRow, chMapOf, chTimeOf, numericText } from "@/lib/platform/clickhouse/only";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import type { OnlyWriter } from "@/lib/platform/clickhouse/write";
-import type { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
+import type { NewTraceSummary } from "@/lib/synthesis/traces/schema";
 
 /**
  * The ClickHouse writer of trace summaries (`traces`), ADR-0025: ClickHouse is their only store.
@@ -12,7 +12,7 @@ import type { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 export const tracesReader: OnlyWriter = { table: "traces", keyExpr: "trace_id" };
 
 /** A trace summary as the sweep computes it: the columns of `otel_trace_summaries`. */
-export type TraceSummaryRow = typeof otelTraceSummaries.$inferInsert;
+export type TraceSummaryRow = NewTraceSummary;
 
 /**
  * The `traces` row of a summary, built from its values (`platform/clickhouse/only.ts`). `updatedAt`

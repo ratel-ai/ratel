@@ -24,7 +24,7 @@ import {
   tracesReader,
 } from "@/lib/synthesis/traces/clickhouse-write";
 import { buildScoreRow, scoresReader } from "@/lib/views/scorers/clickhouse-write";
-import type { traceScores } from "@/lib/views/scorers/schema";
+import type { NewTraceScore } from "@/lib/views/scorers/schema";
 
 /**
  * Test seeds of the trace data, written to ClickHouse as the app writes them (ADR-0025): each
@@ -87,7 +87,7 @@ export async function seedTraceSummaries(rows: readonly TraceSummaryRow[]) {
 }
 
 /** Scores, as `trace_scores` rows. */
-export async function seedScores(rows: readonly (typeof traceScores.$inferInsert)[]) {
+export async function seedScores(rows: readonly NewTraceScore[]) {
   await write(SCORES, rows, (row, version) =>
     buildScoreRow(row, version, row.scoredAt ? new Date(row.scoredAt) : new Date()),
   );

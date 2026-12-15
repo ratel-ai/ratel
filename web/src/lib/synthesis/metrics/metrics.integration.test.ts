@@ -18,7 +18,7 @@ import {
   QueryError,
   runQuery,
 } from "@/lib/synthesis/metrics/query";
-import type { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
+import type { NewTraceSummary } from "@/lib/synthesis/traces/schema";
 
 /**
  * Seeded, 2026-11-02 to 2026-11-04 (4 days in the window, the last two empty or sparse):
@@ -427,8 +427,8 @@ function nameOf({ groups }: MetricSeries): string {
 function trace(
   traceId: string,
   startedAt: string,
-  values: Partial<typeof otelTraceSummaries.$inferInsert>,
-): typeof otelTraceSummaries.$inferInsert {
+  values: Partial<NewTraceSummary>,
+): NewTraceSummary {
   return {
     projectId: PROJECT,
     traceId,

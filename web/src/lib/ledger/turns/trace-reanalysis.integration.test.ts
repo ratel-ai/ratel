@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eq, getTableColumns } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { TraceMeteringPort } from "@/lib/contracts/trace-metering";
 import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import { type SettleRequest, settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
-import { readTraceEvents, type TraceEventColumn } from "@/lib/ingest/trace-events/clickhouse-read";
+import { readTraceEvents, TRACE_EVENT_COLUMNS } from "@/lib/ingest/trace-events/clickhouse-read";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurns } from "@/lib/ledger/schema";
 import {
   agent,
@@ -192,14 +191,12 @@ function reanalysisDeps(db: Db, recorder: Recorder): TraceReanalysisDeps {
   };
 }
 
-const EVENT_COLUMNS = Object.keys(getTableColumns(traceEvents)) as TraceEventColumn[];
-
 /** The stored trace events of a project (in ClickHouse), every column. */
 async function storedEvents(db: Db, projectId: string) {
   const ids = await chTestRows<{ id: string }>(
     `SELECT id FROM trace_events FINAL WHERE project_id = '${projectId}'`,
   );
-  return readTraceEvents(db, projectId, { ids: ids.map((row) => row.id) }, EVENT_COLUMNS);
+  return readTraceEvents(db, projectId, { ids: ids.map((row) => row.id) }, TRACE_EVENT_COLUMNS);
 }
 
 /** The ledger rows of a project, without the columns that differ by design. */

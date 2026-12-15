@@ -9,7 +9,7 @@ import {
   selectRows,
   type TableReader,
 } from "@/lib/platform/clickhouse/write";
-import type { traceScores } from "@/lib/views/scorers/schema";
+import type { NewTraceScore } from "@/lib/views/scorers/schema";
 
 /**
  * The ClickHouse copy of `trace_scorers` (to `scorers`) and the writer of scores (`scores`, their
@@ -32,11 +32,7 @@ export const scoresReader: OnlyWriter = {
  * The `scores` row of a score, built from its values (`platform/clickhouse/only.ts`). `scoredAt`
  * stands for the time of the write when the score has none.
  */
-export function buildScoreRow(
-  score: typeof traceScores.$inferInsert,
-  version: number,
-  scoredAt: Date,
-): BuiltRow {
+export function buildScoreRow(score: NewTraceScore, version: number, scoredAt: Date): BuiltRow {
   return {
     project_id: score.projectId,
     trace_started_at: chTimeOf(score.traceStartedAt),
