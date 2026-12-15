@@ -108,8 +108,8 @@
           "maxLength": 100
         },
         "range": {
-          "default": "7d",
-          "description": "The window of the data: 7 days or 30 days.",
+          "default": "30d",
+          "description": "The window of the data: 7 days or 30 days. The Overview page shows 30 days.",
           "type": "string",
           "enum": [
             "7d",
