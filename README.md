@@ -91,7 +91,7 @@ Some of the fixes Ratel finds, and the pattern behind each:
   <img alt="A tour of the Ratel console: Agent health with a score of 90, a trace step by step, the map of what people ask, the flow of what they ask next, and the list of fixes" src="docs/assets/readme/console-tour-light.gif" width="100%">
 </picture>
 
-<p align="center"><sub>Agent health, a trace step by step, the intents map, what people ask next, and the fixes: on Site Copilot, the sample project that every new install loads by itself.</sub></p>
+<p align="center"><sub>Agent health, a trace step by step, the intents map, what people ask next, and the fixes: on Site Copilot, the sample project that `docker compose --profile demo run --rm demo` loads.</sub></p>
 
 ## Get started
 
@@ -115,7 +115,7 @@ Every option, the server setup, backups and upgrades are in **[Install and run R
 
 ### Send your first trace
 
-Create a key in **Settings › API keys**. If your agent already runs OpenTelemetry, point it at Ratel. You need no Ratel package:
+The console's onboarding creates your first project and its key (later keys are in **Settings › API keys**). If your agent already runs OpenTelemetry, point it at Ratel. You need no Ratel package:
 
 ```sh
 export RATEL_API_KEY=rtl_...

@@ -149,7 +149,6 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
 | `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
 | `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
-| `FF_ONBOARDING_FLOW` | `flags.onboardingFlow` | unset | The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE` | `flags.rqlClickhouse` | unset | RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE_SHADOW` | `flags.rqlClickhouseShadow` | unset | A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |

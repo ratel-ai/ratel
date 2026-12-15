@@ -6,7 +6,6 @@ import {
   type CreateProjectState as FirstProjectState,
   SUPPORT_SESSION_RESTRICTED_MESSAGE,
 } from "@/lib/console/onboarding/create-first-project";
-import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { sandboxVersionStatuses } from "@/lib/console/onboarding/flow/queries";
 import { skipOnboardingStep } from "@/lib/console/onboarding/flow/skip";
 import { type StepFact, sandboxFact } from "@/lib/console/onboarding/flow/steps";
@@ -69,19 +68,7 @@ export async function createProjectAction(
       keepApiKeySecret,
       checkQuota,
       track: trackProductEvent,
-      // The naming step asks for the workspace's name only on the onboarding flow: a posted name
-      // is ignored where the switch is off.
-      ...(renameWorkspace
-        ? {
-            renameWorkspace: async (input) =>
-              (await onboardingFlowEnabled({
-                organizationId: input.organizationId,
-                actor: input.externalId,
-              }))
-                ? renameWorkspace(input)
-                : { ok: true as const },
-          }
-        : {}),
+      ...(renameWorkspace ? { renameWorkspace } : {}),
     },
   );
 }
@@ -89,8 +76,7 @@ export async function createProjectAction(
 export type SkipOnboardingStepState = { ok: true } | { ok: false; error: string };
 
 /**
- * Skips an onboarding step of a project, or (skipped false) brings it back. Behind
- * `onboardingFlow`; the MCP tool `onboarding_skip_step` calls the same `skipOnboardingStep`.
+ * Skips an onboarding step of a project, or (skipped false) brings it back. The MCP tool `onboarding_skip_step` calls the same `skipOnboardingStep`.
  */
 export async function skipOnboardingStepAction(
   projectId: string,
@@ -103,13 +89,6 @@ export async function skipOnboardingStepAction(
   if (await supportSessionActingAs()) {
     return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   }
-  const ctx = await getSessionContext();
-  const on = await onboardingFlowEnabled({
-    organizationId: scope.project.organizationId,
-    projectId: scope.project.id,
-    ...(ctx ? { actor: ctx.user.externalId } : {}),
-  });
-  if (!on) return { ok: false, error: "Project not found." };
   return skipOnboardingStep(scope.project.id, step, skipped !== false);
 }
 
@@ -121,16 +100,7 @@ export async function sandboxStepFactAction(projectId: string): Promise<{ fact: 
   if (!isDbConfigured()) return { fact: null };
   const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
   if (!scope) return { fact: null };
-  const ctx = await getSessionContext();
-  const [flow, sandboxes] = await Promise.all([
-    onboardingFlowEnabled({
-      organizationId: scope.project.organizationId,
-      projectId: scope.project.id,
-      ...(ctx ? { actor: ctx.user.externalId } : {}),
-    }),
-    sandboxesEnabledForProject(scope.project.id),
-  ]);
-  if (!flow || !sandboxes) return { fact: null };
+  if (!(await sandboxesEnabledForProject(scope.project.id))) return { fact: null };
   try {
     return { fact: sandboxFact(await sandboxVersionStatuses(scope.project.id)) };
   } catch {
