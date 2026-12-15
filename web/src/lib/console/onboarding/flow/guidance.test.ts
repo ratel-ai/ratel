@@ -59,3 +59,12 @@ test("each step links its console page; slack is the organization's", () => {
   assert.equal(stepHref("evals", ids), "/project/p-1/evals");
   assert.equal(stepHref("name", ids), "/onboarding?organization=acme");
 });
+
+test("the sample is a person's step of the flow: it has no page in the project", () => {
+  assert.equal(STEP_GUIDANCE.sample.by, "person");
+  assert.equal(STEP_GUIDANCE.sample.tools, undefined);
+  assert.equal(
+    stepHref("sample", { projectId: "p-1", organizationSlug: "acme" }),
+    "/onboarding/p-1?step=sample",
+  );
+});

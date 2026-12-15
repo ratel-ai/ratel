@@ -1,4 +1,7 @@
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+// Fills the onboarding's sample seams (`sample-seams.ts`): the sample then has its agent's cards.
+import "@/lib/agents/demo/sample";
 import { CelebrationBadger } from "@/components/console/badgers/honeybadgers";
 import { FLOW_MAIN } from "@/components/console/onboarding/flow/OnboardingFlowView";
 import { LegacyOnboardingBackground } from "@/components/console/onboarding/LegacyOnboardingBackground";
@@ -6,6 +9,8 @@ import { OnboardingBackground } from "@/components/console/onboarding/Onboarding
 import { composition } from "@/lib/composition";
 import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { readNamingFlow } from "@/lib/console/onboarding/flow/readers";
+import { firstRun } from "@/lib/console/onboarding/flow/steps";
+import { ensureSampleProject } from "@/lib/console/onboarding/provision-sample";
 import { workspaceNameAsked } from "@/lib/console/onboarding/workspace-name";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
 import { apiUrl } from "@/lib/platform/app-config";
@@ -92,7 +97,17 @@ export default async function OnboardingPage({
       });
       if (readyStep) {
         const subject = { organizationId: organization.id, actor: ctx.user.externalId };
-        namingTotal = (await readNamingFlow({ organizationId: organization.id })).steps.length;
+        // An organization with no project gets its sample project now, after this response: it
+        // is there when the person reaches the sample step, and the naming step never waits for
+        // it. The provisioner claims the organization's one seed first, so a reload seeds nothing.
+        const sampleComing = projects.length === 0;
+        if (sampleComing) {
+          const externalId = ctx.user.externalId;
+          after(() => ensureSampleProject({ organization, externalId }));
+        }
+        namingTotal = firstRun(
+          await readNamingFlow({ organizationId: organization.id, sampleComing }),
+        ).steps.length;
         const port = composition.workspaceName;
         workspaceName = await workspaceNameAsked({
           ownProjects: projects.filter((project) => !project.isDemo).length,

@@ -1,4 +1,6 @@
 import { z } from "zod";
+// Fills the onboarding's sample seams (`sample-seams.ts`): the flow then has its sample step.
+import "@/lib/agents/demo/sample";
 import { composition } from "@/lib/composition";
 import { createProjectWithoutKey } from "@/lib/console/onboarding/create-first-project";
 import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
@@ -288,7 +290,7 @@ export function onboardingOperations(
       domain: "onboarding",
       title: "Read a project's onboarding steps",
       description:
-        "The project's onboarding steps in order (name, GitHub, Slack, traces, scorer, alert, dashboards, sandbox, evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command.",
+        "The project's onboarding steps in order (name, traces, an import of past runs, the sample, scorer, alert, Slack, dashboards, GitHub, then sandbox and evals for later, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command.",
       keywords: ["onboarding", "next step", "progress"],
       scope: "project",
       mutates: false,

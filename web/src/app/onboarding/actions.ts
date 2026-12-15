@@ -9,6 +9,7 @@ import {
 import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { sandboxVersionStatuses } from "@/lib/console/onboarding/flow/queries";
 import { skipOnboardingStep } from "@/lib/console/onboarding/flow/skip";
+import { stepEventProperties } from "@/lib/console/onboarding/flow/step-events";
 import { type StepFact, sandboxFact } from "@/lib/console/onboarding/flow/steps";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { apiKeyCreationRefusal } from "@/lib/platform/api-key-creation";
@@ -110,7 +111,67 @@ export async function skipOnboardingStepAction(
     ...(ctx ? { actor: ctx.user.externalId } : {}),
   });
   if (!on) return { ok: false, error: "Project not found." };
-  return skipOnboardingStep(scope.project.id, step, skipped !== false);
+  const result = await skipOnboardingStep(scope.project.id, step, skipped !== false);
+  if (result.ok && skipped !== false && ctx) {
+    const properties = stepEventProperties({
+      step,
+      state: "skipped",
+      projectCreatedAt: scope.project.createdAt ?? null,
+      now: new Date(),
+    });
+    if (properties) {
+      await trackProductEvent(
+        "onboarding_step_skipped",
+        {
+          externalId: ctx.user.externalId,
+          orgId: scope.project.organizationId,
+          projectId: scope.project.id,
+        },
+        { step: properties.step, project_age_s: properties.project_age_s },
+      );
+    }
+  }
+  return result;
+}
+
+/**
+ * A step of the flow shown in a state: the flow's funnel event (`step-events.ts`). The page sends
+ * it once per tab for each step and state. Best-effort: it answers nothing and never fails the
+ * page. Behind `onboardingFlow`, for a member of the project only.
+ */
+export async function trackOnboardingStepAction(
+  projectId: string,
+  step: string,
+  state: string,
+): Promise<void> {
+  if (!isDbConfigured()) return;
+  const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
+  const ctx = scope ? await getSessionContext() : null;
+  if (!scope || !ctx) return;
+  // An operator's look at a customer's flow is not the customer's funnel.
+  if (await supportSessionActingAs()) return;
+  const on = await onboardingFlowEnabled({
+    organizationId: scope.project.organizationId,
+    projectId: scope.project.id,
+    actor: ctx.user.externalId,
+  });
+  if (!on) return;
+  const properties = stepEventProperties({
+    step,
+    state,
+    projectCreatedAt: scope.project.createdAt ?? null,
+    now: new Date(),
+  });
+  if (!properties) return;
+  await trackProductEvent(
+    "onboarding_step_viewed",
+    {
+      externalId: ctx.user.externalId,
+      orgId: scope.project.organizationId,
+      projectId: scope.project.id,
+    },
+    properties,
+  );
 }
 
 /**

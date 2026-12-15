@@ -1,4 +1,5 @@
 import { composition } from "@/lib/composition/ports";
+import { type SampleCardState, sampleSeams } from "@/lib/console/onboarding/sample-seams";
 import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
 import { findInFlightJob } from "@/lib/jobs/queries";
 import { featureEnabled } from "@/lib/platform/experimental-features";
@@ -22,6 +23,7 @@ import {
   type OnboardingFacts,
   type OnboardingFlow,
   type StepFact,
+  sampleFact,
   sandboxFact,
 } from "./steps";
 
@@ -44,6 +46,8 @@ export type OnboardingReadDeps = {
   firstData(projectId: string): Promise<boolean>;
   /** The edition's `backfillState`; absent in the open-source edition. */
   backfill?: (projectId: string) => Promise<StepFact | null>;
+  /** The proposal card of the organization's sample project (`sample-seams.ts`); null: none. */
+  sampleCard(organizationId: string): Promise<SampleCardState>;
   scorers(projectId: string): Promise<number>;
   alerts(projectId: string): Promise<number>;
   dashboards(projectId: string): Promise<number>;
@@ -65,6 +69,7 @@ export const defaultOnboardingReadDeps = (): OnboardingReadDeps => ({
   },
   firstData: async (projectId) => (await readFirstData(projectId)).arrived,
   ...(composition.backfillState ? { backfill: composition.backfillState } : {}),
+  sampleCard: async (organizationId) => (await sampleSeams.cardState?.(organizationId)) ?? null,
   scorers: (projectId) => countOwnScorers(projectId),
   alerts: (projectId) => countAlertRules(projectId),
   dashboards: (projectId) => countDashboards(projectId),
@@ -83,7 +88,7 @@ export async function readOnboardingFacts(
   const id = project.id;
   const subject = { organizationId: project.organizationId, projectId: id };
   const evalsOn = await deps.switchOn("evals", subject);
-  const [github, slack, traces, backfill, scorer, alert, dashboards, sandbox, evals] =
+  const [github, slack, traces, backfill, sample, scorer, alert, dashboards, sandbox, evals] =
     await Promise.all([
       Promise.all([deps.linkedRepositories(id), deps.codeAgents(id), deps.detecting(id)]).then(
         ([linkedRepositories, codeAgents, detecting]) =>
@@ -92,6 +97,7 @@ export async function readOnboardingFacts(
       deps.slackInstalled(project.organizationId).then((on): StepFact => (on ? "done" : "todo")),
       deps.firstData(id).then((arrived): StepFact => (arrived ? "done" : "todo")),
       deps.backfill ? deps.backfill(id).then((fact) => fact ?? undefined) : undefined,
+      deps.sampleCard(project.organizationId).then(sampleFact),
       deps.scorers(id).then(some),
       deps.alerts(id).then(some),
       deps.dashboards(id).then(some),
@@ -105,6 +111,7 @@ export async function readOnboardingFacts(
     slack,
     traces,
     backfill,
+    sample,
     scorer,
     alert,
     dashboards,
@@ -130,14 +137,21 @@ export async function readOnboardingFlow(
  * steps the organization's switches hide and the edition's missing backfill port are left out,
  * as they will be once the project exists. The switches are decided for the organization only,
  * as the steps page decides them: one on for the person alone would count steps here that the
- * project then hides.
+ * project then hides. The sample step counts when the organization has a sample card, or will
+ * get its sample project now (`sampleComing`: an organization with no project yet).
  */
 export async function readNamingFlow(
-  organization: { organizationId: string },
-  deps: Pick<OnboardingReadDeps, "switchOn" | "backfill"> = defaultOnboardingReadDeps(),
+  organization: { organizationId: string; sampleComing?: boolean },
+  deps: Pick<
+    OnboardingReadDeps,
+    "switchOn" | "backfill" | "sampleCard"
+  > = defaultOnboardingReadDeps(),
 ): Promise<OnboardingFlow> {
   const subject = { organizationId: organization.organizationId };
-  const evalsOn = await deps.switchOn("evals", subject);
+  const [evalsOn, sampleCard] = await Promise.all([
+    deps.switchOn("evals", subject),
+    organization.sampleComing ? "open" : deps.sampleCard(organization.organizationId),
+  ]);
   const todo = (shown: boolean): StepFact | undefined => (shown ? "todo" : undefined);
   return deriveFlow(
     {
@@ -146,6 +160,7 @@ export async function readNamingFlow(
       slack: "todo",
       traces: "todo",
       backfill: todo(deps.backfill !== undefined),
+      sample: todo(sampleCard !== null),
       scorer: "todo",
       alert: "todo",
       dashboards: "todo",

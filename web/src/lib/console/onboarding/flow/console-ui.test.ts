@@ -23,6 +23,7 @@ import { readNamingFlow } from "./readers";
 import { scorerStarters } from "./scorer-starters";
 import {
   deriveFlow,
+  firstRun,
   ONBOARDING_STEPS,
   type OnboardingFacts,
   type OnboardingStepId,
@@ -65,11 +66,13 @@ test("every step of the flow has a panel, and no panel is for a step the flow la
   assert.deepEqual(Object.keys(STEP_PANELS).sort(), [...ONBOARDING_STEPS].sort());
 });
 
-// Traces, backfill, GitHub, Slack and the alert read (a key, the edition's imports, the
-// repositories, the Slack connection, the project's numbers): the page renders them on the server.
+// Traces, backfill, the sample, GitHub, Slack and the alert read (a key, the edition's imports,
+// the sample project, the repositories, the Slack connection, the project's numbers): the page
+// renders them on the server.
 const READING_PANELS: readonly OnboardingStepId[] = [
   "traces",
   "backfill",
+  "sample",
   "github",
   "slack",
   "alert",
@@ -236,12 +239,18 @@ test("the name step shows the project's name and service name, read-only", () =>
 });
 
 test("before the project exists, the flow counts every step but the hidden ones, the name first", async () => {
-  const flow = await readNamingFlow({ organizationId: "org-1" }, { switchOn: async () => true });
+  const flow = await readNamingFlow(
+    { organizationId: "org-1" },
+    { switchOn: async () => true, sampleCard: async () => null },
+  );
   const ids = flow.steps.map((step) => step.id);
   assert.equal(ids[0], "name");
+  assert.equal(ids[1], "traces", "the person's own runs come right after the name");
   assert.equal(ids.at(-1), "evals");
   assert.ok(!ids.includes("backfill"), "no backfill port: hidden");
-  assert.equal(ids.length, 9, "the naming page's 1 / 9");
+  assert.ok(!ids.includes("sample"), "no sample card: hidden");
+  assert.equal(ids.length, 9);
+  assert.equal(firstRun(flow).steps.length, 7, "the naming page's 1 / 7: sandbox and evals later");
 });
 
 test("the checklist lists the steps left and continues at the next one", () => {
@@ -271,7 +280,7 @@ test("the checklist shows the next three steps left and counts the rest", () => 
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: true }),
   );
   const listed = [...out.matchAll(/<li[^>]*>.*?\?step=([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(listed, ["slack", "traces", "scorer"]);
+  assert.deepEqual(listed, ["traces", "scorer", "alert"]);
   assert.match(out, /2 more steps after these/);
 });
 
@@ -336,7 +345,7 @@ test("a done or running step goes on", () => {
 
 test("the step's own action goes in the row under the step, after Skip for now", () => {
   const out = actions("todo", "/next");
-  assert.match(out, />Skip for now<\/button><span id="onboarding-step-cta"/);
+  assert.match(out, />Skip for now<\/button><\/span><span id="onboarding-step-cta"/);
   const picker = html(
     createElement(ScorerPicker, {
       projectId: PROJECT,

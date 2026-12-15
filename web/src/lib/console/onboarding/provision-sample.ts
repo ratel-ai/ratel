@@ -1,7 +1,8 @@
 import { composition } from "@/lib/composition/ports";
 import { claimSampleProjectSeeding, recordSampleProject } from "@/lib/console/onboarding/queries";
+import { sampleSeams } from "@/lib/console/onboarding/sample-seams";
 import { seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
-import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
+import { scheduleProjectDrains } from "@/lib/jobs/route-helpers";
 import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
 import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
@@ -33,13 +34,18 @@ import { reportServerException, trackProductEvent } from "@/lib/platform/telemet
  * and the whole point of the sample project is that it is *already there* when
  * the first page renders. A queued seed would show the empty console this
  * exists to prevent, then quietly fill in behind the reader. The readings that
- * follow (the turn ledger, Agent health) do run as jobs: a drain is scheduled
- * after the response.
+ * follow (the turn ledger, Agent health) do run as jobs: a few drains are
+ * scheduled after the response, one after the other (`SAMPLE_DRAIN_ROUNDS`).
  *
  * Never inside an admin support session: the organization is a customer's, and an operator's
  * visit must not spend its one-time seed. Upstream's support context returns before seeding
  * (`auth-user.ts`), for a session it resolved or one it refuses; a stale marker it ignores, so
  * this asks `actingAs`, not the stricter write guard.
+ *
+ * The project agent's side (its cards, a chat and its memory, `lib/agents/demo`) is written right
+ * after the traces, through a seam the agents fill: the Overview's Needs you then has something
+ * to decide, and the onboarding's sample step has its proposal card. A sample without them is
+ * still a sample, so a failure there is reported and the seed stands.
  *
  * Failure is contained on purpose. Seeding is a nicety layered on top of
  * sign-in, so a broken seed must never stop somebody getting into their
@@ -57,6 +63,15 @@ const logger = getLogger("onboarding/provision-sample");
  * days. `pnpm --filter @ratel/platform seed` and the compose demo profile write the full plan.
  */
 export const SAMPLE_PROJECT_TURNS = 400;
+
+/**
+ * The sample's pages fill in rounds of jobs: the turns, then the Agent health reading the turn
+ * build queues, then what reads the reading (its fixes come with it). A drain takes only the jobs
+ * queued before it started, so the sample gets a few, one after the other: its first reading, and
+ * the fix the onboarding's sample step shows, are there seconds after the seed instead of at the
+ * next scheduled drain.
+ */
+export const SAMPLE_DRAIN_ROUNDS = 3;
 
 export interface EnsureSampleProjectContext {
   organization: Organization;
@@ -76,6 +91,8 @@ export interface EnsureSampleProjectDeps {
     traces: number;
   }>;
   record: (organizationId: string, projectId: string) => Promise<void>;
+  /** The project agent's demo rows; absent while the agents have not filled the seam. */
+  seedAgent?: (input: { projectId: string; organizationId: string }) => Promise<void>;
   scheduleDrain: (projectId: string) => void;
   track: typeof trackProductEvent;
   reportException: typeof reportServerException;
@@ -88,7 +105,9 @@ const defaultDeps: EnsureSampleProjectDeps = {
   claim: claimSampleProjectSeeding,
   seed: (organizationId) => seedSiteCopilot({ organizationId, turns: SAMPLE_PROJECT_TURNS }),
   record: recordSampleProject,
-  scheduleDrain: scheduleProjectDrain,
+  // Read when called: the seam is filled when the agents' module loads.
+  seedAgent: (input) => sampleSeams.seedAgent?.(input) ?? Promise.resolve(),
+  scheduleDrain: (projectId) => scheduleProjectDrains(projectId, SAMPLE_DRAIN_ROUNDS),
   track: trackProductEvent,
   reportException: reportServerException,
   now: () => Date.now(),
@@ -112,6 +131,7 @@ export async function ensureSampleProject(
     const result = await deps.seed(organization.id);
     const durationMs = deps.now() - startedAt;
     await deps.record(organization.id, result.projectId);
+    await seedAgentRows(organization.id, result.projectId, deps);
     deps.scheduleDrain(result.projectId);
 
     logger.info(
@@ -148,5 +168,23 @@ export async function ensureSampleProject(
       { reason: error instanceof Error ? error.message : "unknown" },
     );
     return null;
+  }
+}
+
+/** The agent's rows of the sample: a failure leaves the sample without them, and is reported. */
+async function seedAgentRows(
+  organizationId: string,
+  projectId: string,
+  deps: EnsureSampleProjectDeps,
+): Promise<void> {
+  if (!deps.seedAgent) return;
+  try {
+    await deps.seedAgent({ projectId, organizationId });
+  } catch (error) {
+    logger.error({ err: error, orgId: organizationId, projectId }, "sample agent rows failed");
+    deps.reportException(error, `organization:${organizationId}`, {
+      operation: "demo_project_agent_seed",
+      organization_id: organizationId,
+    });
   }
 }

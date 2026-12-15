@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deriveFlow, type OnboardingFacts, type OnboardingStepId } from "./steps";
+import { deriveFlow, firstRun, type OnboardingFacts, type OnboardingStepId } from "./steps";
 import {
+  awaitsFirstTrace,
   checklistDone,
   checklistItems,
   checklistVisible,
@@ -37,8 +38,8 @@ test("the stepper lists the flow's steps in its order, hidden steps left out", (
   const items = stepperItems(flow, "slack");
   assert.deepEqual(
     items.map((item) => item.id),
-    ["name", "github", "slack", "traces", "scorer", "alert", "dashboards", "sandbox", "evals"],
-    "backfill has no fact: hidden",
+    ["name", "traces", "scorer", "alert", "slack", "dashboards", "github", "sandbox", "evals"],
+    "backfill and the sample have no fact: hidden",
   );
   assert.equal(items.find((item) => item.id === "slack")?.selected, true);
   assert.equal(items.filter((item) => item.selected).length, 1);
@@ -65,7 +66,7 @@ test("with every switch off, only the steps that have no switch show", () => {
   });
   assert.deepEqual(
     stepperItems(flow, null).map((item) => item.id),
-    ["name", "slack", "traces", "scorer", "alert", "dashboards"],
+    ["name", "traces", "scorer", "alert", "slack", "dashboards"],
   );
 });
 
@@ -77,9 +78,9 @@ test("the page opens on the step asked for, when the flow shows it", () => {
 
 test("a step that is hidden or unknown opens the next step instead", () => {
   const flow = flowOf(ALL);
-  assert.equal(selectStep(flow, "backfill"), "slack", "backfill is hidden here");
-  assert.equal(selectStep(flow, "nope"), "slack");
-  assert.equal(selectStep(flow, undefined), "slack");
+  assert.equal(selectStep(flow, "backfill"), "traces", "backfill is hidden here");
+  assert.equal(selectStep(flow, "nope"), "traces");
+  assert.equal(selectStep(flow, undefined), "traces");
   assert.equal(selectStep(flow, ["alert", "slack"]), "alert", "the first of a repeated param");
 });
 
@@ -92,14 +93,14 @@ test("with nothing left to do, the page opens on a running step, else on the las
 
 test("the step after one is the next shown step in order, whatever its state; none after the last", () => {
   const flow = flowOf(ALL);
-  assert.equal(stepAfter(flow, "name"), "github");
+  assert.equal(stepAfter(flow, "name"), "traces");
   assert.equal(stepAfter(flow, "traces"), "scorer", "backfill is hidden: passed");
   assert.equal(stepAfter(flow, "evals"), null);
 });
 
 test("the step before the shown one, among the shown steps; none before the first", () => {
   const flow = flowOf(ALL);
-  assert.equal(stepBefore(flow, "github"), "name");
+  assert.equal(stepBefore(flow, "traces"), "name");
   assert.equal(stepBefore(flow, "scorer"), "traces", "backfill is hidden: passed");
   assert.equal(stepBefore(flow, "name"), null);
 });
@@ -107,7 +108,7 @@ test("the step before the shown one, among the shown steps; none before the firs
 test("a step's place among the shown steps, counted from one", () => {
   const flow = flowOf(ALL);
   assert.deepEqual(stepPlace(flow, "name"), { index: 1, total: 9 });
-  assert.deepEqual(stepPlace(flow, "scorer"), { index: 5, total: 9 }, "backfill is hidden");
+  assert.deepEqual(stepPlace(flow, "scorer"), { index: 3, total: 9 }, "backfill is hidden");
   assert.deepEqual(stepPlace(flow, "evals"), { index: 9, total: 9 });
 });
 
@@ -129,10 +130,10 @@ test("the checklist lists the steps left (to do or running), then the skipped on
   assert.deepEqual(
     items.map((item) => [item.id, item.state]),
     [
-      ["github", "running"],
       ["traces", "next"],
       ["alert", "todo"],
       ["dashboards", "todo"],
+      ["github", "running"],
       ["sandbox", "todo"],
       ["evals", "todo"],
       ["slack", "skipped"],
@@ -166,10 +167,10 @@ test("the checklist hides when only background work is left: nothing in it is th
 test("dismissing the checklist skips every step left, running ones too, never the name", () => {
   const flow = flowOf(ALL, ["slack"]);
   assert.deepEqual(dismissedSteps(flow), [
-    "github",
     "traces",
     "alert",
     "dashboards",
+    "github",
     "sandbox",
     "evals",
   ]);
@@ -182,4 +183,21 @@ test("a dismissed step that later gets its data reads as done, and the checklist
   const dismissed = dismissedSteps(flowOf(ALL));
   const later = flowOf({ ...ALL, github: "done", traces: "done" }, dismissed);
   assert.equal(checklistVisible(later), false);
+});
+
+test("the first trace is awaited on every other step while its step is to do, not when skipped", () => {
+  const waiting = deriveFlow({ name: "done", traces: "todo", sample: "todo" }, new Set());
+  assert.equal(awaitsFirstTrace(waiting, "sample"), true);
+  assert.equal(awaitsFirstTrace(waiting, "traces"), false);
+  const skipped = deriveFlow({ name: "done", traces: "todo", sample: "todo" }, new Set(["traces"]));
+  assert.equal(awaitsFirstTrace(skipped, "sample"), false);
+  const arrived = deriveFlow({ name: "done", traces: "done", sample: "todo" }, new Set());
+  assert.equal(awaitsFirstTrace(arrived, "sample"), false);
+});
+
+test("the first run's walk ends before sandbox and evals: its places count without them", () => {
+  const first = firstRun(flowOf(ALL));
+  assert.deepEqual(stepPlace(first, "github"), { index: 7, total: 7 });
+  assert.equal(stepAfter(first, "github"), null, "the first run ends on GitHub");
+  assert.equal(selectStep(first, "sandbox"), "traces", "a later step is not in the first run");
 });

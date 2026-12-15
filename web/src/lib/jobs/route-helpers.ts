@@ -66,3 +66,30 @@ export function scheduleProjectDrain(
     }
   });
 }
+
+/**
+ * `scheduleProjectDrain` for work that comes in rounds. A drain takes only the jobs queued before
+ * it started, so what a round queues waits for the next drain: the turn build queues the first
+ * reading, and the reading queues what reads it. This runs up to `rounds` drains one after the
+ * other, after the response, and stops at the first one that found nothing to do. For a project
+ * that must be read at once (the sample project of a new workspace), not for a customer's ingest.
+ */
+export function scheduleProjectDrains(
+  projectId: string,
+  rounds: number,
+  deps: ScheduleProjectDrainDeps = defaultScheduleProjectDrainDeps,
+): void {
+  scheduleProjectDrain(projectId, {
+    ...deps,
+    drainProjectJobs: async (id, ...rest) => {
+      const total = { done: 0, failed: 0 };
+      for (let round = 0; round < rounds; round += 1) {
+        const result = await deps.drainProjectJobs(id, ...rest);
+        total.done += result.done;
+        total.failed += result.failed;
+        if (result.done + result.failed === 0) break;
+      }
+      return total;
+    },
+  });
+}

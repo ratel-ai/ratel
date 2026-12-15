@@ -1,37 +1,69 @@
 import { ApiKeyCta } from "@/components/console/settings/ApiKeyCta";
 import { RunTimeline } from "@/components/console/traces/RunTimeline";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
-import { firstTracePreview } from "@/lib/console/onboarding/flow/trace-preview";
+import { projectRoot } from "@/lib/console/navigation";
+import { readFirstLook } from "@/lib/console/onboarding/flow/first-look";
+import { firstTraceRead } from "@/lib/console/onboarding/flow/trace-preview";
 import { QUICKSTART_KEY_ENV } from "@/lib/console/onboarding/quickstart";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { FirstTraceWait } from "./first-trace-wait";
 import { StepPanelFrame } from "./frame";
+import { TraceCheckList } from "./trace-check-list";
 import { TracesSetup } from "./traces-setup";
+import { TracesWait } from "./traces-wait";
 import type { StepPanelProps } from "./types";
 
 /**
- * The first trace: the "is ready" step's prompt for the coding agent, or the SDK snippets. Once it
- * arrived, the newest trace's run shows in place; a failed read shows only the note.
+ * The first trace: the prompt for the coding agent, or the SDK snippets, and a test trace to
+ * prove the address. The person does not wait on this step: its action goes on, and the flow's
+ * pill says when the trace is in. Once it arrived, the newest trace's run shows in place, with
+ * what it lets Ratel read (`traceCheck`) and how far the first reading is (`firstLook`); a failed
+ * read shows only the note.
  */
-export async function TracesStep({ project, step, ratelUrl, ingestUrl }: StepPanelProps) {
+export async function TracesStep({ project, step, nextHref, ratelUrl, ingestUrl }: StepPanelProps) {
   const done = step.state === "done";
-  const [hasApiKey, preview] = await Promise.all([
+  const distinctId = `project:${project.id}`;
+  const [hasApiKey, trace, look] = await Promise.all([
     done ? true : hasUsableApiKey(project.id),
     done
       ? loadOrFallback({
           operation: "onboarding_trace_preview",
-          distinctId: `project:${project.id}`,
+          distinctId,
           fallback: null,
-          load: () => firstTracePreview(project.id),
+          load: () => firstTraceRead(project.id),
+        })
+      : null,
+    done
+      ? loadOrFallback({
+          operation: "onboarding_first_look",
+          distinctId,
+          fallback: null,
+          load: () => readFirstLook(project.id),
         })
       : null,
   ]);
   return (
     <StepPanelFrame
       step={step}
-      description="Connect your agent and check its first trace."
-      done="The first trace arrived."
-      donePreview={preview ? <RunTimeline timeline={preview} compact /> : null}
+      description="Send your agent's runs to this project. Start it here, then go on: the first trace arrives while you do the next steps."
+      done={
+        trace?.test
+          ? "The test trace arrived: the address and the key work. Your agent's own runs come next."
+          : "The first trace arrived."
+      }
+      donePreview={
+        trace ? (
+          <div className="flex flex-col gap-5">
+            {trace.timeline && !trace.test ? (
+              <RunTimeline timeline={trace.timeline} compact />
+            ) : null}
+            <TraceCheckList
+              items={trace.check}
+              look={look}
+              healthHref={`${projectRoot(project.id)}/health`}
+            />
+          </div>
+        ) : null
+      }
     >
       <div className="flex flex-col gap-5">
         <TracesSetup
@@ -51,7 +83,7 @@ export async function TracesStep({ project, step, ratelUrl, ingestUrl }: StepPan
             </p>
           }
         />
-        <FirstTraceWait projectId={project.id} />
+        <TracesWait projectId={project.id} nextHref={nextHref} />
       </div>
     </StepPanelFrame>
   );

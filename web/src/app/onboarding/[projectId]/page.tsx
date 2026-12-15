@@ -1,16 +1,30 @@
 import { notFound } from "next/navigation";
+// Fills the onboarding's sample seams (`sample-seams.ts`): the flow then has its sample step.
+import "@/lib/agents/demo/sample";
 import { withConsoleAccessGate } from "@/components/console/onboarding/flow/access-gate";
-import { BackgroundPill } from "@/components/console/onboarding/flow/BackgroundPill";
+import {
+  BackgroundPill,
+  type TraceWatch,
+} from "@/components/console/onboarding/flow/BackgroundPill";
 import { OnboardingFlowView } from "@/components/console/onboarding/flow/OnboardingFlowView";
 import { StepActions } from "@/components/console/onboarding/flow/StepActions";
+import { StepSeen } from "@/components/console/onboarding/flow/StepSeen";
 import { STEP_PANELS } from "@/components/console/onboarding/flow/steps";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
 import { projectRoot } from "@/lib/console/navigation";
 import { AGENT_HINT, RUNNING_LABEL, stepHref } from "@/lib/console/onboarding/flow/guidance";
 import { flowForMember } from "@/lib/console/onboarding/flow/member";
-import { skippable } from "@/lib/console/onboarding/flow/steps";
 import {
+  firstRun,
+  isOnboardingStep,
+  laterStep,
+  type OnboardingFlow,
+  type OnboardingStepId,
+  skippable,
+} from "@/lib/console/onboarding/flow/steps";
+import {
+  awaitsFirstTrace,
   flowHref,
   flowLevel,
   flowStepHref,
@@ -45,10 +59,15 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
   if (!(await dbConfigured())) notFound();
   const { projectId } = await params;
   const { project, organization, user } = await requireProjectScope(projectId);
-  const flow = await flowForMember(project, user.externalId);
-  if (!flow) notFound();
+  const whole = await flowForMember(project, user.externalId);
+  if (!whole) notFound();
 
-  const selected = selectStep(flow, (await searchParams).step);
+  // The first run ends before the steps for later (sandbox, evals). One of them asked for by its
+  // address (the Overview's checklist links it) shows in the whole flow.
+  const requested = (await searchParams).step;
+  const asked = Array.isArray(requested) ? requested[0] : requested;
+  const flow = isOnboardingStep(asked) && laterStep(asked) ? whole : firstRun(whole);
+  const selected = selectStep(flow, requested);
   const state = flow.steps.find((step) => step.id === selected)?.state ?? "todo";
   const before = stepBefore(flow, selected);
   const after = stepAfter(flow, selected);
@@ -88,15 +107,19 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
             projectId={project.id}
             step={selected}
             state={state}
-            skippable={skippable(selected)}
+            // The traces step is not skipped from here: its own action goes on while the trace
+            // is awaited, and the pill below follows it.
+            skippable={skippable(selected) && selected !== "traces"}
             prevHref={before ? flowStepHref(project.id, before) : null}
             nextHref={after ? flowStepHref(project.id, after) : null}
             dashboardHref={dashboard}
           />
         }
       />
+      <StepSeen projectId={project.id} step={selected} state={state} />
       <BackgroundPill
         current={selected}
+        trace={traceWatch(whole, selected, project.id)}
         work={flow.steps.flatMap((step) => {
           const label = RUNNING_LABEL[step.id];
           return step.state === "running" && label
@@ -106,4 +129,16 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
       />
     </>,
   );
+}
+
+/** The first trace as the pill follows it: awaited from another step, or in. */
+function traceWatch(
+  flow: OnboardingFlow,
+  shown: OnboardingStepId,
+  projectId: string,
+): TraceWatch | null {
+  const href = flowStepHref(projectId, "traces");
+  if (awaitsFirstTrace(flow, shown)) return { projectId, state: "awaited", href };
+  const arrived = flow.steps.some((step) => step.id === "traces" && step.state === "done");
+  return arrived ? { projectId, state: "in", href } : null;
 }

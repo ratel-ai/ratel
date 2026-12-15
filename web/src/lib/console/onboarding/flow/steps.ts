@@ -3,22 +3,41 @@
  * A state is read from data that exists for other reasons (a linked repository, a first event, a
  * scorer...); only a skip is stored (`store.ts`). The console's /onboarding and the MCP operations
  * (`onboarding_status`) read the same model.
+ *
+ * The order goes finding first. The person's own runs come right after the name (a first trace,
+ * an import), since everything Ratel finds comes from them and they take the longest to arrive.
+ * While they are on their way, the sample step shows a finding, its fix and its guard on the
+ * sample project. Then come the steps a finding needs: a scorer, an alert and Slack for it to
+ * post in, a dashboard, and GitHub so a fix can name the code. Sandbox and evals are for later
+ * (`LATER_STEPS`).
  */
 
 export const ONBOARDING_STEPS = [
   "name",
-  "github",
-  "slack",
   "traces",
   "backfill",
+  "sample",
   "scorer",
   "alert",
+  "slack",
   "dashboards",
+  "github",
   "sandbox",
   "evals",
 ] as const;
 
 export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number];
+
+/**
+ * The steps that are not part of the first run: they need an agent that already sends runs and a
+ * VM service. The console's /onboarding ends before them; the Overview's checklist and
+ * `onboarding_status` still list them.
+ */
+export const LATER_STEPS: ReadonlySet<OnboardingStepId> = new Set(["sandbox", "evals"]);
+
+export function laterStep(step: OnboardingStepId): boolean {
+  return LATER_STEPS.has(step);
+}
 
 /** done: the data is there. running: background work will finish it. todo: nothing yet. */
 export type StepFact = "done" | "running" | "todo";
@@ -73,6 +92,29 @@ export function deriveFlow(
     next: steps.find((step) => step.state === "todo")?.id ?? null,
     complete: steps.every((step) => step.state === "done" || step.state === "skipped"),
   };
+}
+
+/**
+ * The first run of a flow: its steps without the ones for later, with its own next step and its
+ * own end. The console's /onboarding walks this.
+ */
+export function firstRun(flow: OnboardingFlow): OnboardingFlow {
+  const steps = flow.steps.filter((step) => !laterStep(step.id));
+  return {
+    steps,
+    next: steps.find((step) => step.state === "todo")?.id ?? null,
+    complete: steps.every((step) => step.state === "done" || step.state === "skipped"),
+  };
+}
+
+/**
+ * The sample step, from the proposal card of the organization's sample project: open is to do,
+ * decided (accepted, rejected or expired) is done. With no card (no sample project, or one seeded
+ * before the cards) the step is hidden.
+ */
+export function sampleFact(card: "open" | "decided" | null): StepFact | undefined {
+  if (card === null) return undefined;
+  return card === "open" ? "todo" : "done";
 }
 
 /**

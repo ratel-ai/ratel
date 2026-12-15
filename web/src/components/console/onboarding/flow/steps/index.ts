@@ -5,6 +5,7 @@ import { DashboardsStep } from "./dashboards";
 import { EvalsStep } from "./evals";
 import { GitHubStepPanel } from "./github";
 import { NameStep } from "./name";
+import { SampleStep } from "./sample";
 import { SandboxStep } from "./sandbox";
 import { ScorerStep } from "./scorer";
 import { SlackStepPanel } from "./slack";
@@ -19,13 +20,14 @@ export type { StepPanel, StepPanelProps } from "./types";
  */
 export const STEP_PANELS: Readonly<Record<OnboardingStepId, StepPanel>> = {
   name: NameStep,
-  github: GitHubStepPanel,
-  slack: SlackStepPanel,
   traces: TracesStep,
   backfill: BackfillStep,
+  sample: SampleStep,
   scorer: ScorerStep,
   alert: AlertStep,
+  slack: SlackStepPanel,
   dashboards: DashboardsStep,
+  github: GitHubStepPanel,
   sandbox: SandboxStep,
   evals: EvalsStep,
 };

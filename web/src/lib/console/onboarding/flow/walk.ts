@@ -113,3 +113,12 @@ export function dismissedSteps(flow: OnboardingFlow): OnboardingStepId[] {
     .filter((step) => step.state !== "done" && step.state !== "skipped" && skippable(step.id))
     .map((step) => step.id);
 }
+
+/**
+ * The first trace is awaited: its step is still to do (a skipped one is not awaited) and the page
+ * shows another step. The flow then says so in its pill, and the person goes on meanwhile.
+ */
+export function awaitsFirstTrace(flow: OnboardingFlow, shown: OnboardingStepId): boolean {
+  if (shown === "traces") return false;
+  return flow.steps.some((step) => step.id === "traces" && step.state === "todo");
+}

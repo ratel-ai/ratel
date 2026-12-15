@@ -3,29 +3,65 @@ import { test } from "node:test";
 import {
   deriveFlow,
   evalsFact,
+  firstRun,
   githubFact,
   isOnboardingStep,
+  laterStep,
   ONBOARDING_STEPS,
+  sampleFact,
   sandboxFact,
   skippable,
 } from "./steps";
 
-test("the steps come in Roby's order", () => {
+test("the steps go finding first: the data, the sample, then what a finding needs", () => {
   assert.deepEqual(
     [...ONBOARDING_STEPS],
     [
       "name",
-      "github",
-      "slack",
       "traces",
       "backfill",
+      "sample",
       "scorer",
       "alert",
+      "slack",
       "dashboards",
+      "github",
       "sandbox",
       "evals",
     ],
   );
+});
+
+test("sandbox and evals are for later: the first run ends before them", () => {
+  assert.equal(laterStep("sandbox"), true);
+  assert.equal(laterStep("evals"), true);
+  assert.equal(laterStep("github"), false);
+  const flow = deriveFlow(
+    { name: "done", traces: "done", github: "todo", sandbox: "todo", evals: "todo" },
+    new Set(),
+  );
+  const first = firstRun(flow);
+  assert.deepEqual(
+    first.steps.map((step) => step.id),
+    ["name", "traces", "github"],
+  );
+  assert.equal(first.next, "github");
+  assert.equal(first.complete, false);
+});
+
+test("the first run is complete while the steps for later are still to do", () => {
+  const flow = deriveFlow({ name: "done", traces: "done", sandbox: "todo" }, new Set());
+  assert.equal(flow.complete, false);
+  assert.equal(flow.next, "sandbox");
+  const first = firstRun(flow);
+  assert.equal(first.complete, true);
+  assert.equal(first.next, null);
+});
+
+test("sample: no card hides the step, an open card is to do, a decided one is done", () => {
+  assert.equal(sampleFact(null), undefined);
+  assert.equal(sampleFact("open"), "todo");
+  assert.equal(sampleFact("decided"), "done");
 });
 
 test("a step with no fact is hidden: its switch is off, or the edition has none", () => {
@@ -38,20 +74,20 @@ test("a step with no fact is hidden: its switch is off, or the edition has none"
 
 test("the next step is the first one to do; done, running and skipped ones are passed", () => {
   const flow = deriveFlow(
-    { name: "done", github: "running", slack: "todo", traces: "todo", scorer: "todo" },
-    new Set(["slack"]),
+    { name: "done", backfill: "running", sample: "todo", scorer: "todo", alert: "todo" },
+    new Set(["sample"]),
   );
   assert.deepEqual(
     flow.steps.map(({ id, state }) => [id, state]),
     [
       ["name", "done"],
-      ["github", "running"],
-      ["slack", "skipped"],
-      ["traces", "todo"],
+      ["backfill", "running"],
+      ["sample", "skipped"],
       ["scorer", "todo"],
+      ["alert", "todo"],
     ],
   );
-  assert.equal(flow.next, "traces");
+  assert.equal(flow.next, "scorer");
   assert.equal(flow.complete, false);
 });
 

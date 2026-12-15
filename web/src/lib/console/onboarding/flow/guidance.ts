@@ -2,6 +2,7 @@ import { newProjectHref, projectRoot } from "@/lib/console/navigation";
 import { evalsHref } from "@/lib/views/evals/paths";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 import type { OnboardingStepId } from "./steps";
+import { flowStepHref } from "./walk";
 
 /**
  * What each onboarding step asks, and of whom: the console's /onboarding shows it to a person,
@@ -41,21 +42,8 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
     action: "Create the project with create_project, named after the agent it observes.",
     tools: ["create_project"],
   },
-  github: {
-    title: "Link the GitHub repository",
-    by: "person",
-    action:
-      "A person installs the Ratel GitHub App on the agent's repository and links it in the project's Settings › Repositories. Ratel then detects the code agents in it.",
-    tools: ["repository_list", "code_agent_list"],
-  },
-  slack: {
-    title: "Connect Slack",
-    by: "person",
-    action:
-      "A person installs the Ratel Slack app for the organization in its Settings › Slack, so alerts and the agents can post there.",
-  },
   traces: {
-    title: "Send the first trace",
+    title: "Connect your agent",
     by: "agent",
     action: `Run \`${CONNECT_COMMAND}\` in the agent's folder: a person approves it in the browser and the CLI keeps the project's key. Then instrument the agent with the Ratel SDK and run it once. Never ask for a key or pass one to a tool.`,
     command: CONNECT_COMMAND,
@@ -64,7 +52,14 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
   backfill: {
     title: "Import past runs",
     by: "person",
-    action: "A person starts the import of the agent's past runs in the console.",
+    action:
+      "A person starts the import of the agent's past runs in the console. It is the fastest way to a first finding: the reading starts on the imported runs.",
+  },
+  sample: {
+    title: "See what Ratel finds",
+    by: "person",
+    action:
+      "A person looks at a finding, its fix and its guard on the sample project, in the console, while the first runs of their own agent are on their way.",
   },
   scorer: {
     title: "Add a scorer",
@@ -79,12 +74,25 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
     action: "Create an alert on a figure that should wake someone up, with change_alert.",
     tools: ["list_alerts", "change_alert"],
   },
+  slack: {
+    title: "Connect Slack",
+    by: "person",
+    action:
+      "A person installs the Ratel Slack app for the organization in its Settings › Slack, so alerts and the agents can post there.",
+  },
   dashboards: {
     title: "Add a dashboard",
     by: "agent",
     action:
       "Start from a template (list_dashboard_templates, import_dashboard) or build one with change_dashboard.",
     tools: ["list_dashboard_templates", "import_dashboard", "change_dashboard"],
+  },
+  github: {
+    title: "Link the GitHub repository",
+    by: "person",
+    action:
+      "A person installs the Ratel GitHub App on the agent's repository and links it in the project's Settings › Repositories. Ratel then detects the code agents in it.",
+    tools: ["repository_list", "code_agent_list"],
   },
   sandbox: {
     title: "Push the agent to a sandbox",
@@ -119,6 +127,9 @@ export function stepHref(
       return `${root}/traces`;
     case "backfill":
       return root;
+    case "sample":
+      // The sample has no page of its own in the project: it is a step of the flow.
+      return flowStepHref(ids.projectId, "sample");
     case "scorer":
       return `${root}/scorers`;
     case "alert":
@@ -134,17 +145,22 @@ export function stepHref(
 
 /**
  * What the project agent says over each step of the console's flow, in one short line: why the
- * step helps it help the person. The naming step's line is its introduction.
+ * step comes now and what it gets the person. The naming step's line is its introduction.
  */
 export const AGENT_HINT: Readonly<Record<OnboardingStepId, string>> = {
   name: "I watch your agent's runs, find what goes wrong and propose fixes. Name the project after the agent I watch.",
-  github: "Link the repository, and I can read the agent's code when I explain a failure.",
-  slack: "Connect Slack, and I post alerts and questions where your team works.",
-  traces: "Send one run. I start to read your agent's runs as soon as the first one arrives.",
-  backfill: "Import past runs, and I learn from what already happened.",
+  traces:
+    "Everything I find comes from your agent's runs, so they come first. Start this, then go on: I tell you when the first one is in.",
+  backfill:
+    "Import past runs, and I read them at once: it is the fastest way to a first finding on your own agent.",
+  sample:
+    "While your runs are on their way, here is what I do with them, on a sample agent with a month of runs.",
   scorer: "Tell me what a good run does. I grade each run against it.",
   alert: "Tell me when to call you. I watch the numbers and post when one crosses the line.",
+  slack: "An alert needs a place to post. Connect Slack, and I post there, with my findings.",
   dashboards: "Say which figures you check often. I keep them on one page.",
+  github:
+    "When I find a fix, I name the file and the line to change. For that I need to read the agent's repository.",
   sandbox: "A sandbox lets me run your agent safely, to test a change before you ship it.",
   evals: "Run the first eval. Then I compare each change against it.",
 };
@@ -164,7 +180,8 @@ Call \`onboarding_status\` with the project. Do the step it names as \`next\`:
 
 - A step with \`personStep\` is a person's: relay the sentence and its \`consoleUrl\`, then go on with the next step you can do.
 - A step with \`command\` or \`tools\` is yours.
-- A \`running\` step waits on background work (a detection, a build, a run): go on, and look again later.
+- A \`running\` step waits on background work (an import, a detection, a build, a run): go on, and look again later.
+- The \`sample\` step is a person's look at the sample project. It never blocks you: go on with the next step.
 - A step the person does not want: \`onboarding_skip_step\`. \`skipped: false\` brings it back.
 
 Call \`onboarding_status\` again after each step, until \`complete\` is true.

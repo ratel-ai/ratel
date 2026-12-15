@@ -208,21 +208,21 @@ test("onboarding_status: each step's state, the next step, and a person's steps 
     complete: boolean;
     steps: Record<string, unknown>[];
   };
-  assert.equal(data.next, "github");
+  assert.equal(data.next, "traces", "the agent's own runs come first");
   assert.equal(data.complete, false);
   assert.match(
     data.summary,
-    /^Support Copilot: 3 of 6 steps done or skipped\. Next: Link the GitHub repository \(github\)\. Running: sandbox\.$/,
+    /^Support Copilot: 3 of 6 steps done or skipped\. Next: Connect your agent \(traces\)\. Running: sandbox\.$/,
   );
   const byId = new Map(data.steps.map((step) => [step.id, step]));
   assert.deepEqual(
     data.steps.map((step) => [step.id, step.state]),
     [
       ["name", "done"],
-      ["github", "todo"],
-      ["slack", "skipped"],
       ["traces", "todo"],
       ["scorer", "done"],
+      ["slack", "skipped"],
+      ["github", "todo"],
       ["sandbox", "running"],
     ],
   );
