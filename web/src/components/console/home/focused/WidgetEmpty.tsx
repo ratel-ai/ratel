@@ -16,7 +16,6 @@ import type { OverviewWindow } from "@/lib/views/home/overview-model";
 
 /** What decides how a person gets data into an empty widget. */
 export interface EmptyWindow {
-  root: string;
   window: OverviewWindow;
   tracesSeen: TracesSeen | null;
 }

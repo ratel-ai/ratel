@@ -31,7 +31,7 @@ const map = (graph: Topology, linked: boolean, tracesSeen: TracesSeen | null = "
       graph,
       range: "7d",
       linked,
-      empty: { root: `/project/${PROJECT_ID}`, window: 7, tracesSeen },
+      empty: { window: 7, tracesSeen },
     }),
   );
 

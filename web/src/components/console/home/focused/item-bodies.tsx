@@ -67,7 +67,7 @@ export function itemBodies({
       if (!widget.missingScorer && result === null)
         return [[id, <NotLoaded key={id} title="The numbers could not be read." href={reload} />]];
       if (!widget.missingScorer && result && isEmpty(result))
-        return [[id, <ItemEmpty key={id} at={{ root, window, tracesSeen }} />]];
+        return [[id, <ItemEmpty key={id} at={{ window, tracesSeen }} />]];
       return [
         [
           id,

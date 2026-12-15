@@ -59,7 +59,7 @@ export function widgetBody(
   peekHref?: PeekHref,
 ): ReactNode {
   const { root, rangeParam } = data;
-  const at: EmptyWindow = { root, window: data.window, tracesSeen: data.tracesSeen };
+  const at: EmptyWindow = { window: data.window, tracesSeen: data.tracesSeen };
   // The page has one window: a reload is the page itself.
   const reload = root;
   switch (id) {
