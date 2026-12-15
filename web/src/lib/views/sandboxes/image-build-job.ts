@@ -428,7 +428,10 @@ async function startCountedVm(
   } catch (error) {
     // The provider did not start the VM: the start gives its unit of the budgets back.
     await deps.vms.markStartFailed(row.id, deps.now()).catch((failure: unknown) => {
-      logger.warn({ version_id: version.id, vm_id: row.id, purpose, err: failure }, "vm not marked");
+      logger.warn(
+        { version_id: version.id, vm_id: row.id, purpose, err: failure },
+        "vm not marked",
+      );
     });
     throw error;
   }

@@ -569,10 +569,21 @@ test("a queued start does not start a second VM when the VM of the version is fu
   assert.equal(busy.length, 1);
   assert.ok(!busy[0]?.ok && busy[0]?.reason === "vm_busy");
   assert.equal(t.provider.starts.length, 1);
-  assert.equal((await t.runs.list(PROJECT_ID, 10)).length, MAX_RUNS_PER_VM, "the busy run is not kept");
+  assert.equal(
+    (await t.runs.list(PROJECT_ID, 10)).length,
+    MAX_RUNS_PER_VM,
+    "the busy run is not kept",
+  );
   // A start that is not queued still gets a second VM, as before.
   assert.ok((await t.start()).ok);
-  assert.equal((await t.vms.live((await t.runs.list(PROJECT_ID, 10)).flatMap(({ vmId }) => (vmId ? [vmId] : [])))).size, 2);
+  assert.equal(
+    (
+      await t.vms.live(
+        (await t.runs.list(PROJECT_ID, 10)).flatMap(({ vmId }) => (vmId ? [vmId] : [])),
+      )
+    ).size,
+    2,
+  );
 });
 
 test("a VM start that fails gives its unit of the daily budget back", async () => {

@@ -42,7 +42,11 @@ export function createDrizzleVmStore(db: Db): VmStore {
           return { ok: true as const, vm: toVm(warm), isNew: false };
         }
         if (claim.whenFull === "queue") {
-          const [full] = await tx.select({ id: sandboxVms.id }).from(sandboxVms).where(live).limit(1);
+          const [full] = await tx
+            .select({ id: sandboxVms.id })
+            .from(sandboxVms)
+            .where(live)
+            .limit(1);
           if (full) return { ok: false as const, busy: true as const };
         }
         const started = await countedStart(tx, claim, check);
