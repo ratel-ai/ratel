@@ -407,15 +407,19 @@ The open code has one state: ClickHouse only. The table of "The three states of 
 
 ### Upgrade, for a self-hoster
 
-A version without the backfill cannot copy the history into ClickHouse. So the order is:
+A version without the backfill cannot copy the history into ClickHouse, and its migration drops
+the six tables. So a deployment takes these steps on the last version that has the backfill
+(`docs/self-hosting/install.md`, "Upgrade to ClickHouse as the only store"):
 
-1. On the last version that has the backfill, add ClickHouse (`CLICKHOUSE_URL`,
-   `CLICKHOUSE_RQL_PASSWORD`). The app writes both stores.
-2. Run `backfill_project_telemetry` for each project with history, and wait until
-   `get_clickhouse_sync_status` shows each backfill done, complete migrations and no failed writes.
-3. Upgrade. The migration drops the Postgres tables.
-
-`docs/self-hosting/install.md` gives the same steps.
+1. Add ClickHouse. The app writes both stores.
+2. Run `backfill_project_telemetry` for each project.
+3. Wait until the backfill is complete for every table: the row counts of `trace_events` and
+   `trace_event_hits` in ClickHouse match Postgres for each project, not only the spans.
+4. Turn on `telemetry.clickhouse.only`.
+5. Run for a day.
+6. Dump Postgres.
+7. Upgrade. The migration drops the six tables. To go back to Postgres, use the copy back before
+   this step, not after: the version without the Postgres side has none.
 
 ## Consequences
 
