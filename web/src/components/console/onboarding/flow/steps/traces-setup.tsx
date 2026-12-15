@@ -120,7 +120,7 @@ export function TracesSetup({
         {importHref ? (
           <WayRow
             name="Import my past runs"
-            detail="From Langfuse, LangSmith or Postgres."
+            detail="From the tracing tool you use today."
             icon={Download}
             href={importHref}
           />
