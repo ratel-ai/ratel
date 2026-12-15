@@ -1,13 +1,12 @@
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { LOW_CONFIDENCE_FLOOR } from "@/lib/readings/trace-signals/view";
 
 /**
  * The first look: a new project's first reading, made as soon as it has the turns of the
  * low-confidence floor instead of the usual first-reading floor. Agent health shows such a
- * reading marked as low confidence, and the usual first reading follows at its own floor. It is
- * part of the onboarding flow (`onboardingFlow`): a person who just connected an agent sees
- * something of their own runs the same day, not after fifty turns.
+ * reading marked as low confidence, and the usual first reading follows at its own floor. It goes
+ * with the onboarding flow: a person who just connected an agent sees something of their own
+ * runs the same day, not after fifty turns.
  */
 
 /** A run as the rule reads it: how many turns it scanned. */
@@ -27,20 +26,9 @@ export function firstLookDue(
   return latest === null || latest.turnsScanned < lookFloor;
 }
 
-/** The first look's floor for a project: the low-confidence floor with the flow on, else none. */
-export async function firstLookFloorFor(projectId: string): Promise<number | null> {
-  try {
-    const project = await getProjectById(projectId);
-    if (!project) return null;
-    const on = await featureEnabled("onboardingFlow", {
-      organizationId: project.organizationId,
-      projectId,
-    });
-    return on ? LOW_CONFIDENCE_FLOOR : null;
-  } catch {
-    // The look is an extra: a project or a switch that cannot be read leaves the usual floor.
-    return null;
-  }
+/** The first look's floor: the low-confidence floor, for every project. */
+export async function firstLookFloorFor(_projectId: string): Promise<number | null> {
+  return LOW_CONFIDENCE_FLOOR;
 }
 
 /**

@@ -23,8 +23,8 @@ the next run rewrites it, and nothing stores query text, error text or an end-us
 (`trace_signal_sweep`, an after-step of the drain, least-recently-run first; it follows a first
 or thin reading up after 35 minutes, and reads again after 4 hours when the window holds at least
 twice the turns the last reading held, so at most six times in 24 hours; `sweep.ts`), the first reading
-once a project has `FIRST_READING_FLOOR` closed turns (the ledger's `onBacklogDrained` seam; with
-`onboardingFlow` on, a first look once before it, at `LOW_CONFIDENCE_FLOOR` closed turns,
+once a project has `FIRST_READING_FLOOR` closed turns (the ledger's `onBacklogDrained` seam; and
+a first look once before it, at `LOW_CONFIDENCE_FLOOR` closed turns,
 `signals/first-look.ts`, which also gives a project's first completed reading its
 `first_reading` and `project_age_s` on `trace_signal_run_completed`),
 and a reading request carried by a turn build (the `enqueueReading` seam; the health page's

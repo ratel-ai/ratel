@@ -132,7 +132,7 @@
   {
     "name": "onboarding_status",
     "title": "Read a project's onboarding steps",
-    "description": "The project's onboarding steps in order (name, GitHub, Slack, traces, scorer, alert, dashboards, sandbox, evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command.",
+    "description": "The project's onboarding steps in order (name, the sample, traces, an import of past runs, dashboards and alert, then for later scorer, Slack, GitHub, sandbox and evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -171,13 +171,14 @@
           "type": "string",
           "enum": [
             "name",
-            "github",
-            "slack",
+            "sample",
             "traces",
             "backfill",
-            "scorer",
-            "alert",
             "dashboards",
+            "alert",
+            "scorer",
+            "slack",
+            "github",
             "sandbox",
             "evals"
           ],
