@@ -146,7 +146,17 @@ export async function listSeenModels(
     .slice(0, MAX_SEEN_MODELS);
 }
 
-/** The span half of {@link listSeenModels} on ClickHouse, with the same counts and order. */
+/**
+ * The span half of {@link listSeenModels} on ClickHouse, with the same counts and order.
+ *
+ * `FINAL` stays: `spans` is a ReplacingMergeTree(version, is_deleted), and a row not merged yet
+ * still has its older versions. A re-price writes a span again with a cost, and a span that moves
+ * to another day gets a delete row at its old key, so a read must take the newest version of each
+ * key and drop the deleted ones. `uniqExact` over the span ids is wrong here: it counts a span as
+ * unpriced while any version has no cost, and it counts deleted spans. A GROUP BY of the sorting
+ * key with `argMax(…, version)` gives the same rows as `FINAL`, but on ClickHouse 25.8 it was not
+ * faster (5.5M spans of one project, 133 parts: FINAL 240-300 ms, argMax 260-300 ms).
+ */
 async function seenSpanModels(
   client: ClickHouseClient,
   projectId: string,

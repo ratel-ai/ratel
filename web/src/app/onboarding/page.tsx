@@ -99,6 +99,7 @@ export default async function OnboardingPage({
           proposal: port
             ? () => port.proposal({ organizationId: organization.id, externalId: subject.actor })
             : undefined,
+          personName: ctx.user.name,
         });
       }
       formOrganization = {
@@ -120,7 +121,7 @@ export default async function OnboardingPage({
     <main
       className={
         readyStep
-          ? "relative flex min-h-dvh items-start justify-center px-4 py-10 sm:items-center sm:px-6 sm:py-16"
+          ? "relative flex min-h-dvh items-start justify-center px-4 py-10 sm:px-6 sm:pt-[12vh] sm:pb-16"
           : "relative flex min-h-dvh items-center justify-center px-4 py-10 sm:py-16"
       }
     >

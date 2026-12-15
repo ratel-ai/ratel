@@ -1,5 +1,5 @@
 {
-  "id": "8cc31010-7310-4243-a236-97430d790e79",
+  "id": "5c14f2d2-c925-4464-b939-9c2451bc3c54",
   "prevId": "2dd770a5-769c-4c51-b935-fc134bb14c65",
   "version": "7",
   "dialect": "postgresql",
@@ -96,6 +96,39 @@
           "value": "\"local_accounts\".\"role\" in ('admin', 'member')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.local_demo_launches": {
+      "name": "local_demo_launches",
+      "schema": "",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now() + interval '15 minutes'"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.local_invites": {
@@ -6844,76 +6877,6 @@
             "project_id",
             "source_id",
             "tool_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.trace_event_commits": {
-      "name": "trace_event_commits",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "write_stamp": {
-          "name": "write_stamp",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "committed_at": {
-          "name": "committed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "trace_event_commits_committed_at_idx": {
-          "name": "trace_event_commits_committed_at_idx",
-          "columns": [
-            {
-              "expression": "committed_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "trace_event_commits_project_id_projects_id_fk": {
-          "name": "trace_event_commits_project_id_projects_id_fk",
-          "tableFrom": "trace_event_commits",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "trace_event_commits_project_id_write_stamp_pk": {
-          "name": "trace_event_commits_project_id_write_stamp_pk",
-          "columns": [
-            "project_id",
-            "write_stamp"
           ]
         }
       },

@@ -104,6 +104,7 @@ Where telemetry is stored besides Postgres (ADR-0025).
 | --- | --- | --- | --- |
 | `RATEL_ADMIN_EMAIL` | `login.adminEmail` | unset | The open-source console's first admin, made at boot while the install has no account (ADR-0027). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints a one-time setup link instead. Ignored once an account exists, and by the Cloud edition. |
 | `RATEL_ADMIN_PASSWORD` | `login.adminPassword` | unset | **Secret.** The first admin's password, at least 12 characters; used only with `RATEL_ADMIN_EMAIL`, and only while the install has no account. The installer generates it and prints it once. |
+| `RATEL_DEMO_LAUNCH` | `login.demoLaunch` | unset | `1` lets a one-time demo link (`scripts/demo-link.sh`, which `install.sh --demo` runs) sign a browser in as the demo visitor, a member with no password, while every project is a demo (ADR-0027). A new project that is not a demo, or `0`, ends those sessions. The installer sets it for a private install with `--demo` and removes it for a public one. Ignored by the Cloud edition. Values: `1` for on; anything else is off. |
 | `RATEL_BOOTSTRAP_API_KEY` | `login.bootstrapApiKey` | unset | **Secret.** An API key you choose, `rtl_` and 32 or more letters, digits, `-` or `_`, for an install with no browser (a CI job, a script). The open-source boot stores its hash once, in the oldest project, or in a new "Default" project; later boots find it and do nothing. Ignored by the Cloud edition. |
 | `RATEL_OIDC_ISSUER` | `login.oidc.issuer` | unset | An OpenID Connect provider for the open-source console's sign-in (ADR-0027), for example `https://accounts.google.com`. Set it with the client id and secret, and with the allowed domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`. |
 | `RATEL_OIDC_CLIENT_ID` | `login.oidc.clientId` | unset | The console's client id at the OIDC provider. |
@@ -188,6 +189,8 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_EVAL_GATE_JUDGE` | `modelVendor.features.eval_gate_judge` | unset | The model of `eval_gate_judge`: Judges a replayed run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_JUDGE` | `modelVendor.features.eval_gate_task_judge` | unset | The model of `eval_gate_task_judge`: Judges a live task run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_TEST_DRAFT` | `modelVendor.features.eval_gate_task_test_draft` | unset | The model of `eval_gate_task_test_draft`: Drafts a test from a run |
+| `MODEL_FEATURE_ALERT_DRAFT` | `modelVendor.features.alert_draft` | unset | The model of `alert_draft`: Drafts an alert from a sentence, on the project agent's model |
+| `MODEL_FEATURE_SCORER_DRAFT` | `modelVendor.features.scorer_draft` | unset | The model of `scorer_draft`: Drafts a scorer's criteria from a sentence, on the project agent's model |
 | `MODEL_FEATURE_SESSION_ISSUE_JUDGE` | `modelVendor.features.session_issue_judge` | unset | The model of `session_issue_judge`: Reads the sessions of a stored session issue and names its cause and fix |
 | `MODEL_REASONING_MODELS` | `modelVendor.reasoningModels` | unset | Comma-separated id prefixes of a server's models that think. |
 | `MODEL_MAX_OUTPUT_TOKENS` | `modelVendor.maxOutputTokens` | unset | The most any call may ask a model to generate. |

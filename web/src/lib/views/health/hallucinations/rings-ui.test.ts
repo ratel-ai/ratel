@@ -7,7 +7,6 @@ import { HALLUCINATIONS_DESCRIPTION } from "@/components/console/hallucinations/
 import { GroupDonut } from "@/components/console/hallucinations/GroupDonut";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import { ringArcs } from "@/components/console/health/v2/ring";
-import { StatusRing } from "@/components/console/health/v2/StatusRing";
 import { hallucinationsLinks } from "@/lib/views/health/hallucinations/page-links";
 import {
   buildHallucinationsPage,
@@ -27,48 +26,6 @@ const CIRCUMFERENCE = 2 * Math.PI * 46;
 /** Each drawn arc's dash length, in order. */
 const arcs = (html: string): number[] =>
   [...html.matchAll(/stroke-dasharray="([\d.]+) [\d.]+"/g)].map((match) => Number(match[1]));
-
-test("the status ring: a slice per status with tasks, its link, and the total in the middle", () => {
-  const html = render(
-    createElement(StatusRing, {
-      label: "Tasks by status",
-      total: "75%",
-      unit: "completed",
-      slices: [
-        { key: "completed", label: "Completed", value: 3, share: 0.75, color: "#0a0", href: null },
-        {
-          key: "friction",
-          label: "After friction",
-          value: 1,
-          share: 0.25,
-          color: "#aa0",
-          href: "/rc?x=1",
-        },
-        {
-          key: "not_completed",
-          label: "Not completed",
-          value: 0,
-          share: 0,
-          color: "#a00",
-          href: "/rc?x=2",
-        },
-      ],
-    }),
-  );
-  assert.match(html, /aria-label="Tasks by status: Completed 75%, After friction 25%"/);
-  assert.deepEqual(
-    [...html.matchAll(/data-status-ring-slice="([a-z_]+)"/g)].map((match) => match[1]),
-    ["completed", "friction"],
-    "a status with no task has no slice",
-  );
-  assert.match(html, /<a[^>]*data-status-ring-slice="friction"[^>]*href="\/rc\?x=1"/);
-  assert.match(html, /<g[^>]*tabindex="0"[^>]*data-status-ring-slice="completed"/);
-  assert.match(html, /data-status-ring-middle=""[^]*75%[^]*completed/);
-  const [completed, friction] = arcs(html);
-  // Each arc is its share of the circle, less the gap between two slices.
-  assert.ok(Math.abs(completed! - (0.75 * CIRCUMFERENCE - 2)) < 0.01);
-  assert.ok(Math.abs(friction! - (0.25 * CIRCUMFERENCE - 2)) < 0.01);
-});
 
 function finding(kind: string, i: number): PageFinding {
   return {

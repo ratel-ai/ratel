@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadTabSummary, type TabSummaryDeps } from "./summary";
+import { loadTabSummary, summaryTimeframeOf, type TabSummaryDeps } from "./summary";
 import type {
   LogsAggregate,
   SessionsAggregate,
@@ -140,6 +140,51 @@ test("each tab's summary reads only its own aggregate, for each timeframe", asyn
     assert.deepEqual(asked[0]?.options.since, tracesWindowRange(window, NOW).since);
     assert.equal(asked[0]?.options.volumeBucket, window === "30d" ? "day" : "hour");
   }
+});
+
+test("summaryTimeframeOf reads ?window=, or with ?scope=list the list's own range (RTL-25)", () => {
+  assert.equal(summaryTimeframeOf(new URLSearchParams("window=24h"), NOW), "24h");
+  assert.equal(summaryTimeframeOf(new URLSearchParams(""), NOW), "7d");
+  const preset = summaryTimeframeOf(new URLSearchParams("scope=list&range=30d&window=24h"), NOW);
+  assert.ok(typeof preset === "object", "the list's range wins over ?window=");
+  assert.deepEqual(
+    { from: preset.from, to: preset.to },
+    { from: "2026-10-10", to: "2026-11-08" },
+    "whole UTC days, as the list reads them",
+  );
+  assert.equal(preset.until.toISOString(), "2026-11-09T00:00:00.000Z");
+  const custom = summaryTimeframeOf(
+    new URLSearchParams("scope=list&range=custom&from=2026-11-03&to=2026-11-04"),
+    NOW,
+  );
+  assert.ok(typeof custom === "object");
+  assert.deepEqual(
+    [custom.since.toISOString(), custom.until.toISOString()],
+    ["2026-11-03T00:00:00.000Z", "2026-11-05T00:00:00.000Z"],
+  );
+  const fallback = summaryTimeframeOf(new URLSearchParams("scope=list"), NOW);
+  assert.ok(typeof fallback === "object", "no range reads the list's default range");
+});
+
+test("a summary on the list's range reads exactly that range, with no preset window (RTL-25)", async () => {
+  const short = summaryTimeframeOf(
+    new URLSearchParams("scope=list&range=custom&from=2026-11-08&to=2026-11-08"),
+    NOW,
+  );
+  assert.ok(typeof short === "object");
+  const { deps, asked } = recording();
+  const spans = await loadTabSummary("p1", "spans", short, deps);
+  assert.equal(spans.status, "ok");
+  assert.equal(spans.window, null, "the list's range is not one of the preset windows");
+  assert.deepEqual(asked[0]?.options.since, short.since);
+  assert.deepEqual(asked[0]?.options.until, short.until);
+  assert.equal(asked[0]?.options.volumeBucket, "hour", "a one-day range by the hour");
+
+  const long = summaryTimeframeOf(new URLSearchParams("scope=list&range=3m"), NOW);
+  assert.ok(typeof long === "object");
+  const longRead = recording();
+  await loadTabSummary("p1", "logs", long, longRead.deps);
+  assert.equal(longRead.asked[0]?.options.volumeBucket, "day", "three months by the day");
 });
 
 test("the Spans summary has spans, errors, p50/p95 and kinds by name", async () => {

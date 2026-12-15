@@ -8,6 +8,7 @@ import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { groupSpans } from "@/lib/ingest/otlp/group";
 import type { PersistSpansDeps } from "@/lib/ingest/otlp/ingest-spans";
 import { normalizeAiSdkSpans } from "@/lib/ingest/otlp/normalize-ai-sdk";
+import { codexSpans } from "@/lib/ingest/otlp/normalize-codex";
 import type { EventWithMetric } from "@/lib/ingest/otlp/queries";
 import { toRows } from "@/lib/ingest/otlp/reconstruct";
 import { normalizeSemconvAliases } from "@/lib/ingest/otlp/semconv/aliases";
@@ -218,6 +219,7 @@ export async function rebuildEventRows(
   flags: ReprocessIngestFlags,
 ): Promise<EventWithMetric[]> {
   normalizeAiSdkSpans(spans);
+  spans.push(...codexSpans(spans));
   normalizeSemconvAliases(spans);
   if (await flags.redaction?.enabled(projectId)) await flags.redaction?.spans(projectId, spans);
   const dedupe = await resolveAgentSpanDedupe(spans, projectId, flags.agentSpanDedupe, (err) => {

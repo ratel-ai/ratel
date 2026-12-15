@@ -4,14 +4,15 @@ import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log
 import { getSessionContext } from "@/lib/platform/session";
 import { traceFilterFromSearch } from "@/lib/synthesis/traces/v2/filters";
 import { loadSessionListPage } from "@/lib/synthesis/traces/v2/sessions-list";
+import { resolveTraceRange } from "@/lib/synthesis/traces/view";
 import { tracesSessionsResponse } from "@/lib/synthesis/traces-sessions/route";
 import { parseSessionsFilter, SESSIONS_FILTER_PARAM } from "@/lib/synthesis/traces-sessions/view";
 import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
 
 /**
- * GET /api/projects/:projectId/traces/sessions?show=all|failed&cursor=<c>:
- * the next page of the Sessions tab (RC-313), newest first, 50 rows, no
- * timeframe: the sessions-only list (RC-472, RC-503). A read; no product event.
+ * GET /api/projects/:projectId/traces/sessions?show=all|failed&cursor=<c>&range=…&from=…&to=…:
+ * the next page of the Sessions tab (RC-313), newest first, 50 rows, in the tab's window
+ * (RTL-25): the sessions-only list (RC-472, RC-503). A read; no product event.
  */
 export const GET = withRequestLog(handleGet);
 
@@ -23,6 +24,15 @@ async function handleGet(
   const params = new URL(request.url).searchParams;
   const filter = parseSessionsFilter(params.getAll(SESSIONS_FILTER_PARAM));
   const cursor = params.get("cursor");
+  // RTL-25: the same window as the first page; a session is in it by its last activity.
+  const range = resolveTraceRange(
+    {
+      range: params.get("range") ?? undefined,
+      from: params.get("from") ?? undefined,
+      to: params.get("to") ?? undefined,
+    },
+    new Date(),
+  );
   // RC-506: the next page keeps the property filters. RC-790: the Agent and MCP
   // server filters too, always on here: the core has no `cloud-project-entities` flag.
   const search = params.toString();
@@ -33,6 +43,8 @@ async function handleGet(
     loadSessionListPage(id, {
       filter,
       cursor,
+      since: range.since,
+      until: range.until,
       traces: await withReleaseSideFilter(id, search, traces),
     });
   return tracesSessionsResponse(projectId, load, {

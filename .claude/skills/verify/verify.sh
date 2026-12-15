@@ -275,7 +275,7 @@ kill_tree "$DEV_PID"
 DEV_PID=""
 : >"$OUT/table-counts.txt"
 for table in "${ONLY_TABLES[@]}"; do
-  # Migration 0152 drops the six tables (RTL-2282).
+  # Migration 0153 drops the six tables (RTL-2282).
   state=$(psql_at "select case when to_regclass('public.$table') is null then 'dropped' else 'present' end")
   echo "  postgres $table: $state" | tee -a "$OUT/table-counts.txt"
   [[ $state == dropped ]] || fail "Postgres still has the table $table"

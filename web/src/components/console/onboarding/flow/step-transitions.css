@@ -35,6 +35,11 @@
   transition: height 240ms var(--ease-enter);
 }
 
+/* The project agent's line over a step (`AgentGuide`): it fades in with the step. */
+.onboarding-guide-line {
+  animation: onboarding-fade-in 200ms var(--ease-enter) both;
+}
+
 /* A connection that worked (`SuccessThenNext`): the line fades in, its check pops once. */
 .onboarding-success {
   animation: onboarding-fade-in 180ms var(--ease-enter) both;

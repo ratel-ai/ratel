@@ -211,6 +211,74 @@ test("the Sessions list reads", async () => {
   assert.ok(sessions >= 4, `${sessions} sessions`);
 });
 
+test("RTL-25: a time range gives the Sessions list and its summary", async () => {
+  // Exact instants inside hours (the picker's exact and relative ranges), a day range, and a
+  // range with nothing in it. A session is in a range by its last activity, on both stores.
+  const ranges = [
+    LAST_DAYS,
+    {
+      since: new Date(ANCHOR - 30 * 3_600_000 + 1_234),
+      until: new Date(ANCHOR - 2 * 3_600_000 + 567),
+    },
+    { since: new Date(ANCHOR - 6 * 3_600_000), until: NOW },
+    { since: new Date(ANCHOR - 40 * 86_400_000), until: new Date(ANCHOR - 39 * 86_400_000) },
+  ];
+  let inSome = 0;
+  for (const range of ranges) {
+    for (const filter of ["all", "failed"] as const) {
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      let pages = 0;
+      do {
+        const page = await read(`listSessionList ${filter} ${JSON.stringify(range)} ${pages}`, () =>
+          listSessionList(projectId, { filter, ...range, cursor, limit: 2, now: NOW }, db),
+        );
+        ids.push(...page.items.map((row) => row.id));
+        for (const row of page.items) {
+          const last = Date.parse(row.lastActivityAt);
+          assert.ok(
+            last >= range.since.getTime() && last < range.until.getTime(),
+            `${row.id} was last active in the range`,
+          );
+        }
+        cursor = page.nextCursor;
+        pages += 1;
+      } while (cursor && pages < 30);
+      assert.equal(new Set(ids).size, ids.length, "no session repeats across pages");
+      if (filter === "all") {
+        const summary = await read(`getSessionsAggregate ${JSON.stringify(range)}`, () =>
+          getSessionsAggregate(projectId, { ...range, volumeBucket: "hour" }, db),
+        );
+        assert.equal(summary.count, ids.length, "the summary counts the listed sessions");
+        inSome += ids.length;
+      }
+    }
+    const turns = await read(`listTraces summaryWindow ${JSON.stringify(range)}`, () =>
+      listTraces(projectId, { ...range, summaryWindow: true }, db),
+    );
+    await read(`getTraceAggregates summaryWindow ${JSON.stringify(range)}`, () =>
+      getTraceAggregates(projectId, { ...range, summaryWindow: true }, db),
+    );
+    for (const row of turns.items) {
+      const started = new Date(row.startedAt).getTime();
+      assert.ok(
+        started >= range.since.getTime() && started < range.until.getTime(),
+        "turn in range",
+      );
+    }
+    await read(`getSpansAggregate ${JSON.stringify(range)}`, () =>
+      getSpansAggregate(projectId, { ...range, volumeBucket: "hour" }, db),
+    );
+    await read(`getLogsAggregate ${JSON.stringify(range)}`, () =>
+      getLogsAggregate(projectId, { ...range, volumeBucket: "hour" }),
+    );
+    await read(`listProjectEvents ${JSON.stringify(range)}`, () =>
+      listProjectEvents(projectId, range, db),
+    );
+  }
+  assert.ok(inSome > 0, "some range holds sessions");
+});
+
 test("the tab summaries read", async () => {
   for (const window of [WINDOW, LAST_DAYS]) {
     for (const volumeBucket of ["day", "hour"] as const) {

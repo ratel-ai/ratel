@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.18.0](https://github.com/ratel-ai/ratel/compare/v0.17.0...v0.18.0) (2026-12-15)
+
+
+### Features
+
+* **dashboards:** shared time picker on dashboards (RTL-35) ([#803](https://github.com/ratel-ai/ratel/issues/803)) ([13dee83](https://github.com/ratel-ai/ratel/commit/13dee835688a2152600cfa24714aa95723da6671))
+* **fixes:** group fixes by test status on the Improvements page ([#791](https://github.com/ratel-ai/ratel/issues/791)) ([edb7e3e](https://github.com/ratel-ai/ratel/commit/edb7e3ed61b1d859c1269a25398904a655c7b998))
+* **onboarding:** agent-guided, describe-first setup steps (RTL-28..34) ([#796](https://github.com/ratel-ai/ratel/issues/796)) ([12179ab](https://github.com/ratel-ai/ratel/commit/12179ab8ab3233008e321f33494b0a1da20bba7f))
+* **traces:** one layout for Sessions, Turns, Spans and Logs ([#792](https://github.com/ratel-ai/ratel/issues/792)) ([5a20703](https://github.com/ratel-ai/ratel/commit/5a207039943f318bfaa49e3c26aca03db3ebd378))
+
+
+### Performance Improvements
+
+* **settings:** stream model pricing section and cache seen models ([#800](https://github.com/ratel-ai/ratel/issues/800)) ([d55151c](https://github.com/ratel-ai/ratel/commit/d55151cb445c8080a64fc973806450f5c7dddf21))
+
+## [0.17.0](https://github.com/ratel-ai/ratel/compare/v0.16.0...v0.17.0) (2026-12-14)
+
+
+### Features
+
+* **demo:** open the local demo without a login ([#794](https://github.com/ratel-ai/ratel/issues/794)) ([ba11ad3](https://github.com/ratel-ai/ratel/commit/ba11ad3cd0fd4872bdc5c25e599c57f8613a52f0))
+* **web:** read Codex CLI model and tool calls from its trace events ([#797](https://github.com/ratel-ai/ratel/issues/797)) ([8fae136](https://github.com/ratel-ai/ratel/commit/8fae1360f525465702a455c7d462de3aed897b27)), closes [#793](https://github.com/ratel-ai/ratel/issues/793)
+* **web:** trace data in ClickHouse, with ClickHouse as the only store when a deployment says so ([#790](https://github.com/ratel-ai/ratel/issues/790)) ([ed0d4d6](https://github.com/ratel-ai/ratel/commit/ed0d4d68b685ef82a43d991b3cc57328ab5793cb))
+
+
+### Bug Fixes
+
+* **agent:** keep the HUD hide badge on the pill's corner ([#788](https://github.com/ratel-ai/ratel/issues/788)) ([9e062cc](https://github.com/ratel-ai/ratel/commit/9e062ccc45349ff3d28d7cdbd4f616e86c08ec1e))
+* **health:** align partial score card ([#789](https://github.com/ratel-ai/ratel/issues/789)) ([1652761](https://github.com/ratel-ai/ratel/commit/16527613413bfc52178447a86e2279f47cf4af4b))
+
 ## [0.16.0](https://github.com/ratel-ai/ratel/compare/v0.15.0...v0.16.0) (2026-12-14)
 
 
