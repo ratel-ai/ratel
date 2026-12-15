@@ -13,7 +13,7 @@ picks one from the server settings. An explicit `SANDBOX_PROVIDER` wins. Unset, 
 | Name | Adapter | Notes |
 |---|---|---|
 | `ratel` | `adapters/ratel-provider.ts` | The VMs of Ratel Cloud (ADR-0015), through `lib/platform/ratel-cloud/client.ts`. Refused in the Cloud composition: Cloud never calls itself. A refused quota or a service that is off is an account refusal that names Ratel Cloud |
-| `boat` | `adapters/boat-provider.ts` | Your own Boat account |
+| `boat` | `adapters/boat-provider.ts` | Your own account on the VM service. The key needs the `evals` preset (`network.write` for the allow-list network of a smoke or run VM). A 403 of a scoped key (`api_key_action_forbidden`, `api_key_sandbox_forbidden`, `api_key_expired`) is an account refusal that names the code and what the key lacks |
 | `local-docker` | `adapters/local-docker-provider.ts` | The local Docker daemon, for development only. Refused in production; Cloud accepts it only on `next dev` |
 
 `provider-choices.ts` lists the three as equal choices for the notice "Sandboxes are not configured"

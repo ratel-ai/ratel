@@ -30,6 +30,7 @@ import {
   type MetricsData,
 } from "@/lib/views/home/focused-load";
 import type { NeedsYou, NeedsYouLoader } from "@/lib/views/home/needs-you";
+import { DEFAULT_OVERVIEW_WINDOW, overviewRangeParam } from "@/lib/views/home/overview-model";
 import {
   changeOverviewLayout,
   LAYOUT_REFUSALS,
@@ -170,8 +171,8 @@ export function overviewOperations(
         widgetId: WIDGET_ID.optional().describe("With dashboardId. get_dashboard gives the IDs."),
         range: z
           .enum(["7d", "30d"])
-          .default("7d")
-          .describe("The window of the data: 7 days or 30 days."),
+          .default(overviewRangeParam(DEFAULT_OVERVIEW_WINDOW))
+          .describe("The window of the data: 7 days or 30 days. The Overview page shows 30 days."),
       }),
       async execute(ctx, params) {
         const { project, organization } = await requireOverview(deps, ctx.projectId);
@@ -586,7 +587,16 @@ async function changedResult(
         operation: "overview_mcp_changed_view",
         distinctId: `project:${overview.project.id}`,
         fallback: null,
-        load: async () => overviewView(await load(deps, overview, changed.layout, "7d", auth)),
+        load: async () =>
+          overviewView(
+            await load(
+              deps,
+              overview,
+              changed.layout,
+              overviewRangeParam(DEFAULT_OVERVIEW_WINDOW),
+              auth,
+            ),
+          ),
       })
     : null;
   return {
@@ -632,7 +642,8 @@ function layoutChange(params: ChangeParams): Record<string, unknown> {
 function pageData(data: FocusedOverviewData) {
   return {
     project: { id: data.project.id, name: data.project.name },
-    href: data.window === 7 ? data.root : `${data.root}?range=${data.rangeParam}`,
+    // The page has no window switch: it always shows the last 30 days.
+    href: data.root,
     range: data.rangeParam,
     lastEventAt: data.lastEventAt?.toISOString() ?? null,
     hasTelemetry: data.hasTelemetry,
@@ -744,13 +755,18 @@ function metricsView(metrics: MetricsData | "failed") {
 function topologyView(topology: Topology | "failed") {
   if (topology === "failed") return { failed: true };
   return {
-    nodes: topology.nodes.map(({ id, kind, name, count, errorRate, failing }) => ({
-      id,
-      kind,
-      name,
-      count,
-      errorRate: round(errorRate),
-      failing,
+    nodes: topology.nodes.map((node) => ({
+      id: node.id,
+      kind: node.kind,
+      name: node.name,
+      count: node.count,
+      errorRate: round(node.errorRate),
+      failing: node.failing,
+      unhealthy: node.unhealthy,
+      repo: node.repo,
+      costUsd: node.costUsd === null ? null : round(node.costUsd),
+      p95Ms: node.p95Ms === null ? null : Math.round(node.p95Ms),
+      evals: node.evals && { correct: round(node.evals.correct), cases: node.evals.cases },
     })),
     edges: topology.edges,
     leftOut: topology.omitted,

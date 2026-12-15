@@ -37,12 +37,19 @@ const node = (
   count,
   errorRate,
   failing: errorRate > 0.1,
+  unhealthy: errorRate >= 0.05,
+  repo: null,
+  costUsd: null,
+  p95Ms: null,
+  evals: null,
 });
 
 const DATA: Omit<FocusedOverviewData, "lastEventAt"> = {
   project: { id: PROJECT, name: "Support agent", slug: "support-agent", isDemo: false },
   root: ROOT,
   window: 7,
+  // The MCP App draws the flat map: the isometric one is the console's.
+  isometricMap: false,
   rangeParam: "7d",
   telemetryRead: true,
   hasTelemetry: true,
@@ -95,7 +102,7 @@ const DATA: Omit<FocusedOverviewData, "lastEventAt"> = {
       { kind: "call", from: "agent:support", to: "mcp:orders", count: 212, errors: 2 },
       { kind: "call", from: "agent:billing", to: "mcp:payments", count: 61, errors: 9 },
     ],
-    omitted: { agents: 0, servers: 0, atLeast: false },
+    omitted: { agents: 0, servers: 0, providers: 0, clients: 0, atLeast: false },
   },
   health: {
     href: HEALTH,
@@ -393,7 +400,11 @@ const NO_TRACES: Partial<Omit<FocusedOverviewData, "lastEventAt">> = {
     sdk: null,
     health: null,
   },
-  topology: { nodes: [], edges: [], omitted: { agents: 0, servers: 0, atLeast: false } },
+  topology: {
+    nodes: [],
+    edges: [],
+    omitted: { agents: 0, servers: 0, providers: 0, clients: 0, atLeast: false },
+  },
   health: {
     href: HEALTH,
     windowDays: 7,

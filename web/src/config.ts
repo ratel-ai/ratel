@@ -118,6 +118,8 @@ const FLAG_ENV = {
   onboardingFlow: "FF_ONBOARDING_FLOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
+  /** The isometric map of the Overview in place of the flat agent flow map. */
+  isometricMap: "FF_ISOMETRIC_MAP",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -941,7 +943,12 @@ export const CONFIG_SCHEMA = schema({
       "SANDBOX_PROVIDER",
       z.preprocess(lower, z.enum(["ratel", "boat", "local-docker"])),
     ),
-    /** The API key of the VM service. With none, Sandboxes shows "not configured". */
+    /**
+     * The API key of the VM service. With none, Sandboxes shows "not configured". Make it with the
+     * `evals` preset: Ratel calls `sandbox.create`, `sandbox.read`, `sandbox.delete-own`, `exec`,
+     * `file.read`, `file.write`, `snapshot.read`, `snapshot.write` and `network.write`. The `ci`
+     * preset lacks `network.write`, and each build fails.
+     */
     boatApiKey: optional("BOAT_API_KEY", headerKey, { sensitive: true }),
     /** The base URL of the API of the VM service. */
     boatApiUrl: setting("BOAT_API_URL", trimmed, D.sandboxes.boatApiUrl),

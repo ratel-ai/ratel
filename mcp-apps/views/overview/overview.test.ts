@@ -103,8 +103,8 @@ test("no traces: each widget has the console's own empty state", () => {
     "item-none",
   ]);
   const window = draw("get_overview · no traces in the window");
-  assert.match(window.text, /No traces in the last 7 days.*Show 30 days/);
-  assert.match(window.html, /href="[^"]*\?range=30d"/);
+  assert.match(window.text, /No traces in the last 7 days.*Set up tracing/);
+  assert.doesNotMatch(window.html, /Show 30 days/);
   assert.deepEqual(states("get_overview · alerts, no rules"), ["alerts-none"]);
   assert.deepEqual(states("get_overview · attention, too early"), ["attention-early"]);
   assert.deepEqual(states("get_overview · attention, Agent health collecting"), [

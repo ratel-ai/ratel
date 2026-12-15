@@ -91,6 +91,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "piiRedaction",
     note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
   },
+  {
+    key: "isometricMap",
+    note: "The console's Overview draws its map isometric: one plate per GitHub repository, and a card per system (agents, workflows, MCP servers, LLM providers, MCP clients) with its failures, cost, p95 time and evals. get_overview gives the same graph.",
+  },
 ];
 
 export interface AccountOperationDeps {

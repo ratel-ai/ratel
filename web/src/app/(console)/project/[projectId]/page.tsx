@@ -56,12 +56,11 @@ async function ProjectHomeContent({ params, searchParams }: ProjectHomePageProps
     cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
   });
   const inSupportSession = await isRestrictedBySupportSession();
-  const { range, peek } = await searchParams;
+  const { peek } = await searchParams;
   return (
     <FocusedOverviewPage
       project={project}
       organization={organization}
-      range={range}
       peek={peek}
       offerTour={!inSupportSession && shouldOfferTour(tourStatus)}
       inSupportSession={inSupportSession}

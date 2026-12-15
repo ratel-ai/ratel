@@ -32,7 +32,7 @@ import {
 export type WidgetBodies = Readonly<Record<OverviewWidgetId, ReactNode>> &
   Readonly<Partial<Record<OverviewItemId, ReactNode>>>;
 
-type PeekHref = (peek: string) => string;
+export type PeekHref = (peek: string) => string;
 
 /** What one widget's body is drawn from: the page's base and that widget's own data. */
 export type WidgetData = FocusedOverviewBase &
@@ -59,8 +59,9 @@ export function widgetBody(
   peekHref?: PeekHref,
 ): ReactNode {
   const { root, rangeParam } = data;
-  const at: EmptyWindow = { root, window: data.window, tracesSeen: data.tracesSeen };
-  const reload = data.window === 7 ? root : `${root}?range=${rangeParam}`;
+  const at: EmptyWindow = { window: data.window, tracesSeen: data.tracesSeen };
+  // The page has one window: a reload is the page itself.
+  const reload = root;
   switch (id) {
     case "metrics": {
       const { metrics } = data;
@@ -72,9 +73,9 @@ export function widgetBody(
     }
     case "topology": {
       const { topology } = data;
-      return topology === "failed" ? (
-        <NotLoaded title="The map did not load." href={reload} />
-      ) : (
+      // The console draws the isometric map (`console-widget-bodies.tsx`); here, the flat one.
+      if (topology === "failed") return <NotLoaded title="The map did not load." href={reload} />;
+      return (
         topology && (
           <TopologyMap
             projectId={data.project.id}
@@ -149,7 +150,7 @@ function Metrics({
           {at.tracesSeen === "none" ? "No traces yet." : `No runs in the last ${at.window} days.`}{" "}
           Send traces to fill in these numbers.
         </p>
-        <TracesAction {...at} />
+        <TracesAction />
       </div>
     </>
   );
@@ -217,7 +218,7 @@ function NothingListed({
           icon={Inbox}
           title="Nothing to check yet"
           description={`${at.tracesSeen === "none" ? "There are no traces yet." : `Nothing arrived in the last ${at.window} days.`} Send traces, and failed runs, issues and fixes show up here.`}
-          action={<TracesAction {...at} />}
+          action={<TracesAction />}
         />
       );
     case "collecting":

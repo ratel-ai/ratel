@@ -10,6 +10,7 @@ import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listMcpServers, type McpServerWindow } from "../mcp-servers/queries";
 import { listAgentMcpCalls } from "./queries";
+import { listSystems } from "./systems-reads";
 import { readTopology } from "./topology";
 import { createTopologyReads } from "./topology-reads";
 
@@ -29,6 +30,8 @@ const WINDOW = { since: new Date(T0), until: new Date(T0 + 24 * HOUR) };
 const TRACES = 300;
 const SERVERS = ["docs", "search-mcp", "files", "Ünicode-srv"];
 const CALLERS = ["a", "b", null];
+const PROVIDERS = ["anthropic", "openai", "gcp.gemini"];
+const MCP_CLIENTS = ["codex", "claude-code"];
 
 type Db = NonNullable<Parameters<typeof insertOtelSpans>[2]> &
   Pick<ReturnType<typeof getDb>, "execute">;
@@ -97,6 +100,14 @@ test("the servers list: each side's stats, sessions, versions and environments",
   }
 });
 
+test("the LLM providers and the MCP clients: each provider, calls with no agent, priced calls, each client", async () => {
+  const rows = await listSystems()(PROJECT_ID, WINDOW);
+  assert.equal(rows.providers.length, PROVIDERS.length);
+  assert.ok(rows.providerCalls.some((row) => row.agent === null));
+  assert.ok(rows.providerCalls.some((row) => row.costUsd !== null));
+  assert.ok(rows.clients.length >= MCP_CLIENTS.length);
+});
+
 test("the whole map reads ClickHouse: no statement to Postgres names a telemetry table", async () => {
   const statements = recordStatements(client);
   try {
@@ -163,6 +174,20 @@ function randomSpans(random: (below: number) => number): NewOtelSpan[] {
       attributes: { "deployment.environment": environment },
     });
     spans.push(parent);
+    // A model call of a caller (or of no agent), priced but for every fourth.
+    spans.push(
+      span(trace, id(98), base - 40, {
+        name: "chat",
+        spanClass: "llm_call",
+        providerName: PROVIDERS[index % PROVIDERS.length],
+        ...(CALLERS[index % 3]
+          ? { agentKey: CALLERS[index % 3], agentSource: "sdk" as const }
+          : {}),
+        costUsd: index % 4 === 0 ? null : `0.0${(index % 9) + 1}`,
+        statusCode: index % 5 === 0 ? 2 : 1,
+        durationMs: 100 + ((index * 37) % 900),
+      }),
+    );
     for (let cluster = 0; cluster < 1 + random(2); cluster += 1) {
       const tool = apart ? "search" : `search-${cluster}`;
       const at = base + (apart ? cluster * 500 : 0);
@@ -195,6 +220,7 @@ function randomSpans(random: (below: number) => number): NewOtelSpan[] {
             name: `tools/call ${tool}`,
             parentSpanId: linkedTo?.spanId ?? null,
             mcpSessionId: random(2) === 0 ? `session-${index % 7}` : null,
+            mcpClient: (index + n) % 3 === 0 ? null : MCP_CLIENTS[(index + n) % 2],
             ...(caller ? { agentKey: caller, agentSource: "sdk" as const } : {}),
             statusCode: random(4) === 0 ? 2 : 1,
             attributes: {
