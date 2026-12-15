@@ -81,8 +81,10 @@ function comparable(analysis: ProblemAnalysis) {
   };
 }
 
-test("the demo is stored as an SDK or OpenTelemetry export leaves it, and reads back to the same issues", async () => {
+test("the demo is stored as an SDK or OpenTelemetry export leaves it, and reads back to the same issues", async (t) => {
+  // The unit files of a shard share one ClickHouse: start from empty tables, and leave them empty.
   await clearTraceTables();
+  t.after(clearTraceTables);
   const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
   assert.equal(await insertProblemsDemo(PROJECT_ID, demo.events), demo.events.length);
 
