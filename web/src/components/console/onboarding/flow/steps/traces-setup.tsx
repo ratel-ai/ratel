@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
 import { ApiKeyRow } from "@/components/console/onboarding/ApiKeyRow";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
@@ -19,6 +20,7 @@ import { SetupPromptPanel } from "@/components/console/sandboxes/SandboxPromptPa
 import { onboardingTracesTarget } from "@/lib/console/connect/onboarding";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import { tracesKeyShown } from "@/lib/console/onboarding/traces-key";
+import { setupPrompt } from "@/lib/views/sandboxes/setup-prompt";
 
 /** Where the agent is today: each is one way to send its runs. */
 type Way = "agent" | "existing" | "code";
@@ -76,18 +78,44 @@ export function TracesSetup({
   const [way, setWay] = useState<Way | null>(null);
   const [captureContent, setCaptureContent] = useState(false);
   // A key for traces only: the sandbox step, which comes later, mints its own code that can push.
-  const connect = useConnectCode(projectId, way === "agent", false);
+  // Also on the list: its first row copies the prompt at once, and the prompt needs its code.
+  const connect = useConnectCode(projectId, way === null || way === "agent", false);
   const keyShown = tracesKeyShown({ view: way === "agent" ? "agent" : "human", connect });
   const fresh = useSyncExternalStore(
     freshKeys.subscribe,
     () => freshKeys.read(projectId),
     () => undefined,
   );
+  const target = onboardingTracesTarget({
+    id: projectId,
+    name: projectName,
+    slug: serviceName,
+    ratelUrl,
+    ingestUrl,
+    captureContent,
+    connectCode: connect.code,
+  });
   if (way === null) {
     return (
       <div className="onboarding-beat flex flex-col gap-2">
         {WAYS.map((item) => (
-          <WayRow key={item.value} {...item} onPick={() => setWay(item.value)} />
+          <WayRow
+            key={item.value}
+            {...item}
+            onPick={() => setWay(item.value)}
+            aside={
+              item.value === "agent" ? (
+                // The fastest way in, one click from the list: the prompt is ready once its
+                // connect code is.
+                <CopyChangeButton
+                  text={setupPrompt(target)}
+                  label="Copy prompt"
+                  variant="primary"
+                  disabled={connect.minting}
+                />
+              ) : undefined
+            }
+          />
         ))}
         {importHref ? (
           <WayRow
@@ -115,18 +143,7 @@ export function TracesSetup({
         <ApiKeyRow apiKey={fresh.apiKey} keyRevealable={fresh.keyRevealable} />
       ) : null}
       {way === "agent" ? (
-        <SetupPromptPanel
-          flat
-          target={onboardingTracesTarget({
-            id: projectId,
-            name: projectName,
-            slug: serviceName,
-            ratelUrl,
-            ingestUrl,
-            captureContent,
-            connectCode: connect.code,
-          })}
-        />
+        <SetupPromptPanel flat target={target} />
       ) : (
         <SdkQuickstart
           endpoint={ingestUrl}
@@ -146,13 +163,17 @@ export function TracesSetup({
   );
 }
 
-/** One way in, as a row of the step's list: what it is, for whom, and that it opens. */
+/**
+ * One way in, as a row of the step's list: what it is, for whom, and that it opens. A row may
+ * carry its own action beside it (`aside`: the prompt's copy button), which does not open it.
+ */
 function WayRow({
   name,
   detail,
   icon: Icon,
   onPick,
   href,
+  aside,
 }: {
   name: string;
   detail: string;
@@ -160,9 +181,10 @@ function WayRow({
   onPick?: () => void;
   /** A way that is another step of the flow (the import). */
   href?: string;
+  aside?: ReactNode;
 }) {
-  const row =
-    "flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left ring-1 ring-line/40 transition-colors duration-150 hover:bg-hover/60 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none";
+  const open =
+    "flex min-w-0 flex-1 items-center gap-3 rounded-lg py-3 pl-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus";
   const content = (
     <>
       <Icon aria-hidden strokeWidth={1.75} className="size-4 shrink-0 text-fg-subtle" />
@@ -170,17 +192,22 @@ function WayRow({
         <span className="text-ui font-medium text-fg">{name}</span>
         <span className="text-xs text-pretty text-fg-subtle">{detail}</span>
       </span>
-      <ChevronRight aria-hidden className="size-4 shrink-0 text-fg-faint" />
+      {aside ? null : <ChevronRight aria-hidden className="size-4 shrink-0 text-fg-faint" />}
     </>
   );
-  return href ? (
-    <Link href={href} className={row}>
-      {content}
-    </Link>
-  ) : (
-    <button type="button" onClick={onPick} className={row}>
-      {content}
-    </button>
+  return (
+    <div className="flex items-center gap-3 rounded-xl pr-4 ring-1 ring-line/40 transition-colors duration-150 hover:bg-hover/60">
+      {href ? (
+        <Link href={href} className={open}>
+          {content}
+        </Link>
+      ) : (
+        <button type="button" onClick={onPick} className={open}>
+          {content}
+        </button>
+      )}
+      {aside}
+    </div>
   );
 }
 
