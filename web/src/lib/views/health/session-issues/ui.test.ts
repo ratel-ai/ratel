@@ -1,7 +1,6 @@
 // First: lets node load the components' stylesheet imports, and gives the router contexts.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { SessionIssuesSummary } from "@/components/console/health/v2/SessionIssuesSummary";
@@ -445,27 +444,6 @@ test("the Panel: what happened, the cause to find, the bursts and up to five ses
     ),
     /Tokens\s*≈/,
   );
-});
-
-test("the layout and the page are both behind the switch, for the project's organization", () => {
-  const read = (file: string) =>
-    readFileSync(
-      new URL(
-        `../../../../app/(console)/project/[projectId]/health/session-issues/${file}`,
-        import.meta.url,
-      ),
-      "utf8",
-    );
-  // The gate sits in the layout, above the loading skeleton that carries the page's name; the page checks again.
-  for (const file of ["layout.tsx", "page.tsx", "sessions/[sessionId]/page.tsx"]) {
-    const source = read(file);
-    assert.match(
-      source,
-      /if \(!\(await sessionIssuesEnabled\(organization\)\)\) notFound\(\);/,
-      file,
-    );
-    assert.match(source, /getProjectScope\(projectId\)/, file);
-  }
 });
 
 test("the issues the Pareto names are the list's first rows, ranked and marked Fix first; the analysis itself is on Agent health", () => {

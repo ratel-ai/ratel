@@ -32,14 +32,13 @@ function runTurn(calls: Parameters<typeof trace>[0], run?: StepDraft["outcome"])
 }
 
 test("a run whose root span failed is not completed, even when every tool call worked", () => {
-  const day = otelDayOf(runTurn([call("search"), call("reply")], "error"));
-  assert.equal(day.completed, 0);
-  assert.equal(otelDayOf(runTurn([call("search"), call("reply")], "ok")).completed, 1);
+  const turn = runTurn([call("search"), call("reply")], "ok");
+  assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, runFailed: true }).completed, 0);
+  assert.equal(otelDayOf(turn).completed, 1);
 });
 
 test("a run the customer reported as completed is completed, even when a tool call failed last", () => {
   const turn = runTurn([call("search"), call("reply", { error: "timeout" })], "ok");
-  assert.equal(otelDayOf(turn).completed, 0, "without a report the failed last call decides");
   const reported = otelDayOf(turn, { ...NO_OTEL_EXTRAS, reportedOutcome: "completed" });
   assert.equal(reported.completed, 1);
   const failed = otelDayOf(runTurn([call("search")], "ok"), {
@@ -113,31 +112,22 @@ test("a cut-off run is aborted unless the customer reported how it ended", () =>
   assert.equal(reported.aborted, 0);
 });
 
-test("unifiedRunStatus: a failed last tool call the run recovered from no longer fails it", () => {
+test("a failed last tool call the run recovered from does not fail it (RP-1797)", () => {
   const turn = runTurn([call("search"), call("reply", { error: "timeout" })], "ok");
-  const unified = { ...NO_OTEL_EXTRAS, unifiedRunStatus: true };
-  assert.equal(otelDayOf(turn).completed, 0, "off: the failed last tool call fails the run");
-  assert.equal(otelDayOf(turn, unified).completed, 1);
+  assert.equal(otelDayOf(turn).completed, 1);
 });
 
-test("unifiedRunStatus: a failed last model call or a failed root fails the run", () => {
+test("a failed last model call or a failed root fails the run", () => {
   const turn = runTurn([call("search"), call("reply")]);
-  const unified = { ...NO_OTEL_EXTRAS, unifiedRunStatus: true };
-  assert.equal(otelDayOf(turn, unified).completed, 1);
-  assert.equal(otelDayOf(turn, { ...unified, lastModelCallFailed: true }).completed, 0);
-  assert.equal(otelDayOf(turn, { ...unified, runFailed: true }).completed, 0);
-  assert.equal(
-    otelDayOf(turn, { ...NO_OTEL_EXTRAS, lastModelCallFailed: true }).completed,
-    1,
-    "off",
-  );
+  assert.equal(otelDayOf(turn).completed, 1);
+  assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, lastModelCallFailed: true }).completed, 0);
+  assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, runFailed: true }).completed, 0);
 });
 
-test("unifiedRunStatus: an aborted run stays aborted, a stopped one stopped", () => {
+test("an aborted run stays aborted, a stopped one stopped", () => {
   const turn = runTurn([call("search")]);
-  const unified = { ...NO_OTEL_EXTRAS, unifiedRunStatus: true };
-  assert.equal(otelDayOf(turn, { ...unified, aborted: true }).aborted, 1);
-  assert.equal(otelDayOf(turn, { ...unified, reportedOutcome: "stopped" }).stopped, 1);
+  assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, aborted: true }).aborted, 1);
+  assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, reportedOutcome: "stopped" }).stopped, 1);
 });
 
 test("the last model call's failure reaches the turn's extras from the facts", () => {

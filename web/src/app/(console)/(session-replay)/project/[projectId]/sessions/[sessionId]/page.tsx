@@ -13,7 +13,6 @@ import { SessionTraceView } from "@/components/console/session-chat/SessionTrace
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
-import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { firstParam } from "@/lib/synthesis/traces/v2/filters";
@@ -194,12 +193,11 @@ async function SessionReplayPageContent({
   );
   if (!loaded) return <StoredRuns projectId={project.id} sessionId={sessionId} crumbs={crumbs} />;
   const { chat } = loaded;
-  // Behind `hallucinationDetection`: the session's hallucinations on the replay bar. A failed read leaves the replay as it was.
-  const findings = (await hallucinationDetectionEnabled(organization).catch(() => false))
-    ? await withStatementTimeout((db) => loadSessionFindings(db, project.id, sessionId), {
-        operation: "session_hallucinations",
-      }).catch(() => [])
-    : [];
+  // The session's hallucinations on the replay bar. A failed read leaves the replay as it was.
+  const findings = await withStatementTimeout(
+    (db) => loadSessionFindings(db, project.id, sessionId),
+    { operation: "session_hallucinations" },
+  ).catch(() => []);
   const bookmarks = trackBookmarks(chat.segments, findings, firstParam(query.focus) ?? null);
   // Fixes read with their own statement timeouts, outside the page's read.
   const whatIf = {

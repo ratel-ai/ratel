@@ -490,7 +490,6 @@ const redaction = (over: Partial<PiiIngestDeps> = {}) =>
       maskStyle: "label",
       salt: "project-salt",
     }),
-    available: async () => true,
     now: Date.now,
     secret: () => "test-secret",
     ...over,
@@ -568,14 +567,14 @@ test("PII Redaction and the mapping each keep their own rule when their read fai
   assert.equal(await rowsWith(EMAIL), 0);
   assert.deepEqual(failedReads, ["attribute mapping read failed"]);
 
-  // The switch of PII Redaction cannot be read: nothing of the export is stored.
+  // The choice of PII Redaction cannot be read: nothing of the export is stored.
   readFails = false;
   await m.client.exec("delete from otel_spans; delete from trace_events");
   const away = async () => {
     throw new Error("the database is away");
   };
   await assert.rejects(
-    send(otlp([run(mapped(EMAIL))]), SECRET_KEY, { redaction: redaction({ available: away }) }),
+    send(otlp([run(mapped(EMAIL))]), SECRET_KEY, { redaction: redaction({ settings: away }) }),
   );
   assert.deepEqual(await column("otel_spans", "session_id"), []);
 });

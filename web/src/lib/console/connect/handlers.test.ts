@@ -63,8 +63,6 @@ function harness(over: Partial<ConnectRouteDeps> = {}, grants: ConnectGrant[] = 
   const deps: ConnectRouteDeps = {
     now: () => NOW,
     baseUrl: "https://ratel.example.com/",
-    offForAll: () => false,
-    enabledFor: async () => true,
     findBySecret: async (hash, kind) => {
       const row = rows.get(hash);
       return row && row.kind === kind ? { ...row } : null;
@@ -205,37 +203,6 @@ test("a malformed code is 400; an unknown, expired or used one is 410", async ()
   const used = harness({}, [grant({ status: "used" })]);
   assert.equal((await claim({ code: CODE }, used)).status, 410);
   assert.equal(used.issued.length, 0);
-});
-
-test("the switch: 404 before anything is read while off for all, and for a project it is off for", async () => {
-  let read = 0;
-  const off = harness({
-    offForAll: () => true,
-    findBySecret: async () => {
-      read += 1;
-      return null;
-    },
-  });
-  assert.equal((await claim({ code: CODE }, off)).status, 404);
-  assert.equal(
-    (await handleDeviceRequest(post("/api/v1/connect/device", { client: "ratel-cli" }), off.deps))
-      .status,
-    404,
-  );
-  assert.equal(
-    (
-      await handleDeviceTokenRequest(
-        post("/api/v1/connect/device/token", { deviceCode: "x" }),
-        off.deps,
-      )
-    ).status,
-    404,
-  );
-  assert.equal(read, 0);
-
-  const notForThis = harness({ enabledFor: async () => false });
-  assert.equal((await claim({ code: CODE }, notForThis)).status, 404);
-  assert.equal(notForThis.issued.length, 0);
 });
 
 test("claims are rate limited per address and per code", async () => {

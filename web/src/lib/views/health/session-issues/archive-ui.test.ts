@@ -21,10 +21,9 @@ import { buildProblemsPage, type IssueRow } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 
 /**
- * Archive in the issue list, the Panel and Fixes (`sessionIssues`, RC-2065), over the demo's
- * reading: with the switch on an archived issue leaves the list and the Pareto, which says how
- * many are archived, and is under "Archived (N)"; put back returns it to its place; with the switch
- * off nothing of archiving is in the markup.
+ * Archive in the issue list, the Panel and Fixes (RC-2065), over the demo's
+ * reading: an archived issue leaves the list and the Pareto, which says how many are archived,
+ * and is under "Archived (N)"; put back returns it to its place.
  */
 
 const attributeValues = (html: string, name: string): string[] =>
@@ -64,27 +63,6 @@ const ARCHIVED_HEALTH: ArchivedHealthIssue[] = [
     archivedAt: ARCHIVED_AT,
   },
 ];
-
-const ARCHIVE_WORDS = /Archive|Unarchive/;
-
-test("with the switch off, nothing of archiving is in either page's list", () => {
-  const model = buildOneIssueList(off, HEALTH_ISSUES, null);
-  for (const html of [
-    render(createElement(OneIssueList, { model, now: NOW })),
-    render(
-      createElement(SessionIssuesView, {
-        model: off,
-        windows: [],
-        now: NOW,
-        oneList: true,
-        health: model.health,
-      }),
-    ),
-  ]) {
-    assert.doesNotMatch(html, ARCHIVE_WORDS);
-    assert.deepEqual(attributeValues(html, "data-archived-list"), []);
-  }
-});
 
 test("an archived issue leaves the list and the Pareto; the sentence says how many are archived; it is under Archived (N)", () => {
   assert.ok(!rowsOf(on).some((row) => row.id === first.id));
@@ -139,7 +117,7 @@ test("an archived issue leaves the list and the Pareto; the sentence says how ma
 });
 
 test("put back returns an issue to its group and its rank", () => {
-  // Nothing archived: the list is the one the switch off reads, in the same order.
+  // Nothing archived: the list is the one read without archiving, in the same order.
   assert.deepEqual(
     rowsOf(nothingArchived).map((row) => row.id),
     rowsOf(off).map((row) => row.id),
@@ -156,7 +134,7 @@ test("put back returns an issue to its group and its rank", () => {
   assert.equal(on.archived?.[0]?.group, first.group);
 });
 
-test("Fixes: Archived (N) lists each kind with Put back; with the switch off nothing of archiving shows", () => {
+test("Fixes: Archived (N) lists each kind with Put back", () => {
   const model = buildFixes(fixesInput());
   const archived: ArchivedFix[] = [
     {
@@ -184,12 +162,10 @@ test("Fixes: Archived (N) lists each kind with Put back; with the switch off not
       archivedAt: null,
     },
   ];
-  const page = (list: ArchivedFix[] | null) =>
+  const page = (list: ArchivedFix[]) =>
     render(createElement(FixesPage, { projectId: "p1", model, now: NOW, archived: list }), {
       pathname: "/project/p1/improvement/fixes",
     });
-  const offHtml = page(null);
-  assert.doesNotMatch(offHtml, ARCHIVE_WORDS);
   const onHtml = page(archived);
   assert.match(onHtml, /Archived \(3\)/);
   assert.deepEqual(attributeValues(onHtml, "data-archived-item"), [

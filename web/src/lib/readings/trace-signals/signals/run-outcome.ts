@@ -3,7 +3,7 @@
  * Pure and import-free at runtime, so browser bundles (the trace Run timeline, the MCP Apps
  * views) can use it without pulling in the server modules that `otel-facts.ts` reads.
  *
- * With the `unifiedRunStatus` switch on, every surface that counts failed runs decides with
+ * Every surface that counts failed runs decides with
  * {@link runStatusOf}: list_traces, get_run_stats, the Runs page and Agent health. The SQL reads
  * (`synthesis/traces/run-status-sql.ts`) encode the same rule over `otel_spans`;
  * `run-status.integration.test.ts` pins the surfaces together.

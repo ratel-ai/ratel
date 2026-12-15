@@ -31,26 +31,17 @@ These pages appear only with their [feature](#features-and-flags) on:
 | Page | Where | Feature |
 |---|---|---|
 | **Evals**, **Datasets**, **Sandboxes** | Project rail | `FF_EVALS` |
-| **Sentiment** | Under Insights | `FF_SENTIMENT_ANALYSIS` |
-| **Hallucinations** | Under Insights | `FF_HALLUCINATION_DETECTION` |
 
 ## Features and flags
 
-Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools are on for every install. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
+Tasks, Ship, the eval gate, session replay, the improvement-loop MCP tools, Sentiment analysis, Hallucination detection, Session issues, PII Redaction ([guide](pii-redaction.md)) and `ratel connect` are on for every install. Sentiment analysis sends its closed questions about people's words to the decision model (`DECISION_PROVIDER`, or `OPENAI_API_KEY`); without one, the reading is rules and the sentiment lexicon only. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
 
 `RATEL_EXPERIMENTAL_FEATURES=1` turns on every feature marked **experimental** at once. It does not turn on the opt-in features, which need settings of their own, and a feature's own `FF_*` value always comes first.
 
 | Feature | Variable | Default | What it needs |
 | --- | --- | --- | --- |
-| Sentiment analysis (`sentimentAnalysis`) | `FF_SENTIMENT_ANALYSIS` | on | Nothing. Its closed questions about people's words use the decision model (`DECISION_PROVIDER`, or `OPENAI_API_KEY`); without one, the reading is rules and the sentiment lexicon only |
-| Hallucination detection (`hallucinationDetection`) | `FF_HALLUCINATION_DETECTION` | on | Nothing. One of its seven kinds needs Sentiment analysis's model answers |
 | MCP Apps (`mcpApps`) | `FF_MCP_APPS` | on | An MCP host that shows interactive views |
 | Sandboxes and evals (`evals`) | `FF_EVALS` | opt-in | A VM service: `RATEL_CLOUD_API_KEY` or `BOAT_API_KEY` ([guide](self-hosting/integrations.md)) |
-| Catalog drift (`rankingCatalogDrift`) | `FF_RANKING_CATALOG_DRIFT` | experimental | Nothing |
-| One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
-| Health on the shown window (`healthFixedWindow`) | `FF_HEALTH_FIXED_WINDOW` | experimental | Nothing |
-| PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
-| `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
 | RQL on ClickHouse (`rqlClickhouse`) | `FF_RQL_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`; off without them, whatever is set |
 | RQL shadow runs on the other engine (`rqlClickhouseShadow`) | `FF_RQL_CLICKHOUSE_SHADOW` | experimental | The same as RQL on ClickHouse |
 

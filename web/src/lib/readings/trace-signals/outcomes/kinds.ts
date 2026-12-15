@@ -114,8 +114,7 @@ export type ModelCause = (typeof MODEL_CAUSES)[number];
 /**
  * Causes the fusion reads from the trace alone (`fusion.ts`): `no_answer`, the
  * run ended without an answer (its last model call cut off,
- * `runEndedWithoutAnswer` in `signals/cut-off.ts`), read with
- * `sessionIssues` on.
+ * `runEndedWithoutAnswer` in `signals/cut-off.ts`).
  */
 export const FUSION_CAUSES = ["no_answer"] as const;
 

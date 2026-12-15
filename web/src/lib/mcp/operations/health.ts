@@ -39,7 +39,6 @@ import { PROBLEM_GROUP_LABELS, PROBLEM_GROUPS } from "@/lib/readings/trace-probl
 import { signalsTitle } from "@/lib/readings/trace-signals/claims";
 import { coverageRuns } from "@/lib/readings/trace-signals/coverage";
 import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/dismiss";
-import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
@@ -73,11 +72,6 @@ import {
 } from "@/lib/views/health/issue-examples";
 import type { FoundIssueRow } from "@/lib/views/health/issue-judge/found-rows";
 import { foundByAgent } from "@/lib/views/health/issue-judge/found-rows";
-import {
-  sessionIssueAgentEnabled,
-  sessionIssueJudgeEnabled,
-  sessionIssueReadsEnabled,
-} from "@/lib/views/health/issue-judge/gate";
 import { type ReadIssueRow, readByModel } from "@/lib/views/health/issue-judge/read-questions";
 import {
   checkSentence,
@@ -107,13 +101,6 @@ import {
   loadArchivedHealthIssues,
 } from "@/lib/views/health/session-issues/archived";
 import {
-  healthOneIssueListEnabled,
-  issueArchiveEnabled,
-  sessionIssueCoverageEnabled,
-  sessionIssuesEnabled,
-  sessionIssueWaitsEnabled,
-} from "@/lib/views/health/session-issues/gate";
-import {
   loadProblemsPage,
   type ProblemsPageRequest,
 } from "@/lib/views/health/session-issues/page-load";
@@ -121,7 +108,7 @@ import type {
   ProblemsPageModel,
   IssueRow as SessionIssueRow,
 } from "@/lib/views/health/session-issues/page-model";
-import { DEFAULT_PROBLEMS_QUERY, problemsHref } from "@/lib/views/health/session-issues/paths";
+import { DEFAULT_PROBLEMS_QUERY } from "@/lib/views/health/session-issues/paths";
 import { isHealthUnlocked } from "@/lib/views/health/unlock";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import { askCopy } from "@/lib/views/project-profile/copy";
@@ -133,7 +120,7 @@ import type { RunStepView } from "@/lib/views/run-steps/step-view";
  * example turns (`list_issue_examples`), hiding a slow tool as slow by design
  * (`set_health_signal_hidden`), asking for a fresh reading of health or intents
  * (`request_analysis`), the Self-corrections page (`get_self_corrections`) and
- * the Session issues page (`get_session_issues`, behind `sessionIssues`).
+ * the session issues Agent health lists (`get_session_issues`).
  *
  * Each reads through the same `lib/**` functions as its console page and
  * applies the same gates and plan limits: `agentHealthEnabled`, the window cut
@@ -155,7 +142,7 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     windowDays: WindowDays,
     limits: AgentHealthLimits,
     profile?: ReadProfile | null,
-    /** `since`/`until` of the call; the reading uses them only with `healthFixedWindow` on. */
+    /** `since`/`until` of the call: the window the figures read. */
     range?: { since: Date; until: Date },
     /** One source of the project (FCI-83); absent, the whole project. */
     source?: TurnSourceFilter,
@@ -172,11 +159,6 @@ export interface HealthOperationDeps extends ContentAccessDeps {
    */
   importSourceLabels?: () => Promise<Readonly<Record<string, string>>>;
   loadPageState: (input: PageStateInput) => Promise<HealthPageState | null>;
-  /**
-   * `healthFixedWindow` for the project (RP-1800). On, the result adds the import issues
-   * (RP-1802). Optional: absent, off.
-   */
-  fixedWindowOn?: (projectId: string) => Promise<boolean>;
   readIssueExamples: (
     projectId: string,
     ids: readonly string[],
@@ -200,27 +182,8 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     windowDays: WindowDays,
     profile?: ReadProfile | null,
   ) => Promise<SelfCorrectionsCardModel>;
-  /** Whether Session issues is on for the project's organization, as its page decides. */
-  sessionIssuesEnabled: (organization: Organization) => Promise<boolean>;
-  /** Whether Session issues leaves waiting and delegating tools out, as its page decides; not asked when left out. */
-  sessionIssueWaitsEnabled?: (organization: Organization) => Promise<boolean>;
-  /** Whether get_session_issues shows more, as the page does (`sessionIssues`). */
-  sessionIssueCoverageEnabled?: (organization: Organization) => Promise<boolean>;
-  /** The Session issues page's own read; it throws when the window could not be read. */
+  /** The session issues' own read; it throws when the window could not be read. */
   loadSessionIssues: (request: ProblemsPageRequest) => Promise<ProblemsPageModel>;
-  /** Whether archiving is on (`sessionIssues`): archived issues leave the list. Not asked when left out (off). */
-  issueArchiveEnabled?: (organization: Organization) => Promise<boolean>;
-  /** Whether the issue judge's findings show (`sessionIssueModel`). Not asked when left out (off). */
-  sessionIssueJudgeEnabled?: (organization: Organization) => Promise<boolean>;
-  /** Whether the Project Agent's work shows (`sessionIssueModel`). Not asked when left out (off). */
-  sessionIssueAgentEnabled?: (organization: Organization) => Promise<boolean>;
-  /** Whether the questions a model read over the runs show (`sessionIssueModel`). Not asked when left out (off). */
-  sessionIssueReadsEnabled?: (organization: Organization) => Promise<boolean>;
-  /**
-   * Whether Agent health lists the session issues itself (`sessionIssues`): then the answer's
-   * `href` is Agent health, since the Session issues list is gone. Not asked when left out (off).
-   */
-  healthOneIssueListEnabled?: (organization: Organization) => Promise<boolean>;
   /** Agent health's archived issues, for get_session_issues with includeArchived. */
   loadArchivedHealthIssues?: (projectId: string) => Promise<ArchivedHealthIssue[]>;
   trackServerEvent: typeof trackServerEvent;
@@ -228,7 +191,6 @@ export interface HealthOperationDeps extends ContentAccessDeps {
 }
 
 export const defaultHealthDeps: HealthOperationDeps = {
-  fixedWindowOn: (projectId) => healthFixedWindowOn({ projectId }),
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   agentHealthEnabled: (projectId, organization) =>
     agentHealthEnabled(projectId, toIngestFlagOrganization(organization)),
@@ -281,15 +243,7 @@ export const defaultHealthDeps: HealthOperationDeps = {
       fallback: unavailableSelfCorrectionsCard(projectId, windowDays),
       load: () => loadSelfCorrectionsCard(projectId, windowDays, undefined, profile),
     }),
-  sessionIssuesEnabled: (organization) => sessionIssuesEnabled(organization),
-  sessionIssueWaitsEnabled: (organization) => sessionIssueWaitsEnabled(organization),
-  sessionIssueCoverageEnabled: (organization) => sessionIssueCoverageEnabled(organization),
   loadSessionIssues: (request) => loadProblemsPage(request),
-  sessionIssueJudgeEnabled: (organization) => sessionIssueJudgeEnabled(organization),
-  sessionIssueAgentEnabled: (organization) => sessionIssueAgentEnabled(organization),
-  sessionIssueReadsEnabled: (organization) => sessionIssueReadsEnabled(organization),
-  issueArchiveEnabled: (organization) => issueArchiveEnabled(organization),
-  healthOneIssueListEnabled: (organization) => healthOneIssueListEnabled(organization),
   loadArchivedHealthIssues: (projectId) =>
     withStatementTimeout((db) => loadArchivedHealthIssues(projectId, db), {
       operation: "mcp_archived_health_issues",
@@ -350,20 +304,6 @@ async function requireAgentHealth(
   return organization;
 }
 
-/** Session issues is decided for the project's organization, as its page decides it; off, the page does not exist. */
-async function requireSessionIssues(
-  deps: HealthOperationDeps,
-  projectId: string,
-): Promise<Organization> {
-  const organization = await requireOrganization(deps, projectId);
-  if (!(await deps.sessionIssuesEnabled(organization))) {
-    throw new McpOperationError("forbidden", "Session issues is not on for this project.", {
-      reason: "session_issues_off",
-    });
-  }
-  return organization;
-}
-
 /**
  * One row of the Session issues list. The summary and the evidence are written
  * from the calls and can quote an error's message, so they follow the captured
@@ -390,7 +330,7 @@ function findingView(finding: ShownFinding, projectId: string) {
   };
 }
 
-/** An issue Ratel's agent found (`sessionIssueModel`): not counted in calls; its words only with content allowed. */
+/** An issue Ratel's agent found: not counted in calls; its words only with content allowed. */
 function foundIssueView(row: FoundIssueRow, content: boolean, projectId: string) {
   return {
     id: row.id,
@@ -454,7 +394,7 @@ function sessionIssueView(issue: SessionIssueRow, content: boolean, projectId: s
                 ruledOut: issue.cause.ruledOut.map((entry) => ruledOutSentence(issue, entry)),
               }
             : {}),
-          // What the issue judge found and proved (sessionIssueModel), marked as a model's words.
+          // What the issue judge found and proved, marked as a model's words.
           ...(issue.finding ? { finding: findingView(issue.finding, projectId) } : {}),
           ...(issue.evidence
             ? {
@@ -994,12 +934,10 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const source = sourceOf(params);
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
-        // `healthFixedWindow`: every figure names what it stands on, and a failed or held import is
-        // an issue. Off, the output is as before: since and until are not read.
-        const fixedWindow = (await deps.fixedWindowOn?.(ctx.projectId)) ?? false;
-        // Never wider than the plan's longest window.
+        // Every figure names what it stands on, and a failed or held import is an issue. Never
+        // wider than the plan's longest window.
         const range =
-          fixedWindow && (params.since || params.until)
+          params.since || params.until
             ? resolveWindow(
                 params,
                 { defaultDays: windowDays, maxDays: limits.agentHealthWindowDays },
@@ -1037,7 +975,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         // The Health score and the page's rows go to the view alone.
         const view = ctx.forView ? healthScoreViewData(ctx.projectId, model) : null;
         const issues = tracker.take(capRows(model.signals, params.limit));
-        // `healthFixedWindow`: every figure names what it stands on. Absent, the output is as before.
+        // Every figure names what it stands on; absent when the model could not be read.
         const basis = model.figureBasis ?? null;
         const importOpen = importIssues(imports, sourceLabel);
         const withBasis = <T extends object>(row: T) => (basis ? { ...row, basis } : row);
@@ -1454,45 +1392,25 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           .boolean()
           .default(false)
           .describe(
-            "Also list the archived issues (sessionIssues), apart from the list. They are left out of it either way.",
+            "Also list the archived issues, apart from the list. They are left out of it either way.",
           ),
       }),
       async execute(ctx, params) {
-        const organization = await requireSessionIssues(deps, ctx.projectId);
-        // Off, nothing of archiving is read and the answer is as before.
-        const archive = (await deps.issueArchiveEnabled?.(organization)) ?? false;
-        if (params.includeArchived && !archive)
-          throw new McpOperationError(
-            "forbidden",
-            "Archiving is not on for this project (sessionIssues).",
-            {
-              reason: "issue_archive_off",
-            },
-          );
+        const organization = await requireOrganization(deps, ctx.projectId);
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
         const query = { ...DEFAULT_PROBLEMS_QUERY, days: windowDays, group: params.group ?? null };
-        const skipWaits = (await deps.sessionIssueWaitsEnabled?.(organization)) ?? false;
-        const coverage = (await deps.sessionIssueCoverageEnabled?.(organization)) ?? false;
-        // Off, no finding is read and the answer carries nothing a model wrote.
-        const findings = (await deps.sessionIssueJudgeEnabled?.(organization)) ?? false;
-        // Off, nothing the Project Agent found or checked is read.
-        const agentWork = (await deps.sessionIssueAgentEnabled?.(organization)) ?? false;
-        // Off, no question a model read over the runs is read.
-        const reads = (await deps.sessionIssueReadsEnabled?.(organization)) ?? false;
-        // On, the Session issues list is gone: the answer links to Agent health, which lists them.
-        const oneList = (await deps.healthOneIssueListEnabled?.(organization)) ?? false;
+        // Archived issues leave the list; the issue judge's findings, the Project Agent's work and
+        // the questions a model read over the runs are read from storage.
         const [page, content] = await Promise.all([
           deps.loadSessionIssues({
             projectId: ctx.projectId,
             query,
             now: deps.now(),
-            ...(skipWaits ? { skipWaits } : {}),
-            ...(coverage ? { coverage } : {}),
-            ...(archive ? { archive } : {}),
-            ...(findings ? { findings } : {}),
-            ...(agentWork ? { agentWork } : {}),
-            ...(reads ? { reads } : {}),
+            archive: true,
+            findings: true,
+            agentWork: true,
+            reads: true,
           }),
           mayReadContent(ctx, deps),
         ]);
@@ -1538,10 +1456,9 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
                   rowLimit: page.capped.rowLimit,
                 }
               : {}),
-            href: oneList
-              ? agentHealthHref(ctx.projectId, windowDays)
-              : problemsHref(ctx.projectId, query),
-            ...(archive ? { archivedCount: page.archived?.length ?? 0 } : {}),
+            // Agent health lists the session issues itself.
+            href: agentHealthHref(ctx.projectId, windowDays),
+            archivedCount: page.archived?.length ?? 0,
             ...(params.includeArchived
               ? {
                   archived: {

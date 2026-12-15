@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { type BoundReadDb, withStatementTimeout } from "@/lib/platform/db/statement-timeout";
-import type { Organization } from "@/lib/platform/organizations";
 import {
   problemRowLimit,
   readOwnedTools,
@@ -25,7 +24,6 @@ import {
   WINDOW_PROBLEM_KINDS,
 } from "@/lib/readings/trace-problems/types";
 import type { CauseWaste } from "@/lib/readings/trace-problems/waste";
-import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import {
   type FixAfter,
   parseFixBaseline,
@@ -33,7 +31,6 @@ import {
 } from "@/lib/views/fixes/session-effect";
 import { FOUND_ISSUE_KIND } from "../issue-judge/found-rows";
 import { MODEL_READ_KIND } from "../issue-judge/read-questions";
-import { sessionIssueCoverageEnabled, sessionIssueWaitsEnabled } from "./gate";
 import { readRunSummaries } from "./run-summaries";
 import { APPLIED_SESSION_ISSUES_READ } from "./stored";
 import { WAITS } from "./waits";
@@ -45,25 +42,13 @@ import { WAITS } from "./waits";
  * dismissed, marked applied and measured. The page still reads the events on load; this table is
  * what Fixes reads.
  *
- * Owned (ADR-0004): the step runs only with `sessionIssues` on for
- * the project's organization (`sessionFixesEnabled`), off by default and off when the switch
- * cannot be read, so the store and Fixes never run ahead of the Session issues page. Upstream
- * decides it on its own `cloud-health-session-issues`, and asks a decision model about the
- * errors the rules cannot classify; no model is asked here.
+ * Owned (ADR-0004): upstream asks a decision model about the errors the rules cannot classify;
+ * no model is asked here.
  */
 
 /** Consecutive runs that read the window without finding an issue before it resolves: the rule `trace_signals` uses. */
 export const SESSION_ISSUE_MISSES_TO_RESOLVE = 2;
 const UPSERT_CHUNK = 100;
-
-/** Whether the signal run stores session issues for this organization's projects, and Fixes reads them. No organization is off. */
-export async function sessionIssuesStoreEnabled(
-  organization: Pick<Organization, "id"> | null | undefined,
-  enabled: (organization: Pick<Organization, "id">) => Promise<boolean> = sessionFixesEnabled,
-): Promise<boolean> {
-  if (!organization?.id) return false;
-  return enabled(organization);
-}
 
 type StoreDb = ReturnType<typeof getDb>;
 
@@ -80,10 +65,6 @@ export interface StoreSessionIssuesInput {
   thresholds?: ProblemThresholds;
   /** Store only issues whose cause the traces hold (`evidence.ts`). On unless a caller turns it off. */
   requireEvidence?: boolean;
-  /** Leave tools that wait or delegate out of "got worse (slower)" (`sessionIssues`), as the page does. */
-  skipWaits?: boolean;
-  /** Show more, each at the tier its traces hold (`sessionIssues`), as the page does. */
-  coverage?: boolean;
 }
 
 export interface StoreSessionIssuesResult {
@@ -292,8 +273,9 @@ export async function storeSessionIssues(
     ...(ownedTools === undefined ? {} : { ownedTools }),
     ...(runs === undefined ? {} : { runs }),
     ...(input.thresholds ? { thresholds: input.thresholds } : {}),
-    ...(input.skipWaits || input.coverage ? { waits: WAITS } : {}),
-    ...(input.coverage ? { coverage: true } : {}),
+    // As the page reads it: the same tools left out, and the same more shown.
+    waits: WAITS,
+    coverage: true,
   });
   const result = await writeSessionIssues(
     input,
@@ -415,35 +397,4 @@ export async function measureAppliedFixes(
       );
   }
   return fixed.length;
-}
-
-export interface StoreWhenEnabledDeps {
-  enabled: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
-  store: (input: StoreSessionIssuesInput) => Promise<StoreSessionIssuesResult>;
-  /** Whether the reading leaves waiting and delegating tools out (`sessionIssues`); not asked when left out. */
-  skipWaits?: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
-  /** Whether the reading shows more (`sessionIssues`); not asked when left out. */
-  coverage?: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
-}
-
-/** The step behind its switch: off, nothing is read or written and null comes back. */
-export async function storeSessionIssuesWhenEnabled(
-  organization: Pick<Organization, "id"> | null | undefined,
-  input: StoreSessionIssuesInput,
-  deps: StoreWhenEnabledDeps = {
-    enabled: sessionIssuesStoreEnabled,
-    store: storeSessionIssues,
-    skipWaits: sessionIssueWaitsEnabled,
-    coverage: sessionIssueCoverageEnabled,
-  },
-): Promise<StoreSessionIssuesResult | null> {
-  if (!(await deps.enabled(organization))) return null;
-  // The stored issues are the page's: the same tools are left out of both.
-  const skipWaits = (await deps.skipWaits?.(organization)) ?? false;
-  const coverage = (await deps.coverage?.(organization)) ?? false;
-  return deps.store({
-    ...input,
-    ...(skipWaits ? { skipWaits } : {}),
-    ...(coverage ? { coverage } : {}),
-  });
 }

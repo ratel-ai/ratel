@@ -74,7 +74,6 @@ import {
   readAddedAlerts,
   readAlerting,
   readAlertRuleCounts,
-  readBursts,
   readDailyAggregates,
   readDailyTraces,
   readFixes,
@@ -241,7 +240,7 @@ export interface FocusedReads {
   topology: (at: OverviewReadScope) => Promise<Topology>;
   fixes: (at: OverviewReadScope) => Promise<FixesSlice>;
   pendingRewrites: (at: OverviewReadScope) => Promise<number>;
-  /** The day's error bursts, behind `sessionIssues`; left out, none are read. */
+  /** The day's error bursts; left out, none are read. The Session issues page a burst opens is gone, so Overview reads none. */
   bursts?: (at: OverviewReadScope) => Promise<readonly RecentBurst[]>;
   intents: (at: OverviewReadScope) => Promise<IntentsRead | null>;
   tasks: (at: OverviewReadScope) => Promise<TasksRead | null>;
@@ -698,7 +697,6 @@ export const FOCUSED_READS: FocusedReads = {
     }),
   fixes: readFixes,
   pendingRewrites: readPendingRewrites,
-  bursts: readBursts,
   intents: readIntentsGlance,
   tasks: readTasksGlance,
   dailyAggregates: readDailyAggregates,

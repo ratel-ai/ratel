@@ -20,9 +20,9 @@ import { buildProblemsPage } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 
 /**
- * Archive on the main lists (`sessionIssues`): each row of Agent health's grouped Issues, its own
+ * Archive on the main lists: each row of Agent health's grouped Issues, its own
  * issues and the session issues with a fix, has the archive box, and so has each Fixes row that
- * can be archived, beside its action. With the switch off, none of it is in the markup.
+ * can be archived, beside its action.
  */
 
 const attributeValues = (html: string, name: string): string[] =>
@@ -103,19 +103,17 @@ test("Agent health: each issue row and each session issue with a fix has the arc
   assert.match(html, /aria-label="Archive"/);
 });
 
-test("Agent health: with the switch off, no archive box and no Archived list", () => {
+test("Agent health: with no archive data, no archive box and no Archived list", () => {
   const html = issues(false);
   assert.equal(attributeValues(html, "data-issue-row").length, 1);
   assert.doesNotMatch(html, /Archive|Unarchive/);
 });
 
-test("Fixes: an archivable row has the archive box beside its action; off, the rows are as before", () => {
+test("Fixes: an archivable row has the archive box beside its action", () => {
   const model = buildFixes(fixesInput());
-  const fixes = (archived: [] | null) =>
-    render(createElement(FixesPage, { projectId: "p1", model, now: NOW, archived }), {
-      pathname: "/project/p1/improvement/fixes",
-    });
-  const on = fixes([]);
+  const on = render(createElement(FixesPage, { projectId: "p1", model, now: NOW, archived: [] }), {
+    pathname: "/project/p1/improvement/fixes",
+  });
   const boxes = attributeValues(on, "data-fix-row-archive");
   assert.ok(boxes.length > 0, "the fixture has rows that can be archived");
   // The box shares the cell of the row's action ("Copy prompt"), after it.
@@ -125,5 +123,4 @@ test("Fixes: an archivable row has the archive box beside its action; off, the r
     const box = cell.indexOf("data-fix-row-archive");
     assert.ok(/<(button|a)\b/.test(cell.slice(0, box).replace(/<button[^>]*$/, "")), cell);
   }
-  assert.doesNotMatch(fixes(null), /data-fix-row-archive/);
 });

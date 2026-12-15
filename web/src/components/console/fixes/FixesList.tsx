@@ -118,7 +118,7 @@ export function FixesList({
   /** Each shipped fix's newest shipment, by fix id (RC-72); null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;
   taskSimulations?: boolean;
-  /** `sessionIssues`: "Dismiss" reads "Archive", and its toast offers Undo. Off, as before. */
+  /** "Dismiss" reads "Archive", and its toast offers Undo. Left out, "Dismiss" as on a task's page. */
   archive?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
@@ -313,7 +313,7 @@ export function FixesList({
   };
 
   /**
-   * `sessionIssues`: how a row archives its fix, as its Panel does; null where it cannot. A session
+   * How a row archives its fix, as its Panel does; null where it cannot. A session
    * issue's fix is archived while it is open, a drafted change here (a rewrite on Quality).
    */
   const archiveOf = (fix: Fix): (() => void) | null => {
@@ -326,7 +326,7 @@ export function FixesList({
 
   /**
    * The row's action, and beside it the archive box where the fix can be archived. Proven fixes
-   * (`sessionIssues`): the box shows only while the row is hovered, focused or open.
+   *: the box shows only while the row is hovered, focused or open.
    */
   const rowActions = (fix: Fix) => {
     const onArchive = archiveOf(fix);
@@ -533,7 +533,7 @@ export function FixesList({
     className: "min-w-24",
     cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
   };
-  // Proven fixes (`sessionIssues`): the evidence first, no Affects column and no pins under the
+  // Proven fixes: the evidence first, no Affects column and no pins under the
   // title (the Panel names what a fix touches), and the action column only as wide as it needs.
   const proven = model.provenOnly === true;
   const columns: readonly Column<Fix>[] = [
@@ -778,7 +778,7 @@ export function FixesList({
         </div>
       ) : null}
       <Panel
-        // Proven fixes (`sessionIssues`): a click on the page outside the Panel closes it.
+        // Proven fixes: a click on the page outside the Panel closes it.
         closeOnOutsideClick={model.provenOnly === true}
         open={current !== null}
         onOpenChange={(next) => {
@@ -845,7 +845,7 @@ function GroupSection({
   group: FixGroup;
   count: number;
   aside: ReactNode;
-  /** Proven fixes (`sessionIssues`): the tools line points to the Panel's instructions. */
+  /** Proven fixes: the tools line points to the Panel's instructions. */
   proven?: boolean;
   children: ReactNode;
 }) {
@@ -911,7 +911,7 @@ function subtitleOf(fix: Fix, shipped: FixShipped | null): string {
 }
 
 /** The title, and "Shipped in v2.5.0" beside it once `mark_fix_shipped` recorded it (RC-72); unshipped, the title alone, as before. */
-/** Proven fixes (`sessionIssues`): with no pins beside it, the row's title names the tools itself. */
+/** Proven fixes: with no pins beside it, the row's title names the tools itself. */
 function rowTitle(fix: Fix, named: boolean): Pick<Fix, "kind" | "short"> {
   return named ? { kind: fix.kind, short: fix.title } : fix;
 }

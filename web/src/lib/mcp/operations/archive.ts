@@ -15,20 +15,18 @@ import {
 } from "@/lib/views/fixes/archive";
 import { findFix } from "@/lib/views/fixes/select";
 import type { FixesModel } from "@/lib/views/fixes/types";
-import { ISSUE_ARCHIVE_FLAG, issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
 import { mcpActor, mcpEventContext } from "./health";
 import { loadProjectFixes } from "./loop/read";
 
 /**
- * Archive and put back over MCP (`sessionIssues`): what a person does with "Archive" and "Put back"
- * on the issue list and on Fixes. Both tools go through the same writes as the console
- * (`lib/views/fixes/archive.ts`), and refuse with "forbidden", naming the flag, while it is off.
+ * Archive and put back over MCP: what a person does with "Archive" and "Put back" on the issue
+ * list and on Fixes. Both tools go through the same writes as the console
+ * (`lib/views/fixes/archive.ts`).
  * `get_session_issues` and `list_fixes` list the archived items with `includeArchived`.
  */
 
 export interface ArchiveOperationDeps {
   getOrganization: (projectId: string) => Promise<Organization | null>;
-  issueArchiveEnabled: (organization: Organization) => Promise<boolean>;
   setIssueArchived: typeof setIssueArchived;
   setFixArchived: typeof setFixArchived;
   /** The open fixes, to find what an archived fix stands for. */
@@ -39,7 +37,6 @@ export interface ArchiveOperationDeps {
 
 export const defaultArchiveDeps: ArchiveOperationDeps = {
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
-  issueArchiveEnabled: (organization) => issueArchiveEnabled(organization),
   setIssueArchived: (input) => setIssueArchived(input),
   setFixArchived: (input) => setFixArchived(input),
   loadProjectFixes,
@@ -47,23 +44,11 @@ export const defaultArchiveDeps: ArchiveOperationDeps = {
   now: () => new Date(),
 };
 
-/** The refusal with the switch off, as other gated tools say it. */
-export function archiveOff(): McpOperationError {
-  return new McpOperationError(
-    "forbidden",
-    `Archiving is not on for this project (${ISSUE_ARCHIVE_FLAG}).`,
-    { reason: "issue_archive_off" },
-  );
-}
-
-async function requireArchive(deps: ArchiveOperationDeps, projectId: string): Promise<void> {
-  const organization = await deps.getOrganization(projectId);
-  if (!organization) throw notFound("project");
-  if (!(await deps.issueArchiveEnabled(organization))) throw archiveOff();
+async function requireProject(deps: ArchiveOperationDeps, projectId: string): Promise<void> {
+  if (!(await deps.getOrganization(projectId))) throw notFound("project");
 }
 
 function refused(result: Exclude<ArchiveResult, { ok: true }>): McpOperationError {
-  if (result.reason === "forbidden") return archiveOff();
   if (result.reason === "invalid") return invalidParams(result.message);
   return new McpOperationError("conflict", result.message, { reason: result.reason });
 }
@@ -128,11 +113,10 @@ export function archiveOperations(deps: ArchiveOperationDeps = defaultArchiveDep
         archived: z.boolean().describe("true archives the issue; false puts it back."),
       }),
       async execute(ctx, params) {
-        await requireArchive(deps, ctx.projectId);
+        await requireProject(deps, ctx.projectId);
         const ref = issueRefOf(params.issueId);
         const result = await deps.setIssueArchived({
           projectId: ctx.projectId,
-          enabled: true,
           ref,
           archived: params.archived,
           by: mcpActor(ctx.auth, ctx.projectId),
@@ -174,7 +158,7 @@ export function archiveOperations(deps: ArchiveOperationDeps = defaultArchiveDep
         archived: z.boolean().describe("true archives the fix; false puts it back."),
       }),
       async execute(ctx, params) {
-        await requireArchive(deps, ctx.projectId);
+        await requireProject(deps, ctx.projectId);
         const open =
           params.archived && params.fixId.startsWith("session:")
             ? await deps.loadProjectFixes(ctx.projectId)
@@ -182,7 +166,6 @@ export function archiveOperations(deps: ArchiveOperationDeps = defaultArchiveDep
         const ref = fixRefOf(params.fixId, open);
         const result = await deps.setFixArchived({
           projectId: ctx.projectId,
-          enabled: true,
           ref,
           archived: params.archived,
           by: mcpActor(ctx.auth, ctx.projectId),

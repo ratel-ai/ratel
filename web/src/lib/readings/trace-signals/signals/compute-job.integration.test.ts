@@ -30,6 +30,7 @@ import {
 } from "@/lib/readings/trace-signals/signals/compute-job";
 import { awaitedFixes } from "@/lib/readings/trace-signals/signals/data-fixes";
 import {
+  computeOn,
   count,
   type Db,
   jobDeps,
@@ -530,6 +531,7 @@ test("a run that starts while turn events wait to be built says how many, so the
   assert.equal(await unbuiltAtStart(), 33);
   const model = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
     db,
+    computeWindow: computeOn(db),
     getLimits: async () => ({
       agentHealthSignalsShown: Infinity,
       agentHealthEvidenceTurns: 3,
@@ -626,6 +628,7 @@ test("the first run reads a week, says it is early and queues the full one (RC-2
     "production",
     {
       db,
+      computeWindow: computeOn(db),
       getLimits: async () => ({
         agentHealthSignalsShown: Infinity,
         agentHealthEvidenceTurns: 0,
@@ -768,6 +771,7 @@ test("each reading stores its Health score, and the page reads it with the chang
   // A plan that names only two issues: the rest still cost points.
   const model = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 30 }, "production", {
     db,
+    computeWindow: computeOn(db),
     getLimits: async () => ({
       agentHealthSignalsShown: 2,
       agentHealthEvidenceTurns: 0,

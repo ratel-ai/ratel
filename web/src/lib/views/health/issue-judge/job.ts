@@ -30,11 +30,6 @@ import {
   type SweepResult,
 } from "./find";
 import {
-  sessionIssueAgentEnabled,
-  sessionIssueJudgeEnabled,
-  sessionIssueReadsEnabled,
-} from "./gate";
-import {
   HEALTH_FINDING_KIND,
   type InvestigateResult,
   type InvestigationAgent,
@@ -85,18 +80,13 @@ export interface JudgeDeps {
   now?: () => Date;
   model?: TextModel | null;
   organization?: (projectId: string) => Promise<Pick<Organization, "id"> | null>;
-  enabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
   allowContent?: (projectId: string) => Promise<boolean>;
   readSession?: (request: SessionIssueRequest) => Promise<SessionIssueMarks>;
   /** The question engine the check asks through; null, none. Unset: the deployment's, when configured. */
   questions?: ClosedQuestionClient | null;
   dailyBudgetUsd?: number;
-  /** Whether the reads run (`sessionIssueModel`). Unset: the switch, for the project's organization. */
-  readsEnabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
   /** The engine the reads ask through; null, none. Unset: the deployment's, when configured. */
   readQuestions?: ClosedQuestionClient | null;
-  /** Whether the Project Agent investigates (`sessionIssueModel`). Unset: the switch. */
-  agentEnabled?: (organization: Pick<Organization, "id">) => Promise<boolean>;
   /** The agents layer's investigation seam; null, none. Unset: {@link investigationSeams}. */
   agent?: InvestigationAgent | null;
   /** Only check the causes that wait (a finding the agent just recorded): no read, judge or investigation. */
@@ -131,7 +121,7 @@ async function organizationOf(projectId: string): Promise<Pick<Organization, "id
 }
 
 export interface JudgeRunResult {
-  status: "gate_off" | "no_model" | "done";
+  status: "no_model" | "done";
   judged: number;
   refused: number;
   skipped: number;
@@ -139,9 +129,9 @@ export interface JudgeRunResult {
   /** Causes checked on the traces in this run, and how many passed. */
   checked: number;
   supported: number;
-  /** The reads of runs (`sessionIssueModel`), when they ran. */
+  /** The reads of runs, when they ran. */
   reads?: Pick<ReadResult, "status" | "runs" | "flagged" | "fresh" | "cached" | "stored">;
-  /** The Project Agent's investigations (`sessionIssueModel`), when they ran in place of the judge. */
+  /** The Project Agent's investigations, when they ran in place of the judge. */
   investigations?: InvestigateResult;
   /** The proposals of the agent's sweeps asked over the runs, and this run's sweep (content allowed only). */
   found?: Pick<ProveResult, "status" | "stored" | "rejected" | "fresh">;
@@ -151,7 +141,7 @@ export interface JudgeRunResult {
 /**
  * Judge the project's stored session issues: at most ten, in the stated order (`pickIssues`), each
  * with one model call reserved under the organization's daily budget. A refused call is not made
- * and nothing is stored for its issue, so a later run judges it. Behind `sessionIssueModel`.
+ * and nothing is stored for its issue, so a later run judges it. Without a model, nothing is judged.
  */
 export async function judgeSessionIssuesJob(
   projectId: string,
@@ -170,19 +160,17 @@ export async function judgeSessionIssuesJob(
   const config = deps.config ?? getConfig();
   const organization = await (deps.organization ?? organizationOf)(projectId);
   if (deps.checksOnly) {
-    // Queued by the agent's tools: the flag may have gone off since.
-    const agentOn = deps.agentEnabled ?? ((org) => sessionIssueAgentEnabled(org, { config }));
-    if (!organization || !(await agentOn(organization))) return { ...result, status: "gate_off" };
+    // Queued by the agent's tools: only the causes that wait for their check.
     const found = await proveStep(projectId, db, deps);
     if (found) result.found = found;
     await checkAfterAgent(projectId, result, db, deps);
     return result;
   }
-  // First the reads, behind their own switch: they store rows the judge then reads.
-  const reads = await readStep(projectId, organization, db, deps, config);
+  // First the reads: they store rows the judge then reads.
+  const reads = await readStep(projectId, db, deps);
   if (reads) result.reads = reads;
   // The Project Agent investigates in place of the judge's one call, where it can run.
-  const agent = await investigationAgent(organization, deps, config);
+  const agent = await investigationAgent(organization, deps);
   if (agent && organization) {
     // The proposals of the last sweep first: one that passes is investigated in this run.
     const found = await proveStep(projectId, db, deps);
@@ -204,8 +192,6 @@ export async function judgeSessionIssuesJob(
     );
     return result;
   }
-  const enabled = deps.enabled ?? ((org) => sessionIssueJudgeEnabled(org, { config }));
-  if (!(await enabled(organization))) return { ...result, status: "gate_off" };
   const model = deps.model !== undefined ? deps.model : judgeModel(config, deps.environment);
   if (!model) return { ...result, status: "no_model" };
   const picked = pickIssues(
@@ -325,17 +311,14 @@ export async function judgeSessionIssuesJob(
 }
 
 /**
- * The agents layer's seam when the Project Agent investigates here: `sessionIssueModel` on for the
- * organization, the seam filled, and a model for the agent. Null otherwise: the judge runs.
+ * The agents layer's seam when the Project Agent investigates here: an organization, the seam
+ * filled, and a model for the agent. Null otherwise: the judge runs.
  */
 async function investigationAgent(
   organization: Pick<Organization, "id"> | null,
   deps: JudgeDeps,
-  config: Config,
 ): Promise<InvestigationAgent | null> {
   if (!organization) return null;
-  const enabled = deps.agentEnabled ?? ((org) => sessionIssueAgentEnabled(org, { config }));
-  if (!(await enabled(organization))) return null;
   const agent = deps.agent !== undefined ? deps.agent : investigationSeams.agent;
   if (!agent) return null;
   return (await agent.available(organization)) ? agent : null;
@@ -425,19 +408,15 @@ async function checkSignalCauses(
 }
 
 /**
- * The reads of runs (`reads.ts`): only with `sessionIssueModel` on and on a project that allows
- * content; else nothing is read, asked or stored. Best-effort: a failure is logged and the judge
+ * The reads of runs (`reads.ts`): only on a project that allows content; else nothing is read,
+ * asked or stored. Best-effort: a failure is logged and the judge
  * goes on.
  */
 async function readStep(
   projectId: string,
-  organization: Pick<Organization, "id"> | null,
   db: Db,
   deps: JudgeDeps,
-  config: Config,
 ): Promise<JudgeRunResult["reads"] | null> {
-  const enabled = deps.readsEnabled ?? ((org) => sessionIssueReadsEnabled(org, { config }));
-  if (!(await enabled(organization))) return null;
   const allowContent = await (deps.allowContent ?? ((id) => contentOptIn(id, db)))(projectId);
   if (!allowContent) return null;
   try {
@@ -561,18 +540,16 @@ export interface EnqueueJudgeDeps {
   db?: Db;
   config?: Config;
   environment?: string;
-  enabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
   modelAvailable?: () => boolean;
-  /** Whether the reads are on (`sessionIssueModel`), and whether a question engine is configured. */
-  readsEnabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
+  /** Whether a question engine is configured, for the reads. */
   questionsAvailable?: () => boolean;
-  /** Whether the Project Agent investigates (`sessionIssueModel` and a model for the agent). */
+  /** Whether the Project Agent investigates (a model for the agent). */
   agentAvailable?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
 }
 
 /**
- * Queue one judge run after a signal run stored the issues: only with `sessionIssueModel` on and a
- * model configured, and not while one is already waiting or running for the project.
+ * Queue one judge run after a signal run stored the issues: only with a model or a question engine
+ * configured, and not while one is already waiting or running for the project.
  */
 export async function enqueueIssueJudge(
   projectId: string,
@@ -580,19 +557,14 @@ export async function enqueueIssueJudge(
   deps: EnqueueJudgeDeps = {},
 ): Promise<boolean> {
   const config = deps.config ?? getConfig();
-  const enabled = deps.enabled ?? ((org) => sessionIssueJudgeEnabled(org, { config }));
   const available = deps.modelAvailable ?? (() => judgeModel(config, deps.environment) !== null);
   const investigating = await (
     deps.agentAvailable ??
-    (async (org) => (await investigationAgent(org, { config }, config).catch(() => null)) !== null)
+    (async (org) => (await investigationAgent(org, { config }).catch(() => null)) !== null)
   )(organization);
-  const judging = investigating || ((await enabled(organization)) && available());
-  // The reads run in the same job: queued for them alone when the judge is off.
-  const readsEnabled = deps.readsEnabled ?? ((org) => sessionIssueReadsEnabled(org, { config }));
-  const reading =
-    !judging &&
-    (await readsEnabled(organization)) &&
-    (deps.questionsAvailable ?? questionsConfigured)();
+  const judging = investigating || available();
+  // The reads run in the same job: queued for them alone when nothing judges.
+  const reading = !judging && (deps.questionsAvailable ?? questionsConfigured)();
   if (!judging && !reading) return false;
   return queueJudgeJob(projectId, ["queued", "running"], {}, deps.db ?? getDb());
 }

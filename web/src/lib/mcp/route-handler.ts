@@ -22,10 +22,6 @@ import {
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { describeCaller } from "@/lib/mcp/operations/scope";
-import {
-  type SessionIssueTools,
-  sessionIssueToolsForCaller,
-} from "@/lib/mcp/operations/session-issue-tools";
 import { mcpOrigin, mcpResourceMetadataUrl } from "@/lib/mcp/public-origin";
 import { createRatelMcpServer } from "@/lib/mcp/server";
 import { toolStage } from "@/lib/mcp/stages";
@@ -135,8 +131,6 @@ export interface McpRouteDeps {
   mcpApps?: (auth: McpAuthContext, options?: McpAppsFlagOptions) => Promise<boolean>;
   /** `evals`, for this caller: whether the Ratel sandbox tools and the eval tools exist. */
   evals?: (auth: McpAuthContext) => Promise<boolean>;
-  /** `sessionIssues` and `sessionIssueModel`, for this caller: which session issue tools exist. */
-  sessionIssueTools?: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
   now?: () => number;
@@ -493,15 +487,8 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [evals, sessionIssueTools] = await Promise.all([
-    (deps.evals ?? evalsForCaller)(auth),
-    (deps.sessionIssueTools ?? sessionIssueToolsForCaller)(auth),
-  ]);
-  const registry = buildRequestRegistry({
-    evals,
-    sessionIssues: sessionIssueTools.sessionIssues,
-    issueArchive: sessionIssueTools.issueArchive,
-  });
+  const evals = await (deps.evals ?? evalsForCaller)(auth);
+  const registry = buildRequestRegistry({ evals });
   const server = createRatelMcpServer({
     auth,
     registry,

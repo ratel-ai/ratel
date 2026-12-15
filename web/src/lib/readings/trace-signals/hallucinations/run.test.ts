@@ -45,7 +45,6 @@ function harness(
     (a, b) => a.endedAt.getTime() - b.endedAt.getTime() || (a.id < b.id ? -1 : 1),
   );
   const deps: HallucinationRunDeps = {
-    enabled: async () => true,
     listPage: async (_projectId, range, _db, limit = 500) => {
       const from = range.after ? ordered.findIndex((turn) => turn.id === range.after!.id) + 1 : 0;
       const page = ordered.slice(from, from + limit);
@@ -261,24 +260,6 @@ test("a tool whose error said it does not exist, but that worked elsewhere in th
   ]);
   const { run } = harness(turns, { errors: { merge_tasks: "Unknown tool: merge_tasks" } });
   assert.equal((await run())?.stored.findings, 0);
-});
-
-test("switched off, the reading loads nothing and writes nothing", async () => {
-  const turns = signalTurns([fresh({ session: "a" }).invoke("entity_lookup")]);
-  const { store, run } = harness(
-    turns,
-    { requested: { entity_lookup: "get_task" } },
-    { enabled: async () => false },
-  );
-  assert.equal(await run(), null);
-  assert.deepEqual([store.loads, store.writes], [0, 0]);
-  // A switch that cannot be decided is off.
-  const failing = harness(
-    turns,
-    {},
-    { enabled: async () => Promise.reject(new Error("flags down")) },
-  );
-  assert.equal(await failing.run(), null);
 });
 
 test("over the time budget, nothing is written", async () => {

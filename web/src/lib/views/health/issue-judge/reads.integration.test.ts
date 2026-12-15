@@ -23,7 +23,7 @@ import { listReadRuns, READ_MAX_ASKS, READ_MAX_RUNS } from "./reads";
 
 /**
  * The reads of runs (RC-2069) over the session issues demo, with a fake question engine: behind
- * `sessionIssueModel` and the project's content rule, failed runs first, under the cap, answers
+ * the project's content rule, failed runs first, under the cap, answers
  * cached, a question stored only past both bounds, listed from storage outside the Pareto, and
  * archived and put back like any stored issue. No live model is called.
  */
@@ -86,18 +86,12 @@ function engine() {
   return { client, asks: () => asks, calls: () => calls, firstContents };
 }
 
-const runJob = (
-  db: Db,
-  client: ClosedQuestionClient,
-  over: { reads?: boolean; content?: boolean } = {},
-) =>
+const runJob = (db: Db, client: ClosedQuestionClient, over: { content?: boolean } = {}) =>
   judgeSessionIssuesJob(PROJECT_ID, {
     db,
     now: () => NOW,
     organization: async () => ORG,
-    // The judge itself is off: only the reads run.
-    enabled: async () => false,
-    readsEnabled: async () => over.reads ?? true,
+    // No judge model: only the reads run.
     allowContent: async () => over.content ?? true,
     readQuestions: client,
     model: null,
@@ -110,14 +104,12 @@ const readRows = async (client: PGlite) =>
     )
   ).rows;
 
-test("with the switch off, or content not allowed, nothing is asked and nothing is stored", async () => {
+test("with content not allowed, nothing is asked and nothing is stored", async () => {
   const { client, db } = await seeded();
-  for (const over of [{ reads: false }, { content: false }]) {
-    const fake = engine();
-    const result = await runJob(db, fake.client, over);
-    assert.equal(result.reads, undefined);
-    assert.equal(fake.calls(), 0);
-  }
+  const fake = engine();
+  const result = await runJob(db, fake.client, { content: false });
+  assert.equal(result.reads, undefined);
+  assert.equal(fake.calls(), 0);
   assert.deepEqual(await readRows(client), []);
 });
 
@@ -217,7 +209,7 @@ test("the row is listed from storage at Hypothesis outside the Pareto, and archi
   };
   const ref = { kind: "session_issue" as const, issueKind: MODEL_READ_KIND, subjectKey: DONE!.id };
   const archived = await setIssueArchived(
-    { projectId: PROJECT_ID, ref, archived: true, enabled: true, by: "user_1", now: NOW },
+    { projectId: PROJECT_ID, ref, archived: true, by: "user_1", now: NOW },
     deps,
   );
   assert.equal(archived.ok, true, JSON.stringify(archived));
@@ -228,7 +220,7 @@ test("the row is listed from storage at Hypothesis outside the Pareto, and archi
     [row!.id],
   );
   const back = await setIssueArchived(
-    { projectId: PROJECT_ID, ref, archived: false, enabled: true, by: "user_1", now: NOW },
+    { projectId: PROJECT_ID, ref, archived: false, by: "user_1", now: NOW },
     deps,
   );
   assert.equal(back.ok, true);
@@ -242,7 +234,6 @@ test("the row is listed from storage at Hypothesis outside the Pareto, and archi
       projectId: PROJECT_ID,
       ref: { ...ref, subjectKey: "not_a_question" },
       archived: true,
-      enabled: true,
       by: "user_1",
       now: NOW,
     },

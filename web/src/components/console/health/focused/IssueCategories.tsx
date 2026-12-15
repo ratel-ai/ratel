@@ -41,7 +41,7 @@ import { settle } from "@/lib/views/quality/suggestions";
 
 /**
  * A category as the section draws it: a level of the Health score, or one of Ratel's groups
- * (`sessionIssues`), which may also list session issues that have a proven fix.
+ *, which may also list session issues that have a proven fix.
  */
 export type ShownCategory = Omit<IssueCategory, "level"> & {
   level: string;
@@ -53,11 +53,11 @@ export type ShownCategory = Omit<IssueCategory, "level"> & {
 interface IssueCategoriesProps {
   projectId: string;
   categories: readonly ShownCategory[];
-  /** The Pareto in one sentence above the list (`sessionIssues`); absent today. */
+  /** The Pareto in one sentence above the list; absent today. */
   sentence?: string | null;
-  /** The Pareto as a callout, in place of the sentence when given (`sessionIssues`). */
+  /** The Pareto as a callout, in place of the sentence when given. */
   lead?: ParetoLead | null;
-  /** The rows the sentence names, by row key, marked "Fix first" (`sessionIssues`). */
+  /** The rows the sentence names, by row key, marked "Fix first". */
   fixFirst?: readonly string[];
   /** Every issue that counts is known, so an empty category is a healthy one. */
   complete: boolean;
@@ -78,17 +78,17 @@ interface IssueCategoriesProps {
   /** The reading is early (RC-225): the list is as of now, more may come. */
   calculating?: { progress: EarlyProgress | null } | null;
   /**
-   * `sessionIssues`: each row and its Panel can archive it, with Undo,
+   * Each row and its Panel can archive it, with Undo,
    * and "Archived (N)" under the list puts it back. Null or left out, nothing of archiving shows.
    */
   archive?: { archived: ArchivedIssuesModel; now: string; count: number } | null;
-  /** An issue's traces right under what to do in its Panel (`sessionIssues`); left out, as today. */
+  /** An issue's traces right under what to do in its Panel; left out, as today. */
   tracesFirst?: boolean;
-  /** The Panel closes on a click on the page outside it (`sessionIssues`); left out, only its close button does. */
+  /** The Panel closes on a click on the page outside it; left out, only its close button does. */
   closeOnOutsideClick?: boolean;
   /**
-   * With `sessionIssues`, what only a model can find, under the groups: the questions a model
-   * read and the issues Ratel's agent found (`sessionIssueModel`), as the
+   * What only a model can find, under the groups: the questions a model
+   * read and the issues Ratel's agent found, as the
    * Session issues page listed them. Null or left out, neither shows.
    */
   byModels?: {
@@ -553,7 +553,7 @@ function SessionFixTable({
   );
 }
 
-/** The last column of a list with `sessionIssues`: the archive box; on a phone the Panel has it. */
+/** The last column of a list that archives: the archive box; on a phone the Panel has it. */
 function archiveColumn<T>(
   onArchive: (row: T) => void,
   marker: "data-issue-archive" | "data-session-fix-archive",

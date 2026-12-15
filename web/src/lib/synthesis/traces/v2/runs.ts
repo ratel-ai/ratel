@@ -51,19 +51,12 @@ export interface RunRow {
 /** Characters of the ask a row keeps; the cell truncates further, the tooltip shows this. */
 const MAX_TITLE = 240;
 
-export function toRunRow(
-  summary: TraceSummaryView,
-  details?: RunDetails,
-  /** The `unifiedRunStatus` switch: decide the status with the shared rule ({@link unifiedRunStatus}). */
-  unified = false,
-): RunRow {
+export function toRunRow(summary: TraceSummaryView, details?: RunDetails): RunRow {
   const ask = details?.prompt?.replace(/\s+/g, " ").trim() || null;
   const hasRoot = details?.hasRoot ?? true;
   return {
     id: summary.traceId,
-    status: unified
-      ? unifiedRunStatus(summary, hasRoot)
-      : runStatus(summary.statusCode, summary.errorCount, hasRoot),
+    status: runStatus(summary, hasRoot),
     title: ask ? clip(ask, MAX_TITLE) : humanSpanName(summary.rootName),
     titleIsAsk: ask !== null,
     startedAt: summary.startedAt,
@@ -80,21 +73,12 @@ export function toRunRow(
 }
 
 /**
- * A run failed when its root did or any of its steps did. Without its
- * top-level span it has not reported an end, so it is incomplete rather than
- * completed.
- */
-export function runStatus(rootStatusCode: number, errorCount: number, hasRoot = true): RunStatus {
-  if (rootStatusCode === 2 || errorCount > 0) return "failed";
-  return hasRoot ? "completed" : "incomplete";
-}
-
-/**
  * A listed run's status by the shared failed-run rule (`runStatusOf`, RP-1797): failed when its
  * root span failed or its last model call failed, not when only a step it recovered from did.
- * A list row knows no cut-off, so a run that is neither failed nor incomplete reads completed.
+ * Without its top-level span it has not reported an end, so it is incomplete. A list row knows
+ * no cut-off, so a run that is neither failed nor incomplete reads completed.
  */
-export function unifiedRunStatus(
+export function runStatus(
   run: Pick<TraceSummaryView, "statusCode" | "rootFailed" | "lastModelCallFailed">,
   hasRoot = true,
 ): RunStatus {

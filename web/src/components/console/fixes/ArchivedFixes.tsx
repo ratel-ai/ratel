@@ -4,7 +4,7 @@ import { setFixArchivedAction } from "@/app/(console)/project/[projectId]/improv
 import { ArchivedList } from "@/components/console/archive/ArchivedList";
 import type { ArchivedFix } from "@/lib/views/fixes/archived";
 
-/** Fixes' "Archived (N)": every kind of archived fix, with "Unarchive" (`sessionIssues`). */
+/** Fixes' "Archived (N)": every kind of archived fix, with "Unarchive". */
 export function ArchivedFixes({
   projectId,
   archived,

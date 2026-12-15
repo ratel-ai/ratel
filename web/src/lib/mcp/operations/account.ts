@@ -48,44 +48,8 @@ import { budgetLine, type RunBudget } from "@/lib/views/quality/run-menu";
  */
 const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   {
-    key: "rankingCatalogDrift",
-    note: "adaptive ranking warns only about tools a published catalog dropped, and prunes them on rebuild",
-  },
-  {
     key: "mcpApps",
     note: "this MCP server publishes interactive ui:// views (MCP Apps) and points its tools at them",
-  },
-  {
-    key: "sentimentAnalysis",
-    note: "The console's Sentiment analysis page under Traces, and task completion with its root causes on Agent health. No tool reads them yet.",
-  },
-  {
-    key: "hallucinationDetection",
-    note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
-  },
-  {
-    key: "sessionIssues",
-    note: "Session issues, read from stored traces by rules: Agent health lists its issues and the session issues with a proven fix in Ratel's groups; Fixes lists only changes with proof in the traces, and a fix marked applied is measured before and since; a person can archive an issue or a fix and put it back; task completion reads a run that ended without an answer as failed. get_session_issues, list_fixes, get_fix, set_issue_archived and set_fix_archived read it. No model call.",
-  },
-  {
-    key: "sessionIssueModel",
-    note: "A model supports the session issues after the signal run: Ratel's Project Agent investigates them where it has its model (record_issue_finding, propose_session_issue), one model call judges them elsewhere, and both ask yes or no questions of runs on projects that allow content. A cause shows only after its check on the traces passes. Nothing runs without a model.",
-  },
-  {
-    key: "unifiedRunStatus",
-    note: "one failed-run rule (the root span failed, or the last model call failed) for list_traces, get_run_stats, the Runs page and Agent health; get_run_stats adds runsWithFailedSpan",
-  },
-  {
-    key: "healthFixedWindow",
-    note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
-  },
-  {
-    key: "agentConnect",
-    note: "ratel connect: single-use connect codes minted in the console, the device flow approved on /connect, and GET /init.sh, which write a project's ingest key into .env. No tool mints a code: it is a credential shown only to a person.",
-  },
-  {
-    key: "piiRedaction",
-    note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
   },
   {
     key: "rqlClickhouse",
@@ -193,7 +157,7 @@ export function accountOperations(deps: AccountOperationDeps = defaultAccountDep
       domain: "account",
       title: "Feature flag status",
       description:
-        "The deployment's feature switches and whether each is on: the eval gate, adaptive ranking's catalog drift and MCP Apps views. A switched-off surface refuses with forbidden and names its switch; an empty result from any other tool means there is no data.",
+        "The deployment's feature switches and whether each is on: the eval gate, MCP Apps views and RQL on ClickHouse. A switched-off surface refuses with forbidden and names its switch; an empty result from any other tool means there is no data.",
       keywords: ["flags", "enabled", "disabled", "feature access"],
       scope: "project",
       mutates: false,

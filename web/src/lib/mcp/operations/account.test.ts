@@ -282,39 +282,21 @@ test("get_flag_status reports each switch as the flags port decides it for this 
   const result = await run("get_flag_status", {
     featureEnabled: async (flag, subject) => {
       asked.push([flag, subject]);
-      return flag === "rankingCatalogDrift";
+      return flag === "rqlClickhouseShadow";
     },
   });
   const flags = result.data.flags as { key: string; enabled: boolean }[];
   assert.deepEqual(
     flags.map(({ key, enabled }) => [key, enabled]),
     [
-      ["rankingCatalogDrift", true],
       ["mcpApps", false],
-      ["sentimentAnalysis", false],
-      ["hallucinationDetection", false],
-      ["sessionIssues", false],
-      ["sessionIssueModel", false],
-      ["unifiedRunStatus", false],
-      ["healthFixedWindow", false],
-      ["agentConnect", false],
-      ["piiRedaction", false],
       ["rqlClickhouse", false],
-      ["rqlClickhouseShadow", false],
+      ["rqlClickhouseShadow", true],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
   assert.deepEqual(asked, [
-    ["rankingCatalogDrift", subject],
     ["mcpApps", subject],
-    ["sentimentAnalysis", subject],
-    ["hallucinationDetection", subject],
-    ["sessionIssues", subject],
-    ["sessionIssueModel", subject],
-    ["unifiedRunStatus", subject],
-    ["healthFixedWindow", subject],
-    ["agentConnect", subject],
-    ["piiRedaction", subject],
     ["rqlClickhouse", subject],
     ["rqlClickhouseShadow", subject],
   ]);

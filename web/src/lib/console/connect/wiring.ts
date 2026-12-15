@@ -4,7 +4,6 @@ import { apiKeyCreationRefusal } from "@/lib/platform/api-key-creation";
 import { keepApiKeySecret } from "@/lib/platform/api-key-secrets";
 import { generateApiKey } from "@/lib/platform/api-keys";
 import { BASE_URL } from "@/lib/platform/app-config";
-import { featureEnabled, featureOffForAll } from "@/lib/platform/experimental-features";
 import { getLogger } from "@/lib/platform/logger";
 import {
   createApiKey,
@@ -16,7 +15,7 @@ import { getSessionContext } from "@/lib/platform/session";
 import { supportSessionActingAs } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import type { ConnectConsoleDeps } from "./console";
-import type { ConnectLimiters, ConnectProject, ConnectRouteDeps } from "./handlers";
+import type { ConnectLimiters, ConnectRouteDeps } from "./handlers";
 import {
   decideDevice,
   findConnectGrantBySecret,
@@ -27,7 +26,7 @@ import {
   releaseConnectGrant,
 } from "./queries";
 
-/** The real effects of `ratel connect`: the database, the key path, the switch, the limits. */
+/** The real effects of `ratel connect`: the database, the key path, the limits. */
 
 const logger = getLogger("connect");
 
@@ -43,18 +42,10 @@ const LIMITERS: ConnectLimiters = {
   tokenPerDevice: createTokenBucketRateLimiter({ limitPerMinute: 20, burst: 6 }),
 };
 
-const enabledFor = (project: ConnectProject) =>
-  featureEnabled("agentConnect", {
-    organizationId: project.organizationId,
-    projectId: project.id,
-  });
-
 export function connectRouteDeps(): ConnectRouteDeps {
   return {
     now: () => new Date(),
     baseUrl: BASE_URL,
-    offForAll: () => featureOffForAll("agentConnect"),
-    enabledFor,
     findBySecret: (hash, kind) => findConnectGrantBySecret(hash, kind),
     lock: (hash, kind, input) => lockConnectGrant(hash, kind, input),
     release: (grant) => releaseConnectGrant(grant),
@@ -105,7 +96,6 @@ export function connectConsoleDeps(): ConnectConsoleDeps {
     },
     currentUserId: async () => (await getSessionContext())?.user.externalId ?? null,
     actingAs: () => supportSessionActingAs(),
-    enabledFor,
     keyCreationRefusal: (organizationId, projectId) =>
       apiKeyCreationRefusal(organizationId, projectId),
     insert: (input) => insertConnectGrant(input),

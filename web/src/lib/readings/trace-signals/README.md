@@ -6,8 +6,8 @@ walks the ledger's closed turns through the detectors, builds claims and persist
 **workflows** are the recurring tool sequences mined from those turns, named by a model when a
 key is set and placed by the judge; **self-corrections** are the moments the agent backtracked
 inside a turn, stored per turn and read as issues by the run; **outcomes** are what each turn,
-session and task came to, read behind the `sentimentAnalysis` switch; **hallucinations** are what
-the agent made up, read by rules behind the `hallucinationDetection` switch. Everything here is derived data:
+session and task came to; **hallucinations** are what the agent made up, read by rules.
+Everything here is derived data:
 the next run rewrites it, and nothing stores query text, error text or an end-user id.
 
 | Folder | Holds | Writes |
@@ -15,9 +15,9 @@ the next run rewrites it, and nothing stores query text, error text or an end-us
 | `signals/` | the detectors (`detect-*`), accumulators, pairs, prerequisites, journey and flow models, the OpenTelemetry facts, the compute pass (`compute.ts`, `compute-job.ts`), the run and signal queries, the analysis context a run reads besides turns | `trace_signal_runs`, `trace_signals`, `trace_turns.workflow_id` |
 | `workflows/` | mining (`itemsets`, `mine`, `assign`, `order`, `health`, `detect`), placement (`place`), model names (`label*`), judge decisions (`decide*`) | `trace_workflow_labels`, `trace_workflow_verdicts`, `trace_workflow_insights` |
 | `self-corrections/` | the one definition of a retry, switch, give-up, repeated search or repeated ask (`detect`), reply phrases, the per-run reading (`run`, `run-job`, `run-queries`) | `trace_self_corrections` |
-| `outcomes/` | Sentiment analysis's reading, run with each signal run when `sentimentAnalysis` is on for the project's organization: the rule layer reads the trace (`read`, `followed`, `search-runs`, `error-cause`, `tasks`, `rows`, `run`, `run-job`, `run-queries`, `summary`); the model layer puts closed questions about the person's words to an edition's question engine (`questions`, `task-question`, `question-content`, `ask`, `ask-queries`, `model-read`, `reply-reading`, `text-queries`), capped per run and cached by content in `trace_workflow_verdicts`; `fusion` sets the result. `gate.ts` and `questions-gate.ts` are the switch (the page's and the job's). The questions go to an edition's own engine (`composition.closedQuestions`) while it is configured, else to the decision vendor (`decisions/closed-questions.ts`); with neither, nothing is asked and the rows are the rules' and the sentiment lexicon's | `trace_turn_outcomes`, `trace_session_outcomes`, `trace_task_outcomes` |
-| `hallucinations/` | Hallucination detection's reading, run with each signal run when `hallucinationDetection` is on for the project's organization. Rules, no model call and no settings (rule version 3; a new version makes the next reading rewrite its window and drop older rows elsewhere, as the outcome reading does), except `done_but_person_says_not`, which stands on the outcome reading's model answer and is shown as not checked where no model read the window (`views/health/hallucinations/page-model.ts`, `uncheckedKinds`): `detect` reads a turn's steps with their error text (`error-shapes`), the tool each call asked for and the reply (`claims`, `action-class`) into seven kinds in three groups (`kinds`): `unknown_tool`, `tool_rerouted`, `tool_action_changed`; `unknown_reference`, `value_not_allowed`; `claimed_done_after_failure`, `done_but_person_says_not` (a reply that claims completion on a turn the outcome reading stored as `false_success`: a model read the reply as saying done over a failed trace). A runtime's wrapper around a tool's error ("Error executing tool X: …") is read past, and a claim is read only from statements, not questions, conditions or instructions. `run` pages the window, learns aliases (a requested name that ran as one tool in 3 sessions and 5 calls and worked 90% of the time is a name, not a hallucination; kept in the run summary, `summary.hallucinations.aliases`) and replaces the window's rows (what each group could check is the page's read, `views/health/hallucinations/page-queries.ts`) (`run-queries`, `run-job`). A reading that runs out of the run's time writes nothing and marks the run summary `hallucinations: { partial: true }`; the pages then read the last full check and say a newer one was cut short. `gate.ts` is the switch (the page's, the rail's and the job's) | `trace_hallucinations` |
-| root | the view-model vocabulary the signals are stored in (`view.ts`), a turn's calls as the readings walk them (`step-calls.ts`), claims and their templates (with the shared figures, `figures.ts`), the Health score and its pillar math (`health-score.ts`, `health-outcomes.ts`, `health-pillars.ts`), the `healthFixedWindow` switch (`health-fixed-window.ts`: a slow task against the other tasks, calls work as the span tools count failures), setup facts, the sweep policy and service, how much of its window a reading covers (`coverage.ts`), `schema.ts`, `register.ts` | — |
+| `outcomes/` | Sentiment analysis's reading, run with each signal run: the rule layer reads the trace (`read`, `followed`, `search-runs`, `error-cause`, `tasks`, `rows`, `run`, `run-job`, `run-queries`, `summary`); the model layer puts closed questions about the person's words to an edition's question engine (`questions`, `task-question`, `question-content`, `ask`, `ask-queries`, `model-read`, `reply-reading`, `text-queries`), capped per run and cached by content in `trace_workflow_verdicts`; `fusion` sets the result. The questions go to an edition's own engine (`composition.closedQuestions`) while it is configured, else to the decision vendor (`decisions/closed-questions.ts`); with neither, nothing is asked and the rows are the rules' and the sentiment lexicon's | `trace_turn_outcomes`, `trace_session_outcomes`, `trace_task_outcomes` |
+| `hallucinations/` | Hallucination detection's reading, run with each signal run. Rules, no model call and no settings (rule version 3; a new version makes the next reading rewrite its window and drop older rows elsewhere, as the outcome reading does), except `done_but_person_says_not`, which stands on the outcome reading's model answer and is shown as not checked where no model read the window (`views/health/hallucinations/page-model.ts`, `uncheckedKinds`): `detect` reads a turn's steps with their error text (`error-shapes`), the tool each call asked for and the reply (`claims`, `action-class`) into seven kinds in three groups (`kinds`): `unknown_tool`, `tool_rerouted`, `tool_action_changed`; `unknown_reference`, `value_not_allowed`; `claimed_done_after_failure`, `done_but_person_says_not` (a reply that claims completion on a turn the outcome reading stored as `false_success`: a model read the reply as saying done over a failed trace). A runtime's wrapper around a tool's error ("Error executing tool X: …") is read past, and a claim is read only from statements, not questions, conditions or instructions. `run` pages the window, learns aliases (a requested name that ran as one tool in 3 sessions and 5 calls and worked 90% of the time is a name, not a hallucination; kept in the run summary, `summary.hallucinations.aliases`) and replaces the window's rows (what each group could check is the page's read, `views/health/hallucinations/page-queries.ts`) (`run-queries`, `run-job`). A reading that runs out of the run's time writes nothing and marks the run summary `hallucinations: { partial: true }`; the pages then read the last full check and say a newer one was cut short | `trace_hallucinations` |
+| root | the view-model vocabulary the signals are stored in (`view.ts`), a turn's calls as the readings walk them (`step-calls.ts`), claims and their templates (with the shared figures, `figures.ts`), the Health score and its pillar math (`health-score.ts`, `health-outcomes.ts`, `health-pillars.ts`: calls work counts failed calls as the span tools do), setup facts, the sweep policy and service, how much of its window a reading covers (`coverage.ts`), `schema.ts`, `register.ts` | — |
 
 **How a run happens.** `compute_trace_signals` is enqueued three ways: the daily sweep
 (`trace_signal_sweep`, an after-step of the drain, least-recently-run first; it follows a first
@@ -122,12 +122,11 @@ reading), `enqueueFixDrafts` (fix drafts, `views/fix-drafts`) and `enqueueTaskSc
 scores, `views/task-scorers`); unset, a run queues nothing
 after itself, and a failed enqueue never fails the run. `storeSessionIssues`
 (`views/health/session-issues`) is a step and not a queue: after the run is persisted it writes
-the run's window as session issues, behind `sessionIssues`; unset or
-off nothing is read or written, a failure is logged and the run stands, and a run over its time
-budget skips it.
+the run's window as session issues; unset, nothing is read or written, a failure is logged and
+the run stands, and a run over its time budget skips it.
 
 **Where things live.** `signals/compute-job.ts` has no flag gate: the follow-on enqueues are
-seams, and the outcome reading runs only with `sentimentAnalysis` on (`outcomesEnabled`).
+seams, and the outcome and hallucination readings run with each signal run.
 `signals/analysis-context.ts` is the L4 half of the signals ledger; the closed-turn readers are
 `lib/ledger/closed-turns.ts`. `sweep-service.ts` has no gate and reads no organization.
 `workflows/decide-job.ts` uses OpenAI only, with the corpus from the runtime catalog. The page read models (`page-model*`, `page-state*`, `tiles`, `flow-*`, `issue-examples`,
@@ -135,20 +134,14 @@ seams, and the outcome reading runs only with `sentimentAnalysis` on (`outcomesE
 `lib/views/health`; `turn-detail*`, `turn-linked` and `linked-copy.test` (the turn page of
 Traces) are `lib/views/traces`.
 
-In `outcomes/`: the switch (`gate.ts`, `questions-gate.ts`) is the core's `sentimentAnalysis`,
-read through `featureEnabled`; `run-job.ts` takes the engine from `composition.closedQuestions`
+In `outcomes/`: `run-job.ts` takes the engine from `composition.closedQuestions`
 while it is configured, else the decision vendor through `decisions/closed-questions.ts`; the
 limits of `ask.ts`, `question-content.ts` and `search-runs.ts` are `traceOutcomes.*` in
-`web/src/config.ts`; `switch.integration.test.ts` runs the job with the switch off and on. The
-page files (`page-*`, `overview`, `example`, `completion-card`) are `lib/views/traces/sentiment`
+`web/src/config.ts`. The model layer runs only with a configured engine and room under its
+cap; without them the rows are rule-only and nothing is sent. The page files (`page-*`, `overview`, `example`, `completion-card`) are `lib/views/traces/sentiment`
 and `lib/views/health/root-causes`.
 
-In `hallucinations/`: the switch (`gate.ts`) is the core's `hallucinationDetection`, read
-through `featureEnabled`; `switch.integration.test.ts` runs the job behind the real gate with
-`FF_HALLUCINATION_DETECTION` unset, `0` and `1`. The reading needs no core gate of its own:
-`run.ts` asks its `enabled` dep first and returns null, so with the switch off nothing is loaded
-or written.
-The page files (`page-*`, `paths`, `rate-card`, `turn-markers`) are `lib/views/health/hallucinations`.
+In `hallucinations/`: the page files (`page-*`, `paths`, `rate-card`, `turn-markers`) are `lib/views/health/hallucinations`.
 
 **Where the events come from.** Each read of `trace_events` here reads ClickHouse when the
 telemetry reads go there (`telemetryReadStore`, ADR-0025), and runs its Postgres query as before

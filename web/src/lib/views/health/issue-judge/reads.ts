@@ -33,8 +33,8 @@ import { reserveJudgeCall, settleJudgeCall } from "./store";
  * (`trace_workflow_verdicts`), under the organization's daily budget. Runs that failed or ended
  * without an answer are asked first, then a sample of the others. A question true in at least 5
  * sessions and 5% of the runs answered becomes a stored issue (`trace_session_issues`, kind
- * `model_read`, subject the question's id) at tier Hypothesis, with no cause and no fix. Behind
- * `sessionIssueModel`, for projects that allow content only: the job checks both before reading.
+ * `model_read`, subject the question's id) at tier Hypothesis, with no cause and no fix. For
+ * projects that allow content only: the job checks it before reading.
  *
  * PRIVACY: content is built in memory and sent; the cache keeps hashes and answers, and the stored
  * row keeps the counts and session ids only.
@@ -259,7 +259,7 @@ export interface ReadResult {
 
 /**
  * Read the window's runs with the four questions and store the ones that pass. The caller has
- * checked `sessionIssueModel` and that the project allows content. Refused by the budget, or with
+ * checked that the project allows content. Refused by the budget, or with
  * no engine, nothing is asked or stored: a later run reads them.
  */
 export async function readRuns(projectId: string, deps: ReadDeps): Promise<ReadResult> {

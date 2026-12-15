@@ -59,7 +59,7 @@ function FocusedReading(props: SummaryViewProps) {
         imports={imports}
         score={score}
       />
-      {/* Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to, right above the issues. */}
+      {/* What the window's tasks came to, with the hallucination rate, right above the issues. */}
       {props.taskCompletion ? (
         <TaskCompletionRow card={props.taskCompletion} hallucinations={props.hallucinationRate} />
       ) : props.hallucinationRate ? (
@@ -73,8 +73,8 @@ function FocusedReading(props: SummaryViewProps) {
           completed={model.tiles.find((tile) => tile.key === "completed") ?? null}
         />
       ) : null}
-      {/* Behind `sessionIssues`: the same Issues, under Ratel's groups, with the Pareto in one sentence and
-          the session issues that have a proven fix; no Session issues section or page. Off, as today. */}
+      {/* The same Issues, under Ratel's groups, with the Pareto in one sentence and the session issues
+          that have a proven fix; no Session issues section or page. A failed read shows the two sections. */}
       {props.oneIssueList ? (
         (() => {
           const grouped = groupedIssues(rows, score, props.oneIssueList);
@@ -147,7 +147,7 @@ function FocusedReading(props: SummaryViewProps) {
             dismissed={model.dismissed ?? []}
             calculating={score && model.earlyReading ? { progress } : null}
           />
-          {/* Behind `sessionIssues`: what goes wrong inside sessions, under the issues, with the way to its page. */}
+          {/* What goes wrong inside sessions, under the issues, with the way to its page. */}
           {props.sessionIssues ? <SessionIssuesSummary model={props.sessionIssues} /> : null}
         </>
       )}

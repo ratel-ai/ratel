@@ -18,7 +18,6 @@ import {
 import { listOpenSignals } from "@/lib/readings/trace-signals/signals/queries";
 import { loadWorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide-queries";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
-import { provenFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { fixSeams } from "@/lib/views/fixes/seams";
 import type { FixesModel } from "@/lib/views/fixes/types";
@@ -273,8 +272,8 @@ export async function loadTaskExamples(
 
 /**
  * Fixes' open fixes (its one model, `loadFixes`), so a task counts and lists
- * the fixes its link lands on. Null when they could not be read: the task
- * pages then fall back to the drafts on the task's tools.
+ * the fixes its link lands on. Fixes states changes from the traces alone, so
+ * when they could not be read, none is listed.
  */
 export async function loadTaskFixes(
   projectId: string,
@@ -284,14 +283,12 @@ export async function loadTaskFixes(
     organization: Organization;
     topics: false;
   }) => Promise<Pick<FixesModel, "open">> = loadFixes,
-  provenOnly: (organization: Organization) => Promise<boolean> = provenFixesEnabled,
-): Promise<readonly TaskFixLike[] | null> {
+): Promise<readonly TaskFixLike[]> {
   const fixes = await fallback(
     projectId,
     "tasks_fixes",
     null as readonly TaskFixLike[] | null,
     async () => (await load({ projectId, organization, topics: false })).open,
   );
-  // The drafts are the fallback only where Fixes lists them; with changes stated from the traces alone, a failed read shows none.
-  return fixes === null && (await provenOnly(organization)) ? [] : fixes;
+  return fixes ?? [];
 }

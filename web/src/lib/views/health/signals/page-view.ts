@@ -189,12 +189,10 @@ export interface PageInputs {
   /** What content the traces hold (ADR-0020); absent when unreadable. */
   profile?: ReadProfile | null;
   /**
-   * `healthFixedWindow` (RP-1800): `run` is the shown window's own reading, so the band reads its
-   * days (a custom `since`/`until` too).
+   * `run` is the shown window's own reading (RP-1800), so the band reads its days (a custom
+   * `since`/`until` too). Absent when the page fell back to the stored run.
    */
   fixedWindow?: boolean;
-  /** `healthFixedWindow` on: calls work counts failed calls only, as the span tools do. */
-  healthFixedWindow?: boolean;
   /** The signal run whose window the stored steps cover, when `run` is another window's reading. */
   stepsRun?: CompletedRun;
 }
@@ -422,9 +420,7 @@ function scoreFor(inputs: PageInputs): HealthScoreView | null {
     .map(parseStoredHealthScore)
     .filter((s): s is StoredHealthScore => s !== null);
   const window = { end: run.windowEnd, days: run.windowDays };
-  const pillars = outcomePillars(run.summary, window, {
-    failedCallsOnly: inputs.healthFixedWindow === true,
-  });
+  const pillars = outcomePillars(run.summary, window);
   return healthScoreView(
     scoredIssues(inputs.signals),
     turnsRead,

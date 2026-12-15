@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted (RTL-965). Off by default: the `piiRedaction` flag (`FF_PII_REDACTION`), then a switch per
-project.
+Accepted (RTL-965). Off by default: a project turns it on in its Privacy setting (Settings >
+Privacy). Every project has the Privacy setting, and the setting alone decides.
 
 ## Context
 
@@ -104,9 +104,10 @@ project that redacts adds no row there (the rule that a located batch already fo
 - A detector fails on one value: the value becomes `[REDACTION_FAILED]`, the failure is reported,
   and the batch is stored. The original is never written. The trace keeps its tokens and its cost:
   a span's own number stays, unless its name says it is personal (`card_number`, `user.phone`).
-- A detector cannot be reached (`PiiDetectorUnavailableError`), or the `piiRedaction` switch or
-  the project's choice cannot be read (a failed read of the switch is not "off" at ingest): nothing of the batch is stored, and the answer tells the sender or the queue to try again.
-  The rules run in the process, so today only an unreadable switch or choice stops a batch.
+- A detector cannot be reached (`PiiDetectorUnavailableError`), or the project's choice cannot be
+  read (a failed read is not "off" at ingest): nothing of the batch is stored, and the answer tells
+  the sender or the queue to try again. The rules run in the process, so today only an unreadable
+  choice stops a batch.
 
 **What is recorded about redaction.** A count on each changed span (`ratel.pii.redacted`) and one
 log line per batch with counts per type. No value, and no table of findings: a redelivered batch

@@ -159,7 +159,7 @@ export function turnBucket(
     capturedSearches: searches.filter((step) => step.queryHash !== null).length,
     toolDetailTurns: toolDetail ? 1 : 0,
     ...(otel ? { otel: otelDayOf(turn, extras) } : {}),
-    ...(isToollessRun(turn) ? { toolless: toollessDayOf(turn, extras) } : {}),
+    ...(isToollessRun(turn) ? { toolless: toollessDayOf(extras) } : {}),
     ...(turn.linked ? { linked: linkedDayOf(turn.linked) } : {}),
   };
 }

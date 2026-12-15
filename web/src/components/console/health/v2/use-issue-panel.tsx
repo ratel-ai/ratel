@@ -36,16 +36,16 @@ export function useIssuePanel({
   examplesAllowed: boolean;
   upgradeHref: string | null;
   lockedPlan: string | null;
-  /** Buttons in the Panel's header for the open row (Archive, `sessionIssues`). */
+  /** Buttons in the Panel's header for the open row (Archive). */
   actions?: ((row: IssueRow) => ReactNode) | null;
-  /** Archive one tool of a row of several from its Panel (`sessionIssues`); `gone` are those archived and not yet read again. */
+  /** Archive one tool of a row of several from its Panel; `gone` are those archived and not yet read again. */
   memberArchive?: {
     gone: ReadonlySet<string>;
     onArchive: (row: IssueRow, memberId: string) => void;
   } | null;
-  /** The issue's traces right under what to do (`sessionIssues`). */
+  /** The issue's traces right under what to do. */
   tracesFirst?: boolean;
-  /** Close on a click on the page outside the Panel (`sessionIssues`). */
+  /** Close on a click on the page outside the Panel. */
   closeOnOutsideClick?: boolean;
 }): {
   open: (row: IssueRow, turns?: boolean) => void;

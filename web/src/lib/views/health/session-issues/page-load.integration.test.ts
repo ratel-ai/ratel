@@ -45,6 +45,7 @@ import {
   type SessionIssuesSummaryModel,
   sessionIssuesSummary,
 } from "./summary-row";
+import { WAITS } from "./waits";
 
 /**
  * The page's read over the stored session issues demo: what comes back is
@@ -130,6 +131,9 @@ test("the stored demo reads back as the same totals, issues, error groups and se
     windowMs: ANCHOR_MS - oldestAt,
     requireEvidence: true,
     ownedTools: null,
+    // As the page reads it.
+    waits: WAITS,
+    coverage: true,
   });
   assert.ok(built.problems.length > 0 && built.errors.length > 0 && built.totals.costUsd !== null);
   // The outage is listed: as its own row, or told with its error when that is shown too.
@@ -191,6 +195,9 @@ test("the window cuts what is read, and only the detectors' events inside a sess
       windowMs: ANCHOR_MS - expected.at(-1)!.at,
       requireEvidence: true,
       ownedTools: null,
+      // As the page reads it.
+      waits: WAITS,
+      coverage: true,
     }).totals,
   );
   assert.ok(page.totals.sessions < demo.sessions.length);
@@ -225,6 +232,9 @@ test("the row limit keeps the newest rows and the page says the window was cut",
       windowMs: ANCHOR_MS - since,
       requireEvidence: true,
       ownedTools: null,
+      // As the page reads it.
+      waits: WAITS,
+      coverage: true,
     }).totals,
   );
 
@@ -347,6 +357,9 @@ test("the Summary's block reads the page's own issues list, worst first, on the 
     windowMs: ANCHOR_MS - oldestAt,
     requireEvidence: true,
     ownedTools: null,
+    // As the page reads it.
+    waits: WAITS,
+    coverage: true,
   });
   const block = await loadSessionIssuesSummary(
     { projectId: PROJECT_ID, windowDays: 30, now: NOW },

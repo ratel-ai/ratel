@@ -88,11 +88,10 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * (`tasks.ts`), each with its result: the task question's answer where the
  * model layer gave one in this run, else the one stored with the task.
  *
- * The rule layer asks no model. When a Sage key is configured AND the
- * project's organization has Sentiment analysis on (`questions-gate.ts`), the
- * model layer (`model-read.ts`) then asks its closed questions about the same
+ * The rule layer asks no model. When a Sage key is configured, the model
+ * layer (`model-read.ts`) then asks its closed questions about the same
  * turns, capped and cached, and its answers go on the rows the rules just
- * wrote. Without either, no message or error text is kept past its page, no
+ * wrote. Without it, no message or error text is kept past its page, no
  * call is made and the rows are rule-only (the agent's replies are still read
  * by rules, REPLIES below); the summary says which was missing
  * (`questionsOff`). The model
@@ -105,14 +104,13 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * The answer goes on the turn's row as `reply_reaction`, and the session and
  * task folds read it where the person's own reaction is missing.
  *
- * NO ANSWER. With `sessionIssues` on (`noAnswerSwitch`), the
- * OpenTelemetry turns' runs are read for how they ended, after the walk and in
+ * NO ANSWER. The OpenTelemetry turns' runs are read for how they ended, after the walk and in
  * one pass, so the window decides once how its runs are read
  * (`endingsReadOf`). A turn whose run ended without an answer
  * (`runEndedWithoutAnswer`, the reading Session issues takes) failed, with the
  * cause `no_answer`, whatever its calls did: without it the rules call such a
- * turn completed when one of its calls worked. Off, or when the read fails,
- * turns are read by their calls alone.
+ * turn completed when one of its calls worked. When the read fails, turns are
+ * read by their calls alone.
  *
  * PRIVACY: error messages are read a page at a time and sorted into a cause
  * in memory. With the model layer on, a clipped copy stays in memory until
@@ -158,10 +156,9 @@ export interface StoredOutcomes {
 
 /**
  * Why a reading asked no question: no configured Sage key (`no_key`), a cap
- * of zero (`cap_zero`), the organization's Sentiment analysis flag off
- * (`switch_off`), or the model layer failing before it answered (`failed`).
+ * of zero (`cap_zero`), or the model layer failing before it answered (`failed`).
  */
-export type QuestionsOff = "no_key" | "cap_zero" | "switch_off" | "failed";
+export type QuestionsOff = "no_key" | "cap_zero" | "failed";
 
 /** What the fusion decided in a run. Counts only. */
 export interface StoredFusion {
@@ -226,24 +223,11 @@ export interface OutcomeRunDeps {
   ) => Promise<ModelReadResult | null>;
   /** Why `readModel` is absent, when it is; `no_key` when not said. */
   questionsOff?: Extract<QuestionsOff, "no_key" | "cap_zero">;
-  /**
-   * The switch of the questions: the Sentiment analysis flag of the project's
-   * organization (`questions-gate.ts`). Asked once per reading, before the
-   * walk, and only when `readModel` is there; off, or failing, means no text
-   * is kept or loaded and no call is made. Absent: on.
-   */
-  questionsSwitch?: (projectId: string) => Promise<boolean>;
   /** The model calls of these runs, by OTel trace id (`loadRunEndings`). Absent: no run is read as ended without an answer. */
   loadRunEndings?: (
     projectId: string,
     traceIds: readonly string[],
   ) => Promise<ReadonlyMap<string, RunEndings>>;
-  /**
-   * The switch of that reading: `sessionIssues` for the project's
-   * organization, asked once per reading. A switch that cannot be read is
-   * off. Absent: on.
-   */
-  noAnswerSwitch?: (projectId: string) => Promise<boolean>;
   /** Writes the fused result on the turns' rows. Absent: results are counted, not stored. */
   writeTurnResults?: (projectId: string, rows: readonly TurnResultRow[]) => Promise<void>;
   /** Writes the model layer's answers on the turns' rows. */
@@ -340,12 +324,8 @@ export async function recordOutcomes(
   const trust = trustOf(await deps.loadBasis(projectId, input.window));
   const rows: TurnOutcomeRowDraft[] = [];
   const tally = createCauseTally();
-  // A key and the switch, both: decided before the walk, so a reading that will ask nothing keeps no text.
-  let questionsOff: QuestionsOff | null = !deps.readModel
-    ? (deps.questionsOff ?? "no_key")
-    : (await switchedOn(projectId, deps))
-      ? null
-      : "switch_off";
+  // A key: decided before the walk, so a reading that will ask nothing keeps no text.
+  let questionsOff: QuestionsOff | null = !deps.readModel ? (deps.questionsOff ?? "no_key") : null;
   const readModel = questionsOff === null ? deps.readModel : undefined;
   // Kept only when the model layer will run: a rule-only reading holds no text past its page.
   const modelTurns: ModelTurn[] = [];
@@ -612,19 +592,18 @@ const OTLP_TURN_PREFIX = "otlp:";
 
 /**
  * The turns whose run ended without an answer, read once over the window's
- * runs; null when the reading is off (no loader, the switch off or unreadable),
- * has no OpenTelemetry run to read, or failed. A run with an error is a failure the rules already read: it is
+ * runs; null when the reading has no loader, has no OpenTelemetry run to
+ * read, or failed. A run with an error is a failure the rules already read: it is
  * not one of them. Never throws: the rule rows stand without it.
  */
 async function turnsWithoutAnswer(
   projectId: string,
   runOfTurn: ReadonlyMap<string, string>,
-  deps: Pick<OutcomeRunDeps, "loadRunEndings" | "noAnswerSwitch">,
+  deps: Pick<OutcomeRunDeps, "loadRunEndings">,
 ): Promise<ReadonlySet<string> | null> {
-  // No OpenTelemetry run in the window: nothing to read, and the switch is not asked.
+  // No OpenTelemetry run in the window: nothing to read.
   if (!deps.loadRunEndings || runOfTurn.size === 0) return null;
   try {
-    if (deps.noAnswerSwitch && !(await deps.noAnswerSwitch(projectId))) return null;
     const runs = await deps.loadRunEndings(projectId, [...runOfTurn.values()]);
     const endings = endingsReadOf([...runs.values()].map((run) => run.calls));
     const out = new Set<string>();
@@ -640,23 +619,6 @@ async function turnsWithoutAnswer(
       operation: "trace_outcomes_no_answer",
     });
     return null;
-  }
-}
-
-/** The questions' switch, asked once. A switch that cannot be read is off: asking is never the fallback. */
-async function switchedOn(
-  projectId: string,
-  deps: Pick<OutcomeRunDeps, "questionsSwitch">,
-): Promise<boolean> {
-  if (!deps.questionsSwitch) return true;
-  try {
-    return await deps.questionsSwitch(projectId);
-  } catch (err) {
-    logger.error({ err, project_id: projectId }, "outcome questions switch failed");
-    reportServerException(err, `project:${projectId}`, {
-      operation: "trace_outcomes_questions_switch",
-    });
-    return false;
   }
 }
 

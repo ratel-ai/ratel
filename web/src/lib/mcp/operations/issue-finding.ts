@@ -7,17 +7,13 @@ import { getOrganizationByProjectId, type Organization } from "@/lib/platform/or
 import { PROBLEM_GROUPS } from "@/lib/readings/trace-problems/groups";
 import { recordAgentFinding } from "@/lib/views/health/issue-judge/agent-finding";
 import { PROPOSE_MAX, proposeIssue } from "@/lib/views/health/issue-judge/find";
-import {
-  SESSION_ISSUE_AGENT_FLAG,
-  sessionIssueAgentEnabled,
-} from "@/lib/views/health/issue-judge/gate";
 import { enqueueCauseCheck } from "@/lib/views/health/issue-judge/job";
 import { JUDGE_VERDICTS } from "@/lib/views/health/issue-judge/judge";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { credentialMayReadContent } from "./content-access";
 
 /**
- * `record_issue_finding` (`sessionIssueModel`): how Ratel's Project Agent ends an investigation of
+ * `record_issue_finding`: how Ratel's Project Agent ends an investigation of
  * a stored issue. Only the Project Agent's own identity, in the run of an open investigation
  * thread, may call it, once; every other caller is refused as forbidden. The answer is the issue
  * judge's schema plus the group the agent names; code drops a citation outside the issue, stores
@@ -28,7 +24,6 @@ import { credentialMayReadContent } from "./content-access";
 
 export interface IssueFindingOperationDeps {
   getOrganization: (projectId: string) => Promise<Organization | null>;
-  enabled: (organization: Organization) => Promise<boolean>;
   record: typeof recordAgentFinding;
   enqueueCheck: (projectId: string) => Promise<unknown>;
   propose: typeof proposeIssue;
@@ -40,7 +35,6 @@ export interface IssueFindingOperationDeps {
 
 export const defaultIssueFindingDeps: IssueFindingOperationDeps = {
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
-  enabled: (organization) => sessionIssueAgentEnabled(organization),
   record: recordAgentFinding,
   enqueueCheck: (projectId) => enqueueCauseCheck(projectId),
   propose: proposeIssue,
@@ -111,12 +105,6 @@ export function issueFindingOperations(
           throw refused("record_issue_finding records for this run's own thread only.");
         const organization = await deps.getOrganization(ctx.projectId);
         if (!organization) throw notFound("project");
-        if (!(await deps.enabled(organization)))
-          throw new McpOperationError(
-            "forbidden",
-            `Agent investigations are not on for this project (${SESSION_ISSUE_AGENT_FLAG}).`,
-            { reason: "session_issue_agent_off" },
-          );
         const recorded = await deps.record(
           {
             projectId: ctx.projectId,
@@ -190,15 +178,11 @@ export function issueFindingOperations(
         const organization = await deps.getOrganization(ctx.projectId);
         if (!organization) throw notFound("project");
         // The credential rule first (RC-585), then the project's content opt-in.
-        if (
-          !(await deps.enabled(organization)) ||
-          !credentialMayReadContent(ctx.auth) ||
-          !(await deps.allowContent(ctx.projectId))
-        )
+        if (!credentialMayReadContent(ctx.auth) || !(await deps.allowContent(ctx.projectId)))
           throw new McpOperationError(
             "forbidden",
-            `Agent sweeps are not on for this project (${SESSION_ISSUE_AGENT_FLAG}, and content allowed).`,
-            { reason: "session_issue_agent_off" },
+            "Agent sweeps need a project that allows content.",
+            { reason: "content_not_allowed" },
           );
         const proposed = await deps.propose(
           {

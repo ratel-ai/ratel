@@ -671,9 +671,8 @@ export interface HealthPageModel {
    */
   lowConfidence?: LowConfidence;
   /**
-   * `healthFixedWindow` (RP-1800): what the issues, the band and the score stand on, the shown
-   * window, the turns read and when. Set only with the flag on; then `signalWindowDays` is the
-   * shown window too.
+   * What the issues, the band and the score stand on (RP-1800): the shown window, the turns read
+   * and when. When the detectors ran over the shown window, `signalWindowDays` is that window too.
    */
   figureBasis?: FigureBasis;
   /**

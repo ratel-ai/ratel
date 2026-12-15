@@ -13,8 +13,6 @@ import {
 import { getThemeChoice } from "@/lib/console/theme/server";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { productName } from "@/lib/platform/product-name";
-import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
-import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
 import { evalsOrganizationIds } from "@/lib/views/evals/gate";
 import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
@@ -101,25 +99,15 @@ async function readSwitches(
   ui: EditionUi | undefined,
   organizations: ShellSession["organizations"],
 ): Promise<ShellSwitches> {
-  const [
-    sandboxOrganizations,
-    evalsOrganizations,
-    sentimentOrganizations,
-    hallucinationOrganizations,
-    hiddenOrganizationNav,
-  ] = await Promise.all([
+  const [sandboxOrganizations, evalsOrganizations, hiddenOrganizationNav] = await Promise.all([
     sandboxOrganizationIds(organizations),
     evalsOrganizationIds(organizations),
-    sentimentOrganizationIds(organizations).catch(() => []),
-    hallucinationOrganizationIds(organizations).catch(() => []),
     hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
   ]);
   return {
     hiddenOrganizationNav,
     sandboxOrganizations,
     evalsOrganizations,
-    sentimentOrganizations,
-    hallucinationOrganizations,
   };
 }
 

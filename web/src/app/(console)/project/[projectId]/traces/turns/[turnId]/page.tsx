@@ -49,10 +49,10 @@ async function TurnTracePageContent({ params, searchParams }: TurnTracePageProps
     );
   }
 
-  const { project, organization } = await requireProjectScope(projectId);
+  const { project } = await requireProjectScope(projectId);
 
   const focus = (Array.isArray(search.focus) ? search.focus[0] : search.focus)?.trim() || null;
-  const view = await loadTurnView(project.id, turnId, organization, focus);
+  const view = await loadTurnView(project.id, turnId, focus);
   if (!view) notFound();
 
   const testAction = await withStatementTimeout(

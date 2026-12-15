@@ -18,7 +18,7 @@ import { buildProblemsPage } from "@/lib/views/health/session-issues/page-model"
 import { type ArchiveOperationDeps, archiveOperations, fixRefOf, issueRefOf } from "./archive";
 import { defaultHealthDeps, type HealthOperationDeps, healthOperations } from "./health";
 
-/** set_issue_archived and set_fix_archived (RC-2066): behind `sessionIssues`, through the console's writes, with the four events. */
+/** set_issue_archived and set_fix_archived (RC-2066): through the console's writes, with the four events. */
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const ID = "22222222-2222-4222-8222-222222222222";
@@ -44,7 +44,6 @@ function run(
 ) {
   const deps: ArchiveOperationDeps = {
     getOrganization: async () => ({ id: "org-1" }) as Organization,
-    issueArchiveEnabled: async () => true,
     setIssueArchived: async (input): Promise<ArchiveResult> => {
       calls.issues.push(input);
       return { ok: true, changed: 1 };
@@ -85,21 +84,6 @@ test("both tools are writes and say they change something", () => {
   }
 });
 
-test("with the switch off both refuse with forbidden, name the flag and write nothing", async () => {
-  const calls = fresh();
-  for (const [id, params] of [
-    ["set_issue_archived", { issueId: "error_group:get_order|abc", archived: true }],
-    ["set_fix_archived", { fixId: `craft:${ID}`, archived: false }],
-  ] as const) {
-    const result = await run(id, params, calls, { issueArchiveEnabled: async () => false });
-    assert.equal(result.ok, false);
-    const body = result as unknown as { error: string; message: string };
-    assert.equal(body.error, "forbidden");
-    assert.match(body.message, /sessionIssues/);
-  }
-  assert.deepEqual(calls, fresh());
-});
-
 test("set_issue_archived archives and puts back a session issue and an Agent health issue, with its events", async () => {
   const calls = fresh();
   const archived = await run(
@@ -114,15 +98,14 @@ test("set_issue_archived archives and puts back a session issue and an Agent hea
   });
   await run("set_issue_archived", { issueId: `health:${ID}`, archived: false }, calls);
   assert.deepEqual(
-    calls.issues.map((input) => [input.ref, input.archived, input.enabled, input.by]),
+    calls.issues.map((input) => [input.ref, input.archived, input.by]),
     [
       [
         { kind: "session_issue", issueKind: "error_group", subjectKey: "get_order|abc" },
         true,
-        true,
         `project:${PROJECT}`,
       ],
-      [{ kind: "health_issue", signalId: ID }, false, true, `project:${PROJECT}`],
+      [{ kind: "health_issue", signalId: ID }, false, `project:${PROJECT}`],
     ],
   );
   assert.deepEqual(calls.events, [
@@ -214,7 +197,7 @@ const healthIssue: ArchivedHealthIssue = {
   archivedAt: ARCHIVED_AT,
 };
 
-/** The page's own model over the demo reading; archived issue ids leave it when archiving is on. */
+/** The page's own model over the demo reading; archived issue ids leave it. */
 function issuesPage(request: ProblemsPageRequest, archivedIds: readonly string[]) {
   const analysis = analyzeProblems(
     problemsDemoRows(buildProblemsDemo({ anchorMs: Date.UTC(2026, 10, 9, 12) }).events),
@@ -228,19 +211,11 @@ function issuesPage(request: ProblemsPageRequest, archivedIds: readonly string[]
   });
 }
 
-async function readIssues(
-  params: Record<string, unknown>,
-  on: boolean,
-  archivedIds: string[] = [],
-) {
+async function readIssues(params: Record<string, unknown>, archivedIds: string[] = []) {
   const deps: HealthOperationDeps = {
     ...defaultHealthDeps,
     getOrganization: async () => org,
-    sessionIssuesEnabled: async () => true,
-    sessionIssueWaitsEnabled: async () => false,
-    sessionIssueCoverageEnabled: async () => false,
     loadSessionIssues: async (request) => issuesPage(request, archivedIds),
-    issueArchiveEnabled: async () => on,
     loadArchivedHealthIssues: async () => [healthIssue],
     contentOptIn: async () => true,
     now: () => new Date("2026-11-10T00:00:00.000Z"),
@@ -264,17 +239,11 @@ const ok = <T>(result: Awaited<ReturnType<typeof dispatchOperation>>): T => {
   return (result as DispatchSuccess).data as T;
 };
 
-const refusedForFlag = (result: Awaited<ReturnType<typeof dispatchOperation>>) => {
-  const body = result as unknown as { ok: boolean; error: string; message: string };
-  assert.deepEqual([body.ok, body.error], [false, "forbidden"]);
-  assert.match(body.message, /sessionIssues/);
-};
-
 test("get_session_issues leaves an archived issue out by default, and lists it apart with includeArchived", async () => {
-  const before = ok<IssuesOut>(await readIssues({}, true));
+  const before = ok<IssuesOut>(await readIssues({}));
   const target = before.issues[0]!.id;
 
-  const listed = ok<IssuesOut>(await readIssues({}, true, [target]));
+  const listed = ok<IssuesOut>(await readIssues({}, [target]));
   assert.equal(
     listed.issues.some((issue) => issue.id === target),
     false,
@@ -283,7 +252,7 @@ test("get_session_issues leaves an archived issue out by default, and lists it a
   assert.equal(listed.archivedCount, 1);
   assert.equal(listed.archived, undefined);
 
-  const all = ok<IssuesOut>(await readIssues({ includeArchived: true }, true, [target]));
+  const all = ok<IssuesOut>(await readIssues({ includeArchived: true }, [target]));
   assert.equal(
     all.issues.some((issue) => issue.id === target),
     false,
@@ -300,13 +269,6 @@ test("get_session_issues leaves an archived issue out by default, and lists it a
       archivedAt: ARCHIVED_AT,
     },
   ]);
-});
-
-test("get_session_issues with archiving off answers as before, and refuses includeArchived naming the flag", async () => {
-  const off = ok<IssuesOut & Record<string, unknown>>(await readIssues({}, false, [ID]));
-  assert.equal("archivedCount" in off, false);
-  assert.equal("archived" in off, false);
-  refusedForFlag(await readIssues({ includeArchived: true }, false));
 });
 
 function openFix(id: string, title: string): Fix {
@@ -353,7 +315,7 @@ const archivedFix: ArchivedFix = {
 };
 
 /** The Fixes model as the store reads it with GONE archived: only KEPT is open. */
-function readFixes(params: Record<string, unknown>, on: boolean) {
+function readFixes(params: Record<string, unknown>) {
   const open = openFix(KEPT, "Fail clearly in get_order");
   const model = {
     projectId: PROJECT,
@@ -370,7 +332,6 @@ function readFixes(params: Record<string, unknown>, on: boolean) {
     listProjectShipments: async () => [],
     listEvalBadges: async () => [],
     latestFixDraft: async () => null,
-    issueArchiveEnabled: async () => on,
     loadArchivedFixes: async () => [archivedFix],
   } as unknown as LoopOperationDeps;
   return dispatchOperation(
@@ -387,14 +348,14 @@ interface FixesOut {
 }
 
 test("list_fixes leaves an archived fix out by default, and lists it apart with includeArchived", async () => {
-  const listed = ok<FixesOut>(await readFixes({ status: "open" }, true));
+  const listed = ok<FixesOut>(await readFixes({ status: "open" }));
   assert.deepEqual(
     listed.fixes.map((fix) => fix.id),
     [KEPT],
   );
   assert.equal(listed.archived, undefined);
 
-  const all = ok<FixesOut>(await readFixes({ status: "open", includeArchived: true }, true));
+  const all = ok<FixesOut>(await readFixes({ status: "open", includeArchived: true }));
   assert.deepEqual(
     all.fixes.map((fix) => fix.id),
     [KEPT],
@@ -408,10 +369,4 @@ test("list_fixes leaves an archived fix out by default, and lists it apart with 
       archivedAt: ARCHIVED_AT,
     },
   ]);
-});
-
-test("list_fixes with archiving off refuses includeArchived naming the flag", async () => {
-  refusedForFlag(await readFixes({ includeArchived: true }, false));
-  const off = ok<FixesOut>(await readFixes({ status: "open" }, false));
-  assert.equal("archived" in off, false);
 });

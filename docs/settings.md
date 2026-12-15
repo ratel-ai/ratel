@@ -138,17 +138,8 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `FF_RANKING_CATALOG_DRIFT` | `flags.rankingCatalogDrift` | unset | Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. Values: `true`, `1`, `false` or `0`. |
 | `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. Values: `true`, `1`, `false` or `0`. |
-| `FF_PII_REDACTION` | `flags.piiRedaction` | unset | PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. Values: `true`, `1`, `false` or `0`. |
-| `FF_SENTIMENT_ANALYSIS` | `flags.sentimentAnalysis` | unset | Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. Values: `true`, `1`, `false` or `0`. |
 | `FF_EVALS` | `flags.evals` | unset | Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). Values: `true`, `1`, `false` or `0`. |
-| `FF_HALLUCINATION_DETECTION` | `flags.hallucinationDetection` | unset | Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. Values: `true`, `1`, `false` or `0`. |
-| `FF_SESSION_ISSUES` | `flags.sessionIssues` | unset | Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. Values: `true`, `1`, `false` or `0`. |
-| `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
-| `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
-| `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
-| `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE` | `flags.rqlClickhouse` | unset | RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE_SHADOW` | `flags.rqlClickhouseShadow` | unset | A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
 

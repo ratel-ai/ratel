@@ -188,42 +188,6 @@ test("no message text reaches a row, and a second run gives the same rows", asyn
   assert.deepEqual(await rowsOf(client), first);
 });
 
-test("with the switch off the run completes and the reading reads and writes nothing", async () => {
-  const { client, db } = await seeded();
-  const deps = jobDeps(db, NOW);
-  const untouched = async (): Promise<never> => {
-    throw new Error("nothing is read or written with the switch off");
-  };
-  // The reading itself, with its switch off: it must stop before its first read.
-  // How the switch is read (the deployment's flag) is `switch.integration.test.ts`.
-  const result = await computeProjectTraceSignals(
-    PROJECT_ID,
-    { trigger: "manual" },
-    {
-      ...deps,
-      recordHallucinations: (projectId, input, budget) =>
-        recordHallucinations(projectId, input, {
-          ...hallucinationRunDeps(budget),
-          enabled: async () => false,
-          listPage: untouched,
-          loadBasis: untouched,
-          loadCallFacts: untouched,
-          loadCatalog: untouched,
-          loadReplyTexts: untouched,
-          loadFalseSuccessTurns: untouched,
-          replaceRows: untouched,
-        }),
-    },
-  );
-  assert.equal(result.outcome, "completed");
-  assert.deepEqual(await rowsOf(client), []);
-  const run = await latestSignalRun(PROJECT_ID, db);
-  assert.equal(
-    (run?.summary as { hallucinations?: unknown } | undefined)?.hallucinations,
-    undefined,
-  );
-});
-
 test("a reading that runs out of time marks the run partial and writes nothing", async () => {
   const { client, db } = await seeded();
   const deps = jobDeps(db, NOW);

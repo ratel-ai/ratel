@@ -19,10 +19,6 @@ import {
   readModelLayer,
 } from "@/lib/readings/trace-signals/outcomes/model-read";
 import {
-  noAnswerCompletionEnabled,
-  sentimentQuestionsEnabled,
-} from "@/lib/readings/trace-signals/outcomes/questions-gate";
-import {
   type OutcomeRunDeps,
   type OutcomeRunInput,
   type OutcomeRunResult,
@@ -98,18 +94,14 @@ export function modelReadDeps(
 
 /**
  * The reading's deps against the app database. The model layer is there only
- * with a configured key and room under the cap, and then behind its switch:
- * the Sentiment analysis flag of the project's organization.
+ * with a configured key and room under the cap.
  *
  * `model` replaces the model layer's deps (tests pass a fake client); null
- * turns the layer off whatever the environment says. `questionsSwitch`
- * replaces the flag.
+ * turns the layer off whatever the environment says.
  */
 export function outcomeRunDeps(
   budget: OutcomeBudget,
   model?: ((projectId: string) => ModelReadDeps) | null,
-  questionsSwitch: NonNullable<OutcomeRunDeps["questionsSwitch"]> = (projectId) =>
-    sentimentQuestionsEnabled(projectId),
 ): OutcomeRunDeps {
   const modelDeps =
     model === undefined ? (projectId: string) => modelReadDeps(projectId, budget) : model;
@@ -122,7 +114,6 @@ export function outcomeRunDeps(
           readModel: (projectId, turns, context) =>
             readModelLayer(projectId, turns, context, modelDeps(projectId)),
           writeTurnAnswers: (projectId, rows) => writeTurnAnswers(projectId, rows),
-          questionsSwitch,
         }
       : {
           questionsOff:
@@ -135,7 +126,6 @@ export function outcomeRunDeps(
       chooseRunBasis(await loadRunBasisCounts(projectId, window)),
     loadErrors: (projectId, eventIds) => loadErrorMessages(projectId, eventIds),
     loadRunEndings: (projectId, traceIds) => loadRunEndings(projectId, traceIds),
-    noAnswerSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
     loadSearchQueries: (projectId, eventIds) => loadSearchQueries(projectId, eventIds),
     loadLastCalls: (projectId, sessionIds) => loadLastCalls(projectId, sessionIds),
     replaceTurnRows: (projectId, range, rows, at) =>

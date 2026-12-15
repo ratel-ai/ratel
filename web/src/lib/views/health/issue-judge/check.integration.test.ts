@@ -340,7 +340,7 @@ test("without content the engine reads no message; a check the budget refuses as
     for (const error of errors) assert.ok(!content.includes(error), error);
 });
 
-test("through the job: with the flag off nothing is asked; on, a judged cause is checked once", async () => {
+test("through the job: a judged cause is checked once", async () => {
   const { client, db } = await seeded();
   await client.query("delete from session_issue_findings");
   const reply = fakeTextModel({
@@ -369,17 +369,7 @@ test("through the job: with the flag off nothing is asked; on, a judged cause is
     organization: async () => ORG,
     questions: questions.client,
   };
-  const off = await judgeSessionIssuesJob(PROJECT_ID, {
-    ...common,
-    config: resolveConfig({ override: { flags: { sessionIssueModel: false } } }),
-  });
-  assert.equal(off.status, "gate_off");
-  assert.equal(questions.calls(), 0);
-
-  const on = await judgeSessionIssuesJob(PROJECT_ID, {
-    ...common,
-    config: resolveConfig({ override: { flags: { sessionIssueModel: true } } }),
-  });
+  const on = await judgeSessionIssuesJob(PROJECT_ID, { ...common, config: resolveConfig() });
   assert.ok(on.judged > 0);
   assert.ok(on.checked > 0);
   assert.ok(questions.calls() > 0);

@@ -19,16 +19,15 @@ import {
 const logger = getLogger("fixes/archive");
 
 /**
- * Archive an issue or a fix, and put it back (`sessionIssues`). One way for every object a person
+ * Archive an issue or a fix, and put it back. One way for every object a person
  * can see no benefit in: a session issue (`trace_session_issues.archived_at`), an Agent health
  * issue (`trace_signals.status = muted`, any kind), a session issue's fix (`fix_archived_at`, what
  * "Dismiss" writes), a drafted fix (`tool_craft_proposals.status = dismissed`) and a rewrite
  * (`match_quality_proposals.status = dismissed`). An archived object is kept, and no signal run
  * brings it back by itself.
  *
- * The caller resolves the project and its organization's switch; with it off everything here is
- * refused, and "Dismiss" keeps working through its own actions. Shared by the console's server
- * actions and the MCP tools, so both read the same and refuse alike.
+ * The caller resolves the project. Shared by the console's server actions and the MCP tools, so
+ * both read the same and refuse alike.
  */
 
 export const ISSUE_KINDS = ["session_issue", "health_issue"] as const;
@@ -48,7 +47,7 @@ export type FixRef =
   | { kind: "drafted_fix"; proposalId: string }
   | { kind: "rewrite"; proposalId: string };
 
-export type ArchiveRefusal = "forbidden" | "invalid" | "unchanged" | "replaced";
+export type ArchiveRefusal = "invalid" | "unchanged" | "replaced";
 
 export type ArchiveResult =
   | { ok: true; changed: number }
@@ -56,8 +55,6 @@ export type ArchiveResult =
 
 export interface ArchiveInput<R> {
   projectId: string;
-  /** Whether `sessionIssues` is on for the project's organization. */
-  enabled: boolean;
   ref: R;
   /** True archives, false puts back. */
   archived: boolean;
@@ -99,14 +96,6 @@ const isId = (value: unknown): value is string => typeof value === "string" && U
 const validIds = (ids: unknown): ids is string[] =>
   Array.isArray(ids) && ids.length > 0 && ids.length <= MAX_SESSION_ISSUES && ids.every(isId);
 
-export const ARCHIVE_FORBIDDEN_MESSAGE =
-  "Archiving is not turned on for this project (sessionIssues).";
-
-const FORBIDDEN: ArchiveResult = {
-  ok: false,
-  reason: "forbidden",
-  message: ARCHIVE_FORBIDDEN_MESSAGE,
-};
 const INVALID: ArchiveResult = {
   ok: false,
   reason: "invalid",
@@ -122,12 +111,11 @@ const unchanged = (archived: boolean, what: "issue" | "fix"): ArchiveResult => (
 export const REPLACED_MESSAGE =
   "A newer reading replaced this fix, so it can't be unarchived. The newer fix is on the list.";
 
-/** Archive an issue, or put it back. Refused with the switch off. */
+/** Archive an issue, or put it back. */
 export async function setIssueArchived(
   input: ArchiveInput<IssueRef>,
   deps: ArchiveDeps = liveArchiveDeps(),
 ): Promise<ArchiveResult> {
-  if (!input.enabled) return FORBIDDEN;
   const now = input.now ?? new Date();
   const { ref } = input;
   if (!issueRefValid(ref)) return INVALID;
@@ -192,13 +180,12 @@ function issueRefValid(ref: IssueRef): boolean {
 /**
  * Archive the issues of one row together, or put them back: all of them or none. Every ref is
  * checked before anything is written. One already in the asked state is left as it is; a write
- * that fails puts back the ones done before it, then fails. Refused with the switch off.
+ * that fails puts back the ones done before it, then fails.
  */
 export async function setIssuesArchived(
   input: Omit<ArchiveInput<IssueRef>, "ref"> & { refs: readonly IssueRef[] },
   deps: ArchiveDeps = liveArchiveDeps(),
 ): Promise<ArchiveResult> {
-  if (!input.enabled) return FORBIDDEN;
   const { refs, ...rest } = input;
   if (
     !Array.isArray(refs) ||
@@ -240,12 +227,11 @@ export async function setIssuesArchived(
   return changed > 0 ? { ok: true, changed } : unchanged(input.archived, "issue");
 }
 
-/** Archive a fix, or put it back. Refused with the switch off: "Dismiss" archives without it. */
+/** Archive a fix, or put it back. */
 export async function setFixArchived(
   input: ArchiveInput<FixRef>,
   deps: ArchiveDeps = liveArchiveDeps(),
 ): Promise<ArchiveResult> {
-  if (!input.enabled) return FORBIDDEN;
   const now = input.now ?? new Date();
   const { ref, archived } = input;
   if (ref.kind === "session_fix") {

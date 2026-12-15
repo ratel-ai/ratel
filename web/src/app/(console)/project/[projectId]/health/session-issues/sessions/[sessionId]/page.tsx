@@ -2,7 +2,6 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout } from "@ratel/design-system/states";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { SESSION_ISSUES_TITLE } from "@/components/console/session-issues/copy";
 import { IssueStory } from "@/components/console/session-issues/IssueStory";
 import { SessionSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
@@ -15,16 +14,7 @@ import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { parseWindowDays } from "@/lib/readings/trace-signals/view";
-import {
-  healthOneIssueListEnabled,
-  sessionIssuesEnabled,
-} from "@/lib/views/health/session-issues/gate";
-import {
-  parseIssueParam,
-  parseIssueTime,
-  problemPeekHref,
-  problemsHref,
-} from "@/lib/views/health/session-issues/paths";
+import { parseIssueParam, parseIssueTime } from "@/lib/views/health/session-issues/paths";
 import {
   issueTimeWindow,
   loadSessionIssue,
@@ -37,8 +27,7 @@ export const metadata = { title: "Session" };
 const DAY_MS = 86_400_000;
 
 /**
- * One session told around an issue (`cloud-health-session-issues`): opened
- * from an issue on Session issues, read from the session's own events around
+ * One session told around an issue: opened from an issue on Agent health, read from the session's own events around
  * the time the issue happened (`?at=`), so it shows whether or not the session
  * has turns. Nothing is stored.
  *
@@ -62,9 +51,6 @@ async function IssueSessionPageContent({ params, searchParams }: IssueSessionPag
   const issueId = parseIssueParam(query.issue);
   if (!issueId || !(await dbConfigured())) notFound();
   const { project, organization } = await getProjectScope(projectId);
-  if (!(await sessionIssuesEnabled(organization))) notFound();
-  // With the grouped list there is no Session issues page: the way back is Agent health.
-  const grouped = await healthOneIssueListEnabled(organization);
   const distinctId = `project:${project.id}`;
   const days = parseWindowDays(
     query.days,
@@ -99,21 +85,14 @@ async function IssueSessionPageContent({ params, searchParams }: IssueSessionPag
     <Page>
       <PageHeader
         title="Session"
-        crumbs={[
-          { label: "Agent health", href: agentHealthHref(project.id) },
-          ...(grouped
-            ? []
-            : [{ label: SESSION_ISSUES_TITLE, href: problemsHref(project.id, { days }) }]),
-        ]}
+        crumbs={[{ label: "Agent health", href: agentHealthHref(project.id) }]}
         description={`Session ${sessionId}, told around the issue it was opened from.`}
       />
       <PageBody>
         <IssueStory
           projectId={project.id}
           marks={marks}
-          backHref={
-            grouped ? agentHealthHref(project.id) : problemPeekHref(project.id, { days }, issueId)
-          }
+          backHref={agentHealthHref(project.id)}
           names={Object.fromEntries(names)}
         />
       </PageBody>

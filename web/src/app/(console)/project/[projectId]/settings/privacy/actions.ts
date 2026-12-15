@@ -6,7 +6,6 @@ import { changePiiSettings } from "@/lib/ingest/pii/actions";
 import { savePiiSettings } from "@/lib/ingest/pii/store";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
-import { piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { reportServerException, trackProductEvent } from "@/lib/platform/telemetry";
 
@@ -22,7 +21,6 @@ export async function savePiiSettingsAction(
     const result = await changePiiSettings(projectId, raw, {
       findProjectScope: (id) => findProjectScope(id),
       isRestricted: isRestrictedBySupportSession,
-      available: (id, organizationId) => piiRedactionOn({ projectId: id, organizationId }),
       save: (id, settings, updatedBy) => savePiiSettings(id, settings, updatedBy),
       observe: ({ project_id, organization_id, external_id, field, enabled }) =>
         trackProductEvent(

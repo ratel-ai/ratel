@@ -15,6 +15,7 @@ test("project settings tabs are URLs, with General matching its path exactly", (
     [
       ["General", "/project/p%201/settings", true],
       ["API keys", "/project/p%201/settings/api-keys", false],
+      ["Privacy", "/project/p%201/settings/privacy", false],
       ["Notifications", "/project/p%201/settings/notifications", false],
       ["Developer", "/project/p%201/settings/developer", false],
       ["Repositories", "/project/p%201/settings/repositories", false],
@@ -22,22 +23,6 @@ test("project settings tabs are URLs, with General matching its path exactly", (
     ],
   );
   assert.equal(projectSettingsRoot("p 1"), "/project/p%201/settings");
-});
-
-test("Privacy is a tab only where PII Redaction is available, after API keys", () => {
-  assert.deepEqual(
-    projectSettingsTabs("p1", { privacy: true }).map((tab) => [tab.label, tab.href]),
-    [
-      ["General", "/project/p1/settings"],
-      ["API keys", "/project/p1/settings/api-keys"],
-      ["Privacy", "/project/p1/settings/privacy"],
-      ["Notifications", "/project/p1/settings/notifications"],
-      ["Developer", "/project/p1/settings/developer"],
-      ["Repositories", "/project/p1/settings/repositories"],
-      ["Danger zone", "/project/p1/settings/danger"],
-    ],
-  );
-  assert.ok(!projectSettingsTabs("p1", { privacy: false }).some((tab) => tab.label === "Privacy"));
 });
 
 test("organization settings show Danger zone only to the admins who can use it", () => {
@@ -88,6 +73,7 @@ test("each settings section has its icon and one short line for the shell", () =
     [
       ["General", "general"],
       ["API keys", "api-keys"],
+      ["Privacy", "privacy"],
       ["Notifications", "notifications"],
       ["Developer", "developer"],
       ["Repositories", "repositories"],

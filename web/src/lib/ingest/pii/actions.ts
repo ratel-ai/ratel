@@ -9,8 +9,6 @@ export interface PiiActionDeps {
   } | null>;
   /** An admin support session may look but not change. */
   isRestricted(): Promise<boolean>;
-  /** The `piiRedaction` switch for the project. */
-  available(projectId: string, organizationId: string): Promise<boolean>;
   save(projectId: string, settings: PiiSettings, updatedBy: string): Promise<void>;
   /** The change, for product analytics: who made it, and whether redaction is on after it. */
   observe(fields: {
@@ -34,8 +32,6 @@ export async function changePiiSettings(
     return { ok: false, error: "Only organization admins can change PII Redaction." };
   if (await deps.isRestricted())
     return { ok: false, error: "A support session cannot change settings." };
-  if (!(await deps.available(scope.project.id, scope.organization.id)))
-    return { ok: false, error: "PII Redaction is not available for this project." };
   const parsed = parsePiiSettings(raw);
   if (!parsed.ok) return parsed;
   await deps.save(scope.project.id, parsed.settings, scope.user.externalId);

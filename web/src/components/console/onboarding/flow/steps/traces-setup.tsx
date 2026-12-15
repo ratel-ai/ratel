@@ -17,8 +17,8 @@ import { PushAccessSwitch } from "./push-access-switch";
 
 /**
  * The traces setup of the "is ready" step: the key the naming step just made (while this tab
- * keeps it), the Agent / Human switch, the prompt for the coding agent (with a connect code under
- * `agentConnect`) or the SDK snippets, and whether the traces carry content. With a connect code
+ * keeps it), the Agent / Human switch, the prompt for the coding agent (with a connect code) or the
+ * SDK snippets, and whether the traces carry content. With a connect code
  * the prompt saves the key, so the Agent view leaves the key and `keyNote` out.
  */
 export function TracesSetup({

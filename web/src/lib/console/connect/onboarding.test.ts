@@ -15,14 +15,13 @@ const PROJECT = {
 // The key the "is ready" step holds for its own reveal row.
 const API_KEY = "rtl_pub_c2VjcmV0LWtleS1ub3QtZm9yLXRoZS1wcm9tcHQ";
 
-function deps(enabled: boolean): ConnectConsoleDeps {
+function deps(keyCreationRefusal: string | null = null): ConnectConsoleDeps {
   return {
     now: () => NOW,
     findScope: async () => ({ project: PROJECT, userId: "u1" }),
     currentUserId: async () => "u1",
     actingAs: async () => null,
-    enabledFor: async () => enabled,
-    keyCreationRefusal: async () => null,
+    keyCreationRefusal: async () => keyCreationRefusal,
     insert: async (input: NewConnectGrant) => ({ ...(input as ConnectGrant), id: "g1" }),
     findPendingDevice: async () => null,
     decideDevice: async () => null,
@@ -39,8 +38,8 @@ const ready = {
   captureContent: false,
 };
 
-test("with agentConnect on, the minted code is in the prompt and the key is not", async () => {
-  const minted = await mintConnectCode(PROJECT.id, deps(true));
+test("the minted code is in the prompt and the key is not", async () => {
+  const minted = await mintConnectCode(PROJECT.id, deps());
   assert.ok(minted.ok);
   const code = liveConnectCode(minted, NOW.getTime());
   assert.ok(code && CONNECT_CODE_PATTERN.test(code));
@@ -55,8 +54,8 @@ test("with agentConnect on, the minted code is in the prompt and the key is not"
   assert.doesNotMatch(prompt, /rtl_(pub|sec)_/);
 });
 
-test("with agentConnect off, no code and the prompt stays as it was", async () => {
-  const minted = await mintConnectCode(PROJECT.id, deps(false));
+test("a refused mint gives no code and the prompt without one", async () => {
+  const minted = await mintConnectCode(PROJECT.id, deps("New keys later."));
   assert.equal(minted.ok, false);
   const code = liveConnectCode(minted, NOW.getTime());
   assert.equal(code, undefined);

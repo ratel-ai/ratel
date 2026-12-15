@@ -1,5 +1,4 @@
 import { listClosedTurnsPage, TURN_PAGE_SIZE } from "@/lib/ledger/closed-turns";
-import { hallucinationReadingEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import {
   type HallucinationRunDeps,
   type HallucinationRunInput,
@@ -35,10 +34,9 @@ export async function loadCatalogIdentities(
   return names.size === 0 ? null : catalogIdentities(names);
 }
 
-/** The reading's deps against the app database, behind the flag of the project's organization. */
+/** The reading's deps against the app database. */
 export function hallucinationRunDeps(budget: HallucinationBudget): HallucinationRunDeps {
   return {
-    enabled: (projectId) => hallucinationReadingEnabled(projectId),
     listPage: listClosedTurnsPage,
     loadBasis: async (projectId, window) =>
       chooseRunBasis(await loadRunBasisCounts(projectId, window)),
@@ -57,6 +55,6 @@ export function recordHallucinationsForRun(
   projectId: string,
   input: HallucinationRunInput,
   budget: HallucinationBudget,
-): Promise<HallucinationRunResult | null> {
+): Promise<HallucinationRunResult> {
   return recordHallucinations(projectId, input, hallucinationRunDeps(budget));
 }

@@ -207,7 +207,6 @@ function harness(
     },
     loadSelfCorrectionsCard: async (projectId, windowDays) =>
       unavailableSelfCorrectionsCard(projectId, windowDays),
-    sessionIssuesEnabled: async () => true,
     loadSessionIssues: async (request) => sessionIssuesPage(request),
     trackServerEvent: async (name, context, properties = {}) =>
       void calls.events.push({ name, context, properties }),
@@ -973,7 +972,7 @@ interface SessionIssuesOut {
   contentWithheld?: true;
 }
 
-test("get_session_issues is the Session issues page: its issues by group, each with its evidence", async () => {
+test("get_session_issues lists the session issues by group, each with its evidence", async () => {
   const { run } = harness();
   const out = data<SessionIssuesOut>(await run("get_session_issues", { windowDays: 30 }));
   assert.equal(out.state, "ready");
@@ -989,14 +988,9 @@ test("get_session_issues is the Session issues page: its issues by group, each w
     assert.ok(issue.label.length > 0 && issue.group.length > 0, issue.id);
     assert.ok(issue.summary && issue.evidence?.cause, `${issue.id} carries its evidence`);
   }
-  assert.equal(out.href, `/project/${PROJECT}/health/session-issues?days=30`);
-  assert.equal(out.contentWithheld, undefined);
-});
-
-test("with Agent health's one list on, get_session_issues links to Agent health, not the list that is gone", async () => {
-  const { run } = harness({ healthOneIssueListEnabled: async () => true });
-  const out = data<SessionIssuesOut>(await run("get_session_issues", { windowDays: 30 }));
+  // Agent health lists the session issues itself.
   assert.equal(out.href, `/project/${PROJECT}/health?days=30`);
+  assert.equal(out.contentWithheld, undefined);
 });
 
 test("get_session_issues narrows to one group and caps its rows", async () => {
@@ -1022,29 +1016,14 @@ test("get_session_issues leaves out the text read from errors when captured cont
   }
 });
 
-test("Session issues off for the organization refuses as forbidden and reads nothing", async () => {
-  let read = 0;
-  const { run } = harness({
-    sessionIssuesEnabled: async () => false,
-    loadSessionIssues: async (request) => {
-      read += 1;
-      return sessionIssuesPage(request);
-    },
-  });
-  const result = await run("get_session_issues", {});
-  assert.equal(result.ok === false && result.error, "forbidden");
-  assert.equal(result.ok === false && result.reason, "session_issues_off");
-  assert.equal(read, 0);
-});
-
-// RP-1800 (`healthFixedWindow`): the figures name the window they read.
+// RP-1800: the figures name the window they read.
 const BASIS = {
   window: { since: "2026-10-29T00:00:00.000Z", until: "2026-11-05T00:00:00.000Z" },
   turnsScanned: 155,
   computedAt: "2026-11-05T00:00:00.000Z",
 };
 
-test("get_agent_health with healthFixedWindow: the window, turnsScanned and computedAt with each figure", async () => {
+test("get_agent_health gives the window, turnsScanned and computedAt with each figure", async () => {
   const loaded = { ...model([signal(1), signal(2)]), figureBasis: BASIS };
   const { run } = harness({ loadHealthModel: async () => loaded });
   const out = data<{
@@ -1063,7 +1042,6 @@ test("get_agent_health with healthFixedWindow: the window, turnsScanned and comp
 test("get_agent_health passes since and until to the reading, never wider than the plan", async () => {
   const ranges: unknown[] = [];
   const { run } = harness({
-    fixedWindowOn: async () => true,
     loadHealthModel: async (_p, _d, _l, _profile, range) => {
       ranges.push(range);
       return model([]);
@@ -1080,25 +1058,7 @@ test("get_agent_health passes since and until to the reading, never wider than t
   ]);
 });
 
-test("get_agent_health with healthFixedWindow off: since and until are ignored, as before", async () => {
-  const ranges: unknown[] = [];
-  const { run } = harness({
-    fixedWindowOn: async () => false,
-    loadHealthModel: async (_p, _d, _l, _profile, range) => {
-      ranges.push(range);
-      return model([]);
-    },
-  });
-  data(
-    await run("get_agent_health", {
-      since: "2026-10-27T00:00:00.000Z",
-      until: "2026-10-20T00:00:00.000Z",
-    }),
-  );
-  assert.deepEqual(ranges, [undefined]);
-});
-
-test("get_agent_health with healthFixedWindow off: no window, no basis, as before", async () => {
+test("get_agent_health with a model that names no basis: no window, no basis", async () => {
   const { run } = harness();
   const out = data<Record<string, unknown> & { issues: object[]; tiles: object[] }>(
     await run("get_agent_health", {}),
@@ -1165,7 +1125,7 @@ test("get_agent_health lists a failed import as an import issue with its days, a
   );
 });
 
-// RP-1819: the flag-off golden scenario. A failed import, a source label, the default model.
+// RP-1819: the golden scenario. A failed import, a source label, the default model.
 const GOLDEN_FAILED_IMPORT = {
   id: "imp-1",
   source: "langfuse",
@@ -1182,31 +1142,29 @@ const GOLDEN_FAILED_IMPORT = {
   relay: false,
 };
 
-async function goldenRun(over: Partial<HealthOperationDeps> = {}) {
+async function goldenRun() {
   const { run } = harness({
     listImports: async () => [GOLDEN_FAILED_IMPORT],
     importSourceLabels: async () => ({ langfuse: "Langfuse" }),
-    ...over,
   });
   return JSON.parse(JSON.stringify(await run("get_agent_health", {})));
 }
 
-test("get_agent_health with healthFixedWindow off: the output from before RP-1800, plus the import issue (RP-1802)", async () => {
+test("get_agent_health with a model that names no basis: the output from before RP-1800, plus the import issue (RP-1802)", async () => {
   const golden = JSON.parse(
     readFileSync(new URL("../__fixtures__/agent-health-flag-off.json", import.meta.url), "utf8"),
   );
-  for (const out of [await goldenRun(), await goldenRun({ fixedWindowOn: async () => false })]) {
-    const { importIssues, ...rest } = out.data;
-    assert.equal(importIssues.length, 1);
-    const claim: string = importIssues[0].claim;
-    assert.match(claim, /^The Langfuse import of Oct 21 to Nov 20, 2026 failed\./);
-    assert.ok(String(out.hint).includes(claim));
-    const hint = String(out.hint).replace(` ${claim}`, "").replace(claim, "");
-    assert.deepEqual({ ...out, data: rest, hint }, golden);
-  }
+  const out = await goldenRun();
+  const { importIssues, ...rest } = out.data;
+  assert.equal(importIssues.length, 1);
+  const claim: string = importIssues[0].claim;
+  assert.match(claim, /^The Langfuse import of Oct 21 to Nov 20, 2026 failed\./);
+  assert.ok(String(out.hint).includes(claim));
+  const hint = String(out.hint).replace(` ${claim}`, "").replace(claim, "");
+  assert.deepEqual({ ...out, data: rest, hint }, golden);
 });
 
-test("with sessionIssueModel on, get_session_issues asks for the model's reads and lists them; off, it asks for none", async () => {
+test("get_session_issues asks for the model's reads and lists them", async () => {
   const read = {
     id: "model_read:ignored_request",
     kind: "model_read" as const,
@@ -1224,7 +1182,7 @@ test("with sessionIssueModel on, get_session_issues asks for the model's reads a
     asked.push(request.reads === true);
     return { ...(await sessionIssuesPage(request)), ...(request.reads ? { reads: [read] } : {}) };
   };
-  const on = harness({ sessionIssueReadsEnabled: async () => true, loadSessionIssues });
+  const on = harness({ loadSessionIssues });
   const out = data<{ readByModel?: { id: string; readBy: string; statement: string }[] }>(
     await on.run("get_session_issues", {}),
   );
@@ -1242,8 +1200,5 @@ test("with sessionIssueModel on, get_session_issues asks for the model's reads a
       lastSeenAt: read.lastSeenAt,
     },
   ]);
-  const off = harness({ loadSessionIssues });
-  const plain = data<{ readByModel?: unknown }>(await off.run("get_session_issues", {}));
-  assert.equal(plain.readByModel, undefined);
-  assert.deepEqual(asked, [true, false]);
+  assert.deepEqual(asked, [true]);
 });

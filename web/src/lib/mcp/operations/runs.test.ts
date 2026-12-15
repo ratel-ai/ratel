@@ -212,7 +212,11 @@ test("get_run_summary reads a run as the panel does: ask, answer, steps in order
   const result = ok<SummaryData>(await run("get_run_summary", { traceId: TRACE.toUpperCase() }));
 
   assert.equal(result.data.traceId, TRACE, "a pasted uppercase id resolves to the stored one");
-  assert.equal(result.data.status, "failed");
+  assert.equal(
+    result.data.status,
+    "completed",
+    "RP-1797: a failed tool call alone does not fail the run, as the Runs list says",
+  );
   assert.equal(result.data.ask, "Where is order 1234?");
   assert.equal(result.data.answer, "It shipped yesterday.");
   assert.deepEqual(
@@ -746,7 +750,13 @@ test("get_turn reads a turn call by call, capped, behind the turn page's gate", 
 
 test("get_run_stats applies the run filters and falls back to daily volume on a long window", async () => {
   let options: Parameters<RunsOperationDeps["getTraceAggregates"]>[1] | undefined;
-  const result = ok<{ bucket: string; p50DurationMs: number; costUsd: number }>(
+  const result = ok<{
+    bucket: string;
+    p50DurationMs: number;
+    costUsd: number;
+    failedRuns: number;
+    runsWithFailedSpan: number;
+  }>(
     await run(
       "get_run_stats",
       {
@@ -771,6 +781,7 @@ test("get_run_stats applies the run filters and falls back to daily volume on a 
             costUsd: 1.23456789,
             totalTokens: 90_000,
             volume: [{ day: "2026-10-01", count: 40, errorCount: 4 }],
+            failedSpanCount: 7,
           };
         },
       },
@@ -782,6 +793,9 @@ test("get_run_stats applies the run filters and falls back to daily volume on a 
   assert.equal(options?.errorOnly, true);
   assert.equal(options?.minCostUsd, 0.5);
   assert.equal(options?.volumeBucket, "day");
+  assert.equal(options?.byRun, true, "RP-1797: the shared failed-run rule counts failed runs");
+  assert.equal(result.data.failedRuns, 4);
+  assert.equal(result.data.runsWithFailedSpan, 7);
   assert.equal(result.data.bucket, "day");
   assert.equal(result.data.p50DurationMs, 812.3);
   assert.equal(result.data.costUsd, 1.234568);

@@ -25,15 +25,14 @@ import {
 import { linkRunsPage } from "@/lib/readings/trace-signals/signals/linked-runs-query";
 import { getTraceAggregates, getTraceSpans, listTraces } from "@/lib/synthesis/traces/queries";
 import { buildRunSummary } from "@/lib/synthesis/traces/v2/run-summary";
-import { runStatus, unifiedRunStatus } from "@/lib/synthesis/traces/v2/runs";
+import { runStatus } from "@/lib/synthesis/traces/v2/runs";
 
 /**
  * RP-1797, the seeded differential test: one project of eight agent runs, ingested as in
  * production (spans, their `trace_events`, the turn build), then counted by the four surfaces
- * that report failed runs. With `unifiedRunStatus` on, list_traces (its row status),
- * get_run_stats and the Runs page header (`getTraceAggregates`), the trace page
- * (`buildRunSummary`) and Agent health (the signal reading's daily buckets) count the same
- * three runs as failed. Off, the four disagree, as the customer investigations found.
+ * that report failed runs. list_traces (its row status), get_run_stats and the Runs page header
+ * (`getTraceAggregates` by run), the trace page (`buildRunSummary`) and Agent health (the signal
+ * reading's daily buckets) count the same three runs as failed.
  */
 
 const T0 = Date.now() - 2 * 3_600_000;
@@ -195,41 +194,31 @@ interface FailedCounts {
   agentHealth: number;
 }
 
-async function failedCounts(db: Db, unified: boolean): Promise<FailedCounts> {
-  const page = await listTraces(PROJECT_ID, { ...WINDOW, limit: 100 }, db);
+async function failedCounts(db: Db): Promise<FailedCounts> {
+  const page = await listTraces(PROJECT_ID, { ...WINDOW, limit: 100, byRun: true }, db);
   assert.equal(page.items.length, RUNS.length);
-  const listed = page.items.filter(
-    (trace) =>
-      (unified ? unifiedRunStatus(trace) : runStatus(trace.statusCode, trace.errorCount)) ===
-      "failed",
-  ).length;
-  const aggregate = await getTraceAggregates(
-    PROJECT_ID,
-    { ...WINDOW, ...(unified ? { unifiedRunStatus: true } : {}) },
-    db,
-  );
+  const listed = page.items.filter((trace) => runStatus(trace) === "failed").length;
+  const aggregate = await getTraceAggregates(PROJECT_ID, { ...WINDOW, byRun: true }, db);
   let tracePage = 0;
   for (const trace of page.items) {
     const spans = await getTraceSpans(PROJECT_ID, trace.traceId, db);
-    const summary = buildRunSummary(spans, undefined, null, { unifiedRunStatus: unified });
-    if (summary.status === "failed") tracePage += 1;
+    if (buildRunSummary(spans).status === "failed") tracePage += 1;
   }
   return {
     listTraces: listed,
     runStats: aggregate.errorCount,
     tracePage,
-    agentHealth: await healthFailed(db, unified),
+    agentHealth: await healthFailed(db),
   };
 }
 
 /** Agent health's failed runs: the runs that ended neither completed, stopped nor aborted. */
-async function healthFailed(db: Db, unified: boolean): Promise<number> {
+async function healthFailed(db: Db): Promise<number> {
   const window = signalWindow(new Date(LATER.getTime() + 60_000), 7);
   const { result } = await computeSignals(PROJECT_ID, window, {
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
     loadContext: (p, w, _db, options) => loadAnalysisContext(p, w, db, options),
     linkPage: (p, turns) => linkRunsPage(p, turns, db),
-    ...(unified ? { unifiedRunStatus: true } : {}),
   });
   let failed = 0;
   for (const day of result.summary.daily ?? []) {
@@ -240,9 +229,9 @@ async function healthFailed(db: Db, unified: boolean): Promise<number> {
   return failed;
 }
 
-test("unifiedRunStatus on: the four surfaces count the same failed runs", async () => {
+test("the four surfaces count the same failed runs", async () => {
   const db = await seededProject();
-  const counts = await failedCounts(db, true);
+  const counts = await failedCounts(db);
   assert.deepEqual(counts, {
     listTraces: FAILED,
     runStats: FAILED,
@@ -251,23 +240,10 @@ test("unifiedRunStatus on: the four surfaces count the same failed runs", async 
   });
 });
 
-test("unifiedRunStatus on: get_run_stats counts the runs with any failed span apart", async () => {
+test("get_run_stats counts the runs with any failed span apart", async () => {
   const db = await seededProject();
-  const aggregate = await getTraceAggregates(PROJECT_ID, { ...WINDOW, unifiedRunStatus: true }, db);
+  const aggregate = await getTraceAggregates(PROJECT_ID, { ...WINDOW, byRun: true }, db);
   // Root error, last model call, the tool call, the earlier model call, the last tool call.
   assert.equal(aggregate.failedSpanCount, 5);
   assert.equal(aggregate.count, RUNS.length);
-});
-
-test("unifiedRunStatus off: each surface keeps its own rule, as before", async () => {
-  const db = await seededProject();
-  const counts = await failedCounts(db, false);
-  const off = await getTraceAggregates(PROJECT_ID, WINDOW, db);
-  assert.equal(off.failedSpanCount, undefined, "no runsWithFailedSpan without the switch");
-  // list_traces and the trace page: any failed span. get_run_stats: the root status only.
-  assert.equal(counts.listTraces, 5);
-  assert.equal(counts.tracePage, 5);
-  assert.equal(counts.runStats, 1);
-  // Agent health: the root (status or outcome), the agent step or the last tool call.
-  assert.equal(counts.agentHealth, 4);
 });

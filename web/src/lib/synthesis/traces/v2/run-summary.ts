@@ -105,16 +105,10 @@ export const MAX_SUMMARY_TEXT = 600;
 
 const STEP_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search", "decision"]);
 
-export interface RunSummaryOptions {
-  /** The `unifiedRunStatus` switch: the status follows the shared failed-run rule ({@link summaryStatus}). */
-  unifiedRunStatus?: boolean;
-}
-
 export function buildRunSummary(
   spans: readonly RunSpan[],
   maxSteps = MAX_SUMMARY_STEPS,
   payload: PayloadContent | null = null,
-  options: RunSummaryOptions = {},
 ): RunSummary {
   const ordered = [...spans].sort(compareSpans);
   const topLevel = ordered.find((span) => span.parentSpanId === null);
@@ -160,13 +154,7 @@ export function buildRunSummary(
   const stepFailed = allSteps.some((step) => step.failed);
 
   return {
-    status: options.unifiedRunStatus
-      ? summaryStatus(ordered, topLevel)
-      : failedSpans > 0
-        ? "failed"
-        : topLevel
-          ? "completed"
-          : "incomplete",
+    status: summaryStatus(ordered, topLevel),
     startedAt: Number.isFinite(startMs)
       ? new Date(startMs).toISOString()
       : new Date(0).toISOString(),

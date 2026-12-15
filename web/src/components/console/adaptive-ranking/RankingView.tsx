@@ -3,7 +3,7 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { DotMeter } from "@ratel/design-system/dot-matrix";
 import { type Crumb, Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
-import { Callout, EmptyState } from "@ratel/design-system/states";
+import { EmptyState } from "@ratel/design-system/states";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { ToolsSkillsTabs } from "@/components/console/catalog/ToolsSkillsTabs";
@@ -49,12 +49,8 @@ export type RankingGraphView = {
   growth: GraphGrowth;
   /** The steps still open for this graph, or null when it is served and current. */
   checklist: ChecklistStep[] | null;
-  warnings: string[];
-  /**
-   * With `cloud-ranking-catalog-drift` on: the warnings as closable callouts
-   * with their tool lists, read instead of `warnings`. Null with it off.
-   */
-  catalogDrift: { projectId: string; warnings: RankingWarningView[] } | null;
+  /** The warnings as closable callouts with their tool lists. */
+  catalogDrift: { projectId: string; warnings: RankingWarningView[] };
   details: RankingDetailsData;
 };
 
@@ -124,26 +120,12 @@ function GraphReading({ graph }: { graph: RankingGraphView }) {
   const { headline, serving, growth } = graph;
   return (
     <>
-      {graph.catalogDrift ? (
-        graph.catalogDrift.warnings.length > 0 ? (
-          <RankingWarnings
-            projectId={graph.catalogDrift.projectId}
-            graphKey={graph.choice.graphKey}
-            warnings={graph.catalogDrift.warnings}
-          />
-        ) : null
-      ) : graph.warnings.length > 0 ? (
-        <Callout tone="warning" title="Worth a look">
-          {graph.warnings.length === 1 ? (
-            graph.warnings[0]
-          ) : (
-            <ul className="flex list-disc flex-col gap-1 pl-4">
-              {graph.warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
-            </ul>
-          )}
-        </Callout>
+      {graph.catalogDrift.warnings.length > 0 ? (
+        <RankingWarnings
+          projectId={graph.catalogDrift.projectId}
+          graphKey={graph.choice.graphKey}
+          warnings={graph.catalogDrift.warnings}
+        />
       ) : null}
 
       <section

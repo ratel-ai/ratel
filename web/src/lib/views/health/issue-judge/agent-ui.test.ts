@@ -38,11 +38,11 @@ import {
 import type { IssueFinding } from "./store";
 
 /**
- * The Project Agent's work on the pages (RC-2082, `sessionIssueModel`): a checked agent finding
+ * The Project Agent's work on the pages (RC-2082): a checked agent finding
  * shows in the Panel marked "Found by Ratel's agent, checked on your traces" with "See the
  * investigation" opening its thread, within 3 blocks and 60 words; a found issue shows "Found by
  * Ratel's agent in N of M runs", not counted in calls, with no cause until it passes; and
- * `get_session_issues` carries none of it with the switch off.
+ * `get_session_issues` carries it.
  */
 
 const PROJECT = "22222222-2222-4222-8222-222222222222";
@@ -198,7 +198,7 @@ test("a found issue shows N of M runs, not counted in calls, and no cause or fix
   });
 });
 
-/** get_session_issues: the agent's work with the switch on, none of it with the switch off. */
+/** get_session_issues: the agent's work. */
 const auth: McpAuthContext = {
   kind: "api-key",
   projectId: PROJECT,
@@ -213,18 +213,12 @@ const org = {
   limitOverrides: {},
 } as unknown as Organization;
 
-async function readIssues(on: boolean) {
+async function readIssues() {
   const requests: ProblemsPageRequest[] = [];
   const first = analysis.problems[0]!;
   const deps: HealthOperationDeps = {
     ...defaultHealthDeps,
     getOrganization: async () => org,
-    sessionIssuesEnabled: async () => true,
-    sessionIssueWaitsEnabled: async () => false,
-    sessionIssueCoverageEnabled: async () => false,
-    issueArchiveEnabled: async () => false,
-    sessionIssueJudgeEnabled: async () => false,
-    sessionIssueAgentEnabled: async () => on,
     loadSessionIssues: async (request) => {
       requests.push(request);
       return buildProblemsPage({
@@ -258,15 +252,8 @@ async function readIssues(on: boolean) {
   };
 }
 
-test("get_session_issues carries the agent's work with the switch on, and reads none with it off", async () => {
-  const off = await readIssues(false);
-  assert.equal(off.requests[0]!.agentWork, undefined);
-  assert.doesNotMatch(
-    JSON.stringify(off.data),
-    /AGENT-WRITTEN|AGENT-FOUND|foundByAgent|investigation/,
-  );
-
-  const on = await readIssues(true);
+test("get_session_issues carries the agent's work", async () => {
+  const on = await readIssues();
   assert.equal(on.requests[0]!.agentWork, true);
   const issue = on.data.issues.find((one) => one.id === on.id);
   assert.equal(issue?.finding?.writtenBy, AGENT_FINDING_MARK);

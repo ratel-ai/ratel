@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveConfig } from "@/config";
-import type { FeatureFlagDeps } from "@/lib/platform/experimental-features";
 import { PROBLEM_GROUPS } from "@/lib/readings/trace-problems/groups";
 import { SIGNAL_KINDS } from "@/lib/readings/trace-signals/view";
 import { issue } from "@/lib/views/fixes/test-fixtures";
-import { HEALTH_ONE_ISSUE_LIST_FLAG, healthOneIssueListEnabled } from "./gate";
 import {
   archivedCount,
   buildOneIssueList,
@@ -29,7 +26,7 @@ import {
 } from "./signal-rows";
 
 /**
- * The one issue list (`sessionIssues`): every kind of Agent health issue is under one of
+ * The one issue list: every kind of Agent health issue is under one of
  * the 7 groups or out for a stated reason, each open issue is in the list once (a row, or folded
  * into the session issue that tells it), and both sources sort together.
  */
@@ -172,23 +169,6 @@ test("a group narrows both sources, a kind leaves Agent health's rows out", () =
     "health:slow",
   ]);
   assert.deepEqual(ids({ ...DEFAULT_PROBLEMS_QUERY, kind: "slow_call" }), ["slow_call:x"]);
-});
-
-test("the one list is off without an organization or with the switch off, on when the switch is", async () => {
-  assert.equal(HEALTH_ONE_ISSUE_LIST_FLAG, "sessionIssues");
-  assert.equal(await healthOneIssueListEnabled(null), false);
-  const config = resolveConfig();
-  const port = (on: boolean): Partial<FeatureFlagDeps> => ({
-    config,
-    port: {
-      enabled: async () => {
-        if (!on) throw new Error("unreadable");
-        return true;
-      },
-    } as unknown as FeatureFlagDeps["port"],
-  });
-  assert.equal(await healthOneIssueListEnabled({ id: "org" }, port(false)), false);
-  assert.equal(await healthOneIssueListEnabled({ id: "org" }, port(true)), true);
 });
 
 const PARETO_ISSUES = [

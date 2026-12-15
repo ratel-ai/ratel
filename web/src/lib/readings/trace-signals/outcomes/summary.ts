@@ -51,7 +51,6 @@ const OUTCOME_WORDS: Record<SessionOutcome, string> = {
 const OFF_WORDS: Record<QuestionsOff, string> = {
   no_key: "no model: no Sage key",
   cap_zero: "no model: the question cap is 0",
-  switch_off: "no model: Sentiment analysis is off for this organization",
   failed: "no model: the questions failed",
 };
 

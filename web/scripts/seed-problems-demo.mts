@@ -28,7 +28,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
 import { PROBLEM_KINDS } from "@/lib/readings/trace-problems/types";
-import { problemsHref } from "@/lib/views/health/session-issues/paths";
+import { agentHealthHref } from "@/lib/views/tasks/paths";
 
 const logger = getLogger("scripts/seed-problems-demo");
 const HOUR_MS = 3_600_000;
@@ -82,7 +82,7 @@ seed()
         (kind) =>
           `   ${kind.padEnd(22)}${analysis.problems.filter((problem) => problem.kind === kind).length}`,
       ),
-      `   open ${problemsHref(project.id, { days: 30 })} with sessionIssues on (FF_SESSION_ISSUES=1)`,
+      `   open ${agentHealthHref(project.id)}`,
       "",
     ];
     process.stdout.write(`${lines.join("\n")}\n`);

@@ -6,6 +6,7 @@ import type { AgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadSucceededTools } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
+  computeOn,
   type Db,
   jobDeps,
   PROJECT_ID,
@@ -15,7 +16,7 @@ import {
 import { fresh, times } from "@/lib/readings/trace-signals/signals/test-fixtures";
 import { healthReadiness } from "@/lib/readings/trace-signals/view";
 import { saveLabel } from "@/lib/readings/trace-signals/workflows/label-queries";
-import { loadHealthPageModel } from "@/lib/views/health/page-model";
+import { loadHealthPageModel, type PageModelDeps } from "@/lib/views/health/page-model";
 
 /**
  * The page for a project that only sends OpenTelemetry, read back through the
@@ -31,13 +32,22 @@ const PLUS: AgentHealthLimits = {
   agentHealthWindowDays: 30,
 };
 
-function load(db: Db) {
+function load(db: Db, over: Partial<PageModelDeps> = {}) {
   return loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
     db,
     getLimits: async () => PLUS,
     now: () => NOW,
+    computeWindow: computeOn(db),
+    ...over,
   });
 }
+
+/** The page over the stored issues alone: the shown window's reading could not finish. */
+const storedOnly: Partial<PageModelDeps> = {
+  computeWindow: async () => {
+    throw new Error("over the time budget");
+  },
+};
 
 /** A release that sometimes fails at its third step, and a plain lookup. */
 function otelRuns() {
@@ -76,7 +86,8 @@ test("an OpenTelemetry-only project reads as otel, with its own band, shapes, jo
     ["completed", "failed_calls", "wasted_calls"],
     "no model calls were sent",
   );
-  assert.equal(model.tiles[0]!.value, 60 / 72);
+  // A failed last tool call does not fail the run (RP-1797): no root failed, every run completed.
+  assert.equal(model.tiles[0]!.value, 1);
   assert.ok(model.shapes.every((s) => s.shape.startsWith("otel_")));
   assert.equal(model.shapes.find((s) => s.shape === "otel_chain")?.count, 40);
   assert.equal(model.shapes.find((s) => s.shape === "otel_failed")?.count, 12);
@@ -151,12 +162,17 @@ test("a stored unknown_tool about an existing tool is told as such, stays on the
        values ($1, 'unknown_tool', 'tool', $2, $3::jsonb, 'open', 0.3, 8, 8, '{"route":"show_turns","unknown":8,"calls":8,"byError":0,"byMenu":8,"share":1,"low":0.6,"high":1}', '{"totalTurns":8}', $4, $4)`,
       [PROJECT_ID, toolId, JSON.stringify({ ids: [toolId], entryKind: "tool" }), seen],
     );
-  const before = (await load(db)).score?.value;
+  // Seeded issues the detectors never raise: the page reads them from storage.
+  const before = (await load(db, storedOnly)).score?.value;
 
   await seed("lookup");
-  assert.equal((await load(db)).score?.value, before, "a tool whose calls ran costs no points");
+  assert.equal(
+    (await load(db, storedOnly)).score?.value,
+    before,
+    "a tool whose calls ran costs no points",
+  );
   await seed("ghost_tool");
-  const model = await load(db);
+  const model = await load(db, storedOnly);
   assert.ok(model.score!.value < before!, "a tool nothing vouches for still costs points");
 
   const signals = new Map(

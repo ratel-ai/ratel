@@ -60,8 +60,8 @@ export type IssueRow = Omit<Problem, "incidents"> & {
    */
   waste: IssueWaste | null;
   /**
-   * What the issue judge found and proved (`sessionIssueModel`): set only on a real issue whose
-   * cause passed its check on the traces. Absent with the switch off, and on any other finding.
+   * What the issue judge found and proved: set only on a real issue whose
+   * cause passed its check on the traces. Absent on any other finding.
    */
   finding?: ShownFinding;
 };
@@ -148,7 +148,7 @@ export const MAX_PARETO_BARS = 40;
 /** The share of all waste the few must reach: as many issues as it takes, however many that is. */
 export const FOCUS_TARGET = 0.8;
 
-/** An issue a person archived (`sessionIssues`): out of the list and the Pareto, listed under "Archived". */
+/** An issue a person archived: out of the list and the Pareto, listed under "Archived". */
 export type ArchivedIssueRow = IssueRow & {
   /** ISO time it was archived. */
   archivedAt: string;
@@ -179,27 +179,27 @@ export interface ProblemsPageModel {
   withheld: readonly WithheldCount[];
   /** Issues with evidence that are too small for a row, by kind; empty when there are none. */
   minor: readonly MinorCount[];
-  /** Archived issues the window holds (`sessionIssues`), left out of everything above; absent with the switch off. */
+  /** Archived issues the window holds, left out of everything above; absent when not read. */
   archived?: readonly ArchivedIssueRow[];
   /**
-   * Rows "To look at" the issue judge read as the agent's usual way of working (`sessionIssueModel`):
+   * Rows "To look at" the issue judge read as the agent's usual way of working:
    * out of the list and the Pareto, counted with the held-back patterns (`withheld`, reason
-   * `judged_normal`) and listed there. Absent with the switch off.
+   * `judged_normal`) and listed there. Absent when not read.
    */
   judgedNormal?: readonly IssueRow[];
   /**
-   * Questions a model read in enough runs (`sessionIssueModel`), from storage: at tier Hypothesis,
-   * not counted in calls, outside the Pareto. The group and kind filters apply. Absent with the switch off.
+   * Questions a model read in enough runs, from storage: at tier Hypothesis,
+   * not counted in calls, outside the Pareto. The group and kind filters apply. Absent when not read.
    */
   reads?: readonly ReadIssueRow[];
-  /** Of those, the archived ones (`sessionIssues`), for "Archived (N)". */
+  /** Of those, the archived ones, for "Archived (N)". */
   archivedReads?: readonly ReadIssueRow[];
   /**
-   * Issues Ratel's agent found and a count over the runs proved (`sessionIssueModel`), from
-   * storage: not counted in calls, outside the Pareto. Absent with the switch off.
+   * Issues Ratel's agent found and a count over the runs proved, from
+   * storage: not counted in calls, outside the Pareto. Absent when not read.
    */
   found?: readonly FoundIssueRow[];
-  /** Of those, the archived ones (`sessionIssues`). */
+  /** Of those, the archived ones. */
   archivedFound?: readonly FoundIssueRow[];
 }
 
@@ -442,13 +442,13 @@ export interface ProblemsPageInput {
   query: ProblemsQuery;
   analysis: ProblemAnalysis;
   capped?: ProblemsCap | null;
-  /** The archived issues' ids (`kind:subject`) with when each was archived (`sessionIssues`): left out of the page and listed apart. */
+  /** The archived issues' ids (`kind:subject`) with when each was archived: left out of the page and listed apart. */
   archived?: ReadonlyMap<string, string>;
-  /** The issue judge's findings by issue id (`sessionIssueModel`); left out with the switch off. */
+  /** The issue judge's findings by issue id; left out when not read. */
   findings?: ReadonlyMap<string, IssueFinding>;
-  /** The stored questions a model read (`sessionIssueModel`); left out with the switch off. */
+  /** The stored questions a model read; left out when not read. */
   reads?: readonly ReadIssueRow[];
-  /** The issues Ratel's agent found (`sessionIssueModel`); left out with the switch off. */
+  /** The issues Ratel's agent found; left out when not read. */
   found?: readonly FoundIssueRow[];
 }
 

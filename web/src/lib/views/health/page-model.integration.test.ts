@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { AgentHealthLimits } from "@/lib/platform/entitlements";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
+  computeOn,
   type Db,
   jobDeps,
   PROJECT_ID,
@@ -33,6 +34,7 @@ function load(db: Db, nodeEnv: string, limits: AgentHealthLimits = PLUS) {
     db,
     getLimits: async () => limits,
     now: () => NOW,
+    computeWindow: computeOn(db),
   });
 }
 

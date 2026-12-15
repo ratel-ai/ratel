@@ -25,7 +25,6 @@ import {
   type HallucinationBudget,
   recordHallucinationsForRun,
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
-import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import {
   outcomePillars,
   type PillarReading,
@@ -37,13 +36,11 @@ import {
   type ScoreBasis,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
-import { sentimentQuestionsEnabled } from "@/lib/readings/trace-signals/outcomes/questions-gate";
 import type { OutcomeRunInput, OutcomeRunResult } from "@/lib/readings/trace-signals/outcomes/run";
 import {
   type OutcomeBudget,
   recordOutcomesForRun,
 } from "@/lib/readings/trace-signals/outcomes/run-job";
-import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
 import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
 import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
@@ -178,26 +175,14 @@ export interface ComputeJobDeps {
     budget: OutcomeBudget,
   ) => Promise<OutcomeRunResult>;
   /**
-   * Owned: whether the outcomes are read for this project at all, the core's `sentimentAnalysis`
-   * switch. Upstream reads them with every run; here a deployment with the switch off writes no
-   * outcome row. Absent (a test's deps), the reading runs.
-   */
-  outcomesEnabled?: (projectId: string) => Promise<boolean>;
-  /**
    * The window's hallucinations (`hallucinations/run.ts`): rewrites its
-   * `trace_hallucinations` rows. Null when its switch is off for the
-   * project's organization (`hallucinationDetection`).
+   * `trace_hallucinations` rows.
    */
   recordHallucinations?: (
     projectId: string,
     input: HallucinationRunInput,
     budget: HallucinationBudget,
-  ) => Promise<HallucinationRunResult | null>;
-  /**
-   * The `unifiedRunStatus` switch for the project's organization (RP-1797): Agent health counts
-   * failed runs with the shared rule. Absent (a test's deps), off.
-   */
-  unifiedRunStatus?: (projectId: string, organizationId: string | null) => Promise<boolean>;
+  ) => Promise<HallucinationRunResult>;
   /** Queue the topic reading that follows every run; a seam the topics registration fills. */
   enqueueTopics?: (projectId: string) => Promise<unknown>;
   /** Queue the tool-explorer run that reads this run's ledger window; a seam its registration fills. */
@@ -208,8 +193,7 @@ export interface ComputeJobDeps {
   enqueueTaskScores?: (projectId: string) => Promise<unknown>;
   /**
    * Store the window's session issues once the run is persisted; a seam Session issues'
-   * registration fills (`views/health/session-issues/register.ts`). Null when `sessionIssues` is
-   * off for the project's organization: nothing is read or written then.
+   * registration fills (`views/health/session-issues/register.ts`).
    */
   storeSessionIssues?: (
     organization: { id: string } | null,
@@ -217,8 +201,8 @@ export interface ComputeJobDeps {
   ) => Promise<SessionIssuesStored | null>;
   /**
    * Queue the issue judge once the session issues are stored; a seam the issue judge's
-   * registration fills (`views/health/issue-judge/register.ts`). It checks `sessionIssueModel` and
-   * whether a model is configured: with either missing, nothing is queued.
+   * registration fills (`views/health/issue-judge/register.ts`). It checks whether a model is
+   * configured: without one, nothing is queued.
    */
   enqueueIssueJudge?: (projectId: string, organization: { id: string } | null) => Promise<unknown>;
   /** Whether an import is storing runs for the project right now. */
@@ -233,8 +217,6 @@ export interface ComputeJobDeps {
     pillars: readonly PillarReading[],
     basis?: ScoreBasis,
   ) => Promise<unknown>;
-  /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
-  fixedWindow?: (projectId: string) => Promise<boolean>;
   /** The window's spans folded into step sequences (ADR-0020), stored as `summary.runSteps`. */
   readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
@@ -310,14 +292,11 @@ function defaultDeps(config: Config): ComputeJobDeps {
     writePlacement: (projectId, input) => writeTaskPlacementFn(projectId, input),
     recordSelfCorrections: recordSelfCorrectionsForRun,
     recordOutcomes: recordOutcomesForRun,
-    outcomesEnabled: (projectId) => sentimentQuestionsEnabled(projectId),
     recordHallucinations: recordHallucinationsForRun,
     ...computeSeams,
     // Imports are the edition's: without an importer, no import is ever running.
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
-    unifiedRunStatus: readUnifiedRunStatus,
-    fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
     readRunSteps: (projectId, window) => readRunSteps(projectId, window),
     storeHealthScore: async (projectId, runId, turnsRead, pillars, basis = {}) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
@@ -462,15 +441,9 @@ export async function computeProjectTraceSignals(
     window_days: days,
   };
   try {
-    const unified =
-      (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
-      false;
-    const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
-      ...(unified ? { unifiedRunStatus: true } : {}),
-      ...(fixedWindow ? { fixedWindow: true } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -587,7 +560,6 @@ export async function computeProjectTraceSignals(
           workflows: result.summary.workflows,
         },
         scoreWindow,
-        { failedCallsOnly: fixedWindow },
       );
       const basis = scoreBasisOf({ daily }, scoreWindow);
       await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, basis, deps);
@@ -684,19 +656,14 @@ async function selfCorrectionsFor(
  * Best-effort: outcomes are one more reading of the same window under the
  * same budget, so a failure or an overrun never fails the run. The reading
  * writes nothing until its walk is done, so the window keeps its earlier rows.
- * Owned: behind the core's `sentimentAnalysis` switch; a switch that cannot be
- * read is off.
  */
 async function outcomesFor(
   projectId: string,
   window: { start: Date; end: Date },
   startedAt: Date,
-  deps: Pick<ComputeJobDeps, "recordOutcomes" | "outcomesEnabled" | "now" | "timeBudgetMs">,
+  deps: Pick<ComputeJobDeps, "recordOutcomes" | "now" | "timeBudgetMs">,
 ): Promise<OutcomeRunResult | null> {
   if (!deps.recordOutcomes) return null;
-  if (deps.outcomesEnabled && !(await deps.outcomesEnabled(projectId).catch(() => false))) {
-    return null;
-  }
   try {
     return await deps.recordOutcomes(
       projectId,
@@ -715,7 +682,7 @@ async function outcomesFor(
 }
 
 /**
- * Best-effort, last, and behind its own switch: one more reading of the same
+ * Best-effort and last: one more reading of the same
  * window under the same budget. It writes nothing until its walk is done, so
  * a failure or an overrun leaves the window's earlier rows and never fails
  * the run. An overrun is said in the run summary (`hallucinations.partial`),

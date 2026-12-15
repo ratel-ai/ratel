@@ -38,11 +38,6 @@ import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
 import { getLogger } from "@/lib/platform/logger";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
-import {
-  readUnifiedRunStatus,
-  type UnifiedRunStatusRead,
-  unifiedRunStatusFor,
-} from "@/lib/readings/trace-signals/run-status-gate";
 import { buildToolUsage } from "@/lib/synthesis/dashboard";
 import { AGENT_DIMENSIONS } from "@/lib/synthesis/traces/agent-dimensions";
 import {
@@ -58,7 +53,7 @@ import {
   type TraceFacets,
 } from "@/lib/synthesis/traces/queries";
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
-import { runStatus, unifiedRunStatus } from "@/lib/synthesis/traces/v2/runs";
+import { runStatus } from "@/lib/synthesis/traces/v2/runs";
 import { parseTraceCursor, serializeTraceCursor } from "@/lib/synthesis/traces/view";
 import { askCopy } from "@/lib/views/project-profile/copy";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
@@ -116,6 +111,8 @@ const FACET_VALUE_CAP = 20;
  */
 const SPAN_SOURCE = "spans" as const;
 const METRICS_SOURCE = "event_metrics" as const;
+/** The span tools' `errorOnly`: they count spans, so it keeps spans, not failed runs. */
+const spanErrorOnly = z.boolean().optional().describe("Only spans with error status.");
 
 export interface ObservabilityOperationDeps extends ContentAccessDeps {
   listTraces: typeof listTraces;
@@ -132,8 +129,6 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   countToolCalls: typeof countToolCalls;
   listRunTools: typeof listRunTools;
   listRunAsks: typeof listRunAsks;
-  /** The `unifiedRunStatus` switch for the project; absent reads as off. */
-  unifiedRunStatus?: UnifiedRunStatusRead;
   /**
    * The console trace page's TraceView props (lib/traces/v2/trace-view-props.ts),
    * for get_trace's view; null when the read fails (the call answers without them).
@@ -220,7 +215,6 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   countToolCalls,
   listRunTools,
   listRunAsks,
-  unifiedRunStatus: readUnifiedRunStatus,
   loadTraceViewProps: readTraceViewProps,
   projectProfile: (projectId) => projectProfileFor(projectId),
   contentOptIn: readContentOptIn,
@@ -307,7 +301,7 @@ export function observabilityOperations(
           .boolean()
           .default(false)
           .describe(
-            "Also return the available filter values for this window, each with a count: the runs that have it with the unifiedRunStatus switch on, else the spans.",
+            "Also return the available filter values for this window, each with a count of the runs that have it.",
           ),
         includeDetails: z
           .boolean()
@@ -320,18 +314,16 @@ export function observabilityOperations(
         const { window, token } = resolvePagedWindow(params, WINDOW_PRESETS.traces);
         const query = resolveRunListQuery(ctx.projectId, params, window);
         const cursor = requireCursor(token, (raw) => parseTraceCursor(raw, query.filters));
-        // RP-1797/RP-1798: with the switch, filters match on the run and facets count runs.
-        const unified = await unifiedRunStatusFor(ctx, deps);
-        const rule = unified ? { unifiedRunStatus: true } : {};
+        // RP-1797/RP-1798: filters match on the run and facets count runs.
         const [page, facets, profile] = await Promise.all([
           deps.listTraces(ctx.projectId, {
             ...query.queryOptions,
-            ...rule,
+            byRun: true,
             ...(cursor ? { cursor } : {}),
             limit: params.limit,
           }),
           params.includeFacets
-            ? deps.getTraceFacets(ctx.projectId, { ...query.facetOptions, ...rule })
+            ? deps.getTraceFacets(ctx.projectId, { ...query.facetOptions, byRun: true })
             : Promise.resolve(undefined),
           deps.projectProfile?.(ctx.projectId, ctx.organizationId) ?? Promise.resolve(null),
         ]);
@@ -354,9 +346,7 @@ export function observabilityOperations(
           const ask = asks?.get(trace.traceId);
           const hasRoot = ask?.hasRoot ?? true;
           return {
-            status: unified
-              ? unifiedRunStatus(trace, hasRoot)
-              : runStatus(trace.statusCode, trace.errorCount, hasRoot),
+            status: runStatus(trace, hasRoot),
             ask: content && ask?.prompt ? tracker.text(ask.prompt, RUN_ASK_CHARS) : null,
             tools: tracker.take(capRows(tools?.get(trace.traceId) ?? [], RUN_TOOL_CAP)),
           };
@@ -498,6 +488,7 @@ export function observabilityOperations(
         ...projectScoped,
         ...windowParams,
         ...traceFilters,
+        errorOnly: spanErrorOnly,
         groupBy: z.enum(["name", "model", "tool", ...AGENT_DIMENSIONS]).default("name"),
         limit: limitParam,
       }),
@@ -536,7 +527,12 @@ export function observabilityOperations(
       keywords: ["totals for a filter", "spans", "sum", "how many spans", "slice"],
       scope: "project",
       mutates: false,
-      params: z.object({ ...projectScoped, ...windowParams, ...traceFilters }),
+      params: z.object({
+        ...projectScoped,
+        ...windowParams,
+        ...traceFilters,
+        errorOnly: spanErrorOnly,
+      }),
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.aggregates);
         const summary = await deps.getSpanAggregates(ctx.projectId, {

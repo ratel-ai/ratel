@@ -14,8 +14,8 @@ export const instant = false;
 
 /**
  * Root cause analysis is a panel of Agent health: its old address opens it
- * there, with its window, filters, sort and the row it named. Behind
- * `sentimentAnalysis` like the panel: with the switch off it is not found.
+ * there, with its window, filters, sort and the row it named. Without a
+ * database it is not found.
  */
 export default async function RootCauseAnalysisPage({
   params,

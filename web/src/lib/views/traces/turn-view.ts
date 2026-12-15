@@ -1,6 +1,4 @@
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
-import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
-import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { loadTurnMarkers, type TurnMarker } from "@/lib/views/health/hallucinations/turn-markers";
 import { sessionReplayHref } from "@/lib/views/session-replay/view";
 import { type AfterSearch, loadAfterSearch } from "@/lib/views/traces/after-search";
@@ -18,9 +16,6 @@ export interface TurnView {
   sessionHref: string;
 }
 
-type Organization = Parameters<typeof hallucinationDetectionEnabled>[0] &
-  Parameters<typeof sentimentAnalysisEnabled>[0];
-
 /** The call the replay opens on: the focused one when it has a marker, else the turn's first marked call. */
 export function replayFocus(
   turn: Pick<TurnDetail, "calls">,
@@ -37,36 +32,27 @@ export function replayFocus(
 export async function loadTurnView(
   projectId: string,
   turnId: string,
-  organization: Organization,
   focusEventId: string | null,
 ): Promise<TurnView | null> {
   const turn = await withStatementTimeout((db) => loadTurnDetail(projectId, turnId, db), {
     operation: "trace_turn_detail",
   });
   if (!turn) return null;
-  // Behind `hallucinationDetection`: the turn's hallucinations, marked on the calls they sit on.
-  const [sentimentOn, hallucinationsOn] = await Promise.all([
-    sentimentAnalysisEnabled(organization).catch(() => false),
-    hallucinationDetectionEnabled(organization).catch(() => false),
-  ]);
-  const hallucinations = hallucinationsOn
-    ? await withStatementTimeout((db) => loadTurnMarkers(db, projectId, turnId), {
-        operation: "trace_turn_hallucinations",
-      }).catch(() => [])
-    : [];
-  // Behind either flag: the words around the turn, which explain why it shows up on those pages. A failed read leaves the page as it was.
-  const conversation =
-    sentimentOn || hallucinationsOn
-      ? await withStatementTimeout((db) => loadTurnConversation(db, projectId, turnId), {
-          operation: "trace_turn_conversation",
-        }).catch(() => null)
-      : null;
-  // Behind Sentiment analysis, whose "No fitting tool" it explains.
-  const afterSearch = sentimentOn
-    ? await withStatementTimeout((db) => loadAfterSearch(db, projectId, turn), {
-        operation: "trace_turn_after_search",
-      }).catch(() => null)
-    : null;
+  // The turn's hallucinations, marked on the calls they sit on.
+  const hallucinations = await withStatementTimeout(
+    (db) => loadTurnMarkers(db, projectId, turnId),
+    { operation: "trace_turn_hallucinations" },
+  ).catch(() => []);
+  // The words around the turn, which explain why it shows up on Sentiment analysis and
+  // Hallucinations. A failed read leaves the page as it was.
+  const conversation = await withStatementTimeout(
+    (db) => loadTurnConversation(db, projectId, turnId),
+    { operation: "trace_turn_conversation" },
+  ).catch(() => null);
+  // What the session ran next, which explains Sentiment analysis's "No fitting tool".
+  const afterSearch = await withStatementTimeout((db) => loadAfterSearch(db, projectId, turn), {
+    operation: "trace_turn_after_search",
+  }).catch(() => null);
   const replay = sessionReplayHref(projectId, turn.sessionId);
   const focus = replayFocus(turn, hallucinations, focusEventId);
   return {

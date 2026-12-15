@@ -18,8 +18,8 @@ import type { HealthPageModel } from "@/lib/readings/trace-signals/view";
 import { loadHealthPageModel, type PageModelDeps } from "@/lib/views/health/page-model";
 
 /**
- * `healthFixedWindow` (RP-1800): the issues of a 7-day view read only that week. The signal run
- * reads 30 days; with the flag on, the page runs the detectors again over the shown window.
+ * RP-1800: the issues of a 7-day view read only that week. The signal run reads 30 days; the
+ * page runs the detectors again over the shown window.
  *
  * Differential: the 7-day view of a project with an older month behind its week must tell the
  * same issues, with the same figures, as a project that only has that week.
@@ -61,12 +61,11 @@ function weeksBefore() {
   );
 }
 
-function windowDeps(db: Db, on: boolean): Partial<PageModelDeps> {
+function windowDeps(db: Db): Partial<PageModelDeps> {
   return {
     db,
     getLimits: async () => PLUS,
     now: () => NOW,
-    fixedWindowOn: async () => on,
     computeWindow: (projectId, window, options) =>
       computeSignals(projectId, window, {
         ...options,
@@ -77,17 +76,14 @@ function windowDeps(db: Db, on: boolean): Partial<PageModelDeps> {
   };
 }
 
-async function readingOf(
-  fixtures: ReturnType<typeof thisWeek>,
-  on: boolean,
-): Promise<HealthPageModel> {
+async function readingOf(fixtures: ReturnType<typeof thisWeek>): Promise<HealthPageModel> {
   const { client, db } = await setupDb();
   await seedLedger(client, db, fixtures);
   await fullReading(db);
   return loadHealthPageModel(
     { projectId: PROJECT_ID, windowDays: 7 },
     "production",
-    windowDeps(db, on),
+    windowDeps(db),
   );
 }
 
@@ -101,9 +97,9 @@ async function fullReading(db: Db): Promise<void> {
 const figures = (model: HealthPageModel) =>
   model.signals.map((s) => ({ kind: s.kind, claim: s.claim, n: s.n, figure: s.figure.display }));
 
-test("flag on: a 7-day view tells its issues from that week only, as a project with only that week", async () => {
-  const weekOnly = await readingOf(thisWeek(), true);
-  const withOlder = await readingOf([...weeksBefore(), ...thisWeek()], true);
+test("a 7-day view tells its issues from that week only, as a project with only that week", async () => {
+  const weekOnly = await readingOf(thisWeek());
+  const withOlder = await readingOf([...weeksBefore(), ...thisWeek()]);
   assert.ok(
     weekOnly.signals.some((s) => s.kind === "magnet"),
     "the week has a magnet",
@@ -112,8 +108,8 @@ test("flag on: a 7-day view tells its issues from that week only, as a project w
   assert.equal(withOlder.signalWindowDays, 7, "no 'last 30 days' label: the issues read the week");
 });
 
-test("flag on: the reading names its window, the turns it read and when", async () => {
-  const model = await readingOf([...weeksBefore(), ...thisWeek()], true);
+test("the reading names its window, the turns it read and when", async () => {
+  const model = await readingOf([...weeksBefore(), ...thisWeek()]);
   assert.deepEqual(model.figureBasis, {
     window: { since: "2026-08-26T00:00:00.000Z", until: NOW.toISOString() },
     turnsScanned: 155,
@@ -122,7 +118,7 @@ test("flag on: the reading names its window, the turns it read and when", async 
   assert.equal(model.turns, 155);
 });
 
-test("flag on: a custom since/until reads that range", async () => {
+test("a custom since/until reads that range", async () => {
   const { client, db } = await setupDb();
   await seedLedger(client, db, [...weeksBefore(), ...thisWeek()]);
   await fullReading(db);
@@ -131,19 +127,11 @@ test("flag on: a custom since/until reads that range", async () => {
   const model = await loadHealthPageModel(
     { projectId: PROJECT_ID, windowDays: 7, range: { since, until } },
     "production",
-    windowDeps(db, true),
+    windowDeps(db),
   );
   assert.deepEqual(model.figureBasis?.window, {
     since: since.toISOString(),
     until: until.toISOString(),
   });
   assert.equal(model.figureBasis?.turnsScanned, 200);
-});
-
-test("flag off: the issues read the signal run's window, as before, and no basis is added", async () => {
-  const off = await readingOf([...weeksBefore(), ...thisWeek()], false);
-  const weekOnly = await readingOf(thisWeek(), true);
-  assert.equal(off.figureBasis, undefined);
-  assert.ok((off.signalWindowDays ?? 0) > 7, "the run's own span, labelled on the page");
-  assert.notDeepEqual(figures(off), figures(weekOnly), "the month's figures, not the week's");
 });

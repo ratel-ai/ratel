@@ -141,8 +141,8 @@ test("a window of more runs than the id limit: the same figures, from a scan of 
       window.since.toISOString(),
     );
     assert.deepEqual(
-      await getTraceKpis(PROJECT_ID, { ...window, unifiedRunStatus: true }, db, limits),
-      await getTraceKpis(PROJECT_ID, { ...window, unifiedRunStatus: true }, db),
+      await getTraceKpis(PROJECT_ID, { ...window, byRun: true }, db, limits),
+      await getTraceKpis(PROJECT_ID, { ...window, byRun: true }, db),
     );
     assert.deepEqual(
       await getTraceDailyAggregates(PROJECT_ID, window, db, limits),

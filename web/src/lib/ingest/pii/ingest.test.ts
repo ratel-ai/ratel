@@ -50,7 +50,6 @@ function setup(over: Partial<PiiIngestDeps> = {}, settings: StoredPiiSettings | 
       reads.push(projectId);
       return settings;
     },
-    available: async () => true,
     now: () => now,
     report: (batch) => reports.push(batch),
     captureFailure: (error) => failures.push(error),
@@ -137,14 +136,9 @@ test("spans: content under every key, span events, the name and the ids are mask
   );
 });
 
-test("off: no row, a row that is off, or the switch off leave a batch as it was", async () => {
-  const cases: [Partial<PiiIngestDeps>, StoredPiiSettings | null][] = [
-    [{}, null],
-    [{}, { ...ON, enabled: false }],
-    [{ available: async () => false }, ON],
-  ];
-  for (const [over, settings] of cases) {
-    const { ingest, reports } = setup(over, settings);
+test("off: no row, or a row that is off, leaves a batch as it was", async () => {
+  for (const settings of [null, { ...ON, enabled: false }]) {
+    const { ingest, reports } = setup({}, settings);
     const one = span({ attributes: { "gen_ai.input.messages": "mail ana@example.com" } });
     const row = { body: "mail ana@example.com", attributes: {} };
     assert.equal(await ingest.enabled("p"), false);
@@ -262,21 +256,20 @@ test("a detector that cannot be reached, or a choice that cannot be read, stops 
   await assert.rejects(unread.ingest.spans("p", [one]), /database does not answer/);
 });
 
-test("a switch that cannot be read stops the batch, and is asked again on the next one", async () => {
+test("a choice that cannot be read stops the batch, and is asked again on the next one", async () => {
   let down = true;
-  const { ingest, reads } = setup({
-    available: async () => {
-      if (down) throw new Error("the flags do not answer");
-      return true;
+  const { ingest } = setup({
+    settings: async () => {
+      if (down) throw new Error("the database does not answer");
+      return ON;
     },
   });
   const one = span({ attributes: { text: "mail ana@example.com" } });
-  await assert.rejects(ingest.enabled("p"), /flags do not answer/);
-  await assert.rejects(ingest.spans("p", [one]), /flags do not answer/);
-  await assert.rejects(ingest.logs("p", [{ body: "ana@example.com", attributes: {} }]), /flags/);
+  await assert.rejects(ingest.enabled("p"), /database does not answer/);
+  await assert.rejects(ingest.spans("p", [one]), /database does not answer/);
+  await assert.rejects(ingest.logs("p", [{ body: "ana@example.com", attributes: {} }]), /database/);
   // Nothing was masked and nothing was decided: the batch is not stored as it is.
   assert.equal(one.attributes.text, "mail ana@example.com");
-  assert.deepEqual(reads, []);
   // The failed read is not kept for a minute as "off".
   down = false;
   assert.equal(await ingest.enabled("p"), true);

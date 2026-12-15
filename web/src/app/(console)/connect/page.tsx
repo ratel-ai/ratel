@@ -8,7 +8,6 @@ import { parseProjectName } from "@/lib/console/connect/codes";
 import { readPendingDevice } from "@/lib/console/connect/console";
 import { connectConsoleDeps } from "@/lib/console/connect/wiring";
 import { dbConfigured } from "@/lib/platform/db/request";
-import { organizationIdsWithFeature } from "@/lib/platform/experimental-features";
 import { listProjectsForOrganizations } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
 
@@ -25,8 +24,8 @@ type ConnectPageProps = {
 /**
  * /connect: the device flow's approval (`ratel connect` without a code). The person checks the code
  * their terminal shows, picks a project or names a new one (prefilled with the `name` the CLI
- * suggests), and approves or denies. Off (`agentConnect`) for all of
- * the person's organizations, it is the console's not-found page.
+ * suggests), and approves or denies. A person with no organization gets the console's not-found
+ * page.
  */
 export default function ConnectPage(props: ConnectPageProps) {
   return (
@@ -49,17 +48,17 @@ async function ConnectPageContent({ searchParams }: ConnectPageProps) {
   const session = await getSessionContext();
   if (!session) notFound();
   const organizations = session.memberships.map((membership) => membership.organization);
-  const enabled = await organizationIdsWithFeature("agentConnect", organizations);
-  if (enabled.length === 0) notFound();
+  if (organizations.length === 0) notFound();
+  const organizationIds = organizations.map((organization) => organization.id);
 
   const params = await searchParams;
   const code = one(params.code) ?? "";
   const [projects, device] = await Promise.all([
-    listProjectsForOrganizations(enabled),
+    listProjectsForOrganizations(organizationIds),
     code ? readPendingDevice(code, connectConsoleDeps()) : Promise.resolve(null),
   ]);
   const names = new Map(organizations.map((organization) => [organization.id, organization.name]));
-  const several = enabled.length > 1;
+  const several = organizations.length > 1;
   return (
     <ConnectDevicePanel
       code={code}
@@ -72,7 +71,7 @@ async function ConnectPageContent({ searchParams }: ConnectPageProps) {
       }))}
       initialProjectId={one(params.project) ?? null}
       suggestedName={parseProjectName(one(params.name)) ?? ""}
-      organizations={enabled.map((id) => ({ id, name: names.get(id) ?? id }))}
+      organizations={organizations.map(({ id, name }) => ({ id, name }))}
     />
   );
 }

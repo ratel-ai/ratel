@@ -17,8 +17,8 @@ import { traceSignalRuns } from "@/lib/readings/trace-signals/schema";
 /**
  * Session issues as stored: what the Session issues rules (`readings/trace-problems`) found in a
  * project's sessions, one row per kind and subject, written by the signal run so a fix made from
- * an issue keeps its status and can be measured before and after. The Session issues page still
- * reads the events on load; this table is what Fixes reads. Written only with `sessionIssues` on.
+ * an issue keeps its status and can be measured before and after. Agent health still reads the
+ * events on load; this table is what Fixes reads.
  *
  * PRIVACY: no message text beyond the error fingerprint's template (ids, numbers and quoted
  * values already replaced), and no customer text. Sessions are kept by id only.

@@ -138,8 +138,8 @@ export function TaskCompletionRow({
 }
 
 /**
- * The hallucination rate on its own, where task completion is off (its
- * switch is `sentimentAnalysis`): the same tile under its own heading.
+ * The hallucination rate on its own, where task completion could not be
+ * read: the same tile under its own heading.
  */
 export function HallucinationRateRow({
   card,

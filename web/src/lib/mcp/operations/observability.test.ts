@@ -165,6 +165,7 @@ test("list_traces pages with a cursor tied to its filters, sort and window", asy
   assert.equal(seen[0].conversation, "conv-a", "AOBS-3: the runs of one conversation");
   assert.deepEqual(seen[0].statuses, [2]);
   assert.equal(seen[0].sort, "duration");
+  assert.equal(seen[0].byRun, true, "RP-1798: each filter matches on the run");
   assert.equal(first.truncated, true);
 
   const second = await dispatchWith(
@@ -203,7 +204,11 @@ test("list_traces stays compatible with a bare call and adds run details on requ
     "list_traces",
     { includeDetails: true },
     {
-      listTraces,
+      listTraces: async () => ({
+        items: [{ ...TRACE_ROW, lastModelCallFailed: true }],
+        hasMore: false,
+        nextCursor: null,
+      }),
       listRunTools: async () =>
         new Map([[TRACE, Array.from({ length: 20 }, (_, index) => `tool_${index}`)]]),
       listRunAsks: async () => new Map([[TRACE, { prompt: "q".repeat(500), hasRoot: true }]]),
@@ -212,7 +217,21 @@ test("list_traces stays compatible with a bare call and adds run details on requ
     data: { traces: Array<{ status: string; ask: string; tools: string[] }> };
   };
   const row = detailed.data.traces[0];
-  assert.equal(row.status, "failed", "a run with a failed step failed, as the Runs list says");
+  assert.equal(
+    row.status,
+    "failed",
+    "a failed last model call fails the run, as the Runs list says",
+  );
+  const recovered = (await dispatchWith(
+    "list_traces",
+    { includeDetails: true },
+    { listTraces, listRunTools: async () => new Map(), listRunAsks: async () => new Map() },
+  )) as DispatchSuccess & { data: { traces: Array<{ status: string }> } };
+  assert.equal(
+    recovered.data.traces[0].status,
+    "completed",
+    "RP-1797: a failed step the run recovered from does not fail it",
+  );
   assert.ok(row.ask.length <= 241);
   assert.equal(row.tools.length, 15);
   assert.equal(detailed.truncated, true);

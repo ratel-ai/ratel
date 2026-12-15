@@ -26,7 +26,7 @@ import {
 } from "./signal-rows";
 
 /**
- * The one issue list (`sessionIssues`): Agent health's own issues and the session issues
+ * The one issue list: Agent health's own issues and the session issues
  * as rows of one shape, each under one of the 7 groups, in one order. An issue of Agent health
  * that a session issue already tells is folded into it (named in its Panel), not a second row.
  * Agent health shows it in place of its two sections; the Session issues page shows it in full.
@@ -106,7 +106,7 @@ const issues = (count: number) => `${count} ${count === 1 ? "issue" : "issues"}`
  */
 export function paretoSentence(
   pareto: OneListPareto,
-  /** Archived issues (`sessionIssues`): not counted, and the sentence says how many. */
+  /** Archived issues: not counted, and the sentence says how many. */
   archived = 0,
 ): string | null {
   const sentence = paretoCore(pareto);
@@ -157,13 +157,13 @@ export function oneListRows(
   });
 }
 
-/** What is archived (`sessionIssues`), for "Archived (N)" under the list. */
+/** What is archived, for "Archived (N)" under the list. */
 export interface ArchivedIssues {
   session: readonly ArchivedIssueRow[];
   health: readonly ArchivedHealthIssue[];
-  /** Questions a model read (`sessionIssueModel`), archived. */
+  /** Questions a model read, archived. */
   reads?: readonly ReadIssueRow[];
-  /** Issues Ratel's agent found (`sessionIssueModel`), archived. */
+  /** Issues Ratel's agent found, archived. */
   found?: readonly FoundIssueRow[];
 }
 
@@ -186,7 +186,7 @@ export interface OneIssueListModel {
   fixLinks: Readonly<Record<string, IssueFixLink>> | null;
   /** The Session issues page on the same window. */
   href: string;
-  /** What is archived; null with `sessionIssues` off (nothing of archiving shows). */
+  /** What is archived; null or left out, nothing of archiving shows. */
   archived?: ArchivedIssues | null;
 }
 
@@ -234,21 +234,15 @@ export interface OneIssueListRequest {
   projectId: string;
   organization: Organization;
   windowDays: WindowDays;
-  skipWaits?: boolean;
-  coverage?: boolean;
   fixLinks?: Readonly<Record<string, IssueFixLink>> | null;
-  /** Leave archived issues out and list them apart (`sessionIssues`). */
-  archive?: boolean;
-  /**
-   * List the questions a model read (`sessionIssueModel`). The issue judge's findings are not
-   * read: Agent health lists a session issue only with its fix, and has no place for them.
-   */
-  reads?: boolean;
-  /** List the issues Ratel's agent found (`sessionIssueModel`). */
-  agentWork?: boolean;
 }
 
-/** Agent health's read of the list: the page's own read, and Agent health's open issues. Throws on failure. */
+/**
+ * Agent health's read of the list: the page's own read, and Agent health's open issues. Archived
+ * issues are left out and listed apart, with the questions a model read and the issues Ratel's
+ * agent found. The issue judge's findings are not read: Agent health lists a session issue only
+ * with its fix, and has no place for them. Throws on failure.
+ */
 export async function loadOneIssueList(
   request: OneIssueListRequest,
   db?: BoundReadDb,
@@ -259,11 +253,9 @@ export async function loadOneIssueList(
       {
         projectId: request.projectId,
         query,
-        ...(request.skipWaits ? { skipWaits: true } : {}),
-        ...(request.coverage ? { coverage: true } : {}),
-        ...(request.archive ? { archive: true } : {}),
-        ...(request.reads ? { reads: true } : {}),
-        ...(request.agentWork ? { agentWork: true } : {}),
+        archive: true,
+        reads: true,
+        agentWork: true,
       },
       db,
     ),
@@ -272,18 +264,13 @@ export async function loadOneIssueList(
       logger.warn({ err, project_id: request.projectId }, "one issue list health read failed");
       return null;
     }),
-    request.archive
-      ? withStatementTimeout((tx) => loadArchivedHealthIssues(request.projectId, tx), {
-          operation: "one_issue_list_archived_health",
-          ...(db ? { db } : {}),
-        }).catch((err: unknown) => {
-          logger.warn(
-            { err, project_id: request.projectId },
-            "one issue list archived read failed",
-          );
-          return [] as ArchivedHealthIssue[];
-        })
-      : Promise.resolve(null),
+    withStatementTimeout((tx) => loadArchivedHealthIssues(request.projectId, tx), {
+      operation: "one_issue_list_archived_health",
+      ...(db ? { db } : {}),
+    }).catch((err: unknown) => {
+      logger.warn({ err, project_id: request.projectId }, "one issue list archived read failed");
+      return [] as ArchivedHealthIssue[];
+    }),
   ]);
   return buildOneIssueList(page, issues, request.fixLinks ?? null, archivedHealth);
 }

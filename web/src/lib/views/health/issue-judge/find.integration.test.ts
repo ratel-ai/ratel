@@ -27,7 +27,7 @@ import { READ_MAX_ASKS } from "./reads";
 import { fillEvalGateSeams } from "./register";
 
 /**
- * The Project Agent's sweep for what the rules miss (RC-2081, `sessionIssueModel`, content
+ * The Project Agent's sweep for what the rules miss (RC-2081, content
  * allowed only) over the session issues demo: a scripted agent proposes through
  * `propose_session_issue`, and a fake question engine answers each question from a run's steps.
  * No live model is called.
@@ -41,7 +41,7 @@ const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR_MS + HOUR);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
 const SHOW_ALL = { ...resolveProblemThresholds({}), minIssueSessions: 1 };
-const CONFIG = resolveConfig({ override: { flags: { sessionIssueModel: true } } });
+const CONFIG = resolveConfig();
 const ORG = { id: "22222222-2222-4222-8222-222222222222" };
 const FAILED_LOOKUP = /"tool":"get_order","outcome":"error"/;
 const TRUE_QUESTION = "Did a lookup of an order fail in this run?";
@@ -127,10 +127,8 @@ const jobDepsFor = (
   now: () => NOW,
   organization: async () => ORG,
   allowContent: async () => true,
-  agentEnabled: async () => true,
   agent,
   questions: null,
-  readsEnabled: async () => false,
   readQuestions: null,
   dailyBudgetUsd: 100,
   ...over,
@@ -140,7 +138,6 @@ function proposeOperation(db: Db, options: { content?: boolean; now?: Date } = {
   const checks: string[] = [];
   const operation = issueFindingOperations({
     getOrganization: async () => ({ id: ORG.id }) as Organization,
-    enabled: async () => true,
     record: async () => {
       throw new Error("not in these tests");
     },
@@ -201,12 +198,12 @@ const proposals = async (client: PGlite) =>
     )
   ).rows;
 
-test("with the flag off, or on a project that does not allow content, no sweep runs", async () => {
+test("with no agent, or on a project that does not allow content, no sweep runs", async () => {
   const { client, db } = await seeded();
   const off = scriptedAgent();
   const offRun = await judgeSessionIssuesJob(
     PROJECT_ID,
-    jobDepsFor(db, off.agent, { agentEnabled: async () => false, model: null }),
+    jobDepsFor(db, off.agent, { agent: null, model: null }),
   );
   assert.equal(offRun.sweep, undefined);
   assert.equal(off.threads.length, 0);
@@ -495,31 +492,4 @@ test("proposals sent at once keep to PROPOSE_MAX a sweep", async () => {
   );
   assert.equal(sent.filter((result) => result.status === "fulfilled").length, PROPOSE_MAX);
   assert.equal((await proposals(client)).length, PROPOSE_MAX);
-});
-
-test("a checks-only job queued before the flag went off asks and checks nothing", async () => {
-  const { client, db } = await seeded();
-  const { agent, threads } = scriptedAgent();
-  await judgeSessionIssuesJob(PROJECT_ID, jobDepsFor(db, agent));
-  const sweep = threads.find((thread) => thread.text.startsWith("Find session issues"))!;
-  const { operation } = proposeOperation(db);
-  await propose(operation, sweep.threadId, {
-    question: TRUE_QUESTION,
-    exampleSessions: await sessionsOf(client),
-  });
-  const { client: questions, asks } = engine();
-  const off = await judgeSessionIssuesJob(
-    PROJECT_ID,
-    jobDepsFor(db, agent, {
-      checksOnly: true,
-      readQuestions: questions,
-      agentEnabled: async () => false,
-    }),
-  );
-  assert.equal(off.status, "gate_off");
-  assert.equal(asks(), 0);
-  assert.deepEqual(
-    (await proposals(client)).map((row) => row.status),
-    ["pending"],
-  );
 });

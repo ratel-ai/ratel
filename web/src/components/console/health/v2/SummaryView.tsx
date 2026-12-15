@@ -107,15 +107,15 @@ export interface SummaryViewProps {
   reportHref: string | null;
   /** Null when the importer is off (no edition importer, or its read failed). */
   imports: SummaryImports | null;
-  /** `healthFixedWindow` (RP-1802): failed or held imports as issues above the score; null or absent hides them. */
+  /** Failed or held imports as issues above the score (RP-1802); null or absent hides them. */
   importIssues?: readonly ImportIssue[] | null;
-  /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
+  /** Task completion right above the issues; null hides it (its read failed). */
   taskCompletion?: TaskCompletionCard | null;
-  /** `hallucinationDetection`: the hallucination rate beside task completion; null hides it. */
+  /** The hallucination rate beside task completion; null hides it (its read failed). */
   hallucinationRate?: HallucinationRateCard | null;
-  /** `sessionIssues`: the Session issues row under the issues; null or left out (off, or its read failed), there is none. */
+  /** The Session issues row under the issues; null or left out (the one list shows them, or its read failed), there is none. */
   sessionIssues?: SessionIssuesSummaryModel | null;
-  /** `sessionIssues`: its own issues and the session issues in one list, in place of both sections; null or left out, the two sections. */
+  /** Its own issues and the session issues in one list, in place of both sections; null or left out (its read failed), the two sections. */
   oneIssueList?: OneIssueListModel | null;
   /** Root cause analysis, opened from task completion; null while closed. */
   rootCauses?: SummaryRootCauses | null;
@@ -317,7 +317,7 @@ export function LeadingCallouts({
   return (
     <>
       {state?.kind === "ready" && state.updating ? <RefreshWhileBuilding /> : null}
-      {/* `healthFixedWindow`: a failed or stopped import, the reading is missing its days (RP-1802). */}
+      {/* A failed or stopped import: the reading is missing its days (RP-1802). */}
       {importIssues ? (
         <ImportIssuesCallout
           issues={importIssues}
