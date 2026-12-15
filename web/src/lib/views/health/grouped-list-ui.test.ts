@@ -21,7 +21,7 @@ import type { OneIssueListModel } from "./session-issues/one-list";
 const attributeValues = (html: string, name: string): string[] =>
   [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, "g"))].map((match) => match[1]!);
 
-const row = (key: string, kind: string, points: number): IssueRow =>
+const row = (key: string, kind: string, points: number, ownFix = false): IssueRow =>
   ({
     key,
     peek: `issue:${key}`,
@@ -35,7 +35,7 @@ const row = (key: string, kind: string, points: number): IssueRow =>
     task: null,
     figure: { display: "4", caption: "failed calls" },
     fixes: [],
-    action: { kind: "turns" },
+    action: ownFix ? { kind: "fix", href: `/fixes?peek=${key}` } : { kind: "turns" },
     turns: 1,
     points,
   }) as unknown as IssueRow;
@@ -75,6 +75,8 @@ const draw = (
         sentence: grouped.sentence,
         ...(withLead ? { lead: grouped.lead } : {}),
         fixFirst: grouped.fixFirst,
+        withFix: grouped.withFix,
+        notes: grouped.notes,
         complete: true,
         line: "3 issues.",
         windowLabel: null,
@@ -93,7 +95,7 @@ test("the rows the sentence names carry Fix first; a chain never does, and Tidyi
   const { grouped, html } = draw(
     [
       row("chain", "sequence_chain", 9),
-      row("loop", "error_loop", 1),
+      row("loop", "error_loop", 1, true),
       row("retry", "identical_retry", 1),
     ],
     { chain: 0, loop: 90, retry: 10 },
@@ -175,7 +177,7 @@ test("with every issue archived, the list says how many and lists them, never 0 
 
 test("with the callout, the Pareto reads as what to do first over what the issues cause", () => {
   const { grouped, html } = draw(
-    [row("loop", "error_loop", 1), row("retry", "identical_retry", 1)],
+    [row("loop", "error_loop", 1, true), row("retry", "identical_retry", 1)],
     { loop: 90, retry: 10 },
     null,
     null,
@@ -187,4 +189,33 @@ test("with the callout, the Pareto reads as what to do first over what the issue
   assert.match(html, /It causes 90% of the failed calls: loop\./);
   // The sentence is not drawn beside it.
   assert.doesNotMatch(html, /1 issue causes 90%/);
+});
+
+test("a named row without a fix of its own says Prioritize, and so does the callout", () => {
+  const { grouped, html } = draw(
+    [row("loop", "error_loop", 1, true), row("retry", "identical_retry", 1)],
+    { loop: 50, retry: 50 },
+    null,
+    null,
+    true,
+  );
+  assert.deepEqual(grouped.fixFirst, ["loop", "retry"]);
+  assert.deepEqual(grouped.withFix, ["loop"]);
+  assert.match(html, />Prioritize these 2 issues</);
+  // The loop, with its own fix, is marked Fix first; the retry, without one, Prioritize.
+  assert.equal(attributeValues(html, "data-issue-fix-first").length, 1);
+  assert.equal(attributeValues(html, "data-issue-prioritize").length, 1);
+  const retryRow = html.slice(html.indexOf('data-issue-row="retry"'));
+  const next = retryRow.indexOf("data-issue-row=", 10);
+  const badge = retryRow.indexOf("data-issue-prioritize");
+  assert.ok(badge >= 0 && (next === -1 || badge < next));
+  // Beside the title: right after it, before the rest of the issue's cell (the phone's status line).
+  const title = retryRow.indexOf(">retry<");
+  assert.ok(title >= 0 && title < badge && badge < retryRow.indexOf("md:hidden"));
+  assert.match(html, />Prioritize</);
+  // Each badge explains itself on hover: the Pareto, the row's own part, what next.
+  const notes = attributeValues(html, "data-issue-first-note");
+  assert.equal(notes.length, 2);
+  assert.ok(notes.some((note) => /this one causes 50% of them\. Open its fix\.$/.test(note)));
+  assert.ok(notes.some((note) => /It has no fix yet: start from its turns\.$/.test(note)));
 });
