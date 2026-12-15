@@ -109,7 +109,6 @@ In a file that also has other cases, only the cases that check the rule in the t
 | `web/src/lib/platform/api-keys/policy.test.ts` | Only the policy module reads the scopes of a key. |
 | `web/src/lib/mcp/operations/content-access.test.ts` | Each MCP module that reads the content opt-in also checks the credential. |
 | `web/src/lib/platform/db/tenant-scope.test.ts` | Each read of a telemetry table names a project, or gives its reason. |
-| `web/src/app/gated-pages.test.ts` | Each page in a gated route group checks its gate. |
 | `web/src/lib/views/sandboxes/tests/vm-session-guard.test.ts` | Sandbox code reaches a VM only through `VmSession`. |
 | `web/src/lib/platform/db/migrate.test.ts` | The journal lists each migration in order, and a new index can be built before the deploy. |
 | `web/src/lib/platform/clickhouse/write-guard.test.ts` | Each write of a telemetry table also writes to ClickHouse, or gives its reason. |

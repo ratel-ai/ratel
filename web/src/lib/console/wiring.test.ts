@@ -225,8 +225,8 @@ function sourcesUnder(dir: string, base: string): string[] {
 
 test("one console shell: only (console)/layout.tsx renders ConsoleLayout or ConsoleFrame (RTL-2072)", () => {
   // A route group that renders its own copy of the shell remounts it on every navigation in or
-  // out of the group: the shell skeleton shows and the sidebar loses its scroll. Gated areas are
-  // nested route groups under (console), whose layouts call notFound() when off. With the
+  // out of the group: the shell skeleton shows and the sidebar loses its scroll. Areas with a
+  // layout of their own are nested route groups under (console). With the
   // edition linked, its routes (app/(ee)) and its modules (ee/src/src) are checked too.
   const allowed = new Set([
     join("app", "(console)", "layout.tsx"),

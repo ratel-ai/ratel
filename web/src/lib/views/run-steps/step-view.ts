@@ -1,8 +1,7 @@
 import type { RunStepKind, StoredRunStep } from "@/lib/readings/trace-signals/run-steps/types";
 
 /**
- * One stored step as Tasks › By steps and Agent health print it. Apart from the page's model, so
- * the MCP App view that draws a step carries nothing of the diagram. Pure.
+ * One stored step as Tasks › By steps and Agent health print it, apart from the page's model. Pure.
  */
 
 /** What each kind of step reads as, as the Traces view says it. */

@@ -18,9 +18,7 @@ import { PENDING_ATTRIBUTES, type PendingReach } from "./pending-reach";
 export const LINK_PENDING_ATTRIBUTE = "data-link-pending";
 
 /**
- * The props of a link's marker: the selection marker, and its reach when it has one. Here, not
- * in `pending-reach.ts`: an MCP App view swaps this module for a shim, and `PageBody` imports
- * `pending-reach.ts`, so the link marker stays out of every view.
+ * The props of a link's marker: the selection marker, and its reach when it has one.
  */
 export function pendingMarker(reach: PendingReach | undefined): Record<string, string> {
   return reach
