@@ -80,6 +80,38 @@ test("calls with no agent come from one project node", () => {
   ]);
 });
 
+test("server calls an MCP client made come from the client, not from the project", () => {
+  const graph = topologyModel(
+    rows({
+      servers: [server("a", 10, "provided"), server("b", 3, "provided")],
+      calls: [
+        { agent: null, server: "a", calls: 10, errors: 3 },
+        { agent: null, server: "b", calls: 3, errors: 0 },
+      ],
+      systems: {
+        providers: [],
+        providerCalls: [],
+        clients: [
+          { client: "codex", server: "a", calls: 6, errors: 2 },
+          { client: "cursor", server: "a", calls: 1, errors: 0 },
+          { client: "codex", server: "b", calls: 3, errors: 0 },
+        ],
+      },
+    }),
+  );
+  const project = graph.nodes.find((node) => node.kind === "project");
+  assert.deepEqual([project?.count, project?.errorRate], [3, 1 / 3]);
+  assert.deepEqual(
+    graph.edges.map(({ from, to, count, errors }) => `${from} > ${to}: ${count}, ${errors}`),
+    [
+      "client:codex > mcp:a: 6, 2",
+      "client:codex > mcp:b: 3, 0",
+      "project > mcp:a: 3, 1",
+      "client:cursor > mcp:a: 1, 0",
+    ],
+  );
+});
+
 test("an agent seen only at the end of an edge is a node; a hidden one is not", () => {
   const graph = topologyModel(
     rows({

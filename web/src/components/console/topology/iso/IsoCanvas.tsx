@@ -5,6 +5,8 @@ import { Kbd } from "@ratel/design-system/kbd";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import {
   CalendarDays,
+  ChevronDown,
+  ChevronUp,
   CircleCheck,
   Clock,
   Ellipsis,
@@ -53,6 +55,10 @@ import { useFlowDots } from "./use-flow-dots";
 /** A system that the hover, the focus or the search leaves out. */
 const FADED = 0.2;
 const ZOOM = { min: 0.25, max: 2.5, step: 1.25 } as const;
+/** The first frame zooms out no further than this: the cards stay readable, the rest is a pan away. */
+const FIRST_FRAME_MIN_ZOOM = 0.65;
+/** A frame shorter than this opens with the legend folded. */
+const LEGEND_OPEN_HEIGHT = 520;
 /** The room the controls take at the top and the margin at the sides, kept free by "fit". */
 const FRAME = { top: 64, side: 56 } as const;
 
@@ -102,15 +108,25 @@ export function IsoCanvas({
   const motion = mounted && !reduced;
   useFlowDots(flows, scene.edges, { drawn: motion, active: motion && !moving });
 
-  const fit = useCallback(() => {
-    const box = frame.current?.getBoundingClientRect();
-    const below = (legend.current?.offsetHeight ?? 0) + 32;
-    if (box) setCamera(framed(scene.bounds, box.width, box.height, below));
-  }, [scene.bounds]);
+  const [legendOpen, setLegendOpen] = useState(true);
+  const frameMap = useCallback(
+    (floor: number) => {
+      const box = frame.current?.getBoundingClientRect();
+      const below = (legend.current?.offsetHeight ?? 0) + 32;
+      if (box) setCamera(framed(scene.bounds, box.width, box.height, below, floor));
+    },
+    [scene.bounds],
+  );
+  const fit = useCallback(() => frameMap(ZOOM.min), [frameMap]);
   useEffect(() => {
     setMounted(true);
-    fit();
-  }, [fit]);
+    const height = frame.current?.getBoundingClientRect().height ?? 0;
+    if (height < LEGEND_OPEN_HEIGHT) setLegendOpen(false);
+  }, []);
+  // After the legend settles, so that its height is left free.
+  useEffect(() => {
+    if (mounted) frameMap(FIRST_FRAME_MIN_ZOOM);
+  }, [mounted, frameMap]);
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -196,7 +212,7 @@ export function IsoCanvas({
     <div
       ref={frame}
       className={cn(
-        "relative min-h-[34rem] flex-1 touch-none select-none overflow-hidden bg-app",
+        "relative min-h-[22rem] flex-1 touch-none lg:min-h-0 select-none overflow-hidden bg-app",
         moving ? "cursor-grabbing" : "cursor-grab",
       )}
       style={{
@@ -378,20 +394,26 @@ export function IsoCanvas({
         </Control>
       </div>
 
-      <Legend ref={legend} />
+      <Legend ref={legend} open={legendOpen} onToggle={() => setLegendOpen(!legendOpen)} />
     </div>
   );
 }
 
 /** The camera that shows the whole map in a frame of `width` × `height`, the controls left free. */
-function framed(bounds: IsoScene["bounds"], width: number, height: number, below: number): Camera {
+function framed(
+  bounds: IsoScene["bounds"],
+  width: number,
+  height: number,
+  below: number,
+  floor: number,
+): Camera {
   const room = {
     width: Math.max(1, width - 2 * FRAME.side),
     height: Math.max(1, height - FRAME.top - below),
   };
   const k = Math.min(
     1.1,
-    Math.max(ZOOM.min, Math.min(room.width / bounds.width, room.height / bounds.height)),
+    Math.max(floor, Math.min(room.width / bounds.width, room.height / bounds.height)),
   );
   return {
     k,
@@ -784,7 +806,41 @@ function Control({
 }
 
 /** The kinds of systems, what a card says, and what a line's width means. */
-function Legend({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
+function Legend({
+  ref,
+  open,
+  onToggle,
+}: {
+  ref: RefObject<HTMLDivElement | null>;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const toggle = (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className="flex items-center gap-1 rounded-sm text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      {open ? (
+        <ChevronDown aria-hidden className="size-3.5" />
+      ) : (
+        <ChevronUp aria-hidden className="size-3.5" />
+      )}
+      Legend
+    </button>
+  );
+  if (!open)
+    return (
+      <div
+        ref={ref}
+        data-iso-control
+        className="absolute bottom-4 left-4 rounded-lg border border-line-strong bg-raised px-3 py-1.5 text-sm shadow-overlay"
+        data-iso-legend="folded"
+      >
+        {toggle}
+      </div>
+    );
   return (
     <div
       ref={ref}
@@ -793,6 +849,7 @@ function Legend({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
       data-iso-legend=""
     >
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+        {toggle}
         <b className="w-16 font-semibold text-fg">Systems</b>
         {LEGEND_KINDS.map((kind) => (
           <span key={kind} className="flex items-center gap-1.5">

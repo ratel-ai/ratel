@@ -160,10 +160,12 @@ export async function readTopology(
 }
 
 /** The graph of the rows: hidden agents dropped, both roles of a server as one node, nodes capped busiest first. */
-export function topologyModel(rows: TopologyRows): Topology {
-  const systems = mergedSystems(rows);
+export function topologyModel(whole: TopologyRows): Topology {
+  const systems = mergedSystems(whole);
+  // The servers keep every call; the edges of the project lose the calls a client made.
+  const rows = { ...whole, calls: withoutClientCalls(whole.calls, systems.clients) };
   const agents = busiestFirst(agentNodes(rows, systems));
-  const servers = busiestFirst(serverNodes(rows));
+  const servers = busiestFirst(serverNodes(whole));
   const providers = busiestFirst(providerNodes(systems));
   const clients = busiestFirst(clientNodes(systems));
   const project = projectNode(rows.calls, systems.providerCalls);
@@ -183,7 +185,7 @@ export function topologyModel(rows: TopologyRows): Topology {
       servers: Math.max(0, servers.length - MAX_MAP_SERVERS),
       providers: Math.max(0, providers.length - MAX_MAP_PROVIDERS),
       clients: Math.max(0, clients.length - MAX_MAP_CLIENTS),
-      atLeast: rows.agents.length >= READ_LIMIT || rows.servers.length >= READ_LIMIT,
+      atLeast: whole.agents.length >= READ_LIMIT || whole.servers.length >= READ_LIMIT,
     },
   };
 }
@@ -322,6 +324,29 @@ function clientNodes(systems: MergedSystems): TopologyNode[] {
   return [...totals].map(([client, { calls, errors }]) =>
     node("client", client, client, calls, rateOf(errors, calls)),
   );
+}
+
+/**
+ * The MCP calls with no agent, less the calls an MCP client made: a server records a client's
+ * call with no agent of the project, and the client's edge already draws it.
+ */
+function withoutClientCalls(
+  calls: readonly AgentMcpCalls[],
+  clients: SystemsRows["clients"],
+): AgentMcpCalls[] {
+  const byServer = new Map<string, { calls: number; errors: number }>();
+  for (const row of clients) {
+    const found = byServer.get(row.server) ?? { calls: 0, errors: 0 };
+    byServer.set(row.server, { calls: found.calls + row.calls, errors: found.errors + row.errors });
+  }
+  return calls.flatMap((call) => {
+    const client = call.agent === null ? byServer.get(call.server) : undefined;
+    if (!client) return [call];
+    const left = call.calls - client.calls;
+    return left > 0
+      ? [{ ...call, calls: left, errors: Math.max(0, Math.min(left, call.errors - client.errors)) }]
+      : [];
+  });
 }
 
 /** Where the calls with no agent come from: MCP calls and model calls. */
