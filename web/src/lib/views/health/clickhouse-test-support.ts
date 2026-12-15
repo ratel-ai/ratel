@@ -3,7 +3,10 @@ import { problemsDemoTraceRows } from "@/lib/console/seed/problems-demo-store";
 import type { BuildableTraceEvent } from "@/lib/ingest/trace-events/clickhouse-write";
 import { type ChSql, ch, chRows, render } from "@/lib/platform/clickhouse/read-sql";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
-import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
+import {
+  mergeTestClickHouseParts,
+  testProcessClickHouse,
+} from "@/lib/platform/clickhouse/test-support";
 
 /**
  * Agent health's test helpers for the trace events in the test process's ClickHouse (ADR-0025):
@@ -51,6 +54,8 @@ export async function seedProblemsDemo(
       }),
     ),
   );
+  // Each test of a file seeds the demo again: without the merge every seed slows the reads after it.
+  await mergeTestClickHouseParts();
   return rows.length;
 }
 

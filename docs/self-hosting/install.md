@@ -83,7 +83,7 @@ docker compose up -d --wait
 
 This pulls `ratelai/ratel` at `RATEL_VERSION`: the value in `.env`, else the default in `docker-compose.yml`, which each release sets. Open `http://localhost:3000`.
 
-With no configuration, the console, ingest, the MCP server and the sample project work, and the readings that need a model report themselves skipped. Some parts need settings in `.env`:
+With no configuration, the console, ingest and the MCP server work, and the readings that need a model report themselves skipped. Some parts need settings in `.env`:
 
 | To use | Set |
 |---|---|
@@ -173,7 +173,7 @@ You choose who serves the models, in the environment. `MODEL_PROVIDER` names the
 
 ## First steps
 
-1. In the console, open **Settings > API keys** and create a key. It is shown once. With no browser (a CI job, a script), choose the key yourself instead: put `RATEL_BOOTSTRAP_API_KEY=rtl_<32 or more letters, digits, - or _>` in `.env` (for example `printf 'rtl_%s\n' "$(openssl rand -hex 24)"`) and start or restart. The start stores its hash in your oldest project, or in a new **Default** project when there is none, and logs the project, never the key. Later starts find it and change nothing, and a key you revoke stays revoked.
+1. In the console, the onboarding creates your first project and its key. The key is shown once. For another key later, open **Settings > API keys**. With no browser (a CI job, a script), choose the key yourself instead: put `RATEL_BOOTSTRAP_API_KEY=rtl_<32 or more letters, digits, - or _>` in `.env` (for example `printf 'rtl_%s\n' "$(openssl rand -hex 24)"`) and start or restart. The start stores its hash in your oldest project, or in a new **Default** project when there is none, and logs the project, never the key. Later starts find it and change nothing, and a key you revoke stays revoked.
 2. Send a first trace. The same page has a snippet for each way in: **Existing OTel exporter**, **TypeScript**, **Python** and **curl**, each with your endpoint. Set `RATEL_API_KEY` to the key. On a new project's **Overview**, until the first data arrives, **Send a test trace** checks the key, `BASE_URL` and your proxy from the server. [Sending data](sending-data.md) covers the endpoints, the limits, the OpenTelemetry Collector and which attributes fill which pages.
 3. To let an agent query Ratel, connect it over MCP: `POST <BASE_URL>/api/mcp` with `Authorization: Bearer <project key>`. The console's **Integrations** page has copy-paste setup for Claude Code, Claude Desktop, Cursor and VS Code, for example `claude mcp add --transport http ratel <BASE_URL>/api/mcp --header "Authorization: Bearer $RATEL_API_KEY"`. Details are in [web/src/lib/mcp/README.md](../../web/src/lib/mcp/README.md).
 
@@ -196,7 +196,7 @@ A new install deletes spans and logs older than 90 days, so its disk does not fi
 docker compose --profile demo run --rm demo
 ```
 
-A fresh install seeds this sample project, Site Copilot, by itself the first time the console opens with no project: 30 days of agent activity, marked as sample data, seeded once per organization (deleting it does not bring it back). Some pages fill in over the next couple of minutes. This command replaces it with a fresh copy, or restores it after a delete. Its copy also has what the project agent would have found by now, with no model call: three cards in Needs you (Accept on the alert card creates a real alert), an answered chat on the Agent page and the agent's Memory. The guided tour (**Take the tour** on the Overview) ends on the agent and puts a question about the demo in its box. The agent answers only with a model: set `ANTHROPIC_API_KEY` (or `ANTHROPIC_BACKEND=bedrock`) in `.env`; without one it says what to set.
+A fresh install has no project: the console opens the onboarding, where you set up your own agent. This command seeds the sample project, Site Copilot: 30 days of agent activity, marked as sample data. Some pages fill in over the next couple of minutes. Run it again for a fresh copy, or to restore it after a delete. Its copy also has what the project agent would have found by now, with no model call: three cards in Needs you (Accept on the alert card creates a real alert), an answered chat on the Agent page and the agent's Memory. The guided tour (**Take the tour** on the Overview) ends on the agent and puts a question about the demo in its box. The agent answers only with a model: set `ANTHROPIC_API_KEY` (or `ANTHROPIC_BACKEND=bedrock`) in `.env`; without one it says what to set.
 
 ## On a server
 

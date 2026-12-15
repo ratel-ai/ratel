@@ -10,6 +10,7 @@ import {
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { clearProjectTraceRows, TRACE_TABLES } from "@/lib/platform/clickhouse/test-rows";
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
@@ -88,30 +89,11 @@ export const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 export type Db = ReturnType<typeof getDb>;
 
 /**
- * The trace tables of ClickHouse a test may have seeded. ClickHouse is one database per test
- * process, not per {@link setupDb}, so each setup clears the project's rows from them.
+ * Removes {@link PROJECT_ID}'s rows from the process's ClickHouse trace tables. ClickHouse is one
+ * database per test process, not per {@link setupDb}, so each setup clears them.
  */
-const CLICKHOUSE_TABLES = [
-  "spans",
-  "logs",
-  "traces",
-  "scores",
-  "trace_events",
-  "trace_event_hits",
-  "tool_calls",
-  "model_calls",
-] as const;
-
-/** Removes {@link PROJECT_ID}'s rows from the process's ClickHouse trace tables. */
 export async function clearClickHouseProject(projectId: string = PROJECT_ID): Promise<void> {
-  const ch = testProcessClickHouse();
-  if (!ch) return;
-  for (const table of CLICKHOUSE_TABLES)
-    await ch.client.command({
-      query: `DELETE FROM ${table} WHERE project_id = {projectId:String}`,
-      query_params: { projectId },
-      clickhouse_settings: { lightweight_deletes_sync: "2" },
-    });
+  if (testProcessClickHouse()) await clearProjectTraceRows(projectId);
 }
 
 export async function setupDb(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
@@ -292,7 +274,7 @@ export function jobDeps(
 
 /** How many of the project's rows a ClickHouse trace table holds (`FINAL`: one per key). */
 export async function countClickHouse(
-  table: (typeof CLICKHOUSE_TABLES)[number],
+  table: (typeof TRACE_TABLES)[number],
   projectId: string = PROJECT_ID,
 ): Promise<number> {
   const ch = testProcessClickHouse();

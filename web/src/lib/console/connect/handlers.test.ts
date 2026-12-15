@@ -169,6 +169,7 @@ test("a good code is claimed once for an ingest key named after the host", async
     tracesUrl: "https://ratel.example.com/v1/traces",
     project: { id: PROJECT.id, name: PROJECT.name },
     traceUrlTemplate: `https://ratel.example.com/project/${PROJECT.id}/traces/{traceId}`,
+    onboardingUrl: `https://ratel.example.com/onboarding/${PROJECT.id}`,
   });
   assert.deepEqual(h.issued, [
     {
@@ -355,20 +356,9 @@ test("a device names its project: the name rides to /connect, not into the grant
   assert.equal(named.searchParams.get("name"), "x".repeat(60));
 });
 
-test("the key comes with the project's onboarding link while the flow is on for it", async () => {
-  const on = harness({ onboardingFor: async (project) => project.id === PROJECT.id });
-  const body = (await (await claim({ code: CODE }, on)).json()) as Record<string, unknown>;
+test("the key comes with the project's onboarding link", async () => {
+  const body = (await (await claim({ code: CODE }, harness())).json()) as Record<string, unknown>;
   assert.equal(body.onboardingUrl, `https://ratel.example.com/onboarding/${PROJECT.id}`);
-  const off = harness({ onboardingFor: async () => false });
-  const plain = (await (await claim({ code: CODE }, off)).json()) as Record<string, unknown>;
-  assert.equal("onboardingUrl" in plain, false);
-  const failing = harness({
-    onboardingFor: async () => {
-      throw new Error("flag read failed");
-    },
-  });
-  const kept = await claim({ code: CODE }, failing);
-  assert.equal(kept.status, 200, "a failed read only drops the link");
 });
 
 test("a denied device is 403, an expired one 410, a malformed code 400", async () => {

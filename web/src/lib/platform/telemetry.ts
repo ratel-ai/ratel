@@ -46,6 +46,8 @@ export const SERVER_EVENT_NAMES = [
   "demo_project_seeded",
   "demo_project_seed_failed",
   "onboarding_tour_finished",
+  "onboarding_step_viewed",
+  "onboarding_step_skipped",
   "mcp_operation_executed",
   "mcp_operation_denied",
   "what_if_submitted",
@@ -280,6 +282,10 @@ export type ProductEventProperties = {
   };
   demo_project_seed_failed: { reason: string };
   onboarding_tour_finished: { outcome: string; last_step_id: string; steps_viewed: number };
+  // The onboarding flow's funnel (`console/onboarding/flow/step-events.ts`): a step shown in a
+  // state, once per tab, and a step skipped. `project_age_s`: seconds since the project was made.
+  onboarding_step_viewed: { step: string; state: string; project_age_s: number | null };
+  onboarding_step_skipped: { step: string; project_age_s: number | null };
   mcp_servers_viewed: { view: "list" | "detail"; servers: number; environment_filtered: boolean };
   agents_viewed: {
     view: "list" | "detail";

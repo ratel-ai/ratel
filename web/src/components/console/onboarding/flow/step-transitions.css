@@ -27,9 +27,21 @@
   outline: none;
 }
 
+/* A beat of the sample step (`SampleLoop`) arrives as a step does, with a fade only: the card's
+ * height follows by itself. */
+.onboarding-beat {
+  animation: onboarding-fade-in 220ms var(--ease-enter) both;
+}
+
 /* A connection that worked (`SuccessThenNext`): the line fades in, its check pops once. */
 .onboarding-success {
   animation: onboarding-fade-in 180ms var(--ease-enter) both;
+}
+
+/* While a step says it worked and moves on by itself, its "Skip for now" (`StepActions`) is gone:
+ * the step is done, and the page has not read it again yet. */
+.onboarding-step:has([data-step-settled]) [data-step-skip] {
+  display: none;
 }
 
 .onboarding-success-mark {

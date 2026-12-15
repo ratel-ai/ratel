@@ -19,7 +19,12 @@ export function SuccessThenNext({ message, nextHref }: { message: string; nextHr
     return () => clearTimeout(timer);
   }, [nextHref, router]);
   return (
-    <p role="status" className="onboarding-success flex items-center gap-2.5 py-1 text-ui text-fg">
+    <p
+      role="status"
+      // The step is settled: its Skip for now goes (step-transitions.css).
+      data-step-settled
+      className="onboarding-success flex items-center gap-2.5 py-1 text-ui text-fg"
+    >
       <CircleCheck
         aria-hidden
         strokeWidth={1.75}

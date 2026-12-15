@@ -6,11 +6,7 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { buildRegistry } from "@/lib/mcp/registry";
-import {
-  type OnboardingOperationDeps,
-  onboardingForCaller,
-  onboardingOperations,
-} from "./onboarding";
+import { type OnboardingOperationDeps, onboardingOperations } from "./onboarding";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const NEW_PROJECT = "44444444-4444-4444-8444-444444444444";
@@ -39,12 +35,8 @@ const apiKey: McpAuthContext = {
 function harness(overrides: Partial<OnboardingOperationDeps> = {}) {
   const created: unknown[] = [];
   const skips: unknown[] = [];
-  const asked: unknown[] = [];
+  const read: string[] = [];
   const deps: OnboardingOperationDeps = {
-    enabled: async (subject) => {
-      asked.push(subject);
-      return true;
-    },
     createProject: async (input) => {
       created.push(input);
       return {
@@ -55,10 +47,12 @@ function harness(overrides: Partial<OnboardingOperationDeps> = {}) {
         organizationId: input.organizationId,
       };
     },
-    project: async (id) =>
-      id === PROJECT || id === NEW_PROJECT
+    project: async (id) => {
+      read.push(id);
+      return id === PROJECT || id === NEW_PROJECT
         ? { id, name: "Support Copilot", organizationId: ORG.id }
-        : null,
+        : null;
+    },
     organizationSlug: async (id) => (id === ORG.id ? ORG.slug : null),
     readFlow: async () =>
       deriveFlow(
@@ -87,7 +81,7 @@ function harness(overrides: Partial<OnboardingOperationDeps> = {}) {
       projectOwner: async (projectId) =>
         projectId === PROJECT || projectId === NEW_PROJECT ? { organizationId: ORG.id } : null,
     });
-  return { call, created, skips, asked };
+  return { call, created, skips, read };
 }
 
 function ok(result: DispatchResult) {
@@ -95,44 +89,20 @@ function ok(result: DispatchResult) {
   return result as Extract<DispatchResult, { ok: true }> & { data: Record<string, unknown> };
 }
 
-test("the onboarding tools are listed only with the onboardingFlow switch", () => {
+test("the onboarding tools are always listed", () => {
   const ids = [
     "create_project",
     "onboarding_status",
     "onboarding_setup_guide",
     "onboarding_skip_step",
   ];
-  const on = assembleOperations({ onboarding: true }).map(({ id }) => id);
-  const off = assembleOperations({ onboarding: false }).map(({ id }) => id);
-  for (const id of ids) {
-    assert.ok(on.includes(id), `${id} listed with the switch on`);
-    assert.ok(!off.includes(id), `${id} not listed with it off`);
-  }
+  const listed = assembleOperations().map(({ id }) => id);
+  for (const id of ids) assert.ok(listed.includes(id), `${id} listed`);
   const ops = new Map(onboardingOperations().map((op) => [op.id, op]));
   assert.equal(ops.get("create_project")?.mutates, true);
   assert.equal(ops.get("onboarding_skip_step")?.mutates, true);
   assert.equal(ops.get("onboarding_status")?.mutates, false);
   assert.equal(ops.get("onboarding_setup_guide")?.mutates, false);
-});
-
-test("onboardingForCaller: a key asks for its project, a person for any organization", async () => {
-  const asked: unknown[] = [];
-  const enabled = async (subject: unknown) => {
-    asked.push(subject);
-    return (subject as { organizationId?: string }).organizationId === OTHER.id;
-  };
-  assert.equal(await onboardingForCaller(oauth([ORG, OTHER]), { enabled }), true);
-  assert.equal(await onboardingForCaller(oauth([ORG]), { enabled }), false);
-  assert.equal(await onboardingForCaller(apiKey, { enabled }), false);
-  assert.deepEqual(asked.at(-1), {
-    organizationId: ORG.id,
-    projectId: PROJECT,
-    actor: `project:${PROJECT}`,
-  });
-  const failing = async () => {
-    throw new Error("flags down");
-  };
-  assert.equal(await onboardingForCaller(apiKey, { enabled: failing }), false);
 });
 
 test("create_project creates the project in the caller's organization and returns no key", async () => {
@@ -191,14 +161,6 @@ test("create_project passes the console's refusal on, the plan's cap included", 
   assert.match(JSON.stringify(result), /Your plan allows 1 project\./);
 });
 
-test("with the switch off for the organization, nothing is created", async () => {
-  const h = harness({ enabled: async () => false });
-  const result = await h.call("create_project", { name: "Agent" });
-  assert.equal(result.ok, false);
-  assert.equal((result as { error: string }).error, "forbidden");
-  assert.deepEqual(h.created, []);
-});
-
 test("onboarding_status: each step's state, the next step, and a person's steps as personStep", async () => {
   const h = harness();
   const result = ok(await h.call("onboarding_status", { projectId: PROJECT }));
@@ -208,21 +170,21 @@ test("onboarding_status: each step's state, the next step, and a person's steps 
     complete: boolean;
     steps: Record<string, unknown>[];
   };
-  assert.equal(data.next, "github");
+  assert.equal(data.next, "traces", "the agent's own runs come first");
   assert.equal(data.complete, false);
   assert.match(
     data.summary,
-    /^Support Copilot: 3 of 6 steps done or skipped\. Next: Link the GitHub repository \(github\)\. Running: sandbox\.$/,
+    /^Support Copilot: 3 of 6 steps done or skipped\. Next: Connect your agent \(traces\)\. Running: sandbox\.$/,
   );
   const byId = new Map(data.steps.map((step) => [step.id, step]));
   assert.deepEqual(
     data.steps.map((step) => [step.id, step.state]),
     [
       ["name", "done"],
-      ["github", "todo"],
-      ["slack", "skipped"],
       ["traces", "todo"],
       ["scorer", "done"],
+      ["slack", "skipped"],
+      ["github", "todo"],
       ["sandbox", "running"],
     ],
   );
@@ -245,11 +207,7 @@ test("onboarding_status: each step's state, the next step, and a person's steps 
 test("onboarding_status with a project key reads the key's project", async () => {
   const h = harness();
   ok(await h.call("onboarding_status", {}, apiKey));
-  assert.deepEqual(h.asked.at(-1), {
-    organizationId: ORG.id,
-    projectId: PROJECT,
-    actor: `project:${PROJECT}`,
-  });
+  assert.deepEqual(h.read, [PROJECT]);
 });
 
 test("onboarding_status without a console origin leaves consoleUrl out", async () => {
@@ -260,12 +218,6 @@ test("onboarding_status without a console origin leaves consoleUrl out", async (
   const github = data.steps.find((step) => step.id === "github") ?? {};
   assert.ok(github.personStep);
   assert.equal("consoleUrl" in github, false);
-});
-
-test("onboarding_status refuses with the switch off for the project", async () => {
-  const h = harness({ enabled: async () => false });
-  const result = await h.call("onboarding_status", { projectId: PROJECT });
-  assert.equal((result as { error: string }).error, "forbidden");
 });
 
 test("onboarding_skip_step stores a skip, or takes it back; the name step cannot be skipped", async () => {

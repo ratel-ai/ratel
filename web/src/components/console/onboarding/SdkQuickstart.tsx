@@ -29,7 +29,8 @@ const OPTIONS = QUICKSTART_LANGS.map((lang) => ({
 export function SdkQuickstart({
   endpoint,
   serviceName,
-  defaultLang = QUICKSTART_LANGS[0],
+  langs = QUICKSTART_LANGS,
+  defaultLang = langs[0] ?? QUICKSTART_LANGS[0],
   maxHeight,
   captureContent = false,
   className,
@@ -38,6 +39,8 @@ export function SdkQuickstart({
   endpoint: string;
   /** Project slug, emitted as the OTel `service.name`. */
   serviceName: string;
+  /** The ways offered, in order; one alone shows with no switch. All of them by default. */
+  langs?: readonly QuickstartLang[];
   defaultLang?: QuickstartLang;
   /** Cap the snippet's height so it never pushes a CTA below the fold. */
   maxHeight?: number | string;
@@ -45,7 +48,10 @@ export function SdkQuickstart({
   captureContent?: boolean;
   className?: string;
 }) {
-  const [lang, setLang] = useState<QuickstartLang>(defaultLang);
+  const [picked, setLang] = useState<QuickstartLang>(defaultLang);
+  // A list that changed under the pick (another view of the same step) falls back to its first.
+  const lang = langs.includes(picked) ? picked : (langs[0] ?? defaultLang);
+  const options = OPTIONS.filter((option) => langs.includes(option.value));
   const snippets = useMemo(
     () => buildQuickstartSet({ endpoint, serviceName, captureContent }),
     [endpoint, serviceName, captureContent],
@@ -66,7 +72,9 @@ export function SdkQuickstart({
     // items-start keeps the pill at its natural width; the code blocks below
     // carry w-full.
     <div className={cn("flex flex-col items-start gap-3", className)}>
-      <SegmentedControl options={OPTIONS} value={lang} onValueChange={setLang} label="Language" />
+      {options.length > 1 ? (
+        <SegmentedControl options={options} value={lang} onValueChange={setLang} label="Language" />
+      ) : null}
       {/* The install line is its own copyable block: one command to paste in a
           shell, separate from the code that goes in a file. curl has none. */}
       {install && <CodeBlock samples={[{ label, code: install }]} wrap className="w-full" />}

@@ -143,6 +143,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/onboarding/actions.ts#createProjectAction": "create_project",
   "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
   "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
+  "app/onboarding/actions.ts#trackOnboardingStepAction": {
+    none: "a product event that a person saw a step of the flow in the browser; an agent's steps are counted by its own tool calls",
+  },
 
   "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts#createConnectCodeAction":
     { none: "the code is a credential, shown only to a person in the console" },

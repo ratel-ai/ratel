@@ -28,7 +28,7 @@ test("its own flag turns it on in either edition, and only it", () => {
   const config = settings({ flags: { rankingCatalogDrift: true } });
   for (const edition of [OSS, CLOUD]) {
     assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", config, edition), true);
-    assert.equal(experimentalFeatureEnabled("onboardingFlow", config, edition), false);
+    assert.equal(experimentalFeatureEnabled("agentConnect", config, edition), false);
   }
 });
 
@@ -79,7 +79,7 @@ test("D4: GitHub repositories, agents and evals are on only by their own flag", 
 
 test("experimentalFeatures turns every other feature on in the open-source edition", () => {
   const config = settings({ experimentalFeatures: true });
-  for (const flag of ["rankingCatalogDrift", "onboardingFlow"] as const) {
+  for (const flag of ["rankingCatalogDrift", "agentConnect"] as const) {
     assert.equal(experimentalFeatureEnabled(flag, config, OSS), true);
   }
   assert.equal(

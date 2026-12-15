@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { createElement, type ReactElement, type ReactNode, Suspense } from "react";
 import ConsoleLayout from "@/app/(console)/layout";
 import ProjectLayout from "@/app/(console)/project/[projectId]/layout";
-import OnboardingPage from "@/app/onboarding/page";
+import { onboardingScreen } from "@/app/onboarding/screen";
 import HomePage from "@/app/page";
 import { ConsoleFrame } from "@/components/console/shell/ConsoleFrame";
 import { ConsoleShell } from "@/components/console/shell/ConsoleShell";
@@ -104,11 +104,11 @@ test("an edition's RootPage replaces /", async () => {
 });
 
 test("the access gate wraps the first-run screen too", async () => {
-  const searchParams = Promise.resolve({});
+  const form = { total: 1, workspaceName: null };
   composition.ui = undefined;
-  assert.equal(((await OnboardingPage({ searchParams })) as ReactElement).type, "main");
+  assert.equal(((await onboardingScreen(form)) as ReactElement).type, "main");
   useEdition({ ConsoleAccessGate: Gate });
-  const gated = (await OnboardingPage({ searchParams })) as ReactElement<Props>;
+  const gated = (await onboardingScreen(form)) as ReactElement<Props>;
   assert.equal(gated.type, Gate);
   assert.equal((gated.props.children as ReactElement).type, "main");
 });

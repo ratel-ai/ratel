@@ -11,7 +11,7 @@ export const defaultSkipDeps: SkipDeps = {
 
 /**
  * Marks a step skipped, or brings it back: the console's `skipOnboardingStepAction` and the MCP
- * `onboarding_skip_step` both call this, after their own access and switch checks.
+ * `onboarding_skip_step` both call this, after their own access checks.
  */
 export async function skipOnboardingStep(
   projectId: string,

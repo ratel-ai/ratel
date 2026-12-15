@@ -7,6 +7,7 @@ import { type DispatchResult, type DispatchSuccess, dispatchOperation } from "@/
 import type { McpOperation } from "@/lib/mcp/registry";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { clearProjectTraceRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
@@ -191,27 +192,8 @@ export function insertTrace(
  * With `projectId`, only that project's rows go.
  */
 export async function clearTraceData(projectId?: string): Promise<void> {
-  const clickHouse = testProcessClickHouse();
-  if (!clickHouse) throw new Error("no test ClickHouse: run with the test preload");
-  for (const table of [
-    "spans",
-    "logs",
-    "traces",
-    "scores",
-    "trace_events",
-    "trace_event_hits",
-    "tool_calls",
-    "model_calls",
-  ])
-    await clickHouse.client.command(
-      projectId
-        ? {
-            query: `DELETE FROM ${table} WHERE project_id = {projectId:String}`,
-            query_params: { projectId },
-            clickhouse_settings: { lightweight_deletes_sync: "2" },
-          }
-        : { query: `TRUNCATE TABLE ${table}` },
-    );
+  if (projectId) await clearProjectTraceRows(projectId);
+  else await clearTraceTables();
 }
 
 /** The rows of a ClickHouse table of the test process, `FINAL`: what a test reads back. */
