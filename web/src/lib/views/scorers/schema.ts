@@ -139,4 +139,34 @@ export const scorerJudgeSpend = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.day] })],
 );
 
+/**
+ * The leftover Postgres `trace_scores` (ADR-0025, decision drop-later): the scores are in the
+ * ClickHouse `scores`, and no code reads or writes this table. It stays in the database until a
+ * later release drops it; it is defined here only so that the schema and the migrations agree
+ * (see `platform/db/leftover-trace-tables/schema.ts`). Never use it.
+ */
+export const leftoverTraceScores = pgTable(
+  "trace_scores",
+  {
+    scorerId: uuid("scorer_id")
+      .notNull()
+      .references(() => traceScorers.id, { onDelete: "cascade" }),
+    traceId: text("trace_id").notNull(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    value: doublePrecision("value").notNull(),
+    passed: boolean("passed"),
+    confidence: doublePrecision("confidence"),
+    traceStartedAt: timestamp("trace_started_at", { withTimezone: true }).notNull(),
+    scoredAt: timestamp("scored_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.scorerId, t.traceId] }),
+    index("trace_scores_project_trace_idx").on(t.projectId, t.traceId),
+    index("trace_scores_scorer_started_idx").on(t.scorerId, t.traceStartedAt),
+    index("trace_scores_project_started_idx").on(t.projectId, t.traceStartedAt),
+  ],
+);
+
 export type ScorerRow = typeof traceScorers.$inferSelect;
