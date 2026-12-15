@@ -4,23 +4,25 @@
  * scorer...); only a skip is stored (`store.ts`). The console's /onboarding and the MCP operations
  * (`onboarding_status`) read the same model.
  *
- * The order goes finding first. The person's own runs come right after the name (a first trace,
- * an import), since everything Ratel finds comes from them and they take the longest to arrive.
- * While they are on their way, the sample step shows a finding, its fix and its guard on the
- * sample project. Then come the steps a finding needs: a scorer, an alert and Slack for it to
- * post in, a dashboard, and GitHub so a fix can name the code. Sandbox and evals are for later
- * (`LATER_STEPS`).
+ * The first run is short, and it explains before it asks. A person who just signed up does not
+ * know yet what Ratel is, so the sample comes right after the name: a finding, its fix and its
+ * guard on the sample project, which is the explanation. Then the one thing Ratel cannot work
+ * without, the person's own runs: an import of the runs they already trace elsewhere, where the
+ * edition has one, or a first trace. A dashboard closes the run. Everything else is for later
+ * (`LATER_STEPS`), from the Overview's checklist: an alert and a scorer mean little before there
+ * are runs to watch and grade, and Slack, GitHub, the sandbox and evals each need a setup of
+ * their own.
  */
 
 export const ONBOARDING_STEPS = [
   "name",
-  "traces",
-  "backfill",
   "sample",
-  "scorer",
-  "alert",
-  "slack",
+  "backfill",
+  "traces",
   "dashboards",
+  "alert",
+  "scorer",
+  "slack",
   "github",
   "sandbox",
   "evals",
@@ -29,11 +31,18 @@ export const ONBOARDING_STEPS = [
 export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number];
 
 /**
- * The steps that are not part of the first run: they need an agent that already sends runs and a
- * VM service. The console's /onboarding ends before them; the Overview's checklist and
- * `onboarding_status` still list them.
+ * The steps that are not part of the first run. The console's /onboarding ends before them; the
+ * Overview's checklist and `onboarding_status` still list them, and each opens in the flow by its
+ * address.
  */
-export const LATER_STEPS: ReadonlySet<OnboardingStepId> = new Set(["sandbox", "evals"]);
+export const LATER_STEPS: ReadonlySet<OnboardingStepId> = new Set([
+  "alert",
+  "scorer",
+  "slack",
+  "github",
+  "sandbox",
+  "evals",
+]);
 
 export function laterStep(step: OnboardingStepId): boolean {
   return LATER_STEPS.has(step);

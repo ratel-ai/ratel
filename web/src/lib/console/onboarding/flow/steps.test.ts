@@ -13,18 +13,18 @@ import {
   skippable,
 } from "./steps";
 
-test("the steps go finding first: the data, the sample, then what a finding needs", () => {
+test("the steps explain before they ask: the sample, the person's runs, a dashboard, then the rest", () => {
   assert.deepEqual(
     [...ONBOARDING_STEPS],
     [
       "name",
-      "traces",
-      "backfill",
       "sample",
-      "scorer",
-      "alert",
-      "slack",
+      "backfill",
+      "traces",
       "dashboards",
+      "alert",
+      "scorer",
+      "slack",
       "github",
       "sandbox",
       "evals",
@@ -32,20 +32,24 @@ test("the steps go finding first: the data, the sample, then what a finding need
   );
 });
 
-test("sandbox and evals are for later: the first run ends before them", () => {
-  assert.equal(laterStep("sandbox"), true);
-  assert.equal(laterStep("evals"), true);
-  assert.equal(laterStep("github"), false);
+test("the first run is the name, the sample, the runs and a dashboard: the rest is for later", () => {
+  assert.deepEqual(
+    ONBOARDING_STEPS.filter((step) => !laterStep(step)),
+    ["name", "sample", "backfill", "traces", "dashboards"],
+  );
+  for (const step of ["alert", "scorer", "slack", "github", "sandbox", "evals"] as const) {
+    assert.equal(laterStep(step), true, step);
+  }
   const flow = deriveFlow(
-    { name: "done", traces: "done", github: "todo", sandbox: "todo", evals: "todo" },
+    { name: "done", traces: "done", dashboards: "todo", scorer: "todo", github: "todo" },
     new Set(),
   );
   const first = firstRun(flow);
   assert.deepEqual(
     first.steps.map((step) => step.id),
-    ["name", "traces", "github"],
+    ["name", "traces", "dashboards"],
   );
-  assert.equal(first.next, "github");
+  assert.equal(first.next, "dashboards");
   assert.equal(first.complete, false);
 });
 
@@ -81,13 +85,13 @@ test("the next step is the first one to do; done, running and skipped ones are p
     flow.steps.map(({ id, state }) => [id, state]),
     [
       ["name", "done"],
-      ["backfill", "running"],
       ["sample", "skipped"],
-      ["scorer", "todo"],
+      ["backfill", "running"],
       ["alert", "todo"],
+      ["scorer", "todo"],
     ],
   );
-  assert.equal(flow.next, "scorer");
+  assert.equal(flow.next, "alert");
   assert.equal(flow.complete, false);
 });
 

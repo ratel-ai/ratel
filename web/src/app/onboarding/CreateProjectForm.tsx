@@ -132,7 +132,7 @@ export function CreateProjectForm({
                   className="min-h-20"
                 />
                 <p id="description-hint" className="text-xs text-fg-subtle">
-                  I draft a scorer, an alert and a dashboard from it.
+                  I draft your first dashboard from it.
                 </p>
               </Field>
               {state && !state.ok ? (

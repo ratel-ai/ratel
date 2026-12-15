@@ -93,7 +93,8 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
             project={{ id: project.id, name: project.name, slug: project.slug }}
             organization={organization}
             step={{ id: selected, state }}
-            nextHref={after ? flowStepHref(project.id, after) : flowHref(project.id)}
+            // After the last step the person starts working: the project, not the flow again.
+            nextHref={after ? flowStepHref(project.id, after) : dashboard}
             consoleHref={stepHref(selected, {
               projectId: project.id,
               organizationSlug: organization.slug,

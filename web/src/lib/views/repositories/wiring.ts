@@ -115,6 +115,17 @@ export async function installLink(input: {
 }
 
 /**
+ * Whether this install has its GitHub App (or the local fake): `installLink` then gives a link.
+ * The onboarding hides its GitHub step where it does not: making the App is an admin's setup.
+ */
+export async function gitHubAppReady(): Promise<boolean> {
+  if (localFakeGitHubOn()) return true;
+  if (!configuredGitHubApp()) return false;
+  const { appSlug, clientId, clientSecret } = await loadGitHubAppSettings();
+  return Boolean(appSlug && clientId && clientSecret);
+}
+
+/**
  * The in-app `Use an existing installation`: GitHub's authorization of the App (no install page),
  * with a signed `state` valid for 10 minutes. GitHub sends the person back to the setup URL with
  * an OAuth code, and the setup offers the installations GitHub lists for them. Null until the App

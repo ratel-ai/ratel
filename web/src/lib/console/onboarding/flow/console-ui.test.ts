@@ -243,7 +243,12 @@ test("the name step shows the project's name and service name, read-only", () =>
 test("before the project exists, the flow counts every step but the hidden ones, the name first", async () => {
   const flow = await readNamingFlow(
     { organizationId: "org-1" },
-    { switchOn: async () => true, sampleCard: async () => null },
+    {
+      switchOn: async () => true,
+      sampleCard: async () => null,
+      githubReady: async () => true,
+      slackReady: async () => true,
+    },
   );
   const ids = flow.steps.map((step) => step.id);
   assert.equal(ids[0], "name");
@@ -252,7 +257,7 @@ test("before the project exists, the flow counts every step but the hidden ones,
   assert.ok(!ids.includes("backfill"), "no backfill port: hidden");
   assert.ok(!ids.includes("sample"), "no sample card: hidden");
   assert.equal(ids.length, 9);
-  assert.equal(firstRun(flow).steps.length, 7, "the naming page's 1 / 7: sandbox and evals later");
+  assert.equal(firstRun(flow).steps.length, 3, "the naming page's 1 / 3: the rest is for later");
 });
 
 test("the checklist lists the steps left and continues at the next one", () => {
@@ -282,7 +287,7 @@ test("the checklist shows the next three steps left and counts the rest", () => 
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: true }),
   );
   const listed = [...out.matchAll(/<li[^>]*>.*?\?step=([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(listed, ["traces", "scorer", "alert"]);
+  assert.deepEqual(listed, ["traces", "dashboards", "alert"]);
   assert.match(out, /2 more steps after these/);
 });
 
