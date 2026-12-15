@@ -9,7 +9,8 @@ import { fingerprintError } from "@/lib/readings/trace-problems/fingerprint";
 import { findSessionIssue, parseProblemId } from "@/lib/readings/trace-problems/session-issue";
 import { type SessionBuilder, TEST_T0, testSession } from "@/lib/readings/trace-problems/testing";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
-import { buildTimelines } from "@/lib/readings/trace-problems/timeline";
+import { buildTimelines, MODEL_CALL_TYPE } from "@/lib/readings/trace-problems/timeline";
+import type { ProblemEventRow } from "@/lib/readings/trace-problems/types";
 import { attributeValues, render, visibleText } from "@/lib/views/tasks/test-support";
 import { issueSessionHref, parseIssueParam, parseIssueTime, problemPeekHref } from "./paths";
 import { issueTimeWindow, type SessionIssueMarks, unavailableSessionIssue } from "./session-marks";
@@ -392,4 +393,125 @@ test("a failure answered at once is said to have come back before any work", () 
     whatHappened("error_group", steps),
     "The agent called save, and it failed at once, before doing any work: “validation_failed: due_date must be an ISO date”. Then it called save again, and that worked.",
   );
+});
+
+test("a tool that never works, read across sessions: in one session, its failed calls there", () => {
+  const s = testSession("ses-broken")
+    .call("send", { error: REJECTED })
+    .call("read")
+    .call("send", { error: REJECTED })
+    .call("send");
+  const issue = find(s, "never_works:send");
+  assert.ok(issue);
+  assert.equal(issue.kind, "never_works");
+  assert.deepEqual(issue.toolIds, ["send"]);
+  assert.deepEqual(issue.eventIds, eventsAt(s, [0, 2]));
+  assert.equal(issue.occurrences, 2);
+  // A session where the tool did not fail holds none of it.
+  assert.equal(find(testSession("ses-ok").call("send"), "never_works:send"), null);
+});
+
+/** One session of runs (traces): each a model call, its tool calls, then a last model call that answers or is cut off. */
+function runsSession(runs: readonly { calls: number; cut: boolean; failed?: boolean }[]) {
+  const rows: ProblemEventRow[] = [];
+  const blank = {
+    sessionId: "ses-runs",
+    invocationId: null,
+    toolId: null,
+    tookMs: null,
+    error: null,
+    argsBytes: null,
+    argHash: null,
+    requestedToolId: null,
+    model: null,
+    inputTokens: null,
+    outputTokens: null,
+    costUsd: null,
+  };
+  runs.forEach((run, i) => {
+    const traceId = `t${i}`;
+    const at = TEST_T0 + i * 10 * 60_000;
+    rows.push({
+      ...blank,
+      id: `${traceId}-m0`,
+      type: MODEL_CALL_TYPE,
+      at,
+      traceId,
+      model: "m",
+      finishReason: "tool-calls",
+      inputTokens: 900,
+      outputTokens: 40,
+    } as ProblemEventRow);
+    for (let k = 0; k < run.calls; k += 1) {
+      const failed = run.failed === true && k === 0;
+      rows.push({
+        ...blank,
+        id: `${traceId}-${k}`,
+        type: failed ? "invoke_error" : "invoke_end",
+        at: at + 100 + k * 1_000,
+        toolId: "read",
+        tookMs: 500,
+        error: failed ? REJECTED : null,
+        traceId,
+      } as ProblemEventRow);
+    }
+    rows.push({
+      ...blank,
+      id: `${traceId}-m1`,
+      type: MODEL_CALL_TYPE,
+      at: at + 100 + run.calls * 1_000,
+      traceId,
+      model: "m",
+      ...(run.cut
+        ? { finishReason: null, inputTokens: null, outputTokens: null }
+        : { finishReason: "stop", inputTokens: 1_200, outputTokens: 80 }),
+    } as ProblemEventRow);
+  });
+  return buildTimelines(rows)[0]!;
+}
+
+test("runs that ended without an answer, read across sessions: in one session, the calls of its cut-off runs", () => {
+  const timeline = runsSession([
+    { calls: 2, cut: false },
+    { calls: 3, cut: true },
+    // Ended on a failed call: the error issues read it, not this one.
+    { calls: 2, cut: true, failed: true },
+  ]);
+  const issue = findSessionIssue(timeline, "run_no_answer:runs", { thresholds: T });
+  assert.ok(issue);
+  assert.equal(issue.kind, "run_no_answer");
+  assert.equal(issue.occurrences, 1);
+  assert.deepEqual(issue.eventIds, ["t1-0", "t1-1", "t1-2"]);
+  // Every run answered: none of it here.
+  assert.equal(
+    findSessionIssue(runsSession([{ calls: 2, cut: false }]), "run_no_answer:runs", {
+      thresholds: T,
+    }),
+    null,
+  );
+  // A cut-off run with no tool call has nothing to mark: the page shows the session whole instead.
+  assert.equal(
+    findSessionIssue(runsSession([{ calls: 0, cut: true }]), "run_no_answer:runs", {
+      thresholds: T,
+    }),
+    null,
+  );
+});
+
+test("the issue's page: one of an issue's examples that one session can't mark is shown whole, and says why", () => {
+  const s = testSession("ses-example").call("save").call("read").call("save");
+  const steps = storySteps(timelineOf(s), new Set(), []);
+  const html = story({
+    state: "example",
+    id: "time_limit_cut:runs",
+    kind: "time_limit_cut",
+    steps,
+  });
+  assert.match(html, /data-story="example"/);
+  assert.match(visibleText(html), /One of this issue's examples|One of this issue&#x27;s examples/);
+  assert.doesNotMatch(visibleText(html), /This issue is not in this session/);
+  // Every step is listed, none folded and none marked.
+  assert.match(html, new RegExp(`data-story-steps="${steps.length}"`));
+  assert.doesNotMatch(html, /other steps?</);
+  assert.match(html, /data-story-back=""/);
 });

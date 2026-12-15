@@ -11,7 +11,11 @@ import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import { problemLabel } from "@/lib/readings/trace-problems/copy";
 import { formatDuration, formatInteger } from "@/lib/synthesis/traces/v2/format";
 import type { SessionIssueMarks } from "@/lib/views/health/session-issues/session-marks";
-import { type StoryStep, storyLines } from "@/lib/views/health/session-issues/session-story";
+import {
+  type StoryLine,
+  type StoryStep,
+  storyLines,
+} from "@/lib/views/health/session-issues/session-story";
 import { formatArgBytes } from "./copy";
 import { whatHappened } from "./story-copy";
 
@@ -157,6 +161,27 @@ export function IssueStory({ projectId, marks, backHref, names }: IssueStoryProp
       Back to the issue
     </Link>
   );
+  if (marks.state === "example") {
+    // Read across sessions: this session is one of the issue's examples, shown whole, none marked.
+    const lines = marks.steps.map((step) => ({ step }));
+    return (
+      <div className="flex flex-col gap-6" data-story="example" data-story-kind={marks.kind}>
+        <Callout title={problemLabel({ kind: marks.kind })} action={back}>
+          <p className="text-sm text-fg" data-story-example="">
+            One of this issue&apos;s examples. The issue is read across many sessions, so no single
+            call of this one is marked: the whole session is shown.
+          </p>
+        </Callout>
+        <StorySteps
+          projectId={projectId}
+          lines={lines}
+          names={names}
+          asked={marks.steps.some((step) => step.kind === "ask")}
+          description={`All ${formatInteger(lines.length)} ${lines.length === 1 ? "step" : "steps"} of the session. Times are UTC.`}
+        />
+      </div>
+    );
+  }
   if (marks.state !== "found") {
     return (
       <div data-story={marks.state}>
@@ -204,38 +229,60 @@ export function IssueStory({ projectId, marks, backHref, names }: IssueStoryProp
           </p>
         ) : null}
       </Callout>
-      <Section
-        title="What happened, in order"
+      <StorySteps
+        projectId={projectId}
+        lines={lines}
+        names={names}
+        asked={asked}
         description={`The ${formatInteger(marked)} ${marked === 1 ? "step" : "steps"} of the issue are marked, with the steps around them. Times are UTC.`}
-      >
-        <ol className="flex flex-col rounded-lg border border-line" data-story-steps={lines.length}>
-          {lines.map((line, index) =>
-            "folded" in line ? (
-              <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: a session's steps never change their order
-                key={`folded-${index}`}
-                className="border-b border-line px-3 py-1.5 text-xs text-fg-subtle last:border-b-0"
-              >
-                {formatInteger(line.folded)} other {line.folded === 1 ? "step" : "steps"}
-              </li>
-            ) : (
-              <Step
-                key={`${line.step.kind}-${line.step.id}`}
-                projectId={projectId}
-                step={line.step}
-                names={names}
-              />
-            ),
-          )}
-        </ol>
-        {asked ? null : (
-          <p className="text-xs text-fg-subtle" data-story-no-messages="">
-            This agent sends its searches and tool calls, not its messages, so what the user asked
-            and what the agent answered are not in these traces. Send model calls over OpenTelemetry
-            to see the conversation here.
-          </p>
-        )}
-      </Section>
+      />
     </div>
+  );
+}
+
+/** The session's steps in order, folded runs counted, and why no message shows when none does. */
+function StorySteps({
+  projectId,
+  lines,
+  names,
+  asked,
+  description,
+}: {
+  projectId: string;
+  lines: readonly StoryLine[];
+  names: Record<string, string>;
+  asked: boolean;
+  description: string;
+}) {
+  return (
+    <Section title="What happened, in order" description={description}>
+      <ol className="flex flex-col rounded-lg border border-line" data-story-steps={lines.length}>
+        {lines.map((line, index) =>
+          "folded" in line ? (
+            <li
+              // biome-ignore lint/suspicious/noArrayIndexKey: a session's steps never change their order
+              key={`folded-${index}`}
+              className="border-b border-line px-3 py-1.5 text-xs text-fg-subtle last:border-b-0"
+            >
+              {formatInteger(line.folded)} other {line.folded === 1 ? "step" : "steps"}
+            </li>
+          ) : (
+            <Step
+              key={`${line.step.kind}-${line.step.id}`}
+              projectId={projectId}
+              step={line.step}
+              names={names}
+            />
+          ),
+        )}
+      </ol>
+      {asked ? null : (
+        <p className="text-xs text-fg-subtle" data-story-no-messages="">
+          This agent sends its searches and tool calls, not its messages, so what the user asked and
+          what the agent answered are not in these traces. Send model calls over OpenTelemetry to
+          see the conversation here.
+        </p>
+      )}
+    </Section>
   );
 }
