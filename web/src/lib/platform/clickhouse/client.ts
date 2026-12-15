@@ -1,5 +1,6 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { type Config, getConfig } from "@/config";
+import { withLongLists } from "@/lib/platform/clickhouse/long-lists";
 import { clickHouseMigrated, TELEMETRY_JOURNAL } from "@/lib/platform/clickhouse/readiness-state";
 
 /** The ClickHouse settings (`telemetry.clickhouse`, ADR-0025). */
@@ -13,7 +14,8 @@ export function clickHouseEnabled(config: Pick<Config, "telemetry"> = getConfig(
 /**
  * A new client for the server of `settings`. The driver loads here, on the first call: a
  * deployment without a ClickHouse URL never loads `@clickhouse/client`. `database` overrides the
- * configured database; `null` connects with none (to create it). The caller closes the client.
+ * configured database; `null` connects with none (to create it). A list of any length can be a
+ * query parameter (`withLongLists`). The caller closes the client.
  */
 export async function openClickHouse(
   settings: ClickHouseSettings,
@@ -22,7 +24,7 @@ export async function openClickHouse(
   if (!settings.url) throw new Error("telemetry.clickhouse.url (CLICKHOUSE_URL) is not set");
   const { createClient } = await import("@clickhouse/client");
   const database = options.database === undefined ? settings.database : options.database;
-  return createClient({
+  const client = createClient({
     url: settings.url,
     ...(settings.user ? { username: settings.user } : {}),
     ...(settings.password ? { password: settings.password } : {}),
@@ -30,6 +32,7 @@ export async function openClickHouse(
     request_timeout: settings.requestTimeoutMs,
     application: "ratel",
   });
+  return withLongLists(client);
 }
 
 /**
