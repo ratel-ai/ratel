@@ -24,7 +24,7 @@ import {
 } from "../ports/sandbox-provider";
 import { START_STOPPED_MS, sweepRuns } from "../run-sweep";
 import { withRunTokens } from "../run-token";
-import { type RunDeps, type StartRunOptions, startRun } from "../runs";
+import { MAX_RUNS_PER_VM, type RunDeps, type StartRunOptions, startRun } from "../runs";
 import { type AgentScript, scriptAgent } from "./fake-agent";
 import { createFakeProvider, type FakeVm } from "./fake-provider";
 import {
@@ -117,6 +117,8 @@ async function setup(over: Setup = {}) {
     background: (work) => {
       pending.push(work());
     },
+    // A run that waits for a VM that starts looks again at the next turn of the event loop.
+    sleep: () => new Promise((resolve) => setImmediate(resolve)),
   };
   const start = (
     more: Partial<RunDeps> = {},
@@ -541,6 +543,74 @@ test("runs of a version reuse its warm VM, each in a new container with its own 
     "sandbox_run",
     "sandbox_vm_start",
   ]);
+});
+
+test("runs of a version that start at the same time share one VM that is still starting", async () => {
+  const t = await setup();
+  await t.makeReady();
+  const started = await Promise.all([t.start(), t.start(), t.start(), t.start()]);
+  await t.settle();
+  assert.equal(t.provider.starts.length, 1, "one VM start for four runs");
+  const runs = await Promise.all(started.map((one) => (assert.ok(one.ok), t.read(one.run.id))));
+  assert.deepEqual(
+    runs.map(({ status }) => status),
+    ["completed", "completed", "completed", "completed"],
+  );
+  assert.equal(new Set(runs.map(({ vmId }) => vmId)).size, 1);
+});
+
+test("a queued start does not start a second VM when the VM of the version is full", async () => {
+  const t = await setup({ agent: { answer: "hang" } });
+  await t.makeReady();
+  const queued = () => t.start({}, { message: "case" }, { whenVmFull: "queue" });
+  const started = await Promise.all([queued(), queued(), queued(), queued(), queued()]);
+  const busy = started.filter((one) => !one.ok);
+  assert.equal(started.filter((one) => one.ok).length, MAX_RUNS_PER_VM);
+  assert.equal(busy.length, 1);
+  assert.ok(!busy[0]?.ok && busy[0]?.reason === "vm_busy");
+  assert.equal(t.provider.starts.length, 1);
+  assert.equal((await t.runs.list(PROJECT_ID, 10)).length, MAX_RUNS_PER_VM, "the busy run is not kept");
+  // A start that is not queued still gets a second VM, as before.
+  assert.ok((await t.start()).ok);
+  assert.equal((await t.vms.live((await t.runs.list(PROJECT_ID, 10)).flatMap(({ vmId }) => (vmId ? [vmId] : [])))).size, 2);
+});
+
+test("a VM start that fails gives its unit of the daily budget back", async () => {
+  const t = await setup({ limits: { sandbox_vm_starts_per_day: 1 } });
+  await t.makeReady();
+  const provider: SandboxProvider = {
+    ...t.provider,
+    startVm: async () => {
+      throw new ProviderRateLimited("429", 1);
+    },
+  };
+  assert.equal((await t.ran({ provider })).status, "infra_error");
+  assert.equal((await t.ran({ provider })).status, "infra_error", "the failed start used no unit");
+  const run = await t.ran();
+  assert.equal(run.status, "completed");
+  assert.equal(t.provider.starts.length, 1);
+});
+
+test("runs that wait for a VM whose start fails go to one new VM", async () => {
+  const t = await setup();
+  await t.makeReady();
+  let fail = true;
+  const provider: SandboxProvider = {
+    ...t.provider,
+    startVm: async (request) => {
+      if (fail) {
+        fail = false;
+        throw new ProviderUnavailable("503");
+      }
+      return t.provider.startVm(request);
+    },
+  };
+  const started = await Promise.all([1, 2, 3, 4].map(() => t.start({ provider })));
+  await t.settle();
+  const runs = await Promise.all(started.map((one) => (assert.ok(one.ok), t.read(one.run.id))));
+  const statuses = runs.map(({ status }) => status).sort();
+  assert.deepEqual(statuses, ["completed", "completed", "completed", "infra_error"]);
+  assert.equal(t.provider.starts.length, 1, "one new VM, not one for each run");
 });
 
 test("a VM start over the daily limit is refused with the limit name, and the run is not kept", async () => {

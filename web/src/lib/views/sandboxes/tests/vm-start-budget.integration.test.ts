@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { createOssUsageLimits } from "@/lib/adapters/oss/usage-limits";
 import { SANDBOX_DEFAULT_LIMITS, type UsageLimitValues } from "@/lib/contracts/usage-limits";
@@ -30,7 +31,7 @@ async function setup(limits: Partial<UsageLimitValues>) {
       { projectId, versionId: VERSION_ID, now: new Date() },
       vmStartCheck(usage, { organizationId, projectId }),
     );
-  return { start };
+  return { start, vms, client };
 }
 
 test("the defaults fit the paid plan of the provider", () => {
@@ -89,4 +90,57 @@ test("starts of two projects that race for the last unit of the account: exactly
     t.start(OTHER_PROJECT_ID),
   ]);
   assert.equal(results.filter((result) => result.ok).length, 1);
+});
+
+test("a start that the provider did not do gives its unit back, and the next start gets it", async () => {
+  const t = await setup({ sandbox_vm_starts_per_day: 1 });
+  const first = await t.start(PROJECT_ID);
+  assert.ok(first.ok);
+  await t.vms.markStartFailed(first.vm.id, new Date());
+  assert.equal((await t.vms.get(first.vm.id))?.state, "deleted");
+  assert.ok((await t.start(PROJECT_ID)).ok, "the failed start used no unit");
+  assert.ok(!(await t.start(PROJECT_ID)).ok, "a VM that started keeps its unit");
+});
+
+test("property: concurrent starts never pass the budget, with some failed starts given back", async () => {
+  // A small seeded generator, so a failure shows the same rounds again.
+  let seed = 7;
+  const random = (below: number) => {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    return seed % below;
+  };
+  const t = await setup({});
+  for (let round = 0; round < 12; round += 1) {
+    const projectId = randomUUID();
+    await t.client.exec(
+      `insert into projects (id, organization_id, name, slug) values ('${projectId}', '${ORGANIZATION_ID}', 'P${round}', 'p-${round}')`,
+    );
+    const max = 1 + random(4);
+    const usage = createOssUsageLimits(() => ({
+      ...SANDBOX_DEFAULT_LIMITS,
+      sandbox_vm_starts_per_day: max,
+    }));
+    const attempts = 2 + random(8);
+    const failing = new Set(Array.from({ length: attempts }, () => random(attempts)));
+    const results = await Promise.all(
+      Array.from({ length: attempts }, async (_, index) => {
+        const claimed = await t.vms.claimStart(
+          { projectId, versionId: VERSION_ID, now: new Date() },
+          vmStartCheck(usage, { organizationId: ORGANIZATION_ID, projectId }),
+        );
+        if (!claimed.ok) return "refused" as const;
+        if (failing.has(index)) {
+          await t.vms.markStartFailed(claimed.vm.id, new Date());
+          return "failed" as const;
+        }
+        return "started" as const;
+      }),
+    );
+    const started = results.filter((one) => one === "started").length;
+    assert.ok(started <= max, `round ${round}: ${started} starts over a budget of ${max}`);
+    const counted = await t.client.query<{ n: number }>(
+      `select count(*)::int as n from sandbox_vms where project_id = '${projectId}' and not start_failed`,
+    );
+    assert.equal(counted.rows[0]?.n, started);
+  }
 });

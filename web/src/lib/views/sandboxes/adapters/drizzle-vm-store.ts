@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { UsageCheck, UsageRefusal } from "@/lib/contracts/usage-limits";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
+import { VM_START_TIMEOUT_MS } from "../ports/sandbox-provider";
 import type { RunVm, VmClaim, VmStartCounts, VmStore } from "../ports/vm-store";
 import { sandboxRuns, sandboxVms } from "../schema";
 
@@ -14,23 +15,35 @@ export function createDrizzleVmStore(db: Db): VmStore {
         // One claim of a project at a time, so the counts below are right.
         await lockProject(tx, claim.projectId);
         const active = sql<number>`(select count(*) from ${sandboxRuns} where ${sandboxRuns.vmId} = ${sandboxVms.id} and ${sandboxRuns.status} in ('queued', 'running'))`;
+        // A `starting` VM of a run has a run: the prepare and smoke VMs of a build have none. A
+        // start older than its time budget ended with its process.
+        const startingSince = new Date(claim.now.getTime() - VM_START_TIMEOUT_MS);
+        const live = and(
+          eq(sandboxVms.versionId, claim.versionId),
+          or(
+            eq(sandboxVms.state, "ready"),
+            and(
+              eq(sandboxVms.state, "starting"),
+              gt(sandboxVms.startedAt, startingSince),
+              sql`exists (select 1 from ${sandboxRuns} where ${sandboxRuns.vmId} = ${sandboxVms.id})`,
+            ),
+          ),
+          gt(sandboxVms.startedAt, claim.startedAfter),
+        );
         const [warm] = await tx
           .select()
           .from(sandboxVms)
-          .where(
-            and(
-              eq(sandboxVms.versionId, claim.versionId),
-              eq(sandboxVms.state, "ready"),
-              gt(sandboxVms.startedAt, claim.startedAfter),
-              lt(active, claim.maxRuns),
-            ),
-          )
-          // The VM used last is the warmest.
-          .orderBy(desc(sandboxVms.lastUsedAt))
+          .where(and(live, lt(active, claim.maxRuns)))
+          // A ready VM first, then the VM used last: the warmest.
+          .orderBy(sql`${sandboxVms.state} = 'ready' desc`, desc(sandboxVms.lastUsedAt))
           .limit(1);
         if (warm) {
           await assign(tx, claim.runId, warm.id);
           return { ok: true as const, vm: toVm(warm), isNew: false };
+        }
+        if (claim.whenFull === "queue") {
+          const [full] = await tx.select({ id: sandboxVms.id }).from(sandboxVms).where(live).limit(1);
+          if (full) return { ok: false as const, busy: true as const };
         }
         const started = await countedStart(tx, claim, check);
         if (!started.ok) return started;
@@ -65,6 +78,13 @@ export function createDrizzleVmStore(db: Db): VmStore {
         .update(sandboxVms)
         .set({ state: "deleted", deletedAt: now })
         .where(and(eq(sandboxVms.id, vmId), ne(sandboxVms.state, "deleted")));
+    },
+
+    async markStartFailed(vmId, now) {
+      await db
+        .update(sandboxVms)
+        .set({ state: "deleted", deletedAt: now, startFailed: true })
+        .where(and(eq(sandboxVms.id, vmId), eq(sandboxVms.state, "starting")));
     },
 
     async get(vmId) {
@@ -138,7 +158,11 @@ async function countedStart(
     })
     .from(sandboxVms)
     .where(
-      sql`${sandboxVms.startedAt} >= least(date_trunc('day', now(), 'UTC'), now() - interval '1 hour')`,
+      and(
+        sql`${sandboxVms.startedAt} >= least(date_trunc('day', now(), 'UTC'), now() - interval '1 hour')`,
+        // A start that the provider did not do gave its unit back.
+        eq(sandboxVms.startFailed, false),
+      ),
     );
   const checked = await check(
     counts ?? { project: 0, organization: 0, accountMinute: 0, accountHour: 0, accountDay: 0 },

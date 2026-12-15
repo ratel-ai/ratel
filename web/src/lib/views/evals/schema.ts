@@ -227,6 +227,8 @@ export const evalTrials = pgTable(
     // "pending" | "starting" | "running" | "scoring" | "done"
     state: text("state").notNull().default("pending"),
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    // The first time a VM start budget of a minute or an hour put the start back. Null: no wait.
+    startWaitingSince: timestamp("start_waiting_since", { withTimezone: true }),
     // "pass" | "fail" | "invalid"
     result: text("result"),
     reason: text("reason"),
