@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@ratel/design-system/button";
-import { buttonVariants } from "@ratel/design-system/button-variants";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { LinkPending } from "@ratel/design-system/link-pending";
 import { Callout } from "@ratel/design-system/states";
@@ -15,8 +14,9 @@ import { StepCta } from "../step-cta";
 
 /**
  * Under the traces step's setup: it waits for the first trace and, once it is in, the step reads
- * done and shows it, with no reload. The person does not wait here: the step's action goes on to
- * the next step, and the flow's pill says when the trace arrives. "Send a test trace" proves the
+ * done and shows it, with no reload, and only then offers Continue. Before that the one way on is
+ * a quiet "Do this later": the runs are what Ratel works on, so the step does not read as one to
+ * click through. "Send a test trace" proves the
  * address and the key with one click (the Overview's setup guide has the same button).
  */
 export function TracesWait({ projectId, nextHref }: { projectId: string; nextHref: string }) {
@@ -60,8 +60,12 @@ export function TracesWait({ projectId, nextHref }: { projectId: string; nextHre
         </div>
       ) : null}
       <StepCta>
-        <Link href={nextHref} className={buttonVariants({ variant: "primary" })}>
-          Continue
+        {/* Quiet on purpose: sending the runs is this step's one action, and it is above. */}
+        <Link
+          href={nextHref}
+          className="text-ui text-fg-subtle underline-offset-4 transition-colors duration-120 hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+        >
+          Do this later
           <LinkPending reach="region" />
         </Link>
       </StepCta>

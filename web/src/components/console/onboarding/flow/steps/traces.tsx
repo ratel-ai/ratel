@@ -1,9 +1,11 @@
 import { ApiKeyCta } from "@/components/console/settings/ApiKeyCta";
 import { RunTimeline } from "@/components/console/traces/RunTimeline";
+import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { projectRoot } from "@/lib/console/navigation";
 import { readFirstLook } from "@/lib/console/onboarding/flow/first-look";
 import { firstTraceRead } from "@/lib/console/onboarding/flow/trace-preview";
+import { flowStepHref } from "@/lib/console/onboarding/flow/walk";
 import { QUICKSTART_KEY_ENV } from "@/lib/console/onboarding/quickstart";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { StepPanelFrame } from "./frame";
@@ -69,6 +71,7 @@ export async function TracesStep({ project, step, nextHref, ratelUrl, ingestUrl 
           serviceName={project.slug}
           ratelUrl={ratelUrl}
           ingestUrl={ingestUrl}
+          importHref={composition.backfillState ? flowStepHref(project.id, "backfill") : null}
           keyNote={
             <p className="text-xs text-fg-subtle">
               The key goes in <code className="font-mono text-fg-muted">{QUICKSTART_KEY_ENV}</code>.{" "}

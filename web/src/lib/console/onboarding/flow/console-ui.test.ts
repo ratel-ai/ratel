@@ -257,28 +257,29 @@ test("before the project exists, the flow counts every step but the hidden ones,
   assert.ok(!ids.includes("backfill"), "no backfill port: hidden");
   assert.ok(!ids.includes("sample"), "no sample card: hidden");
   assert.equal(ids.length, 9);
-  assert.equal(firstRun(flow).steps.length, 3, "the naming page's 1 / 3: the rest is for later");
+  assert.equal(firstRun(flow).steps.length, 2, "the naming page's 1 / 2: the rest is for later");
 });
 
 test("the checklist lists the steps left and continues at the next one", () => {
-  const flow = flowOf({ name: "done", github: "running", traces: "todo", alert: "done" });
+  const flow = flowOf({ name: "done", traces: "done", github: "running", scorer: "todo" });
   const out = html(
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: true }),
   );
   assert.match(out, /Finish setting up/);
   assert.match(out, /2 of 4 steps done/);
-  assert.match(out, new RegExp(`href="/onboarding/${PROJECT}\\?step=traces"[^>]*>Continue setup`));
+  assert.match(out, new RegExp(`href="/onboarding/${PROJECT}\\?step=scorer"[^>]*>Continue setup`));
   const listed = [...out.matchAll(/\?step=([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(listed)], ["traces", "github"], "the next first, then the list");
-  assert.doesNotMatch(out, /step=name|step=alert/, "done steps are not listed");
+  assert.deepEqual([...new Set(listed)], ["scorer", "github"], "the next first, then the list");
+  assert.doesNotMatch(out, /step=name|step=traces/, "done steps are not listed");
   assert.match(out, />Dismiss</);
 });
 
 test("the checklist shows the next three steps left and counts the rest", () => {
   const flow = flowOf({
     name: "done",
+    traces: "done",
     slack: "todo",
-    traces: "todo",
+    github: "todo",
     scorer: "todo",
     alert: "todo",
     dashboards: "todo",
@@ -287,7 +288,7 @@ test("the checklist shows the next three steps left and counts the rest", () => 
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: true }),
   );
   const listed = [...out.matchAll(/<li[^>]*>.*?\?step=([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(listed, ["traces", "dashboards", "alert"]);
+  assert.deepEqual(listed, ["dashboards", "alert", "scorer"]);
   assert.match(out, /2 more steps after these/);
 });
 
@@ -309,7 +310,7 @@ test("the checklist is not drawn once complete, nor when only background work is
 });
 
 test("inside a support session the checklist offers no dismissal", () => {
-  const flow = flowOf({ name: "done", traces: "todo" });
+  const flow = flowOf({ name: "done", traces: "done", alert: "todo" });
   const out = html(
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: false }),
   );

@@ -4,21 +4,21 @@
  * scorer...); only a skip is stored (`store.ts`). The console's /onboarding and the MCP operations
  * (`onboarding_status`) read the same model.
  *
- * The first run is short, and it explains before it asks. A person who just signed up does not
- * know yet what Ratel is, so the sample comes right after the name: a finding, its fix and its
- * guard on the sample project, which is the explanation. Then the one thing Ratel cannot work
- * without, the person's own runs: an import of the runs they already trace elsewhere, where the
- * edition has one, or a first trace. A dashboard closes the run. Everything else is for later
- * (`LATER_STEPS`), from the Overview's checklist: an alert and a scorer mean little before there
- * are runs to watch and grade, and Slack, GitHub, the sandbox and evals each need a setup of
- * their own.
+ * The first run is three screens, and it explains before it asks. A person who just signed up
+ * does not know yet what Ratel is, so the sample comes right after the name: a finding, its fix
+ * and its guard on the sample project, which is the explanation. Then the one thing Ratel cannot
+ * work without, the person's own runs: a first trace, by the way that fits where the agent is
+ * today, and an import of the runs traced elsewhere where the edition has one. The run ends
+ * there. Everything else is for later (`LATER_STEPS`), from the Overview's checklist once runs
+ * are in: a dashboard, an alert and a scorer mean little before there are runs to draw, watch and
+ * grade, and Slack, GitHub, the sandbox and evals each need a setup of their own.
  */
 
 export const ONBOARDING_STEPS = [
   "name",
   "sample",
-  "backfill",
   "traces",
+  "backfill",
   "dashboards",
   "alert",
   "scorer",
@@ -36,6 +36,7 @@ export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number];
  * address.
  */
 export const LATER_STEPS: ReadonlySet<OnboardingStepId> = new Set([
+  "dashboards",
   "alert",
   "scorer",
   "slack",

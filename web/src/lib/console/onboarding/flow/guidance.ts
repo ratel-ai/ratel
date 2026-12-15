@@ -150,8 +150,8 @@ export function stepHref(
  */
 export const AGENT_HINT: Readonly<Record<OnboardingStepId, string>> = {
   name: "I watch your agent's runs and propose fixes.",
-  traces: "Now your agent: send me its runs.",
-  backfill: "Bring the runs you already trace elsewhere.",
+  traces: "Now yours: send me your agent's runs.",
+  backfill: "Bring the runs you already traced elsewhere.",
   sample: "This is what I do, on a sample agent.",
   scorer: "Tell me what a good run looks like.",
   alert: "Tell me when to call you.",

@@ -290,7 +290,7 @@ export function onboardingOperations(
       domain: "onboarding",
       title: "Read a project's onboarding steps",
       description:
-        "The project's onboarding steps in order (name, the sample, an import of past runs, traces and dashboards, then for later alert, scorer, Slack, GitHub, sandbox and evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command.",
+        "The project's onboarding steps in order (name, the sample, traces and an import of past runs, then for later dashboards, alert, scorer, Slack, GitHub, sandbox and evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command.",
       keywords: ["onboarding", "next step", "progress"],
       scope: "project",
       mutates: false,

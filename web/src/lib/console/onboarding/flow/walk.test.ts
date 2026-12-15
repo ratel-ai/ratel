@@ -148,8 +148,13 @@ test("the checklist counts only the steps done: a skipped one is not done", () =
   assert.ok(!flow.steps.some((step) => step.id === "slack" && step.state === "done"));
 });
 
-test("the checklist shows while a step is left to do", () => {
-  assert.equal(checklistVisible(flowOf(ALL)), true);
+test("the checklist shows while a step is left to do, once the first trace is in", () => {
+  assert.equal(checklistVisible(flowOf({ ...ALL, traces: "done" })), true);
+  assert.equal(checklistVisible(flowOf(ALL, ["traces"])), true, "a skipped trace is not awaited");
+});
+
+test("the checklist waits for the first trace: the Overview's guide to send it stands alone", () => {
+  assert.equal(checklistVisible(flowOf(ALL)), false);
 });
 
 test("the checklist hides once the flow is complete", () => {
@@ -196,9 +201,9 @@ test("the first trace is awaited on every other step while its step is to do, no
   assert.equal(awaitsFirstTrace(arrived, "sample"), false);
 });
 
-test("the first run's walk ends on the dashboard: its places count without the steps for later", () => {
+test("the first run's walk ends on the person's runs: its places count without the steps for later", () => {
   const first = firstRun(flowOf(ALL));
-  assert.deepEqual(stepPlace(first, "dashboards"), { index: 3, total: 3 });
-  assert.equal(stepAfter(first, "dashboards"), null, "the first run ends on the dashboard");
-  assert.equal(selectStep(first, "scorer"), "traces", "a later step is not in the first run");
+  assert.deepEqual(stepPlace(first, "traces"), { index: 2, total: 2 });
+  assert.equal(stepAfter(first, "traces"), null, "the first run ends on the runs");
+  assert.equal(selectStep(first, "dashboards"), "traces", "a later step is not in the first run");
 });

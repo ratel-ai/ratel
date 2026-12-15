@@ -34,8 +34,8 @@ test("a new project has its name and every other step to do; next is the sample"
     [
       ["name", "done"],
       ["sample", "todo"],
-      ["backfill", "todo"],
       ["traces", "todo"],
+      ["backfill", "todo"],
       ["dashboards", "todo"],
       ["alert", "todo"],
       ["scorer", "todo"],
@@ -90,8 +90,8 @@ test("each step reads its own data", async () => {
     [
       ["name", "done"],
       ["sample", "done"],
-      ["backfill", "running"],
       ["traces", "done"],
+      ["backfill", "running"],
       ["dashboards", "done"],
       ["alert", "done"],
       ["scorer", "done"],
@@ -120,7 +120,7 @@ test("sandbox and evals are hidden with evals off; github shows for every projec
   assert.deepEqual(asked, ["evals:o-1/p-1"]);
   assert.deepEqual(
     flow.steps.map((step) => step.id),
-    ["name", "sample", "backfill", "traces", "dashboards", "alert", "scorer", "slack", "github"],
+    ["name", "sample", "traces", "backfill", "dashboards", "alert", "scorer", "slack", "github"],
   );
 });
 
@@ -138,11 +138,11 @@ test("backfill is hidden without the edition's port, or when it answers null", a
 test("a stored skip shows as skipped; an unknown stored step is ignored", async () => {
   const flow = await readOnboardingFlow(
     PROJECT,
-    fresh({ skipped: async () => ["sample", "backfill", "retired-step"] }),
+    fresh({ skipped: async () => ["sample", "traces", "retired-step"] }),
   );
   assert.equal(flow.steps[1]?.state, "skipped");
   assert.equal(flow.steps[2]?.state, "skipped");
-  assert.equal(flow.next, "traces");
+  assert.equal(flow.next, "backfill");
 });
 
 test("before a project exists, the naming page's flow has every step to do, name next", async () => {
@@ -163,8 +163,8 @@ test("before a project exists, the naming page's flow has every step to do, name
     [
       ["name", "todo"],
       ["sample", "todo"],
-      ["backfill", "todo"],
       ["traces", "todo"],
+      ["backfill", "todo"],
       ["dashboards", "todo"],
       ["alert", "todo"],
       ["scorer", "todo"],

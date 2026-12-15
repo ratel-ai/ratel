@@ -10,6 +10,7 @@ import { readTourStatus } from "@/lib/console/onboarding/tour-status";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { readFirstData } from "@/lib/views/home/first-data";
 
 export const metadata = { title: "Project home" };
 
@@ -57,13 +58,17 @@ async function ProjectHomeContent({ params, searchParams }: ProjectHomePageProps
   });
   const inSupportSession = await isRestrictedBySupportSession();
   const { range, peek } = await searchParams;
+  const hasData =
+    project.isDemo || (await readFirstData(project.id).catch(() => ({ arrived: true }))).arrived;
   return (
     <FocusedOverviewPage
       project={project}
       organization={organization}
       range={range}
       peek={peek}
-      offerTour={!inSupportSession && shouldOfferTour(tourStatus)}
+      // The tour points at numbers, issues and cards: on a project with no run yet it would
+      // cover the one thing the page asks for, the first run.
+      offerTour={!inSupportSession && shouldOfferTour(tourStatus) && (project.isDemo || hasData)}
       inSupportSession={inSupportSession}
     />
   );

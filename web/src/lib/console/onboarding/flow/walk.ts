@@ -97,9 +97,12 @@ export function checklistDone(flow: OnboardingFlow): number {
 
 /**
  * The checklist shows while a step is left for the person to do. Complete, dismissed, or waiting
- * only on background work (a detection, a build), it hides.
+ * only on background work (a detection, a build), it hides. It also hides while the first trace
+ * is still to come: the Overview then shows its one guide to send it, and a list of a dashboard,
+ * an alert and a scorer to add would be asking for things that have no runs to work on yet.
  */
 export function checklistVisible(flow: OnboardingFlow): boolean {
+  if (flow.steps.some((step) => step.id === "traces" && step.state === "todo")) return false;
   return flow.next !== null;
 }
 
