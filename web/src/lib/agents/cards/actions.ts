@@ -52,6 +52,8 @@ export interface CardActionDeps extends AgentAccessDeps {
   postToThread(card: Card, text: string): Promise<void>;
   /** Keep what the member's answer teaches (spec 7): reject, accept and skip become memory. */
   learn?(signal: CardSignal): Promise<void>;
+  /** A rejected card's own request, when it has one: a fix's request is rejected too (RTL-2302). */
+  onRejected?(card: Card): Promise<void>;
   surface: CardSurface;
   now(): Date;
 }
@@ -122,6 +124,7 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
         ...(feedback ? { feedback } : {}),
       });
       if (!rejected.ok) return refusal(rejected);
+      await deps.onRejected?.(rejected.card);
       await deps.learn?.({
         card: rejected.card,
         signal: "reject",

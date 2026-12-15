@@ -34,6 +34,7 @@ export const ACTION_FILES = {
     "lib/agents/slack/actions.ts",
     "lib/agents/user-agent/actions.ts",
     "lib/agents/overview/actions.ts",
+    "lib/agents/fix-requests/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The open-source edition's Members (ADR-0027).
@@ -72,6 +73,7 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/dashboards/*actions.ts",
     "app/(console)/project/[projectId]/overview-actions.ts",
     "app/(console)/project/[projectId]/agent/*actions.ts",
+    "app/(console)/project/[projectId]/improvement/fixes/request-actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
     "app/(console)/project/[projectId]/settings/privacy/*actions.ts",
@@ -295,6 +297,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/agents/cards/actions.ts#readAgentCard": "get_agent_card",
   "lib/agents/cards/actions.ts#actOnAgentCard": "resolve_agent_card",
   "lib/agents/cards/actions.ts#changeAgentCardSettings": "change_agent_card_settings",
+  "lib/agents/fix-requests/actions.ts#decideFixRequestAsMember": "decide_fix_request",
+  "app/(console)/project/[projectId]/improvement/fixes/request-actions.ts#decideFixRequestAction":
+    "decide_fix_request",
   "lib/agents/slack/actions.ts#readCardChannel": "get_agent_slack_channel",
   "lib/agents/slack/actions.ts#setCardChannel": "set_agent_slack_channel",
   "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#readCardChannelAction":

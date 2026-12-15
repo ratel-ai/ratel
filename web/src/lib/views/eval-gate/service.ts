@@ -77,6 +77,7 @@ import type {
   ToolDef,
 } from "@/lib/views/eval-gate/types";
 import { evalHref, simulatedLabel } from "@/lib/views/eval-gate/view";
+import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 import type { FixKind } from "@/lib/views/fixes/kinds";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { findFix } from "@/lib/views/fixes/select";
@@ -532,7 +533,7 @@ export async function executeEvalRun(
   if (!claimed) return getEvalRun(runId, deps.db);
   // Every log line of the simulation, its `model_call` lines included, names the project and its organization.
   // RC-722: one agent run, its replays and judges as children.
-  return withProjectLogContext(claimed.projectId, () =>
+  const finished = await withProjectLogContext(claimed.projectId, () =>
     withAgentRun(
       {
         name: "simulate_fix_eval",
@@ -542,6 +543,9 @@ export async function executeEvalRun(
       () => simulateClaimedRun(runId, claimed, deps),
     ),
   );
+  // RTL-2302: a finished eval can make the fix ready, or send it back (`fixRequests`).
+  await queueFixRequestsReconcile(claimed.projectId);
+  return finished;
 }
 
 async function simulateClaimedRun(

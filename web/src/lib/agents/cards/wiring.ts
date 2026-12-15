@@ -1,4 +1,6 @@
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import { rejectRequestOfCard } from "@/lib/agents/fix-requests/decide";
+import { liveDecideDeps } from "@/lib/agents/fix-requests/wiring";
 import { learnFromCard } from "@/lib/agents/memory/feedback";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { projectAgentAuth } from "@/lib/agents/runtime/job";
@@ -60,6 +62,17 @@ export function cardActionDeps(
         logger.error(
           { err: error, project_id: signal.card.projectId, card_id: signal.card.id },
           "agent_memory_learn_failed",
+        );
+      }
+    },
+    // A rejected card of a fix rejects the fix's request; the card's reject stands when it fails.
+    onRejected: async (card) => {
+      try {
+        await rejectRequestOfCard(card, liveDecideDeps());
+      } catch (error) {
+        logger.error(
+          { err: error, project_id: card.projectId, card_id: card.id },
+          "fix_request_reject_failed",
         );
       }
     },
