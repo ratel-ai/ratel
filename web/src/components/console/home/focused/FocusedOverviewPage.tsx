@@ -11,6 +11,7 @@ import { AgentBudgetMeter } from "@/components/console/agent/AgentBudgetMeter";
 import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
+import { consoleWidgetBody } from "@/components/console/home/focused/console-widget-bodies";
 import {
   agentInGrid,
   OverviewFrame,
@@ -19,11 +20,7 @@ import {
 } from "@/components/console/home/focused/FocusedOverviewView";
 import { itemBodies, itemFrames } from "@/components/console/home/focused/item-bodies";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
-import {
-  type WidgetBodies,
-  type WidgetData,
-  widgetBody,
-} from "@/components/console/home/focused/widget-bodies";
+import type { WidgetBodies, WidgetData } from "@/components/console/home/focused/widget-bodies";
 import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
 import { OverviewStatusSkeleton, WidgetSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
@@ -358,7 +355,7 @@ async function WidgetSection({ id, projectId, window }: At & { id: ReadWidgetId 
     WIDGET_READS[id](projectId, window),
   ]);
   // The Agents and MCP servers pages always exist: the map links to them.
-  return widgetBody(id, { ...base, [id]: data } as WidgetData, true);
+  return consoleWidgetBody(id, { ...base, [id]: data } as WidgetData, true);
 }
 
 async function ContextSection({ projectId, window, subtitle }: At & { subtitle: string }) {

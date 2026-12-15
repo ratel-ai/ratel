@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { type WidgetData, widgetBody } from "@/components/console/home/focused/widget-bodies";
+import { consoleWidgetBody } from "@/components/console/home/focused/console-widget-bodies";
+import type { WidgetData } from "@/components/console/home/focused/widget-bodies";
 import { IsoMap } from "@/components/console/topology/iso/IsoMap";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { findDsViolations } from "../../../../eslint-rules/ds-tokens.mjs";
@@ -133,8 +134,8 @@ test("the isometricMap switch picks the map the widget draws", () => {
     isometricMap,
     topology: GRAPH,
   });
-  const on = render(widgetBody("topology", data(true), true) as never);
-  const off = render(widgetBody("topology", data(false), true) as never);
+  const on = render(consoleWidgetBody("topology", data(true), true) as never);
+  const off = render(consoleWidgetBody("topology", data(false), true) as never);
   assert.ok(on.includes('data-topology="isometric"'));
   assert.ok(!off.includes('data-topology="isometric"'));
   assert.ok(off.includes('data-topology=""'), "off: the flat map");
