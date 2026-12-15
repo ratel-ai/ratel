@@ -120,7 +120,7 @@ psql_at() { docker exec "$DB_CONTAINER" psql -U ratel -d ratel -Atc "$1"; }
 ch_at() { docker exec "$CH_CONTAINER" clickhouse-client --user ratel --password ratel --database ratel --query "$1"; }
 
 # The six Postgres tables that held the trace data before ClickHouse alone stored it (decision
-# events-move): dropped (RTL-2282), or empty until then.
+# events-move): empty until a later release drops them (decision drop-later), then dropped.
 ONLY_TABLES=(otel_spans otel_logs otel_trace_summaries trace_scores trace_events trace_event_hits)
 
 # ---- 1. database ------------------------------------------------------------------------------
@@ -275,16 +275,20 @@ kill_tree "$DEV_PID"
 DEV_PID=""
 : >"$OUT/table-counts.txt"
 for table in "${ONLY_TABLES[@]}"; do
-  # Migration 0153 drops the six tables (RTL-2282).
+  # The tables stay, empty, until a later release drops them (decision drop-later).
   state=$(psql_at "select case when to_regclass('public.$table') is null then 'dropped' else 'present' end")
+  if [[ $state == present ]]; then
+    rows=$(psql_at "select count(*) from public.$table")
+    state="present, $rows rows"
+    [[ $rows -eq 0 ]] || fail "Postgres $table holds $rows rows"
+  fi
   echo "  postgres $table: $state" | tee -a "$OUT/table-counts.txt"
-  [[ $state == dropped ]] || fail "Postgres still has the table $table"
 done
 for table in spans traces trace_events; do
   rows=$(ch_at "SELECT count() FROM $table FINAL WHERE project_id = '$PROJECT_ID'")
   echo "  clickhouse $table: $rows" | tee -a "$OUT/table-counts.txt"
   [[ $rows -gt 0 ]] || fail "ClickHouse $table holds no row of the project"
 done
-ok "the Postgres tables of trace data are dropped; the trace data is in ClickHouse"
+ok "the Postgres tables of trace data are empty or dropped; the trace data is in ClickHouse"
 
 RESULT=PASS

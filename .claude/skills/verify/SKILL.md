@@ -44,7 +44,7 @@ The script does these steps. Each step waits for a condition, never for a fixed 
 | 5 | `pnpm dev --port <free>`, then a wait for the summary sweep (it reads a span once it is 60 s old) | `GET /api/health` answers 200, and ClickHouse holds a trace summary |
 | 6 | `POST /api/mcp` `tools/call` of `get_cost_by_day` and `run_rql`; prints both results | `ok: true`, at least one day and one row |
 | 7 | `agent-browser`: the first-run login, then `/project/<id>/health?days=30` and `/project/<id>/traces/<traceId>` | an admin account after `/setup`, the text "Health score" and "Timeline", then a screenshot of each |
-| 8 | stops the app; checks the six Postgres trace tables (`otel_spans`, `otel_logs`, `otel_trace_summaries`, `trace_scores`, `trace_events`, `trace_event_hits`) and the project's ClickHouse `spans`, `traces` and `trace_events` (`table-counts.txt`) | each Postgres table is dropped (migration `0153`), and ClickHouse holds rows of each |
+| 8 | stops the app; checks the six Postgres trace tables (`otel_spans`, `otel_logs`, `otel_trace_summaries`, `trace_scores`, `trace_events`, `trace_event_hits`) and the project's ClickHouse `spans`, `traces` and `trace_events` (`table-counts.txt`) | each Postgres table holds 0 rows or is dropped (a later release drops them), and ClickHouse holds rows of each |
 
 ### The first-run login (step 7)
 
