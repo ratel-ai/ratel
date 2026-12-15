@@ -40,12 +40,8 @@ const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const runAt = (day: number) => new Date(ANCHOR_MS + HOUR + day * DAY);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
 const SHOW_ALL = { ...resolveProblemThresholds({}), minIssueSessions: 1 };
-const ON = resolveConfig({ override: { flags: { sessionIssueModel: true } } });
-const OFF = resolveConfig({ override: { flags: { sessionIssueModel: false } } });
-const FAKE = resolveConfig({
-  env: { MODEL_PROVIDER: "fake" },
-  override: { flags: { sessionIssueModel: true } },
-});
+const CONFIG = resolveConfig();
+const FAKE = resolveConfig({ env: { MODEL_PROVIDER: "fake" } });
 const ORG = { id: "22222222-2222-4222-8222-222222222222" };
 
 const opened: PGlite[] = [];
@@ -139,7 +135,7 @@ const deps = (
   over: Parameters<typeof judgeSessionIssuesJob>[1] = {},
 ) => ({
   db,
-  config: ON,
+  config: CONFIG,
   model,
   now: () => runAt(0),
   organization: async () => ORG,
@@ -148,41 +144,37 @@ const deps = (
   ...over,
 });
 
-test("with the flag off, or with no model, a signal run queues no judge job and the job calls no model", async () => {
+test("with no model, a signal run queues no judge job and the job calls no model", async () => {
   const queued: string[] = [];
   const calls: string[] = [];
   const { client, db } = await seeded((db) => ({
     enqueueIssueJudge: async (projectId, organization) => {
       calls.push(projectId);
-      const wrote = await enqueueIssueJudge(projectId, organization, { db, config: OFF });
+      const wrote = await enqueueIssueJudge(projectId, organization, {
+        db,
+        config: CONFIG,
+        environment: "test",
+      });
       if (wrote) queued.push(projectId);
     },
   }));
-  // The seam was reached, and the flag kept it from queueing.
+  // The seam was reached, and no model kept it from queueing.
   assert.deepEqual(calls, [PROJECT_ID]);
   const jobs = async () =>
     (await client.query(`select id from jobs where kind = '${JUDGE_JOB}'`)).rows.length;
   assert.deepEqual(queued, []);
   assert.equal(await jobs(), 0);
 
-  // No model configured: nothing is queued either.
-  assert.equal(judgeModel(ON, "test"), null);
-  assert.equal(
-    await enqueueIssueJudge(PROJECT_ID, ORG, { db, config: ON, environment: "test" }),
-    false,
-  );
-  assert.equal(await jobs(), 0);
+  assert.equal(judgeModel(CONFIG, "test"), null);
 
-  const { model, asked } = judge();
-  const off = await judgeSessionIssuesJob(PROJECT_ID, deps(db, model, { config: OFF }));
-  assert.equal(off.status, "gate_off");
+  const { asked } = judge();
   const none = await judgeSessionIssuesJob(PROJECT_ID, deps(db, null));
   assert.equal(none.status, "no_model");
   assert.equal(asked.length, 0);
   assert.equal((await findings(client)).length, 0);
 });
 
-test("with the flag on and a model, the signal run queues one judge job, and not a second while it waits", async () => {
+test("with a model, the signal run queues one judge job, and not a second while it waits", async () => {
   const { client, db } = await seeded((db) => ({
     enqueueIssueJudge: (projectId, organization) =>
       enqueueIssueJudge(projectId, organization, { db, config: FAKE, environment: "test" }),

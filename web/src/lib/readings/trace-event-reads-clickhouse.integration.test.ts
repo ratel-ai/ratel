@@ -384,7 +384,7 @@ async function fold(seeded: Seeded) {
     enqueueFoldIntentGraphJob: async () => null,
     trackServerEvent: async () => undefined,
     minBatch: 0,
-    catalogDriftEnabled: async () => false,
+    loadCatalogDriftFacts: async () => ({ catalogToolIds: new Set(), recentlyCalled: new Set() }),
     // One clock for both runs: the graph stamps its build with it.
     now: () => FOLD_NOW,
   };

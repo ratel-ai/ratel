@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ARCHIVE_FORBIDDEN_MESSAGE,
   type ArchiveDeps,
   archiveEventName,
   archiveEventProperties,
@@ -19,42 +18,8 @@ const untouched = new Proxy({} as ArchiveDeps, {
   },
 });
 
-test("with the switch off, every archive and put back is refused before anything is written, and names the flag", async () => {
-  const base = { projectId: ID, enabled: false, by: "u" };
-  for (const archived of [true, false]) {
-    for (const result of [
-      await setIssueArchived(
-        { ...base, archived, ref: { kind: "session_issue", issueIds: [ID] } },
-        untouched,
-      ),
-      await setIssueArchived(
-        { ...base, archived, ref: { kind: "health_issue", signalId: ID } },
-        untouched,
-      ),
-      await setFixArchived(
-        { ...base, archived, ref: { kind: "session_fix", issueIds: [ID] } },
-        untouched,
-      ),
-      await setFixArchived(
-        { ...base, archived, ref: { kind: "drafted_fix", proposalId: ID } },
-        untouched,
-      ),
-      await setFixArchived(
-        { ...base, archived, ref: { kind: "rewrite", proposalId: ID } },
-        untouched,
-      ),
-    ])
-      assert.deepEqual(result, {
-        ok: false,
-        reason: "forbidden",
-        message: ARCHIVE_FORBIDDEN_MESSAGE,
-      });
-  }
-  assert.match(ARCHIVE_FORBIDDEN_MESSAGE, /sessionIssues/);
-});
-
 test("ids that are not ids are refused before anything is written", async () => {
-  const base = { projectId: ID, enabled: true, by: "u", archived: true };
+  const base = { projectId: ID, by: "u", archived: true };
   for (const result of [
     await setIssueArchived({ ...base, ref: { kind: "session_issue", issueIds: [] } }, untouched),
     await setIssueArchived({ ...base, ref: { kind: "session_issue", issueIds: ["x"] } }, untouched),
@@ -92,7 +57,7 @@ test("the four events carry the action, the object's kind, a count and the surfa
 });
 
 test("a row of several issues archives all of them or none: one not an issue refuses before any write", async () => {
-  const base = { projectId: ID, enabled: true, by: "u", archived: true };
+  const base = { projectId: ID, by: "u", archived: true };
   const result = await setIssuesArchived(
     {
       ...base,
@@ -127,15 +92,12 @@ test("a row of several issues: a write that fails puts back the ones archived be
     subjectKey,
   }));
   await assert.rejects(
-    setIssuesArchived({ projectId: ID, enabled: true, by: "u", archived: true, refs }, deps),
+    setIssuesArchived({ projectId: ID, by: "u", archived: true, refs }, deps),
     /db down/,
   );
   assert.deepEqual(calls, ["archive a|1", "archive b|1", "put back a|1"]);
   // All written: one result for the row, its count the sum.
   calls.length = 0;
-  const ok = await setIssuesArchived(
-    { projectId: ID, enabled: true, by: "u", archived: false, refs },
-    deps,
-  );
+  const ok = await setIssuesArchived({ projectId: ID, by: "u", archived: false, refs }, deps);
   assert.deepEqual(ok, { ok: true, changed: 3 });
 });

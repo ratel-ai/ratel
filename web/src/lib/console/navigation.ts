@@ -94,8 +94,6 @@ export function consoleNav({
   additions,
   organizationAdditions = [],
   projectGroups = [],
-  sentiment = false,
-  hallucinations = false,
   sandboxPage = false,
   evalsPage = false,
 }: {
@@ -109,10 +107,6 @@ export function consoleNav({
    * Catalog and Settings, or a group with `row` as one collapsible row between them.
    */
   projectGroups?: readonly ProjectNavGroup[];
-  /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment under Insights. */
-  sentiment?: boolean;
-  /** `hallucinationDetection` on for the shown organization: Hallucinations under Insights. */
-  hallucinations?: boolean;
   /** `sandboxes` on for the shown organization: Sandboxes before Catalog and Settings. */
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
@@ -347,14 +341,7 @@ export function consoleNav({
       })
     : [];
   return [
-    ...(root
-      ? stageRailNav(root, core, setupRows, {
-          sentiment,
-          sandboxPage,
-          evalsPage,
-          hallucinations,
-        })
-      : core),
+    ...(root ? stageRailNav(root, core, setupRows, { sandboxPage, evalsPage }) : core),
     ...additions.map((item) => ({
       id: `edition:${item.href}`,
       label: item.label,
@@ -370,17 +357,7 @@ function stageRailNav(
   root: string,
   classic: readonly NavItem[],
   setupRows: readonly NavItem[],
-  {
-    sentiment,
-    sandboxPage,
-    evalsPage,
-    hallucinations,
-  }: {
-    sentiment: boolean;
-    sandboxPage: boolean;
-    evalsPage: boolean;
-    hallucinations: boolean;
-  },
+  { sandboxPage, evalsPage }: { sandboxPage: boolean; evalsPage: boolean },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
     const item = classic.find((candidate) => candidate.id === id);
@@ -395,9 +372,10 @@ function stageRailNav(
     }));
   const classicHealth = pick("health");
   // Root cause analysis is no rail or ⌘K destination: task completion on the Summary opens it.
-  const health: NavItem = sentiment
-    ? { ...classicHealth, also: [...(classicHealth.also ?? []), `${root}/health/root-causes`] }
-    : classicHealth;
+  const health: NavItem = {
+    ...classicHealth,
+    also: [...(classicHealth.also ?? []), `${root}/health/root-causes`],
+  };
   const selfCorrections: NavItem = {
     id: "self-corrections",
     label: "Self-corrections",
@@ -480,8 +458,8 @@ function stageRailNav(
       group("insights", "Insights", "self-corrections", [
         tasks,
         selfCorrections,
-        ...(hallucinations ? [hallucinationsItem(root)] : []),
-        ...(sentiment ? [sentimentItem(root)] : []),
+        hallucinationsItem(root),
+        sentimentItem(root),
       ]),
       group("dashboards-group", "Dashboards", "dashboards", [
         {
@@ -528,7 +506,7 @@ function stageRailNav(
   ];
 }
 
-/** Hallucinations (`hallucinationDetection`): what the agent made up, an Insights page. */
+/** Hallucinations: what the agent made up, an Insights page. */
 function hallucinationsItem(root: string): NavItem {
   return {
     id: "health-hallucinations",
@@ -547,7 +525,7 @@ function hallucinationsItem(root: string): NavItem {
   };
 }
 
-/** Sentiment analysis (`sentimentAnalysis`, RC-357), a child of Insights. */
+/** Sentiment analysis (RC-357), a child of Insights. */
 function sentimentItem(root: string): NavItem {
   return {
     id: "traces-sentiment",

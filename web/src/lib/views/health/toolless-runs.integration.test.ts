@@ -37,10 +37,10 @@ const reported = (outcome: string, over: RunSpec = {}): RunSpec => ({
   attributes: { "ratel.run.outcome": outcome },
 });
 
-async function project(runs: readonly RunSpec[], unified = false): Promise<Db> {
+async function project(runs: readonly RunSpec[]): Promise<Db> {
   const { db } = await setupDb();
   await sendRuns(db, runs);
-  await readHealth(db, { unifiedRunStatus: async () => unified });
+  await readHealth(db);
   return db;
 }
 
@@ -58,7 +58,6 @@ async function agentHealth(db: Db) {
       getOrganization: async () => organization,
       agentHealthEnabled: async () => true,
       loadProfile: async () => null,
-      fixedWindowOn: async () => false,
       loadHealthModel: () => loadModel(db),
       listImports: async () => [],
       loadPageState: (input) => pageState(db, input.model),
@@ -134,15 +133,16 @@ test("some runs failed, one was cut off: each is counted once, and the failed st
     { cutOff: true },
   ]);
   const model = await loadModel(db);
-  assert.equal(completed(model), "50 of 57 runs completed; 1 aborted with no answer.");
+  // An error type on a run span with no error status does not fail the run (RP-1797).
+  assert.equal(completed(model), "52 of 57 runs completed; 1 aborted with no answer.");
   assert.deepEqual(
     model.noToolCalls?.steps?.failed.map((s) => [s.label, s.failed, s.calls]),
     [["price_order", 4, 57]],
   );
-  assert.deepEqual(ended(model), { pillar: "ended", good: 1 - 7 / 57, n: 57 }, "the score agrees");
+  assert.deepEqual(ended(model), { pillar: "ended", good: 1 - 5 / 57, n: 57 }, "the score agrees");
 });
 
-test("the customer's reported outcome comes before the span status", async () => {
+test("the customer's reported outcome counts, but a failed run span still fails the run", async () => {
   const db = await project([
     ...ok(50),
     reported("completed", { failed: true }),
@@ -150,12 +150,13 @@ test("the customer's reported outcome comes before the span status", async () =>
     reported("completed", { cutOff: true }),
     reported("stopped", { failed: true }),
   ]);
-  // The stopped run leaves the base: 50 + 2 reported completed, of 53.
-  assert.equal(completed(await loadModel(db)), "52 of 53 runs completed.");
+  // A failed run span fails the run whatever it reports, so the "stopped" one stays in the base.
+  // Completed: 50 + the cut-off run that reported completed, of 54.
+  assert.equal(completed(await loadModel(db)), "51 of 54 runs completed.");
 });
 
-test("with unifiedRunStatus, the shared failed-run rule decides these runs too", async () => {
-  const db = await project([...ok(50), reported("completed", { failed: true })], true);
+test("the shared failed-run rule decides these runs too", async () => {
+  const db = await project([...ok(50), reported("completed", { failed: true })]);
   assert.equal(completed(await loadModel(db)), "50 of 51 runs completed.");
 });
 
@@ -167,7 +168,8 @@ test("a project with both kinds: Completed covers both, every other figure stays
     ...times(5, () => ({ tool: "failed" as const })),
   ]);
   const model = await loadModel(db);
-  assert.equal(completed(model), "55 of 63 runs completed.");
+  // A failed tool call the run recovered from does not fail it (RP-1797).
+  assert.equal(completed(model), "60 of 63 runs completed.");
   assert.deepEqual(keys(model), ["completed", "failed_calls", "wasted_calls", "round_trips"]);
   assert.ok(model.shapes.length > 0);
   assert.equal(model.noToolCalls, undefined, "one tool call keeps the tool figures");
@@ -213,30 +215,21 @@ test("the public copy keeps the figure and drops the step names", async () => {
   assert.doesNotMatch(JSON.stringify(shared), /price_order|load_order/);
 });
 
-test("a reading stored before the counts still shows, as it did", async () => {
+test("a reading stored before the counts still shows, as it did, when the shown window cannot be read", async () => {
   const db = await project(ok(55));
   await db.execute(sql`
     update trace_signal_runs set summary = jsonb_set(summary, '{daily}', (
       select jsonb_agg(day - 'toolless') from jsonb_array_elements(summary -> 'daily') as day
     ))`);
-  const model = await loadModel(db);
+  const model = await loadModel(db, {
+    computeWindow: async () => {
+      throw new Error("over the time budget");
+    },
+  });
   assert.equal(completed(model), "0 of 0 runs completed.");
   assert.deepEqual(keys(model), ["completed", "failed_calls", "wasted_calls"]);
   assert.equal(ended(model), undefined);
   assert.equal("noToolCalls" in model, false);
-});
-
-test("the fixed window counts them too, with the steps of the signal run's window", async () => {
-  const db = await project(ok(55));
-  const { computeSignals } = await import("@/lib/readings/trace-signals/signals/compute");
-  const { jobDeps } = await import("@/lib/readings/trace-signals/signals/integration-support");
-  const compute = jobDeps(db, READ_AT).compute ?? computeSignals;
-  const model = await loadModel(db, {
-    fixedWindowOn: async () => true,
-    computeWindow: (id, window, options) => compute(id, window, options),
-  });
-  assert.equal(completed(model), "55 of 55 runs completed.");
-  assert.equal(model.noToolCalls?.steps?.runs, 55);
 });
 
 test("the score's change compares only readings that counted the same runs", async () => {

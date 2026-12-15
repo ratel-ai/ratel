@@ -10,38 +10,10 @@
 
 /** Every switch the core reads, by its semantic key. */
 export const CORE_FLAGS = [
-  "rankingCatalogDrift",
   "mcpApps",
-  // PII Redaction (ADR-0024): the Privacy tab of a project's Settings, and redaction in ingest for
-  // the projects that turned it on there. Owner: berca. Remove once it is on for every organization.
-  "piiRedaction",
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",
-  "sentimentAnalysis",
-  "hallucinationDetection",
-  // Session issues, read from stored traces by rules (`readings/trace-problems`): the issues on
-  // Agent health in Ratel's groups with the Pareto sentence, the fixes with proof in the traces,
-  // archive and put back, the waits left out of speed rules, the wider coverage, and a run that ended
-  // without an answer counted as failed by task completion. No model call. Owner: bercaakbayir.
-  // Remove once it is on for every organization.
-  "sessionIssues",
-  // A model supports the session issues: Ratel's Project Agent investigates them where it has its
-  // model, the single-call judge does elsewhere, and both ask the yes or no reads on projects that allow
-  // content. A cause shows only after its check on the traces passes. Needs `sessionIssues` and a
-  // model. Owner: bercaakbayir. Remove once it is on for every organization.
-  "sessionIssueModel",
-  // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
-  // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
-  "unifiedRunStatus",
-  // Owner: rstagi (RP-1800). Agent health figures read the window they show: issues recomputed on
-  // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
-  // failures. Remove once on for every organization.
-  "healthFixedWindow",
-  // Owner: marcelloghiozzi. `ratel connect`: a coding agent gets a project's ingest key into `.env`
-  // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
-  // once on for every organization.
-  "agentConnect",
   // Owner: berca (RTL-2168, ADR-0025 stage 4). RQL runs on ClickHouse for the tables of
   // `synthesis/rql/domain/engine.ts`; alert runs stay on Postgres. Needs a ClickHouse URL and the RQL
   // password. Remove with the Postgres side of RQL (stage 6).
@@ -55,13 +27,9 @@ export type CoreFlag = (typeof CORE_FLAGS)[number];
 
 /**
  * D4 (RTL-1080): the switches on by default in the open-source edition, without a port. They need
- * no setting to work: with no model key they read rules only and send nothing.
+ * no setting to work.
  */
-export const OSS_DEFAULT_ON: readonly CoreFlag[] = [
-  "sentimentAnalysis",
-  "hallucinationDetection",
-  "mcpApps",
-];
+export const OSS_DEFAULT_ON: readonly CoreFlag[] = ["mcpApps"];
 
 /**
  * The switches that need settings of their own, each named by its own `FF_*` only:

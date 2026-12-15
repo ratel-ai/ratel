@@ -11,10 +11,8 @@
  *
  * The same rule drives the Adaptive ranking warning, the MCP tool and the
  * Cloud graph rebuild, which drops gone tools' edges (./prune-gone-tools.ts).
- * Pure: the reads and the flag are in ./catalog-drift-queries.ts.
+ * Pure: the reads are in ./catalog-drift-queries.ts.
  */
-
-export const CATALOG_DRIFT_FLAG = "cloud-ranking-catalog-drift" as const;
 
 export const GONE_TOOL_GRACE_DAYS = 14;
 

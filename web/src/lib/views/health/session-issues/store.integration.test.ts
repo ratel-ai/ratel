@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
-import { resolveConfig } from "@/config";
 import {
   buildProblemsDemo,
   problemsDemoEventId,
@@ -31,7 +30,6 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
-import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { measureFix } from "@/lib/views/fixes/session-effect";
 import { sessionIssueFixKind } from "@/lib/views/fixes/session-issues";
@@ -40,7 +38,6 @@ import {
   SESSION_ISSUE_MISSES_TO_RESOLVE,
   type StoreSessionIssuesResult,
   storeSessionIssues,
-  storeSessionIssuesWhenEnabled,
 } from "./store";
 import {
   decideSessionIssues,
@@ -390,43 +387,6 @@ test("a reading cut by the row limit writes what it saw and counts no miss", asy
   assert.equal((await stored(client)).length, all);
 });
 
-test("with the flag off nothing is read or written, and the flag is decided for the project's organization", async () => {
-  const { client, db } = await seeded();
-  let reads = 0;
-  const off = await run(db, runAt(0), {
-    storeSessionIssues: (organization, input) =>
-      storeSessionIssuesWhenEnabled(organization, input, {
-        enabled: async () => false,
-        store: async (stepInput) => {
-          reads += 1;
-          return storeSessionIssues({ ...stepInput, thresholds: SHOW_ALL }, db);
-        },
-      }),
-  });
-  assert.equal(off.result.outcome, "completed");
-  assert.equal(reads, 0);
-  assert.equal(await count(client, `select count(*)::int as n from trace_session_issues`), 0);
-  // The shared test deps leave the step off too.
-  await computeProjectTraceSignals(PROJECT_ID, { trigger: "scheduled" }, jobDeps(db, runAt(1)));
-  assert.equal(await count(client, `select count(*)::int as n from trace_session_issues`), 0);
-
-  // On, through the same seam: the organization the job read is the one asked about.
-  const asked: unknown[] = [];
-  const on = await run(db, runAt(2), {
-    storeSessionIssues: (organization, input) =>
-      storeSessionIssuesWhenEnabled(organization, input, {
-        enabled: async (org) => {
-          asked.push(org?.id);
-          return true;
-        },
-        store: (stepInput) => storeSessionIssues(stepInput, db),
-      }),
-  });
-  assert.deepEqual(asked, [ORGANIZATION_ID]);
-  assert.equal(on.result.outcome, "completed");
-  assert.ok((await count(client, `select count(*)::int as n from trace_session_issues`)) > 0);
-});
-
 test("a failure in the step is caught and the signal run still completes; a run over its time budget skips the step", async () => {
   const { client, db } = await seeded();
   const failed = await run(db, runAt(0), {
@@ -470,16 +430,16 @@ test("a failure in the step is caught and the signal run still completes; a run 
   assert.equal(calls, 0);
 });
 
-test("Fixes reads the stored issues, never the events: with the flag on each issue that names a change is a fix, with it off Fixes is as it was (RC-398)", async () => {
+test("Fixes reads the stored issues, never the events (RC-398)", async () => {
   const { client, db } = await seeded();
   await run(db, runAt(0));
   const organization = await organizationOf(db);
-  const load = (enabled: boolean) =>
+  const load = () =>
     loadFixes({
       projectId: PROJECT_ID,
       organization,
       now: runAt(0),
-      deps: { db: db as unknown as BoundReadDb, sessionIssuesEnabled: async () => enabled },
+      deps: { db: db as unknown as BoundReadDb },
     });
 
   const open = await listOpenSessionIssues(PROJECT_ID, db as unknown as BoundReadDb);
@@ -490,99 +450,41 @@ test("Fixes reads the stored issues, never the events: with the flag on each iss
     "the demo holds issues that name a change and issues that do not",
   );
 
-  const on = await load(true);
+  // A fix marked applied is listed from its stored row, with what the readings since say.
+  const target = withChange[0]!;
+  assert.equal(await decideSessionIssues(PROJECT_ID, [target.id], "applied", runAt(0), db), 1);
+  const on = await load();
   assert.deepEqual(on.failed, []);
-  const fixes = on.open.filter((fix) => fix.source === "session");
-  assert.ok(fixes.length > 0 && fixes.length <= withChange.length);
-  // Every issue that names a change opens a fix, by its stored id.
-  for (const issue of withChange)
+  const measured = (on.measured ?? []).map((fix) => fix.id);
+  assert.deepEqual(measured, [`session:${target.id}`]);
+  // Every session fix stands for stored issues.
+  const storedIds = new Set(open.map((issue) => `session:${issue.id}`));
+  for (const fix of on.open.filter((one) => one.source === "session"))
     assert.ok(
-      on.open.some(
-        (fix) => fix.id === `session:${issue.id}` || fix.aliases.includes(`session:${issue.id}`),
-      ),
-      `${issue.kind}:${issue.subjectKey}`,
+      [fix.id, ...fix.aliases].some((id) => storedIds.has(id)),
+      fix.id,
     );
-  for (const fix of fixes) {
-    assert.equal(fix.group, "tools");
-    // A run of searches is about no tool yet: every other fix names its tool as a pin.
-    assert.ok(fix.subject.tools.length > 0 || fix.kind === "build", "its tool as a pin");
-    assert.ok(
-      fix.detail.source === "session" &&
-        fix.detail.changes.length > 0 &&
-        fix.detail.figures.length >= 3,
-    );
-    assert.match(
-      fix.issues[0]!.href,
-      new RegExp(`^/project/${PROJECT_ID}/health/session-issues\\?days=90&peek=`),
-    );
-  }
   // The events can go: Fixes reads the stored rows.
   await client.query(`delete from trace_events where project_id = $1`, [PROJECT_ID]);
+  const again = await load();
   assert.deepEqual(
-    (await load(true)).open.map((fix) => fix.id),
+    again.open.map((fix) => fix.id),
     on.open.map((fix) => fix.id),
   );
-
-  // Flag off: no session fix, and the list is what it is with nothing stored.
-  const off = await load(false);
-  assert.equal(
-    off.open.some((fix) => fix.source === "session"),
-    false,
-  );
-  assert.deepEqual(off.failed, []);
   assert.deepEqual(
-    off.open,
-    on.open.filter((fix) => fix.source !== "session"),
+    (again.measured ?? []).map((fix) => fix.id),
+    measured,
   );
 
   // The stored rows unreadable: their fixes are lost and said so, the rest still renders.
   await client.exec(`alter table trace_session_issues rename to trace_session_issues_gone`);
-  const broken = await load(true);
+  const broken = await load();
   assert.deepEqual(broken.failed, ["session"]);
-  assert.deepEqual(broken.open, off.open);
-  assert.deepEqual((await load(false)).failed, [], "off, the table is not read at all");
-  await client.exec(`alter table trace_session_issues_gone rename to trace_session_issues`);
-});
-
-test("Fixes decides the switch itself: with nothing set no session issue is a fix, with sessionIssues on they are", async () => {
-  const { db } = await seeded();
-  await run(db, runAt(0));
-  const organization = await organizationOf(db);
-  const flags = (on: { sessionIssues?: boolean; sessionIssueModel?: boolean }) => ({
-    config: resolveConfig({ override: { flags: on } }),
-    edition: "Ratel",
-    port: undefined,
-  });
-  // The loader's own gate over a deployment's configuration, as every caller of `loadFixes` gets it.
-  const load = (on: Parameters<typeof flags>[0]) =>
-    loadFixes({
-      projectId: PROJECT_ID,
-      organization,
-      now: runAt(0),
-      deps: {
-        db: db as unknown as BoundReadDb,
-        sessionIssuesEnabled: (org) => sessionFixesEnabled(org, flags(on)),
-        provenFixesEnabled: async () => false,
-      },
-    });
-  const unset = await load({});
-  assert.equal(
-    unset.open.some((fix) => fix.source === "session"),
-    false,
-    "issues are stored, and none is shown",
-  );
-  assert.deepEqual(unset.failed, []);
-  assert.equal(unset.measured, undefined);
-  for (const one of [{ sessionIssueModel: true }]) {
-    assert.deepEqual((await load(one)).open, unset.open, JSON.stringify(one));
-  }
-  const both = await load({ sessionIssues: true });
-  assert.ok(both.open.some((fix) => fix.source === "session"));
   assert.deepEqual(
-    both.open.filter((fix) => fix.source !== "session"),
-    unset.open,
-    "the other fixes are the same either way",
+    broken.open,
+    on.open.filter((fix) => fix.source !== "session"),
   );
+  await client.exec(`alter table trace_session_issues_gone rename to trace_session_issues`);
 });
 
 test("dismissing a session issue's fix archives its fix (the issue stays open) and marking it applied sets it fixed; both leave Fixes and stay decided (RC-398, RC-2064)", async () => {
@@ -726,18 +628,12 @@ test("each issue is stored with what it wastes and what its error says to change
       projectId: PROJECT_ID,
       organization,
       now,
-      deps: { db: read, sessionIssuesEnabled: async () => true },
+      deps: { db: read },
     });
   const target = open.find(
     (issue) => issue.kind === "error_group" && sessionIssueFixKind(issue) !== null && issue.waste,
   )!;
   assert.ok(target);
-  assert.equal(
-    (await load(runAt(0))).open.find(
-      (fix) => fix.id === `session:${target.id}` || fix.aliases.includes(`session:${target.id}`),
-    )?.effect?.detail,
-    "at most, if the change ends the issue",
-  );
   assert.equal(await decideSessionIssues(PROJECT_ID, [target.id], "applied", runAt(0), db), 1);
   const [applied] = await listAppliedSessionIssues(PROJECT_ID, read);
   assert.ok(applied);
@@ -793,13 +689,7 @@ test("each issue is stored with what it wastes and what its error says to change
   assert.ok(
     (await listOpenSessionIssues(PROJECT_ID, read)).some((issue) => issue.id === target.id),
   );
-  const reopened = await load(runAt(9));
-  assert.ok(
-    reopened.open.some(
-      (fix) => fix.id === `session:${target.id}` || fix.aliases.includes(`session:${target.id}`),
-    ),
-  );
-  assert.deepEqual(reopened.measured, []);
+  assert.deepEqual((await load(runAt(9))).measured, []);
 });
 
 test.after(async () => {

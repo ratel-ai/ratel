@@ -26,7 +26,7 @@ const TEXT_LINK =
   "rounded-sm text-fg-muted outline-none underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus";
 
 /**
- * Issues Ratel's agent found in a sweep and a count over the runs proved (`sessionIssueModel`):
+ * Issues Ratel's agent found in a sweep and a count over the runs proved:
  * not counted in calls and outside the Pareto sentence. A Hypothesis with no cause and no fix
  * until its investigation's cause passes its check; then its cause, fix and the link to the
  * investigation. Each opens its sessions, and can be archived.
@@ -40,7 +40,7 @@ export function FoundIssues({
   projectId: string;
   rows: readonly FoundIssueRow[];
   days: number;
-  /** Archiving is on (`sessionIssues`). */
+  /** Archiving is on. */
   archive: boolean;
 }) {
   const router = useRouter();

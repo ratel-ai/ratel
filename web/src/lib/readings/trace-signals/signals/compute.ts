@@ -113,13 +113,6 @@ export interface ComputeDeps {
   timeBudgetMs: number;
   pageSize: number;
   floors: Floors;
-  /** The `unifiedRunStatus` switch for the project (RP-1797); absent, off. */
-  unifiedRunStatus?: boolean;
-  /**
-   * `healthFixedWindow` for the project (RP-1800, RP-1820): a slow task against the others, and
-   * the RP-1801 Blind and repeat rules. Absent, as before.
-   */
-  fixedWindow?: boolean;
   /**
    * One source of the project (FCI-83): the passes read only its turns, so every figure, issue and
    * task is that source's. Absent, every turn, as before.
@@ -174,8 +167,6 @@ export async function computeSignals(
   const analysis = createAnalysis(context, {
     floors: deps.floors,
     scanStart: window.scanStart,
-    ...(deps.unifiedRunStatus ? { unifiedRunStatus: true } : {}),
-    ...(deps.fixedWindow ? { fixedWindow: true } : {}),
   });
   let pages = 0;
 

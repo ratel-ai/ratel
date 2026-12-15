@@ -11,7 +11,6 @@ import { createProjectWithoutKey } from "@/lib/console/onboarding/create-first-p
 import { apiKeyCreationRefusal } from "@/lib/platform/api-key-creation";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { checkQuota } from "@/lib/platform/entitlements";
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { createProject, listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
 import { supportSessionActingAs } from "@/lib/platform/support-session";
@@ -57,10 +56,9 @@ export async function createProjectAndApproveDeviceAction(input: {
     },
     {
       ...deps,
-      organizationEnabled: async (organizationId) => {
+      isMember: async (organizationId) => {
         const session = await getSessionContext();
-        const member = session?.memberships.some((m) => m.organization.id === organizationId);
-        return member === true && featureEnabled("agentConnect", { organizationId });
+        return session?.memberships.some((m) => m.organization.id === organizationId) === true;
       },
       createProject: async ({ name, organizationId }) => {
         const renameWorkspace = composition.workspaceName?.rename;

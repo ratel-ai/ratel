@@ -54,12 +54,11 @@ test("with every switch off, the page's count is the flag-off tools/list", async
   assert.equal(count, await listedTools({}));
 });
 
-test("RATEL_EXPERIMENTAL_FEATURES=1 counts the tools its switches add, not those of the opt-in features", async () => {
+test("RATEL_EXPERIMENTAL_FEATURES=1 adds no tool: the opt-in features need their own switch", async () => {
   // D4: evals and agents need settings of their own, so only their own FF_* turns them on.
   const count = await agentToolCountFor(SUBJECT, oss({ experimentalFeatures: true }));
-  const listed = await listedTools({ sessionIssues: true, issueArchive: true });
-  assert.equal(count, listed);
-  assert.ok(count > agentToolCount(), `${count} is more than the flag-off ${agentToolCount()}`);
+  assert.equal(count, agentToolCount());
+  assert.equal(count, await listedTools({}));
 });
 
 test("one switch on adds only its own tools", async () => {

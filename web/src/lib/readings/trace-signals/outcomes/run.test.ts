@@ -297,7 +297,7 @@ test("the stored counts read back and print as lines, counts only", async () => 
   });
 });
 
-// ---- Runs that ended without an answer (sessionIssues) ------------
+// ---- Runs that ended without an answer ------------
 
 /** Two OpenTelemetry runs whose one call worked: the first was cut off before the model answered. */
 function twoRuns(): SignalTurn[] {
@@ -352,8 +352,8 @@ function noAnswerHarness(over: Partial<OutcomeRunDeps> = {}) {
   return { deps, run, asked, resultOf };
 }
 
-test("with the reading on, a run that ended without an answer failed with no_answer, read once for the window", async () => {
-  const { run, asked, resultOf } = noAnswerHarness({ noAnswerSwitch: async () => true });
+test("a run that ended without an answer failed with no_answer, read once for the window", async () => {
+  const { run, asked, resultOf } = noAnswerHarness();
   const { stored } = await run();
   assert.deepEqual(asked, [["trace-answered", "trace-cut"]]);
   assert.deepEqual(resultOf("cut"), ["failed", "no_answer"]);
@@ -367,14 +367,6 @@ test("with the reading on, a run that ended without an answer failed with no_ans
   });
 });
 
-test("with the switch off, nothing is loaded and the calls decide, as before", async () => {
-  const { run, asked, resultOf } = noAnswerHarness({ noAnswerSwitch: async () => false });
-  const { stored } = await run();
-  assert.deepEqual(asked, []);
-  assert.deepEqual(resultOf("cut"), ["completed", null]);
-  assert.equal(stored.fusion.noAnswerTurns, undefined);
-});
-
 test("a run with an error is not read as one without an answer", async () => {
   const failed = new Map(RUN_ENDINGS);
   failed.set("trace-cut", { ...RUN_ENDINGS.get("trace-cut")!, failed: true });
@@ -384,14 +376,11 @@ test("a run with an error is not read as one without an answer", async () => {
   assert.equal(stored.fusion.noAnswerTurns, 0);
 });
 
-test("a switch or a read that fails leaves the rule results, and the reading goes on", async () => {
-  for (const over of [
-    { noAnswerSwitch: async () => Promise.reject(new Error("flag service down")) },
-    { loadRunEndings: async () => Promise.reject(new Error("read timed out")) },
-  ] satisfies Partial<OutcomeRunDeps>[]) {
-    const { run, resultOf } = noAnswerHarness(over);
-    const { stored } = await run();
-    assert.deepEqual(resultOf("cut"), ["completed", null]);
-    assert.equal(stored.fusion.noAnswerTurns, undefined);
-  }
+test("a read that fails leaves the rule results, and the reading goes on", async () => {
+  const { run, resultOf } = noAnswerHarness({
+    loadRunEndings: async () => Promise.reject(new Error("read timed out")),
+  });
+  const { stored } = await run();
+  assert.deepEqual(resultOf("cut"), ["completed", null]);
+  assert.equal(stored.fusion.noAnswerTurns, undefined);
 });

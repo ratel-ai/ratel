@@ -7,6 +7,7 @@ import { loadLatestSetup, projectProfileFor } from "@/lib/readings/trace-signals
 import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
+  computeOn,
   type Db,
   jobDeps,
   PROJECT_ID,
@@ -102,7 +103,7 @@ test("content read from the steps, Completed counts a run's own failure, the fai
   const model = await loadHealthPageModel(
     { projectId: PROJECT_ID, windowDays: 7, profile },
     "production",
-    { db, getLimits: async () => PLUS, now: () => NOW },
+    { db, getLimits: async () => PLUS, now: () => NOW, computeWindow: computeOn(db) },
   );
   const completed = model.tiles.find((t) => t.key === "completed");
   assert.equal(completed?.value, 60 / 80, "20 runs failed on their own though every call worked");

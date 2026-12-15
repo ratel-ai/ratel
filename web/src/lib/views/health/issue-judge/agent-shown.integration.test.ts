@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
 import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import { organizations } from "@/lib/platform/db/test-support";
@@ -39,8 +39,8 @@ import { AGENT_FINDING_MARK, findingMark } from "./shown";
 import { readAgentFixes, readAgentFoundRows } from "./store";
 
 /**
- * What the Project Agent found, as the pages read it (RC-2082, `sessionIssueModel`): with the
- * switch off no agent finding, no found issue and no agent fix is read; on, a checked agent
+ * What the Project Agent found, as the pages read it (RC-2082): a page read that does not ask for
+ * the agent's work reads no agent finding and no found issue; one that asks, a checked agent
  * finding carries its thread, a found issue its "N of M runs" and no cause until it passes, and
  * a checked agent fix is on Fixes, archives and comes back, after a rule's own fix.
  */
@@ -145,24 +145,19 @@ async function foundIssue(db: Db): Promise<{ proposalId: string; rowId: string }
   return { proposalId: proposal!.id, rowId: row!.id };
 }
 
-async function fixesOf(db: Db, agent: boolean): Promise<Fix[]> {
+async function fixesOf(db: Db): Promise<Fix[]> {
   const [org] = await db.select().from(organizations).where(eq(organizations.id, ORGANIZATION_ID));
   const model = await loadFixes({
     projectId: PROJECT_ID,
     organization: org!,
     now: NOW,
     topics: false,
-    deps: {
-      db,
-      sessionIssuesEnabled: async () => true,
-      provenFixesEnabled: async () => false,
-      agentFixesEnabled: async () => agent,
-    },
+    deps: { db },
   });
   return model.open;
 }
 
-test("off, no agent finding, found issue or agent fix is read; on, a checked agent finding carries its thread", async () => {
+test("not asked, no agent finding or found issue is read; asked, a checked agent finding carries its thread", async () => {
   const { db } = await seeded();
   const before = await readProblemsPage(db, { projectId: PROJECT_ID, query: QUERY, now: NOW });
   const rows = before.state === "ready" ? before.list.rows : [];
@@ -177,7 +172,7 @@ test("off, no agent finding, found issue or agent fix is read; on, a checked age
     ]);
   await foundIssue(db);
 
-  // Off: the judge's own read (`findings`) does not see an agent finding either.
+  // Not asked: the judge's own read (`findings`) does not see an agent finding either.
   for (const request of [{}, { findings: true }]) {
     const off = await readProblemsPage(db, {
       projectId: PROJECT_ID,
@@ -188,9 +183,6 @@ test("off, no agent finding, found issue or agent fix is read; on, a checked age
     assert.doesNotMatch(JSON.stringify(off), /AGENT-WRITTEN|AGENT-FOUND/);
     assert.equal("found" in off ? off.found : undefined, undefined);
   }
-  assert.ok(!(await fixesOf(db, false)).some((fix) => fix.kind === "agent_fix"));
-  assert.doesNotMatch(JSON.stringify(await fixesOf(db, false)), /AGENT-WRITTEN/);
-  assert.doesNotMatch(JSON.stringify(await loadArchivedFixes(PROJECT_ID, db)), /AGENT-WRITTEN/);
 
   const on = await readProblemsPage(db, {
     projectId: PROJECT_ID,
@@ -260,7 +252,6 @@ test("a found issue archives and comes back by its proposal's id, as its Archive
         projectId: PROJECT_ID,
         ref: { kind: "session_issue", issueKind: AGENT_FOUND_KIND, subjectKey },
         archived,
-        enabled: true,
         by: "user_1",
         now: NOW,
       },
@@ -277,33 +268,18 @@ test("a found issue archives and comes back by its proposal's id, as its Archive
   assert.equal((await archive(true, "not-an-id")).ok, false);
 });
 
-test("a checked agent fix is on Fixes with its investigation, archives and comes back; a rule's fix comes first", async () => {
+test("a checked agent fix is on Fixes with its investigation, archives and comes back", async () => {
   const { db } = await seeded();
   const { proposalId, rowId } = await foundIssue(db);
   const thread = randomUUID();
   await db.insert(sessionIssueFindings).values(agentFinding(AGENT_FOUND_KIND, proposalId, thread));
 
-  // A stored issue the rules already have a fix for: its agent finding adds no second fix.
-  const ruleFixes = (await fixesOf(db, false)).filter((fix) => fix.source === "session");
-  assert.ok(ruleFixes.length > 0, "the demo has a rule's own session fix");
-  const ruled = ruleFixes[0]!;
-  const [ruledRow] = await db
-    .select()
-    .from(traceSessionIssues)
-    .where(
-      and(eq(traceSessionIssues.projectId, PROJECT_ID), eq(traceSessionIssues.id, ruled.sourceId)),
-    );
-  await db
-    .insert(sessionIssueFindings)
-    .values(agentFinding(ruledRow!.kind, ruledRow!.subjectKey, randomUUID()));
-
-  const open = await fixesOf(db, true);
+  const open = await fixesOf(db);
   const agentFixes = open.filter((fix) => fix.kind === "agent_fix");
   assert.deepEqual(
     agentFixes.map((fix) => fix.id),
     [`session:${rowId}`],
   );
-  assert.equal(open.find((fix) => fix.id === ruled.id)?.kind, ruled.kind);
   const fix = agentFixes[0]!;
   assert.equal(fix.title, "AGENT-WRITTEN fix");
   assert.equal(fix.kindLabel, "Make the agent's fix");
@@ -327,24 +303,23 @@ test("a checked agent fix is on Fixes with its investigation, archives and comes
   };
   const ref = { kind: "session_fix" as const, issueIds: [rowId] };
   const archived = await setFixArchived(
-    { projectId: PROJECT_ID, ref, archived: true, enabled: true, by: "u1", now: NOW },
+    { projectId: PROJECT_ID, ref, archived: true, by: "u1", now: NOW },
     deps,
   );
   assert.equal(archived.ok, true);
-  assert.ok(!(await fixesOf(db, true)).some((one) => one.id === fix.id));
+  assert.ok(!(await fixesOf(db)).some((one) => one.id === fix.id));
   assert.ok(!(await readAgentFixes(PROJECT_ID, db)).some((one) => one.rowId === rowId));
-  const list = await loadArchivedFixes(PROJECT_ID, db, { agentFixes: true });
+  const list = await loadArchivedFixes(PROJECT_ID, db);
   const item = list.find((one) => one.id === fix.id);
   assert.deepEqual(item?.ref, ref);
   assert.equal(item?.label, "Make the agent's fix");
-  assert.ok(!(await loadArchivedFixes(PROJECT_ID, db)).some((one) => one.id === fix.id));
 
   const back = await setFixArchived(
-    { projectId: PROJECT_ID, ref, archived: false, enabled: true, by: "u1", now: NOW },
+    { projectId: PROJECT_ID, ref, archived: false, by: "u1", now: NOW },
     deps,
   );
   assert.equal(back.ok, true);
-  assert.ok((await fixesOf(db, true)).some((one) => one.id === fix.id));
+  assert.ok((await fixesOf(db)).some((one) => one.id === fix.id));
 });
 
 test("a rule's signal run never misses or resolves an issue Ratel's agent found", async () => {

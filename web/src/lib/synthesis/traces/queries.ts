@@ -183,13 +183,15 @@ export interface TraceVolumeOptions {
   volumeBucket?: "day" | "hour";
 }
 
-/** Which failed-run rule a read counts with (RP-1797). */
+/** Whether a read decides on the run or on its spans (RP-1797, RP-1798). */
 export interface RunRuleOptions {
   /**
-   * The `unifiedRunStatus` switch: a run failed when its root span failed or its last model call
-   * failed (`runStatusOf`). Off: when its root span reports an error status.
+   * Decide on the run, as list_traces, get_run_stats and the Runs page do: a run failed when its
+   * root span failed or its last model call failed (`runStatusOf`), each filter matches on the run
+   * and a facet counts runs. Absent (the Overview, get_trace_health, the Spans tab): a run failed
+   * when its root span reports an error status, and filters and facets read single spans.
    */
-  unifiedRunStatus?: boolean;
+  byRun?: boolean;
 }
 
 export interface TraceAggregateSummary {
@@ -202,7 +204,7 @@ export interface TraceAggregateSummary {
   costUsd: number;
   totalTokens: number;
   volume: TraceAggregateVolume[];
-  /** Runs with any failed span, recovered from or not. Only with `unifiedRunStatus`. */
+  /** Runs with any failed span, recovered from or not. Only with `byRun`. */
   failedSpanCount?: number;
 }
 
@@ -1407,7 +1409,7 @@ export async function getTraceAggregates(
     costUsd: row?.costUsd ?? 0,
     totalTokens: row?.totalTokens ?? 0,
     volume,
-    ...(options.unifiedRunStatus ? { failedSpanCount: row?.failedSpanCount ?? 0 } : {}),
+    ...(options.byRun ? { failedSpanCount: row?.failedSpanCount ?? 0 } : {}),
   };
 }
 
@@ -1939,7 +1941,7 @@ export function traceMembershipSubqueries(
         )
         .groupBy(otelSpans.traceId)
     : undefined;
-  if (options.unifiedRunStatus) {
+  if (options.byRun) {
     return {
       dimensionTraceIds: undefined,
       conversationTraceIds,
@@ -2042,7 +2044,7 @@ interface RunMembershipFilters extends TraceFacetFilters {
 }
 
 /**
- * RP-1798, with `unifiedRunStatus`: the runs that match each filter, one trace-id set per
+ * RP-1798, with `byRun`: the runs that match each filter, one trace-id set per
  * condition, so the conditions meet on the run and not on one span. A span condition (a tool, a
  * model, a service, a status...) keeps the runs with any span that meets it. The ranges read the
  * run: its duration (its representative span's, as `traceRollups`), its tokens and its cost
@@ -2135,7 +2137,7 @@ function spanWindow(
  * `run_failed` is not used: a backfill can later add span attributes, which that rule reads.
  */
 function summariesAnswer(options: ListTracesOptions): boolean {
-  return !options.rootName && !options.unifiedRunStatus && !options.summaryWindow;
+  return !options.rootName && !options.byRun && !options.summaryWindow;
 }
 
 /** `traceRollups` with the traces off their summaries, and the traces of `gaps` off their spans. */
@@ -2238,11 +2240,11 @@ function spanRollups(
   // A trace's representative: its first root in the window, else its first span there.
   const ofFirst = <T>(column: SQLWrapper) =>
     sql<T>`(array_agg(${column} order by (${isRoot} and ${inWindow}) desc, (${inWindow}) desc, ${otelSpans.startedAt}, ${otelSpans.spanId}))[1]`;
-  // RP-1797: with `unifiedRunStatus` the run failed by the shared rule (`run-status-sql.ts`),
+  // RP-1797: with `byRun` the run failed by the shared rule (`run-status-sql.ts`),
   // else its representative (root) span reports an error (AOBS-3). The shared rule opens the
   // `attributes`, which Postgres stores out of line: only those of the representative, by its key.
   // cross-project: the id is of a span that this query read in its project.
-  const failed = window.unifiedRunStatus
+  const failed = window.byRun
     ? sql`((select ${rootFailedSql(sql`r.status_code`, sql`r.attributes`)} from otel_spans r where r.id = ${ofFirst(otelSpans.id)}) or ${lastModelCallFailedSql(otelSpans)})`
     : sql`${ofFirst(otelSpans.statusCode)} = 2`;
   const fields = {
@@ -2407,9 +2409,9 @@ async function countFacetValues(
     dimensions.map(([, expression]) => sql`when grouping(${expression}) = 0 then ${expression}`),
     sql.raw(" "),
   )} end`.as("value");
-  // RP-1798: with `unifiedRunStatus` a value counts the runs that have it, not their spans.
+  // RP-1798: with `byRun` a value counts the runs that have it, not their spans.
   const count = (
-    options.unifiedRunStatus
+    options.byRun
       ? sql<number>`count(distinct ${otelSpans.traceId})::int`
       : sql<number>`count(*)::int`
   ).as("count");
@@ -2426,7 +2428,7 @@ async function countFacetValues(
     .where(
       and(
         eq(otelSpans.projectId, projectId),
-        options.unifiedRunStatus
+        options.byRun
           ? runFacetFilter(projectId, options, db, omittedFacet)
           : spanFacetFilter(options, omittedFacet),
       ),
@@ -2462,7 +2464,7 @@ async function countFacetValues(
 }
 
 /**
- * The facets' filter with `unifiedRunStatus`: the counted span is in the window (and a root when
+ * The facets' filter with `byRun`: the counted span is in the window (and a root when
  * the scope says so), and its run matches every other filter (`runMemberships`). A facet's own
  * picks are left out, so its other values stay in view.
  */

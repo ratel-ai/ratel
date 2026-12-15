@@ -83,8 +83,6 @@ export interface OtelTurnExtras {
   runFailed?: boolean;
   /** The turn's last model call failed. Optional: absent reads as false. */
   lastModelCallFailed?: boolean;
-  /** The `unifiedRunStatus` switch: {@link completedOf} decides with the shared rule. */
-  unifiedRunStatus?: boolean;
 }
 
 export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
@@ -96,44 +94,23 @@ export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
 });
 
 /**
- * How a run ended for the Completed tile. The customer's own word wins when
- * sent (`ratel.run.outcome`, `agent.turn.outcome`): `stopped` is neither
- * completed nor failed. Else a run whose last model call was cut off is
- * `aborted` (no answer, so not completed); else the run failed when its agent
- * run (the `invoke_agent` root span) ended in error, or its last tool call failed.
+ * How a run ended for the Completed tile, by the shared failed-run rule (`runStatusOf`, RP-1797).
+ * The customer's own word wins when sent (`ratel.run.outcome`, `agent.turn.outcome`): `stopped`
+ * is neither completed nor failed. Else a run whose last model call was cut off is `aborted` (no
+ * answer, so not completed); else the run failed when its root span failed or its last model call
+ * failed. A failed tool call the agent recovered from leaves the run completed.
  */
 export function completedOf(
-  turn: Pick<SignalTurn, "steps">,
-  reported: ReportedOutcome | null | undefined,
-  aborted = false,
-  /**
-   * The trace's root span errored or its `ratel.run.outcome` said it failed, read from
-   * `otel_spans` (RTL-410).
-   */
-  rootFailed = false,
-  /**
-   * The `unifiedRunStatus` switch (RP-1797): the shared rule (`runStatusOf`) decides, which reads
-   * the root, the reported outcome and the last model call, not the steps: a failed tool call the
-   * agent recovered from leaves the run completed.
-   */
-  unified?: { lastModelCallFailed: boolean },
+  extras: Pick<OtelTurnExtras, "reportedOutcome" | "aborted" | "runFailed" | "lastModelCallFailed">,
 ): "completed" | "failed" | "stopped" | "aborted" {
-  if (unified) {
-    const end = runStatusOf({
-      hasRoot: true,
-      rootFailed,
-      reported: reported ?? null,
-      lastModelCallFailed: unified.lastModelCallFailed,
-      lastModelCallCutOff: aborted,
-    });
-    return end === "incomplete" ? "completed" : end;
-  }
-  if (reported) return reported;
-  if (aborted) return "aborted";
-  const runFailed =
-    rootFailed || turn.steps.some((step) => step.kind === "agent" && step.outcome === "error");
-  const lastFailed = turn.steps.filter(isInvoke).at(-1)?.outcome === "error";
-  return runFailed || lastFailed ? "failed" : "completed";
+  const end = runStatusOf({
+    hasRoot: true,
+    rootFailed: extras.runFailed ?? false,
+    reported: extras.reportedOutcome ?? null,
+    lastModelCallFailed: extras.lastModelCallFailed ?? false,
+    lastModelCallCutOff: extras.aborted,
+  });
+  return end === "incomplete" ? "completed" : end;
 }
 
 export function emptyOtelShapes(): OtelShapeCounts {
@@ -189,25 +166,9 @@ export function otelTurnExtras(
   };
 }
 
-/** How a turn's run ended, from its steps and the facts ingest recorded beside them. */
-function endOf(turn: Pick<SignalTurn, "steps">, extras: OtelTurnExtras) {
-  return completedOf(
-    turn,
-    extras.reportedOutcome,
-    extras.aborted,
-    extras.runFailed,
-    extras.unifiedRunStatus
-      ? { lastModelCallFailed: extras.lastModelCallFailed ?? false }
-      : undefined,
-  );
-}
-
 /** One run with no tool call (`isToollessRun`), as its day counts it. */
-export function toollessDayOf(
-  turn: Pick<SignalTurn, "steps">,
-  extras: OtelTurnExtras = NO_OTEL_EXTRAS,
-): ToollessDay {
-  const ended = endOf(turn, extras);
+export function toollessDayOf(extras: OtelTurnExtras = NO_OTEL_EXTRAS): ToollessDay {
+  const ended = completedOf(extras);
   return {
     runs: 1,
     completed: ended === "completed" ? 1 : 0,
@@ -225,7 +186,7 @@ export function otelDayOf(
   const shape = classifyOtelTurnShape(turn, extras.aborted);
   const waste = turnWaste(turn, 0);
   const failed = calls.filter((call) => call.outcome === "error").length;
-  const ended = endOf(turn, extras);
+  const ended = completedOf(extras);
   return {
     turns: 1,
     completed: ended === "completed" ? 1 : 0,

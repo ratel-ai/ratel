@@ -38,8 +38,7 @@ import { sessionIssueFixKind } from "./session-issues";
 /**
  * Archive and put back (RC-2064), on pglite over the session issues demo: each of the five objects
  * returns to where it stood, a signal run in between keeps the marks and deletes nothing, a draft a
- * newer reading replaced is not put back, and with the switch off nothing new is allowed while
- * "Dismiss" still hides a fix.
+ * newer reading replaced is not put back, and "Dismiss" still hides a fix.
  */
 
 const HOUR = 3_600_000;
@@ -166,7 +165,7 @@ test("archive then put back returns each of the five objects to where it stood, 
     drafted: await row(client, "tool_craft_proposals", drafted),
     rewritten: await row(client, "match_quality_proposals", rewritten),
   };
-  const base = { projectId: PROJECT_ID, enabled: true, by: USER, now: runAt(0) };
+  const base = { projectId: PROJECT_ID, by: USER, now: runAt(0) };
   const d = deps(db);
 
   assert.deepEqual(
@@ -323,7 +322,7 @@ test("an archived issue is kept whole while archived: its figures are not change
 test("a draft or a rewrite a newer reading replaced is not put back, and says why", async () => {
   const { client, db } = await seeded();
   const d = deps(db);
-  const base = { projectId: PROJECT_ID, enabled: true, by: USER, now: runAt(0) };
+  const base = { projectId: PROJECT_ID, by: USER, now: runAt(0) };
 
   const oldRun = await draftRun(client, "2026-11-01T00:00:00Z");
   const old = await draft(client, oldRun, "2026-11-01T00:00:00Z", ["a", "b"]);
@@ -383,26 +382,14 @@ test("a draft or a rewrite a newer reading replaced is not put back, and says wh
   assert.equal(notArchived.ok ? null : notArchived.reason, "unchanged");
 });
 
-test("with the switch off, archiving and putting back are refused and change nothing; Dismiss still hides a session fix", async () => {
+test("Dismiss hides a session fix and keeps its issue open", async () => {
   const { client, db } = await seeded();
   await run(db, runAt(0));
   const read = db as unknown as BoundReadDb;
-  const [issue, other] = (await listOpenSessionIssues(PROJECT_ID, read)).filter(
+  const [other] = (await listOpenSessionIssues(PROJECT_ID, read)).filter(
     (one) => sessionIssueFixKind(one) !== null,
   );
-  assert.ok(issue && other);
-  const off = { projectId: PROJECT_ID, enabled: false, by: USER, now: runAt(0), archived: true };
-  const d = deps(db);
-  for (const result of [
-    await setIssueArchived({ ...off, ref: { kind: "session_issue", issueIds: [issue.id] } }, d),
-    await setFixArchived({ ...off, ref: { kind: "session_fix", issueIds: [issue.id] } }, d),
-    await setFixArchived(
-      { ...off, archived: false, ref: { kind: "session_fix", issueIds: [issue.id] } },
-      d,
-    ),
-  ])
-    assert.equal(result.ok ? null : result.reason, "forbidden");
-  assert.equal((await row(client, "trace_session_issues", issue.id)).archived_at, null);
+  assert.ok(other);
 
   // "Dismiss" as before: one row, off Fixes, the issue stays open, and a second click is a no-op.
   assert.equal(await decideSessionIssues(PROJECT_ID, [other.id], "dismissed", runAt(0), db), 1);
@@ -419,7 +406,7 @@ test("with the switch off, archiving and putting back are refused and change not
 test("an issue the page lists with no stored row is archived (a placeholder row is stored), kept by a signal run, and put back", async () => {
   const { client, db } = await seeded();
   const d = deps(db);
-  const base = { projectId: PROJECT_ID, enabled: true, by: USER, now: runAt(0) };
+  const base = { projectId: PROJECT_ID, by: USER, now: runAt(0) };
   const ref = {
     kind: "session_issue" as const,
     issueKind: "error_group",
@@ -477,7 +464,7 @@ test("Fixes' Archived list reads each kind once; the page read leaves an archive
   await run(db, runAt(0));
   const read = db as unknown as BoundReadDb;
   const d = deps(db);
-  const base = { projectId: PROJECT_ID, enabled: true, by: USER, now: runAt(0), archived: true };
+  const base = { projectId: PROJECT_ID, by: USER, now: runAt(0), archived: true };
   const [fixed] = (await listOpenSessionIssues(PROJECT_ID, read)).filter(
     (issue) => sessionIssueFixKind(issue) !== null,
   );

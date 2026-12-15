@@ -101,6 +101,7 @@ function deps(overrides: Partial<RankingOperationDeps> = {}): RankingOperationDe
       before: { turns: 0, recallAt5: null },
       after: { turns: 0, recallAt5: null },
     }),
+    loadCatalogDrift: async () => ({ hasCatalog: true, gone: new Set(["gone_tool"]) }),
     now: () => NOW,
     ...overrides,
   };
@@ -209,9 +210,8 @@ test("get_ranking_graph: a failed supplementary read degrades, the answer still 
   assert.equal(response.ok, true);
 });
 
-test("get_ranking_graph with catalog drift on: no catalog asks for one and marks nothing missing; gone tools are counted, ten named", async () => {
+test("get_ranking_graph with catalog drift: no catalog asks for one and marks nothing missing; gone tools are counted, ten named", async () => {
   const flagged = (drift: { hasCatalog: boolean; gone: Set<string> }) => ({
-    catalogDriftEnabled: async () => true,
     loadCatalogDrift: async () => drift,
   });
   const absent = ok(

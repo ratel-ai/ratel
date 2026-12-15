@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { resolveConfig } from "@/config";
 import { handleLogsRequest } from "@/lib/ingest/otlp/logs-route-handler";
 import { handleTracesRequest } from "@/lib/ingest/otlp/route-handler";
 import { createPiiIngest, type PiiIngestDeps } from "@/lib/ingest/pii/ingest";
@@ -27,7 +26,6 @@ import {
   tracesRouteDeps,
 } from "@/lib/ingest/queue/test-support";
 import { handleRuntimeEventsRequest } from "@/lib/ingest/trace-events/route-handler";
-import { piiRedactionDecided } from "@/lib/platform/pii-redaction-flag";
 
 /**
  * PII Redaction through the real ingest paths, over a real database (ADR-0024): what a customer
@@ -60,7 +58,6 @@ function redactionOf(target: Deployment, over: Partial<PiiIngestDeps> = {}) {
   return createPiiIngest({
     secret: () => "test-secret",
     settings: (projectId) => loadPiiSettings(projectId, target.db as never),
-    available: async () => true,
     now: (() => {
       // A minute later at each read: no choice is kept between two tests.
       let at = 0;
@@ -527,25 +524,15 @@ test("a detector that cannot be reached: nothing is stored, and the sender is to
   }
 });
 
-test("a switch that cannot be read: nothing is stored, and the sender is told to retry", async () => {
+test("a choice that cannot be read: nothing is stored, and the sender is told to retry", async () => {
   const fresh = await setupDeployment();
   try {
     await savePiiSettings(PROJECT_ID, ON, null, fresh.db as never);
-    // The edition's flags do not answer: ingest reads the switch as the routes do.
+    // The project's choice cannot be read: ingest does not take it as "off".
     const redaction = redactionOf(fresh, {
-      available: (projectId) =>
-        piiRedactionDecided(
-          { projectId },
-          {
-            config: resolveConfig(),
-            edition: "Ratel",
-            port: {
-              enabled: async () => {
-                throw new Error("flags are down");
-              },
-            },
-          },
-        ),
+      settings: async () => {
+        throw new Error("the database does not answer");
+      },
     });
     assert.equal((await sendTraces(fresh, redaction)).status, 500);
     const logs = await handleLogsRequest(

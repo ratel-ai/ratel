@@ -8,9 +8,9 @@ import { connectCodeRefreshIn, liveConnectCode } from "@/lib/console/connect/onb
 import type { ConnectCodeState } from "@/lib/console/onboarding/traces-key";
 
 /**
- * A connect code for the traces prompt (`agentConnect`): minted when the Agent view shows, again a
- * minute before it expires. The agent trades it for a key that goes straight into `.env`. A refused
- * mint (the switch off, a support session) leaves the prompt without one. `minting` is true while
+ * A connect code for the traces prompt: minted when the Agent view shows, again a minute before it
+ * expires. The agent trades it for a key that goes straight into `.env`. A refused mint (a support
+ * session, no key allowance) leaves the prompt without one. `minting` is true while
  * a code is on its way. A change of `push` (whether the key may push sandboxes) mints a new code.
  */
 export function useConnectCode(projectId: string, active: boolean, push = false): ConnectCodeState {

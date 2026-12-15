@@ -94,28 +94,10 @@ const headerKey = configured.refine(
 
 /** The env variable of each core flag; its file key is `flags.<key>`. */
 const FLAG_ENV = {
-  /** Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. */
-  rankingCatalogDrift: "FF_RANKING_CATALOG_DRIFT",
   /** MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. */
   mcpApps: "FF_MCP_APPS",
-  /** PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. */
-  piiRedaction: "FF_PII_REDACTION",
-  /** Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. */
-  sentimentAnalysis: "FF_SENTIMENT_ANALYSIS",
   /** Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). */
   evals: "FF_EVALS",
-  /** Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. */
-  hallucinationDetection: "FF_HALLUCINATION_DETECTION",
-  /** Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. */
-  sessionIssues: "FF_SESSION_ISSUES",
-  /** A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. */
-  sessionIssueModel: "FF_SESSION_ISSUE_MODEL",
-  /** One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. */
-  unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
-  /** Agent health figures read the window they show. */
-  healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
-  /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
-  agentConnect: "FF_AGENT_CONNECT",
   /** RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. */
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
   /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */

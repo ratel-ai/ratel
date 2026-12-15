@@ -354,20 +354,7 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     .map((flag: { key: string }) => flag.key)
     .sort();
   // Owned: the deployment's configured switches, not upstream's flag service.
-  assert.deepEqual(keys, [
-    "agentConnect",
-    "hallucinationDetection",
-    "healthFixedWindow",
-    "mcpApps",
-    "piiRedaction",
-    "rankingCatalogDrift",
-    "rqlClickhouse",
-    "rqlClickhouseShadow",
-    "sentimentAnalysis",
-    "sessionIssueModel",
-    "sessionIssues",
-    "unifiedRunStatus",
-  ]);
+  assert.deepEqual(keys, ["mcpApps", "rqlClickhouse", "rqlClickhouseShadow"]);
 });
 
 test("an exhausted rate limit returns 429 with Retry-After", async () => {

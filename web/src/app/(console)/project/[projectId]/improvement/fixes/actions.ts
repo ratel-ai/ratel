@@ -16,9 +16,7 @@ import {
   setIssueArchived,
   setIssuesArchived,
 } from "@/lib/views/fixes/archive";
-import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { type MarkFixShippedResult, markFixShipped } from "@/lib/views/fixes/mark-shipped";
-import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
 import {
   decideSessionIssues,
   reopenSessionIssues,
@@ -113,9 +111,7 @@ const validIssueIds = (issueIds: unknown): issueIds is string[] =>
  * Decide a session issue's fix on Fixes: dismiss it, or mark its change as made. Any member of
  * the project may, as with a drafted change. The decision is written to the stored issues the
  * fix stands for (its fix archived, or `fixed`), which later readings keep. The project is re-resolved
- * here; the client posts only the project, the stored issue ids and the decision. Refused
- * unless the session fixes are on for the project's organization (`sessionIssues` with
- * `sessionIssues`).
+ * here; the client posts only the project, the stored issue ids and the decision.
  */
 export async function decideSessionIssueFixAction(
   projectId: string,
@@ -132,7 +128,7 @@ export async function decideSessionIssueFixAction(
   if (typeof projectId !== "string" || !validIssueIds(issueIds)) return denied;
   if ((decision !== "dismissed" && decision !== "applied") || !isDbConfigured()) return denied;
   const scope = await findProjectScope(projectId);
-  if (!scope || !(await sessionFixesEnabled(scope.organization))) return denied;
+  if (!scope) return denied;
   try {
     const changed = await decideSessionIssues(scope.project.id, issueIds, decision, new Date());
     if (changed === 0)
@@ -189,7 +185,7 @@ export async function reopenSessionIssueFixAction(
   const denied: DismissDraftResult = { ok: false, message: "This fix can't be reopened here." };
   if (typeof projectId !== "string" || !validIssueIds(issueIds) || !isDbConfigured()) return denied;
   const scope = await findProjectScope(projectId);
-  if (!scope || !(await sessionFixesEnabled(scope.organization))) return denied;
+  if (!scope) return denied;
   try {
     const changed = await reopenSessionIssues(scope.project.id, issueIds, new Date());
     if (changed === 0) return { ok: false, message: "This fix is already open." };
@@ -225,11 +221,10 @@ export async function reopenSessionIssueFixAction(
 export type ArchiveActionResult = { ok: true } | { ok: false; message: string };
 
 /**
- * Archive an issue or a fix, or put it back (`sessionIssues`): a session issue, an Agent health
+ * Archive an issue or a fix, or put it back: a session issue, an Agent health
  * issue, a session issue's fix, a drafted fix or a rewrite. Any member of the project may, as
  * with "Dismiss": it changes what the team's lists show, and the object is kept. The project is
  * re-resolved here; the client posts only the project, the object's ids and the direction.
- * Refused with the switch off for the project's organization.
  */
 async function archiveAction(
   projectId: string,
@@ -255,7 +250,6 @@ async function archiveAction(
   try {
     const input = {
       projectId: scope.project.id,
-      enabled: await issueArchiveEnabled(scope.organization),
       archived,
       by: scope.user.externalId,
     };
@@ -264,8 +258,7 @@ async function archiveAction(
       : object === "issue"
         ? await setIssueArchived({ ...input, ref: ref as IssueRef })
         : await setFixArchived({ ...input, ref: ref as FixRef });
-    if (!result.ok)
-      return result.reason === "forbidden" ? denied : { ok: false, message: result.message };
+    if (!result.ok) return { ok: false, message: result.message };
     const event = archiveEventName(object, archived);
     await trackServerEvent(
       event,

@@ -120,7 +120,7 @@ function traceMemberships(projectId: string, options: ListTracesOptions): ChSql[
       ),
     );
   }
-  if (options.unifiedRunStatus) {
+  if (options.byRun) {
     return [...out, ...runMemberships(projectId, options)];
   }
   if (options.spanName !== undefined || options.model !== undefined || options.tool !== undefined) {
@@ -660,8 +660,8 @@ export async function countFacetValues(
     facets.map((facet) => ch`tuple(${facet}, toNullable(toString(${FACET_EXPRESSIONS[facet]})))`),
     ", ",
   );
-  const count = options.unifiedRunStatus ? raw("uniqExact(trace_id)") : raw("count()");
-  const filter = options.unifiedRunStatus
+  const count = options.byRun ? raw("uniqExact(trace_id)") : raw("count()");
+  const filter = options.byRun
     ? runFacetFilter(projectId, options, omittedFacet)
     : spanFacetFilter(projectId, options, omittedFacet);
   return chRows(
@@ -754,7 +754,7 @@ function traceRollups(
   window: Window & RunRuleOptions,
   traceCondition?: ChSql,
 ): ChSql {
-  const failed = window.unifiedRunStatus
+  const failed = window.byRun
     ? raw("(rep_root_failed OR last_failed)")
     : raw("rep_status_code = 2");
   return ch`SELECT trace_id, rep_name, rep_started_at, rep_duration_ms,
@@ -826,7 +826,7 @@ export async function getTraceAggregates(
     costUsd: row?.cost ?? 0,
     totalTokens: row?.tokens ?? 0,
     volume: toVolume(volume),
-    ...(options.unifiedRunStatus ? { failedSpanCount: row?.failed_spans ?? 0 } : {}),
+    ...(options.byRun ? { failedSpanCount: row?.failed_spans ?? 0 } : {}),
   };
 }
 

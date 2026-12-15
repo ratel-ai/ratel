@@ -12,7 +12,6 @@ import { COMPACT_PRESSURE_CLUSTERS, trimIntentGraph } from "@/lib/readings/inten
 import { goneTools } from "@/lib/readings/intent-graph/catalog-drift";
 import {
   type CatalogDriftFacts,
-  catalogDriftEnabledForActor,
   loadCatalogDriftFacts as loadCatalogDriftFactsFn,
 } from "@/lib/readings/intent-graph/catalog-drift-queries";
 import { type CompactionOptions, compactIntentGraph } from "@/lib/readings/intent-graph/compact";
@@ -101,9 +100,7 @@ export interface FoldJobDeps {
   syncLive: typeof syncIntentGraphLiveFromStatusFn;
   enqueueFoldIntentGraphJob: typeof enqueueFoldIntentGraphJobFn;
   trackServerEvent: typeof trackServerEventFn;
-  /** `cloud-ranking-catalog-drift` for this project's organization: whether the fold drops gone tools (RC-725). */
-  catalogDriftEnabled: (projectId: string) => Promise<boolean>;
-  /** What the gone-tool rule reads (./catalog-drift.ts), once per job. */
+  /** What the gone-tool rule reads (./catalog-drift.ts), once per job: the fold drops gone tools (RC-725). */
   loadCatalogDriftFacts: (projectId: string, now: Date) => Promise<CatalogDriftFacts>;
   now: () => Date;
   pageLimit: number;
@@ -134,8 +131,6 @@ const defaultDeps: FoldJobDeps = {
   syncLive: syncIntentGraphLiveFromStatusFn,
   enqueueFoldIntentGraphJob: enqueueFoldIntentGraphJobFn,
   trackServerEvent: trackServerEventFn,
-  catalogDriftEnabled: (projectId) =>
-    catalogDriftEnabledForActor(projectId, "system:intent-graph-fold"),
   loadCatalogDriftFacts: (projectId, now) => loadCatalogDriftFactsFn(projectId, now),
   now: () => new Date(),
   pageLimit: FOLD_PAGE_LIMIT,
@@ -241,13 +236,12 @@ export async function foldProjectIntentGraph(
     return shadow;
   };
 
-  // Gone tools are dropped only with the flag on, and never when the facts
-  // cannot be read: the graph keeps learning either way.
+  // Gone tools are never dropped when the facts cannot be read: the graph
+  // keeps learning either way.
   let pruneFacts: CatalogDriftFacts | null = null;
   if (waitingEvents === 0) {
     try {
-      if (await deps.catalogDriftEnabled(projectId))
-        pruneFacts = await deps.loadCatalogDriftFacts(projectId, deps.now());
+      pruneFacts = await deps.loadCatalogDriftFacts(projectId, deps.now());
     } catch (error) {
       logger.error({ err: error, project_id: projectId }, "catalog drift load failed");
       reportServerException(error, `project:${projectId}`, {

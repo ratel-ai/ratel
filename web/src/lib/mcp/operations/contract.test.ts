@@ -16,12 +16,8 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
 // Every tool any caller can get: the MCP route's list with every switch on, and the Project
 // Agent's own toolset, which alone lists the session issue agent tools.
 const operations = [
-  ...assembleOperations({
-    evals: true,
-    sessionIssues: true,
-    issueArchive: true,
-  }),
-  ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true }),
+  ...assembleOperations({ evals: true }),
+  ...assembleOperations({ projectAgentToolset: true }),
 ].filter((operation, i, all) => all.findIndex((other) => other.id === operation.id) === i);
 
 test("ids are unique, snake_case, and stable-looking", () => {
@@ -233,7 +229,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["set_health_signal_hidden", true],
   ["set_fix_archived", true],
   ["set_issue_archived", true],
-  // The project agent's own investigation record (sessionIssueModel): refused to every other caller.
+  // The project agent's own investigation record: refused to every other caller.
   ["record_issue_finding", false],
   ["propose_session_issue", false],
   ["request_analysis", true],

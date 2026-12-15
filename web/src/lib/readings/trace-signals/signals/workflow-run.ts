@@ -18,7 +18,6 @@ import {
 import { matchPrevious } from "@/lib/readings/trace-signals/workflows/assign";
 import {
   detectWorkflowSignals,
-  type WorkflowDetectOptions,
   type WorkflowThresholds,
   type WorkflowWithHealth,
 } from "@/lib/readings/trace-signals/workflows/detect";
@@ -271,8 +270,6 @@ export function createWorkflowCollector(
   floors: Floors = DEFAULT_FLOORS,
   /** Decided before the reading from the window's run counts; absent, decided here from the runs collected. */
   fixedBasis?: RunBasis,
-  /** How the slow-task baseline is read (`healthFixedWindow`); absent, against every workflow. */
-  detect: WorkflowDetectOptions = {},
 ): WorkflowCollector {
   const turns: WorkflowTurn[] = [];
   const agentRuns: WorkflowTurn[] = [];
@@ -320,7 +317,7 @@ export function createWorkflowCollector(
         }),
       ].sort(mostRunsFirst);
       const byKey = new Map(entries.map((entry) => [entry.workflow.id, entry]));
-      const signals = detectWorkflowSignals(entries, workflowThresholds(floors), detect).map((s) =>
+      const signals = detectWorkflowSignals(entries, workflowThresholds(floors)).map((s) =>
         toDetected(s, byKey.get(s.subjectKey)),
       );
       const items = entries.map((entry) =>

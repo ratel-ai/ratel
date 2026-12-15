@@ -212,16 +212,13 @@ function fakeSage() {
 }
 
 interface RunOptions {
-  /** The organization's Sentiment analysis flag; on unless said. */
-  switchOn?: boolean;
   /** Counts every read of captured text. */
-  loads?: { text: number; flag: number };
+  loads?: { text: number };
 }
 
 /**
  * One signal run through the reading's own wiring (`outcomeRunDeps`): the
- * model layer bound to the test database, a fake client (null: no key) and
- * the switch.
+ * model layer bound to the test database and a fake client (null: no key).
  */
 async function run(
   db: Db,
@@ -249,17 +246,13 @@ async function run(
     loadReplies: (id, traceIds) => (loaded(), loadReplies(id, traceIds, db)),
     loadQueries: (id, eventIds) => (loaded(), loadSearchQueries(id, eventIds, db)),
   });
-  const questionsSwitch = async () => {
-    if (options.loads) options.loads.flag += 1;
-    return options.switchOn ?? true;
-  };
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "manual" },
     {
       ...jobDeps(db, at),
       recordOutcomes: (projectId, input, budget) => {
-        const wired = outcomeRunDeps(budget, model, questionsSwitch);
+        const wired = outcomeRunDeps(budget, model);
         return recordOutcomes(projectId, input, {
           ...wired,
           listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
@@ -329,13 +322,13 @@ const NONE = {
 
 test("without a key the reading makes no call and writes rule-only rows", async () => {
   const { client, db } = await seeded();
-  const loads = { text: 0, flag: 0 };
+  const loads = { text: 0 };
   const stored = await run(db, null, NOW, {}, { loads });
   assert.equal(stored.turns, 5);
   assert.equal(stored.questions, undefined);
-  // The summary says why, and with no key neither the flag nor any text is read.
+  // The summary says why, and with no key no text is read.
   assert.equal(stored.questionsOff, "no_key");
-  assert.deepEqual(loads, { text: 0, flag: 0 });
+  assert.deepEqual(loads, { text: 0 });
   const rows = await modelRows(client);
   assert.equal(rows.size, 5);
   assert.deepEqual(rows.get("a1"), { ...NONE, cause: null, cause_source: null });
@@ -546,81 +539,27 @@ test("the fusion writes each turn's result and each session's outcome, from the 
   await client.close();
 });
 
-test("a configured key with the switch off makes 0 calls, loads no text and writes only rule rows", async () => {
+test("a key asks the questions and the answers land on the rows", async () => {
   const { client, db } = await seeded();
   const sage = fakeSage();
-  const loads = { text: 0, flag: 0 };
-  const stored = await run(db, sage.client, NOW, {}, { switchOn: false, loads });
-
-  // The flag was asked once, and that was all: no text read, nothing sent.
-  assert.deepEqual(loads, { text: 0, flag: 1 });
-  assert.equal(sage.sent.length, 0);
-  assert.equal(stored.questions, undefined);
-  assert.equal(stored.questionsOff, "switch_off");
-  assert.equal(stored.turns, 5);
-
-  // Every row is the rules' alone: no answer, no model's cause, and results and outcomes marked 'rule'.
-  const rows = await modelRows(client);
-  assert.equal(rows.size, 5);
-  for (const row of rows.values())
-    assert.deepEqual(
-      { ...row, cause: null, cause_source: null },
-      { ...NONE, cause: null, cause_source: null },
-    );
-  assert.equal(
-    await count(
-      client,
-      `select count(*)::int as n from trace_turn_outcomes where result_source is distinct from 'rule' or cause_source = 'model'`,
-    ),
-    0,
-  );
-  assert.equal(
-    await count(
-      client,
-      `select count(*)::int as n from trace_session_outcomes where outcome_source is distinct from 'rule'`,
-    ),
-    0,
-  );
-  assert.equal(await count(client, `select count(*)::int as n from trace_workflow_verdicts`), 0);
-  assert.equal(stored.fusion.ruleOnlySessions, 4);
-  await client.close();
-});
-
-test("a key and the switch on asks the questions; turning the switch off later stops the asking and keeps the answers", async () => {
-  const { client, db } = await seeded();
-  const sage = fakeSage();
-  const loads = { text: 0, flag: 0 };
-  const on = await run(db, sage.client, NOW, {}, { switchOn: true, loads });
-  assert.equal(loads.flag, 1);
+  const loads = { text: 0 };
+  const on = await run(db, sage.client, NOW, {}, { loads });
   assert.ok(loads.text > 0);
   assert.equal(on.questionsOff, undefined);
   assert.equal(on.questions!.fresh, sage.questions().length);
   assert.ok(on.questions!.fresh > 0);
-  const before = await modelRows(client);
-  assert.equal(before.get("b1")?.satisfaction, "unsatisfied");
-
-  const text = loads.text;
-  const calls = sage.sent.length;
-  const off = await run(
-    db,
-    sage.client,
-    new Date(NOW.getTime() + 60_000),
-    {},
-    { switchOn: false, loads },
-  );
-  assert.equal(off.questionsOff, "switch_off");
-  assert.deepEqual([loads.text, sage.sent.length], [text, calls]);
-  assert.deepEqual(await modelRows(client), before);
+  const rows = await modelRows(client);
+  assert.equal(rows.get("b1")?.satisfaction, "unsatisfied");
   await client.close();
 });
 
-test("a cap of zero is its own reason, and the flag is not asked", async () => {
+test("a cap of zero is its own reason: no text is loaded and nothing is sent", async () => {
   const { client, db } = await seeded();
   const sage = fakeSage();
-  const loads = { text: 0, flag: 0 };
+  const loads = { text: 0 };
   const stored = await run(db, sage.client, NOW, { maxAsks: 0 }, { loads });
   assert.equal(stored.questionsOff, "cap_zero");
-  assert.deepEqual([loads.text, loads.flag, sage.sent.length], [0, 0, 0]);
+  assert.deepEqual([loads.text, sage.sent.length], [0, 0]);
   await client.close();
 });
 

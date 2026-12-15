@@ -31,8 +31,7 @@ import { FINDING_MARK, shownFinding } from "./shown";
 import type { IssueFinding } from "./store";
 
 /**
- * The issue judge's findings in the list and the Panel (RC-2068): nothing a model wrote shows
- * without `sessionIssueModel`; a finding that passed its check shows its problem, its cause with
+ * The issue judge's findings in the list and the Panel (RC-2068): a finding that passed its check shows its problem, its cause with
  * the counts and its fix, marked; a rule's own next step comes first; a Hypothesis shows nothing;
  * a row to look at read as usual leaves the list for the held-back patterns; and "Ask the agent
  * about this issue" shows only with the agent.
@@ -127,7 +126,7 @@ const plainRow = (findingOf?: IssueFinding): IssueRow => {
   return shown ? { ...bare, finding: shown } : bare;
 };
 
-test("with the switch off no row carries a finding, and no model words are in the Panel", () => {
+test("with no finding read no row carries one, and no model words are in the Panel", () => {
   const page = pageOf();
   assert.ok(rowsOf(page).every((row) => row.finding === undefined));
   assert.equal(page.judgedNormal, undefined);
@@ -269,7 +268,7 @@ test("Ask the agent about this issue is absent without the agent, and asks with 
   assert.deepEqual(asked, [[text, "interactive"]]);
 });
 
-/** get_session_issues: the same finding fields as the Panel with the switch on, none with it off. */
+/** get_session_issues: the same finding fields as the Panel. */
 const auth: McpAuthContext = {
   kind: "api-key",
   projectId: PROJECT,
@@ -284,17 +283,12 @@ const org = {
   limitOverrides: {},
 } as unknown as Organization;
 
-async function readIssues(on: boolean) {
+async function readIssues() {
   const requests: ProblemsPageRequest[] = [];
   const first = analysis.problems[0]!;
   const deps: HealthOperationDeps = {
     ...defaultHealthDeps,
     getOrganization: async () => org,
-    sessionIssuesEnabled: async () => true,
-    sessionIssueWaitsEnabled: async () => false,
-    sessionIssueCoverageEnabled: async () => false,
-    issueArchiveEnabled: async () => false,
-    sessionIssueJudgeEnabled: async () => on,
     loadSessionIssues: async (request) => {
       requests.push(request);
       return buildProblemsPage({
@@ -320,12 +314,8 @@ async function readIssues(on: boolean) {
   };
 }
 
-test("get_session_issues carries the finding with the switch on, and reads none with it off", async () => {
-  const off = await readIssues(false);
-  assert.equal(off.requests[0]!.findings, undefined);
-  assert.doesNotMatch(JSON.stringify(off.data), /MODEL-WRITTEN|writtenBy/);
-
-  const on = await readIssues(true);
+test("get_session_issues carries the finding", async () => {
+  const on = await readIssues();
   assert.equal(on.requests[0]!.findings, true);
   const issue = on.data.issues.find((one) => one.id === on.id);
   assert.deepEqual(issue?.finding, {

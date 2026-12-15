@@ -38,7 +38,7 @@ import { fillEvalGateSeams } from "./register";
 import { sessionsOf } from "./sessions";
 
 /**
- * The Project Agent's investigations (RC-2080, `sessionIssueModel`) over the session issues demo
+ * The Project Agent's investigations (RC-2080) over the session issues demo
  * and one Agent health issue planted on its `get_order` errors. The agent is scripted: its seam
  * opens no real thread, and its `record_issue_finding` calls go through the MCP operation. The
  * cause check asks a fake question engine. No live model is called.
@@ -52,7 +52,7 @@ const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR_MS + HOUR);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
 const SHOW_ALL = { ...resolveProblemThresholds({}), minIssueSessions: 1 };
-const CONFIG = resolveConfig({ override: { flags: { sessionIssueModel: true } } });
+const CONFIG = resolveConfig();
 const ORG = { id: "22222222-2222-4222-8222-222222222222" };
 const QUESTION = "Does the order lookup fail?";
 
@@ -131,20 +131,18 @@ const jobDepsFor = (
   now: () => NOW,
   organization: async () => ORG,
   allowContent: async () => true,
-  agentEnabled: async () => true,
   agent,
   questions: null,
-  readsEnabled: async () => false,
+  readQuestions: null,
   dailyBudgetUsd: 100,
   ...over,
 });
 
 /** The `record_issue_finding` operation over this database, with its calls to queue a check. */
-function recordOperation(db: Db, enabled = true) {
+function recordOperation(db: Db) {
   const checks: string[] = [];
   const [operation] = issueFindingOperations({
     getOrganization: async () => ({ id: ORG.id }) as Organization,
-    enabled: async () => enabled,
     record: (input, deps) =>
       recordAgentFinding(input, { ...deps, now: NOW, allowContent: async () => true }),
     db: () => db,
@@ -243,9 +241,9 @@ const findingRows = async (client: PGlite) =>
     )
   ).rows;
 
-test("with the flag off, or agents off, no investigation starts and the judge runs as before", async () => {
+test("with no agent, or agents off, no investigation starts and the judge runs as before", async () => {
   const { client, db } = await seeded();
-  const { agent, threads } = scriptedAgent();
+  const { threads } = scriptedAgent();
   const asked: string[] = [];
   const model = fakeTextModel({
     reply: (request) => {
@@ -260,10 +258,7 @@ test("with the flag off, or agents off, no investigation starts and the judge ru
       });
     },
   });
-  const off = await judgeSessionIssuesJob(
-    PROJECT_ID,
-    jobDepsFor(db, agent, { agentEnabled: async () => false, model }),
-  );
+  const off = await judgeSessionIssuesJob(PROJECT_ID, jobDepsFor(db, null, { model }));
   assert.equal(off.investigations, undefined);
   assert.ok(off.judged > 0, "the judge judged");
   assert.ok(asked.length > 0);
@@ -279,24 +274,23 @@ test("with the flag off, or agents off, no investigation starts and the judge ru
   const sources = new Set((await findingRows(client)).map((row) => row.source));
   assert.deepEqual([...sources], ["judge"]);
 
-  // Queueing: off, nothing is queued for the agent (the judge's flag off too).
-  const OFF = resolveConfig({ override: { flags: { sessionIssueModel: false } } });
+  // Queueing: with no agent, no judge model and no question engine, nothing is queued.
   assert.equal(
     await enqueueIssueJudge(PROJECT_ID, ORG, {
       db,
-      config: OFF,
       agentAvailable: async () => false,
-      readsEnabled: async () => false,
+      modelAvailable: () => false,
+      questionsAvailable: () => false,
     }),
     false,
   );
-  // On, the signal run queues the job for the agent even with no judge model.
+  // The signal run queues the job for the agent even with no judge model.
   assert.equal(
     await enqueueIssueJudge(PROJECT_ID, ORG, {
       db,
-      config: OFF,
       agentAvailable: async () => true,
-      readsEnabled: async () => false,
+      modelAvailable: () => false,
+      questionsAvailable: () => false,
     }),
     true,
   );
@@ -555,8 +549,6 @@ test("record_issue_finding refuses any caller but the Project Agent in an open i
   await refused(agentAuth());
   await refused(agentAuth(randomUUID()));
   await refused(agentAuth(threadId), { ...answer([]), threadId: randomUUID() });
-  // The flag off: refused even in its thread.
-  await assert.rejects(call(recordOperation(db, false).operation, agentAuth(threadId), answer([])));
   // Once: the second call in the same thread is refused.
   await call(operation, agentAuth(threadId), answer([]));
   await refused(agentAuth(threadId));

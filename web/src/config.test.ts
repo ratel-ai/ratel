@@ -117,13 +117,13 @@ test("file only", () => {
   const configPath = configFile("file-only.json", {
     database: { url: "postgres://file@localhost/ratel", poolMax: 4 },
     app: { name: "Ratel Staging" },
-    flags: { rankingCatalogDrift: true },
+    flags: { rqlClickhouseShadow: true },
   });
   const config = resolveConfig({ configPath });
   assert.equal(config.database.url, "postgres://file@localhost/ratel");
   assert.equal(config.database.poolMax, 4);
   assert.equal(config.app.name, "Ratel Staging");
-  assert.equal(config.flags.rankingCatalogDrift, true);
+  assert.equal(config.flags.rqlClickhouseShadow, true);
 });
 
 test("RQL_DATABASE_URL is the RQL database, unset by default", () => {
@@ -239,7 +239,7 @@ test("a flag reads true, 1, false and 0 in any case, trimmed", () => {
     ["0", false],
   ] as const) {
     assert.equal(
-      resolveConfig({ env: { FF_RANKING_CATALOG_DRIFT: raw } }).flags.rankingCatalogDrift,
+      resolveConfig({ env: { FF_RQL_CLICKHOUSE_SHADOW: raw } }).flags.rqlClickhouseShadow,
       expected,
       raw,
     );
@@ -248,17 +248,8 @@ test("a flag reads true, 1, false and 0 in any case, trimmed", () => {
 
 test("each flag has its own env var and file key", () => {
   const env = {
-    FF_RANKING_CATALOG_DRIFT: "1",
     FF_MCP_APPS: "1",
-    FF_PII_REDACTION: "1",
-    FF_SENTIMENT_ANALYSIS: "1",
     FF_EVALS: "1",
-    FF_HALLUCINATION_DETECTION: "1",
-    FF_SESSION_ISSUES: "1",
-    FF_SESSION_ISSUE_MODEL: "1",
-    FF_UNIFIED_RUN_STATUS: "1",
-    FF_HEALTH_FIXED_WINDOW: "1",
-    FF_AGENT_CONNECT: "1",
     FF_RQL_CLICKHOUSE: "1",
     FF_RQL_CLICKHOUSE_SHADOW: "1",
   };
@@ -275,25 +266,21 @@ test("each flag has its own env var and file key", () => {
 });
 
 test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs", () => {
-  assert.deepEqual(
-    [...CORE_FLAGS],
-    [
-      "rankingCatalogDrift",
-      "mcpApps",
-      "piiRedaction",
-      "evals",
-      "sentimentAnalysis",
-      "hallucinationDetection",
-      "sessionIssues",
-      "sessionIssueModel",
-      "unifiedRunStatus",
-      "healthFixedWindow",
-      "agentConnect",
-      "rqlClickhouse",
-      "rqlClickhouseShadow",
-    ],
-  );
+  assert.deepEqual([...CORE_FLAGS], ["mcpApps", "evals", "rqlClickhouse", "rqlClickhouseShadow"]);
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());
+});
+
+test("a removed flag's env var or file key is ignored: startup still works", () => {
+  const configPath = configFile("removed-flag.json", {
+    flags: { sessionIssues: true, rqlClickhouseShadow: true },
+  });
+  const config = resolveConfig({
+    env: { FF_SESSION_ISSUES: "0", FF_AGENT_CONNECT: "yes" },
+    configPath,
+  });
+  assert.equal(config.flags.rqlClickhouseShadow, true);
+  assert.deepEqual(Object.keys(config.flags).sort(), [...CORE_FLAGS].sort());
+  assert.equal("sessionIssues" in config.flags, false);
 });
 
 test("any other flag value fails with a clear ConfigError", () => {
@@ -342,10 +329,10 @@ test("the Bedrock bearer token comes from env or file; blank and the placeholder
 
 test("override sets values over every source, for tests", () => {
   const config = resolveConfig({
-    env: { FF_RANKING_CATALOG_DRIFT: "0" },
-    override: { flags: { rankingCatalogDrift: true } },
+    env: { FF_RQL_CLICKHOUSE_SHADOW: "0" },
+    override: { flags: { rqlClickhouseShadow: true } },
   });
-  assert.equal(config.flags.rankingCatalogDrift, true);
+  assert.equal(config.flags.rqlClickhouseShadow, true);
 });
 
 test("getConfig reads the process environment once, until a test resets it", () => {

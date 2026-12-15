@@ -25,8 +25,7 @@ import type { ConnectGrant, ConnectGrantKind, NewConnectGrant } from "./schema";
  *   is the project's name the CLI suggests, put in the link to /connect.
  * - `POST /api/v1/connect/device/token {deviceCode}`: poll it; the key once a person approved.
  *
- * Each answers 404 while `agentConnect` is off for everyone, before it reads anything. The key in a
- * 200 is issued through the console's own path (`issueProjectApiKey`) and is the only place the
+ * The key in a 200 is issued through the console's own path (`issueProjectApiKey`) and is the only place the
  * plaintext appears: never in an error, a log line or the grant row.
  */
 
@@ -47,8 +46,6 @@ export interface ConnectRouteDeps {
   now(): Date;
   /** This install's origin (`BASE_URL`). */
   baseUrl: string;
-  offForAll(): boolean;
-  enabledFor(project: ConnectProject): Promise<boolean>;
   findBySecret(secretHash: string, kind: ConnectGrantKind): Promise<ConnectGrant | null>;
   lock(
     secretHash: string,
@@ -93,8 +90,6 @@ const DEVICE_GONE = "This device request was used or has expired. Run ratel conn
 function json(status: number, body: Record<string, unknown>, headers: HeadersInit = {}): Response {
   return Response.json(body, { status, headers: { ...HEADERS, ...headers } });
 }
-
-const notFound = () => json(404, { error: "Not found" });
 
 function limited(retryAfterSeconds: number): Response {
   return json(
@@ -191,7 +186,6 @@ export async function handleClaimRequest(
   request: Request,
   deps: ConnectRouteDeps,
 ): Promise<Response> {
-  if (deps.offForAll()) return notFound();
   const source = clientAddress(request);
   const perSource = deps.limiters.claimPerSource.consume(source);
   if (!perSource.allowed) return limited(perSource.retryAfterSeconds);
@@ -210,7 +204,6 @@ export async function handleClaimRequest(
   if (grant.expiresAt.getTime() <= deps.now().getTime()) return json(410, { error: GONE });
   const project = await deps.getProject(grant.projectId);
   if (!project) return json(410, { error: GONE });
-  if (!(await deps.enabledFor(project))) return notFound();
 
   return issueFor(grant, project, { secretHash, source, host: parseHost(body?.host) }, deps);
 }
@@ -220,7 +213,6 @@ export async function handleDeviceRequest(
   request: Request,
   deps: ConnectRouteDeps,
 ): Promise<Response> {
-  if (deps.offForAll()) return notFound();
   const source = clientAddress(request);
   const perSource = deps.limiters.devicePerSource.consume(source);
   if (!perSource.allowed) return limited(perSource.retryAfterSeconds);
@@ -262,7 +254,6 @@ export async function handleDeviceTokenRequest(
   request: Request,
   deps: ConnectRouteDeps,
 ): Promise<Response> {
-  if (deps.offForAll()) return notFound();
   const source = clientAddress(request);
   const body = await readBody(request);
   const deviceCode = parseDeviceCode(body?.deviceCode);
@@ -281,6 +272,5 @@ export async function handleDeviceTokenRequest(
 
   const project = await deps.getProject(grant.projectId);
   if (!project) return json(410, { error: DEVICE_GONE });
-  if (!(await deps.enabledFor(project))) return notFound();
   return issueFor(grant, project, { secretHash, source, host: grant.host }, deps);
 }

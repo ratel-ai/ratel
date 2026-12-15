@@ -19,29 +19,37 @@ const CLOUD = "Ratel";
 /** The flag settings, as `config.ts` resolves them from these values. */
 const settings = (override: ConfigOverride = {}) => resolveConfig({ override });
 
+/** The settings the RQL switches need: a ClickHouse URL and the RQL password. */
+const CLICKHOUSE_READY = {
+  telemetry: { clickhouse: { url: "http://localhost:8123", rqlPassword: "x" } },
+} as const;
+
+/**
+ * A plain switch for the examples: `rqlClickhouseShadow` on a deployment that can run it, so only
+ * its flag settings decide it.
+ */
+const FLAG = "rqlClickhouseShadow";
+const ready = (override: ConfigOverride = {}) => settings({ ...CLICKHOUSE_READY, ...override });
+
 test("an experimental feature is off with nothing set", () => {
-  assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", settings(), OSS), false);
-  assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", settings(), CLOUD), false);
+  assert.equal(experimentalFeatureEnabled(FLAG, ready(), OSS), false);
+  assert.equal(experimentalFeatureEnabled(FLAG, ready(), CLOUD), false);
 });
 
 test("its own flag turns it on in either edition, and only it", () => {
-  const config = settings({ flags: { rankingCatalogDrift: true } });
+  const config = ready({ flags: { [FLAG]: true } });
   for (const edition of [OSS, CLOUD]) {
-    assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", config, edition), true);
-    assert.equal(experimentalFeatureEnabled("agentConnect", config, edition), false);
+    assert.equal(experimentalFeatureEnabled(FLAG, config, edition), true);
+    assert.equal(experimentalFeatureEnabled("rqlClickhouse", config, edition), false);
   }
 });
 
-test("D4: a fresh open-source install has Sentiment, Hallucinations and MCP Apps on", () => {
+test("D4: a fresh open-source install has MCP Apps on", () => {
   assert.deepEqual(
-    CORE_FLAGS.filter((flag) => experimentalFeatureEnabled(flag, settings(), OSS)),
-    ["mcpApps", "sentimentAnalysis", "hallucinationDetection"],
+    CORE_FLAGS.filter((flag) => experimentalFeatureEnabled(flag, ready(), OSS)),
+    ["mcpApps"],
   );
-  assert.deepEqual([...OSS_DEFAULT_ON].sort(), [
-    "hallucinationDetection",
-    "mcpApps",
-    "sentimentAnalysis",
-  ]);
+  assert.deepEqual([...OSS_DEFAULT_ON], ["mcpApps"]);
 });
 
 test("D4: each default is a forced value away from off", () => {
@@ -54,16 +62,16 @@ test("D4: each default is a forced value away from off", () => {
 
 test("D4: Cloud without a port keeps every switch off unless forced", () => {
   for (const flag of CORE_FLAGS) {
-    assert.equal(experimentalFeatureEnabled(flag, settings(), CLOUD), false, flag);
+    assert.equal(experimentalFeatureEnabled(flag, ready(), CLOUD), false, flag);
     assert.equal(
-      experimentalFeatureEnabled(flag, settings({ experimentalFeatures: true }), CLOUD),
+      experimentalFeatureEnabled(flag, ready({ experimentalFeatures: true }), CLOUD),
       false,
       flag,
     );
   }
 });
 
-test("D4: GitHub repositories, agents and evals are on only by their own flag", () => {
+test("D4: evals is on only by its own flag", () => {
   for (const flag of OSS_OPT_IN) {
     assert.equal(
       experimentalFeatureEnabled(flag, settings({ experimentalFeatures: true }), OSS),
@@ -77,42 +85,34 @@ test("D4: GitHub repositories, agents and evals are on only by their own flag", 
 });
 
 test("experimentalFeatures turns every other feature on in the open-source edition", () => {
-  const config = settings({ experimentalFeatures: true });
-  for (const flag of ["rankingCatalogDrift", "agentConnect"] as const) {
+  const config = ready({ experimentalFeatures: true });
+  for (const flag of ["rqlClickhouse", "rqlClickhouseShadow"] as const) {
     assert.equal(experimentalFeatureEnabled(flag, config, OSS), true);
   }
   assert.equal(
     experimentalFeatureEnabled(
-      "rankingCatalogDrift",
-      settings({ experimentalFeatures: true, flags: { rankingCatalogDrift: false } }),
+      FLAG,
+      ready({ experimentalFeatures: true, flags: { [FLAG]: false } }),
       OSS,
     ),
     false,
     "a flag forced off stays off",
   );
   assert.equal(
-    experimentalFeatureEnabled(
-      "rankingCatalogDrift",
-      settings({ experimentalFeatures: false }),
-      OSS,
-    ),
+    experimentalFeatureEnabled(FLAG, ready({ experimentalFeatures: false }), OSS),
     false,
   );
 });
 
 test("Cloud ignores experimentalFeatures", () => {
   assert.equal(
-    experimentalFeatureEnabled(
-      "rankingCatalogDrift",
-      settings({ experimentalFeatures: true }),
-      CLOUD,
-    ),
+    experimentalFeatureEnabled(FLAG, ready({ experimentalFeatures: true }), CLOUD),
     false,
   );
   assert.equal(
     experimentalFeatureEnabled(
-      "rankingCatalogDrift",
-      settings({ experimentalFeatures: true, flags: { rankingCatalogDrift: true } }),
+      FLAG,
+      ready({ experimentalFeatures: true, flags: { [FLAG]: true } }),
       CLOUD,
     ),
     true,
@@ -135,7 +135,7 @@ test("a page behind a switch that is off says what to set only on an open-source
 
 test("featureOffForAll: a default-on switch is not off for all, an opt-in one is", () => {
   const deps = { config: settings(), edition: OSS, port: undefined };
-  assert.equal(featureOffForAll("sentimentAnalysis", deps), false);
+  assert.equal(featureOffForAll("mcpApps", deps), false);
   assert.equal(featureOffForAll("evals", deps), true);
 });
 
@@ -143,15 +143,15 @@ test("featureOffForAll: a default-on switch is not off for all, an opt-in one is
 test("without a port, featureEnabled reads the configuration as experimentalFeatureEnabled does", async () => {
   const subject = { projectId: "p-1" };
   for (const config of [
-    settings(),
-    settings({ flags: { rankingCatalogDrift: true } }),
-    settings({ flags: { rankingCatalogDrift: false }, experimentalFeatures: true }),
-    settings({ experimentalFeatures: true }),
+    ready(),
+    ready({ flags: { [FLAG]: true } }),
+    ready({ flags: { [FLAG]: false }, experimentalFeatures: true }),
+    ready({ experimentalFeatures: true }),
   ]) {
     for (const edition of [OSS, CLOUD]) {
       assert.equal(
-        await featureEnabled("rankingCatalogDrift", subject, { config, edition, port: undefined }),
-        experimentalFeatureEnabled("rankingCatalogDrift", config, edition),
+        await featureEnabled(FLAG, subject, { config, edition, port: undefined }),
+        experimentalFeatureEnabled(FLAG, config, edition),
       );
     }
   }
@@ -169,10 +169,10 @@ test("with a port, the edition decides each switch for whoever asks", async () =
   const subject = { organizationId: "org-1", projectId: "p-1", actor: "user_1" };
   const deps = { config: settings(), edition: CLOUD, port };
   assert.equal(await featureEnabled("mcpApps", subject, deps), true);
-  assert.equal(await featureEnabled("rankingCatalogDrift", subject, deps), false);
+  assert.equal(await featureEnabled("evals", subject, deps), false);
   assert.deepEqual(asked, [
     ["mcpApps", subject],
-    ["rankingCatalogDrift", subject],
+    ["evals", subject],
   ]);
 });
 
@@ -182,16 +182,16 @@ test("with a port, a value the configuration forces comes first, either way", as
   const off = { enabled: async () => false };
   const subject = {};
   assert.equal(
-    await featureEnabled("rankingCatalogDrift", subject, {
-      config: settings({ flags: { rankingCatalogDrift: true } }),
+    await featureEnabled("evals", subject, {
+      config: settings({ flags: { evals: true } }),
       edition: CLOUD,
       port: off,
     }),
     true,
   );
   assert.equal(
-    await featureEnabled("rankingCatalogDrift", subject, {
-      config: settings({ flags: { rankingCatalogDrift: false } }),
+    await featureEnabled("evals", subject, {
+      config: settings({ flags: { evals: false } }),
       edition: CLOUD,
       port: on,
     }),
@@ -207,11 +207,7 @@ test("with a port, a failed read is off", async () => {
     },
   };
   assert.equal(
-    await featureEnabled(
-      "rankingCatalogDrift",
-      {},
-      { config: settings(), edition: CLOUD, port: broken },
-    ),
+    await featureEnabled("evals", {}, { config: settings(), edition: CLOUD, port: broken }),
     false,
   );
 });
@@ -262,7 +258,7 @@ test("two decisions of the same flag and subject in one request ask the port onc
   assert.deepEqual(asked, [["mcpApps", { organizationId: "org-1" }]]);
 
   // Another flag, or another subject, is its own decision.
-  await featureEnabled("rankingCatalogDrift", { organizationId: "org-1" }, deps);
+  await featureEnabled("evals", { organizationId: "org-1" }, deps);
   await featureEnabled("mcpApps", { organizationId: "org-2" }, deps);
   await featureEnabled("mcpApps", { organizationId: "org-1", actor: "user_1" }, deps);
   assert.equal(asked.length, 4);
@@ -279,10 +275,10 @@ test("another request, or a caller with its own port and no decisions, asks agai
   };
   const subject = { projectId: "p-1" };
   const base = { config: settings(), edition: CLOUD, port };
-  await featureEnabled("rankingCatalogDrift", subject, { ...base, decisions: new Map() });
-  await featureEnabled("rankingCatalogDrift", subject, { ...base, decisions: new Map() });
-  await featureEnabled("rankingCatalogDrift", subject, base);
-  await featureEnabled("rankingCatalogDrift", subject, base);
+  await featureEnabled("evals", subject, { ...base, decisions: new Map() });
+  await featureEnabled("evals", subject, { ...base, decisions: new Map() });
+  await featureEnabled("evals", subject, base);
+  await featureEnabled("evals", subject, base);
   assert.equal(asked, 4);
 });
 
@@ -324,20 +320,18 @@ test("the rail's check and a page's check with getConfig() ask the port once in 
     ports.featureFlags = previous;
     restore();
   });
-  if (getConfig().flags.sentimentAnalysis !== undefined) {
-    return t.skip("sentimentAnalysis is forced here");
+  if (getConfig().flags.mcpApps !== undefined) {
+    return t.skip("mcpApps is forced here");
   }
 
   const subject = { organizationId: "org-1" };
-  assert.deepEqual(await organizationIdsWithFeature("sentimentAnalysis", [{ id: "org-1" }]), [
-    "org-1",
-  ]);
-  assert.equal(await featureEnabled("sentimentAnalysis", subject), true);
-  assert.equal(await featureEnabled("sentimentAnalysis", subject, { config: getConfig() }), true);
-  assert.deepEqual(asked, [["sentimentAnalysis", subject]]);
+  assert.deepEqual(await organizationIdsWithFeature("mcpApps", [{ id: "org-1" }]), ["org-1"]);
+  assert.equal(await featureEnabled("mcpApps", subject), true);
+  assert.equal(await featureEnabled("mcpApps", subject, { config: getConfig() }), true);
+  assert.deepEqual(asked, [["mcpApps", subject]]);
 
   // Another config is not the request's: it asks for itself.
-  await featureEnabled("sentimentAnalysis", subject, { config: settings() });
+  await featureEnabled("mcpApps", subject, { config: settings() });
   assert.equal(asked.length, 2);
 });
 
@@ -358,7 +352,7 @@ test("each decision's span names its flag and its subject", async () => {
   const restore = setPerfPrinter((line) => lines.push(line), true);
   try {
     await featureEnabled(
-      "rankingCatalogDrift",
+      "evals",
       { organizationId: "org-1" },
       {
         config: settings(),
@@ -372,7 +366,7 @@ test("each decision's span names its flag and its subject", async () => {
   assert.equal(lines.length, 1);
   assert.match(
     lines[0] ?? "",
-    /^\[perf\] flag\.enabled [0-9.]+ ms flag\.key=rankingCatalogDrift flag\.subject=organization:org-1$/,
+    /^\[perf\] flag\.enabled [0-9.]+ ms flag\.key=evals flag\.subject=organization:org-1$/,
   );
 });
 
@@ -383,7 +377,6 @@ test("the RQL switches are off without a ClickHouse URL and the RQL password", a
   );
   const subject = { projectId: "p-1" };
   const forced = { flags: { rqlClickhouse: true, rqlClickhouseShadow: true } } as const;
-  const ready = { telemetry: { clickhouse: { url: "http://localhost:8123", rqlPassword: "x" } } };
   for (const flag of ["rqlClickhouse", "rqlClickhouseShadow"] as const) {
     for (const config of [
       settings({ experimentalFeatures: true }),
@@ -400,16 +393,16 @@ test("the RQL switches are off without a ClickHouse URL and the RQL password", a
       assert.equal(await featureEnabled(flag, subject, { config, edition: CLOUD, port }), false);
       assert.equal(featureOffForAll(flag, { config, port }), true);
     }
-    const on = settings({ ...forced, ...ready });
+    const on = settings({ ...forced, ...CLICKHOUSE_READY });
     assert.equal(deploymentCanRun(flag, on), true);
     assert.equal(
       await featureEnabled(flag, subject, { config: on, edition: CLOUD, port: undefined }),
       true,
     );
     assert.equal(
-      experimentalFeatureEnabled(flag, settings({ experimentalFeatures: true, ...ready }), OSS),
+      experimentalFeatureEnabled(flag, ready({ experimentalFeatures: true }), OSS),
       true,
     );
   }
-  assert.equal(deploymentCanRun("rankingCatalogDrift", settings()), true);
+  assert.equal(deploymentCanRun("mcpApps", settings()), true);
 });

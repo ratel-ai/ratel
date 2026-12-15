@@ -4,7 +4,6 @@ import { connectOriginsForKeys } from "@/lib/console/connect/queries";
 import { type ApiKeySummary, toApiKeySummary } from "@/lib/platform/api-key-actions";
 import { apiKeysBlockedUntil, keysBlockedMessage } from "@/lib/platform/api-key-creation";
 import { apiUrl, BASE_URL } from "@/lib/platform/app-config";
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { listApiKeysForProject } from "@/lib/platform/projects/queries";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
@@ -21,7 +20,7 @@ import { SdkQuickstart } from "./SdkQuickstart";
 export async function ApiKeysSettings({ projectId }: { projectId: string }) {
   const { project, organization } = await requireProjectScope(projectId);
   const now = new Date();
-  const [keys, inSupportSession, blockedUntil, connectOn] = await Promise.all([
+  const [keys, inSupportSession, blockedUntil] = await Promise.all([
     loadOrFallback<ApiKeySummary[] | null>({
       operation: "settings_api_keys",
       distinctId: `project:${project.id}`,
@@ -37,7 +36,6 @@ export async function ApiKeysSettings({ projectId }: { projectId: string }) {
       fallback: null,
       load: () => apiKeysBlockedUntil(organization.id),
     }),
-    featureEnabled("agentConnect", { organizationId: organization.id, projectId: project.id }),
   ]);
   // How ratel connect made a key; a key list without it still shows.
   const madeWith = keys
@@ -65,13 +63,11 @@ export async function ApiKeysSettings({ projectId }: { projectId: string }) {
       ) : (
         <LoadError what="API keys" />
       )}
-      {connectOn ? (
-        <ConnectAgentSection
-          projectId={project.id}
-          origin={BASE_URL}
-          restricted={inSupportSession || blockedUntil !== null}
-        />
-      ) : null}
+      <ConnectAgentSection
+        projectId={project.id}
+        origin={BASE_URL}
+        restricted={inSupportSession || blockedUntil !== null}
+      />
       <SdkQuickstart endpoint={apiUrl("/traces")} serviceName={project.slug} />
     </PageBody>
   );

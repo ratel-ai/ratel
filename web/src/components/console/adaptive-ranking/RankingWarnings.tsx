@@ -15,7 +15,7 @@ export type RankingWarningView = {
 };
 
 /**
- * The graph's warnings with `cloud-ranking-catalog-drift` on (RC-723, RC-724):
+ * The graph's warnings (RC-723, RC-724):
  * one callout each, the tool list on demand, and a close that holds for this
  * viewer until the warning says something new.
  */

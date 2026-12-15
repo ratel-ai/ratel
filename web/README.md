@@ -134,16 +134,9 @@ default and the comment above it in `config.ts`. It is generated: after a change
 `pnpm settings:generate`; `src/config-reference.test.ts` fails until you do. A new
 setting needs a comment there, unless it is a tuning threshold.
 
-Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
-`piiRedaction`, `evals`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `agentConnect`,
-`rqlClickhouse`, `rqlClickhouseShadow`, `sessionIssues`, `sessionIssueModel`): in the file
-`flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
-`FF_PII_REDACTION`, `FF_EVALS`,
-`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_AGENT_CONNECT`,
-`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_SESSION_ISSUES` and `FF_SESSION_ISSUE_MODEL`.
-`agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
+Feature flags have semantic keys (`mcpApps`, `evals`, `rqlClickhouse`, `rqlClickhouseShadow`): in
+the file `flags.<key>`, in the environment `FF_MCP_APPS`, `FF_EVALS`, `FF_RQL_CLICKHOUSE` and
+`FF_RQL_CLICKHOUSE_SHADOW`. A variable or a file key of a removed flag is ignored.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
 `CLICKHOUSE_RQL_PASSWORD`. The Overview map (agents and MCP servers), the Agents page and
@@ -171,37 +164,36 @@ explicitly rather than leaning on the SDK's hosted default
 ([`snippet-endpoints.test.ts`](src/lib/console/onboarding/snippet-endpoints.test.ts) checks). It defaults to `http://localhost:3000`; set it in
 `.env.local`, or on the container, when the app runs anywhere else.
 
-`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on 15 of the 17 core switches in the
-open-source edition (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
-`FF_*` variable): adaptive ranking's catalog drift, MCP Apps (the MCP server's
-interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), the Agents and MCP servers
-pages, Sentiment analysis, Hallucination detection, the unified run status, Agent health's fixed
-window and its runs with no tool call, PII Redaction, the onboarding flow, `ratel connect`, the
-Overview's agent without a chat, Session issues and their fixes, and, where ClickHouse is set up, RQL on ClickHouse and its shadow
-comparison. It leaves the two opt-in ones off (`OSS_OPT_IN`): sandboxes and evals, and GitHub
-repositories. `sessionIssues` gates Session issues, read by rules from
-stored traces with no model called: Agent health lists its issues and the session issues that have a
-proven fix in Ratel's groups, with one sentence naming the issues behind most failed calls; each
-signal run stores the session issues (`trace_session_issues`); Fixes lists only changes with proof
-(a drafted tool whose replay was better and that resolves an open issue, and changes stated without
-the customer's code) over the console and `list_fixes` / `get_fix` alike, and an applied one is
-measured by the next readings; a person can archive an issue or a fix and put it back; a tool that
-waits for a person or hands the work to a sub-agent is left out of the speed rules; more issues show,
-each at the tier its traces hold; and task completion reads a run that ended without an answer
-(`runEndedWithoutAnswer` in `readings/trace-signals/signals/cut-off.ts`) as failed.
-`get_session_issues` serves them over MCP. `sessionIssueModel` lets a model support the session
-issues: the Project Agent investigates them, or one model call judges them where the agent
-is not set up, and both ask a fixed set of yes or no questions on projects that allow content; a cause
-shows only after its check on the traces passes.
+`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on every core switch in the
+open-source edition except the opt-in one (`CORE_FLAGS` and `OSS_OPT_IN` in
+`lib/contracts/feature-flags.ts`; `.env.example` explains each `FF_*` variable): MCP Apps (the MCP
+server's interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), and, where
+ClickHouse is set up, RQL on ClickHouse and its shadow comparison. It leaves sandboxes and evals off.
 Cloud ignores it and reads
 each flag on its own. Evals and Datasets live in the route group `app/(console)/(evals-gate)`,
 whose layout calls `notFound()` with the feature off. Sandboxes live in `(console)/(sandbox-gate)` and
 Settings › Repositories in `(console)/(repositories-gate)`, each gated the same way under the
 console shell. Everything else is on for everyone, with no flag: the eval gate,
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
-Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
-session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on
-for everyone.
+Traces Sessions, adaptive labelling, the Health score, the quick and import first readings,
+adaptive ranking's catalog drift, Sentiment analysis, Hallucination detection, the one failed-run
+rule, Agent health on the shown window, PII Redaction, `ratel connect` (connect codes, the device
+flow, `/connect` and `GET /init.sh`) and Session issues. The session pages keep their route group
+`(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on for everyone.
+
+Session issues are read by rules from stored traces with no model called: Agent health lists its
+issues and the session issues that have a proven fix in Ratel's groups, with one sentence naming the
+issues behind most failed calls; each signal run stores the session issues (`trace_session_issues`);
+Fixes lists only changes with proof (a drafted tool whose replay was better and that resolves an
+open issue, and changes stated without the customer's code) over the console and `list_fixes` /
+`get_fix` alike, and an applied one is measured by the next readings; a person can archive an issue
+or a fix and put it back; a tool that waits for a person or hands the work to a sub-agent is left
+out of the speed rules; more issues show, each at the tier its traces hold; and task completion
+reads a run that ended without an answer (`runEndedWithoutAnswer` in
+`readings/trace-signals/signals/cut-off.ts`) as failed. `get_session_issues` serves them over MCP.
+Where a model is set up, it supports the session issues: the Project Agent investigates them, or one
+model call judges them where the agent is not set up, and both ask a fixed set of yes or no
+questions on projects that allow content; a cause shows only after its check on the traces passes.
 
 `dev`, `build` and `typecheck` run `scripts/link-ee.mjs --auto` first. It reads the edition folder
 from `RATEL_EDITION_DIR` (absolute, or relative to `web/`; unset, the legacy checkout at `ee/src`

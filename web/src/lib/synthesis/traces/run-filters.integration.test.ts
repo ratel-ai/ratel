@@ -16,7 +16,7 @@ import {
 } from "@/lib/synthesis/traces/queries";
 
 /**
- * RP-1798: with `unifiedRunStatus`, list_traces and get_run_stats match each filter on the run,
+ * RP-1798: with `byRun`, list_traces and get_run_stats match each filter on the run,
  * not on one span. "Tool X and duration ≥ 45 s" is a run that called X and ran 45 s or more:
  * the X call itself is short. The facets count runs, not spans.
  */
@@ -138,52 +138,50 @@ async function matching(options: ListTracesOptions): Promise<string[]> {
   return page.items.map((trace) => trace.rootName.replace("invoke_agent ", "")).sort();
 }
 
-test("unifiedRunStatus: tool X and duration ≥ 45 s match the run that meets both", async () => {
-  const filter = { tool: "lookup", minDurationMs: 45_000, unifiedRunStatus: true };
+test("by run: tool X and duration ≥ 45 s match the run that meets both", async () => {
+  const filter = { tool: "lookup", minDurationMs: 45_000, byRun: true };
   assert.deepEqual(await matching(filter), ["long-lookup"]);
   const db = await seededProject();
   const stats = await getTraceAggregates(PROJECT_ID, { ...WINDOW, ...filter }, db);
   assert.equal(stats.count, 1, "get_run_stats counts the same run");
 });
 
-test("unifiedRunStatus: a picked tool and a picked model match on different spans of the run", async () => {
-  const filter = { models: ["gpt-5.5"], tool: "lookup", unifiedRunStatus: true };
+test("by run: a picked tool and a picked model match on different spans of the run", async () => {
+  const filter = { models: ["gpt-5.5"], tool: "lookup", byRun: true };
   assert.deepEqual(await matching(filter), ["long-lookup", "short-lookup"]);
 });
 
-test("unifiedRunStatus: token and cost ranges read the run's totals", async () => {
+test("by run: token and cost ranges read the run's totals", async () => {
   // Each model call is 120 tokens: long-lookup and the two three-step runs make two.
-  assert.deepEqual(await matching({ minTokens: 200, unifiedRunStatus: true }), [
+  assert.deepEqual(await matching({ minTokens: 200, byRun: true }), [
     "last-call-failed",
     "long-lookup",
     "recovered",
   ]);
 });
 
-test("unifiedRunStatus: failed only is the shared rule, not any failed span", async () => {
-  assert.deepEqual(await matching({ errorOnly: true, unifiedRunStatus: true }), [
-    "last-call-failed",
-  ]);
+test("by run: failed only is the shared rule, not any failed span", async () => {
+  assert.deepEqual(await matching({ errorOnly: true, byRun: true }), ["last-call-failed"]);
   const db = await seededProject();
   const stats = await getTraceAggregates(
     PROJECT_ID,
-    { ...WINDOW, errorOnly: true, unifiedRunStatus: true },
+    { ...WINDOW, errorOnly: true, byRun: true },
     db,
   );
   assert.equal(stats.count, 1);
   assert.equal(stats.errorCount, 1);
 });
 
-test("unifiedRunStatus: facets count runs, not spans", async () => {
+test("by run: facets count runs, not spans", async () => {
   const db = await seededProject();
-  const facets = await getTraceFacets(PROJECT_ID, { ...WINDOW, unifiedRunStatus: true }, db);
+  const facets = await getTraceFacets(PROJECT_ID, { ...WINDOW, byRun: true }, db);
   const tool = Object.fromEntries(facets.tool.map((entry) => [entry.value, entry.count]));
   assert.deepEqual(tool, { lookup: 2, search: 3 });
   const model = Object.fromEntries(facets.model.map((entry) => [entry.value, entry.count]));
   assert.deepEqual(model, { "gpt-5.5": 5 });
   const filtered = await getTraceFacets(
     PROJECT_ID,
-    { ...WINDOW, minDurationMs: 45_000, unifiedRunStatus: true },
+    { ...WINDOW, minDurationMs: 45_000, byRun: true },
     db,
   );
   const longTools = Object.fromEntries(filtered.tool.map((entry) => [entry.value, entry.count]));
@@ -199,7 +197,7 @@ test("flag off: filters stay on one span and facets count spans, as before", asy
   assert.deepEqual(tool, { lookup: 3, search: 3 });
 });
 
-test("unifiedRunStatus: a run of another project with the same trace id never makes a run match", async () => {
+test("by run: a run of another project with the same trace id never makes a run match", async () => {
   const { client, db } = await setupDb();
   const other = "22222222-2222-4222-8222-222222222222";
   await client.exec(
@@ -216,7 +214,7 @@ test("unifiedRunStatus: a run of another project with the same trace id never ma
     const context = { projectId, organization: null, endpoint: "/v1/traces" };
     assert.ok((await persistDecodedSpans(spans, context, ingestDeps(db))).ok);
   }
-  const filter = { tool: "lookup", minDurationMs: 45_000, unifiedRunStatus: true };
+  const filter = { tool: "lookup", minDurationMs: 45_000, byRun: true };
   const page = await listTraces(PROJECT_ID, { ...WINDOW, ...filter, limit: 100 }, db);
   assert.deepEqual(page.items, []);
   const stats = await getTraceAggregates(PROJECT_ID, { ...WINDOW, ...filter }, db);
@@ -228,7 +226,7 @@ test("unifiedRunStatus: a run of another project with the same trace id never ma
   );
 });
 
-test("unifiedRunStatus: a run with no root span fails and lasts as its first span says, in the list, the stats and the filters", async () => {
+test("by run: a run with no root span fails and lasts as its first span says, in the list, the stats and the filters", async () => {
   const { db } = await setupDb();
   // No root: the first span (a failed lookup) represents the run, as in the list and stats rows.
   const spans = runSpans(0, {
@@ -241,7 +239,7 @@ test("unifiedRunStatus: a run with no root span fails and lasts as its first spa
   const context = { projectId: PROJECT_ID, organization: null, endpoint: "/v1/traces" };
   assert.ok((await persistDecodedSpans(spans, context, ingestDeps(db))).ok);
   const stats = (options: ListTracesOptions) =>
-    getTraceAggregates(PROJECT_ID, { ...WINDOW, unifiedRunStatus: true, ...options }, db);
+    getTraceAggregates(PROJECT_ID, { ...WINDOW, byRun: true, ...options }, db);
   const all = await stats({});
   assert.equal(all.count, 1);
   assert.equal(all.errorCount, 1, "the run fails by its first span");

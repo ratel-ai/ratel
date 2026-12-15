@@ -1,7 +1,5 @@
 import "@/lib/views/fixes/craft-drafts";
 import "@/lib/views/quality/fix-rewrites";
-import { and, eq } from "drizzle-orm";
-import { skills as skillsTable } from "@/lib/catalog/schema";
 import {
   type BoundReadDb,
   supplementaryReadTimeoutMs,
@@ -12,8 +10,6 @@ import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
 import { publicBaseUrl } from "@/lib/platform/public-url";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { loadTopicPatterns } from "@/lib/readings/topics/queries";
-import { TOPIC_WINDOW_DAYS } from "@/lib/readings/topics/types";
 import { figureCaption, signalTitle } from "@/lib/readings/trace-signals/claims";
 import type { TraceSignalRow, TraceSignalRunRow } from "@/lib/readings/trace-signals/schema";
 import {
@@ -33,9 +29,7 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
-import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { type AgentFixRow, readAgentFixes } from "@/lib/views/health/issue-judge/store";
-import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
 import {
   type AppliedSessionIssue,
   listAppliedSessionIssues,
@@ -46,11 +40,9 @@ import { parseRunSummary, toSignalRecord } from "@/lib/views/health/signals/page
 import { buildFixes, type IssueInput, type TaskInput, type TopicInput } from "./build";
 import type { CatalogTool } from "./code-free";
 import { NO_PRICE } from "./crafter-types";
-import { provenFixesEnabled, sessionFixesEnabled } from "./gate";
 import { type DraftFixInput, fixSeams, type RewriteRead } from "./seams";
 import { measureFix } from "./session-effect";
 import type { SessionIssueInput } from "./session-issues";
-import { type IntentGapInput, type PublishedSkill, SKILL_GAP_MIN_TURNS } from "./skill-gaps";
 import { loadTopicInputs } from "./topics";
 import type { FixesModel, FixSource, FixUsage } from "./types";
 import { loadTaskUsage, storedTaskUsage } from "./usage";
@@ -66,63 +58,16 @@ import { loadTaskUsage, storedTaskUsage } from "./usage";
  * Owned (ADR-0004): the issue and intent sources and the task usage are read here; the tool
  * crafter's drafts with their windows, quality's rewrites and the override adoption arrive
  * through `fixSeams`, each in a read of its own. Unset, a seam contributes nothing and is not a
- * failed source. With `sessionIssues` on (`gate.ts`), Fixes lists only changes stated without the
- * customer's code, and, where Session issues is on too, the stored session issues are read as
- * fixes with the ones a person marked applied. Off, neither is read and the model is as before.
+ * failed source. Fixes lists only changes stated without the customer's code, and reads the
+ * stored session issues as fixes with the ones a person marked applied.
  */
 
 export interface LoadFixesDeps {
   /** The database the reads run on; the pool by default. */
   db?: BoundReadDb;
-  /**
-   * `sessionIssues` for the project's organization, as the signal run
-   * decides whether to store the session issues (`sessionFixesEnabled`). Off, the stored session
-   * issues are not read.
-   */
-  sessionIssuesEnabled?: (organization: Organization) => Promise<boolean>;
-  /** `sessionIssues` for the project's organization: only fixes stated without the customer's code. */
-  provenFixesEnabled?: (organization: Organization) => Promise<boolean>;
-  /** `sessionIssueModel` for the project's organization: the Project Agent's checked fixes. Off, none is read. */
-  agentFixesEnabled?: (organization: Organization) => Promise<boolean>;
 }
 
 const defaultDeps: LoadFixesDeps = {};
-
-/** Published skills read for what covers an intent; a catalog this big is read as covering everything. */
-const SKILLS_READ = 1_000;
-
-interface SkillGapRead {
-  intents: IntentGapInput[];
-  skills: PublishedSkill[];
-}
-
-/**
- * What skill gaps are read from: each live intent's stored pattern (one row of the topic
- * reading, by a JSON path) and the published skills' tools. A catalog past `SKILLS_READ` skills
- * could cover an intent we did not read, so it raises no gap at all.
- */
-export async function loadSkillGapInputs(
-  projectId: string,
-  db: BoundReadDb,
-): Promise<SkillGapRead> {
-  // In turn: both run in one transaction, on one client.
-  const intents = await loadTopicPatterns(projectId, db);
-  if (!intents.some((intent) => intent.turns >= SKILL_GAP_MIN_TURNS))
-    return { intents: [], skills: [] };
-  const rows = await db
-    .select({ name: skillsTable.name, tools: skillsTable.tools })
-    .from(skillsTable)
-    .where(and(eq(skillsTable.projectId, projectId), eq(skillsTable.status, "published")))
-    .limit(SKILLS_READ);
-  if (rows.length >= SKILLS_READ) return { intents: [], skills: [] };
-  const skills = rows.map((row) => ({
-    name: row.name,
-    tools: Array.isArray(row.tools)
-      ? row.tools.filter((tool): tool is string => typeof tool === "string")
-      : [],
-  }));
-  return { intents, skills };
-}
 
 export async function loadFixes(input: {
   projectId: string;
@@ -159,68 +104,48 @@ export async function loadFixes(input: {
     fixSeams.loadRewrites !== undefined && getLimits(organization).matchQualityRunsPerMonth > 0;
   const supplementary = supplementaryReadTimeoutMs();
 
-  // Both fail closed: a flag that cannot be read costs the session issues' fixes, never the page.
-  const sessionIssuesOn = await (deps.sessionIssuesEnabled ?? sessionFixesEnabled)(organization);
-  const provenOnly = await (deps.provenFixesEnabled ?? provenFixesEnabled)(organization);
-  const agentFixesOn = await (deps.agentFixesEnabled ?? sessionIssueAgentEnabled)(organization);
-
-  // What each tool's description and schema already say: asked only when Fixes states changes from errors alone.
-  const catalog = provenOnly
-    ? await read(
-        "fixes_catalog_tools",
-        [] as CatalogTool[],
-        (db) => loadCatalogTools(projectId, db),
-        supplementary,
-      )
-    : [];
-  const [names, run, labels, issueRows, topics, gaps, sessionIssues, sessionApplied] =
-    await Promise.all([
-      read("fixes_catalog_names", new Map<string, string>(), (db) =>
-        loadCatalogNames(projectId, db),
-      ),
-      read<TraceSignalRunRow | null>("fixes_signal_run", null, (db) =>
-        latestSignalRun(projectId, db, "completed"),
-      ),
-      read<WorkflowLabels>(
-        "fixes_task_labels",
-        new Map(),
-        (db) => loadWorkflowLabels(projectId, db),
-        supplementary,
-      ),
-      read<TraceSignalRow[] | null>("fixes_issues", null, (db) => listOpenSignals(projectId, db)),
-      input.topics === false
-        ? Promise.resolve([] as TopicInput[])
-        : read<TopicInput[]>(
-            "fixes_topics",
-            [],
-            (db) => loadTopicInputs(projectId, db, now),
-            supplementary,
-          ),
-      read<SkillGapRead | null>(
-        "fixes_skill_gaps",
-        null,
-        (db) => loadSkillGapInputs(projectId, db),
-        supplementary,
-      ),
-      // Stored by the signal run: one read of open rows, never the detection itself.
-      sessionIssuesOn
-        ? read<SessionIssueInput[] | null>(
-            "fixes_session_issues",
-            null,
-            (db) => listOpenSessionIssues(projectId, db),
-            supplementary,
-          )
-        : Promise.resolve([] as SessionIssueInput[]),
-      // The fixes a person marked applied, to say before and since. Not read, the open fixes are still listed.
-      sessionIssuesOn
-        ? read<AppliedSessionIssue[]>(
-            "fixes_session_applied",
-            [],
-            (db) => listAppliedSessionIssues(projectId, db),
-            supplementary,
-          )
-        : Promise.resolve(null),
-    ]);
+  // What each tool's description and schema already say: Fixes states changes from errors alone.
+  const catalog = await read(
+    "fixes_catalog_tools",
+    [] as CatalogTool[],
+    (db) => loadCatalogTools(projectId, db),
+    supplementary,
+  );
+  const [names, run, labels, issueRows, topics, sessionIssues, sessionApplied] = await Promise.all([
+    read("fixes_catalog_names", new Map<string, string>(), (db) => loadCatalogNames(projectId, db)),
+    read<TraceSignalRunRow | null>("fixes_signal_run", null, (db) =>
+      latestSignalRun(projectId, db, "completed"),
+    ),
+    read<WorkflowLabels>(
+      "fixes_task_labels",
+      new Map(),
+      (db) => loadWorkflowLabels(projectId, db),
+      supplementary,
+    ),
+    read<TraceSignalRow[] | null>("fixes_issues", null, (db) => listOpenSignals(projectId, db)),
+    input.topics === false
+      ? Promise.resolve([] as TopicInput[])
+      : read<TopicInput[]>(
+          "fixes_topics",
+          [],
+          (db) => loadTopicInputs(projectId, db, now),
+          supplementary,
+        ),
+    // Stored by the signal run: one read of open rows, never the detection itself.
+    read<SessionIssueInput[] | null>(
+      "fixes_session_issues",
+      null,
+      (db) => listOpenSessionIssues(projectId, db),
+      supplementary,
+    ),
+    // The fixes a person marked applied, to say before and since. Not read, the open fixes are still listed.
+    read<AppliedSessionIssue[]>(
+      "fixes_session_applied",
+      [],
+      (db) => listAppliedSessionIssues(projectId, db),
+      supplementary,
+    ),
+  ]);
 
   const summary = run ? parseRunSummary(run.summary) : null;
   const price = fixSeams.priceOf ? fixSeams.priceOf(summary?.daily ?? []) : NO_PRICE;
@@ -243,21 +168,18 @@ export async function loadFixes(input: {
       : Promise.resolve(null),
   ]);
 
-  // The Project Agent's checked fixes (`sessionIssueModel`). Not read, the rest are still listed.
-  const agentFixes = agentFixesOn
-    ? await read<AgentFixRow[]>(
-        "fixes_agent_fixes",
-        [],
-        (db) => readAgentFixes(projectId, db),
-        supplementary,
-      )
-    : null;
+  // The Project Agent's checked fixes. Not read, the rest are still listed.
+  const agentFixes = await read<AgentFixRow[]>(
+    "fixes_agent_fixes",
+    [],
+    (db) => readAgentFixes(projectId, db),
+    supplementary,
+  );
 
   const failed: FixSource[] = [];
   if (loadDrafts && drafts === null) failed.push("craft");
   if (issueRows === null) failed.push("issue");
   if (rewritesOn && rewrites === null) failed.push("rewrite");
-  if (gaps === null) failed.push("intent");
   if (sessionIssues === null) failed.push("session");
 
   const shown = getAgentHealthLimits(organization).agentHealthSignalsShown;
@@ -331,32 +253,28 @@ export async function loadFixes(input: {
         : draft,
     ),
     issues,
-    provenOnly,
-    ...(provenOnly ? { mcpSetupUrl: mcpSetupUrl(projectId) } : {}),
+    provenOnly: true,
+    mcpSetupUrl: mcpSetupUrl(projectId),
     catalog,
     succeededToolIds,
     tasks: taskInputs(summary?.workflows, names, labels),
     taskUsage,
     topics,
-    intents: gaps?.intents ?? null,
-    skills: gaps?.skills ?? [],
-    intentWindowDays: TOPIC_WINDOW_DAYS,
     overridesAdopted,
     failed,
     sessionIssues,
-    ...(agentFixes ? { agentFixes } : {}),
-    sessionApplied:
-      sessionApplied?.map((applied) => ({
-        issue: applied.issue,
-        appliedAt: new Date(applied.fixedAt).toISOString(),
-        measured: measureFix(applied.baseline, applied.after, { sampleSize: provenOnly }),
-      })) ?? null,
+    agentFixes,
+    sessionApplied: sessionApplied.map((applied) => ({
+      issue: applied.issue,
+      appliedAt: new Date(applied.fixedAt).toISOString(),
+      measured: measureFix(applied.baseline, applied.after, { sampleSize: true }),
+    })),
     // The page reads the plan's window, whatever the signal run read: the links ask for no more.
     sessionIssueWindow: {
       planDays: getAgentHealthLimits(organization).agentHealthWindowDays,
       now: now.getTime(),
-      // With `sessionIssues` on, Agent health lists the session issues and their page is gone.
-      ...((await healthOneIssueListEnabled(organization)) ? { onAgentHealth: true } : {}),
+      // Agent health lists the session issues: their own page is gone.
+      onAgentHealth: true,
     },
   });
 }

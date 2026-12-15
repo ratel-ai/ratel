@@ -37,10 +37,6 @@ export type ShellSession = {
 export type ShellSwitches = {
   /** The edition's `hiddenOrganizationNav` paths, per organization slug. */
   hiddenOrganizationNav: Record<string, readonly string[]>;
-  /** `sentimentAnalysis` (RC-357): the organizations whose projects show Sentiment under Insights. */
-  sentimentOrganizations?: readonly string[];
-  /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Insights. */
-  hallucinationOrganizations?: readonly string[];
   /** The organizations with `sandboxes` on: their rail shows Sandboxes. */
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */
@@ -113,20 +109,12 @@ export function shellRail(
     nav.organizationNav,
     (organizationSlug && switches.hiddenOrganizationNav[organizationSlug]) || [],
   );
-  const sentiment = Boolean(
-    organization && switches.sentimentOrganizations?.includes(organization.id),
-  );
-  const hallucinations = Boolean(
-    organization && switches.hallucinationOrganizations?.includes(organization.id),
-  );
   const items = consoleNav({
     projectId: project?.id,
     organizationSlug: organizationSlug ?? undefined,
     additions: nav.editionNav,
     organizationAdditions: organizationNav,
     projectGroups: nav.projectNav,
-    sentiment,
-    hallucinations,
     sandboxPage: on(switches.sandboxOrganizations),
     evalsPage: on(switches.evalsOrganizations),
   });

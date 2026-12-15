@@ -49,8 +49,6 @@ test("the project menu keeps the requested order and selects the page under each
     additions: [],
     evalsPage: true,
     sandboxPage: true,
-    sentiment: true,
-    hallucinations: true,
   });
   assert.deepEqual(
     items.map((i) => [i.label, ...(i.children ?? []).map((x) => x.label)]),
@@ -79,15 +77,13 @@ test("the project menu keeps the requested order and selects the page under each
   for (const item of flattenNav(items)) assert.ok(item.href.startsWith(projectRoot(P1)));
 });
 test("the menu respects independent feature switches", () => {
-  for (const switchName of ["evalsPage", "sandboxPage", "hallucinations", "sentiment"]) {
+  for (const switchName of ["evalsPage", "sandboxPage"]) {
     const ids = (on: boolean) =>
       flattenNav(consoleNav({ projectId: P1, additions: [], [switchName]: on })).map((i) => i.id);
     const expected =
       {
         evalsPage: ["suites", "datasets"],
         sandboxPage: ["sandboxes"],
-        hallucinations: ["health-hallucinations"],
-        sentiment: ["traces-sentiment"],
       }[switchName] ?? [];
     for (const id of expected) {
       assert.ok(ids(true).includes(id));
@@ -561,6 +557,8 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Map|/project/${P1}/intents/map`,
       `Project|Insights|/project/${P1}/tasks`,
       `Project|Self-corrections|/project/${P1}/self-corrections`,
+      `Project|Hallucinations|/project/${P1}/health/hallucinations`,
+      `Project|Sentiment|/project/${P1}/traces/sentiment`,
       `Project|Dashboards|/project/${P1}/dashboards`,
       `Project|Explore|/project/${P1}/explore`,
       `Project|Monitoring|/project/${P1}/scorers`,
@@ -763,12 +761,7 @@ test("⌘K keeps one entry per page, found by each name on it, and still finds Q
 });
 
 test("Improvements holds Need you and Shipped; Insights holds Tasks first, and no All Insights page", () => {
-  const project = consoleNav({
-    projectId: P1,
-    additions: [],
-    sentiment: true,
-    hallucinations: true,
-  });
+  const project = consoleNav({ projectId: P1, additions: [] });
   const byId = (id: string) => project.find((item) => item.id === id);
   const improvements = byId("fixes-group");
   assert.equal(improvements?.label, "Improvements");

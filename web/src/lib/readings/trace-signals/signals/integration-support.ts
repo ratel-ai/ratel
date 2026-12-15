@@ -158,8 +158,6 @@ export function outcomeTestDeps(
     writeReplyReactions: (p, rows) => writeReplyReactions(p, rows, db),
     writeTurnResults: (p, rows) => writeTurnResults(p, rows, db),
     loadRunEndings: (p, ids) => loadRunEndings(p, ids, db),
-    // Off unless a test turns it on: the reading as it was before `sessionIssues`.
-    noAnswerSwitch: async () => false,
     ...over,
   };
 }
@@ -184,13 +182,7 @@ export function jobDeps(
     startRun: (input, _db, at) => startSignalRun(input, db, at),
     failRun: (id, error, _db, at) => failSignalRun(id, error, db, at),
     persist: (input) => persistSignalRun(input, db),
-    compute: (projectId, window, options) =>
-      computeSignals(projectId, window, {
-        ...options,
-        listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
-        loadContext: (p, w, _db, options) => loadAnalysisContext(p, w, db, options),
-        linkPage: (p, turns) => linkRunsPage(p, turns, db),
-      }),
+    compute: computeOn(db),
     loadSetupCounts: (p, w) => loadSetupCounts(p, w, db),
     enqueueLabels: async () => null,
     canLabel: () => false,
@@ -208,8 +200,6 @@ export function jobDeps(
     recordHallucinations: (projectId, input, budget) =>
       recordHallucinations(projectId, input, {
         ...hallucinationRunDeps(budget),
-        // On in the suite: the flag is a deployment's switch, not what these tests are about.
-        enabled: async () => true,
         listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
         loadBasis: async (p, w) => chooseRunBasis(await loadRunBasisCounts(p, w, db)),
         loadCallFacts: (p, ids) => loadCallFacts(p, ids, db),
@@ -220,9 +210,6 @@ export function jobDeps(
       }),
     // The topic and explorer readings are their own jobs with their own tests; here no
     // enqueue reaches a real database.
-    // Owned: the suite reads outcomes whatever the deployment's `sentimentAnalysis` switch says;
-    // `outcomes/switch.integration.test.ts` runs the job with it off and on.
-    outcomesEnabled: async () => true,
     recordOutcomes: (projectId, input, budget) =>
       recordOutcomes(projectId, input, outcomeTestDeps(db, budget)),
     enqueueTopics: async () => null,
@@ -241,6 +228,17 @@ export function jobDeps(
     now: () => now,
     ...over,
   };
+}
+
+/** The detectors over one window against the test database, as the job and the page run them. */
+export function computeOn(db: Db): typeof computeSignals {
+  return (projectId, window, options) =>
+    computeSignals(projectId, window, {
+      ...options,
+      listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
+      loadContext: (p, w, _db, options) => loadAnalysisContext(p, w, db, options),
+      linkPage: (p, turns) => linkRunsPage(p, turns, db),
+    });
 }
 
 export async function count(client: PGlite, sql: string): Promise<number> {

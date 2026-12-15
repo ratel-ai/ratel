@@ -19,6 +19,7 @@ import {
   computeProjectTraceSignals,
 } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
+  computeOn,
   type Db,
   jobDeps,
   PROJECT_ID,
@@ -175,7 +176,7 @@ export function loadModel(db: Db, over: Partial<PageModelDeps> = {}) {
       agentHealthWindowDays: 30,
     }),
     now: () => READ_AT,
-    fixedWindowOn: async () => false,
+    computeWindow: computeOn(db),
     ...over,
   });
 }

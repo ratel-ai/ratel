@@ -34,7 +34,7 @@ import {
 import { listJudgeCandidates, reserveJudgeCall, saveFinding, settleJudgeCall } from "./store";
 
 /**
- * The Project Agent's investigations of stored issues (`sessionIssueModel`, where the agent has its model).
+ * The Project Agent's investigations of stored issues (where the agent has its model).
  * After the signal run, in place of the judge's one model call, the agent opens one thread per
  * issue, at most five a run, the weak cases first: rows to look at and rows withheld for no cause,
  * then Agent health issues with no fix, then session issues with a cause and no fix, then the rest.

@@ -48,13 +48,8 @@ shows it on its signed-out landing.
 `releaseVersionOf`): `0.6.2+mac.3.12.0` is `3.12.0`. The trace filters show it on a chip, and
 `views/repositories/links/release-tags.ts` matches it to a repository tag.
 
-`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
-`rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
-`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
-`agentConnect`, `rqlClickhouse`,
-`rqlClickhouseShadow`, `sessionIssues`, `sessionIssueModel`) and the
-optional
-`featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
+`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `mcpApps`, `evals`,
+`rqlClickhouse`, `rqlClickhouseShadow`) and the optional `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
 each switch is its configured value for the deployment. Unset, it is off, except in the
 open-source edition: there `OSS_DEFAULT_ON` (`feature-flags.ts`) is on, `experimentalFeatures` turns

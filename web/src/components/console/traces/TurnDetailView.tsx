@@ -57,9 +57,9 @@ export interface TurnDetailViewProps {
   focusEventId: string | null;
   /** The session replay of this turn's session. */
   sessionHref?: string | null;
-  /** What was asked, replied and said next; null while both flags that show it are off, or nothing was read. */
+  /** What was asked, replied and said next; null when nothing was read. */
   conversation?: Conversation | null;
-  /** The turn's hallucinations, each on the call it sits on; empty while `hallucinationDetection` is off. */
+  /** The turn's hallucinations, each on the call it sits on; empty when none was found or read. */
   hallucinations?: readonly TurnMarker[];
   /** What the session ran next, when the turn ended on a search. */
   afterSearch?: AfterSearch | null;

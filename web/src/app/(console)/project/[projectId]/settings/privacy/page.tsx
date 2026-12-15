@@ -1,11 +1,9 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PiiRedactionSection } from "@/components/console/settings/PiiRedactionSection";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
-import { piiRedactionOffForAll, piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
 
 export const metadata = { title: "Privacy" };
 
@@ -32,13 +30,6 @@ async function PrivacySettingsContent({ params }: PrivacySettingsPageProps) {
       </DatabaseUnavailable>
     );
   }
-  // Off for every project: not found before any project is read.
-  if (piiRedactionOffForAll()) notFound();
   const scope = await requireProjectScope((await params).projectId);
-  const available = await piiRedactionOn({
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-  });
-  if (!available) notFound();
   return <PiiRedactionSection scope={scope} />;
 }

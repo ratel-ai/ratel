@@ -69,7 +69,7 @@ const RELEASE_SIDES: { value: ReleaseSide; label: string }[] = [
 const ALL = "all";
 
 /**
- * Proven fixes (`sessionIssues`): a row has no copy button, since the instructions for a coding
+ * Proven fixes: a row has no copy button, since the instructions for a coding
  * agent are in the fix's Panel. Each table says where they are.
  */
 const PROVEN_LINE = "Open a fix for the instructions for your coding agent.";
@@ -116,7 +116,7 @@ export function FixesList({
   /** Each shipped fix's newest shipment, by fix id (RC-72); null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;
   taskSimulations?: boolean;
-  /** `sessionIssues`: "Dismiss" reads "Archive", and its toast offers Undo. Off, as before. */
+  /** "Dismiss" reads "Archive", and its toast offers Undo. Left out, "Dismiss" as on a task's page. */
   archive?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
@@ -306,7 +306,7 @@ export function FixesList({
   };
 
   /**
-   * `sessionIssues`: how a row archives its fix, as its Panel does; null where it cannot. A session
+   * How a row archives its fix, as its Panel does; null where it cannot. A session
    * issue's fix is archived while it is open, a drafted change here (a rewrite on Quality).
    */
   const archiveOf = (fix: Fix): (() => void) | null => {
@@ -762,7 +762,7 @@ export function FixesList({
         </div>
       ) : null}
       <Panel
-        // Proven fixes (`sessionIssues`): a click on the page outside the Panel closes it.
+        // Proven fixes: a click on the page outside the Panel closes it.
         closeOnOutsideClick={model.provenOnly === true}
         open={current !== null}
         onOpenChange={(next) => {
@@ -917,7 +917,7 @@ function subtitleOf(fix: Fix, shipped: FixShipped | null): string {
     .join(" · ");
 }
 
-/** Proven fixes (`sessionIssues`): with no pins beside it, the row's title names the tools itself. */
+/** Proven fixes: with no pins beside it, the row's title names the tools itself. */
 function rowTitle(fix: Fix, named: boolean): Pick<Fix, "kind" | "short"> {
   return named ? { kind: fix.kind, short: fix.title } : fix;
 }

@@ -29,10 +29,10 @@ function FocusedReading(props: SummaryViewProps) {
   const { projectId, model, state, imports, inferredTools, billingHref, lockedPlan = null } = props;
   const { gap, lane, runLabel, rows, score, line } = readyReading(props);
   const progress = model.earlyProgress ?? null;
-  // Behind `sessionIssues`: Ratel's groups in place of the score's four levels.
+  // Ratel's groups in place of the score's four levels (the four levels when the read failed).
   const grouped = props.oneIssueList ? groupedIssues(rows, score, props.oneIssueList) : null;
   const categories = grouped ? grouped.categories : issueCategories(rows, score);
-  // Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to.
+  // What the window's tasks came to, with the hallucination rate.
   const tasks =
     props.taskCompletion || props.hallucinationRate ? (
       <TaskStrip
@@ -89,8 +89,8 @@ function FocusedReading(props: SummaryViewProps) {
           completed={model.tiles.find((tile) => tile.key === "completed") ?? null}
         />
       ) : null}
-      {/* Behind `sessionIssues`: the same Issues, under Ratel's groups, with the Pareto in one sentence and
-          the session issues that have a proven fix; no Session issues section or page. Off, as today. */}
+      {/* The same Issues, under Ratel's groups, with the Pareto in one sentence and the session issues
+          that have a proven fix; no Session issues section or page. A failed read shows the two sections. */}
       {props.oneIssueList && grouped ? (
         (() => {
           const listed = grouped.categories.reduce((sum, one) => sum + one.issues + one.early, 0);
@@ -162,7 +162,7 @@ function FocusedReading(props: SummaryViewProps) {
             dismissed={model.dismissed ?? []}
             calculating={score && model.earlyReading ? { progress } : null}
           />
-          {/* Behind `sessionIssues`: what goes wrong inside sessions, under the issues, with the way to its page. */}
+          {/* What goes wrong inside sessions, under the issues, with the way to its page. */}
           {props.sessionIssues ? <SessionIssuesSummary model={props.sessionIssues} /> : null}
         </>
       )}

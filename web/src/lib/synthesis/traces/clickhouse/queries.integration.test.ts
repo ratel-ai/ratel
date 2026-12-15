@@ -134,9 +134,9 @@ test("the trace list is the same from both stores", { skip }, async () => {
     { ...WINDOW, environments: ["prod"] },
     { ...WINDOW, minDurationMs: 150 },
     { ...WINDOW, minTokens: 10, maxCostUsd: 1 },
-    { ...WINDOW, unifiedRunStatus: true, errorOnly: true },
-    { ...WINDOW, unifiedRunStatus: true, minCostUsd: 0.01, tool: "git" },
-    { ...WINDOW, unifiedRunStatus: true, maxDurationMs: 250, services: ["svc-a", "svc-b"] },
+    { ...WINDOW, byRun: true, errorOnly: true },
+    { ...WINDOW, byRun: true, minCostUsd: 0.01, tool: "git" },
+    { ...WINDOW, byRun: true, maxDurationMs: 250, services: ["svc-a", "svc-b"] },
     { ...WINDOW, traces: { models: ["m-a"] } },
     { ...WINDOW, traces: { status: "failed" } },
     { ...WINDOW, traces: { services: ["svc-b"], without: ["user", "task"] } },
@@ -203,8 +203,8 @@ test("the span list, the facets and the aggregates are the same from both stores
     { ...WINDOW, services: ["svc-a"] },
     { ...WINDOW, services: ["svc-a"], statuses: [2], tool: "bash" },
     { ...WINDOW, scope: "root", environments: ["prod"] },
-    { ...WINDOW, unifiedRunStatus: true },
-    { ...WINDOW, unifiedRunStatus: true, models: ["m-a"], errorOnly: true },
+    { ...WINDOW, byRun: true },
+    { ...WINDOW, byRun: true, models: ["m-a"], errorOnly: true },
     { ...WINDOW, task: "task-1" },
   ];
   for (const options of facetCases) {
@@ -242,10 +242,10 @@ test("the span list, the facets and the aggregates are the same from both stores
 test("the trace aggregates and the KPIs are the same from both stores", { skip }, async () => {
   const cases: (ListTracesOptions & typeof WINDOW)[] = [
     WINDOW,
-    { ...WINDOW, unifiedRunStatus: true },
+    { ...WINDOW, byRun: true },
     { ...WINDOW, rootName: "agent", services: ["svc-a", "svc-b"] },
     { ...WINDOW, traces: { status: "ok" } },
-    { ...WINDOW, summaryWindow: true, unifiedRunStatus: true, errorOnly: true },
+    { ...WINDOW, summaryWindow: true, byRun: true, errorOnly: true },
   ];
   for (const options of cases) {
     await same(`getTraceAggregates ${JSON.stringify(options)}`, () =>
@@ -257,9 +257,7 @@ test("the trace aggregates and the KPIs are the same from both stores", { skip }
   }
   for (const window of [WINDOW, { since: UNTIL, until: new Date(Date.UTC(2026, 11, 4)) }]) {
     await same("getTraceKpis", () => getTraceKpis(P, window, db));
-    await same("getTraceKpis unified", () =>
-      getTraceKpis(P, { ...window, unifiedRunStatus: true }, db),
-    );
+    await same("getTraceKpis by run", () => getTraceKpis(P, { ...window, byRun: true }, db));
     await same("getTraceDailyAggregates", () => getTraceDailyAggregates(P, window, db));
     await same("getTraceKpisFromSummaries", () => getTraceKpisFromSummaries(P, window, db));
     await same("getTraceDailyAggregatesFromSummaries", () =>

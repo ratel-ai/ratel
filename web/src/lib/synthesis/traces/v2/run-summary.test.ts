@@ -87,7 +87,7 @@ test("steps read in start order: model calls, tool calls and searches, each with
   assert.equal(summary.contentCaptured, false);
 });
 
-test("failures are marked on their step with the error type, and any failure fails the run", () => {
+test("failures are marked on their step with the error type, and a failed last model call fails the run", () => {
   const summary = buildRunSummary([
     root,
     span({
@@ -276,20 +276,19 @@ test("any other root's prompt still comes after the first model call's", () => {
   assert.equal(runAsk([plainRoot, call]), "Name this workflow");
 });
 
-test("unifiedRunStatus: the shared rule decides, so a recovered tool failure leaves the run completed", () => {
+test("the shared rule decides, so a recovered tool failure leaves the run completed", () => {
   const spans = [
     root,
     span({ spanId: "m1", at: 10, spanClass: "llm_call", model: "gpt-5" }),
     span({ spanId: "t1", at: 20, spanClass: "tool", name: "execute_tool lookup", statusCode: 2 }),
     span({ spanId: "m2", at: 30, spanClass: "llm_call", model: "gpt-5" }),
   ];
-  assert.equal(buildRunSummary(spans).status, "failed", "off: any failed span fails the run");
-  const unified = buildRunSummary(spans, undefined, null, { unifiedRunStatus: true });
-  assert.equal(unified.status, "completed");
-  assert.equal(unified.totals.failedSpans, 1);
+  const summary = buildRunSummary(spans);
+  assert.equal(summary.status, "completed");
+  assert.equal(summary.totals.failedSpans, 1);
 });
 
-test("unifiedRunStatus: a failed last model call, a failed root or a failed reported outcome fail the run", () => {
+test("a failed last model call, a failed root or a failed reported outcome fail the run", () => {
   const lastCallFailed = [
     root,
     span({ spanId: "m1", at: 10, spanClass: "llm_call" }),
@@ -301,23 +300,17 @@ test("unifiedRunStatus: a failed last model call, a failed root or a failed repo
   ];
   const rootError = [{ ...root, statusCode: 2 }];
   for (const spans of [lastCallFailed, reportedFailed, rootError]) {
-    assert.equal(
-      buildRunSummary(spans, undefined, null, { unifiedRunStatus: true }).status,
-      "failed",
-    );
+    assert.equal(buildRunSummary(spans).status, "failed");
   }
 });
 
-test("unifiedRunStatus: an earlier failed model call the agent retried does not fail the run", () => {
+test("an earlier failed model call the agent retried does not fail the run", () => {
   const spans = [
     root,
     span({ spanId: "m1", at: 10, spanClass: "llm_call", statusCode: 2 }),
     span({ spanId: "m2", at: 30, spanClass: "llm_call" }),
   ];
-  assert.equal(
-    buildRunSummary(spans, undefined, null, { unifiedRunStatus: true }).status,
-    "completed",
-  );
+  assert.equal(buildRunSummary(spans).status, "completed");
 });
 
 /** A run whose first call answered and whose last call was cut off: the history holds a reply. */

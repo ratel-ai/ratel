@@ -11,12 +11,10 @@ import { loadTurnView } from "@/lib/views/traces/turn-view";
  */
 export async function loadPanelTurn({
   projectId,
-  organization,
   search,
   operation,
 }: {
   projectId: string;
-  organization: Parameters<typeof loadTurnView>[2];
   search: Readonly<Record<string, string | string[] | undefined>>;
   operation: string;
 }): Promise<PanelTurn | null> {
@@ -26,7 +24,7 @@ export async function loadPanelTurn({
     operation,
     distinctId: `project:${projectId}`,
     fallback: null,
-    load: () => loadTurnView(projectId, peek.turnId, organization, peek.eventId),
+    load: () => loadTurnView(projectId, peek.turnId, peek.eventId),
   });
   return {
     id: peek.turnId,

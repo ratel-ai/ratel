@@ -84,7 +84,7 @@ const BY_START: [string, ListTracesOptions][] = [
   ["the window by the rollup's start", { ...WINDOW, summaryWindow: true }],
   ["a root name", { ...WINDOW, rootName: "checkout" }],
   ["failed only", { ...WINDOW, errorOnly: true }],
-  ["failed only, by the run rule", { ...WINDOW, errorOnly: true, unifiedRunStatus: true }],
+  ["failed only, by the run rule", { ...WINDOW, errorOnly: true, byRun: true }],
   ["a span name and a model", { ...WINDOW, spanName: "chat", model: "model-b" }],
   ["an experiment arm", { ...WINDOW, experiment: "exp", arm: "b" }],
   ["a status facet", { ...WINDOW, statuses: [2] }],

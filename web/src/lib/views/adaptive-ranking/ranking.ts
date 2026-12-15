@@ -400,44 +400,7 @@ export function rankingVerdict(view: BoostView): { better: number; worse: number
   return view.online.fromTurn !== null ? view.phases["ndcg@5"].online.verdict : view.verdict;
 }
 
-/**
- * What is wrong with one graph, in sentences: tools it lifts that left the
- * catalog, a Cloud graph that stopped keeping up with arriving events, and a
- * comparison that says it hurts too often. Shared by the page and MCP.
- */
-export function rankingWarnings(input: {
-  producer: IntentGraphProducer;
-  updatedAt: Date;
-  /** `kind:capabilityId` of edges with no catalog entry. */
-  missingCapabilities: ReadonlySet<string>;
-  /** The newest learning event from any source, or null. */
-  lastEventAt: Date | null;
-  view: BoostView;
-}): string[] {
-  const warnings: string[] = [];
-  const missingTools = [...input.missingCapabilities]
-    .filter((key) => key.startsWith("tool:"))
-    .map((key) => key.slice(5));
-  if (missingTools.length > 0) {
-    warnings.push(
-      `It lifts ${missingTools.length === 1 ? "a tool that is" : `${missingTools.length} tools that are`} no longer in your catalog (${missingTools.join(", ")}). The agent cannot call ${missingTools.length === 1 ? "it" : "them"}; they leave the graph as new traffic replaces them.`,
-    );
-  }
-  if (
-    input.producer === "cloud" &&
-    input.lastEventAt !== null &&
-    input.lastEventAt.getTime() - input.updatedAt.getTime() > STALE_GRAPH_MS
-  ) {
-    warnings.push(
-      "The graph has not caught up with recent searches. Events are arriving but it stopped updating; tell us if this persists.",
-    );
-  }
-  const boostWarning = buildBoostWarning(rankingVerdict(input.view));
-  if (boostWarning) warnings.push(boostWarning);
-  return warnings;
-}
-
-/** One warning with `cloud-ranking-catalog-drift` on (RC-721): a sentence, and the tools it counts kept apart. */
+/** One warning of a graph (RC-721): a sentence, and the tools it counts kept apart. */
 export interface RankingWarning {
   id: "gone_tools" | "no_catalog" | "stale" | "boost";
   text: string;
@@ -451,10 +414,11 @@ export interface RankingWarning {
 export const WARNING_TOOLS_SHOWN = 10;
 
 /**
- * `rankingWarnings` under the catalog-drift rule (./catalog-drift.ts): only
- * tools a published catalog dropped and the agent stopped calling count, a
- * project with no catalog is asked to send one, and the tool list is kept
- * out of the sentence.
+ * What is wrong with one graph, shared by the page and MCP: tools it lifts that left the catalog
+ * under the catalog-drift rule (./catalog-drift.ts: only tools a published catalog dropped and the
+ * agent stopped calling count, a project with no catalog is asked to send one, and the tool list
+ * is kept out of the sentence), a Cloud graph that stopped keeping up with arriving events, and a
+ * comparison that says it hurts too often.
  */
 export function rankingWarningItems(input: {
   producer: IntentGraphProducer;

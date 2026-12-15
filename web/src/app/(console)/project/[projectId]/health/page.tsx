@@ -26,14 +26,11 @@ import {
   isRestrictedBySupportSession,
 } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
-import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
-import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import {
   type InferredToolShare,
   loadInferredToolShare,
   toolCallsInferred,
 } from "@/lib/readings/trace-signals/inferred-tools-query";
-import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { type PartialReading, partialReading } from "@/lib/readings/trace-signals/partial-reading";
 import { loadPartialFacts } from "@/lib/readings/trace-signals/partial-reading-query";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
@@ -52,10 +49,6 @@ import {
 } from "@/lib/views/health/hallucinations/rate-card";
 import { importIssues } from "@/lib/views/health/import-issues";
 import { turnsPerIssue } from "@/lib/views/health/issue-examples";
-import {
-  sessionIssueAgentEnabled,
-  sessionIssueReadsEnabled,
-} from "@/lib/views/health/issue-judge/gate";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
 import { healthReportHref } from "@/lib/views/health/report-href";
@@ -64,13 +57,6 @@ import {
   type TaskCompletionCard,
 } from "@/lib/views/health/root-causes/completion-card";
 import { issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
-import {
-  healthOneIssueListEnabled,
-  issueArchiveEnabled,
-  sessionIssueCoverageEnabled,
-  sessionIssuesEnabled,
-  sessionIssueWaitsEnabled,
-} from "@/lib/views/health/session-issues/gate";
 import {
   loadOneIssueList,
   type OneIssueListModel,
@@ -135,30 +121,13 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const importsSlot = editionUi?.HealthImports;
   // What content the traces hold (ADR-0020); null with an unreadable profile, and the page reads as a chat.
   const profile = await projectProfileFor(project.id);
-  // healthFixedWindow (RP-1800): a failed or held import shows as an issue (RP-1802).
-  const fixedWindow = await healthFixedWindowOn({
-    organizationId: organization.id,
-    projectId: project.id,
-  });
-  // Behind `sessionIssues`: its own issues and the session issues in one
-  // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
+  // Its own issues and the session issues in one list, in place of its two sections. A failed
+  // read shows the two sections.
   const oneListRead = loadOrFallback<OneIssueListModel | null>({
     operation: "agent_health_one_issue_list",
     distinctId,
     fallback: null,
-    load: async () =>
-      (await healthOneIssueListEnabled(organization)) && (await sessionIssuesEnabled(organization))
-        ? loadOneIssueList({
-            projectId: project.id,
-            organization,
-            windowDays,
-            skipWaits: await sessionIssueWaitsEnabled(organization),
-            coverage: await sessionIssueCoverageEnabled(organization),
-            archive: await issueArchiveEnabled(organization),
-            reads: await sessionIssueReadsEnabled(organization),
-            agentWork: await sessionIssueAgentEnabled(organization),
-          })
-        : null,
+    load: () => loadOneIssueList({ projectId: project.id, organization, windowDays }),
   });
   const [
     loaded,
@@ -190,10 +159,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
               ...(source ? { source } : {}),
             },
             process.env.NODE_ENV,
-            {
-              getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
-              fixedWindowOn: async () => fixedWindow,
-            },
+            { getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }) },
           ),
         ),
     }),
@@ -218,41 +184,30 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           loadFixes({ projectId: project.id, organization, topics: false }),
         ),
     }),
-    // Behind `sentimentAnalysis`, with the Root cause analysis it leads to. A failed read hides the row.
+    // Task completion, with the Root cause analysis it leads to. A failed read hides the row.
     loadOrFallback<TaskCompletionCard | null>({
       operation: "agent_health_task_completion",
       distinctId,
       fallback: null,
-      load: async () =>
-        (await sentimentAnalysisEnabled(organization))
-          ? loadTaskCompletionCard(project.id, windowDays)
-          : null,
+      load: () => loadTaskCompletionCard(project.id, windowDays),
     }),
-    // Behind `hallucinationDetection`, beside task completion. A failed read hides the tile.
+    // The hallucination rate, beside task completion. A failed read hides the tile.
     loadOrFallback<HallucinationRateCard | null>({
       operation: "agent_health_hallucination_rate",
       distinctId,
       fallback: null,
-      load: async () =>
-        (await hallucinationDetectionEnabled(organization))
-          ? loadHallucinationRateCard(project.id, windowDays)
-          : null,
+      load: () => loadHallucinationRateCard(project.id, windowDays),
     }),
-    // Behind `sessionIssues`: off, nothing is read. A failed or timed-out read hides the row, never the Summary.
-    // The one list shown in its place reads the same events: then this row is not read.
+    // A failed or timed-out read hides the row, never the Summary. The one list shown in its
+    // place reads the same events: then this row is not read.
     loadOrFallback<SessionIssuesSummaryModel | null>({
       operation: "agent_health_session_issues_row",
       distinctId,
       fallback: null,
       load: async () =>
-        (await sessionIssuesEnabled(organization)) && !oneListShown(await oneListRead)
-          ? loadSessionIssuesSummary({
-              projectId: project.id,
-              windowDays,
-              skipWaits: await sessionIssueWaitsEnabled(organization),
-              coverage: await sessionIssueCoverageEnabled(organization),
-            })
-          : null,
+        oneListShown(await oneListRead)
+          ? null
+          : loadSessionIssuesSummary({ projectId: project.id, windowDays }),
     }),
     // Root cause analysis, opened over this page from task completion: read only then.
     rootCauseQuery
@@ -263,22 +218,18 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
             model: unavailableSentimentPage(project.id, windowDays, rootCauseQuery),
             turn: null,
           },
-          load: async () =>
-            (await sentimentAnalysisEnabled(organization))
-              ? {
-                  model: await loadRootCauses({
-                    projectId: project.id,
-                    windowDays,
-                    query: rootCauseQuery,
-                  }),
-                  turn: await loadPanelTurn({
-                    projectId: project.id,
-                    organization,
-                    search,
-                    operation: "agent_health_root_cause_turn",
-                  }),
-                }
-              : null,
+          load: async () => ({
+            model: await loadRootCauses({
+              projectId: project.id,
+              windowDays,
+              query: rootCauseQuery,
+            }),
+            turn: await loadPanelTurn({
+              projectId: project.id,
+              search,
+              operation: "agent_health_root_cause_turn",
+            }),
+          }),
         })
       : null,
     oneListRead,

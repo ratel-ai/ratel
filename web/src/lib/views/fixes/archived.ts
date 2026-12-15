@@ -12,7 +12,7 @@ import { FIX_KIND_LABELS } from "./kinds";
 import { sessionFixTitles, sessionIssueFixKind } from "./session-issues";
 
 /**
- * Fixes' "Archived" list (`sessionIssues`): the fixes a person archived, of every kind, each with
+ * Fixes' "Archived" list: the fixes a person archived, of every kind, each with
  * what "Put back" posts. A drafted change or a rewrite that a newer reading replaced is left out:
  * it cannot be put back, and the newer one is on the list.
  */
@@ -42,7 +42,6 @@ const iso = (value: unknown): string | null => {
 export async function loadArchivedFixes(
   projectId: string,
   db: BoundReadDb = getDb(),
-  options: { agentFixes?: boolean } = {},
 ): Promise<ArchivedFix[]> {
   const [sessions, drafts, rewrites, agentFixes] = await Promise.all([
     listArchivedSessionIssues(projectId, db),
@@ -68,8 +67,8 @@ export async function loadArchivedFixes(
       order by p.updated_at desc
       limit ${ARCHIVED_FIXES_READ}
     `),
-    // The Project Agent's archived fixes (`sessionIssueModel`): asked only with the switch on.
-    options.agentFixes ? readAgentFixes(projectId, db, { archived: true }) : Promise.resolve([]),
+    // The Project Agent's archived fixes.
+    readAgentFixes(projectId, db, { archived: true }),
   ]);
   const fixes: ArchivedFix[] = [];
   for (const archived of sessions) {

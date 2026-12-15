@@ -22,7 +22,7 @@ const ROW = "flex h-8 items-center gap-2 text-ui";
 
 /**
  * What the window's tasks came to, beside the score: a bar where only what went wrong has a
- * color, the count of each status, and the hallucinations when detection is on. The statuses that
+ * color, the count of each status, and the hallucinations when they could be read. The statuses that
  * need explaining open Root cause analysis, a panel, narrowed to them.
  */
 export function TaskStrip({
@@ -30,9 +30,9 @@ export function TaskStrip({
   hallucinations,
   windowDays,
 }: {
-  /** `sentimentAnalysis`; null when it is off. */
+  /** What the tasks came to; null when it could not be read. */
   card: TaskCompletionCard | null;
-  /** `hallucinationDetection`; null when it is off. */
+  /** The hallucination rate; null when it could not be read. */
   hallucinations: HallucinationRateCard | null;
   windowDays: TaskCompletionCard["windowDays"];
 }) {

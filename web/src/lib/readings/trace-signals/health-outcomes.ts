@@ -29,8 +29,8 @@ import {
  * - **no self-corrections**: runs where the agent did not correct itself; a
  *   correction it recovered from costs half ({@link RECOVERED_COST});
  * - **tasks finish**: task runs that did not fail, weighted by runs;
- * - **calls work**: OpenTelemetry calls neither failed nor wasted (with
- *   `failedCallsOnly`, calls that did not fail, as the span tools count). The SDK
+ * - **calls work**: OpenTelemetry calls that did not fail, as the span tools and the
+ *   Failed calls tile count (RP-1800): a wasted call that worked is no failure. The SDK
  *   buckets count wasted calls but not calls, and one run can hold dozens
  *   (an MCP session is one run), so an SDK-only project leaves this out.
  *
@@ -108,25 +108,15 @@ function tasks(raw: unknown): PillarReading | null {
   return rate("tasks", failed, runs);
 }
 
-function calls(total: DayBucket, failedCallsOnly: boolean): PillarReading | null {
+function calls(total: DayBucket): PillarReading | null {
   const n = num(total.otel?.calls);
-  const wasted = failedCallsOnly ? 0 : num(total.otel?.wasted);
-  return rate("calls", Math.min(n, num(total.otel?.failedCalls) + wasted), n);
-}
-
-export interface OutcomeOptions {
-  /**
-   * `healthFixedWindow` (RP-1800): calls work counts only the failed calls, the tool calls that
-   * ended in an error, as the span tools and the Failed calls tile do. Off, wasted calls count too.
-   */
-  failedCallsOnly?: boolean;
+  return rate("calls", Math.min(n, num(total.otel?.failedCalls)), n);
 }
 
 /** The rates of one reading, over its own window; the ones without enough evidence are left out. */
 export function outcomePillars(
   summary: OutcomeSummary,
   window: { end: Date; days: number },
-  options: OutcomeOptions = {},
 ): PillarReading[] {
   const total = totalOver(summary.daily ?? [], windowDays(window.end, window.days));
   return [
@@ -134,7 +124,7 @@ export function outcomePillars(
     top5(total),
     corrections(summary.selfCorrections),
     tasks(summary.workflows),
-    calls(total, options.failedCallsOnly === true),
+    calls(total),
   ].filter((reading): reading is PillarReading => reading !== null);
 }
 

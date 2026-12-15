@@ -17,7 +17,6 @@ test("a member, a stranger and a support session change nothing; an admin does",
     [scope(null), /^Only organization admins/],
     [{ findProjectScope: async () => null }, /^Only organization admins/],
     [{ isRestricted: async () => true }, /^A support session/],
-    [{ available: async () => false }, /^PII Redaction is not available/],
   ];
   for (const [over, error] of refused) {
     const { deps, saved, observed } = setup(over);
@@ -83,7 +82,6 @@ function setup(over: Partial<PiiActionDeps> = {}) {
   const deps = {
     ...scope("admin"),
     isRestricted: async () => false,
-    available: async () => true,
     save: async (...args: unknown[]) => {
       saved.push(args);
     },

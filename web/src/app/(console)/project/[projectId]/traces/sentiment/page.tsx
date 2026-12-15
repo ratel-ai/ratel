@@ -25,11 +25,10 @@ type SentimentAnalysisPageProps = {
 
 /**
  * Traces, Sentiment analysis (RC-357): how people took the agent's work, by
- * task status, cause, intent and day. 404 unless `sentimentAnalysis`
- * is on for the project's organization. Window and filters live in the URL.
+ * task status, cause, intent and day. 404 without a database. Window and
+ * filters live in the URL.
  *
- * Owned (ADR-0004): the project comes from the console scope, and the switch is
- * the core's `sentimentAnalysis` (`FF_SENTIMENT_ANALYSIS`), off by default.
+ * Owned (ADR-0004): the project comes from the console scope.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
@@ -85,7 +84,6 @@ async function SentimentAnalysisPageContent({ params, searchParams }: SentimentA
     : null;
   const turn = await loadPanelTurn({
     projectId: project.id,
-    organization,
     search,
     operation: "sentiment_turn",
   });

@@ -146,7 +146,6 @@ const EMAIL = "ana.rios@example.com";
 const redaction = () =>
   createPiiIngest({
     settings: async () => ({ ...DEFAULT_PII_SETTINGS, enabled: true, salt: "project-salt" }),
-    available: async () => true,
     now: Date.now,
     secret: () => "test-secret",
   });

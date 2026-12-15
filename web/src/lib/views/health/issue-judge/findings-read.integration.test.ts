@@ -9,8 +9,8 @@ import { sessionIssueFindings } from "./schema";
 import { readIssueFindings } from "./store";
 
 /**
- * The page's read of the issue judge's findings (RC-2068): with `sessionIssueModel` off no finding
- * is read and no row carries one; on, the listed issues' findings come in one query, and only a
+ * The page's read of the issue judge's findings (RC-2068): not asked, no finding
+ * is read and no row carries one; asked, the listed issues' findings come in one query, and only a
  * finding whose cause passed its check is shown.
  */
 
@@ -19,7 +19,7 @@ const NOW = new Date(ANCHOR_MS);
 const QUERY: ProblemsQuery = { ...DEFAULT_PROBLEMS_QUERY, days: 30 };
 const COUNTS = { withAnswered: 20, withYes: 17, withoutAnswered: 20, withoutYes: 2 };
 
-test("findings are read only with the switch on, in one query, and only a checked one shows", async () => {
+test("findings are read only when asked, in one query, and only a checked one shows", async () => {
   const { client, db } = await setupDb();
   await insertProblemsDemo(client, PROJECT_ID, buildProblemsDemo({ anchorMs: ANCHOR_MS }).events);
   const before = await readProblemsPage(db, { projectId: PROJECT_ID, query: QUERY, now: NOW });

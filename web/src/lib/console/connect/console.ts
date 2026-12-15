@@ -21,7 +21,6 @@ export interface ConnectConsoleDeps {
   currentUserId(): Promise<string | null>;
   /** A support session: no credential is minted or handed out in one. */
   actingAs(): Promise<unknown>;
-  enabledFor(project: ConnectProject): Promise<boolean>;
   /** Why the organization may not be given a new key now, or null (`api-key-creation.ts`). */
   keyCreationRefusal(organizationId: string, projectId: string): Promise<string | null>;
   insert(input: NewConnectGrant): Promise<ConnectGrant>;
@@ -39,8 +38,6 @@ export type MintConnectCodeState =
   | { ok: true; code: string; expiresAt: string }
   | { ok: false; error: string };
 
-const UNAVAILABLE = "Connecting an agent is not available for this project.";
-
 /**
  * A single-use code for this project, good for 15 minutes; only its hash is kept, with the scopes
  * its key gets (`access`: what the person allowed beyond sending traces).
@@ -53,7 +50,6 @@ export async function mintConnectCode(
   if (await deps.actingAs()) return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   const scope = typeof projectId === "string" ? await deps.findScope(projectId) : null;
   if (!scope) return { ok: false, error: "Project not found." };
-  if (!(await deps.enabledFor(scope.project))) return { ok: false, error: UNAVAILABLE };
   const refusal = await deps.keyCreationRefusal(scope.project.organizationId, scope.project.id);
   if (refusal) return { ok: false, error: refusal };
 
@@ -132,7 +128,6 @@ export async function decideConnectDevice(
 
   const scope = typeof input.projectId === "string" ? await deps.findScope(input.projectId) : null;
   if (!scope) return { ok: false, error: "Project not found." };
-  if (!(await deps.enabledFor(scope.project))) return { ok: false, error: UNAVAILABLE };
   const refusal = await deps.keyCreationRefusal(scope.project.organizationId, scope.project.id);
   if (refusal) return { ok: false, error: refusal };
   const device = await deps.findPendingDevice(userCode, now);
@@ -153,8 +148,8 @@ export async function decideConnectDevice(
 }
 
 export interface CreateAndApproveDeps extends ConnectConsoleDeps {
-  /** Whether `agentConnect` is on for the organization the project would go to. */
-  organizationEnabled(organizationId: string): Promise<boolean>;
+  /** Whether the signed-in person is a member of the organization the project would go to. */
+  isMember(organizationId: string): Promise<boolean>;
   /** The console's project creation (name rules, plan cap, refusals), with no key. */
   createProject(input: {
     name: string;
@@ -175,8 +170,8 @@ export async function createProjectAndApproveDevice(
   const userCode = parseUserCode(input?.userCode);
   if (!userCode) return { ok: false, error: "That is not a device code. It looks like WDJB-MJHT." };
   const organizationId = typeof input.organizationId === "string" ? input.organizationId : "";
-  if (!organizationId || !(await deps.organizationEnabled(organizationId))) {
-    return { ok: false, error: UNAVAILABLE };
+  if (!organizationId || !(await deps.isMember(organizationId))) {
+    return { ok: false, error: "Organization not found." };
   }
   if (!(await deps.findPendingDevice(userCode, deps.now()))) {
     return { ok: false, error: NOT_WAITING };

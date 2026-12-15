@@ -15,7 +15,6 @@ import {
 import type { PiiDetector, PiiPolicy } from "@/lib/ingest/pii/types";
 import { isLocalEnvironment } from "@/lib/platform/environment";
 import { getLogger } from "@/lib/platform/logger";
-import { piiRedactionDecided } from "@/lib/platform/pii-redaction-flag";
 import { reportServerException } from "@/lib/platform/telemetry";
 
 /** How long a project's choice is kept: a change takes effect within it. */
@@ -34,10 +33,8 @@ export interface PiiBatchReport {
 }
 
 export interface PiiIngestDeps {
-  /** The project's row; null when it never chose. */
+  /** The project's row; null when it never chose. It rejects when the row cannot be read. */
   settings(projectId: string): Promise<StoredPiiSettings | null>;
-  /** The `piiRedaction` switch for the project. It rejects when the switch cannot be read. */
-  available(projectId: string): Promise<boolean>;
   now(): number;
   /**
    * The deployment's secret for hashed tokens (TRACE_SIGNALS_HASH_SALT, as the turn ledger). Null
@@ -61,8 +58,6 @@ const logger = getLogger("ingest/pii");
  */
 export const piiIngest = createPiiIngest({
   settings: (projectId) => loadPiiSettings(projectId),
-  // Not `piiRedactionOn`: a switch that cannot be read is not "off" here.
-  available: (projectId) => piiRedactionDecided({ projectId }),
   now: Date.now,
   secret: () => piiHashSecret(),
   report: ({ projectId, signal, found, failed, types, ms }) =>
@@ -99,8 +94,7 @@ export function createPiiIngest(deps: PiiIngestDeps) {
 
   /**
    * Whether the project redacts. Its raw request body must then not be kept. Throws when the
-   * switch or the choice cannot be read: a batch is not stored without knowing, and a failed read
-   * is not kept.
+   * choice cannot be read: a batch is not stored without knowing, and a failed read is not kept.
    */
   async function enabled(projectId: string): Promise<boolean> {
     return (await policy(projectId)) !== null;
@@ -175,11 +169,11 @@ export function createPiiIngest(deps: PiiIngestDeps) {
     const now = deps.now();
     const known = kept.get(projectId);
     if (known && now - known.at < POLICY_MS) return known.policy;
-    let made: PiiPolicy | null = null;
-    if (await deps.available(projectId)) {
-      const settings = await deps.settings(projectId);
-      if (settings?.enabled) made = policyOf(settings, piiHashKey(settings.salt, deps.secret()));
-    }
+    // A read that throws is not kept: the batch is not stored, and the next one asks again.
+    const settings = await deps.settings(projectId);
+    const made = settings?.enabled
+      ? policyOf(settings, piiHashKey(settings.salt, deps.secret()))
+      : null;
     kept.set(projectId, { policy: made, at: now });
     return made;
   }

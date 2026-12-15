@@ -49,7 +49,6 @@ function deps(over: Partial<ConnectConsoleDeps> = {}) {
     findScope: async (id) => (id === PROJECT.id ? { project: PROJECT, userId: "user_1" } : null),
     currentUserId: async () => "user_1",
     actingAs: async () => null,
-    enabledFor: async () => true,
     keyCreationRefusal: async () => null,
     insert: async (input) => {
       inserted.push(input);
@@ -97,10 +96,9 @@ test("a code minted to push sandboxes keeps the push scopes for its key", async 
   ]);
 });
 
-test("no code without the project, the switch, a key allowance, or in a support session", async () => {
+test("no code without the project, a key allowance, or in a support session", async () => {
   const cases: [Partial<ConnectConsoleDeps>, string | RegExp][] = [
     [{ findScope: async () => null }, "Project not found."],
-    [{ enabledFor: async () => false }, /not available/],
     [{ keyCreationRefusal: async () => "New keys later." }, "New keys later."],
     [{ actingAs: async () => ({ readOnly: false }) }, SUPPORT_SESSION_RESTRICTED_MESSAGE],
   ];
@@ -174,11 +172,6 @@ test("no approval for a project out of reach, a device not waiting, or in a supp
     deps({ actingAs: async () => ({}) }).d,
   );
   assert.deepEqual(support, { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE });
-  const off = await decideConnectDevice(
-    { userCode: "WDJB-MJHT", decision: "approve", projectId: PROJECT.id },
-    deps({ enabledFor: async () => false }).d,
-  );
-  assert.equal(off.ok, false);
 });
 
 test("a new project is made and the device approved for it in one step", async () => {
@@ -188,7 +181,7 @@ test("a new project is made and the device approved for it in one step", async (
     { userCode: "wdjb-mjht", name: "Shop agent", organizationId: PROJECT.organizationId },
     {
       ...d,
-      organizationEnabled: async (id) => id === PROJECT.organizationId,
+      isMember: async (id) => id === PROJECT.organizationId,
       createProject: async (input) => {
         made.push(input);
         return { ok: true, id: PROJECT.id };
@@ -207,11 +200,11 @@ test("a new project is made and the device approved for it in one step", async (
   ]);
 });
 
-test("no project is made for a device not waiting, an organization that is off, or a support session", async () => {
+test("no project is made for a device not waiting, an organization the person is not in, or a support session", async () => {
   const made: unknown[] = [];
   const base = {
     ...deps().d,
-    organizationEnabled: async () => true,
+    isMember: async () => true,
     createProject: async (input: { name: string; organizationId: string }) => {
       made.push(input);
       return { ok: true as const, id: PROJECT.id };
@@ -220,11 +213,11 @@ test("no project is made for a device not waiting, an organization that is off, 
   const input = { userCode: "WDJB-MJHT", name: "Shop agent", organizationId: "org" };
   const gone = await createProjectAndApproveDevice({ ...input, userCode: "BCDF-GHJK" }, base);
   assert.equal(gone.ok, false);
-  const off = await createProjectAndApproveDevice(input, {
+  const outside = await createProjectAndApproveDevice(input, {
     ...base,
-    organizationEnabled: async () => false,
+    isMember: async () => false,
   });
-  assert.equal(off.ok, false);
+  assert.deepEqual(outside, { ok: false, error: "Organization not found." });
   const support = await createProjectAndApproveDevice(input, {
     ...base,
     actingAs: async () => ({}),

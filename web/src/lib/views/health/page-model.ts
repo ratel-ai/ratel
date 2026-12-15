@@ -22,7 +22,6 @@ import {
   type DismissedSignal,
   isDismissable,
 } from "@/lib/readings/trace-signals/dismiss";
-import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { SCORE_TREND_READINGS } from "@/lib/readings/trace-signals/health-score";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import {
@@ -119,8 +118,6 @@ export interface PageModelDeps {
   /** Model-written workflow names; the page falls back to tool-order names without them. */
   getLabels: (projectId: string) => Promise<WorkflowLabels>;
   getInsights: (projectId: string) => Promise<WorkflowInsights | null>;
-  /** `healthFixedWindow` for the project (RP-1800); off when absent. */
-  fixedWindowOn: (projectId: string) => Promise<boolean>;
   /** The detectors over one window, as the signal job runs them (`computeSignals`). */
   computeWindow: (
     projectId: string,
@@ -291,8 +288,8 @@ async function withUnknownToolStandings(
 }
 
 /**
- * The detectors over the shown window (`healthFixedWindow`), or null when they could not finish:
- * a time budget or a failed read logs, and the page falls back to the stored issues.
+ * The detectors over the shown window (RP-1800), or null when they could not finish: a time
+ * budget or a failed read logs, and the page falls back to the stored issues.
  */
 async function computeFixedWindow(
   projectId: string,
@@ -311,7 +308,6 @@ async function computeFixedWindow(
     const outcome = await deps.computeWindow(projectId, window, {
       now: deps.now,
       timeBudgetMs: FIXED_WINDOW_BUDGET_MS,
-      fixedWindow: true,
       ...(source ? { source } : {}),
     });
     return { outcome, days, computedAt: deps.now() };
@@ -344,18 +340,15 @@ export async function loadHealthPageModel(
   }: {
     projectId: string;
     windowDays: WindowDays;
-    /**
-     * With `healthFixedWindow` on, the window the figures read; absent, the last `windowDays`
-     * up to now. Ignored with the flag off.
-     */
+    /** The window the figures read; absent, the last `windowDays` up to now. */
     range?: { since: Date; until: Date };
     lowConfidenceFloor?: number;
     /** What the project is (RTL-410, `projectProfileFor`); null when unreadable. */
     profile?: ReadProfile | null;
     /**
      * One source of the project (FCI-83). The detectors then run over the shown window on that
-     * source's turns alone, whatever `healthFixedWindow` says, and the score has no history (the
-     * stored scores are the whole project's). Absent, the whole project, as before.
+     * source's turns alone, and the score has no history (the stored scores are the whole
+     * project's). Absent, the whole project.
      */
     source?: TurnSourceFilter;
   },
@@ -369,7 +362,6 @@ export async function loadHealthPageModel(
     now: () => new Date(),
     getLabels: (id) => workflowLabelsFor(id, db),
     getInsights: (id) => insightsFor(id, db),
-    fixedWindowOn: (id) => healthFixedWindowOn({ projectId: id }),
     computeWindow: (id, window, options) => computeSignals(id, window, options),
     ...overrides,
   };
@@ -414,17 +406,13 @@ export async function loadHealthPageModel(
   }
 
   const bySource = hasSource(source);
-  const fixedWindow = await deps.fixedWindowOn(projectId);
   const until = range?.until ?? now;
-  const fixed =
-    fixedWindow || bySource
-      ? await computeFixedWindow(
-          projectId,
-          { since: range?.since ?? new Date(until.getTime() - windowDays * DAY_MS), until },
-          deps,
-          bySource ? source : undefined,
-        )
-      : null;
+  const fixed = await computeFixedWindow(
+    projectId,
+    { since: range?.since ?? new Date(until.getTime() - windowDays * DAY_MS), until },
+    deps,
+    bySource ? source : undefined,
+  );
   if (bySource && !fixed) throw new SourceReadingError();
   const [limits, rows, names, labels, insights, muted, scoreHistory] = await Promise.all([
     deps.getLimits(projectId),
@@ -491,7 +479,6 @@ export async function loadHealthPageModel(
       ...(lowConfidenceFloor !== undefined ? { lowConfidenceFloor } : {}),
       ...(profile ? { profile } : {}),
       ...(fixed ? { fixedWindow: true } : {}),
-      ...(fixedWindow ? { healthFixedWindow: true } : {}),
       stepsRun: stored,
     },
     now,
@@ -505,9 +492,9 @@ export async function loadHealthPageModel(
   return {
     ...model,
     ...runSpans,
-    // With the flag on, every figure names what it stands on: the shown window when the
-    // detectors ran over it, else the stored run's own window.
-    ...(fixedWindow ? { figureBasis: figureBasisOf(completed) } : {}),
+    // Every figure names what it stands on: the shown window when the detectors ran over it,
+    // else the stored run's own window.
+    figureBasis: figureBasisOf(completed),
     dismissed: dismissedOf(muted, names),
     ...(progress ? { earlyProgress: progress } : {}),
     ...(coverage ? { coverage } : {}),

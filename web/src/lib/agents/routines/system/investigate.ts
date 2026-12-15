@@ -17,7 +17,7 @@ import {
 import { enqueueCauseCheck } from "@/lib/views/health/issue-judge/job";
 
 /**
- * The system routine `investigate_session_issues` (`sessionIssueModel`): the Project Agent's side
+ * The system routine `investigate_session_issues`: the Project Agent's side
  * of the issue investigations that `lib/views/health/issue-judge/investigate.ts` orders after
  * each signal run. It answers whether the agent can run (a model is configured), checks the agent's usage limit, and opens one thread per issue, whose first message
  * tells the agent what to read and to end with `record_issue_finding`. When a thread's run ends,

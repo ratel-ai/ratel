@@ -118,27 +118,13 @@ export function featureEnabled(
 }
 
 /**
- * `featureEnabled`, for a caller to whom "off" and "not known" are not the same: it rejects when
- * the edition's read fails, and a request does not keep it. For a switch whose "off" lets
- * something through that "on" would stop.
- */
-export function featureDecision(
-  flag: CoreFlag,
-  subject: FlagSubject,
-  deps: Partial<FeatureFlagDeps> = {},
-): Promise<boolean> {
-  return decideFeature(flag, subject, deps, { failedReadIsOff: false });
-}
-
-/**
  * One decision, under its own `flag.enabled` span: a request makes it once per flag and subject.
- * A failed read of the edition is off, or rejects for `featureDecision`.
+ * A failed read of the edition is off.
  */
 async function decideFeature(
   flag: CoreFlag,
   subject: FlagSubject,
   deps: Partial<FeatureFlagDeps>,
-  { failedReadIsOff = true }: { failedReadIsOff?: boolean } = {},
 ): Promise<boolean> {
   return timed(
     "flag.enabled",
@@ -161,8 +147,7 @@ async function decideFeature(
       span.setAttribute("flag.source", "edition");
       try {
         return await port.enabled(flag, subject);
-      } catch (error) {
-        if (!failedReadIsOff) throw error;
+      } catch {
         return false;
       }
     },

@@ -46,7 +46,7 @@ export function FixesPage({
   shipped = null,
   taskSimulations = false,
   progress = null,
-  archived = null,
+  archived = [],
   releases = [],
 }: {
   projectId: string;
@@ -60,8 +60,8 @@ export function FixesPage({
   taskSimulations?: boolean;
   /** Where the jobs that find fixes stand; null reads as idle. */
   progress?: SectionProgress | null;
-  /** The archived fixes with "Unarchive" (`sessionIssues`); null when the switch is off: nothing of archiving shows. */
-  archived?: readonly ArchivedFix[] | null;
+  /** The archived fixes with "Unarchive"; empty shows no list. */
+  archived?: readonly ArchivedFix[];
   /** The project's releases, oldest first, for the release filter; empty shows none. */
   releases?: readonly ReleaseMark[];
 }) {
@@ -115,13 +115,13 @@ export function FixesPage({
               evalBadges={evalBadges}
               shipped={shipped}
               taskSimulations={taskSimulations}
-              archive={archived !== null}
+              archive
               releases={releases}
             />
             <SavingsSummary savings={model.stats.savings} />
           </>
         )}
-        {archived ? <ArchivedFixes projectId={projectId} archived={archived} now={now} /> : null}
+        <ArchivedFixes projectId={projectId} archived={archived} now={now} />
       </PageBody>
     </Page>
   );

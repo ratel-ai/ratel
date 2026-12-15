@@ -152,8 +152,7 @@ function rankingGraph(): RankingGraphView {
         state: "pending",
       },
     ]),
-    warnings: [],
-    catalogDrift: null,
+    catalogDrift: { projectId: PROJECT, warnings: [] },
     details: {
       searches: 100,
       estimated: true,
@@ -240,7 +239,7 @@ test("Adaptive ranking leads with whether it is served and one plain headline; t
   assert.doesNotMatch(html, /\u2014/);
 });
 
-test("with catalog drift on, a gone-tool warning is one sentence, its tools behind a toggle, and it can be closed", () => {
+test("a gone-tool warning is one sentence, its tools behind a toggle, and it can be closed", () => {
   const tools = Array.from({ length: 117 }, (_, index) => `mcp__srv__tool_${index}`);
   const html = renderToStaticMarkup(
     inApp(
@@ -252,7 +251,6 @@ test("with catalog drift on, a gone-tool warning is one sentence, its tools behi
         defaultKey: "cloud",
         graph: {
           ...rankingGraph(),
-          warnings: ["the legacy sentence"],
           catalogDrift: {
             projectId: PROJECT,
             warnings: [
@@ -269,7 +267,6 @@ test("with catalog drift on, a gone-tool warning is one sentence, its tools behi
       }),
     ),
   );
-  assert.doesNotMatch(html, /the legacy sentence/, "the flagged view replaces the old callout");
   assert.match(
     html,
     /<p>It lifts 117 tools that are no longer in your catalog and unused for 14 days\.<\/p>/,

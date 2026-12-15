@@ -1344,7 +1344,7 @@
           "maxLength": 200
         },
         "errorOnly": {
-          "description": "Only failed runs: with the unifiedRunStatus switch, runs whose root span or last model call failed; else traces containing an error span.",
+          "description": "Only failed runs: runs whose root span or last model call failed.",
           "type": "boolean"
         },
         "experiment": {
@@ -1406,7 +1406,7 @@
           }
         },
         "minDurationMs": {
-          "description": "Duration at least this, in ms: the run's with the unifiedRunStatus switch, else one span's.",
+          "description": "Duration at least this, in ms: the run's on a run list, the span's on a span list.",
           "type": "number",
           "minimum": 0
         },
@@ -1415,7 +1415,7 @@
           "minimum": 0
         },
         "minTokens": {
-          "description": "Tokens (input plus output) at least this: the run's total with the unifiedRunStatus switch, else one span's.",
+          "description": "Tokens (input plus output) at least this: the run's total on a run list, the span's on a span list.",
           "type": "number",
           "minimum": 0
         },
@@ -1424,7 +1424,7 @@
           "minimum": 0
         },
         "minCostUsd": {
-          "description": "Cost at least this, in USD: the run's total with the unifiedRunStatus switch, else one span's.",
+          "description": "Cost at least this, in USD: the run's total on a run list, the span's on a span list.",
           "type": "number",
           "minimum": 0
         },
@@ -1465,7 +1465,7 @@
         },
         "includeFacets": {
           "default": false,
-          "description": "Also return the available filter values for this window, each with a count: the runs that have it with the unifiedRunStatus switch on, else the spans.",
+          "description": "Also return the available filter values for this window, each with a count of the runs that have it.",
           "type": "boolean"
         },
         "includeDetails": {
@@ -1563,7 +1563,7 @@
           "maxLength": 200
         },
         "errorOnly": {
-          "description": "Only failed runs: with the unifiedRunStatus switch, runs whose root span or last model call failed; else traces containing an error span.",
+          "description": "Only spans with error status.",
           "type": "boolean"
         },
         "experiment": {
@@ -1641,7 +1641,7 @@
           "maxLength": 200
         },
         "errorOnly": {
-          "description": "Only failed runs: with the unifiedRunStatus switch, runs whose root span or last model call failed; else traces containing an error span.",
+          "description": "Only spans with error status.",
           "type": "boolean"
         },
         "experiment": {
@@ -2021,7 +2021,7 @@
           }
         },
         "minDurationMs": {
-          "description": "Duration at least this, in ms: the run's with the unifiedRunStatus switch, else one span's.",
+          "description": "Duration at least this, in ms: the run's on a run list, the span's on a span list.",
           "type": "number",
           "minimum": 0
         },
@@ -2030,7 +2030,7 @@
           "minimum": 0
         },
         "minTokens": {
-          "description": "Tokens (input plus output) at least this: the run's total with the unifiedRunStatus switch, else one span's.",
+          "description": "Tokens (input plus output) at least this: the run's total on a run list, the span's on a span list.",
           "type": "number",
           "minimum": 0
         },
@@ -2039,7 +2039,7 @@
           "minimum": 0
         },
         "minCostUsd": {
-          "description": "Cost at least this, in USD: the run's total with the unifiedRunStatus switch, else one span's.",
+          "description": "Cost at least this, in USD: the run's total on a run list, the span's on a span list.",
           "type": "number",
           "minimum": 0
         },
@@ -2290,7 +2290,7 @@
   {
     "name": "get_run_stats",
     "title": "Run totals for a filtered set",
-    "description": "Totals for the runs that match the list_traces filters, as the Runs page header shows: run count, failed runs (root span error; under unifiedRunStatus also a failed last model call, and runsWithFailedSpan counts runs with any failed span), error rate, p50/p95/p99 duration, tokens, cost, runs per day or hour. Unfiltered: get_trace_health is cheaper. Spend to quote: get_cost_by_day.",
+    "description": "Totals for the runs that match the list_traces filters, as the Runs page header shows: run count, failed runs (root span error or a failed last model call; runsWithFailedSpan counts runs with any failed span), error rate, p50/p95/p99 duration, tokens, cost, runs per day or hour. Unfiltered: get_trace_health is cheaper. Spend to quote: get_cost_by_day.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2322,7 +2322,7 @@
           "maxLength": 200
         },
         "errorOnly": {
-          "description": "Only failed runs: with the unifiedRunStatus switch, runs whose root span or last model call failed; else traces containing an error span.",
+          "description": "Only failed runs: runs whose root span or last model call failed.",
           "type": "boolean"
         },
         "experiment": {
@@ -2384,7 +2384,7 @@
           }
         },
         "minDurationMs": {
-          "description": "Duration at least this, in ms: the run's with the unifiedRunStatus switch, else one span's.",
+          "description": "Duration at least this, in ms: the run's on a run list, the span's on a span list.",
           "type": "number",
           "minimum": 0
         },
@@ -2393,7 +2393,7 @@
           "minimum": 0
         },
         "minTokens": {
-          "description": "Tokens (input plus output) at least this: the run's total with the unifiedRunStatus switch, else one span's.",
+          "description": "Tokens (input plus output) at least this: the run's total on a run list, the span's on a span list.",
           "type": "number",
           "minimum": 0
         },
@@ -2402,7 +2402,7 @@
           "minimum": 0
         },
         "minCostUsd": {
-          "description": "Cost at least this, in USD: the run's total with the unifiedRunStatus switch, else one span's.",
+          "description": "Cost at least this, in USD: the run's total on a run list, the span's on a span list.",
           "type": "number",
           "minimum": 0
         },
@@ -2906,6 +2906,162 @@
     },
     "_meta": {
       "sh.ratel/stage": "insights"
+    }
+  },
+  {
+    "name": "get_session_issues",
+    "title": "Get session issues",
+    "description": "The Session issues page under Agent health: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls, runs with no answer), by group, each with the sessions it hit, its share of the wasted calls, its evidence, its tier (verified, supported, hypothesis), its cause and what was ruled out. No model is called. Filter by group.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "windowDays": {
+          "default": 7,
+          "description": "Days to read: 7, 30 or 90. A window longer than the plan includes falls back to the longest it does.",
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 7
+            },
+            {
+              "type": "number",
+              "const": 30
+            },
+            {
+              "type": "number",
+              "const": 90
+            }
+          ]
+        },
+        "group": {
+          "description": "Only the issues of this group (the result's groups).",
+          "type": "string",
+          "enum": [
+            "errors",
+            "outages",
+            "latency",
+            "cost",
+            "confusion",
+            "repeated_work",
+            "tools"
+          ]
+        },
+        "limit": {
+          "default": 25,
+          "description": "Maximum rows to return (max 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "includeArchived": {
+          "default": false,
+          "description": "Also list the archived issues, apart from the list. They are left out of it either way.",
+          "type": "boolean"
+        }
+      }
+    },
+    "annotations": {
+      "title": "Get session issues",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "insights"
+    }
+  },
+  {
+    "name": "set_issue_archived",
+    "title": "Archive or put back an issue",
+    "description": "Changes something: archive an issue (archived: true) so it leaves the issue list and its Pareto, is kept, and no reading brings it back; or put an archived one back (archived: false). Takes a session issue's id from get_session_issues (kind:subject) or an Agent health issue's (health:<id>). get_session_issues with includeArchived lists the archived ones.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "issueId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 1100,
+          "description": "The issue id: kind:subject from get_session_issues, or health:<id>."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "true archives the issue; false puts it back."
+        }
+      },
+      "required": [
+        "issueId",
+        "archived"
+      ]
+    },
+    "annotations": {
+      "title": "Archive or put back an issue",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "insights"
+    }
+  },
+  {
+    "name": "set_fix_archived",
+    "title": "Archive or put back a fix",
+    "description": "Changes something: archive a fix (archived: true) so it leaves the Fixes list and is kept, or put an archived one back (archived: false). Takes a fix id from list_fixes: session:, craft: or rewrite:. A drafted change or a rewrite a newer reading replaced cannot be put back. list_fixes with includeArchived lists the archived ones.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "fixId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "A fix id from list_fixes (open or archived): session:<id>, craft:<id> or rewrite:<id>."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "true archives the fix; false puts it back."
+        }
+      },
+      "required": [
+        "fixId",
+        "archived"
+      ]
+    },
+    "annotations": {
+      "title": "Archive or put back a fix",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
     }
   },
   {
@@ -3904,7 +4060,7 @@
   {
     "name": "get_flag_status",
     "title": "Feature flag status",
-    "description": "The deployment's feature switches and whether each is on: the eval gate, adaptive ranking's catalog drift and MCP Apps views. A switched-off surface refuses with forbidden and names its switch; an empty result from any other tool means there is no data.",
+    "description": "The deployment's feature switches and whether each is on: the eval gate, MCP Apps views and RQL on ClickHouse. A switched-off surface refuses with forbidden and names its switch; an empty result from any other tool means there is no data.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -7285,7 +7441,7 @@
         },
         "includeArchived": {
           "default": false,
-          "description": "Also list the archived fixes of every kind (sessionIssues), apart from the list, each with the id set_fix_archived puts back.",
+          "description": "Also list the archived fixes of every kind, apart from the list, each with the id set_fix_archived puts back.",
           "type": "boolean"
         }
       }

@@ -141,7 +141,6 @@ function deps(db: Db, over: Partial<FoldJobDeps> = {}): Partial<FoldJobDeps> {
     },
     // These tests fold a few events per pass; batching has its own test.
     minBatch: 0,
-    catalogDriftEnabled: async () => false,
     loadCatalogDriftFacts: (p, now) => loadCatalogDriftFacts(p, now, db),
     ...over,
   };
@@ -189,7 +188,7 @@ async function catalogTool(client: PGlite, entryId: string): Promise<void> {
   );
 }
 
-test("with catalog drift on, a tool the catalog dropped and nobody calls leaves the rebuilt graph", async () => {
+test("a tool the catalog dropped and nobody calls leaves the rebuilt graph", async () => {
   const { client, db } = await setup();
   await catalogTool(client, "gh_run_list");
   await ingest(db, [
@@ -197,10 +196,7 @@ test("with catalog drift on, a tool the catalog dropped and nobody calls leaves 
     ...turn("send the weekly report", "send_email"),
   ]);
 
-  const result = await foldProjectIntentGraph(
-    PROJECT_ID,
-    deps(db, { catalogDriftEnabled: async () => true }),
-  );
+  const result = await foldProjectIntentGraph(PROJECT_ID, deps(db));
 
   assert.equal(result.edgesPruned, 2, "send_email on the merged graph and on the source's own");
   assert.equal(result.clustersPruned, 2);
@@ -209,25 +205,8 @@ test("with catalog drift on, a tool the catalog dropped and nobody calls leaves 
   assert.deepEqual(tools, ["gh_run_list"]);
 });
 
-test("with catalog drift on, a project with no catalog keeps every tool", async () => {
+test("a project with no catalog keeps every tool", async () => {
   const { db } = await setup();
-  await ingest(db, [
-    ...turn("why is the build broken", "gh_run_list"),
-    ...turn("send the weekly report", "send_email"),
-  ]);
-
-  const result = await foldProjectIntentGraph(
-    PROJECT_ID,
-    deps(db, { catalogDriftEnabled: async () => true }),
-  );
-
-  assert.equal(result.edgesPruned, 0);
-  assert.equal(result.clusterCount, 2);
-});
-
-test("with catalog drift off, a dropped tool stays in the graph", async () => {
-  const { client, db } = await setup();
-  await catalogTool(client, "gh_run_list");
   await ingest(db, [
     ...turn("why is the build broken", "gh_run_list"),
     ...turn("send the weekly report", "send_email"),
