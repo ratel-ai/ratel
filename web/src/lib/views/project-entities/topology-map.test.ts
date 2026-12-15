@@ -93,7 +93,7 @@ test("nothing yet is a designed state", () => {
   assert.match(visibleText(none), /No traces yet.*Send traces.*Set up tracing/);
   assert.match(
     visibleText(map(graph, true, "before")),
-    /No traces in the last 7 days.*Show 30 days/,
+    /No traces in the last 7 days.*Set up tracing/,
   );
   // The drawing is a picture and not data: hidden from a screen reader, no text, and it is still.
   assert.match(none, /aria-hidden="true"[^>]*><svg[^>]*data-topology-ghost/);

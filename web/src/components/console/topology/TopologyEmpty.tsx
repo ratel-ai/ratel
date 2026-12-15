@@ -11,7 +11,7 @@ export function TopologyEmpty(at: EmptyWindow) {
       figure={<GhostMap />}
       largeFigure
       {...copy(at)}
-      action={<TracesAction {...at} />}
+      action={<TracesAction />}
     />
   );
 }

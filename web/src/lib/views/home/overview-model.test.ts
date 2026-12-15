@@ -4,23 +4,21 @@ import { buildDashboardModel, type DashboardModel } from "@/lib/synthesis/dashbo
 import {
   buildContextSplit,
   compactCount,
+  DEFAULT_OVERVIEW_WINDOW,
   dailyCounts,
   dailyFailureShares,
   dailyReadings,
   hasTrend,
-  parseOverviewWindow,
+  overviewRangeParam,
   percentChange,
   pointChange,
   pointDelta,
   previousWindow,
 } from "@/lib/views/home/overview-model";
 
-test("parseOverviewWindow accepts 30d and falls back to the week", () => {
-  assert.equal(parseOverviewWindow("30d"), 30);
-  assert.equal(parseOverviewWindow(["30d", "7d"]), 30);
-  assert.equal(parseOverviewWindow("7d"), 7);
-  assert.equal(parseOverviewWindow("90d"), 7);
-  assert.equal(parseOverviewWindow(undefined), 7);
+test("the Overview reads the last 30 days", () => {
+  assert.equal(DEFAULT_OVERVIEW_WINDOW, 30);
+  assert.equal(overviewRangeParam(DEFAULT_OVERVIEW_WINDOW), "30d");
 });
 
 test("previousWindow is the same stretch one window earlier, cut at the same hour", () => {

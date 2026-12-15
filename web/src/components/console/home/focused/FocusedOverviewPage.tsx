@@ -54,7 +54,7 @@ import {
 } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
 import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
-import { type OverviewWindow, parseOverviewWindow } from "@/lib/views/home/overview-model";
+import { DEFAULT_OVERVIEW_WINDOW, type OverviewWindow } from "@/lib/views/home/overview-model";
 import {
   getOverviewBase,
   getOverviewContext,
@@ -89,19 +89,17 @@ type LoadOrganization = LimitOrganization;
 export async function FocusedOverviewPage({
   project,
   organization,
-  range,
   peek,
   offerTour,
   inSupportSession,
 }: {
   project: OverviewProject;
   organization: LoadOrganization;
-  range: string | string[] | undefined;
   peek: string | string[] | undefined;
   offerTour: boolean;
   inSupportSession: boolean;
 }) {
-  const window = parseOverviewWindow(range);
+  const window = DEFAULT_OVERVIEW_WINDOW;
   const now = requestNow();
   const contextOpen = peek === CONTEXT_PEEK;
   const at = { projectId: project.id, window };
