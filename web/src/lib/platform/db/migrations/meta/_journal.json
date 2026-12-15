@@ -1065,6 +1065,13 @@
       "when": 1797289770624,
       "tag": "0151_trace_event_commits",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1797292880874,
+      "tag": "0152_drop_postgres_trace_tables",
+      "breakpoints": true
     }
   ]
 }
