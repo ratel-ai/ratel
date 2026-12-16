@@ -370,3 +370,14 @@ test("the sandbox list opens a sandbox with no ready version: its newest version
   };
   assert.deepEqual(detailArgs(binding.config.detail.args, row), { versionId: "v-failed" });
 });
+
+test("the sandbox views name a version as the console does: its label, then its commit", () => {
+  const list = listBindings.find(({ tool }) => tool === "sandbox_list");
+  const keys = list?.config.columns.map(({ key }) => key) ?? [];
+  assert.ok(keys.indexOf("versions.0.label") >= 0, "the list has the label of the newest version");
+  assert.ok(keys.indexOf("versions.0.label") < keys.indexOf("versions.0.commit"));
+  const detail = detailBindings.find(({ tool }) => tool === "sandbox_get_version");
+  const fields = detail?.config.fields?.map(({ key }) => key) ?? [];
+  assert.ok(fields.indexOf("label") >= 0, "the detail has the label");
+  assert.ok(fields.indexOf("label") < fields.indexOf("git.commit"));
+});
