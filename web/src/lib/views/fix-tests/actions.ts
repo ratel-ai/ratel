@@ -8,8 +8,8 @@ import { testSubjects } from "./subjects";
 /**
  * "Test the fix" (RTL-2304): one action for the fix's panel and the MCP tool `test_fix`. It starts
  * the fix's sandbox test now, or again after a refusal, on the named eval or the one that covers
- * the prompt. A test of the same fix and key that runs or ran is returned as it is: a second click
- * starts nothing. The test never publishes and never approves.
+ * the prompt. A test of the same fix and key that runs is returned as it is: a second click starts
+ * nothing. One that ended or was refused starts again. The test never publishes and never approves.
  */
 
 export type TestFixInput = {

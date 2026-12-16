@@ -108,7 +108,7 @@ export function promptEditOperations(
       domain: "writes",
       title: "Test a fix",
       description:
-        "Start the sandbox test of a prompt edit: one run of a sandbox eval with the base version and one with the proposed version, on the same cases, each pinned for its own runs. This tool changes data: it starts sandbox runs within the project's daily budget. Name the eval, or the eval whose last run read the prompt is used. A test of the same fix and eval that runs or ran is returned as it is. It never publishes or approves: get_fix shows the result, its gates and the next action.",
+        "Start the sandbox test of a prompt edit: one run of a sandbox eval with the base version and one with the proposed version, on the same cases, each pinned for its own runs. This tool changes data: it starts sandbox runs within the project's daily budget. Name the eval, or the eval whose last run read the prompt is used. A test of the same fix and eval that runs is returned as it is; one that ended or was refused starts again. It never publishes or approves: get_fix shows the result, its gates and the next action.",
       keywords: ["test fix", "test prompt edit", "baseline candidate", "sandbox test"],
       scope: "project",
       mutates: true,
