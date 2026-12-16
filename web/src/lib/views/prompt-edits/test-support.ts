@@ -47,6 +47,7 @@ export function failedRuns(
     at: new Date(Date.UTC(2026, 11, 10, i)),
     agentKey: "support-agent",
     prompt: null,
+    matched: null,
     error: `Refund ${100 + i} was issued twice`,
     ...overrides,
   }));

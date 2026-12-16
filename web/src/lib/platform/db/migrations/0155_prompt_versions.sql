@@ -31,7 +31,7 @@ CREATE TABLE "prompt_edit_proposals" (
 	"pattern" text NOT NULL,
 	"summary" text DEFAULT '' NOT NULL,
 	"evidence" jsonb DEFAULT '{}'::jsonb NOT NULL,
-	"verified" boolean DEFAULT false NOT NULL,
+	"version_source" text DEFAULT 'live_at_time' NOT NULL,
 	"status" text DEFAULT 'drafting' NOT NULL,
 	"blocked_reason" text,
 	"pr_url" text,
@@ -42,6 +42,7 @@ CREATE TABLE "prompt_edit_proposals" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "prompt_edit_proposals_target_check" CHECK ("prompt_edit_proposals"."target" in ('catalog', 'code')),
+	CONSTRAINT "prompt_edit_proposals_version_source_check" CHECK ("prompt_edit_proposals"."version_source" in ('sdk', 'text_match', 'live_at_time')),
 	CONSTRAINT "prompt_edit_proposals_status_check" CHECK ("prompt_edit_proposals"."status" in ('drafting', 'ready', 'failed', 'budget_refused', 'published', 'pr_open', 'blocked', 'superseded'))
 );
 --> statement-breakpoint

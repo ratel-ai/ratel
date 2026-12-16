@@ -147,7 +147,7 @@ async function draftGroup(
           failedRuns: group.count,
           windowDays: WINDOW_DAYS,
         },
-        verified: group.verified,
+        versionSource: group.source,
         model: model.model,
         createdBy: deps.actor,
       },

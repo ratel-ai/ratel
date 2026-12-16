@@ -30,6 +30,7 @@ const run = (at: string, error: string, prompt: FailedRun["prompt"] = null): Fai
   at: new Date(at),
   agentKey: null,
   prompt,
+  matched: null,
   error,
 });
 

@@ -541,7 +541,7 @@
       "checkConstraints": {
         "fix_requests_decision_check": {
           "name": "fix_requests_decision_check",
-          "value": "\"fix_requests\".\"decision\" in ('approve', 'input')"
+          "value": "\"fix_requests\".\"decision\" in ('approve', 'input', 'handoff')"
         },
         "fix_requests_status_check": {
           "name": "fix_requests_status_check",
@@ -553,7 +553,7 @@
         },
         "fix_requests_outcome_check": {
           "name": "fix_requests_outcome_check",
-          "value": "\"fix_requests\".\"outcome\" is null or \"fix_requests\".\"outcome\" in ('approved', 'rejected', 'input_given')"
+          "value": "\"fix_requests\".\"outcome\" is null or \"fix_requests\".\"outcome\" in ('approved', 'rejected', 'input_given', 'handed_off')"
         },
         "fix_requests_decided_via_check": {
           "name": "fix_requests_decided_via_check",
@@ -20752,12 +20752,12 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
-        "verified": {
-          "name": "verified",
-          "type": "boolean",
+        "version_source": {
+          "name": "version_source",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": false
+          "default": "'live_at_time'"
         },
         "status": {
           "name": "status",
@@ -20929,6 +20929,10 @@
         "prompt_edit_proposals_target_check": {
           "name": "prompt_edit_proposals_target_check",
           "value": "\"prompt_edit_proposals\".\"target\" in ('catalog', 'code')"
+        },
+        "prompt_edit_proposals_version_source_check": {
+          "name": "prompt_edit_proposals_version_source_check",
+          "value": "\"prompt_edit_proposals\".\"version_source\" in ('sdk', 'text_match', 'live_at_time')"
         },
         "prompt_edit_proposals_status_check": {
           "name": "prompt_edit_proposals_status_check",

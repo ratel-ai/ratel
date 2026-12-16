@@ -10,9 +10,11 @@
 #      Agent health page and of one trace page
 # Ends with PASS or FAIL and stops what it started. Never runs a test suite.
 #
-#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser]
+#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandboxes]
 #
 #   --keep       leave the app and the database up at the end (prints how to stop them)
+#   --sandboxes  turn on local sandboxes: the local Docker provider, evals and a callback address
+#                that a sandbox reaches (development only; never a production setting)
 #   --turns N    turns to seed (default 200: enough for a 30-day health reading)
 #   --no-browser skip step 7 (CI has no agent-browser)
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
@@ -31,6 +33,8 @@ DB_CONTAINER="ratel-verify-$STAMP-$$"
 BROWSER_SESSION="ratel-verify-$$"
 CH_CONTAINER="ratel-verify-ch-$STAMP-$$"
 BROWSER=1
+SANDBOXES=0
+SANDBOX_DEPLOYMENT="verify-$$"
 DEV_PID=""
 STARTED_AT=$(date +%s)
 RESULT="FAIL"
@@ -40,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --turns) TURNS="$2"; shift 2 ;;
     --no-browser) BROWSER=0; shift ;;
+    --sandboxes) SANDBOXES=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -83,11 +88,18 @@ cleanup() {
     echo
     echo "kept: app http://localhost:${WEB_PORT:-?}  database $DB_CONTAINER  clickhouse $CH_CONTAINER"
     echo "stop: kill $DEV_PID; docker rm -f $DB_CONTAINER $CH_CONTAINER; agent-browser --session $BROWSER_SESSION close"
+    if [[ $SANDBOXES == 1 ]]; then
+      echo "      docker rm -f \$(docker ps -aq --filter label=ratel-deployment=$SANDBOX_DEPLOYMENT)"
+    fi
   else
     if [[ $BROWSER == 1 ]]; then agent-browser --session "$BROWSER_SESSION" close >/dev/null 2>&1 || true; fi
     [[ -n $DEV_PID ]] && kill_tree "$DEV_PID"
     docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
     docker rm -f "$CH_CONTAINER" >/dev/null 2>&1 || true
+    # The sandbox VMs of this run (`--sandboxes`): only the ones with this run's deployment label.
+    if [[ $SANDBOXES == 1 ]]; then
+      docker ps -aq --filter "label=ratel-deployment=$SANDBOX_DEPLOYMENT" | xargs docker rm -f >/dev/null 2>&1 || true
+    fi
   fi
   echo
   if [[ $RESULT == PASS && $code == 0 ]]; then
@@ -191,12 +203,30 @@ ok "minted ${MCP_KEY:0:8}… (throwaway, dies with the container)"
 
 step 5/8 "next dev"
 WEB_PORT=$(free_port)
+if [[ $SANDBOXES == 1 ]]; then
+  # Local sandboxes (the local Docker provider, `views/sandboxes`): for development only. The
+  # provider refuses to run when NODE_ENV is production. A sandbox reaches the app on the host
+  # through host.docker.internal. One bundle folder for the web and a worker, when one runs apart.
+  export SANDBOX_PROVIDER=local-docker
+  export SANDBOX_DEPLOYMENT_ID="$SANDBOX_DEPLOYMENT"
+  export SANDBOX_SECRETS_KEY="$(openssl rand -base64 32)"
+  export SANDBOX_CALLBACK_URL="http://host.docker.internal:$WEB_PORT"
+  export SANDBOX_BUNDLE_DIR="$OUT/sandbox-bundles"
+  export FF_EVALS=true
+  mkdir -p "$SANDBOX_BUNDLE_DIR"
+  docker info >/dev/null 2>&1 || fail "--sandboxes needs a running Docker daemon"
+  ok "local sandboxes: provider local-docker, deployment $SANDBOX_DEPLOYMENT, callback $SANDBOX_CALLBACK_URL, bundles $SANDBOX_BUNDLE_DIR"
+fi
 (cd "$REPO/web" && BASE_URL="http://localhost:$WEB_PORT" PORT="$WEB_PORT" exec pnpm dev --port "$WEB_PORT") \
   >"$OUT/dev.log" 2>&1 &
 DEV_PID=$!
 disown "$DEV_PID" # cleanup() stops it; no job-control notice when it does
 wait_until 180 curl -sf "http://127.0.0.1:$WEB_PORT/api/health" || fail "app not healthy in 180s (see $OUT/dev.log)"
 ok "http://localhost:$WEB_PORT $(curl -s "http://127.0.0.1:$WEB_PORT/api/health") ($(elapsed))"
+if [[ $SANDBOXES == 1 ]]; then
+  # The provider is picked at the first sandbox call; a refusal names itself in the log.
+  ! grep -q "sandbox provider refused" "$OUT/dev.log" || fail "the sandbox provider was refused (see $OUT/dev.log)"
+fi
 
 # The summary sweep reads a span from ClickHouse once it is a minute old
 # (CLICKHOUSE_VISIBILITY_LAG_MS), so the traces of the seed have a summary a minute or so later. The

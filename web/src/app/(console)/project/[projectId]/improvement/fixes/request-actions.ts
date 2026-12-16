@@ -17,7 +17,7 @@ const logger = getLogger("fixes/request-actions");
 export async function decideFixRequestAction(input: {
   projectId: string;
   requestId: string;
-  outcome: "approved" | "rejected" | "input_given";
+  outcome: "approved" | "rejected" | "input_given" | "handed_off";
   input?: string;
   expectedKey?: string;
 }): Promise<FixRequestActionResult> {
