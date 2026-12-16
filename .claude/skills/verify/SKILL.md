@@ -33,14 +33,17 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
 - `--no-browser`: skip step 7 (no `agent-browser` needed).
 - `--sandboxes`: turn on local sandboxes for the app of the run (see "Local sandboxes" below).
 - `--sandbox`: the Playground flow (`FF_EVALS=1`). After step 4, `seed-sandbox.mts` seeds the
-  sandbox `support-bot`: six ready versions (a pull request with its title, a branch, a commit, a
-  commit with uncommitted changes, and a repeat of the pull request and of the dirty commit that
+  sandbox `support-bot`: seven ready versions (a branch with its pull request, a pull request with no
+  known branch, a branch, a commit, a commit with uncommitted changes, and a repeat of the pull request and of the dirty commit that
   only the version id tells apart) and two completed runs, all synthetic. Step 6 also calls
-  `sandbox_list` and checks that the newest version is named `#123 …` and that the two runs of the
+  `sandbox_list` and checks that the newest version is named `fix/refund-once (#123 …` and that the two runs of the
   pull request get different labels. Step 7 also opens the
   Playground and takes `playground.png`, `playground-version-list.png`, `playground-reply.png`,
   `playground-lanes.png` (lane B on the branch version) and, at 390 px wide,
-  `playground-lanes-narrow.png` and `playground-version-list-narrow.png`. No provider runs: a new
+  `playground-lanes-narrow.png` and `playground-version-list-narrow.png`, then the version picker of
+  Configuration (`configuration-version-chip.png`, `configuration-version-picker.png`, and
+  `configuration-version-chip-older.png`: an older push of the pull request, named by its commit) and the
+  Versions page (`versions.png`). No provider runs: a new
   message cannot start, and the reply is a seeded run.
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
 

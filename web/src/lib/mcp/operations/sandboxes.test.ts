@@ -270,7 +270,7 @@ test("sandbox_list and sandbox_get_version: each version names its branch and pu
   assert.deepEqual(
     listed.data.sandboxes[0]?.versions.map((row) => [row.label, row.origin]),
     [
-      ["#123 Fix refunds (aaaaaaa)", origin],
+      ["fix/refunds (#123 Fix refunds), aaaaaaa", origin],
       ["aaaaaaa", null],
     ],
   );
@@ -281,7 +281,10 @@ test("sandbox_list and sandbox_get_version: each version names its branch and pu
       { getVersion: async () => version({ origin }) },
     ),
   );
-  assert.deepEqual([read.data.label, read.data.origin], ["#123 Fix refunds (aaaaaaa)", origin]);
+  assert.deepEqual(
+    [read.data.label, read.data.origin],
+    ["fix/refunds (#123 Fix refunds), aaaaaaa", origin],
+  );
 });
 
 test("sandbox_list: two versions with one name and commit are told apart by their version id", async () => {
@@ -292,7 +295,10 @@ test("sandbox_list: two versions with one name and commit are told apart by thei
   );
   assert.deepEqual(
     listed.data.sandboxes[0]?.versions.map((row) => row.label),
-    ["#12 Fix X (aaaaaaa, version 33333333)", "#12 Fix X (aaaaaaa, version 55555555)"],
+    [
+      "fix/x (#12 Fix X), aaaaaaa, version 33333333",
+      "fix/x (#12 Fix X), aaaaaaa, version 55555555",
+    ],
   );
 });
 

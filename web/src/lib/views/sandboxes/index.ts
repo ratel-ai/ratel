@@ -20,7 +20,7 @@ export { sandboxesHref, sandboxHref } from "./paths";
 export { configReadsOf, type RunConfigReads, sandboxRunsToday } from "./run-config";
 export type { StartRunOptions, StartRunResult } from "./runs";
 export type { SecretSource as SandboxSecretSource } from "./secret-values";
-export { repeatedVersionIds, versionLabel } from "./version-label";
+export { olderOfOriginIds, repeatedVersionIds, versionLabel } from "./version-label";
 
 /** A version as another module reads it. */
 export type SandboxVersionSummary = Pick<

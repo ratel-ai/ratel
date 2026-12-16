@@ -326,7 +326,7 @@ function versionView(version: SandboxVersionDetail) {
   };
 }
 
-/** The name the console shows for a version: its pull request or branch, then its commit. */
+/** The name of a version, as the console reads it out: its branch and pull request, then its commit. */
 function labelOf(version: SandboxVersionDetail, withId = false): string {
   return versionLabel(labelInput(version), { withId }).text;
 }

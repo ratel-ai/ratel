@@ -270,7 +270,7 @@ if [[ $SANDBOX == 1 ]]; then
   echo "  sandbox_list {}"
   mcp_call sandbox_list '{}'
   jq -r '.data.sandboxes[].versions[] | "    \(.label)"' "$OUT/mcp-sandbox_list.json"
-  [[ $(jq -r '.data.sandboxes[0].versions[0].label' "$OUT/mcp-sandbox_list.json") == "#123 "* ]] ||
+  [[ $(jq -r '.data.sandboxes[0].versions[0].label' "$OUT/mcp-sandbox_list.json") == "fix/refund-once (#123 "* ]] ||
     fail "sandbox_list does not name the pull request of the newest version"
   # Two CI runs of one pull request head: only the version id tells them apart.
   [[ $(jq -r '.data.sandboxes[0].versions[0].label' "$OUT/mcp-sandbox_list.json") != \
@@ -322,13 +322,14 @@ ab screenshot "$OUT/trace.png" >/dev/null || fail "trace screenshot"
 ok "trace $TRACE_ID -> $OUT/trace.png"
 
 if [[ $SANDBOX == 1 ]]; then
-  # The Playground names each version by its pull request or branch, then its commit.
+  # The Playground names each version by its branch and pull request number, then its commit.
   ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME" >/dev/null ||
     fail "open playground"
-  ab wait --text "Never refund an order twice" >/dev/null || fail "the lane does not name the pull request"
+  ab wait '[aria-label^="Version and params: fix/refund-once (#123"]' >/dev/null || fail "the lane does not name the pull request"
   ab screenshot "$OUT/playground.png" >/dev/null || fail "playground screenshot"
   ab click '[aria-label^="Version and params"]' >/dev/null || fail "open the lane"
   ab wait --text "feat/faster-order-lookup" >/dev/null || fail "the version list does not name the branch"
+  ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
   ab screenshot "$OUT/playground-version-list.png" >/dev/null || fail "version list screenshot"
   ab press Escape >/dev/null
   ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
@@ -350,11 +351,33 @@ if [[ $SANDBOX == 1 ]]; then
   ab screenshot "$OUT/playground-lanes-narrow.png" >/dev/null || fail "narrow screenshot"
   ab click '[aria-label^="Lane A"]' >/dev/null || fail "open lane A on a narrow screen"
   ab wait --text "feat/faster-order-lookup" >/dev/null || fail "the narrow version list"
+  ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
   ab screenshot "$OUT/playground-version-list-narrow.png" >/dev/null || fail "narrow list screenshot"
   ab press Escape >/dev/null
   ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
   ab set viewport 1440 900 >/dev/null
   ok "Playground: version list, reply, lanes, narrow screen -> $OUT/playground-*.png"
+  # The version picker of Configuration (its chip, then its list) and the Versions page.
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME/configuration" >/dev/null ||
+    fail "open configuration"
+  ab wait '[aria-label^="Version: fix/refund-once (#123"]' >/dev/null || fail "the picker does not name the branch"
+  ab screenshot "$OUT/configuration-version-chip.png" >/dev/null || fail "chip screenshot"
+  ab click '[aria-label^="Version: "]' >/dev/null || fail "open the version picker"
+  ab wait --text "feat/faster-order-lookup" >/dev/null || fail "the picker does not list the branch"
+  ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
+  ab screenshot "$OUT/configuration-version-picker.png" >/dev/null || fail "picker screenshot"
+  # An older push of the pull request: the chip names it by its commit alone.
+  ab eval "document.querySelectorAll('button[aria-pressed]')[1].click()" >/dev/null || fail "choose the older push"
+  ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
+  ab wait '[aria-label^="Version: 85f18c3, fix/refund-once (#123"]' >/dev/null ||
+    fail "the chip of an older push does not name it by its commit"
+  ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
+  ab screenshot "$OUT/configuration-version-chip-older.png" >/dev/null || fail "older chip screenshot"
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME/versions" >/dev/null ||
+    fail "open versions"
+  ab wait --text "#118" >/dev/null || fail "the versions page does not name the pull request"
+  ab screenshot "$OUT/versions.png" >/dev/null || fail "versions screenshot"
+  ok "Configuration and Versions: picker chip, picker list, an older push, version list -> $OUT/configuration-*.png, $OUT/versions.png"
 fi
 else
   step 7/8 "Browser: skipped (--no-browser)"
