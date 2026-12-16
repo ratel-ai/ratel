@@ -1,3 +1,4 @@
+import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
 import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
 
 /**
@@ -6,6 +7,10 @@ import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
  * = reject on an open proposal and skip otherwise, at once and with no reason asked. Reply writes
  * in the card's thread, in place, and is always there. Only the actions the member has (`card.actions`) give a button, so a
  * read-only surface (no actions) shows none.
+ *
+ * A card that asks a person to hand a fix to their coding agent (`isFixHandoff`) asks no approval:
+ * it has no Accept (the hand-off copies the fix's prompt, on the card's fix face or on the fix's
+ * panel), and its Dismiss is the member's own skip, so it never touches the fix's request.
  */
 
 export type CardBadgeTone = "decide" | "quiet" | "progress" | "danger";
@@ -21,9 +26,17 @@ export type CardFace = {
 };
 
 export function cardFace(
-  card: Pick<NeedsYouCard, "kind" | "status" | "outcome" | "actions" | "resolution">,
+  card: Pick<NeedsYouCard, "kind" | "status" | "outcome" | "actions" | "resolution" | "action">,
 ): CardFace {
   const has = (action: NeedsYouAction) => card.actions.includes(action);
+  if (isFixHandoff(card.action) && card.status === "open") {
+    return {
+      badge: { label: "Hand it to your coding agent.", tone: "decide" },
+      primary: null,
+      dismiss: has("skip") ? { action: "skip" } : null,
+      notNow: has("defer"),
+    };
+  }
   return {
     badge: badgeOf(card),
     primary: has("accept")
@@ -71,6 +84,13 @@ export type CallText = {
 };
 
 export function callText(call: { operationId: string; params: Record<string, unknown> }): CallText {
+  if (call.operationId === "decide_fix_request" && call.params.outcome === "handed_off") {
+    return {
+      label: "Hand the fix to your coding agent",
+      effect:
+        "It records who handed the fix off and when. The fix is Applying until it is marked shipped.",
+    };
+  }
   return (
     (call.operationId === "change_attribute_mapping" ? mappingText(call.params) : null) ?? {
       label: operationLabel(call.operationId),

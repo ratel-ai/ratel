@@ -1,0 +1,244 @@
+import { and, eq } from "drizzle-orm";
+import type { AgentCardInput, AgentCardsPort } from "@/lib/contracts/agent-cards";
+import type { getDb } from "@/lib/platform/db/client";
+import type { Fix } from "@/lib/views/fixes/types";
+import { type FixState, loadFixFacts, stateOf } from "./inputs";
+import { type FixRequestRow, fixRequests } from "./schema";
+import {
+  type ReadyDecision,
+  type RequestDecision,
+  type RequestNeed,
+  readyDecisionOf,
+  requestNeed,
+} from "./stage";
+
+/**
+ * Brings the requests of a project in line with its fixes (RTL-2302), the job
+ * `reconcile_fix_requests`. For each open fix it reads the stage (`stage.ts`):
+ *
+ * - `ready` or `blocked`, with no request yet on the fix as it is now: one request opens and one
+ *   card is posted, as the Project Agent's (`AgentCardsPort.post`: no daily cap holds it back),
+ *   with the dedupe key `fix:<id>:<decision>`, a `fix` visual and the call `decide_fix_request`.
+ *   A ready fix that Ratel applies asks for an approval; any other asks for a hand-off to the
+ *   person's coding agent (`readyDecisionOf`), and its card asks no approval.
+ *   A request that a person already decided on this version is not asked again.
+ * - an open request whose fix moved (another key) closes as `obsolete`; the new request's card
+ *   supersedes its card under the same dedupe key.
+ * - an open request whose fix no longer needs it (testing again, applying, shipped) or left the
+ *   open list (archived, gone) closes as `fix_left_review` and its card expires.
+ *
+ * Idempotent: the partial unique index keeps one open request per fix and decision, each close is
+ * conditional on `open`, and a request without a card gets one on the next run. Fixes of a source
+ * that could not be read are left as they are.
+ */
+
+export type ReconcileDeps = {
+  db: Db;
+  /** The open fixes and the sources that could not be read. */
+  loadFixes(projectId: string): Promise<{ open: Fix[]; failed: readonly string[] }>;
+  cards: Pick<AgentCardsPort, "post" | "expire">;
+  now(): Date;
+  /** What a ready fix asks; `readyDecisionOf` its source by default. */
+  readyDecision?(fix: Fix): ReadyDecision;
+};
+
+export type ReconcileReport = { opened: number; closed: number; posted: number };
+
+type Db = ReturnType<typeof getDb>;
+
+const SEVERITY = { approve: "medium", input: "medium", handoff: "medium" } as const;
+
+export async function reconcileFixRequests(
+  projectId: string,
+  deps: ReconcileDeps,
+): Promise<ReconcileReport> {
+  const report: ReconcileReport = { opened: 0, closed: 0, posted: 0 };
+  const [{ open, failed }, facts] = await Promise.all([
+    deps.loadFixes(projectId),
+    loadFixFacts(projectId, deps.db),
+  ]);
+  const seen = new Set<string>();
+  for (const fix of open) {
+    seen.add(fix.id);
+    await reconcileFix(projectId, fix, stateOf(fix, facts), deps, report);
+  }
+  // The open requests of fixes that left the open list: archived or gone.
+  for (const [fixId, rows] of facts.requests) {
+    if (seen.has(fixId) || failed.includes(sourceOf(fixId))) continue;
+    for (const row of rows.filter((entry) => entry.status === "open")) {
+      if (await close(deps, row, "fix_left_review")) report.closed += 1;
+    }
+  }
+  return report;
+}
+
+async function reconcileFix(
+  projectId: string,
+  fix: Fix,
+  state: FixState,
+  deps: ReconcileDeps,
+  report: ReconcileReport,
+): Promise<void> {
+  const ready = deps.readyDecision ? deps.readyDecision(fix) : readyDecisionOf(fix.source);
+  const need = requestNeed(state, ready);
+  let current: FixRequestRow | null = null;
+  // The cards of obsolete requests: the new request's card supersedes them, else they expire.
+  const obsolete: FixRequestRow[] = [];
+  for (const row of state.open) {
+    if (!need || need.decision !== row.decision) {
+      if (await close(deps, row, "fix_left_review")) report.closed += 1;
+    } else if (row.fixKey !== state.key) {
+      if (await close(deps, row, "obsolete", { keepCard: true })) {
+        report.closed += 1;
+        obsolete.push(row);
+      }
+    } else {
+      current = row;
+    }
+  }
+  const posted = need
+    ? await ensureRequest(projectId, fix, state, need, current, deps, report)
+    : false;
+  if (!posted) for (const row of obsolete) await expireCard(deps, row);
+}
+
+/** The open request of the fix as it is now, with its card; true when a new card was posted. */
+async function ensureRequest(
+  projectId: string,
+  fix: Fix,
+  state: FixState,
+  need: RequestNeed,
+  open: FixRequestRow | null,
+  deps: ReconcileDeps,
+  report: ReconcileReport,
+): Promise<boolean> {
+  let current = open;
+  if (!current) {
+    const decided = state.history.some(
+      (row) =>
+        row.decision === need.decision && row.status === "resolved" && row.fixKey === state.key,
+    );
+    if (decided) return false;
+    const evidence = evidenceOf(fix, state);
+    const [inserted] = await deps.db
+      .insert(fixRequests)
+      .values({
+        projectId,
+        fixId: fix.id,
+        decision: need.decision,
+        fixKey: state.key,
+        question: need.question,
+        evidence,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!inserted) return false;
+    report.opened += 1;
+    current = inserted;
+  }
+  if (current.cardId) return false;
+  const posted = await deps.cards.post(cardOf(projectId, fix, current, need.decision));
+  // Left without a card: the next run posts it. A member can still decide on the fix's panel.
+  if (!posted.ok) return false;
+  report.posted += 1;
+  await deps.db
+    .update(fixRequests)
+    .set({ cardId: posted.card.id })
+    .where(and(eq(fixRequests.id, current.id), eq(fixRequests.status, "open")));
+  return true;
+}
+
+/** Close an open request; false when a person decided it first. Its card expires unless kept. */
+async function close(
+  deps: ReconcileDeps,
+  row: FixRequestRow,
+  reason: "obsolete" | "fix_left_review",
+  options: { keepCard?: boolean } = {},
+): Promise<boolean> {
+  const [closed] = await deps.db
+    .update(fixRequests)
+    .set({ status: "closed", closeReason: reason, closedAt: deps.now() })
+    .where(and(eq(fixRequests.id, row.id), eq(fixRequests.status, "open")))
+    .returning({ id: fixRequests.id });
+  if (!closed) return false;
+  if (!options.keepCard) await expireCard(deps, row);
+  return true;
+}
+
+/** A card that is resolved, applying or gone already stays as it is. */
+async function expireCard(deps: ReconcileDeps, row: FixRequestRow): Promise<void> {
+  if (row.cardId) await deps.cards.expire(row.projectId, row.cardId);
+}
+
+/** What the request and its card stand on: the fix, its stage and what the evals said. */
+function evidenceOf(
+  fix: Fix,
+  state: Pick<FixState, "stage" | "attention">,
+): { label: string; value?: string }[] {
+  const evidence: { label: string; value?: string }[] = [
+    { label: "Fix", value: clip(fix.kindLabel, 200) },
+  ];
+  if (state.stage === "ready") {
+    evidence.push({ label: "Eval on past runs", value: "better, with no regression" });
+  }
+  for (const item of state.attention) evidence.push({ label: clip(item.text, 200) });
+  if (fix.why) evidence.push({ label: clip(fix.why, 200) });
+  return evidence.slice(0, 8);
+}
+
+function cardOf(
+  projectId: string,
+  fix: Fix,
+  request: FixRequestRow,
+  decision: RequestDecision,
+): AgentCardInput {
+  const name = fix.title || fix.short;
+  const words = CARD_WORDS[decision];
+  // Input is written on the fix's panel: its card says so and holds no call to accept.
+  const call =
+    decision === "input"
+      ? { kind: "notification" as const }
+      : {
+          kind: "proposal" as const,
+          action: {
+            operationId: "decide_fix_request",
+            params: {
+              requestId: request.id,
+              outcome: decision === "approve" ? "approved" : "handed_off",
+            },
+          },
+        };
+  return {
+    projectId,
+    ...call,
+    severity: SEVERITY[decision],
+    title: clip(`${words.title}: ${name}`, 120),
+    summary: clip(`${request.question} ${words.next}`, 600),
+    ...(fix.why ? { why: clip(fix.why, 600) } : {}),
+    evidence: (request.evidence as { label: string; value?: string }[]) ?? [],
+    visual: [{ type: "fix", fixId: fix.id }],
+    dedupeKey: clip(`fix:${fix.id}:${decision}`, 200),
+  };
+}
+
+/** The title and the next step of each request's card. */
+const CARD_WORDS: Record<RequestDecision, { title: string; next: string }> = {
+  approve: {
+    title: "Approve fix",
+    next: "Review the fix to read the change and its eval, then approve or reject it.",
+  },
+  handoff: {
+    title: "Hand off fix",
+    next: "Review the fix to read the change and its eval, then copy its prompt for your coding agent.",
+  },
+  input: { title: "Fix needs input", next: "Review the fix and give what is missing." },
+};
+
+/** The source of a fix id: `craft`, `issue`, `rewrite`, `intent` or `session`. */
+function sourceOf(fixId: string): string {
+  return fixId.split(":", 1)[0] ?? "";
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}

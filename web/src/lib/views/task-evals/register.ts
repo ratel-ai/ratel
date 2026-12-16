@@ -6,6 +6,7 @@ import { refreshTaskEvalSetJob } from "@/lib/views/task-evals/job";
 import { simulateTaskEvalJob } from "@/lib/views/task-evals/simulation-job";
 import "./ship";
 import "./spend";
+import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 
 /**
  * The task evals' registration (upstream's `refresh_task_eval_set` and `simulate_task_eval` lines
@@ -21,7 +22,12 @@ export const taskEvalsRegistration: Registration = {
     // In the project's log context, so `model_call` lines carry the project and organization.
     simulate_task_eval: inProjectLogContext(
       jobAskSpec<SimulateFixEvalPayload>("Simulate a task eval", { runId: true }),
-      (job) => simulateTaskEvalJob(job.projectId, job.payload),
+      async (job) => {
+        const result = await simulateTaskEvalJob(job.projectId, job.payload);
+        // RTL-2302: a finished task simulation can make the fix ready (`fixRequests`).
+        await queueFixRequestsReconcile(job.projectId);
+        return result;
+      },
     ),
   },
 };

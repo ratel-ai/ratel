@@ -6,6 +6,7 @@ import { evalGateSeams } from "@/lib/views/eval-gate/seams";
 import { draftFixJob, enqueueProjectFixDrafts } from "@/lib/views/fix-drafts/job";
 import { type DraftFixJobPayload, resolveFixChange } from "@/lib/views/fix-drafts/resolve";
 import { fixDraftSpendSince } from "@/lib/views/fix-drafts/store";
+import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 
 /**
  * Fix drafts' registration (upstream's `draft_fix` line in `lib/jobs/handlers.ts`), and what it
@@ -40,8 +41,14 @@ fillComputeSeams();
 export const fixDraftsRegistration: Registration = {
   // In the project's log context, so `model_call` lines carry the project and organization.
   jobs: {
-    draft_fix: inProjectLogContext(jobAskFor<DraftFixJobPayload>(JOB_ASKS.draft_fix), (job) =>
-      draftFixJob(job.projectId, job.payload),
+    draft_fix: inProjectLogContext(
+      jobAskFor<DraftFixJobPayload>(JOB_ASKS.draft_fix),
+      async (job) => {
+        const result = await draftFixJob(job.projectId, job.payload);
+        // RTL-2302: a draft, or a refused budget, can change what the fix needs (`fixRequests`).
+        await queueFixRequestsReconcile(job.projectId);
+        return result;
+      },
     ),
   },
 };

@@ -301,6 +301,7 @@ describe("registry root", () => {
       "judge_session_issues",
       "label_workflows",
       "match_quality_run",
+      "reconcile_fix_requests",
       "refresh_task_eval_set",
       "repository_before_after",
       "repository_detect",

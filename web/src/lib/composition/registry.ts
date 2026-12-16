@@ -1,3 +1,4 @@
+import { fixRequestsRegistration } from "@/lib/agents/fix-requests/register";
 import { agentsRegistration } from "@/lib/agents/register";
 import { composition } from "@/lib/composition/ports";
 import type { DrainStep, JobHandler, Registration, WorkerLane } from "@/lib/contracts/registry";
@@ -167,6 +168,8 @@ const CORE: Registration[] = [
   sessionIssuesRegistration,
   issueJudgeRegistration,
   agentsRegistration,
+  // RTL-2302: `reconcile_fix_requests`, behind `fixRequests`.
+  fixRequestsRegistration,
   sessionReplayRegistration,
   taskScorersRegistration,
   taskEvalsRegistration,

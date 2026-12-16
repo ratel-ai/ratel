@@ -38,6 +38,7 @@ async function FixesRouteContent({ params }: FixesRouteProps) {
       progress={data.progress}
       archived={data.archived}
       releases={data.releases}
+      requests={data.requests}
     />
   );
 }

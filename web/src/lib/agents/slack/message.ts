@@ -3,6 +3,7 @@ import { type CardSurface, type MemberAction, memberActions } from "@/lib/agents
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import type { Card } from "@/lib/agents/cards/types";
 import { agentHref } from "@/lib/agents/paths";
+import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
 
 /**
  * A card as one Slack message (spec 9.3): its words, its state and the buttons its kind and state
@@ -171,7 +172,10 @@ export function escapeMrkdwn(text: string): string {
 
 function buttons(card: Card, origin: string): BlockKit[] {
   const value = refValue(card);
-  const allowed = memberActions(card);
+  // A fix's hand-off copies the fix's prompt in Ratel: Slack has no Accept for it.
+  const allowed = memberActions(card).filter(
+    (action) => action !== "accept" || !isFixHandoff(card.action),
+  );
   // On a shared message, a card that is resolved keeps only Ack: skip and defer are for a live one.
   const shown = card.status === "open" ? allowed : allowed.filter((action) => action === "ack");
   const elements: BlockKit[] = [];

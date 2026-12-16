@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { callText, cardFace, operationLabel } from "./card-buttons";
 import type { NeedsYouCard } from "./needs-you";
 
-type Shape = Pick<NeedsYouCard, "kind" | "status" | "outcome" | "actions" | "resolution">;
+type Shape = Pick<
+  NeedsYouCard,
+  "kind" | "status" | "outcome" | "actions" | "resolution" | "action"
+>;
 
 const RESOLUTION = {
   by: "user-2",
@@ -18,6 +21,7 @@ const card = (shape: Partial<Shape>): Shape => ({
   outcome: null,
   actions: [],
   resolution: null,
+  action: null,
   ...shape,
 });
 
@@ -29,6 +33,28 @@ test("an open proposal needs a decision: Accept is primary, Dismiss rejects at o
   assert.deepEqual(face.primary, { label: "Accept", action: "accept" });
   assert.deepEqual(face.dismiss, { action: "reject" });
   assert.equal(face.notNow, true);
+});
+
+test("a fix's hand-off asks no approval: no Accept, and Dismiss is the member's own skip", () => {
+  const face = cardFace(
+    card({
+      kind: "proposal",
+      status: "open",
+      actions: ["accept", "reject", "skip", "defer"],
+      action: {
+        operationId: "decide_fix_request",
+        params: { requestId: "r1", outcome: "handed_off" },
+      },
+    }),
+  );
+  assert.deepEqual(face.badge, { label: "Hand it to your coding agent.", tone: "decide" });
+  assert.equal(face.primary, null);
+  assert.deepEqual(face.dismiss, { action: "skip" });
+  assert.equal(face.notNow, true);
+  assert.equal(
+    callText({ operationId: "decide_fix_request", params: { outcome: "handed_off" } }).label,
+    "Hand the fix to your coding agent",
+  );
 });
 
 test("a notification has nothing to decide: Ok acks, Dismiss skips", () => {

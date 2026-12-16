@@ -9,10 +9,11 @@ import Link from "next/link";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
 import { cardPrompt } from "@/lib/agents/cards/prompt";
+import { fixHref } from "@/lib/views/fixes/href";
 import { type CardBadgeTone, cardFace } from "@/lib/views/home/card-buttons";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { AgentCardDetails, hasCardDetails } from "./AgentCardDetails";
+import { AgentCardDetails, cardFixId, hasCardDetails } from "./AgentCardDetails";
 import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
 
 /**
@@ -153,6 +154,7 @@ export function AgentCard({
   const topic = cardTopic(card);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const details = hasCardDetails(card);
+  const fixId = cardFixId(card);
   const error = actError ?? dismissError ?? null;
   const large = size === "large";
 
@@ -381,6 +383,15 @@ export function AgentCard({
               Open thread
             </Link>
           )}
+          {fixId && !preview ? (
+            // RTL-2302: the card asks about one fix; its panel shows the change and the evidence.
+            <Link
+              href={fixHref(projectId, { peek: fixId })}
+              className={cn(buttonVariants({ size: "sm" }), "rounded-full")}
+            >
+              Review fix
+            </Link>
+          ) : null}
           {face.primary ? (
             <Button
               size="sm"
