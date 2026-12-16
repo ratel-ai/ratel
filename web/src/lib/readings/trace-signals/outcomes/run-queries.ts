@@ -608,7 +608,7 @@ export async function loadRunEndings(
 
 /**
  * The tool calls of these runs (OTel trace ids), each run's in time order: the
- * tool id, whether it reported OK, and its `result_error` class when it is one
+ * tool id, when it started, whether it reported OK, and its `result_error` class when it is one
  * of the closed classes ingest writes. PRIVACY: ids and closed values only; no
  * result text is read. A run with no tool call is absent.
  */
@@ -622,11 +622,12 @@ export async function loadRunToolCalls(
     const rows = await chRows<{
       trace_id: string;
       tool_id: string | null;
+      at_ms: string | number;
       ok: boolean | number;
       result_error: string | null;
     }>(
       client,
-      ch`SELECT trace_id, tool_id, type = 'invoke_end' AS ok,
+      ch`SELECT trace_id, tool_id, ${EVENT_TIME_MS_INT} AS at_ms, type = 'invoke_end' AS ok,
             if(${payloadText("result_error")} IN ${[...HIDDEN_ERROR_CLASSES]},
               ${payloadText("result_error")}, NULL) AS result_error
           FROM ${TRACE_EVENTS}
@@ -640,6 +641,7 @@ export async function loadRunToolCalls(
       calls.push({
         toolId: row.tool_id,
         traceId: row.trace_id,
+        at: Number(row.at_ms),
         ok: row.ok === true || row.ok === 1,
         resultError: row.result_error,
       });

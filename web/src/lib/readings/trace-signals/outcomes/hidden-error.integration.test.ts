@@ -75,9 +75,15 @@ test("each run's tool calls come back in order, with only the closed error class
     "trace-none",
   ]);
   assert.deepEqual(runs.get("trace-hidden"), [
-    { toolId: "list_items", traceId: "trace-hidden", ok: true, resultError: null },
-    { toolId: "save_item", traceId: "trace-hidden", ok: true, resultError: "denied" },
-    { toolId: "read_item", traceId: "trace-hidden", ok: true, resultError: null },
+    { toolId: "list_items", traceId: "trace-hidden", at: AT, ok: true, resultError: null },
+    {
+      toolId: "save_item",
+      traceId: "trace-hidden",
+      at: AT + 1_000,
+      ok: true,
+      resultError: "denied",
+    },
+    { toolId: "read_item", traceId: "trace-hidden", at: AT + 2_000, ok: true, resultError: null },
   ]);
   assert.deepEqual(
     runs.get("trace-retried")?.map((call) => call.resultError),

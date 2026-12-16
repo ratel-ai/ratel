@@ -45,6 +45,8 @@ export function retriedAtOnce(calls: readonly RetryCall[], index: number): boole
 
 /** One tool call of a run, in the run's order, as the turn rule reads it. */
 export interface RunToolCall extends RetryCall {
+  /** Epoch ms the call started. */
+  at: number;
   /** The call reported OK (not `invoke_error`). */
   ok: boolean;
   /** Payload `result_error`: the error class its result opens with; null when none or not captured. */

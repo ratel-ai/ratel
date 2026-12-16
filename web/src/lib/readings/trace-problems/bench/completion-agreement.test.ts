@@ -31,6 +31,7 @@ function readBoth(id: string) {
         .map((call) => ({
           toolId: call.toolId,
           traceId: call.traceId ?? null,
+          at: call.at,
           ok: call.outcome === "ok",
           resultError: call.resultError ?? null,
         }));

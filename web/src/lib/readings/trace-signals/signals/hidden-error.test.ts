@@ -16,12 +16,14 @@ import {
 const ok = (toolId: string, resultError: string | null = null): RunToolCall => ({
   toolId,
   traceId: "t-1",
+  at: 0,
   ok: true,
   resultError,
 });
 const failed = (toolId: string): RunToolCall => ({
   toolId,
   traceId: "t-1",
+  at: 0,
   ok: false,
   resultError: null,
 });
