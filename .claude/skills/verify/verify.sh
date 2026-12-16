@@ -267,11 +267,14 @@ ADMIN_EMAIL="verify@example.com"
 ADMIN_PASSWORD=$(openssl rand -base64 24)
 ab set viewport 1440 900 >/dev/null
 ab open "http://localhost:$WEB_PORT/setup?token=$SETUP_TOKEN" >/dev/null || fail "open setup"
+# next dev compiles the page's client code on the first visit and can reload the page once: a
+# form filled before that reload is gone. Fill it only after the network is idle.
+ab wait --load networkidle >/dev/null || fail "setup page did not settle"
 ab wait 'input[name="password"]' >/dev/null || fail "setup page shows no form"
-ab fill 'input[name="name"]' -- "Verify" >/dev/null
-ab fill 'input[name="email"]' -- "$ADMIN_EMAIL" >/dev/null
-ab fill 'input[name="password"]' -- "$ADMIN_PASSWORD" >/dev/null
-ab fill 'input[name="confirm"]' -- "$ADMIN_PASSWORD" >/dev/null
+ab fill 'input[name="name"]' -- "Verify" >/dev/null || fail "fill the setup form"
+ab fill 'input[name="email"]' -- "$ADMIN_EMAIL" >/dev/null || fail "fill the setup form"
+ab fill 'input[name="password"]' -- "$ADMIN_PASSWORD" >/dev/null || fail "fill the setup form"
+ab fill 'input[name="confirm"]' -- "$ADMIN_PASSWORD" >/dev/null || fail "fill the setup form"
 unset ADMIN_PASSWORD
 ab click 'button[type="submit"]' >/dev/null || fail "submit setup"
 ab wait --fn '!location.pathname.startsWith("/setup")' >/dev/null || fail "setup did not sign in"
