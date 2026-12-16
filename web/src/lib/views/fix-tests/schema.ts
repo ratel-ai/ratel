@@ -12,7 +12,7 @@ import {
 import { projects } from "@/lib/platform/projects/schema";
 
 /**
- * The sandbox tests of proposed fixes (RTL-2304, `fixRequests`). A test runs one sandbox eval two
+ * The sandbox tests of proposed fixes (RTL-2304). A test runs one sandbox eval two
  * times on the same cases, with the prompt version that the fix was drafted on (the baseline) and
  * with the proposed version (the candidate), each pinned for its own runs only.
  *

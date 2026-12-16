@@ -1,6 +1,5 @@
 import { type AgentAccessDeps, authorizeAgent } from "@/lib/agents/threads/actions";
 import { trackServerEvent } from "@/lib/platform/telemetry";
-import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { type TestFixInput, type TestFixResult, testFixNow } from "@/lib/views/fix-tests/actions";
 import { liveTestFixDeps } from "@/lib/views/fix-tests/wiring";
 import {
@@ -20,11 +19,10 @@ import { liveApplyDeps } from "@/lib/views/prompt-edits/wiring";
  * candidate, restore the version it replaced, open the pull request of a prompt in code, or ask
  * for a new draft, and test it in its sandbox eval (RTL-2304). Each is the call of an MCP operation
  * (`publish_prompt`, `open_prompt_edit_pull_request`, `propose_prompt_edits`, `test_fix`). The member needs write access to the
- * project (no support session) and `fixRequests` on.
+ * project (no support session).
  */
 
 export interface PromptEditActionDeps extends AgentAccessDeps {
-  enabled?(subject: { projectId: string; organizationId: string; actor: string }): Promise<boolean>;
   apply?(): ApplyDeps;
   queue?(projectId: string, payload: ProposePayload): Promise<{ queued: boolean }>;
   testFix?(input: TestFixInput): Promise<TestFixResult>;
@@ -138,9 +136,6 @@ async function check(
   const input = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   const access = await authorizeAgent(input.projectId, deps, { write: true });
   if (!access.ok) return access;
-  const enabled = deps.enabled ?? ((who) => fixRequestsEnabled(who));
-  if (!(await enabled(access.subject)))
-    return { ok: false, error: "Prompt edits are not on here." };
   const proposalId = typeof input.fixId === "string" ? proposalIdOf(input.fixId) : null;
   if (!proposalId) return { ok: false, error: "The request is invalid." };
   return { ok: true, subject: access.subject, proposalId };

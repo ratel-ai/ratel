@@ -11,7 +11,7 @@ import type { CaseRef, Gate } from "@/lib/views/fix-tests/domain/result";
 import type { FixTestView } from "@/lib/views/fix-tests/facts";
 
 /**
- * A prompt edit's sandbox test on its panel (RTL-2304, `fixRequests`): how it was tested (the eval,
+ * A prompt edit's sandbox test on its panel (RTL-2304): how it was tested (the eval,
  * the cases, baseline against candidate, the versions each side read), each gate, the cases that
  * changed with their trials, and the next action. These are test results on the eval's cases; the
  * live metrics after a release stay in their own blocks (Shipped, Measured). The test never

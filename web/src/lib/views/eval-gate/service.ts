@@ -543,7 +543,7 @@ export async function executeEvalRun(
       () => simulateClaimedRun(runId, claimed, deps),
     ),
   );
-  // RTL-2302: a finished eval can make the fix ready, or send it back (`fixRequests`).
+  // RTL-2302: a finished eval can make the fix ready, or send it back.
   await queueFixRequestsReconcile(claimed.projectId);
   return finished;
 }

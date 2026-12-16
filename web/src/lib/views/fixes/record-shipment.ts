@@ -101,7 +101,7 @@ export async function recordFixShipment(
       operation: "fix_shipment_lineage",
     });
   }
-  // RTL-2302: a shipped fix leaves review; its open requests close (`fixRequests`).
+  // RTL-2302: a shipped fix leaves review; its open requests close.
   await queueFixRequestsReconcile(projectId);
   await deps.trackServerEvent("fix_shipped", input.actor, {
     object_action: "fix_shipped",

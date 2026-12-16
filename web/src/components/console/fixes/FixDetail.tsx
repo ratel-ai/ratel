@@ -41,7 +41,7 @@ import { PromptEditChange } from "./PromptEditChange";
  * before and after, the issues it resolves as compact rows, then the change.
  * The derivations and the drafted change's facts wait behind "Details".
  *
- * With `review` (RTL-2306, `fixRequests`) the panel is example first, in the order a reviewer
+ * With `review` (RTL-2306) the panel is example first, in the order a reviewer
  * decides in: the stage, the answer the fix changes, the live metric next to the eval results,
  * what Ratel verified or what needs attention, the proposed change, the evidence and the history
  * (closed), the eval results in full, then the decision and the actions at its foot.
@@ -62,7 +62,7 @@ export function FixDetail({
   actions: ReactNode;
   projectId?: string;
   gate?: ReactNode;
-  /** What the fix asks of a person now and its past decisions (`fixRequests`), at the top. */
+  /** What the fix asks of a person now and its past decisions, at the top. */
   request?: ReactNode;
   /** A prompt edit's sandbox test (RTL-2304): test results, apart from the live metrics. */
   test?: ReactNode;
@@ -74,7 +74,7 @@ export function FixDetail({
   proven?: boolean;
   /** Its newest shipment (RC-72); null when it has not shipped. */
   shipped?: FixShipped | null;
-  /** The example-first panel (`fixRequests`, RTL-2306); null keeps the panel as before. */
+  /** The example-first panel (RTL-2306); null keeps the panel as before. */
   review?: FixReviewOf | null;
   /** The fix's past decisions, under Evidence and history in the example-first panel. */
   history?: ReactNode;

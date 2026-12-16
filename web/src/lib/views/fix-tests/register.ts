@@ -10,7 +10,7 @@ import { fixTests } from "./schema";
 /**
  * The fix tests' registration (RTL-2304): one drain step, after the eval step, that ends each
  * running test whose two eval runs ended, and queues `reconcile_fix_requests` for its project, so
- * the fix's stage and its request follow the result. The queue reads the `fixRequests` switch.
+ * the fix's stage and its request follow the result.
  */
 
 /** The running tests that one tick reads. */

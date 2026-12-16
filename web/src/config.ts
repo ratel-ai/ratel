@@ -118,8 +118,6 @@ const FLAG_ENV = {
   agentConnect: "FF_AGENT_CONNECT",
   /** The isometric map of the Overview in place of the flat agent flow map. */
   isometricMap: "FF_ISOMETRIC_MAP",
-  /** A fix that needs a person opens one request, with one card linked to the fix. */
-  fixRequests: "FF_FIX_REQUESTS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

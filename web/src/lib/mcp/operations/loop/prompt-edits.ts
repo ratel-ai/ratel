@@ -12,7 +12,7 @@ import { type ProposePayload, queuePromptEdits } from "@/lib/views/prompt-edits/
 import { liveApplyDeps } from "@/lib/views/prompt-edits/wiring";
 
 /**
- * Proposed prompt edits as tools (RTL-2303, `fixRequests`): ask Ratel to draft them, and open the
+ * Proposed prompt edits as tools (RTL-2303): ask Ratel to draft them, and open the
  * pull request of a prompt in code. A Catalog prompt's candidate is published with
  * `publish_prompt` and its `candidateId`, and restored with `publish_prompt` and a `version`:
  * always an explicit call, as on the fix's panel.
@@ -50,7 +50,7 @@ export function promptEditOperations(
       domain: "writes",
       title: "Propose prompt edits",
       description:
-        "Ask Ratel to draft minimal prompt edits from the project's failed runs of the last 7 days: one per prompt and failure, only from runs that used the same prompt version, on the live version. Each draft is a fix (kind prompt-edit) with the diff and its runs; the live prompt never changes until a person publishes. redraft drafts again the ones that failed or were refused by the budget. Needs a configured model; a draft costs at most $0.05 of the daily budget.",
+        "Ask Ratel to draft minimal prompt edits from the failed runs of the last 7 days: one per prompt and failure, from runs on one prompt version. Each draft is a fix (kind prompt-edit) with the diff and its runs; the live prompt changes only when a person publishes. redraft drafts again the failed or refused ones. Needs a model; a draft costs at most $0.05 of the daily budget.",
       keywords: ["propose prompt edit", "improve prompt", "prompt fix", "redraft prompt"],
       scope: "project",
       mutates: true,
@@ -66,11 +66,9 @@ export function promptEditOperations(
           requestedBy: actorOf(ctx),
         });
         if (!queued) {
-          throw new McpOperationError(
-            "forbidden",
-            "Prompt edits are not on for this project (fixRequests), or the job could not be queued.",
-            { reason: "prompt_edits_off" },
-          );
+          throw new McpOperationError("forbidden", "The prompt edit job could not be queued.", {
+            reason: "prompt_edits_off",
+          });
         }
         return {
           data: { queued: true },
@@ -108,7 +106,7 @@ export function promptEditOperations(
       domain: "writes",
       title: "Test a fix",
       description:
-        "Start the sandbox test of a prompt edit: one run of a sandbox eval with the base version and one with the proposed version, on the same cases, each pinned for its own runs. This tool changes data: it starts sandbox runs within the project's daily budget. Name the eval, or the eval whose last run read the prompt is used. A test of the same fix and eval that runs is returned as it is; one that ended or was refused starts again. It never publishes or approves: get_fix shows the result, its gates and the next action.",
+        "Start the sandbox test of a prompt edit: a sandbox eval run on the base version and one on the proposed version, same cases, each pinned. Starts sandbox runs within the daily budget. Name the eval, or the one whose last run read the prompt is used. A running test is returned as it is; an ended or refused one starts again. It never publishes or approves: get_fix shows the result and gates.",
       keywords: ["test fix", "test prompt edit", "baseline candidate", "sandbox test"],
       scope: "project",
       mutates: true,

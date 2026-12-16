@@ -74,7 +74,7 @@ export type NeedsYouCard = {
   /** What the card touched once accepted, for the Overview's side column (`effects.ts`). */
   effects: PageEffect[];
   /**
-   * The face of a card that asks about one fix (RTL-2306, `fixRequests`): its stage, its live
+   * The face of a card that asks about one fix (RTL-2306): its stage, its live
    * metric and its eval results. Null for every other card, and when the fix could not be read.
    */
   fix: FixCardVisual | null;

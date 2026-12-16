@@ -9,7 +9,6 @@ import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { experimentDeps } from "@/lib/views/evals/experiment-deps";
 import { type FixCardVisual, fixCardVisual, LIVE_DAYS } from "@/lib/views/fix-requests/card-visual";
-import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { type FixExample, fixTestExample } from "@/lib/views/fix-tests/example";
 import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { loadFixes } from "@/lib/views/fixes/load";
@@ -41,14 +40,13 @@ export type FixesPageData =
       archived: ArchivedFix[] | null;
       /** The project's releases, oldest first, for the release filter; empty when none shows. */
       releases: ReleaseMark[];
-      /** Each open fix's stage and requests (`fixRequests`, RTL-2302); null when the switch is off. */
-      requests: Record<string, FixStageView> | null;
+      /** Each open fix's stage and requests (RTL-2302); empty when the read failed. */
+      requests: Record<string, FixStageView>;
       /**
-       * The panel's example-first view (RTL-2306, `fixRequests`): each open fix's stage, live metric
-       * and eval results as its card shows them, and the example a tested fix changes. Null when
-       * the switch is off.
+       * The panel's example-first view (RTL-2306): each open fix's stage, live metric and eval
+       * results as its card shows them, and the example a tested fix changes.
        */
-      review: { faces: Record<string, FixCardVisual>; examples: Record<string, FixExample> } | null;
+      review: { faces: Record<string, FixCardVisual>; examples: Record<string, FixExample> };
     };
 
 const logger = getLogger("fixes/data");
@@ -70,10 +68,8 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     loadArchived(project.id, organization, user.externalId),
     loadReleases(project.id),
   ]);
-  const requests = await loadRequests(project.id, organization.id, user.externalId, model);
-  const review = requests
-    ? await loadReview(project.id, user.externalId, model, requests, evalBadges, now)
-    : null;
+  const requests = await loadRequests(project.id, user.externalId, model);
+  const review = await loadReview(project.id, user.externalId, model, requests, evalBadges, now);
   return {
     kind: "ready",
     projectId: project.id,
@@ -153,14 +149,12 @@ async function loadReview(
   }
 }
 
-/** Each open fix's stage and requests, behind `fixRequests`. A failed read costs the chips, never the page. */
+/** Each open fix's stage and requests. A failed read costs the chips, never the page. */
 async function loadRequests(
   projectId: string,
-  organizationId: string,
   externalId: string,
   model: FixesModel,
-): Promise<Record<string, FixStageView> | null> {
-  if (!(await fixRequestsEnabled({ projectId, organizationId, actor: externalId }))) return null;
+): Promise<Record<string, FixStageView>> {
   try {
     return await loadFixStages(projectId, model.open);
   } catch (err) {

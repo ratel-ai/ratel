@@ -36,7 +36,6 @@ function harness(over: Partial<FixRequestOperationDeps> = {}) {
   const calls: DecideInput[] = [];
   const queued: string[] = [];
   const deps: FixRequestOperationDeps = {
-    enabled: async () => true,
     list: async () => [],
     decide: async (input) => {
       calls.push(input);
@@ -110,15 +109,8 @@ test("a lost race and a moved fix answer conflict; a missing request answers not
   }
 });
 
-test("with the switch off for the project the tools refuse, and they are not listed for a caller without it", async () => {
-  const { run } = harness({ enabled: async () => false });
-  await assert.rejects(
-    run("list_fix_requests", member, {}),
-    (error: unknown) => error instanceof McpOperationError && error.code === "forbidden",
-  );
-  const ids = (options: { fixRequests?: boolean }) =>
-    assembleOperations({ clickhouse: false, ...options }).map((operation) => operation.id);
-  assert.ok(!ids({}).includes("decide_fix_request"));
-  assert.ok(ids({ fixRequests: true }).includes("decide_fix_request"));
-  assert.ok(ids({ fixRequests: true }).includes("list_fix_requests"));
+test("the fix request tools are listed for every caller", () => {
+  const ids = assembleOperations({ clickhouse: false }).map((operation) => operation.id);
+  assert.ok(ids.includes("decide_fix_request"));
+  assert.ok(ids.includes("list_fix_requests"));
 });

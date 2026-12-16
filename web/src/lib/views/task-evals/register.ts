@@ -24,7 +24,7 @@ export const taskEvalsRegistration: Registration = {
       jobAskSpec<SimulateFixEvalPayload>("Simulate a task eval", { runId: true }),
       async (job) => {
         const result = await simulateTaskEvalJob(job.projectId, job.payload);
-        // RTL-2302: a finished task simulation can make the fix ready (`fixRequests`).
+        // RTL-2302: a finished task simulation can make the fix ready.
         await queueFixRequestsReconcile(job.projectId);
         return result;
       },

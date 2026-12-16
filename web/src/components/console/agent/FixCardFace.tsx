@@ -9,7 +9,7 @@ import type {
 } from "@/lib/views/fix-requests/card-visual";
 
 /**
- * The face of a card that asks about one fix (RTL-2306, `fixRequests`): two columns, kept apart and
+ * The face of a card that asks about one fix (RTL-2306): two columns, kept apart and
  * each labeled with its source. Left, what happens in the agent's runs now (a live metric with its
  * 7-day trend). Right, the fix tested on a set of cases (passes before and after, and one cell per
  * case). A blocked fix says what needs attention under them. A column with no data is left out:

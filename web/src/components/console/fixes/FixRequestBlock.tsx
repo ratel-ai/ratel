@@ -9,7 +9,7 @@ import type { FixStage } from "@/lib/agents/fix-requests/stage";
 import type { FixRequestView, FixStageView } from "@/lib/agents/fix-requests/view";
 
 /**
- * A fix's requests on Improvements (RTL-2302, `fixRequests`): the stage chip of a row, and in the
+ * A fix's requests on Improvements (RTL-2302): the stage chip of a row, and in the
  * fix's panel the request that waits for a person (its question, evidence and Approve / Reject /
  * Provide input) with the past decisions. The same decision as the fix's card on Overview.
  */

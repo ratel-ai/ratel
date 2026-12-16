@@ -29,8 +29,4 @@ test("one waiting job covers the same ask; a redraft of a prompt is queued apart
     rows.rows.map((row) => row.payload),
     [{}, { redraft: true, promptId: "p1", requestedBy: "u1" }],
   );
-  // Off: nothing.
-  assert.deepEqual(await queuePromptEdits(PROJECT, {}, { db, enabled: async () => false }), {
-    queued: false,
-  });
 });

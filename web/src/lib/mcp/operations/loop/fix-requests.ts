@@ -13,23 +13,19 @@ import { liveDecideDeps } from "@/lib/agents/fix-requests/wiring";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
-import { enabledForCaller } from "@/lib/mcp/operations/session-issue-tools";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
 import { getDb } from "@/lib/platform/db/client";
-import type { FeatureFlagDeps } from "@/lib/platform/experimental-features";
 import { trackServerEvent } from "@/lib/platform/telemetry";
-import { FIX_REQUESTS_FLAG, fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 
 /**
- * The requests of fixes to a person as tools (RTL-2302, `fixRequests`): read a fix's open request
+ * The requests of fixes to a person as tools (RTL-2302): read a fix's open request
  * and its decision history, and decide one. `decide_fix_request` is the call of a fix's card too,
  * so a card's accept, the fix's panel and an agent all go through `decideFixRequest`.
  */
 
 export type FixRequestOperationDeps = {
-  enabled(projectId: string, organizationId: string | null): Promise<boolean>;
   list(
     projectId: string,
     filter: { fixId?: string; status: "open" | "all"; limit: number },
@@ -41,8 +37,6 @@ export type FixRequestOperationDeps = {
 const fixIdParam = z.string().min(1).max(300).describe("The fix id, as list_fixes returns it.");
 
 export const liveFixRequestDeps: FixRequestOperationDeps = {
-  enabled: (projectId, organizationId) =>
-    fixRequestsEnabled({ projectId, ...(organizationId ? { organizationId } : {}) }),
   async list(projectId, { fixId, status, limit }) {
     const rows = await getDb()
       .select()
@@ -61,14 +55,6 @@ export const liveFixRequestDeps: FixRequestOperationDeps = {
   decide: (input) => decideFixRequest(input, liveDecideDeps()),
   afterDecision: (projectId) => queueFixRequestsReconcile(projectId),
 };
-
-/** Whether the fix request tools exist for this caller: `fixRequests` of its organization. */
-export function fixRequestsForCaller(
-  auth: McpAuthContext,
-  deps: Partial<FeatureFlagDeps> = {},
-): Promise<boolean> {
-  return enabledForCaller(FIX_REQUESTS_FLAG, auth, deps);
-}
 
 export function fixRequestOperations(
   deps: FixRequestOperationDeps = liveFixRequestDeps,
@@ -90,7 +76,6 @@ export function fixRequestOperations(
         limit: limitParam,
       }),
       async execute(ctx, params) {
-        await requireEnabled(deps, ctx);
         const tracker = new TruncationTracker();
         const rows = await deps.list(ctx.projectId, {
           ...(params.fixId ? { fixId: params.fixId } : {}),
@@ -134,7 +119,6 @@ export function fixRequestOperations(
           .describe("The fixKey you read; another key now answers conflict."),
       }),
       async execute(ctx, params) {
-        await requireEnabled(deps, ctx);
         const result = await deps.decide({
           projectId: ctx.projectId,
           requestId: params.requestId,
@@ -163,18 +147,6 @@ export function fixRequestOperations(
       },
     }),
   ];
-}
-
-async function requireEnabled(deps: FixRequestOperationDeps, ctx: OperationContext) {
-  if (!(await deps.enabled(ctx.projectId, ctx.organizationId))) {
-    throw new McpOperationError(
-      "forbidden",
-      "Fix requests are not on for this project (fixRequests).",
-      {
-        reason: "fix_requests_off",
-      },
-    );
-  }
 }
 
 /** Who decides: the Project Agent runs a card's call in the name of the member who accepted it. */

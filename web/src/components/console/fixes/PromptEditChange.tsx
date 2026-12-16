@@ -16,7 +16,7 @@ import type { PromptEditDetail } from "@/lib/views/fixes/types";
 import { diffLines } from "@/lib/views/prompt-edits/domain/edit";
 
 /**
- * A proposed prompt edit in its fix's panel (RTL-2303, `fixRequests`): the change as a line diff
+ * A proposed prompt edit in its fix's panel (RTL-2303): the change as a line diff
  * from the exact base version to the candidate, the failed runs it stands on, and the explicit
  * actions: Publish (a Catalog prompt), Open pull request (a prompt in code), Restore after a
  * publish, and Draft again when the live prompt moved. Nothing goes live without a click here or

@@ -90,14 +90,11 @@ test("open_prompt_edit_pull_request takes a prompt fix id, and a blocked one ans
   );
 });
 
-test("the prompt edit tools exist only with fixRequests", () => {
-  const ids = (options: { fixRequests?: boolean }) =>
-    assembleOperations({ clickhouse: false, ...options }).map((operation) => operation.id);
-  assert.ok(!ids({}).includes("propose_prompt_edits"));
-  assert.ok(ids({ fixRequests: true }).includes("propose_prompt_edits"));
-  assert.ok(ids({ fixRequests: true }).includes("open_prompt_edit_pull_request"));
-  assert.ok(ids({ fixRequests: true }).includes("test_fix"));
-  assert.ok(!ids({}).includes("test_fix"));
+test("the prompt edit tools are listed for every caller", () => {
+  const ids = assembleOperations({ clickhouse: false }).map((operation) => operation.id);
+  assert.ok(ids.includes("propose_prompt_edits"));
+  assert.ok(ids.includes("open_prompt_edit_pull_request"));
+  assert.ok(ids.includes("test_fix"));
 });
 
 test("test_fix starts the fix's sandbox test in the caller's name, and says not_testable as a conflict", async () => {

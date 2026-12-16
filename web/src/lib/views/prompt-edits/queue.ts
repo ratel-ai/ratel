@@ -3,13 +3,11 @@ import { enqueueJob, type JobsDb } from "@/lib/jobs/queries";
 import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
-import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 
 /**
  * Queues `propose_prompt_edits` for a project (RTL-2303): after a signal run, or when a person or
  * an agent asks (`propose_prompt_edits`, the fix's Redraft). One queued job covers every prompt of
- * the project. With `fixRequests` off it queues nothing. A failure is logged and never fails the
- * caller.
+ * the project. A failure is logged and never fails the caller.
  */
 
 export const PROPOSE_PROMPT_EDITS_JOB = "propose_prompt_edits" as const;
@@ -28,11 +26,9 @@ const logger = getLogger("prompt-edits/queue");
 export async function queuePromptEdits(
   projectId: string,
   payload: ProposePayload = {},
-  deps: { db?: JobsDb; enabled?: (projectId: string) => Promise<boolean> } = {},
+  deps: { db?: JobsDb } = {},
 ): Promise<{ queued: boolean }> {
   try {
-    const enabled = deps.enabled ?? ((id: string) => fixRequestsEnabled({ projectId: id }));
-    if (!(await enabled(projectId))) return { queued: false };
     const db = deps.db ?? getDb();
     const waiting = await db
       .select({ payload: jobs.payload })

@@ -9287,6 +9287,233 @@
     }
   },
   {
+    "name": "list_fix_requests",
+    "title": "List fix requests",
+    "description": "List what fixes ask of a person: each request (approve a ready fix, or give input to a blocked one) with its question, evidence, status and decision. Pass fixId for one fix's open request and decision history. Call decide_fix_request to answer one.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "fixId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "The fix id, as list_fixes returns it."
+        },
+        "status": {
+          "default": "open",
+          "type": "string",
+          "enum": [
+            "open",
+            "all"
+          ]
+        },
+        "limit": {
+          "default": 25,
+          "description": "Maximum rows to return (max 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "annotations": {
+      "title": "List fix requests",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "decide_fix_request",
+    "title": "Decide a fix request",
+    "description": "Answer a fix's open request: approve or reject a ready fix, or give input to a blocked one (input_given with input, or rejected). The first decision wins; a fix that changed answers conflict. Resolves the request's card too. Approving does not ship the fix: mark_fix_shipped records the release.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "The request id, from list_fix_requests or the card."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "approved",
+            "rejected",
+            "input_given"
+          ]
+        },
+        "input": {
+          "description": "What you give to an input request.",
+          "type": "string",
+          "maxLength": 4000
+        },
+        "expectedKey": {
+          "description": "The fixKey you read; another key now answers conflict.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "requestId",
+        "outcome"
+      ]
+    },
+    "annotations": {
+      "title": "Decide a fix request",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "propose_prompt_edits",
+    "title": "Propose prompt edits",
+    "description": "Ask Ratel to draft minimal prompt edits from the failed runs of the last 7 days: one per prompt and failure, from runs on one prompt version. Each draft is a fix (kind prompt-edit) with the diff and its runs; the live prompt changes only when a person publishes. redraft drafts again the failed or refused ones. Needs a model; a draft costs at most $0.05 of the daily budget.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "description": "Only this Catalog prompt.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "redraft": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "annotations": {
+      "title": "Propose prompt edits",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "open_prompt_edit_pull_request",
+    "title": "Open a prompt edit pull request",
+    "description": "For a prompt edit of a prompt in the linked repository's code: open a pull request with the change, on a branch ratel/prompt-edit-<id>. The fix is applying while the pull request is open, never shipped. Without a linked repository, write access or the prompt's text in the agent's folder, the fix is blocked with the reason.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "fixId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "The fix id of a prompt edit, as list_fixes returns it: prompt:<id>."
+        }
+      },
+      "required": [
+        "fixId"
+      ]
+    },
+    "annotations": {
+      "title": "Open a prompt edit pull request",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "ship"
+    }
+  },
+  {
+    "name": "test_fix",
+    "title": "Test a fix",
+    "description": "Start the sandbox test of a prompt edit: a sandbox eval run on the base version and one on the proposed version, same cases, each pinned. Starts sandbox runs within the daily budget. Name the eval, or the one whose last run read the prompt is used. A running test is returned as it is; an ended or refused one starts again. It never publishes or approves: get_fix shows the result and gates.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "fixId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "The fix id of a prompt edit, as list_fixes returns it: prompt:<id>."
+        },
+        "eval": {
+          "description": "The name or the id of a sandbox eval.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "fixId"
+      ]
+    },
+    "annotations": {
+      "title": "Test a fix",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
     "name": "change_task_scorer",
     "title": "Change a task scorer",
     "description": "Turn one of a task's scorers on or off with its setting, or reset it to the default. max_* kinds need max, expected_tool needs tool, judge_criteria needs criteria. Returns the saved scorer. Read scorers with get_task. The task's scorer of the same kind (list_scorers) changes with it.",

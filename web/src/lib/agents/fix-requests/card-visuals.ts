@@ -17,7 +17,6 @@ import type { FixStageView } from "./view";
 export const MAX_FAILED_RUNS = 2_000;
 
 export type CardVisualDeps = {
-  enabled(projectId: string): Promise<boolean>;
   /** The project's open fixes. */
   fixes(projectId: string): Promise<readonly Fix[]>;
   stages(projectId: string, fixes: readonly Fix[]): Promise<Record<string, FixStageView>>;
@@ -38,7 +37,6 @@ export async function fixCardVisuals(
   const wanted = new Set(cards.flatMap(fixIdsOf));
   if (wanted.size === 0) return new Map();
   try {
-    if (!(await deps.enabled(projectId))) return new Map();
     const open = await deps.fixes(projectId);
     const linked = new Map<string, Fix>();
     for (const id of wanted) {

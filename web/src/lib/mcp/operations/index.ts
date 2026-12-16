@@ -122,8 +122,6 @@ export interface AssembleOptions {
    * `projectAgentToolset`: only the Project Agent's own toolset may call them. Off, they do not exist.
    */
   sessionIssueAgent?: boolean;
-  /** List `list_fix_requests` and `decide_fix_request` (`fixRequests` of the caller). Off, they do not exist. */
-  fixRequests?: boolean;
 }
 
 /** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -213,7 +211,8 @@ export function assembleOperations(
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
     ...loopWriteOperations(),
-    ...(options.fixRequests ? [...fixRequestOperations(), ...promptEditOperations()] : []),
+    ...fixRequestOperations(),
+    ...promptEditOperations(),
     ...loopTaskWriteOperations(),
     ...loopEvalSetWriteOperations(),
     ...scorerWriteOperations(),
@@ -243,7 +242,6 @@ const TOOL_SWITCHES = {
   evals: "evals",
   sessionIssues: "sessionIssues",
   issueArchive: "sessionIssues",
-  fixRequests: "fixRequests",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

@@ -24,7 +24,6 @@ const operations = new Map(
   assembleOperations({
     evals: true,
     clickhouse: true,
-    fixRequests: true,
   }).map((operation) => [operation.id, operation]),
 );
 
