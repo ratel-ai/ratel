@@ -72,7 +72,28 @@ function consoleWidget(query: Record<string, unknown>, chart: string) {
   }
 }
 
-/** A metric as query_monitoring answers it: one series, or one per agent with dimensions. */
+/** The made-up values of each dimension a demo query may group by, the largest first. */
+const GROUP_VALUES: Record<string, string[]> = {
+  agent: ["support-agent", "billing-agent", "triage-agent"],
+  model: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+  tool: ["refund_payment", "get_order", "search_kb", "send_email"],
+  service: ["api", "worker"],
+  environment: ["production", "staging"],
+  task: ["refund", "order status", "billing question"],
+  finish_reason: ["end_turn", "tool_use", "max_tokens"],
+  other: ["a", "b", "c"],
+};
+const GROUP_SHARES = [0.58, 0.24, 0.12, 0.06];
+
+/** The first dimension a metric query groups by (`dimensions`, or `groupBy`), or null. */
+function groupedBy(query: Record<string, unknown>): string | null {
+  const first = Array.isArray(query.dimensions) ? query.dimensions[0] : query.groupBy;
+  if (first === undefined || first === null) return null;
+  const name = typeof first === "string" ? first : "other";
+  return name in GROUP_VALUES ? name : "other";
+}
+
+/** A metric as query_monitoring answers it: one series, or one per value of its first dimension. */
 function metricAnswer(query: Record<string, unknown>, since: Date, until: Date) {
   const measure = ((query.measures as { measure: string }[] | undefined)?.[0]?.measure ??
     "trace_count") as string;
@@ -86,11 +107,11 @@ function metricAnswer(query: Record<string, unknown>, since: Date, until: Date) 
       if (spike && last < 2) return [0.092, 0.081][last];
       return Math.round(base * scale * (1 + 0.12 * Math.sin(i / 2) + 0.01 * i) * 10_000) / 10_000;
     });
-  const grouped = Array.isArray(query.dimensions) && query.dimensions.length > 0;
-  const series = grouped
-    ? ["support-agent", "billing-agent", "triage-agent"].map((agent, i) => ({
-        groups: [{ value: agent }],
-        scale: [0.7, 0.22, 0.08][i],
+  const by = groupedBy(query);
+  const series = by
+    ? GROUP_VALUES[by].map((value, i) => ({
+        groups: [{ value }],
+        scale: GROUP_SHARES[i],
       }))
     : [{ groups: [] as { value: string }[], scale: 1 }];
   const ratio = unit === "ratio" || unit === "ms";
@@ -130,6 +151,14 @@ function sqlAnswer(text: string) {
     truncated: false,
   };
 }
+
+/** The demo dashboard's widgets: list_dashboards counts them, get_dashboard draws them. */
+const DASHBOARD_LAYOUTS: Record<string, { x: number; y: number; w: number; h: number }> = {
+  number: { x: 0, y: 0, w: 4, h: 3 },
+  bar: { x: 4, y: 0, w: 8, h: 6 },
+  line: { x: 0, y: 3, w: 4, h: 6 },
+  table: { x: 0, y: 9, w: 12, h: 6 },
+};
 
 const RUN_ID = "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e";
 
@@ -293,7 +322,7 @@ export const operations: McpOperation[] = [
       return {
         data: {
           dashboards: [
-            { id: "d77c1f0e-5a2b-4c3d-9e8f-0a1b2c3d4e5f", name: "Cost per agent", widgetCount: 6 },
+            { id: "d77c1f0e-5a2b-4c3d-9e8f-0a1b2c3d4e5f", name: "Cost per agent", widgetCount: Object.keys(DASHBOARD_LAYOUTS).length },
           ],
         },
       };
@@ -330,13 +359,7 @@ export const operations: McpOperation[] = [
         widget: { title, chart, query: {} },
         result,
       });
-      const layouts: Record<string, { x: number; y: number; w: number; h: number }> = {
-        number: { x: 0, y: 0, w: 4, h: 3 },
-        bar: { x: 4, y: 0, w: 8, h: 6 },
-        line: { x: 0, y: 3, w: 4, h: 6 },
-        table: { x: 0, y: 9, w: 12, h: 6 },
-      };
-      const widgets = Object.entries(layouts).map(([kind, layout]) => ({ ...KINDS[kind], layout }));
+      const widgets = Object.entries(DASHBOARD_LAYOUTS).map(([kind, layout]) => ({ ...KINDS[kind], layout }));
       return {
         data: {
           summary: `Cost per agent: ${widgets.length} widgets.\nCost: $${total.toFixed(2)}.\nRuns: 18,204.`,

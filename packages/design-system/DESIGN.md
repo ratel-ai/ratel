@@ -345,9 +345,9 @@ A headline is a stat, a trend is a line or bars, a share is a `ShareBar`. No pie
 
 | Slot | `chart-1` | `chart-2` | `chart-3` | `chart-4` | `chart-5` | `chart-6` |
 |---|---|---|---|---|---|---|
-| Hue | pine | gray | cyan | plum | ochre | gray |
-| Dark | `#35ad86` | `#6f7a74` | `#14a0b8` | `#a5588a` | `#c28a26` | `#b4b8b4` |
-| Light | `#12805f` | `#7d827f` | `#1797ab` | `#7f4a86` | `#b97a10` | `#4d524f` |
+| Hue | pine | coral | cyan | plum | ochre | gray |
+| Dark | `#35ad86` | `#ec7448` | `#14a0b8` | `#a5588a` | `#c28a26` | `#b4b8b4` |
+| Light | `#12805f` | `#c0502a` | `#1797ab` | `#7f4a86` | `#b97a10` | `#4d524f` |
 
 The three busiest tasks keep slots 1, 5 and 4. All other tasks use neutral marks.
 

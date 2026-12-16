@@ -423,14 +423,15 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
           title: parsed.data.title ?? null,
           blocks: outcome.blocks,
           lines: outcome.lines,
+          change: parsed.data.change ?? null,
         });
         if (!stage) return noStage(parsed.data.stageId);
-        const watched = stages.isWatched(stage);
+        const presence = stages.presence(stage);
         return {
-          content: [{ type: "text" as const, text: stageSetText(stage, watched) }],
+          content: [{ type: "text" as const, text: stageSetText(stage, presence) }],
           structuredContent: {
             ok: true,
-            data: { stageId: stage.id, version: stage.version, watched, summary: outcome.lines },
+            data: { stageId: stage.id, version: stage.version, ...presence, summary: outcome.lines },
           },
         };
       });
@@ -451,7 +452,7 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
       if (!parsed.success) return invalidBlocks(parsed.error);
       const stage = stages.get(parsed.data.stageId, projectOf(parsed.data.projectId));
       if (!stage) return noStage(parsed.data.stageId);
-      stages.seen(stage);
+      stages.seen(stage, parsed.data.shownAs);
       const changed = stage.version > (parsed.data.since ?? 0);
       return {
         content: [
@@ -462,7 +463,7 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
         ],
         structuredContent: {
           ok: true,
-          data: { stageId: stage.id, version: stage.version, changed },
+          data: { stageId: stage.id, version: stage.version, changed, shownAs: stage.shownAs },
         },
         ...(changed ? { _meta: { [VIEW_META_KEY]: stageView(stage) } } : {}),
       };

@@ -33,6 +33,8 @@ const errors = {
   measures: [{ measure: "error_rate", aggregation: "avg" }],
 };
 const byAgent = { ...cost, dimensions: ["agent"] };
+const byModel = { ...cost, dimensions: ["model"] };
+const MONTH_AGO = new Date(Date.now() - 30 * 86_400_000).toISOString();
 
 /** What the scripted agent does at each request; `$stage` is the id the first show answered. */
 const SCRIPT: Request[] = [
@@ -58,6 +60,34 @@ const SCRIPT: Request[] = [
         { kind: "number", query: cost },
         { kind: "chart", query: byAgent, chart: "line" },
         { kind: "table", query: byAgent },
+      ],
+    },
+  },
+  {
+    user: "Now by model.",
+    tool: "stage_set",
+    args: {
+      stageId: "$stage",
+      title: "Cost by model",
+      change: "Now split by model",
+      blocks: [
+        { kind: "number", query: cost },
+        { kind: "chart", query: byModel, chart: "line" },
+        { kind: "table", query: byModel },
+      ],
+    },
+  },
+  {
+    user: "Over the last 30 days.",
+    tool: "stage_set",
+    args: {
+      stageId: "$stage",
+      title: "Cost by model",
+      change: "Last 30 days",
+      blocks: [
+        { kind: "number", query: cost, since: MONTH_AGO },
+        { kind: "chart", query: byModel, chart: "line", since: MONTH_AGO },
+        { kind: "table", query: byModel, since: MONTH_AGO },
       ],
     },
   },

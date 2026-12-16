@@ -20,7 +20,7 @@ import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { DataTable } from "@ratel/design-system/data-table";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { KIND_DOT } from "@/components/console/traces/kind";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import type { DashboardRange } from "@/lib/views/dashboards/links";
@@ -66,6 +66,101 @@ function bucketLabel(start: string): string {
   return /^\d{4}-\d{2}-\d{2}/.test(start) ? formatDay(start.slice(0, 10)) : start;
 }
 
+// ------------------------------------------------------------------ motion
+
+/** The person asked the system for less motion: values and blocks swap at once. */
+function reducedMotion(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+}
+
+const EASE_OUT = "cubic-bezier(0.2, 0.7, 0.2, 1)";
+const TWEEN_MS = 200;
+
+/**
+ * Numbers that move to their new values over 200 ms instead of jumping; the first values are drawn
+ * as they are. A change of length or of which values are missing swaps at once.
+ */
+function useTweened(target: (number | null)[]): (number | null)[] {
+  const [shown, setShown] = useState(target);
+  const current = useRef(target);
+  const key = target.join(",");
+  useEffect(() => {
+    const from = current.current;
+    const same = from.length === target.length && from.every((value, i) => (value === null) === (target[i] === null));
+    if (!same || reducedMotion() || from.every((value, i) => value === target[i])) {
+      current.current = target;
+      setShown(target);
+      return;
+    }
+    const start = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - start) / TWEEN_MS);
+      const eased = 1 - (1 - k) ** 3;
+      const next = target.map((value, i) => (value === null ? null : (from[i] as number) + (value - (from[i] as number)) * eased));
+      current.current = next;
+      setShown(next);
+      if (k < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [key]);
+  return shown;
+}
+
+/** A figure that counts to its new value. */
+function Tween({ value, unit }: { value: number | null; unit: Unit }) {
+  const [shown] = useTweened([value]);
+  const whole = unit === "count" || unit === "tokens";
+  return <>{fmt(shown === null || !whole ? shown : Math.round(shown), unit)}</>;
+}
+
+/**
+ * Animates its own height when its content grows or shrinks (220 ms), so the card does not jump
+ * between two versions. The content inside keeps its natural height, which the card measures.
+ */
+function Morph({ children, active }: { children: ReactNode; active: boolean }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = outer.current;
+    const content = inner.current;
+    if (!active || !box || !content) return;
+    let last = content.offsetHeight;
+    let running: Animation | null = null;
+    const observer = new ResizeObserver(() => {
+      const height = content.offsetHeight;
+      if (Math.abs(height - last) < 2) return;
+      // A change during an animation starts from where the box is now, not from the old height.
+      const from = running ? box.getBoundingClientRect().height : last;
+      running?.cancel();
+      running = null;
+      last = height;
+      if (reducedMotion()) return;
+      // Clipped only while it shrinks: growing content enters faded, so nothing shows outside.
+      box.style.overflow = height < from ? "clip" : "";
+      const run = box.animate([{ height: `${from}px` }, { height: `${height}px` }], { duration: 220, easing: EASE_OUT });
+      running = run;
+      run.onfinish = () => {
+        if (running !== run) return;
+        running = null;
+        box.style.overflow = "";
+      };
+    });
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      running?.cancel();
+      box.style.overflow = "";
+    };
+  }, [active]);
+  return (
+    <div ref={outer}>
+      <div ref={inner}>{children}</div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ blocks
 
 function BlockTitle({ children }: { children: ReactNode }) {
@@ -81,7 +176,7 @@ function statOf(item: NumberItem, bare?: boolean): StatProps {
       : null;
   return {
     label: bare ? "" : item.label,
-    value: fmt(item.value, item.unit),
+    value: <Tween value={item.value} unit={item.unit} />,
     ...(item.trend && item.trend.length > 2
       ? { trend: <Line values={item.trend} height={28} color="var(--ds-chart-1)" /> }
       : {}),
@@ -122,7 +217,9 @@ function Spark({ block }: { block: ChartBlock }) {
     <div className="flex items-center gap-4">
       <div className="shrink-0">
         <div className="text-xs font-medium text-fg-subtle">{block.title}</div>
-        <div className="numeral mt-1 text-fg">{fmt(last, block.unit)}</div>
+        <div className="numeral mt-1 text-fg">
+          <Tween value={last} unit={block.unit} />
+        </div>
       </div>
       <div className="min-w-0 flex-1">
         <Line values={values} height={44} color="var(--ds-chart-1)" />
@@ -150,8 +247,11 @@ function ConsoleBody({ block, height }: { block: Extract<ShownBlock, { kind: "ch
   );
 }
 
-function Line({ values, height, color, max }: { values: (number | null)[]; height: number; color: string; max?: number }) {
-  const top = max ?? Math.max(0, ...values.map((value) => value ?? 0));
+function Line({ values: target, height, color, max }: { values: (number | null)[]; height: number; color: string; max?: number }) {
+  // The line and its scale move together to the new values.
+  const tweened = useTweened([...target, max ?? Math.max(0, ...target.map((value) => value ?? 0))]);
+  const values = tweened.slice(0, -1);
+  const top = tweened[tweened.length - 1] ?? 0;
   const n = Math.max(1, values.length - 1);
   const points = values
     .map((value, index) =>
@@ -186,13 +286,15 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
         </ul>
       ) : null}
       <div className="relative">
-        <span className="absolute top-0 left-0 text-xs text-fg-subtle tabular-nums">{fmt(max, block.unit)}</span>
+        <span className="absolute top-0 left-0 text-xs text-fg-subtle tabular-nums">
+          <Tween value={max} unit={block.unit} />
+        </span>
         {block.chart === "bar" ? (
           <div className="flex items-end gap-px pt-4" style={{ height }}>
             {(block.series[0]?.values ?? []).map((value, index) => (
               <span
                 key={index}
-                className="block flex-1 rounded-t-[2px] bg-chart-1"
+                className="block flex-1 rounded-t-[2px] bg-chart-1 transition-[height] duration-200 ease-out motion-reduce:transition-none"
                 style={{ height: `${max > 0 ? ((value ?? 0) / max) * 100 : 0}%` }}
                 title={`${bucketLabel(block.buckets[index] ?? "")}: ${fmt(value, block.unit)}`}
               />
@@ -535,20 +637,105 @@ function FullHeader({ title, href, ratel }: { title: ReactNode; href?: string; r
   );
 }
 
+/** What a unit is across versions: its kind and its title, so a block that stays keeps its place. */
+function unitKeys(units: Unit2[]): string[] {
+  const seen = new Map<string, number>();
+  return units.map((unit) => {
+    const base =
+      unit.kind === "stats"
+        ? `stats:${unit.title ?? unit.items.map((item) => item.label).join("|")}`
+        : `${unit.block.kind}:${unit.block.kind === "dashboard" ? unit.block.name : "title" in unit.block ? unit.block.title : ""}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return n ? `${base}#${n}` : base;
+  });
+}
+
+/** New units enter one after another; units whose figures changed light up briefly. */
+interface Marks {
+  fresh: Map<string, number>;
+  changed: Set<string>;
+}
+const NO_MARKS: Marks = { fresh: new Map(), changed: new Set() };
+const ENTER_STAGGER_MS = 40;
+const MARK_MS = 1200;
+
+/**
+ * Between two versions of a live card: the units that stay slide from where they were (FLIP,
+ * 200 ms), new ones enter in turn, and changed ones get a short mark. Nothing on the first draw.
+ */
+function useUnitMotion(keys: string[], signatures: string[], live: boolean) {
+  const nodes = useRef(new Map<string, HTMLElement>());
+  const root = useRef<HTMLDivElement>(null);
+  const before = useRef<{ places: Map<string, { x: number; y: number }>; signatures: Map<string, string> } | null>(null);
+  const [marks, setMarks] = useState<Marks>(NO_MARKS);
+  const signature = signatures.join("\u0000") + keys.join("\u0000");
+  useLayoutEffect(() => {
+    const base = root.current?.getBoundingClientRect();
+    const places = new Map<string, { x: number; y: number }>();
+    for (const key of keys) {
+      const rect = nodes.current.get(key)?.getBoundingClientRect();
+      if (rect && base) places.set(key, { x: rect.left - base.left, y: rect.top - base.top });
+    }
+    const last = before.current;
+    before.current = { places, signatures: new Map(keys.map((key, i) => [key, signatures[i]])) };
+    if (!live || !last) return;
+    const fresh = new Map<string, number>();
+    const changed = new Set<string>();
+    keys.forEach((key, i) => {
+      if (!last.signatures.has(key)) fresh.set(key, fresh.size);
+      else if (last.signatures.get(key) !== signatures[i]) changed.add(key);
+      const from = last.places.get(key);
+      const to = places.get(key);
+      const node = nodes.current.get(key);
+      if (from && to && node && !reducedMotion() && (from.x !== to.x || from.y !== to.y))
+        node.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` }, { transform: "none" }], {
+          duration: TWEEN_MS,
+          easing: EASE_OUT,
+        });
+    });
+    if (fresh.size === 0 && changed.size === 0) return;
+    setMarks({ fresh, changed });
+    const timer = setTimeout(() => setMarks(NO_MARKS), MARK_MS + fresh.size * ENTER_STAGGER_MS + 100);
+    return () => clearTimeout(timer);
+  }, [signature, live]);
+  const ref = (key: string) => (node: HTMLElement | null) => {
+    if (node) nodes.current.set(key, node);
+    else nodes.current.delete(key);
+  };
+  const style = (key: string): CSSProperties | undefined => {
+    const animations = [
+      marks.fresh.has(key) ? `ratel-unit-in 220ms ${EASE_OUT} ${(marks.fresh.get(key) ?? 0) * ENTER_STAGGER_MS}ms both` : "",
+      marks.changed.has(key) ? `ratel-unit-mark ${MARK_MS}ms ease-out` : "",
+    ].filter(Boolean);
+    return animations.length ? { animation: animations.join(", ") } : undefined;
+  };
+  return { root, ref, style };
+}
+
 function Blocks({
   blocks,
   ratel,
   openFull,
   expanded,
+  live = false,
 }: {
   blocks: ShownBlock[];
   ratel: RatelView;
   openFull?: (index: number) => void;
   /** With room (a side panel): a run shows its steps. */
   expanded?: boolean;
+  /** A live card: between versions, units move, enter and light up (useUnitMotion). */
+  live?: boolean;
 }) {
   const canFull = openFull && ratel.displayModes.includes("fullscreen");
   const units = unitsOf(blocks);
+  const keys = unitKeys(units);
+  const motion = useUnitMotion(
+    keys,
+    units.map((unit) => JSON.stringify(unit.kind === "stats" ? unit.items : unit.block)),
+    live,
+  );
   // A lone stat or a health block reads well at half the card's width: two of them share a row.
   const narrow = (unit: Unit2) =>
     (unit.kind === "stats" && unit.items.length === 1) || (unit.kind === "block" && unit.block.kind === "health");
@@ -560,9 +747,14 @@ function Blocks({
     } else at += 1;
   }
   return (
-    <div className="grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
+    <div ref={motion.root} className="grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
       {units.map((unit, at) => (
-        <div key={at} className={cn("@container min-w-0", !half[at] && "@min-[600px]:col-span-2")}>
+        <div
+          key={keys[at]}
+          ref={motion.ref(keys[at])}
+          style={motion.style(keys[at])}
+          className={cn("@container min-w-0 rounded-[6px]", !half[at] && "@min-[600px]:col-span-2")}
+        >
           {unit.kind === "stats" ? (
             <>
               {unit.title ? <BlockTitle>{unit.title}</BlockTitle> : null}
@@ -613,6 +805,8 @@ interface StageRef {
   id: string;
   version: number;
   updatedAt: string;
+  /** The model's line on what changed in this version (stage_set's change), or null. */
+  change?: string | null;
 }
 interface ShowModel {
   title: string | null;
@@ -622,12 +816,55 @@ interface ShowModel {
 }
 
 const STAGE_POLL_MS = 1500;
+/** The display modes stage_get takes as shownAs. */
+const SHOWN_AS = ["inline", "fullscreen", "pip"];
 /** Taller than the inline budget plus the host's chrome. */
 const EXPANDED_PX = 420;
 
-/** A swap the eye can follow: the new content rises 4 px as it fades in; opacity alone with reduced motion. */
-const STAGE_STYLE = `@keyframes ratel-stage-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion: reduce){@keyframes ratel-stage-in{from{opacity:0}to{opacity:1}}}`;
+/**
+ * A new unit rises 4 px as it fades in; a changed one gets a neutral wash that fades out. With
+ * reduced motion, a new unit only fades and the wash stays (it does not move anything).
+ */
+const STAGE_STYLE = `@keyframes ratel-unit-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes ratel-unit-mark{from{background:color-mix(in oklab,var(--ds-fg) 9%,transparent);box-shadow:0 0 0 6px color-mix(in oklab,var(--ds-fg) 9%,transparent)}to{background:transparent;box-shadow:0 0 0 6px transparent}}
+@keyframes ratel-change-in{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion: reduce){@keyframes ratel-unit-in{from{opacity:0}to{opacity:1}}}`;
+
+/** Titles of a version's blocks, to say what came and went. */
+function blockNames(blocks: ShownBlock[]): string[] {
+  return blocks.map((block) => (block.kind === "dashboard" ? block.name : "title" in block ? block.title : block.kind === "health" ? "Agent health" : ""));
+}
+
+/**
+ * One line on what changed from the version before: the model's own words when stage_set gave
+ * them, else what the card can tell (blocks added and removed, or new figures).
+ */
+function changeLine(before: ShowModel | null, now: ShowModel): string | null {
+  if (!now.stage || now.stage.version <= 1) return null;
+  if (now.stage.change) return now.stage.change;
+  if (!before) return "Updated";
+  const was = blockNames(before.blocks);
+  const is = blockNames(now.blocks);
+  const added = [...new Set(is.filter((name) => name && !was.includes(name)))];
+  const removed = [...new Set(was.filter((name) => name && !is.includes(name)))];
+  const parts = [
+    added.length ? `Added ${added.map((name) => `"${name}"`).join(", ")}` : "",
+    removed.length ? `removed ${removed.map((name) => `"${name}"`).join(", ")}` : "",
+  ].filter(Boolean);
+  if (parts.length) return parts.join(" · ").replace(/^removed/, "Removed");
+  return before.title !== now.title && now.title ? `Now "${now.title}"` : "New figures";
+}
+
+/** The change line under the card's title, faded in at each version. */
+function ChangeLine({ text, version }: { text: string | null; version: number }) {
+  if (!text) return null;
+  return (
+    <div key={version} className="mt-0.5 truncate text-xs text-fg-muted" style={{ animation: `ratel-change-in 200ms ${EASE_OUT}` }}>
+      <span className="mr-1.5 inline-block size-1.5 rounded-full bg-chart-2 align-middle" aria-hidden />
+      {text}
+    </div>
+  );
+}
 
 function stageContext(stage: StageRef, title: string | null): string {
   return `The live Ratel card, stage ${stage.id}${title ? `, shows "${title}"` : ""}. To change what it shows, call stage_set with stageId "${stage.id}"; do not call show for it.`;
@@ -657,10 +894,20 @@ function StageBlocks({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView
     ) : (
       <DashboardGrid block={only} />
     );
-  return <Blocks blocks={blocks} ratel={ratel} expanded />;
+  return <Blocks blocks={blocks} ratel={ratel} expanded live />;
 }
 
-function Stage({ model, ratel, status }: { model: ShowModel & { stage: StageRef }; ratel: RatelView; status: PollStatus }) {
+function Stage({
+  model,
+  ratel,
+  status,
+  change,
+}: {
+  model: ShowModel & { stage: StageRef };
+  ratel: RatelView;
+  status: PollStatus;
+  change: string | null;
+}) {
   const footer = model.blocks.map(footerOf);
   const href = footer.length === 1 ? footer[0].href : undefined;
   const at = new Date(model.stage.updatedAt);
@@ -671,9 +918,10 @@ function Stage({ model, ratel, status }: { model: ShowModel & { stage: StageRef 
       <style>{STAGE_STYLE}</style>
       <header className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 key={`t${model.stage.version}`} hidden={ownHeader} className="m-0 truncate text-base font-semibold tracking-tight text-fg" style={{ animation: "ratel-stage-in 200ms cubic-bezier(0.2, 0.7, 0.2, 1)" }}>
+          <h1 key={model.title ?? ""} hidden={ownHeader} className="m-0 truncate text-base font-semibold tracking-tight text-fg" style={{ animation: `ratel-change-in 200ms ${EASE_OUT}` }}>
             {model.title ?? "Ratel"}
           </h1>
+          <ChangeLine text={change} version={model.stage.version} />
           <div className="mt-0.5 text-xs text-fg-subtle tabular-nums">
             Live · {model.stage.id} · updated {Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
           </div>
@@ -692,9 +940,9 @@ function Stage({ model, ratel, status }: { model: ShowModel & { stage: StageRef 
           ) : null}
         </div>
       </header>
-      <div key={model.stage.version} style={{ animation: "ratel-stage-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1)" }}>
+      <Morph active>
         <StageBlocks blocks={model.blocks} ratel={ratel} />
-      </div>
+      </Morph>
       <footer className="mt-4 border-t border-line pt-2 text-xs text-fg-subtle">
         {footer.map((entry) => entry.source).filter(Boolean).join(" · ")}
       </footer>
@@ -726,6 +974,9 @@ function useStagePoll(
   const mode = useRef(ratel.displayMode);
   mode.current = ratel.displayMode;
   const [status, setStatus] = useState<PollStatus>({ polling: false, calls: 0, last: "no stage_get yet" });
+  // A change of display mode is reported at once, not at the next tick.
+  const nudge = useRef<() => void>(() => undefined);
+  useEffect(() => nudge.current(), [ratel.displayMode]);
   const id = stage?.id;
   const { callTool } = ratel;
   useEffect(() => {
@@ -749,7 +1000,12 @@ function useStagePoll(
       const where = `${mode.current} ${window.innerWidth}x${window.innerHeight}`;
       let answer: Awaited<ReturnType<typeof callTool>>;
       try {
-        answer = await callTool("stage_get", { stageId: id, since: version.current, view: where });
+        answer = await callTool("stage_get", {
+          stageId: id,
+          since: version.current,
+          view: where,
+          ...(SHOWN_AS.includes(mode.current as never) ? { shownAs: mode.current } : {}),
+        });
       } catch (cause) {
         answer = { ok: false, error: { code: "threw", message: cause instanceof Error ? cause.message : String(cause) } };
       }
@@ -771,6 +1027,16 @@ function useStagePoll(
     };
     const wake = () => {
       if (document.visibilityState === "visible" && timer === null) void tick();
+    };
+    let busy = false;
+    nudge.current = () => {
+      if (busy || stopped) return;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      busy = true;
+      void tick().finally(() => {
+        busy = false;
+      });
     };
     void tick();
     document.addEventListener("visibilitychange", wake);
@@ -801,6 +1067,10 @@ function Card() {
   // The stage's latest content, once stage_get moved it past the result.
   const [live, setLive] = useState<ShowModel | null>(null);
   const model = live ?? result;
+  // The version before the one shown, for the line on what changed.
+  const [previous, setPrevious] = useState<ShowModel | null>(null);
+  const shown = useRef(model);
+  shown.current = model;
   const stage = model?.stage;
   const inputBlocks = (state.input?.blocks as { kind?: string; chart?: string }[] | undefined) ?? [];
   const title = model?.title ?? (state.input?.title as string | undefined) ?? null;
@@ -819,6 +1089,7 @@ function Card() {
   // Refused fullscreen: a quiet hint where the button was, never a link out.
   const [hint, setHint] = useState<string | null>(null);
   const poll = useStagePoll(ratel, stage, isLive, (next) => {
+    setPrevious(shown.current ?? null);
     setLive(next);
     // The model's view of the panel follows it, so a later turn names what is on it now.
     if (next.stage) void ratel.setContext(stageContext(next.stage, next.title), { stageId: next.stage.id });
@@ -868,7 +1139,10 @@ function Card() {
     return <p className="m-0 px-3.5 py-2 text-xs text-fg-subtle">Ratel could not draw this card: {state.error.message}</p>;
   }
 
-  if (staged && model?.stage) return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} status={poll} />;
+  const change = model && isLive ? changeLine(previous, model) : null;
+
+  if (staged && model?.stage)
+    return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} status={poll} change={change} />;
 
   if (fullscreen && model) {
     const block = typeof full === "number" ? model.blocks[full] : null;
@@ -924,23 +1198,28 @@ function Card() {
           setAtEnd(node.scrollTop + node.clientHeight >= node.scrollHeight - 4);
         }}
       >
-        <div ref={body} className="px-3.5 pt-3 pb-2.5">
-          {isLive ? <style>{STAGE_STYLE}</style> : null}
-          {title ? (
-            <div key={`t${stage?.version ?? 0}`} className="mb-2 flex items-baseline justify-between gap-2" style={isLive ? { animation: "ratel-stage-in 200ms cubic-bezier(0.2, 0.7, 0.2, 1)" } : undefined}>
-              <span className="min-w-0 truncate text-sm font-semibold text-fg">{title}</span>
-              {isLive && stage ? <span className="shrink-0 text-xs text-fg-subtle tabular-nums">Live · {stage.id}</span> : null}
-            </div>
-          ) : null}
-          {isLive ? <PollLine status={poll} ratel={ratel} /> : null}
-          {!model ? (
-            <Skeleton blocks={inputBlocks.length ? inputBlocks : [{ kind: "number" }]} />
-          ) : (
-            <div key={stage?.version ?? 0} style={isLive ? { animation: "ratel-stage-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1)" } : undefined}>
-              <Blocks blocks={model.blocks} ratel={ratel} openFull={(index) => void openFull(index)} />
-            </div>
-          )}
-        </div>
+        <Morph active={isLive}>
+          <div ref={body} className="px-3.5 pt-3 pb-2.5">
+            {isLive ? <style>{STAGE_STYLE}</style> : null}
+            {title || isLive ? (
+              <div className="mb-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span key={title} className="min-w-0 truncate text-sm font-semibold text-fg" style={isLive ? { animation: `ratel-change-in 200ms ${EASE_OUT}` } : undefined}>
+                    {title}
+                  </span>
+                  {isLive && stage ? <span className="shrink-0 text-xs text-fg-subtle tabular-nums">Live · {stage.id}</span> : null}
+                </div>
+                {isLive && stage ? <ChangeLine text={change} version={stage.version} /> : null}
+                {isLive ? <PollLine status={poll} ratel={ratel} /> : null}
+              </div>
+            ) : null}
+            {!model ? (
+              <Skeleton blocks={inputBlocks.length ? inputBlocks : [{ kind: "number" }]} />
+            ) : (
+              <Blocks blocks={model.blocks} ratel={ratel} openFull={(index) => void openFull(index)} live={isLive} />
+            )}
+          </div>
+        </Morph>
         {clipped && !atEnd ? <div className="pointer-events-none sticky inset-x-0 bottom-0 -mt-10 h-10 bg-gradient-to-t from-app" /> : null}
       </div>
       {model && (fits || clipped) ? (

@@ -24,6 +24,8 @@ export function openStageLog(): StageLog {
 }
 
 const short = (value: unknown) => JSON.stringify(value)?.slice(0, 300);
+/** The last display mode each stage's view reported, across sessions, to log each change once. */
+const shownAs = new Map<string, string>();
 
 /** Wraps a connected transport so each message in and out is logged; `tag` names the session. */
 export function logStageTransport(
@@ -55,11 +57,18 @@ export function logStageTransport(
       const name = String(m.params?.name ?? "");
       const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
       if (m.id !== undefined) calls.set(m.id, name);
+      if (name === "stage_get" && typeof args.stageId === "string" && typeof args.shownAs === "string") {
+        const before = shownAs.get(args.stageId);
+        if (before !== args.shownAs) {
+          shownAs.set(args.stageId, args.shownAs);
+          tagged(`mode ${args.stageId} ${before ?? "none"} -> ${args.shownAs}`);
+        }
+      }
       const blocks = Array.isArray(args.blocks)
         ? (args.blocks as { kind?: string }[]).map((b) => b.kind).join(",")
         : "";
       tagged(
-        `in tools/call ${name} id ${m.id}${args.stageId ? ` stage ${args.stageId}` : ""}${args.since !== undefined ? ` since ${args.since}` : ""}${args.view ? ` view "${args.view}"` : ""}${args.stage ? " stage:true" : ""}${blocks ? ` blocks ${blocks}` : ""}`,
+        `in tools/call ${name} id ${m.id}${args.stageId ? ` stage ${args.stageId}` : ""}${args.since !== undefined ? ` since ${args.since}` : ""}${args.shownAs ? ` shownAs ${args.shownAs}` : ""}${args.view ? ` view "${args.view}"` : ""}${args.stage ? " stage:true" : ""}${blocks ? ` blocks ${blocks}` : ""}`,
       );
     } else if (m.method) {
       tagged(`in ${m.method}${m.id !== undefined ? ` id ${m.id}` : ""}`);
@@ -97,6 +106,8 @@ export function logStageTransport(
             : "",
         data?.changed !== undefined ? `changed ${data.changed}` : "",
         data?.watched !== undefined ? `watched ${data.watched}` : "",
+        name === "stage_set" && data ? `shownAs ${data.shownAs ?? "none"}` : "",
+        name === "stage_set" && data ? `lastSeenAgoMs ${data.lastSeenAgoMs ?? "none"}` : "",
       ].filter(Boolean);
       if (m.error)
         tagged(`out ${name} id ${m.id} JSON-RPC error ${m.error.code} ${m.error.message}`);
