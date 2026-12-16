@@ -5,6 +5,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
 import { type EndingTurn, readEndings } from "@/lib/readings/trace-signals/outcomes/endings";
+import { loopOfSteps } from "@/lib/readings/trace-signals/outcomes/endings/looped-out";
 import { createCauseTally, readError } from "@/lib/readings/trace-signals/outcomes/error-cause";
 import { sessionOutcome, turnResult } from "@/lib/readings/trace-signals/outcomes/fusion";
 import {
@@ -381,6 +382,7 @@ export async function recordOutcomes(
         runId: turn.turnKey?.startsWith(OTLP_TURN_PREFIX)
           ? turn.turnKey.slice(OTLP_TURN_PREFIX.length)
           : null,
+        loop: loopOfSteps(turn.steps),
       });
       if (deps.loadReplyTexts)
         stepEvents.set(

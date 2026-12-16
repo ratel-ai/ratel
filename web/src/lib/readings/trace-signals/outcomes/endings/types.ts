@@ -1,6 +1,7 @@
 import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
 import type { RunEndings } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import type { EndingsRead } from "@/lib/readings/trace-signals/signals/cut-off";
+import type { LoopEnd } from "@/lib/readings/trace-signals/signals/loops";
 
 /**
  * The one shape every silent-cause reader has: the window's turns in, the
@@ -15,6 +16,8 @@ export interface EndingTurn {
   sessionId: string;
   /** The OpenTelemetry run (trace id) the turn is, when it is one. */
   runId: string | null;
+  /** The streak its tool calls ended inside (`endedInLoop`), read from its ledger steps; null or absent when none. */
+  loop?: LoopEnd | null;
 }
 
 /** What the window holds for every reader, loaded once per reading. */
