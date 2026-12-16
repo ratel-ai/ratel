@@ -264,6 +264,20 @@ test("a fix's hand-off card cannot be rejected: it stays open for all, and a ski
   assert.equal((await listed("ben"))[0]?.status, "open");
 });
 
+test("accepting a fix's hand-off card says in its thread that it was handed off, not that it ran", async () => {
+  const handoff = await card({
+    action: {
+      operationId: "decide_fix_request",
+      params: { requestId: "r1", outcome: "handed_off" },
+    },
+  });
+  const accepted = await act("ana", handoff.id, { action: "accept" });
+  assert.ok(accepted.ok, JSON.stringify(accepted));
+  const line = thread.find((entry) => entry.cardId === handoff.id)?.text ?? "";
+  assert.match(line, /Ana handed the fix off to their coding agent\./);
+  assert.doesNotMatch(line, /accepted this card|ran as the Project Agent/);
+});
+
 test("acking a notification resolves it for all; others still see who acked it", async () => {
   const note = await card({ kind: "notification", action: undefined });
   const acked = await act("ana", note.id, { action: "ack" });

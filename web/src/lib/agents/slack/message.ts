@@ -215,6 +215,12 @@ function stateLine(card: Card): string | null {
   const who = escapeMrkdwn(card.resolvedByName ?? card.resolvedBy ?? "someone");
   const where = card.resolvedVia ? ` ${SURFACE_WORDS[card.resolvedVia]}` : "";
   const when = card.resolvedAt ? ` ${slackDate(card.resolvedAt)}` : "";
+  // A fix's hand-off: the member copied its prompt for their coding agent. Ratel runs nothing.
+  if (isFixHandoff(card.action) && card.outcome === "accepted") {
+    if (card.status === "applying" || card.status === "resolved") {
+      return `:outbox_tray: Handed off by ${who}${where}${when} to their coding agent.`;
+    }
+  }
   switch (card.status) {
     case "open":
       return null;

@@ -100,6 +100,30 @@ test("a fix's hand-off asks no approval in Slack: no Accept, no Reject; the prom
   ]);
 });
 
+test("a fix's hand-off that a person did says Handed off in Slack, never Accepted or running", () => {
+  const action = {
+    operationId: "decide_fix_request",
+    params: { requestId: "r1", outcome: "handed_off" },
+  };
+  const who = { resolvedBy: "ext-ada", resolvedByName: "Ada", resolvedVia: "ui" as const };
+  const done = text(
+    cardMessage(
+      card({ action, status: "resolved", outcome: "accepted", ...who, resolvedAt: AT }),
+      ORIGIN,
+    ),
+  );
+  assert.match(done, /Handed off by Ada in the console <!date[^>]+> to their coding agent\./);
+  assert.doesNotMatch(done, /Accepted|Project Agent|Applied/);
+  const running = text(
+    cardMessage(
+      card({ action, status: "applying", outcome: "accepted", ...who, resolvedAt: AT }),
+      ORIGIN,
+    ),
+  );
+  assert.match(running, /Handed off by Ada in the console/);
+  assert.doesNotMatch(running, /running now|Accepted/);
+});
+
 test("an open notification has Ack, Skip, Defer and Open in Ratel", () => {
   const message = cardMessage(card({ kind: "notification", action: null }), ORIGIN);
   assert.deepEqual(buttons(message), [

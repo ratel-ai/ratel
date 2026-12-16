@@ -114,8 +114,24 @@ test("a blocked fix says what needs attention and never Ready to apply", () => {
   assert.deepEqual(visual.attention, ["Only 3 of 5 required cases were compared on both runs."]);
 });
 
+test("a handed-off fix says Handed off, never Applying or Ready to apply", () => {
+  const visual = fixCardVisual(withStage({ stage: "handed_off", attention: [], test: null }));
+  assert.deepEqual(visual.stage, { code: "handed_off", label: "Handed off", tone: "quiet" });
+  const applying = fixCardVisual(withStage({ stage: "applying", attention: [], test: null }));
+  assert.equal(applying.stage.label, "Applying");
+});
+
 test("property: Ready to apply only when the stage is ready and no test failed its gates", () => {
-  const stages = ["drafted", "testing", "revising", "blocked", "ready", "applying", "shipped"];
+  const stages = [
+    "drafted",
+    "testing",
+    "revising",
+    "blocked",
+    "ready",
+    "applying",
+    "handed_off",
+    "shipped",
+  ];
   for (const stage of stages) {
     for (const passed of [true, false]) {
       for (const hasTest of [true, false]) {

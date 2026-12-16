@@ -89,6 +89,34 @@ test("decide_fix_request takes handed_off: a hand-off of a fix to the caller's c
   assert.equal(calls[0]?.outcome, "handed_off");
 });
 
+test("a hand-off answers stage handed_off and says so; only an approval is applying", async () => {
+  const handedOff: FixRequestRow = { ...row, decision: "handoff", outcome: "handed_off" };
+  const handoff = harness({ decide: async () => ({ ok: true, request: handedOff }) });
+  const done = await handoff.run("decide_fix_request", member, {
+    requestId: REQUEST,
+    outcome: "handed_off",
+  });
+  assert.equal((done.data as { stage?: string }).stage, "handed_off");
+  assert.match(done.hint ?? "", /handed off to your coding agent/);
+  assert.match(done.hint ?? "", /handed_off until mark_fix_shipped/);
+  assert.doesNotMatch(done.hint ?? "", /applying|Applied/);
+
+  const approved = await harness().run("decide_fix_request", member, {
+    requestId: REQUEST,
+    outcome: "approved",
+  });
+  assert.equal((approved.data as { stage?: string }).stage, "applying");
+  assert.match(approved.hint ?? "", /applying until mark_fix_shipped/);
+
+  const rejected: FixRequestRow = { ...row, outcome: "rejected" };
+  const no = await harness({ decide: async () => ({ ok: true, request: rejected }) }).run(
+    "decide_fix_request",
+    member,
+    { requestId: REQUEST, outcome: "rejected" },
+  );
+  assert.equal((no.data as { stage?: string }).stage, undefined);
+});
+
 test("a card's call runs as the Project Agent, which decides in the accepting member's name", async () => {
   const { run, calls } = harness();
   await run("decide_fix_request", agent, { requestId: REQUEST, outcome: "approved" });

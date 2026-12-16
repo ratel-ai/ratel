@@ -95,6 +95,7 @@ const STAGE: Record<string, { label: string; tone: FixCardTone }> = {
   blocked: { label: "Needs attention", tone: "attention" },
   ready: { label: "Ready to apply", tone: "ready" },
   applying: { label: "Applying", tone: "progress" },
+  handed_off: { label: "Handed off", tone: "quiet" },
   shipped: { label: "Shipped", tone: "quiet" },
   measuring: { label: "Measuring", tone: "progress" },
   archived: { label: "Archived", tone: "quiet" },

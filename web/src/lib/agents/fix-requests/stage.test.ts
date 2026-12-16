@@ -15,6 +15,7 @@ const base: StageInput = {
   draft: null,
   evals: [],
   approved: false,
+  handedOff: false,
   shipped: false,
   measuring: false,
 };
@@ -103,6 +104,15 @@ test("an approved fix is applying until a shipment is recorded, then shipped or 
   assert.equal(stageOf({ approved: true, shipped: true, measuring: true }), "measuring");
 });
 
+test("a handed-off fix is handed_off, never applying and never shipped, until a shipment", () => {
+  assert.equal(stageOf({ evals: [done("better")], handedOff: true }), "handed_off");
+  assert.notEqual(stageOf({ evals: [done("better")], handedOff: true }), "applying");
+  assert.equal(stageOf({ handedOff: true, shipped: true }), "shipped");
+  assert.equal(stageOf({ handedOff: true, shipped: true, measuring: true }), "measuring");
+  assert.equal(stageOf({ handedOff: true, archived: true }), "archived");
+  assert.equal(requestNeed(fixStage({ ...base, handedOff: true }), "handoff"), null);
+});
+
 test("only applying, shipped and measuring stages need no request; ready and blocked need one", () => {
   const needs = new Map<FixStage, RequestDecision | null>();
   for (const input of allInputs()) {
@@ -119,6 +129,7 @@ test("only applying, shipped and measuring stages need no request; ready and blo
     "testing",
     "revising",
     "applying",
+    "handed_off",
     "shipped",
     "measuring",
     "archived",
@@ -136,11 +147,16 @@ test("properties over every input: archive wins, shipped needs a shipment, ready
     // Shipped only from a recorded shipment: an approval or anything else is never shipped.
     if (stage === "shipped" || stage === "measuring") assert.equal(input.shipped, true);
     if (input.shipped && !input.archived) assert.ok(stage === "shipped" || stage === "measuring");
+    // A hand-off is not an apply: Ratel applies nothing that was handed off.
+    if (stage === "applying") assert.equal(input.handedOff, false);
+    if (stage === "handed_off") assert.ok(input.handedOff && !input.shipped && !input.archived);
+    if (input.handedOff && !input.shipped && !input.archived) assert.equal(stage, "handed_off");
     if (stage === "ready") {
       assert.ok(input.evals.length > 0);
       assert.ok(input.evals.every((run) => run.status === "completed" && run.verdict === "better"));
       assert.ok(input.evals.every((run) => !run.stale));
       assert.equal(input.approved, false);
+      assert.equal(input.handedOff, false);
       assert.deepEqual(attention, []);
     }
     if (stage === "blocked" || stage === "revising" || stage === "drafted") {
@@ -176,10 +192,14 @@ function* allInputs(): Generator<StageInput> {
   for (const archived of [false, true])
     for (const draft of drafts)
       for (const evals of evalSets)
-        for (const approved of [false, true])
+        for (const [approved, handedOff] of [
+          [false, false],
+          [true, false],
+          [false, true],
+        ] as const)
           for (const shipped of [false, true])
             for (const measuring of shipped ? [false, true] : [false])
-              yield { archived, draft, evals, approved, shipped, measuring };
+              yield { archived, draft, evals, approved, handedOff, shipped, measuring };
 }
 
 /* — Prompt edits (RTL-2303) ——————————————————————————————————————————————————— */

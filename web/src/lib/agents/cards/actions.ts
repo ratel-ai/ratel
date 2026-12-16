@@ -6,6 +6,7 @@ import {
   authorizeAgent,
 } from "@/lib/agents/threads/actions";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
+import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
 import { DEFER_PRESETS, type DeferPreset, deferUntil } from "./defer";
 import {
   type CardResolution,
@@ -319,7 +320,9 @@ async function accept(
   await deps.postToThread(
     finished,
     applied.ok
-      ? `${subject.name} accepted this card. ${action.operationId} ran as the Project Agent.`
+      ? isFixHandoff(action)
+        ? `${subject.name} handed the fix off to their coding agent. Ratel applies nothing: the fix is Handed off until it is marked shipped.`
+        : `${subject.name} accepted this card. ${action.operationId} ran as the Project Agent.`
       : `${subject.name} accepted this card, but ${action.operationId} failed: ${applied.message} Ask me to propose a fix and try again.`,
   );
   return cardView(subject, card.id, deps);

@@ -8,6 +8,7 @@ import {
   MAX_INPUT_LENGTH,
 } from "@/lib/agents/fix-requests/decide";
 import { fixRequests } from "@/lib/agents/fix-requests/schema";
+import type { FixStage } from "@/lib/agents/fix-requests/stage";
 import { type FixRequestView, requestView } from "@/lib/agents/fix-requests/view";
 import { liveDecideDeps } from "@/lib/agents/fix-requests/wiring";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
@@ -36,6 +37,20 @@ export type FixRequestOperationDeps = {
   ): Promise<FixRequestView[]>;
   decide(input: DecideInput): Promise<DecideResult>;
   afterDecision(projectId: string): Promise<void>;
+};
+
+/**
+ * The fix's stage right after a decision: a hand-off is `handed_off` (Ratel applies nothing), an
+ * approval is `applying`. Other outcomes leave the stage to the next reconcile.
+ */
+const STAGE_AFTER: Record<string, FixStage> = { handed_off: "handed_off", approved: "applying" };
+
+const HINT_AFTER: Record<string, string> = {
+  handed_off:
+    "The fix is handed off to your coding agent. Its stage is handed_off until mark_fix_shipped records the release; then it is shipped and measured.",
+  approved:
+    "The fix is approved. Its stage is applying until mark_fix_shipped records the release.",
+  other: "get_fix shows the fix's stage now.",
 };
 
 const fixIdParam = z.string().min(1).max(300).describe("The fix id, as list_fixes returns it.");
@@ -156,9 +171,10 @@ export function fixRequestOperations(
           decision: result.request.decision,
           surface: "mcp",
         });
+        const stage = STAGE_AFTER[result.request.outcome ?? ""];
         return {
-          data: { request: requestView(result.request) },
-          hint: "get_fix shows the fix's stage now; an approved or handed-off fix is applying until mark_fix_shipped.",
+          data: { request: requestView(result.request), ...(stage ? { stage } : {}) },
+          hint: HINT_AFTER[result.request.outcome ?? ""] ?? HINT_AFTER.other,
         };
       },
     }),
