@@ -83,14 +83,16 @@ export function versionLabel(
 }
 
 /**
- * The ids of the versions of a list whose label repeats there: show their id (`withId`) so that
+ * The ids of the versions of a list whose visible name repeats there: show their id (`withId`) so that
  * each row, lane and accessible name stays distinct.
  */
 export function repeatedVersionIds(versions: readonly VersionLabelInput[]): Set<string> {
-  const byText = new Map<string, string[]>();
+  // The visible parts only: `text` has the pull request title, which the visible name leaves out.
+  const byName = new Map<string, string[]>();
   for (const version of versions) {
-    const { text } = versionLabel(version);
-    byText.set(text, [...(byText.get(text) ?? []), version.id]);
+    const { primary, pullRequest, secondary } = versionLabel(version);
+    const name = JSON.stringify([primary, pullRequest, secondary]);
+    byName.set(name, [...(byName.get(name) ?? []), version.id]);
   }
-  return new Set([...byText.values()].filter((ids) => ids.length > 1).flat());
+  return new Set([...byName.values()].filter((ids) => ids.length > 1).flat());
 }

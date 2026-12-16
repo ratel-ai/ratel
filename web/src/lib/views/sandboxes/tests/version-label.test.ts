@@ -104,3 +104,21 @@ test("a label that names the version by its id does not repeat the id", () => {
   assert.deepEqual([label.primary, label.id, label.text], ["7c720893", null, "7c720893"]);
   assert.equal(of().id, null, "without withId the id stays in the tooltip only");
 });
+
+test("two versions that look the same are repeated, even when only one knows the pull request title", () => {
+  const rows: VersionLabelInput[] = [
+    {
+      id: ID,
+      commit: SHA,
+      dirty: false,
+      origin: origin({ branch: "main", pullRequest: 9, pullRequestTitle: "Fix X" }),
+    },
+    {
+      id: `aaaaaaaa${ID.slice(8)}`,
+      commit: SHA,
+      dirty: false,
+      origin: origin({ branch: "main", pullRequest: 9 }),
+    },
+  ];
+  assert.deepEqual([...repeatedVersionIds(rows)].sort(), rows.map((row) => row.id).sort());
+});
