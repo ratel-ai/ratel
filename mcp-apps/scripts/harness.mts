@@ -162,14 +162,15 @@ const STAGE_STYLE = `
   #panel button { font: 12px ui-sans-serif, system-ui; background: none; border: 1px solid #555; color: inherit; border-radius: 6px; padding: 2px 8px; height: 24px; cursor: pointer; }
   .frame.in-panel { position: fixed; top: var(--panel-top); right: 0; bottom: 0; width: var(--panel-width); margin: 0; border-radius: 0; border: 0; border-top: 1px solid #3d3d3a; z-index: 5; }
   .frame.in-panel .slot { height: 100%; }
+  button.expand { display: block; margin: 8px 0 -4px auto; font: 12px ui-sans-serif; background: none; border: 1px solid #555; color: inherit; border-radius: 6px; padding: 0 8px; cursor: pointer; }
   .frame.in-panel iframe { height: 100% !important; }
 `;
 
-async function stagePage(theme: "light" | "dark"): Promise<string> {
+async function stagePage(theme: "light" | "dark", inlineOnly: boolean): Promise<string> {
   const [built, script] = await Promise.all([buildView("show"), hostScript("stage-host.ts")]);
-  const config = { html: built.html, theme };
+  const config = { html: built.html, theme, inlineOnly };
   return `<!doctype html><html><head><meta charset="utf-8"><title>stage · show</title><style>${PAGE_STYLE}${STAGE_STYLE}</style></head>
-<body class="${theme}"><nav><a href="/">views</a><strong>show · stage</strong><span>tools/call goes to the demo server with the stage, in the harness process</span></nav>
+<body class="${theme}"><nav><a href="/">views</a><strong>show · stage</strong><span>tools/call goes to the demo server with the stage, in the harness process</span><a class="${inlineOnly ? "on" : ""}" href="/stage?host=claude-code">as Claude Code (inline only, ⤢)</a><a class="${inlineOnly ? "" : "on"}" href="/stage">with MCP fullscreen</a></nav>
 <div id="left"><div id="chat"></div><div id="controls"><button id="next"></button><div>What the model reads from the view (ui/update-model-context):</div><div id="context"></div><ol id="log"></ol></div></div>
 <div id="panel"></div>
 <script>
@@ -204,7 +205,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (url.pathname === "/stage") {
-      const html = await stagePage(url.searchParams.get("theme") === "light" ? "light" : "dark");
+      const html = await stagePage(url.searchParams.get("theme") === "light" ? "light" : "dark", url.searchParams.get("host") === "claude-code");
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(html);
       return;
     }

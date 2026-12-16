@@ -112,14 +112,25 @@ export interface NumberItem {
   unit: Unit;
   /** The same figure on the window before, with compare. */
   previous?: number | null;
+  /** Its value per bucket over the window, drawn small under it. */
+  trend?: (number | null)[];
 }
 export interface SeriesShape {
   name: string;
   values: (number | null)[];
 }
 
+/** The console's own widget for a query block: what WidgetBody draws on a dashboard. */
+export interface ConsoleWidget {
+  projectId: string;
+  range: { preset: string; from: string; to: string };
+  filters: Record<string, unknown>;
+  widget: { title: string; query: Record<string, unknown>; chart: string };
+  result: unknown;
+}
+
 export type ShownBlock =
-  | { kind: "number"; title: string; items: NumberItem[]; href?: string; source: string }
+  | { kind: "number"; title: string; items: NumberItem[]; href?: string; source: string; console?: ConsoleWidget }
   | {
       kind: "chart";
       title: string;
@@ -129,6 +140,7 @@ export type ShownBlock =
       series: SeriesShape[];
       href?: string;
       source: string;
+      console?: ConsoleWidget;
     }
   | {
       kind: "table";
@@ -138,6 +150,7 @@ export type ShownBlock =
       more: number;
       href?: string;
       source: string;
+      console?: ConsoleWidget;
     }
   | {
       kind: "run";
@@ -246,7 +259,7 @@ interface MetricShape {
   unit: Unit | null;
   bucket: string;
   buckets: string[];
-  series: { groups: string[]; total: number | null; values: (number | null)[] }[];
+  series: { groups: ({ value: string; label?: string } | string)[]; total: number | null; values: (number | null)[] }[];
 }
 interface SqlShape {
   kind: "sql";
@@ -267,12 +280,21 @@ export function shapeResult(
     const metric = r as MetricShape;
     const unit = metric.unit ?? "number";
     const name = (series: MetricShape["series"][number]) =>
-      series.groups.length ? series.groups.join(" · ") : title;
+      series.groups.length
+        ? series.groups.map((group) => (typeof group === "string" ? group : (group.label ?? group.value))).join(" · ")
+        : title;
     if (want === "number")
       return {
         kind: "number",
         title,
-        items: [{ label: extra.label ?? title, value: metric.series[0]?.total ?? null, unit }],
+        items: [
+          {
+            label: extra.label ?? title,
+            value: metric.series[0]?.total ?? null,
+            unit,
+            ...(metric.buckets.length > 2 && metric.series[0] ? { trend: metric.series[0].values } : {}),
+          },
+        ],
         href: extra.href,
         source: extra.source,
       };
@@ -401,12 +423,16 @@ async function resolveQueryBlock(
   block: z.infer<typeof numberBlock> | z.infer<typeof chartBlock> | z.infer<typeof tableBlock>,
   call: CallOperation,
   now: Date,
+  projectId: string,
 ): Promise<{ block: ShownBlock; line: string }> {
   const query = asQuery(block.query);
   const sql = query.kind === "sql";
   const window = windowOf(block, sql, now);
-  const args = { query, since: iso(window.since), until: iso(window.until) };
-  const data = ok(index, await call("query_monitoring", args));
+  const chart =
+    block.kind === "number" ? "number" : block.kind === "table" ? "table" : block.chart === "bar" ? "bar" : "line";
+  const args = { query, chart, since: iso(window.since), until: iso(window.until) };
+  const answer = await call("query_monitoring", args);
+  const data = ok(index, answer);
   const title = queryTitle(block.title, data);
   const href = typeof data.href === "string" ? data.href : undefined;
   const shown = shapeResult(block.kind, title, data.result, {
@@ -419,6 +445,8 @@ async function resolveQueryBlock(
       error: "invalid_params",
       message: `A ${block.kind} block draws a metric or an RQL query; this query is of kind ${String(query.kind)}. Use query_monitoring for it.`,
     });
+  const widget = consoleWidget(answer, query, chart, title, data.result, window, projectId);
+  if (widget) (shown as { console?: ConsoleWidget }).console = widget;
   let line = `${title}: ${describe(shown) ?? String(data.summary ?? "").trim()}`;
   if (block.kind === "number" && block.compare === "previous" && shown.kind === "number") {
     const span = window.until.getTime() - window.since.getTime();
@@ -438,6 +466,46 @@ async function resolveQueryBlock(
   }
   if (href) line += ` Open in Ratel: ${href}`;
   return { block: shown, line };
+}
+
+/**
+ * The widget the console would draw for this query: query_monitoring's own view when it gives one
+ * (a metric query), else the RQL query and its table, as a dashboard keeps an RQL widget.
+ */
+function consoleWidget(
+  answer: unknown,
+  query: Record<string, unknown>,
+  chart: string,
+  title: string,
+  result: unknown,
+  window: { since: Date; until: Date },
+  projectId: string,
+): ConsoleWidget | undefined {
+  const view = (answer as { view?: Data }).view as
+    | {
+        projectId: string;
+        range: ConsoleWidget["range"];
+        filters?: Record<string, unknown>;
+        widgets?: { widget?: ConsoleWidget["widget"]; result?: unknown }[];
+      }
+    | undefined;
+  const first = view?.widgets?.[0];
+  if (view && first?.widget)
+    return {
+      projectId: view.projectId,
+      range: view.range,
+      filters: view.filters ?? {},
+      widget: first.widget,
+      result: first.result ?? null,
+    };
+  if (query.kind !== "sql") return undefined;
+  return {
+    projectId,
+    range: { preset: "exact", from: window.since.toISOString(), to: window.until.toISOString() },
+    filters: {},
+    widget: { title, query, chart },
+    result,
+  };
 }
 
 async function resolveRun(
@@ -597,7 +665,7 @@ export async function resolveShow(
         case "number":
         case "chart":
         case "table":
-          return resolveQueryBlock(index, block, call, now);
+          return resolveQueryBlock(index, block, call, now, projectId);
         case "run":
           return resolveRun(index, block, call, projectId);
         case "health":

@@ -13,6 +13,9 @@ import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
 import { buildRegistry, defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { createRatelMcpServer } from "@/lib/mcp/server";
 import { StageStore } from "@/lib/mcp/show/stage";
+import type { MetricQuery } from "@/lib/contracts/query";
+import type { MetricChartKind } from "@/lib/views/dashboards/types";
+import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { buildView } from "../scripts/build.mjs";
 import { KINDS } from "../views/dashboard/fixtures";
 
@@ -49,6 +52,25 @@ const BASE: Record<string, number> = {
   tokens: 5_900_000,
 };
 
+/** The aggregation query_monitoring fills in when a query leaves it out. */
+const AGGREGATION: Record<string, string> = { cost: "sum", error_rate: "rate", latency: "p95", trace_count: "count", tokens: "sum" };
+
+/** The console's widget for a query, as query_monitoring's view gives it; null when it cannot be built. */
+function consoleWidget(query: Record<string, unknown>, chart: string) {
+  const measures = ((query.measures as { measure: string; aggregation?: string }[] | undefined) ?? []).map((m) => ({
+    ...m,
+    aggregation: m.aggregation ?? AGGREGATION[m.measure] ?? "count",
+  }));
+  try {
+    return formWidget(
+      formOf({ version: 1, dimensions: [], filters: {}, ...query, measures } as unknown as MetricQuery),
+      chart as MetricChartKind,
+    );
+  } catch {
+    return null;
+  }
+}
+
 /** A metric as query_monitoring answers it: one series, or one per agent with dimensions. */
 function metricAnswer(query: Record<string, unknown>, since: Date, until: Date) {
   const measure = ((query.measures as { measure: string }[] | undefined)?.[0]?.measure ??
@@ -66,10 +88,10 @@ function metricAnswer(query: Record<string, unknown>, since: Date, until: Date) 
   const grouped = Array.isArray(query.dimensions) && query.dimensions.length > 0;
   const series = grouped
     ? ["support-agent", "billing-agent", "triage-agent"].map((agent, i) => ({
-        groups: [agent],
+        groups: [{ value: agent }],
         scale: [0.7, 0.22, 0.08][i],
       }))
-    : [{ groups: [] as string[], scale: 1 }];
+    : [{ groups: [] as { value: string }[], scale: 1 }];
   const ratio = unit === "ratio" || unit === "ms";
   return {
     kind: "metric",
@@ -132,7 +154,21 @@ export const operations: McpOperation[] = [
       const measure =
         (query.measures as { measure: string }[] | undefined)?.[0]?.measure ?? "RQL query";
       const first = (result as { series?: { total: number }[] }).series?.[0]?.total;
+      const chart = typeof p.chart === "string" ? p.chart : "line";
+      const widget = query.kind === "sql" ? null : consoleWidget(query, chart);
+      const view = !widget
+        ? undefined
+        : {
+            kind: "dashboard",
+            projectId: PROJECT,
+            name: "Query",
+            href: `/project/${PROJECT}/explore`,
+            range: { preset: "exact", from: since.toISOString(), to: until.toISOString() },
+            filters: {},
+            widgets: [{ id: "query", name: measure.replace("_", " "), layout: { x: 0, y: 0, w: 12, h: 8 }, widget, result }],
+          };
       return {
+        ...(view ? { view } : {}),
         data: {
           name: query.kind === "sql" ? "RQL query" : measure.replace("_", " "),
           summary:

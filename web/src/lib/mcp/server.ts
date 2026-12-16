@@ -112,7 +112,7 @@ export interface McpServerDeps {
    */
   clientRendersViews?: boolean;
   /**
-   * PROTOTYPE (stage): where the side panel's stages live. Present, `show` takes `stage: true` and
+   * PROTOTYPE (stage): where the live cards' stages live. Present, `show` takes `stage: true` and
    * the server lists stage_set and the app-only stage_get (lib/mcp/show/stage.ts).
    */
   stages?: StageStore;
@@ -364,7 +364,7 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
       const asStage = stages !== undefined && (parsed.data as { stage?: boolean }).stage === true;
       return withBlockErrors(async () => {
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
-        // Each card is a stage the person can keep in the side panel; only stage:true says so to the model.
+        // Each card is a stage (a fullscreen host can pin any card); only stage:true says so to the model.
         const stage = stages?.open(projectId, {
           title: parsed.data.title ?? null,
           blocks: outcome.blocks,

@@ -1,10 +1,10 @@
 /**
- * PROTOTYPE (branch claude/mcp-show-stage): the stage, one `show` view that the person keeps open in
- * the host's side panel (fullscreen display mode) and that changes at each later request, instead of
- * a new card in the chat each time.
+ * PROTOTYPE (branch claude/mcp-show-stage): the stage, one live `show` card that changes at each later
+ * request instead of a new card in the chat each time: inline, in the host's expanded panel, or in
+ * MCP fullscreen where the host offers it.
  *
- * - `show({ stage: true, … })` opens it: the view goes to the side panel on its own, and the result
- *   names the stage's id for the model.
+ * - `show({ stage: true, … })` opens it, and the result names the stage's id for the model. The view
+ *   goes fullscreen on its own only where the host offers it (Claude Code offers inline alone).
  * - `stage_set({ stageId, title?, blocks })` resolves blocks as `show` does (resolveShow) and stores
  *   them on the stage. It is bound to no view, so no card appears in the chat.
  * - `stage_get({ stageId, since })` is app-only: the open view polls it and morphs when the version
@@ -19,7 +19,7 @@ import { blockSchema, type ShownBlock } from "@/lib/mcp/show/show";
 export const STAGE_SET_TOOL = "stage_set";
 export const STAGE_GET_TOOL = "stage_get";
 
-/** After this long without a read from the view, stage_set says the side panel seems closed. */
+/** After this long without a read from a view, stage_set says the person may not see the change yet. */
 export const STAGE_SEEN_MS = 10_000;
 const MAX_STAGES = 50;
 
@@ -27,16 +27,16 @@ export const STAGE_SHOW_PARAM = z
   .boolean()
   .optional()
   .describe(
-    "Open the card as the stage: in the side panel, kept open, changed in place by stage_set. Use it when the person asks to keep something in view or to follow figures while you talk.",
+    "Make the card live: it stays where it is and changes in place at each stage_set. Use it when the person asks to keep something in view or to follow figures while you talk.",
   );
 
-export const STAGE_SHOW_DESCRIPTION = `With stage:true the card opens in the side panel as the stage, which stays open while you talk: then change it with stage_set, never with another show.`;
+export const STAGE_SHOW_DESCRIPTION = `With stage:true the card is live: for each later request about it, change it with stage_set, never with another show. The person can expand it into the side panel; it changes there too.`;
 
-export const STAGE_SET_TITLE = "Change the side panel";
-export const STAGE_SET_DESCRIPTION = `Changes what the open Ratel side panel (the stage, opened by show with stage:true) shows: its title and its blocks, the same blocks as show, up to 6. The panel morphs in place and no card appears in the chat. Use it for each later request the person asks about while the panel is open; use show only for a card in the chat.`;
+export const STAGE_SET_TITLE = "Change the live card";
+export const STAGE_SET_DESCRIPTION = `Changes what a live Ratel card (opened by show with stage:true) shows: its title and its blocks, the same blocks as show, up to 6. The card changes in place, in the chat or in the side panel where the person expanded it, and no new card appears. Use it for each later request while the person follows that card; use show only for a new card.`;
 
-export const STAGE_GET_TITLE = "Read the side panel";
-export const STAGE_GET_DESCRIPTION = `Only the side panel view calls this: the stage's current blocks, when its version moved past since.`;
+export const STAGE_GET_TITLE = "Read the live card";
+export const STAGE_GET_DESCRIPTION = `Only the live card's view calls this: the stage's current blocks, when its version moved past since.`;
 
 const TALL: ReadonlySet<ShownBlock["kind"]> = new Set([
   "chart",
@@ -143,17 +143,15 @@ export class StageStore {
 /** The text of the show call that opened a stage. */
 export function stageOpenedText(stage: Stage): string {
   return [
-    `The person now sees a Ratel side panel, stage ${stage.id}${stage.title ? ` "${stage.title}"` : ""}, which stays open while you talk. It shows these figures; explain what they mean, do not repeat them:`,
+    `The person now sees a live Ratel card, stage ${stage.id}${stage.title ? ` "${stage.title}"` : ""}, right above your next sentence. It shows these figures; explain what they mean, do not repeat them:`,
     ...stage.lines.map((line) => `- ${line}`),
-    `To change what the side panel shows at a later request, call ${STAGE_SET_TOOL} with stageId "${stage.id}"; do not call show again for it.`,
+    `The card stays live: for each later request about it, call ${STAGE_SET_TOOL} with stageId "${stage.id}" and it changes in place, in the chat or in the side panel if the person expands it (⤢). Do not call show again for it.`,
   ].join("\n");
 }
 
-/** The text of stage_set: the panel changed in place, or it seems closed. */
+/** The text of stage_set: the card changed in place; whether a view read it lately is a hint, not a fact. */
 export function stageSetText(stage: Stage, watched: boolean): string {
-  const head = watched
-    ? `The side panel (stage ${stage.id}) now shows${stage.title ? ` "${stage.title}"` : ""}, changed in place; no card appeared in the chat. It shows these figures; explain what they mean, do not repeat them:`
-    : `Stage ${stage.id} now holds${stage.title ? ` "${stage.title}"` : ""}, but no open side panel has read it lately: the person may have closed it, and sees the change only when they reopen it. Say so, or call show for a card in the chat. It holds these figures:`;
+  const head = `The live card (stage ${stage.id}) now shows${stage.title ? ` "${stage.title}"` : ""}, changed in place; no new card appeared.${watched ? "" : " No view of it has read it in the last few seconds, so the person may see the change when they scroll back to the card or expand it."} It shows these figures; explain what they mean, do not repeat them:`;
   return [head, ...stage.lines.map((line) => `- ${line}`)].join("\n");
 }
 

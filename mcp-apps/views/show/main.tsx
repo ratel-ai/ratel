@@ -8,10 +8,13 @@
  * (size-changed) and the host follows. The dashboard and the run open full
  * screen only on a click.
  *
- * PROTOTYPE (stage): a card the server keeps as a stage (`view.stage`) can stay in the side panel
- * (fullscreen): on its own with `show({ stage: true })`, or with its "Side panel" button. There it
- * polls the app-only stage_get while the document is visible and morphs when stage_set moved its
- * version; it tells the model the stage's id with ui/update-model-context.
+ * PROTOTYPE (stage): `show({ stage: true })` draws a live card. It polls the app-only stage_get
+ * while the document is visible, in any display mode, and morphs when stage_set moved its version:
+ * inline in the chat, in the host's own expanded panel (Claude's ⤢, a tall frame that the host
+ * still calls inline), and in MCP fullscreen where the host offers it (then on its own). A card
+ * shown without stage becomes live when the person moves it to fullscreen ("Side panel"). The
+ * stage's id reaches the model in the result's text; ui/update-model-context repeats it where the
+ * host takes it.
  */
 import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
@@ -19,6 +22,9 @@ import { DataTable } from "@ratel/design-system/data-table";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { KIND_DOT } from "@/components/console/traces/kind";
+import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
+import type { DashboardRange } from "@/lib/views/dashboards/links";
+import type { DashboardFilters, WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
 import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import {
   formatCompact,
@@ -76,6 +82,9 @@ function statOf(item: NumberItem, bare?: boolean): StatProps {
   return {
     label: bare ? "" : item.label,
     value: fmt(item.value, item.unit),
+    ...(item.trend && item.trend.length > 2
+      ? { trend: <Line values={item.trend} height={28} color="var(--ds-chart-1)" /> }
+      : {}),
     ...(change !== null
       ? {
           delta: {
@@ -91,7 +100,13 @@ function statOf(item: NumberItem, bare?: boolean): StatProps {
 
 /** The console's own key numbers (DESIGN.md, Numbers): one to four in a row. */
 function Numbers({ items, bare }: { items: NumberItem[]; bare?: boolean }) {
-  return <StatRow stats={items.map((item) => statOf(item, bare && items.length === 1))} />;
+  const wide = ["", "", "@min-[420px]:grid-cols-2", "@min-[480px]:grid-cols-3", "@min-[560px]:grid-cols-4"][items.length] ?? "";
+  return (
+    <StatRow
+      stats={items.map((item) => statOf(item, bare && items.length === 1))}
+      className={cn(items.length === 1 && "grid-cols-1", wide, "@min-[420px]:[&>*:last-child:nth-child(odd)]:col-span-1")}
+    />
+  );
 }
 
 /** The DS categorical palette, in its fixed order (DESIGN.md, Data visualization). */
@@ -99,15 +114,38 @@ const SERIES_COLORS = ["var(--ds-chart-1)", "var(--ds-chart-2)", "var(--ds-chart
 
 type ChartBlock = Extract<ShownBlock, { kind: "chart" }>;
 
+/** A key number with its trend beside it: the label and value as the console's Stat, the line at full width. */
 function Spark({ block }: { block: ChartBlock }) {
   const values = block.series[0]?.values ?? [];
   const last = [...values].reverse().find((value) => value !== null) ?? null;
   return (
-    <div className="flex items-center gap-3">
-      <div className="min-w-0 flex-1">
-        <Line values={values} height={36} color={SERIES_COLORS[0]} />
+    <div className="flex items-center gap-4">
+      <div className="shrink-0">
+        <div className="text-xs font-medium text-fg-subtle">{block.title}</div>
+        <div className="numeral mt-1 text-fg">{fmt(last, block.unit)}</div>
       </div>
-      <div className="numeral shrink-0 text-fg">{fmt(last, block.unit)}</div>
+      <div className="min-w-0 flex-1">
+        <Line values={values} height={44} color="var(--ds-chart-1)" />
+      </div>
+    </div>
+  );
+}
+
+/** The console's own widget (WidgetBody, as a dashboard draws it), when the server sent one. */
+function ConsoleBody({ block, height }: { block: Extract<ShownBlock, { kind: "chart" | "table" }>; height?: number }) {
+  const widget = block.console;
+  if (!widget) return null;
+  return (
+    <div className="flex min-w-0 flex-col" style={height ? { height } : undefined}>
+      <WidgetBody
+        projectId={widget.projectId}
+        widget={widget.widget as unknown as WidgetInput}
+        result={widget.result as WidgetResult}
+        range={widget.range as DashboardRange}
+        filters={widget.filters as DashboardFilters}
+        fill={height !== undefined}
+        compact
+      />
     </div>
   );
 }
@@ -325,16 +363,16 @@ type HealthBlock = Extract<ShownBlock, { kind: "health" }>;
 
 function Health({ block, onAsk }: { block: HealthBlock; onAsk: (title: string) => void }) {
   return (
-    <div>
+    <div className="@min-[520px]:grid @min-[520px]:grid-cols-[11rem_minmax(0,1fr)] @min-[520px]:gap-4">
       <div className="flex items-baseline gap-3">
         <div className="numeral text-fg">{block.score ? block.score.value : "–"}</div>
         <div className="min-w-0 text-xs text-fg-subtle">
-          <span className="capitalize text-fg-muted">{block.score?.band ?? "No score yet"}</span>
+          <span className="text-fg-muted capitalize">{block.score?.band ?? "No score yet"}</span>
           {block.score?.change ? ` · ${block.score.change > 0 ? "+" : ""}${block.score.change} pts` : ""}
           <div className="truncate">{block.line}</div>
         </div>
       </div>
-      <ul className="mt-2">
+      <ul className="mt-2 @min-[520px]:mt-0 @min-[520px]:[&>li:first-child]:border-t-0">
         {block.issues.map((issue, index) => (
           <li key={index} className="flex h-8 items-center justify-between gap-2 border-t border-line text-ui">
             <span className="min-w-0 truncate text-fg">
@@ -356,7 +394,7 @@ function Health({ block, onAsk }: { block: HealthBlock; onAsk: (title: string) =
 
 type DashboardBlock = Extract<ShownBlock, { kind: "dashboard" }>;
 
-function DashboardInline({ block, onOpen }: { block: DashboardBlock; onOpen: () => void }) {
+function DashboardInline({ block, onOpen, label = "Open the dashboard" }: { block: DashboardBlock; onOpen: () => void; label?: string }) {
   return (
     <div>
       <div className="mb-2 text-sm">
@@ -365,7 +403,7 @@ function DashboardInline({ block, onOpen }: { block: DashboardBlock; onOpen: () 
       </div>
       {block.first.length ? <Numbers items={block.first} /> : null}
       <Button size="sm" className="mt-2" onClick={onOpen}>
-        Open the dashboard
+        {label}
       </Button>
     </div>
   );
@@ -396,8 +434,10 @@ function BlockBody({ block, inGrid, ratel, onFull }: { block: ShownBlock | { kin
     case "number":
       return <Numbers items={block.items} bare={inGrid} />;
     case "chart":
+      if (block.chart !== "spark" && block.console) return <ConsoleBody block={block} height={inGrid ? undefined : 150} />;
       return <Chart block={block} height={inGrid ? 140 : block.chart === "spark" ? 36 : 120} />;
     case "table":
+      if (block.console) return <ConsoleBody block={block} />;
       return <Table block={block} onMore={() => block.href && ratel?.openInConsole(block.href)} />;
     case "text":
       return <p className="m-0 text-xs text-fg-muted">{block.text}</p>;
@@ -448,6 +488,35 @@ const FOOTER_PX = 32;
 
 type Full = number | "all" | "stage" | null;
 
+/** A spark is a key number with its trend: the same stat as a number block. */
+function statsOf(block: ShownBlock): NumberItem[] | null {
+  if (block.kind === "number") return block.items;
+  if (block.kind === "chart" && block.chart === "spark") {
+    const values = block.series[0]?.values ?? [];
+    const last = [...values].reverse().find((value) => value !== null) ?? null;
+    return [{ label: block.title, value: last, unit: block.unit, trend: values }];
+  }
+  return null;
+}
+
+type Unit2 = { kind: "stats"; items: NumberItem[]; title: string | null } | { kind: "block"; block: ShownBlock; index: number };
+
+/** Consecutive key numbers become one row of up to four stats; every other block stays itself. */
+function unitsOf(blocks: ShownBlock[]): Unit2[] {
+  const units: Unit2[] = [];
+  blocks.forEach((block, index) => {
+    const items = statsOf(block);
+    const last = units[units.length - 1];
+    if (items && last?.kind === "stats" && last.items.length + items.length <= 4) {
+      last.items.push(...items);
+      last.title = null;
+    } else if (items)
+      units.push({ kind: "stats", items: [...items], title: block.kind === "number" && items.length > 1 ? block.title : null });
+    else units.push({ kind: "block", block, index });
+  });
+  return units;
+}
+
 function FullHeader({ title, href, ratel }: { title: ReactNode; href?: string; ratel: RatelView }) {
   return (
     <header className="mb-4 flex items-center justify-between gap-3">
@@ -466,23 +535,71 @@ function FullHeader({ title, href, ratel }: { title: ReactNode; href?: string; r
   );
 }
 
-function Blocks({ blocks, ratel, openFull }: { blocks: ShownBlock[]; ratel: RatelView; openFull?: (index: number) => void }) {
+function Blocks({
+  blocks,
+  ratel,
+  openFull,
+  expanded,
+}: {
+  blocks: ShownBlock[];
+  ratel: RatelView;
+  openFull?: (index: number) => void;
+  /** With room (a side panel): a run shows its steps. */
+  expanded?: boolean;
+}) {
   const canFull = openFull && ratel.displayModes.includes("fullscreen");
+  const units = unitsOf(blocks);
+  // A lone stat or a health block reads well at half the card's width: two of them share a row.
+  const narrow = (unit: Unit2) =>
+    (unit.kind === "stats" && unit.items.length === 1) || (unit.kind === "block" && unit.block.kind === "health");
+  const half = units.map(() => false);
+  for (let at = 0; at + 1 < units.length; ) {
+    if (narrow(units[at]) && narrow(units[at + 1])) {
+      half[at] = half[at + 1] = true;
+      at += 2;
+    } else at += 1;
+  }
   return (
-    <div className="flex flex-col gap-3">
-      {blocks.map((block, index) => (
-        <div key={index} className={cn(index > 0 && "border-t border-line pt-3")}>
-          {block.kind === "chart" || block.kind === "table" || (block.kind === "number" && block.items.length > 1) ? (
-            <BlockTitle>{block.title}</BlockTitle>
-          ) : null}
-          {block.kind === "run" ? (
-            <Run block={block} onReplay={canFull ? () => openFull(index) : undefined} />
-          ) : block.kind === "health" ? (
-            <Health block={block} onAsk={(issue) => void ratel.askAgent(`Fix the agent health issue "${issue}".`)} />
-          ) : block.kind === "dashboard" ? (
-            <DashboardInline block={block} onOpen={() => openFull?.(index)} />
+    <div className="grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
+      {units.map((unit, at) => (
+        <div key={at} className={cn("@container min-w-0", !half[at] && "@min-[600px]:col-span-2")}>
+          {unit.kind === "stats" ? (
+            <>
+              {unit.title ? <BlockTitle>{unit.title}</BlockTitle> : null}
+              <Numbers items={unit.items} />
+            </>
           ) : (
-            <BlockBody block={block} ratel={ratel} />
+            <>
+              {(unit.block.kind === "chart" && unit.block.chart !== "spark") || unit.block.kind === "table" ? (
+                <BlockTitle>{unit.block.title}</BlockTitle>
+              ) : null}
+              {unit.block.kind === "run" && expanded ? (
+                <>
+                  <Run block={unit.block} />
+                  <div className="mt-3">
+                    <Waterfall block={unit.block} />
+                  </div>
+                </>
+              ) : unit.block.kind === "run" ? (
+                <Run block={unit.block} onReplay={canFull ? () => openFull(unit.index) : undefined} />
+              ) : unit.block.kind === "health" ? (
+                <Health block={unit.block} onAsk={(issue) => void ratel.askAgent(`Fix the agent health issue "${issue}".`)} />
+              ) : unit.block.kind === "dashboard" ? (
+                canFull ? (
+                  <DashboardInline block={unit.block} onOpen={() => openFull(unit.index)} />
+                ) : unit.block.href ? (
+                  <DashboardInline
+                    block={unit.block}
+                    label="Open in Ratel"
+                    onOpen={() => ratel.openInConsole((unit.block as DashboardBlock).href)}
+                  />
+                ) : (
+                  <DashboardInline block={unit.block} onOpen={() => undefined} />
+                )
+              ) : (
+                <BlockBody block={unit.block} ratel={ratel} />
+              )}
+            </>
           )}
         </div>
       ))}
@@ -505,16 +622,33 @@ interface ShowModel {
 }
 
 const STAGE_POLL_MS = 1500;
+/** Taller than the inline budget plus the host's chrome. */
+const EXPANDED_PX = 420;
 
 /** A swap the eye can follow: the new content rises 4 px as it fades in; opacity alone with reduced motion. */
 const STAGE_STYLE = `@keyframes ratel-stage-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){@keyframes ratel-stage-in{from{opacity:0}to{opacity:1}}}`;
 
 function stageContext(stage: StageRef, title: string | null): string {
-  return `The Ratel side panel is open: stage ${stage.id}${title ? `, showing "${title}"` : ""}. The person keeps it open while you talk. To change what it shows, call stage_set with stageId "${stage.id}"; do not call show for it.`;
+  return `The live Ratel card, stage ${stage.id}${title ? `, shows "${title}"` : ""}. To change what it shows, call stage_set with stageId "${stage.id}"; do not call show for it.`;
 }
 
-/** The stage's blocks with the room of the side panel: taller charts, a run with its steps. */
+/**
+ * A frame taller than any inline card: the host's own expanded panel (Claude's ⤢), which still
+ * says inline. An inline card reports at most the budget, so its frame never gets this tall.
+ */
+function useTallFrame(): boolean {
+  const [tall, setTall] = useState(() => typeof window !== "undefined" && window.innerHeight > EXPANDED_PX);
+  useEffect(() => {
+    const check = () => setTall(window.innerHeight > EXPANDED_PX);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
+  return tall;
+}
+
+/** The stage's blocks with the room of a side panel: a lone dashboard as the console draws it, a run with its steps. */
 function StageBlocks({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView }) {
   const only = blocks.length === 1 ? blocks[0] : null;
   if (only?.kind === "dashboard")
@@ -523,33 +657,7 @@ function StageBlocks({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView
     ) : (
       <DashboardGrid block={only} />
     );
-  return (
-    <div className="flex flex-col gap-4">
-      {blocks.map((block, index) => (
-        <section key={index} className={cn(index > 0 && "border-t border-line pt-4")}>
-          {block.kind === "chart" || block.kind === "table" || (block.kind === "number" && block.items.length > 1) ? (
-            <BlockTitle>{block.title}</BlockTitle>
-          ) : null}
-          {block.kind === "run" ? (
-            <>
-              <Run block={block} />
-              <div className="mt-3">
-                <Waterfall block={block} />
-              </div>
-            </>
-          ) : block.kind === "health" ? (
-            <Health block={block} onAsk={(issue) => void ratel.askAgent(`Fix the agent health issue "${issue}".`)} />
-          ) : block.kind === "chart" ? (
-            <Chart block={block} height={block.chart === "spark" ? 36 : 180} />
-          ) : block.kind === "dashboard" ? (
-            <DashboardInline block={block} onOpen={() => block.href && ratel.openInConsole(block.href)} />
-          ) : (
-            <BlockBody block={block} ratel={ratel} />
-          )}
-        </section>
-      ))}
-    </div>
-  );
+  return <Blocks blocks={blocks} ratel={ratel} expanded />;
 }
 
 function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel: RatelView }) {
@@ -559,7 +667,7 @@ function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel
   // A dashboard draws its own header, with its name and its way to Ratel.
   const ownHeader = model.blocks.length === 1 && model.blocks[0].kind === "dashboard" && model.blocks[0].console !== undefined;
   return (
-    <main className="min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
+    <main className="@container min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
       <style>{STAGE_STYLE}</style>
       <header className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -567,7 +675,7 @@ function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel
             {model.title ?? "Ratel"}
           </h1>
           <div className="mt-0.5 text-xs text-fg-subtle tabular-nums">
-            Side panel · {model.stage.id} · updated {Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+            Live · {model.stage.id} · updated {Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -576,9 +684,11 @@ function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel
               Open in Ratel
             </Button>
           ) : null}
-          <Button variant="ghost" size="sm" onClick={() => void ratel.requestDisplayMode("inline")}>
-            Close
-          </Button>
+          {ratel.displayMode === "fullscreen" ? (
+            <Button variant="ghost" size="sm" onClick={() => void ratel.requestDisplayMode("inline")}>
+              Close
+            </Button>
+          ) : null}
         </div>
       </header>
       <div key={model.stage.version} style={{ animation: "ratel-stage-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1)" }}>
@@ -644,19 +754,19 @@ function Card() {
   const title = model?.title ?? (state.input?.title as string | undefined) ?? null;
   const fullscreen = ratel.displayMode === "fullscreen" && full !== null;
 
-  // Back inline when the host leaves fullscreen (its own close button); the model hears the stage closed.
-  const wasStage = useRef(false);
+  // Back inline when the host leaves fullscreen (its own close button).
   useEffect(() => {
-    if (ratel.displayMode === "fullscreen") return;
-    setFull(null);
-    if (wasStage.current && stage) {
-      wasStage.current = false;
-      void ratel.setContext(`The Ratel side panel (stage ${stage.id}) is closed. stage_set still changes it, but the person sees the change only if they reopen it; use show for a card in the chat.`);
-    }
+    if (ratel.displayMode !== "fullscreen") setFull(null);
   }, [ratel.displayMode]);
 
-  const staged = full === "stage" && ratel.displayMode === "fullscreen";
-  useStagePoll(ratel, stage, staged, (next) => {
+  // A live card: opened with stage:true, or moved to fullscreen by the person. It polls in any mode.
+  const [pinned, setPinned] = useState(false);
+  const isLive = stage !== undefined && (result?.openStage === true || pinned);
+  const tall = useTallFrame();
+  const staged = stage !== undefined && ((full === "stage" && ratel.displayMode === "fullscreen") || (isLive && tall));
+  // Refused fullscreen: a quiet hint where the button was, never a link out.
+  const [hint, setHint] = useState<string | null>(null);
+  useStagePoll(ratel, stage, isLive, (next) => {
     setLive(next);
     // The model's view of the panel follows it, so a later turn names what is on it now.
     if (next.stage) void ratel.setContext(stageContext(next.stage, next.title), { stageId: next.stage.id });
@@ -665,6 +775,8 @@ function Card() {
   // The content's own height, which the budget below never changes.
   const body = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState(0);
+  // Past the budget the card scrolls inside; the fade stays until its end.
+  const [atEnd, setAtEnd] = useState(false);
   useLayoutEffect(() => {
     const node = body.current;
     if (!node) return;
@@ -680,28 +792,22 @@ function Card() {
     const mode = await ratel.requestDisplayMode("fullscreen");
     if (mode !== "fullscreen") {
       setFull(null);
-      if (which === "stage") {
-        if (stage)
-          void ratel.setContext(`The Ratel side panel did not open: the host kept stage ${stage.id} as a card in the chat, with a "Side panel" button for the person. stage_set still changes it.`);
-        return;
-      }
-      const block = typeof which === "number" ? model?.blocks[which] : model?.blocks[0];
-      if (block && "href" in block && block.href) ratel.openInConsole(block.href);
+      setHint("Expand the card with ⤢ to see it all.");
       return;
     }
     if (which === "stage" && stage) {
-      wasStage.current = true;
+      setPinned(true);
       void ratel.setContext(stageContext(stage, model?.title ?? null), { stageId: stage.id });
     }
   };
 
-  // show({ stage: true }): to the side panel on its own, once, as soon as the host says it can.
+  // show({ stage: true }): to fullscreen on its own, once, where the host offers it; else it stays a live card.
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current || !result?.openStage || !result.stage || !ratel.app) return;
-    if (!ratel.displayModes.includes("fullscreen")) return;
     opened.current = true;
-    void openFull("stage");
+    if (ratel.displayModes.includes("fullscreen")) void openFull("stage");
+    else void ratel.setContext(stageContext(result.stage, result.title ?? null), { stageId: result.stage.id });
   }, [result, ratel.app, ratel.displayModes]);
 
   const footer = useMemo(() => (model?.blocks ?? []).map(footerOf), [model]);
@@ -715,7 +821,7 @@ function Card() {
   if (fullscreen && model) {
     const block = typeof full === "number" ? model.blocks[full] : null;
     return (
-      <main className="min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
+      <main className="@container min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
         {block?.kind === "dashboard" && block.console ? (
           <>
             <div className="-mt-1 mb-1 flex justify-end">
@@ -757,21 +863,36 @@ function Card() {
   const sources = footer.map((entry) => entry.source).filter(Boolean).join(" · ");
 
   return (
-    <main className="bg-app text-sm text-fg antialiased">
-      <div className="relative overflow-hidden" style={clipped ? { maxHeight: INLINE_BUDGET - FOOTER_PX } : undefined}>
+    <main className="@container bg-app text-sm text-fg antialiased">
+      <div
+        className={cn("relative", clipped ? "overflow-y-auto overscroll-contain" : "overflow-hidden")}
+        style={clipped ? { maxHeight: INLINE_BUDGET - FOOTER_PX } : undefined}
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          setAtEnd(node.scrollTop + node.clientHeight >= node.scrollHeight - 4);
+        }}
+      >
         <div ref={body} className="px-3.5 pt-3 pb-2.5">
-          {title ? <div className="mb-2 text-sm font-semibold text-fg">{title}</div> : null}
+          {isLive ? <style>{STAGE_STYLE}</style> : null}
+          {title ? (
+            <div key={`t${stage?.version ?? 0}`} className="mb-2 flex items-baseline justify-between gap-2" style={isLive ? { animation: "ratel-stage-in 200ms cubic-bezier(0.2, 0.7, 0.2, 1)" } : undefined}>
+              <span className="min-w-0 truncate text-sm font-semibold text-fg">{title}</span>
+              {isLive && stage ? <span className="shrink-0 text-xs text-fg-subtle tabular-nums">Live · {stage.id}</span> : null}
+            </div>
+          ) : null}
           {!model ? (
             <Skeleton blocks={inputBlocks.length ? inputBlocks : [{ kind: "number" }]} />
           ) : (
-            <Blocks blocks={model.blocks} ratel={ratel} openFull={(index) => void openFull(index)} />
+            <div key={stage?.version ?? 0} style={isLive ? { animation: "ratel-stage-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1)" } : undefined}>
+              <Blocks blocks={model.blocks} ratel={ratel} openFull={(index) => void openFull(index)} />
+            </div>
           )}
         </div>
-        {clipped ? <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-app" /> : null}
+        {clipped && !atEnd ? <div className="pointer-events-none sticky inset-x-0 bottom-0 -mt-10 h-10 bg-gradient-to-t from-app" /> : null}
       </div>
       {model && (fits || clipped) ? (
         <footer className="flex h-8 items-center justify-between gap-2 border-t border-line pr-1.5 pl-3.5 text-xs text-fg-subtle">
-          <span className="min-w-0 truncate">{sources}</span>
+          <span className="min-w-0 truncate">{hint ?? sources}</span>
           {stage && ratel.displayModes.includes("fullscreen") ? (
             <Button variant="ghost" size="sm" className="shrink-0" onClick={() => void openFull("stage")}>
               {clipped ? "Show all, side panel" : "Side panel"}

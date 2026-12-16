@@ -12,6 +12,12 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 export interface StagePageConfig {
   html: string;
   theme: "light" | "dark";
+  /**
+   * As Claude Code's host (2026-12-16): inline only, request-display-mode always answers inline,
+   * update-model-context is dropped, a view may not call its own bound tool, and the host's own ⤢
+   * expands a card into its side panel while the card still hears "inline".
+   */
+  inlineOnly?: boolean;
 }
 
 interface Request {
@@ -153,6 +159,7 @@ async function mountCard(request: Request, result: CallToolResult): Promise<void
   const slot = el("div", "slot");
   frame.append(slot);
   chat.append(frame);
+  let expanded = false;
   const placeholder = el("p", "moved", "Opened in the side panel.");
 
   const iframe = document.createElement("iframe");
@@ -162,7 +169,7 @@ async function mountCard(request: Request, result: CallToolResult): Promise<void
   let hostContext: McpUiHostContext = {
     theme: config.theme,
     displayMode: "inline",
-    availableDisplayModes: ["inline", "fullscreen"],
+    availableDisplayModes: config.inlineOnly ? ["inline"] : ["inline", "fullscreen"],
     platform: "web",
     locale: "en-US",
     containerDimensions: { maxHeight: 270 },
@@ -175,6 +182,13 @@ async function mountCard(request: Request, result: CallToolResult): Promise<void
     { hostContext },
   );
   bridge.oncalltool = async (params) => {
+    if (config.inlineOnly && params.name === request.tool) {
+      log(`view → ${params.name} refused: apps can't call this tool`);
+      return {
+        isError: true,
+        content: [{ type: "text", text: "apps can't call this tool" }],
+      } as CallToolResult;
+    }
     const answer = await callServer(params.name, params.arguments ?? {});
     const version = (
       answer.structuredContent as { data?: { version?: number; changed?: boolean } } | undefined
@@ -193,6 +207,10 @@ async function mountCard(request: Request, result: CallToolResult): Promise<void
     return {};
   };
   bridge.onupdatemodelcontext = async (params) => {
+    if (config.inlineOnly) {
+      log("update-model-context (dropped, as Claude Code does)");
+      return {};
+    }
     const text = (params.content ?? [])
       .map((part) => (part.type === "text" ? part.text : ""))
       .join("\n");
@@ -201,10 +219,14 @@ async function mountCard(request: Request, result: CallToolResult): Promise<void
     return {};
   };
   bridge.onsizechange = ({ height }) => {
-    if (height && hostContext.displayMode === "inline")
+    if (height && hostContext.displayMode === "inline" && !expanded)
       iframe.style.height = `${Math.min(height, 270)}px`;
   };
   bridge.onrequestdisplaymode = async ({ mode: requested }) => {
+    if (config.inlineOnly) {
+      log(`request-display-mode ${requested} → inline`);
+      return { mode: "inline" };
+    }
     const mode = requested === "fullscreen" ? "fullscreen" : "inline";
     log(`request-display-mode ${mode}`);
     if (mode === "fullscreen") {
@@ -245,6 +267,30 @@ async function mountCard(request: Request, result: CallToolResult): Promise<void
     };
     bridge.setHostContext(hostContext);
   };
+  // The host's own ⤢: the same frame in the side panel, still inline for the view.
+  if (config.inlineOnly) {
+    const expand = el("button", "expand", "⤢");
+    expand.title = "Expand (the host's own panel)";
+    frame.before(expand);
+    expand.onclick = () => {
+      expanded = !expanded;
+      frame.classList.toggle("in-panel", expanded);
+      if (expanded) {
+        for (const other of panel.querySelectorAll<HTMLElement>("[data-close]")) other.click();
+        frame.after(placeholder);
+        const close = el("button", "", "close");
+        close.dataset.close = "";
+        close.onclick = () => expand.click();
+        panel.append(close);
+        iframe.style.height = "100%";
+      } else {
+        panel.querySelector("[data-close]")?.remove();
+        placeholder.remove();
+        iframe.style.height = "60px";
+      }
+      log(expanded ? "host ⤢ expanded (still inline)" : "host ⤢ collapsed");
+    };
+  }
   bridge.oninitialized = () => {
     void bridge.sendToolInput({ arguments: request.args });
     void bridge.sendToolResult(result);
