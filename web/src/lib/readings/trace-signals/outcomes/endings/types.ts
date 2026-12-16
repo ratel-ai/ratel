@@ -30,7 +30,7 @@ export interface EndingContext {
 }
 
 /**
- * The loaders of the word readers (`unanswered-question.ts`). Given only where
+ * The loaders of the word readers (`abandoned.ts`). Given only where
  * a session's turns are one person's, in order: "no next message" means
  * nothing otherwise.
  */

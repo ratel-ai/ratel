@@ -124,8 +124,8 @@ export type ModelCause = (typeof MODEL_CAUSES)[number];
  *   looped_out              the run ended at a step cap, going round the same calls
  *   time_limit_cut          the run was stopped by a time limit before it answered
  *   empty_answer            the run ended on a final answer with no text
- *   unanswered_question     the agent asked the person a question and the session ended on it
- * Produced so far: `no_answer`, `answer_cut` and `unanswered_question`; the others' readers read nothing.
+ *   abandoned               the task ended on the agent's question, which the person never answered
+ * Produced so far: `no_answer`, `answer_cut` and `abandoned`; the others' readers read nothing.
  */
 export const FUSION_CAUSES = [
   "no_answer",
@@ -136,7 +136,7 @@ export const FUSION_CAUSES = [
   "looped_out",
   "time_limit_cut",
   "empty_answer",
-  "unanswered_question",
+  "abandoned",
 ] as const;
 
 export type FusionCause = (typeof FUSION_CAUSES)[number];

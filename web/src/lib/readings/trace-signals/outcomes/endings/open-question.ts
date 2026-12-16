@@ -12,7 +12,7 @@ import {
  * Whether the agent's last reply ends by asking the person for something it
  * needs to go on: an answer, a choice, a detail or a confirmation ("Which
  * account do you mean?", "Please send your order number."). A session that
- * ends on such a reply left its task open (`unanswered_question`).
+ * ends on such a reply left its task open (`abandoned`).
  *
  * Two readers, the same as the reply reading (`reply-reading.ts`):
  *   - rules (`openQuestionByRule`), no model, in English and the languages

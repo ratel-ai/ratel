@@ -8,7 +8,7 @@ import type { EndingReader } from "@/lib/readings/trace-signals/outcomes/endings
 import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
 
 /**
- * `unanswered_question`: the agent's last reply asks the person something
+ * `abandoned` (RTL-2334): the agent's last reply asks the person something
  * (`open-question.ts`), and the person sent nothing after it. Read only for a
  * run that is its session's last, in a session quiet for longer than the
  * session idle time, so a person still typing is not read as gone. The rules
@@ -16,8 +16,8 @@ import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
  * layer is on, and is not read otherwise. A run with an error is a failure
  * the rules already read: it is not this.
  */
-export const unansweredQuestion: EndingReader = {
-  cause: "unanswered_question",
+export const abandoned: EndingReader = {
+  cause: "abandoned",
   read: async (turns, context) => {
     const out = new Map<string, FusionCause>();
     const words = context.words;
@@ -36,7 +36,7 @@ export const unansweredQuestion: EndingReader = {
       const reply = replies.get(turn.runId);
       if (!reply) continue;
       const rule = openQuestionByRule(reply);
-      if (rule === "question") out.set(turn.turnId, "unanswered_question");
+      if (rule === "question") out.set(turn.turnId, "abandoned");
       else if (rule === null) open.push({ turnId: turn.turnId, reply });
     }
     if (open.length > 0 && words.ask) {
@@ -44,8 +44,7 @@ export const unansweredQuestion: EndingReader = {
         open.map(({ turnId, reply }) => openQuestionAsk(turnId, reply)),
       );
       for (const { turnId } of open)
-        if (openQuestionOf(verdicts.get(openQuestionAskKey(turnId))))
-          out.set(turnId, "unanswered_question");
+        if (openQuestionOf(verdicts.get(openQuestionAskKey(turnId)))) out.set(turnId, "abandoned");
     }
     return out;
   },

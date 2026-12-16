@@ -6,7 +6,7 @@ import { loadQuietLastTurns } from "@/lib/readings/trace-signals/outcomes/quiet-
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 
 /**
- * The unanswered-question reading reads a run only when it is its session's
+ * The `abandoned` reading reads a run only when it is its session's
  * last, in a session quiet for longer than the session idle time.
  */
 

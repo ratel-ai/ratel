@@ -258,7 +258,7 @@ export interface OutcomeRunDeps {
   /**
    * Of these turns, the ones that are their session's last, in a session with
    * no event since `quietBefore` (`loadQuietLastTurns`). With `loadRunReplies`,
-   * what the unanswered-question reader needs; absent, it reads nothing.
+   * what the `abandoned` reader needs; absent, it reads nothing.
    */
   loadQuietLastTurns?: (
     projectId: string,

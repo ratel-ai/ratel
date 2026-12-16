@@ -1,3 +1,4 @@
+import { abandoned } from "@/lib/readings/trace-signals/outcomes/endings/abandoned";
 import { answerCut } from "@/lib/readings/trace-signals/outcomes/endings/answer-cut";
 import { claimedWithoutAction } from "@/lib/readings/trace-signals/outcomes/endings/claimed-without-action";
 import { emptyAnswer } from "@/lib/readings/trace-signals/outcomes/endings/empty-answer";
@@ -12,7 +13,6 @@ import type {
   EndingTurn,
   EndingWords,
 } from "@/lib/readings/trace-signals/outcomes/endings/types";
-import { unansweredQuestion } from "@/lib/readings/trace-signals/outcomes/endings/unanswered-question";
 import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
 
 export type { EndingContext, EndingReader, EndingTurn, EndingWords };
@@ -23,7 +23,7 @@ export type { EndingContext, EndingReader, EndingTurn, EndingWords };
  * a time limit, a step cap or a pending tool call stopped is named for that
  * and not read as the plain `no_answer` it also is; an error hidden in an OK
  * result names what went wrong before how the run ended. Claims and an
- * unanswered question come last: they read the words, the others the trace.
+ * an abandoned task come last: they read the words, the others the trace.
  * Adding a cause: its reader file here, its place in this list.
  */
 export const ENDING_READERS: readonly EndingReader[] = [
@@ -35,7 +35,7 @@ export const ENDING_READERS: readonly EndingReader[] = [
   answerCut,
   emptyAnswer,
   claimedWithoutAction,
-  unansweredQuestion,
+  abandoned,
 ];
 
 export interface ReadEndings {

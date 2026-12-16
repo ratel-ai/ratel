@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { OutcomeAsk, OutcomeVerdict } from "@/lib/readings/trace-signals/outcomes/ask";
+import { abandoned } from "@/lib/readings/trace-signals/outcomes/endings/abandoned";
 import {
   lastSentence,
   OPEN_QUESTION,
@@ -13,12 +14,11 @@ import type {
   EndingTurn,
   EndingWords,
 } from "@/lib/readings/trace-signals/outcomes/endings/types";
-import { unansweredQuestion } from "@/lib/readings/trace-signals/outcomes/endings/unanswered-question";
 import type { RunEndings } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import { taskOutcome } from "@/lib/readings/trace-signals/outcomes/tasks";
 
 /**
- * The unanswered-question reading: the rules on the agent's last reply, in
+ * The `abandoned` reading: the rules on the agent's last reply, in
  * each language they cover, then the reader over a session's last run.
  */
 
@@ -124,30 +124,30 @@ function context(
   };
 }
 
-test("a quiet session's last run that ends on a clarifying question is unanswered_question", async () => {
+test("a quiet session's last run that ends on a clarifying question is abandoned", async () => {
   const ctx = context({ "run-a": "Which account do you mean?", "run-b": "Done, it is saved." }, [
     "a",
     "b",
   ]);
-  const read = await unansweredQuestion.read([turn("a"), turn("b")], ctx);
-  assert.deepEqual([...read], [["a", "unanswered_question"]]);
+  const read = await abandoned.read([turn("a"), turn("b")], ctx);
+  assert.deepEqual([...read], [["a", "abandoned"]]);
 });
 
 test("a run whose session is not yet quiet, or not its last, is not read", async () => {
   const ctx = context({ "run-a": "Which account do you mean?" }, []);
-  const read = await unansweredQuestion.read([turn("a")], ctx);
+  const read = await abandoned.read([turn("a")], ctx);
   assert.equal(read.size, 0);
   assert.deepEqual(ctx.seen.quiet, [["a"]]);
 });
 
 test("a turn with no run, or a run that failed, is left to the other readers", async () => {
   const ctx = context({ "run-b": "Which one?" }, ["a", "b"], { failed: ["run-b"] });
-  const read = await unansweredQuestion.read([turn("a", null), turn("b")], ctx);
+  const read = await abandoned.read([turn("a", null), turn("b")], ctx);
   assert.equal(read.size, 0);
 });
 
 test("without the word loaders nothing is read", async () => {
-  const read = await unansweredQuestion.read([turn("a")], {
+  const read = await abandoned.read([turn("a")], {
     projectId: "p-1",
     runs: new Map(),
     endingsRead: "finish_reason",
@@ -169,10 +169,10 @@ test("a question the rules leave open goes to the model, and only a sure yes cou
     ["a", "b", "c"],
     { ask: async () => new Map(Object.entries(verdicts)) },
   );
-  const read = await unansweredQuestion.read([turn("a"), turn("b"), turn("c")], ctx);
+  const read = await abandoned.read([turn("a"), turn("b"), turn("c")], ctx);
   assert.deepEqual([...read].sort(), [
-    ["a", "unanswered_question"],
-    ["c", "unanswered_question"],
+    ["a", "abandoned"],
+    ["c", "abandoned"],
   ]);
   // The rule decided c: only the open ones were asked, with the reply as content.
   assert.deepEqual(
@@ -187,7 +187,7 @@ test("a question the rules leave open goes to the model, and only a sure yes cou
 
 test("with the model layer off, a question the rules leave open is not read", async () => {
   const ctx = context({ "run-a": "Do you want it as a PDF too?" }, ["a"]);
-  const read = await unansweredQuestion.read([turn("a")], ctx);
+  const read = await abandoned.read([turn("a")], ctx);
   assert.equal(read.size, 0);
 });
 
@@ -205,13 +205,13 @@ test("a task that ends on an unanswered question is not completed, for that reas
         unmetSearches: 0,
         result: "failed",
         resultSource: "rule",
-        cause: "unanswered_question",
+        cause: "abandoned",
       },
     ],
     null,
   );
   assert.deepEqual(
     [outcome.result, outcome.reason, outcome.cause],
-    ["not_completed", "unanswered_question", "unanswered_question"],
+    ["not_completed", "abandoned", "abandoned"],
   );
 });
