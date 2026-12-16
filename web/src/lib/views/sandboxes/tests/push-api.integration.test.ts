@@ -61,8 +61,6 @@ type Over = {
   origin?: string | null;
   /** The commit record (RTL-414): the default keeps what it is handed; a function replaces it. */
   recordCommit?: PushApiDeps["recordCommit"];
-  /** The `sandboxVersionSource` switch. On by default here; its off state has its own test. */
-  source?: boolean;
 };
 
 async function setup() {
@@ -106,7 +104,6 @@ async function setup() {
     provider = true,
     origin = "https://ratel.example",
     recordCommit,
-    source = true,
   }: Over = {}) => {
     const usage = createInMemoryUsageLimits(limits);
     const config = on ? ON : resolveConfig();
@@ -144,7 +141,6 @@ async function setup() {
         uploaded.push(version.id);
       },
       publicOrigin: () => origin,
-      versionSource: async () => source,
       recordCommit:
         recordCommit ??
         (async (commit) => {
@@ -572,19 +568,6 @@ test("a push keeps the branch and the pull request it names on its version, for 
     assert.ok(created.versionId);
     assert.equal((await store.get(PROJECT_ID, created.versionId))?.origin, null);
   }
-});
-
-test("with the version source switch off, a CI push stores what main stores: no origin", async () => {
-  const t = await setup();
-  const store = createDrizzleVersionStore(t.db);
-  const created = await read(await t.create({ source: false }, { ...input(), git: CI_GIT }));
-  const stored = await store.get(PROJECT_ID, created.versionId);
-  assert.equal(stored?.origin, null);
-  assert.deepEqual(stored?.git, { commit: COMMIT, dirty: false });
-  // The commit record still gets the whole git, as on main.
-  assert.deepEqual(t.commits, [
-    { projectId: PROJECT_ID, versionId: created.versionId, git: CI_GIT },
-  ]);
 });
 
 test("a commit record that fails never fails the push", async () => {

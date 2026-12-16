@@ -27,7 +27,6 @@ import { LaneSettings } from "./playground/LaneSettings";
 import { Reply } from "./playground/Reply";
 import { TurnDiff } from "./playground/TurnDiff";
 import { VersionName } from "./VersionName";
-import { useVersionSource } from "./version-source";
 
 const POLL_MS = 1_500;
 const STATUS: Record<RunRow["status"], { label: string; tone: Tone }> = {
@@ -387,7 +386,6 @@ function CellView({
   versions: VersionRow[];
   canSave: boolean;
 }) {
-  const source = useVersionSource();
   if (cell === null) {
     return (
       <p className="flex items-center gap-2 text-xs text-fg-subtle">
@@ -420,7 +418,7 @@ function CellView({
       showLane={compare}
       run={run}
       version={versions.find((version) => version.id === run.versionId)}
-      withId={source && repeatedVersionIds(versions).has(run.versionId)}
+      withId={repeatedVersionIds(versions).has(run.versionId)}
       canSave={canSave}
     />
   );
@@ -441,7 +439,6 @@ function EmptyChat({
   onContinue?: (run: RunRow) => void;
 }) {
   const byId = new Map(versions.map((version) => [version.id, version]));
-  const source = useVersionSource();
   return (
     <div className="flex flex-col gap-3">
       <p className="py-6 text-center text-ui text-fg-subtle">
@@ -465,20 +462,14 @@ function EmptyChat({
                   <span className="min-w-0 flex-1 truncate text-ui text-fg">
                     {preview(run.input)}
                   </span>
-                  {source ? (
-                    <VersionName
-                      // A version past the list keeps its id: the name needs its row.
-                      version={
-                        byId.get(run.versionId) ?? { id: run.versionId, commit: null, dirty: false }
-                      }
-                      // A narrow screen keeps the input: the version is in the reply.
-                      className="hidden max-w-[40%] shrink-0 text-xs sm:flex"
-                    />
-                  ) : (
-                    <span className="text-xs text-fg-subtle">
-                      {byId.get(run.versionId)?.name ?? run.versionId.slice(0, 8)}
-                    </span>
-                  )}
+                  <VersionName
+                    // A version past the list keeps its id: the name needs its row.
+                    version={
+                      byId.get(run.versionId) ?? { id: run.versionId, commit: null, dirty: false }
+                    }
+                    // A narrow screen keeps the input: the version is in the reply.
+                    className="hidden max-w-[40%] shrink-0 text-xs sm:flex"
+                  />
                   <span className="text-xs text-fg-faint">
                     {formatRelativeTime(run.createdAt, now)}
                   </span>

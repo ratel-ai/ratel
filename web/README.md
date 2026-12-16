@@ -137,14 +137,12 @@ setting needs a comment there, unless it is a tuning threshold.
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
 `piiRedaction`, `evals`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `agentConnect`,
-`sessionIssues`, `sessionIssueModel`, `isometricMap`, `sandboxVersionSource`): in the file
+`sessionIssues`, `sessionIssueModel`, `isometricMap`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_PII_REDACTION`, `FF_EVALS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_AGENT_CONNECT`,
-`FF_SESSION_ISSUES`, `FF_SESSION_ISSUE_MODEL`, `FF_ISOMETRIC_MAP` and `FF_SANDBOX_VERSION_SOURCE`.
-`sandboxVersionSource` (off by default) gates the source of a sandbox version: the branch and the
-pull request that a push or a build records, and the labels that show them (`views/sandboxes/README.md`).
+`FF_SESSION_ISSUES`, `FF_SESSION_ISSUE_MODEL` and `FF_ISOMETRIC_MAP`.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 RQL runs on ClickHouse and needs `CLICKHOUSE_RQL_PASSWORD` (the RQL README). The Overview map (agents and MCP servers), the Agents page and
 `list_agents` read ClickHouse when `CLICKHOUSE_URL` is set and the telemetry tables are migrated,

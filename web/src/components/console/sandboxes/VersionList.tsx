@@ -1,13 +1,11 @@
 "use client";
 
 import { Badge } from "@ratel/design-system/badge";
-import { cn } from "@ratel/design-system/cn";
 import { Check } from "lucide-react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { VERSION_STATUS } from "./sandbox-status";
 import { VersionName } from "./VersionName";
-import { shortCommit, useVersionSource } from "./version-source";
 
 /**
  * The versions to choose from, newest first: the pull request or branch with the commit and the
@@ -26,7 +24,6 @@ export function VersionList({
   onChoose: (versionId: string) => void;
 }) {
   const newestId = versions[0]?.id;
-  const source = useVersionSource();
   return (
     <div className="flex max-h-44 flex-col overflow-y-auto">
       {versions.map((candidate) => {
@@ -41,23 +38,12 @@ export function VersionList({
           >
             {chosen ? <Check aria-hidden className="size-3.5 text-fg" /> : <span aria-hidden />}
             <span className="flex min-w-0 items-baseline gap-2">
-              {source ? (
-                <VersionName version={candidate} withId className="text-ui" />
-              ) : (
-                <>
-                  <span className="font-mono text-ui text-fg">{shortCommit(candidate)}</span>
-                  <span className="truncate font-mono text-xs text-fg-faint">
-                    {candidate.id.slice(0, 8)}
-                  </span>
-                </>
-              )}
+              <VersionName version={candidate} withId className="text-ui" />
               {candidate.id === newestId ? (
-                <span className={cn("text-xs text-fg-subtle", source && "shrink-0")}>newest</span>
+                <span className="shrink-0 text-xs text-fg-subtle">newest</span>
               ) : null}
             </span>
-            <span
-              className={cn("flex items-center gap-2 text-xs text-fg-subtle", source && "shrink-0")}
-            >
+            <span className="flex shrink-0 items-center gap-2 text-xs text-fg-subtle">
               {candidate.status === "ready" ? null : (
                 <Badge tone={VERSION_STATUS[candidate.status].tone}>
                   {VERSION_STATUS[candidate.status].label}

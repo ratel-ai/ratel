@@ -6,7 +6,6 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { usageLimits } from "@/lib/platform/usage-limits";
 import { bundleStore } from "@/lib/views/sandboxes/adapters/bundle-store-from-env";
 import { createDrizzleVersionStore } from "@/lib/views/sandboxes/adapters/drizzle-version-store";
-import { versionSourceEnabled } from "@/lib/views/sandboxes/gate";
 import { runImageBuild } from "@/lib/views/sandboxes/image-build-job";
 import { imageBuildDeps } from "@/lib/views/sandboxes/register";
 import { resumeWaitingChecks } from "../before-after/store";
@@ -58,7 +57,6 @@ export function sourceBuildDeps(): SourceBuildDeps {
       await runImageBuild(projectId, { versionId }, imageBuildDeps());
     },
     queue: queueSourceBuild,
-    versionSource: (projectId) => versionSourceEnabled(projectId),
     onEnd: async (build) => {
       const [agent] = await db
         .select({ repositoryId: codeAgents.repositoryId })

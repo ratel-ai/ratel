@@ -36,15 +36,10 @@ export type PushApiDeps = {
    * `commit`, `dirty` and its origin (`domain/origin.ts`). A failure is logged and never fails the push.
    */
   recordCommit: (commit: { projectId: string; versionId: string; git: unknown }) => Promise<void>;
-  /** The `sandboxVersionSource` switch (`gate.ts`): off, a push keeps no origin. */
-  versionSource: (projectId: string) => Promise<boolean>;
 };
 
 /** What the push takes besides the request: the routes add the key and the public origin. */
-export type PushPipelineDeps = Omit<
-  PushApiDeps,
-  "authenticate" | "publicOrigin" | "recordCommit" | "versionSource"
->;
+export type PushPipelineDeps = Omit<PushApiDeps, "authenticate" | "publicOrigin" | "recordCommit">;
 
 /**
  * An in-process push that failed after its version was made: the caller takes `versionId` out of
@@ -85,8 +80,7 @@ export function handleCreateVersion(req: Request, deps: PushApiDeps): Promise<Re
     if (!input.success) return json(400, refusal("invalid", issueText(input.error.issues[0])));
     const git = body && typeof body === "object" && "git" in body ? body.git : undefined;
     // Only a push with a commit has an origin: the branch and pull request it names, as sent.
-    const origin =
-      input.data.git && (await deps.versionSource(projectId)) ? versionOriginOf(git) : null;
+    const origin = input.data.git ? versionOriginOf(git) : null;
     const created = await createVersion(projectId, apiKeyId, { ...input.data, origin }, deps);
     if (!created.ok) return json(created.status, created.body);
     const { version } = created;

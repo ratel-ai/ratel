@@ -1269,9 +1269,14 @@ export const listBindings: ListBinding[] = [
           labels: VERSION_STATUS_LABELS,
         },
         // The console's name of the version (`version-label.ts`): its pull request or branch.
-        // Only with the `sandboxVersionSource` switch: left out when no row has a label.
-        { key: "versions.0.label", label: "Version", width: "16rem", optional: true },
-        { key: "versions.0.commit", label: "Commit", format: "id", width: "8rem" },
+        { key: "versions.0.label", label: "Version", width: "16rem" },
+        {
+          key: "versions.0.commit",
+          label: "Commit",
+          format: "id",
+          width: "8rem",
+          hiddenBelow: "sm",
+        },
         { key: "versions.0.createdAt", label: "Last push", format: "relative", width: "7rem" },
         {
           key: "versionCount",

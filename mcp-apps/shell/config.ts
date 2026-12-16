@@ -67,11 +67,6 @@ export interface FieldConfig {
   orKey?: string;
   /** meter: a row flag that marks the share as a warning, as "mostly unanswered" does. */
   warnKey?: string;
-  /**
-   * Left out when it has no value: a column when no row has one (a run's tools come only with
-   * includeDetails), a detail field when it is absent.
-   */
-  optional?: boolean;
 }
 
 export interface ColumnConfig extends FieldConfig {
@@ -80,6 +75,8 @@ export interface ColumnConfig extends FieldConfig {
   /** Sortable on the client. Default true. */
   sortable?: boolean;
   hiddenBelow?: "sm" | "md" | "lg";
+  /** Left out when no row has a value (a run's tools come only with includeDetails). */
+  optional?: boolean;
 }
 
 export interface FilterConfig {
