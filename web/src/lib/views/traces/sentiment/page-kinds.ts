@@ -48,8 +48,8 @@ export const ROOT_CAUSES: readonly RootCause[] = [
  *           unfinished work, a false "done", bad arguments, a record that does
  *           not exist): the agent needs to be improved;
  *   system  the agent was fine but what it runs on was not (a tool that
- *           failed, access refused, no tool for the job, a run cut off
- *           before the model answered);
+ *           failed, or hid an error in an OK result, access refused, no tool
+ *           for the job, a run cut off before the model answered);
  *   other   everything else: an error nothing could read, a request too
  *           unclear to act on, a correct refusal, and no cause found.
  */
@@ -71,6 +71,13 @@ export const DISSATISFACTION_GROUP_OF: Record<RootCause, DissatisfactionGroup> =
   missing_capability: "system",
   no_answer: "system",
   answer_cut: "system",
+  hidden_error: "system",
+  tool_pending: "system",
+  time_limit_cut: "system",
+  claimed_without_action: "agent",
+  looped_out: "agent",
+  empty_answer: "agent",
+  unanswered_question: "agent",
   other: "other",
   unread: "other",
   no_failure: "other",
@@ -134,6 +141,13 @@ export const CAUSE_OWNER: Record<RootCause, CauseOwner> = {
   unhelpful_answer: "prompt",
   no_answer: "integration_setup",
   answer_cut: "integration_setup",
+  hidden_error: "tool_owner",
+  tool_pending: "integration_setup",
+  claimed_without_action: "prompt",
+  looped_out: "prompt",
+  time_limit_cut: "integration_setup",
+  empty_answer: "prompt",
+  unanswered_question: "prompt",
   correct_refusal: "nobody",
   unclear_request: "nobody",
   no_failure: "prompt",
@@ -155,6 +169,13 @@ export const CAUSE_LABEL: Record<RootCause, string> = {
   unhelpful_answer: "Unhelpful answer",
   no_answer: "Ended without an answer",
   answer_cut: "Answer cut at the output limit",
+  hidden_error: "Error hidden in an OK result",
+  tool_pending: "Stopped with a tool call pending",
+  claimed_without_action: "Claimed an action it did not do",
+  looped_out: "Stopped at the step limit",
+  time_limit_cut: "Stopped at a time limit",
+  empty_answer: "Empty final answer",
+  unanswered_question: "Question left unanswered",
   correct_refusal: "Correct refusal",
   unclear_request: "Unclear request",
   no_failure: "No cause found",
@@ -180,6 +201,17 @@ export const CAUSE_MEANING: Record<RootCause, string> = {
     "The run stopped before the model answered, with no error: a time limit or an abort cut its last model call off.",
   answer_cut:
     "The model's last answer stopped at its output limit, with no error: the person got a cut answer.",
+  hidden_error: "A call reported success, and its result holds an error: the work did not happen.",
+  tool_pending:
+    "The run stopped after the model asked for a tool call, and the call never ran: the work did not happen.",
+  claimed_without_action: "The answer says the agent did something, and no call in the run did it.",
+  looped_out:
+    "The agent went round the same calls until the run hit its step limit, and gave no answer.",
+  time_limit_cut:
+    "A time limit stopped the run before the model answered, with no error: the person got no answer.",
+  empty_answer: "The run ended on a final answer with no text: the person got nothing.",
+  unanswered_question:
+    "The agent asked the person a question, and the session ended on it: the work was not done.",
   correct_refusal: "The agent was right not to do it. It does not count against the agent.",
   unclear_request: "The request could not be told from the person's message.",
   no_failure:
@@ -278,6 +310,13 @@ export const TASK_REASON_LABEL: Record<TaskReason, string> = {
   unsatisfied: "Person not satisfied",
   no_answer: "Ended without an answer",
   answer_cut: "Answer cut at the output limit",
+  hidden_error: "Error hidden in an OK result",
+  tool_pending: "Stopped with a tool call pending",
+  claimed_without_action: "Claimed an action it did not do",
+  looped_out: "Stopped at the step limit",
+  time_limit_cut: "Stopped at a time limit",
+  empty_answer: "Empty final answer",
+  unanswered_question: "Question left unanswered",
 };
 
 /** What got in the way of a task completed after friction. */
@@ -309,4 +348,15 @@ export const TASK_REASON_MEANING: Record<TaskReason, string> = {
     "The task's last run stopped before the model answered, with no error, so the person got no answer.",
   answer_cut:
     "The task's last answer stopped at the model's output limit, with no error, so the person got a cut answer.",
+  hidden_error:
+    "A call in the task's last turn reported success while its result held an error, so the work did not happen.",
+  tool_pending:
+    "The task's last run stopped with a tool call asked for and never run, so the work did not happen.",
+  claimed_without_action: "The task's last answer said an action was done, and no call did it.",
+  looped_out: "The task's last run went round the same calls until its step limit stopped it.",
+  time_limit_cut:
+    "A time limit stopped the task's last run before the model answered, with no error, so the person got no answer.",
+  empty_answer: "The task's last run ended on a final answer with no text.",
+  unanswered_question:
+    "The agent asked the person a question at the end of the task, and the session ended on it.",
 };

@@ -202,7 +202,7 @@ export function outcomeTestDeps(
     writeTurnResults: (p, rows) => writeTurnResults(p, rows, db),
     loadRunEndings: (p, ids) => loadRunEndings(p, ids),
     // Off unless a test turns it on: the reading as it was before `sessionIssues`.
-    noAnswerSwitch: async () => false,
+    endingsSwitch: async () => false,
     ...over,
   };
 }

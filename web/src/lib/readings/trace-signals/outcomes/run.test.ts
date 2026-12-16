@@ -360,14 +360,16 @@ function noAnswerHarness(over: Partial<OutcomeRunDeps> = {}) {
 }
 
 test("with the reading on, a run that ended without an answer failed with no_answer, read once for the window", async () => {
-  const { run, asked, resultOf } = noAnswerHarness({ noAnswerSwitch: async () => true });
+  const { run, asked, resultOf } = noAnswerHarness({ endingsSwitch: async () => true });
   const { stored } = await run();
   assert.deepEqual(asked, [["trace-answered", "trace-cut", "trace-limit"]]);
   assert.deepEqual(resultOf("cut"), ["failed", "no_answer"]);
   assert.deepEqual(resultOf("limit"), ["failed", "answer_cut"]);
   assert.deepEqual(resultOf("answered"), ["completed", null]);
-  assert.equal(stored.fusion.noAnswerTurns, 1);
-  assert.equal(stored.fusion.answerCutTurns, 1);
+  assert.equal(stored.fusion.endingTurns?.no_answer, 1);
+  assert.equal(stored.fusion.endingTurns?.answer_cut, 1);
+  // Causes no reader produces yet are read and counted at zero.
+  assert.equal(stored.fusion.endingTurns?.hidden_error, 0);
   assert.deepEqual(stored.fusion.results, {
     completed: 1,
     completed_wrong: 0,
@@ -377,11 +379,11 @@ test("with the reading on, a run that ended without an answer failed with no_ans
 });
 
 test("with the switch off, nothing is loaded and the calls decide, as before", async () => {
-  const { run, asked, resultOf } = noAnswerHarness({ noAnswerSwitch: async () => false });
+  const { run, asked, resultOf } = noAnswerHarness({ endingsSwitch: async () => false });
   const { stored } = await run();
   assert.deepEqual(asked, []);
   assert.deepEqual(resultOf("cut"), ["completed", null]);
-  assert.equal(stored.fusion.noAnswerTurns, undefined);
+  assert.equal(stored.fusion.endingTurns, undefined);
 });
 
 test("a run with an error is not read as one without an answer", async () => {
@@ -390,17 +392,17 @@ test("a run with an error is not read as one without an answer", async () => {
   const { run, resultOf } = noAnswerHarness({ loadRunEndings: async () => failed });
   const { stored } = await run();
   assert.deepEqual(resultOf("cut"), ["completed", null]);
-  assert.equal(stored.fusion.noAnswerTurns, 0);
+  assert.equal(stored.fusion.endingTurns?.no_answer, 0);
 });
 
 test("a switch or a read that fails leaves the rule results, and the reading goes on", async () => {
   for (const over of [
-    { noAnswerSwitch: async () => Promise.reject(new Error("flag service down")) },
+    { endingsSwitch: async () => Promise.reject(new Error("flag service down")) },
     { loadRunEndings: async () => Promise.reject(new Error("read timed out")) },
   ] satisfies Partial<OutcomeRunDeps>[]) {
     const { run, resultOf } = noAnswerHarness(over);
     const { stored } = await run();
     assert.deepEqual(resultOf("cut"), ["completed", null]);
-    assert.equal(stored.fusion.noAnswerTurns, undefined);
+    assert.equal(stored.fusion.endingTurns, undefined);
   }
 });
