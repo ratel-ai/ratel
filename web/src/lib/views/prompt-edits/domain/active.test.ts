@@ -2,13 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   type ActivePromptCatalog,
-  activePromptOf,
+  activePromptsOf,
   type FailedRun,
   liveVersionAt,
   type TimelineVersion,
 } from "./active";
 
 const T = (iso: string) => new Date(iso);
+
+/** The one active prompt of a run that read one prompt, or null. */
+function one(run: FailedRun, catalog: ActivePromptCatalog) {
+  const active = activePromptsOf(run, catalog);
+  assert.ok(active.length <= 1, JSON.stringify(active));
+  return active[0] ?? null;
+}
 
 const SUPPORT: TimelineVersion[] = [
   { version: 1, status: "draft", text: "v1", createdAt: T("2026-12-01T00:00:00Z") },
@@ -42,8 +49,8 @@ function run(overrides: Partial<FailedRun> = {}): FailedRun {
     traceId: "t1",
     at: T("2026-12-03T00:00:00Z"),
     agentKey: "support-agent",
-    prompt: null,
-    matched: null,
+    prompts: [],
+    matched: [],
     error: "boom",
     ...overrides,
   };
@@ -57,8 +64,8 @@ test("the live version at a time is the last version written before it, when it 
 });
 
 test("a run that names its prompt and version through the SDK is verified by the SDK", () => {
-  const active = activePromptOf(
-    run({ agentKey: null, prompt: { name: "support-agent", version: 2, source: "platform" } }),
+  const active = one(
+    run({ agentKey: null, prompts: [{ name: "support-agent", version: 2, source: "platform" }] }),
     catalog,
   );
   assert.deepEqual(active, {
@@ -73,17 +80,14 @@ test("a run that names its prompt and version through the SDK is verified by the
 
 test("a run that read the code's fallback did not run the platform prompt", () => {
   assert.equal(
-    activePromptOf(
-      run({ prompt: { name: "support-agent", version: null, source: "fallback" } }),
-      catalog,
-    ),
+    one(run({ prompts: [{ name: "support-agent", version: null, source: "fallback" }] }), catalog),
     null,
   );
 });
 
 test("a run that names only its prompt gets the version live at its time, unverified", () => {
-  const active = activePromptOf(
-    run({ agentKey: null, prompt: { name: "support-agent", version: null, source: null } }),
+  const active = one(
+    run({ agentKey: null, prompts: [{ name: "support-agent", version: null, source: null }] }),
     catalog,
   );
   assert.equal(active?.kind === "catalog" && active.version, 2);
@@ -91,15 +95,15 @@ test("a run that names only its prompt gets the version live at its time, unveri
 });
 
 test("without attributes, the catalog prompt named as the run's agent is the active one, unverified", () => {
-  const active = activePromptOf(run({ at: T("2026-12-06T00:00:00Z") }), catalog);
+  const active = one(run({ at: T("2026-12-06T00:00:00Z") }), catalog);
   assert.equal(active?.kind === "catalog" && active.version, 3);
   assert.equal(active?.source, "live_at_time");
   // Before any version was live: no active prompt.
-  assert.equal(activePromptOf(run({ at: T("2026-12-01T06:00:00Z") }), catalog), null);
+  assert.equal(one(run({ at: T("2026-12-01T06:00:00Z") }), catalog), null);
 });
 
 test("a code agent's one prompt is the active prompt of its runs", () => {
-  const active = activePromptOf(run({ agentKey: "billing" }), catalog);
+  const active = one(run({ agentKey: "billing" }), catalog);
   assert.deepEqual(active, {
     kind: "code",
     codeAgentId: "a-billing",
@@ -115,21 +119,21 @@ test("a code agent's one prompt is the active prompt of its runs", () => {
       { ...catalog.code[0]!, prompts: [...catalog.code[0]!.prompts, { name: "B", text: "b" }] },
     ],
   };
-  assert.equal(activePromptOf(run({ agentKey: "billing" }), two), null);
+  assert.equal(one(run({ agentKey: "billing" }), two), null);
 });
 
 test("an unknown agent is matched only when one prompt was live in the project", () => {
-  assert.equal(activePromptOf(run({ agentKey: "other" }), catalog), null);
+  assert.equal(one(run({ agentKey: "other" }), catalog), null);
   const single: ActivePromptCatalog = { prompts: [catalog.prompts[1]!], code: [] };
-  const active = activePromptOf(run({ agentKey: null }), single);
+  const active = one(run({ agentKey: null }), single);
   assert.equal(active?.kind === "catalog" && active.name, "triage");
   assert.equal(active?.source, "live_at_time");
 });
 
 test("without the SDK's attributes, the version matched by the prompt text at ingest wins", () => {
   // The run's time says v2 was live; its system text held v3.
-  const active = activePromptOf(
-    run({ matched: { name: "support-agent", version: 3, candidateId: null } }),
+  const active = one(
+    run({ matched: [{ name: "support-agent", version: 3, candidateId: null }] }),
     catalog,
   );
   assert.equal(active?.kind === "catalog" && active.version, 3);
@@ -138,16 +142,16 @@ test("without the SDK's attributes, the version matched by the prompt text at in
 });
 
 test("the SDK's attributes win over a text match; a fallback read stays no active prompt", () => {
-  const matched = { name: "support-agent", version: 3, candidateId: null };
-  const sdk = activePromptOf(
-    run({ prompt: { name: "support-agent", version: 2, source: "platform" }, matched }),
+  const matched = [{ name: "support-agent", version: 3, candidateId: null }];
+  const sdk = one(
+    run({ prompts: [{ name: "support-agent", version: 2, source: "platform" }], matched }),
     catalog,
   );
   assert.equal(sdk?.kind === "catalog" && sdk.version, 2);
   assert.equal(sdk?.source, "sdk");
   assert.equal(
-    activePromptOf(
-      run({ prompt: { name: "support-agent", version: null, source: "fallback" }, matched }),
+    one(
+      run({ prompts: [{ name: "support-agent", version: null, source: "fallback" }], matched }),
       catalog,
     ),
     null,
@@ -156,8 +160,8 @@ test("the SDK's attributes win over a text match; a fallback read stays no activ
 
 test("a run whose text matched a candidate did not run a live version: no active prompt", () => {
   assert.equal(
-    activePromptOf(
-      run({ matched: { name: "support-agent", version: null, candidateId: "cand-1" } }),
+    one(
+      run({ matched: [{ name: "support-agent", version: null, candidateId: "cand-1" }] }),
       catalog,
     ),
     null,
@@ -165,10 +169,33 @@ test("a run whose text matched a candidate did not run a live version: no active
 });
 
 test("a text match on a version the timeline does not hold falls back to the live version", () => {
-  const active = activePromptOf(
-    run({ matched: { name: "support-agent", version: 9, candidateId: null } }),
+  const active = one(
+    run({ matched: [{ name: "support-agent", version: 9, candidateId: null }] }),
     catalog,
   );
   assert.equal(active?.kind === "catalog" && active.version, 2);
   assert.equal(active?.source, "live_at_time");
+});
+
+test("a run that read two prompts has two active prompts, each from its own read span", () => {
+  const active = activePromptsOf(
+    run({
+      agentKey: null,
+      prompts: [
+        { name: "support-agent", version: 3, source: "platform" },
+        { name: "triage", version: 1, source: "platform" },
+        // The same read twice is one prompt; a fallback read is no prompt.
+        { name: "support-agent", version: 3, source: "platform" },
+        { name: "triage", version: null, source: "fallback" },
+      ],
+    }),
+    catalog,
+  );
+  assert.deepEqual(
+    active.map((prompt) => [prompt.name, prompt.version, prompt.source]),
+    [
+      ["support-agent", 3, "sdk"],
+      ["triage", 1, "sdk"],
+    ],
+  );
 });

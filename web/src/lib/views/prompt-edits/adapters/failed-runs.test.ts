@@ -6,48 +6,48 @@ const row = {
   trace_id: "t1",
   at: "2026-12-10 10:00:00.000000",
   agent_key: "support-agent",
-  prompt_name: "",
-  prompt_version: "",
-  prompt_source: "",
-  inferred_name: "",
-  inferred_version: "",
-  inferred_candidate: "",
+  prompt_reads: [] as [string, string, string][],
+  inferred_matches: [] as [string, string, string][],
   error: "Refund failed",
 };
 
 test("a run without prompt attributes names no prompt", () => {
   const run = toFailedRun(row);
-  assert.equal(run.prompt, null);
-  assert.equal(run.matched, null);
+  assert.deepEqual(run.prompts, []);
+  assert.deepEqual(run.matched, []);
   assert.equal(run.agentKey, "support-agent");
   assert.equal(run.at.toISOString(), "2026-12-10T10:00:00.000Z");
 });
 
-test("the prompt attributes name the prompt, its version and its source", () => {
-  assert.deepEqual(
-    toFailedRun({
-      ...row,
-      prompt_name: "support-agent",
-      prompt_version: "3",
-      prompt_source: "platform",
-    }).prompt,
+test("each read span names one prompt, with its own version and source", () => {
+  const run = toFailedRun({
+    ...row,
+    prompt_reads: [
+      ["support-agent", "3", "platform"],
+      ["triage", "", "fallback"],
+      ["billing", "x", ""],
+    ],
+  });
+  assert.deepEqual(run.prompts, [
     { name: "support-agent", version: 3, source: "platform" },
-  );
-  assert.deepEqual(
-    toFailedRun({ ...row, prompt_name: "support-agent", prompt_version: "x", agent_key: "" })
-      .prompt,
-    { name: "support-agent", version: null, source: null },
-  );
+    { name: "triage", version: null, source: "fallback" },
+    { name: "billing", version: null, source: null },
+  ]);
   assert.equal(toFailedRun({ ...row, agent_key: "" }).agentKey, null);
 });
 
-test("the version ingest matched by the prompt text is the run's match: a version or a candidate", () => {
+test("each version ingest matched by a span's prompt text is one match: a version or a candidate", () => {
   assert.deepEqual(
-    toFailedRun({ ...row, inferred_name: "support-agent", inferred_version: "4" }).matched,
-    { name: "support-agent", version: 4, candidateId: null },
-  );
-  assert.deepEqual(
-    toFailedRun({ ...row, inferred_name: "support-agent", inferred_candidate: "cand-1" }).matched,
-    { name: "support-agent", version: null, candidateId: "cand-1" },
+    toFailedRun({
+      ...row,
+      inferred_matches: [
+        ["support-agent", "4", ""],
+        ["billing", "", "cand-1"],
+      ],
+    }).matched,
+    [
+      { name: "support-agent", version: 4, candidateId: null },
+      { name: "billing", version: null, candidateId: "cand-1" },
+    ],
   );
 });
