@@ -20,6 +20,7 @@ import {
   paramDraftOf,
   paramsOfDraft,
 } from "@/lib/views/sandboxes/run-form";
+import { repeatedVersionIds } from "@/lib/views/sandboxes/version-label";
 import { Composer } from "./playground/Composer";
 import { type LaneIndex, LaneMark, preview, UserMessage } from "./playground/chat";
 import { LaneSettings } from "./playground/LaneSettings";
@@ -417,6 +418,7 @@ function CellView({
       showLane={compare}
       run={run}
       version={versions.find((version) => version.id === run.versionId)}
+      withId={repeatedVersionIds(versions).has(run.versionId)}
       canSave={canSave}
     />
   );

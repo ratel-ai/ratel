@@ -20,7 +20,12 @@ export type VersionLabel = {
   kind: "pull_request" | "branch" | "commit" | "id";
   /** The short commit when `primary` names the origin: two builds of one branch differ by it. */
   secondary: string | null;
-  /** `primary (secondary)`, for an accessible name. */
+  /**
+   * The short version id, with `withId`: two versions with the same name and commit (two pushes of
+   * one dirty HEAD, two CI runs of one pull request) differ only by it. Null when `primary` is it.
+   */
+  id: string | null;
+  /** `primary (secondary, version id)`, for an accessible name. */
   text: string;
   /** Each part in full, with the version id, for a tooltip. */
   title: string;
@@ -30,7 +35,10 @@ const SHORT_COMMIT = 7;
 const SHORT_ID = 8;
 
 /** The label of a version. A star marks a commit with uncommitted changes. */
-export function versionLabel(version: VersionLabelInput): VersionLabel {
+export function versionLabel(
+  version: VersionLabelInput,
+  options: { withId?: boolean } = {},
+): VersionLabel {
   const origin = version.origin ?? null;
   const commit = version.commit
     ? `${version.commit.slice(0, SHORT_COMMIT)}${version.dirty ? "*" : ""}`
@@ -39,6 +47,9 @@ export function versionLabel(version: VersionLabelInput): VersionLabel {
   const source = originName(origin);
   const primary = source?.name ?? commit ?? id;
   const secondary = source ? commit : null;
+  const kind = source?.kind ?? (commit ? "commit" : "id");
+  const shownId = options.withId && kind !== "id" ? id : null;
+  const detail = [secondary, shownId ? `version ${shownId}` : null].filter((part) => part !== null);
   // The tooltip names what the primary left out: the branch of a pull request, the number of a
   // pull request whose branch is shown.
   const parts = [
@@ -50,11 +61,25 @@ export function versionLabel(version: VersionLabelInput): VersionLabel {
   ];
   return {
     primary,
-    kind: source?.kind ?? (commit ? "commit" : "id"),
+    kind,
     secondary,
-    text: secondary ? `${primary} (${secondary})` : primary,
+    id: shownId,
+    text: detail.length > 0 ? `${primary} (${detail.join(", ")})` : primary,
     title: parts.filter((part) => part !== null).join(" · "),
   };
+}
+
+/**
+ * The ids of the versions of a list whose label repeats there: show their id (`withId`) so that
+ * each row, lane and accessible name stays distinct.
+ */
+export function repeatedVersionIds(versions: readonly VersionLabelInput[]): Set<string> {
+  const byText = new Map<string, string[]>();
+  for (const version of versions) {
+    const { text } = versionLabel(version);
+    byText.set(text, [...(byText.get(text) ?? []), version.id]);
+  }
+  return new Set([...byText.values()].filter((ids) => ids.length > 1).flat());
 }
 
 function originName(

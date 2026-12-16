@@ -8,8 +8,8 @@ import { VERSION_STATUS } from "./sandbox-status";
 import { VersionName } from "./VersionName";
 
 /**
- * The versions to choose from, newest first: the pull request or branch with the commit
- * (`VersionName`), when it was pushed, and the status of a version that is not ready. The lane popover of the Playground and the version picker
+ * The versions to choose from, newest first: the pull request or branch with the commit and the
+ * short version id (`VersionName`), when it was pushed, and the status of a version that is not ready. The lane popover of the Playground and the version picker
  * of Configuration share it.
  */
 export function VersionList({
@@ -38,7 +38,7 @@ export function VersionList({
           >
             {chosen ? <Check aria-hidden className="size-3.5 text-fg" /> : <span aria-hidden />}
             <span className="flex min-w-0 items-baseline gap-2">
-              <VersionName version={candidate} className="text-ui" />
+              <VersionName version={candidate} withId className="text-ui" />
               {candidate.id === newestId ? (
                 <span className="shrink-0 text-xs text-fg-subtle">newest</span>
               ) : null}

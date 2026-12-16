@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type VersionLabelInput, versionLabel } from "../version-label";
+import { repeatedVersionIds, type VersionLabelInput, versionLabel } from "../version-label";
 
 const ID = "7c720893-1111-4111-8111-111111111111";
 const SHA = "37c84fb0a1b2c3d4e5f60718293a4b5c6d7e8f90";
@@ -57,4 +57,29 @@ test("two builds of the same pull request differ by their commit", () => {
   assert.equal(first.primary, second.primary);
   assert.notEqual(first.secondary, second.secondary);
   assert.notEqual(first.title, second.title);
+});
+
+test("two pushes of one dirty HEAD, or two CI runs of one pull request, differ by their version id", () => {
+  const dirty = [of({ dirty: true }), of({ dirty: true, id: `aaaaaaaa${ID.slice(8)}` })];
+  assert.equal(dirty[0].text, dirty[1].text, "the label alone cannot tell them apart");
+  const pr = origin({ pullRequest: 12, pullRequestTitle: "Fix X" });
+  const rows: VersionLabelInput[] = [
+    { id: ID, commit: SHA, dirty: false, origin: pr },
+    { id: `aaaaaaaa${ID.slice(8)}`, commit: SHA, dirty: false, origin: pr },
+    { id: `bbbbbbbb${ID.slice(8)}`, commit: SHA, dirty: true, origin: null },
+  ];
+  const repeated = repeatedVersionIds(rows);
+  assert.deepEqual([...repeated].sort(), [rows[0].id, rows[1].id].sort());
+  const first = versionLabel(rows[0], { withId: true });
+  const second = versionLabel(rows[1], { withId: true });
+  assert.equal(first.id, "7c720893");
+  assert.equal(first.text, "#12 Fix X (37c84fb, version 7c720893)");
+  assert.equal(second.text, "#12 Fix X (37c84fb, version aaaaaaaa)");
+  assert.equal(versionLabel(rows[2], { withId: true }).text, "37c84fb* (version bbbbbbbb)");
+});
+
+test("a label that names the version by its id does not repeat the id", () => {
+  const label = versionLabel({ id: ID, commit: null, dirty: false }, { withId: true });
+  assert.deepEqual([label.primary, label.id, label.text], ["7c720893", null, "7c720893"]);
+  assert.equal(of().id, null, "without withId the id stays in the tooltip only");
 });

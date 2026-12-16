@@ -46,6 +46,7 @@ export function Reply({
   showLane,
   run,
   version,
+  withId = false,
   canSave,
 }: {
   projectId: string;
@@ -53,6 +54,8 @@ export function Reply({
   showLane: boolean;
   run: RunRow;
   version: VersionRow | undefined;
+  /** Show the short version id: another version of the list has the same name. */
+  withId?: boolean;
   canSave: boolean;
 }) {
   const { result } = run;
@@ -66,7 +69,7 @@ export function Reply({
       <div className="flex items-center gap-2 text-xs text-fg-subtle">
         {showLane ? <LaneMark lane={lane} /> : null}
         {version ? (
-          <VersionName version={version} className="max-w-full" />
+          <VersionName version={version} withId={withId} className="max-w-full" />
         ) : (
           <span className="truncate font-mono">{run.versionId.slice(0, 8)}</span>
         )}

@@ -21,6 +21,7 @@ import {
   getSandboxVersionDetail,
   listSandboxVersionDetails,
   newestReadySandboxVersion,
+  repeatedVersionIds,
   type SandboxRun,
   type SandboxSecretSource,
   type SandboxVersionDetail,
@@ -261,14 +262,20 @@ function groupByName(versions: readonly SandboxVersionDetail[]) {
     // sandbox whose versions all failed still opens, on the version that says why.
     versionId: (rows.find((row) => row.status === "ready") ?? rows[0])?.id ?? null,
     versionCount: rows.length,
-    versions: rows.slice(0, VERSIONS_PER_SANDBOX).map((row) => ({
-      versionId: row.id,
-      status: row.status,
-      commit: row.git?.commit.slice(0, 12) ?? null,
-      label: labelOf(row),
-      origin: row.origin ?? null,
-      createdAt: row.createdAt.toISOString(),
-    })),
+    versions: listedVersions(rows.slice(0, VERSIONS_PER_SANDBOX)),
+  }));
+}
+
+/** The versions of one sandbox; a name that repeats there gets the short version id. */
+function listedVersions(rows: readonly SandboxVersionDetail[]) {
+  const repeated = repeatedVersionIds(rows.map(labelInput));
+  return rows.map((row) => ({
+    versionId: row.id,
+    status: row.status,
+    commit: row.git?.commit.slice(0, 12) ?? null,
+    label: labelOf(row, repeated.has(row.id)),
+    origin: row.origin ?? null,
+    createdAt: row.createdAt.toISOString(),
   }));
 }
 
@@ -305,13 +312,17 @@ function versionView(version: SandboxVersionDetail) {
 }
 
 /** The name the console shows for a version: its pull request or branch, then its commit. */
-function labelOf(version: SandboxVersionDetail): string {
-  return versionLabel({
+function labelOf(version: SandboxVersionDetail, withId = false): string {
+  return versionLabel(labelInput(version), { withId }).text;
+}
+
+function labelInput(version: SandboxVersionDetail) {
+  return {
     id: version.id,
     commit: version.git?.commit ?? null,
     dirty: version.git?.dirty ?? false,
     origin: version.origin,
-  }).text;
+  };
 }
 
 async function findVersion(

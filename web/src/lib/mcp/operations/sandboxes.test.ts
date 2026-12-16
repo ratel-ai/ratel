@@ -284,6 +284,18 @@ test("sandbox_list and sandbox_get_version: each version names its branch and pu
   assert.deepEqual([read.data.label, read.data.origin], ["#123 Fix refunds (aaaaaaa)", origin]);
 });
 
+test("sandbox_list: two versions with one name and commit are told apart by their version id", async () => {
+  const origin = { branch: "fix/x", pullRequest: 12, pullRequestTitle: "Fix X" };
+  const rerun = version({ id: "55555555-5555-4555-8555-555555555555", origin });
+  const listed = ok<{ sandboxes: Array<{ versions: Array<{ label: string }> }> }>(
+    await call("sandbox_list", {}, { listVersions: async () => [version({ origin }), rerun] }),
+  );
+  assert.deepEqual(
+    listed.data.sandboxes[0]?.versions.map((row) => row.label),
+    ["#12 Fix X (aaaaaaa, version 33333333)", "#12 Fix X (aaaaaaa, version 55555555)"],
+  );
+});
+
 test("sandbox_list: an empty project says how to push a version", async () => {
   const result = ok<{ sandboxes: unknown[] }>(
     await call("sandbox_list", {}, { listVersions: async () => [] }),
