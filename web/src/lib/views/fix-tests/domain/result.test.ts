@@ -249,3 +249,55 @@ test("a case that passed on the baseline and has no valid trial on the candidate
   );
   assert.equal(result.gates.find((one) => one.code === "regressions")?.ok, false);
 });
+
+test("each compared case keeps its pass state before and after, for the card's tick cells", () => {
+  const side = (status: "pass" | "fail" | "invalid") => ({
+    versionId: "v",
+    number: 1,
+    status,
+    counts: { pass: 0, fail: 0, invalid: 0, open: 0 },
+  });
+  const compared: ComparedCase[] = [
+    { caseId: "a", name: "a", change: "improved", baseline: side("fail"), candidate: side("pass") },
+    {
+      caseId: "b",
+      name: "b",
+      change: "regressed",
+      baseline: side("pass"),
+      candidate: side("fail"),
+    },
+    {
+      caseId: "c",
+      name: "c",
+      change: "unchanged",
+      baseline: side("pass"),
+      candidate: side("pass"),
+    },
+    {
+      caseId: "d",
+      name: "d",
+      change: "inconclusive",
+      baseline: side("pass"),
+      candidate: side("invalid"),
+    },
+    { caseId: "e", name: "e", change: "added", baseline: null, candidate: side("pass") },
+  ];
+  const result = testResult({
+    ...PASSING,
+    comparison: { ...comparison([]), cases: compared },
+  });
+  assert.deepEqual(
+    result.cases.map((one) => [one.caseId, one.change, one.before, one.after]),
+    [
+      ["a", "fixed", "fail", "pass"],
+      ["b", "regressed", "pass", "fail"],
+      ["c", "unchanged", "pass", "pass"],
+      ["d", "regressed", "pass", "invalid"],
+    ],
+  );
+});
+
+test("a test that is not done has no compared cases", () => {
+  assert.deepEqual(testResult({ ...PASSING, test: null }).cases, []);
+  assert.deepEqual(testResult({ ...PASSING, comparison: null }).cases, []);
+});

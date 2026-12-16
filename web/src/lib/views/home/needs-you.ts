@@ -1,4 +1,5 @@
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
+import type { FixCardVisual } from "@/lib/views/fix-requests/card-visual";
 import type { PageEffect } from "./effects";
 
 /**
@@ -72,6 +73,11 @@ export type NeedsYouCard = {
   seen: string;
   /** What the card touched once accepted, for the Overview's side column (`effects.ts`). */
   effects: PageEffect[];
+  /**
+   * The face of a card that asks about one fix (RTL-2306, `fixRequests`): its stage, its live
+   * metric and its eval results. Null for every other card, and when the fix could not be read.
+   */
+  fix: FixCardVisual | null;
 };
 
 export type NeedsYou = {
