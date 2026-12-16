@@ -872,7 +872,7 @@
   {
     "name": "publish_prompt",
     "title": "Publish prompt",
-    "description": "Publish a prompt: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version.",
+    "description": "Publish a prompt: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version. Pass version to publish an older version again (a restore), or candidateId to publish a candidate from list_prompt_versions; each makes a new version.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -893,6 +893,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
+        },
+        "version": {
+          "description": "An older version to publish again (restore). Not with candidateId.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "candidateId": {
+          "description": "A candidate from list_prompt_versions to publish. Not with version.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
         }
       },
       "required": [
@@ -947,6 +959,41 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "list_prompt_versions",
+    "title": "List prompt versions",
+    "description": "A prompt's history, newest first: each version it had (its text, status, what made it and who) and each candidate that waits to be published (candidate: true, no version yet). publish_prompt with version restores an older one; with candidateId it publishes a candidate.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "List prompt versions",
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -7243,7 +7290,8 @@
             "limit",
             "direct",
             "model",
-            "agent_fix"
+            "agent_fix",
+            "prompt-edit"
           ]
         },
         "tool": {

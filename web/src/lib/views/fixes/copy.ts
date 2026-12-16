@@ -149,6 +149,8 @@ export function fixTitle(kind: FixKind, ctx: TitleContext): string {
       return "Run a task on a cheaper model";
     case "agent_fix":
       return "Make the change Ratel's agent found";
+    case "prompt-edit":
+      return `Edit the prompt ${a}`;
   }
 }
 
@@ -212,6 +214,8 @@ export function fixShortTitle(kind: FixKind, ctx: Omit<TitleContext, "sentence">
       return "Use a cheaper model";
     case "agent_fix":
       return "Make the change the agent found";
+    case "prompt-edit":
+      return "Edit a prompt";
   }
 }
 

@@ -25,6 +25,7 @@ import { EffectList, EffectValue, EvidenceValue } from "./FixCells";
 import { FixTraces } from "./FixTraces";
 import { KIND_MOTION_STYLES, KindMotion } from "./KindMotion";
 import { FIX_KIND_ICONS } from "./kind-icons";
+import { PromptEditChange } from "./PromptEditChange";
 
 /**
  * One fix in the Panel, visual first: the kind's mark and the effect as a big
@@ -80,6 +81,9 @@ export function FixDetail({
       <AffectsLinks subject={fix.subject} />
       {detail.source === "rewrite" ? (
         <BeforeAfter detail={detail} applied={fix.status === "applied"} />
+      ) : null}
+      {detail.source === "prompt" ? (
+        <PromptEditChange fixId={fix.id} detail={detail} projectId={projectId} />
       ) : null}
       <IssuesSection fix={fix} />
       {proven && projectId ? <FixTraces projectId={projectId} fix={fix} /> : null}

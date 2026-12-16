@@ -87,6 +87,14 @@ export const FEATURES = [
     does: "Drafts a fix for one finding",
   },
   {
+    id: "prompt_edit_draft",
+    kind: "text",
+    tier: "standard",
+    settings: ["evalGate.draftModel"],
+    claudeDefault: SONNET,
+    does: "Drafts a minimal edit to a prompt from failed runs that used it",
+  },
+  {
     id: "eval_gate_replay",
     kind: "chat",
     tier: "deep",
