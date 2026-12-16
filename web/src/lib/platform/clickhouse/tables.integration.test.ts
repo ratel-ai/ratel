@@ -17,7 +17,7 @@ import {
 } from "./test-support";
 
 /**
- * The ten telemetry tables (ADR-0025, "The tables"), on a database migrated with the real files.
+ * The telemetry tables (ADR-0025, "The tables"), on a database migrated with the real files.
  * Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 type Table = { sortingKey: string; partitionKey: string; row: Record<string, unknown> };
@@ -100,6 +100,11 @@ const TABLES: Record<string, Table> = {
     sortingKey: "project_id, trace_id",
     partitionKey: "",
     row: { project_id: P, trace_id: "t1", tasks: ["a"], trace_started_at: T0, updated_at: T0 },
+  },
+  project_names: {
+    sortingKey: "project_id",
+    partitionKey: "",
+    row: { project_id: P, project_name: "n", updated_at: T0 },
   },
 };
 

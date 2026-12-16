@@ -12,3 +12,8 @@ test("the build of the agent run rollup is a drain step", () => {
   const names = (clickHouseRegistration.drainSteps ?? []).map((step) => step.name);
   assert.ok(names.includes("clickhouse_agent_run_rollup"));
 });
+
+test("the project names are a drain step", () => {
+  const names = (clickHouseRegistration.drainSteps ?? []).map((step) => step.name);
+  assert.ok(names.includes("clickhouse_project_names"));
+});

@@ -189,10 +189,15 @@ skip index on the row id of `spans` and `logs`. Each one is
 | `trace_tasks` | the turn ledger (`trace_turns`, `trace_turn_steps`) | `(project_id, trace_id)` | none | minmax `trace_started_at` |
 | `trace_events` | `trace_events`, every row, `payload` as JSON text | `(project_id, id)` | none: a rewrite moves the time | minmax `event_time` |
 | `trace_event_hits` | `trace_event_hits`, with its event's time | `(project_id, trace_event_id, rank)` | none | minmax `event_time` |
+| `project_names` | `projects`, with the organization's name from the session port | `project_id` | none | – |
 
 A row whose key changes (a span whose start moves to another day) is a new row: the writer
 deletes the old one (`is_deleted = 1`). `model_calls.dedupe_hash` is the event id when the call
 has no hash.
+
+Added 2026-12-16 (RTL-2348): `project_names`, so that the people who run the deployment can group
+the telemetry by customer without access to Postgres. A drain step writes the whole list once an
+hour. RQL has no grant on it: it names every organization of the deployment.
 
 Amended 2026-12-12 (RTL-2227), after production measured the cleanup and the reconcile on
 2026-12-11:

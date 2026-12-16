@@ -362,6 +362,7 @@ describe("registry root", () => {
         "after:scorers_sweep",
         "after:alert_events_prune",
         "after:clickhouse_project_deletes",
+        "after:clickhouse_project_names",
         "after:clickhouse_agent_run_rollup",
         "after:clickhouse_agent_run_prune",
         "after:clickhouse_retention:retention",

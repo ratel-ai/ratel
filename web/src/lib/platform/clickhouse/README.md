@@ -31,6 +31,11 @@ ClickHouse holds what Postgres committed. A copy that fails three times is logge
 the caller goes on: the next change of the row writes it again. A read-back of the trace data
 throws, as Postgres holds none of it.
 
+`project_names` holds the name of each project and its organization, for the people who run the
+deployment: the other tables hold only the project id. The drain step `clickhouse_project_names`
+(`project-names.ts`) writes the whole list once an hour, so a rename shows within the hour, and the
+first run fills the table. RQL has no grant on it, as it names every organization.
+
 ## Trace events and their hits
 
 An event's time can change (an SDK event rewrites the legacy row of the same id in place; the
