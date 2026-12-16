@@ -43,8 +43,7 @@ export async function queuePromptEdits(
           eq(jobs.kind, PROPOSE_PROMPT_EDITS_JOB),
           eq(jobs.status, "queued"),
         ),
-      )
-      .limit(20);
+      );
     // A waiting job with the same ask covers this one; a redraft or one prompt is its own ask.
     if (waiting.some((job) => sameAsk(job.payload, payload))) return { queued: true };
     await enqueueJob({ projectId, kind: PROPOSE_PROMPT_EDITS_JOB, payload }, db);

@@ -271,3 +271,16 @@ test("a candidate with $ patterns is written as is in the pull request", async (
     "SYSTEM = '''You bill customers.\nNever charge twice. Say $& and $' and $$ as is.'''\n",
   );
 });
+
+test("two publishes of one candidate at once: one wins, the other says it is published already", async () => {
+  const { db, proposal } = await drafted();
+  const { deps: d, shipments } = deps(db);
+  const input = { projectId: PROJECT, proposalId: proposal.id, actor: "user-1" };
+  const results = await Promise.all([publishPromptEdit(input, d), publishPromptEdit(input, d)]);
+  assert.equal(results.filter((result) => result.ok).length, 1);
+  const lost = results.find((result) => !result.ok);
+  assert.ok(lost && !lost.ok);
+  assert.equal(lost.error, "conflict");
+  assert.match(lost.message, /published already/);
+  assert.equal(shipments.length, 1);
+});

@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { and, eq } from "drizzle-orm";
-import { publishPromptVersion } from "@/lib/catalog/agent-config/queries";
+import { getPromptVersion, publishPromptVersion } from "@/lib/catalog/agent-config/queries";
 import type { getDb } from "@/lib/platform/db/client";
 import { codeAgents } from "@/lib/views/repositories/code-agents/schema";
 import type { GitHubApp, RepositoryRef } from "@/lib/views/repositories/github/port";
@@ -76,9 +76,11 @@ export async function publishPromptEdit(
     deps.db,
   );
   if (!result.ok) {
-    // Another publish of the same candidate won the race.
-    if (result.reason === "not_found") return conflict("This change is published already.");
+    if (result.reason === "not_found") return notFound();
     if (result.reason === "name_conflict") return conflict("Another live prompt has this name.");
+    // Another publish of the same candidate won the race: the candidate has its version now.
+    const candidate = await getPromptVersion(input.projectId, proposal.candidateId, deps.db);
+    if (candidate?.version != null) return conflict("This change is published already.");
     return {
       ok: false,
       error: "stale",
