@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { endingsReadOf, MIN_TOKEN_RUNS, type RunModelCall, runEndedWithoutAnswer } from "./cut-off";
+import {
+  endingsReadOf,
+  MIN_TOKEN_RUNS,
+  type RunModelCall,
+  runEndedWithoutAnswer,
+  runEnding,
+} from "./cut-off";
 
 /**
  * How a run is read as ended without an answer, the one reading Session issues
@@ -65,4 +71,37 @@ test("without finish reasons, too few runs reporting tokens, or too few runs: no
   assert.equal(endingsReadOf(tokenRuns(100, 5, 25)), null);
   assert.equal(endingsReadOf(tokenRuns(MIN_TOKEN_RUNS - 1, 1)), null);
   assert.equal(endingsReadOf([]), null);
+});
+
+// ---- Answers cut at the output limit --------------------------------------
+
+test("a run whose last model call stopped at the output limit ended on a cut answer, in any provider's words", () => {
+  for (const reason of ["length", "max_tokens", "MAX_TOKENS", "max_output_tokens", "model_length"])
+    assert.equal(
+      runEnding(
+        [cutOff[0]!, call(9, { finishReason: reason, outputTokens: 4096 })],
+        "finish_reason",
+      ),
+      "answer_cut",
+      reason,
+    );
+  // The same limit on an earlier call the agent went on from: the run answered.
+  assert.equal(
+    runEnding(
+      [call(0, { finishReason: "length", outputTokens: 4096 }), answered[1]!],
+      "finish_reason",
+    ),
+    null,
+  );
+});
+
+test("a run's ending: aborted is no_answer, a clean or failed end is nothing", () => {
+  assert.equal(runEnding(cutOff, "finish_reason"), "no_answer");
+  assert.equal(runEnding(answered, "finish_reason"), null);
+  assert.equal(
+    runEnding([call(0, { finishReason: "length", failed: true })], "finish_reason"),
+    null,
+  );
+  // Read by tokens, a call with no output tokens is still no_answer.
+  assert.equal(runEnding([call(0, { outputTokens: 0 })], "tokens"), "no_answer");
 });

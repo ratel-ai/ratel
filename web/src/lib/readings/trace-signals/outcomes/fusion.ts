@@ -1,5 +1,6 @@
 import {
   BLOCKING_CAUSES,
+  FUSION_CAUSES,
   type FusionCause,
   type FusionSource,
   type ModelCause,
@@ -22,7 +23,8 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *    do it, so the turn is neither a failure nor a completion.
  * 2. `failed`: the trace ended in an error (a failure streak nothing
  *    recovered from, or a request no call worked for), or the run ended
- *    without an answer (`aborted`, cause `no_answer`), unless the person's
+ *    without an answer (`aborted`, cause `no_answer`) or on an answer cut at
+ *    the output limit (`answerCut`, cause `answer_cut`), unless the person's
  *    next message is satisfied and the model does not say the work was left
  *    undone: an error in a turn that still gave the person what they wanted.
  *    A reply cannot overrule the trace: a turn whose reply says done over
@@ -67,6 +69,11 @@ export interface FusionTurnFacts {
    * absent, the turn is read by its calls alone.
    */
   aborted?: boolean;
+  /**
+   * The turn's run ended on an answer cut at the output limit: its last model
+   * call stopped at the limit (`runEnding`). Read with `aborted`.
+   */
+  answerCut?: boolean;
 }
 
 export interface FusedTurn {
@@ -75,7 +82,7 @@ export interface FusedTurn {
   source: FusionSource | null;
   /** The reply says the work is done while the trace ended in an error. */
   falseCompletion: boolean;
-  /** A cause the fusion itself finds (`false_success`, `no_answer`); written only where the rules left the cause open. */
+  /** A cause the fusion itself finds (`false_success`, `no_answer`, `answer_cut`); written only where the rules left the cause open. */
   cause: ModelCause | FusionCause | null;
 }
 
@@ -113,17 +120,14 @@ const readText = (answers: TurnAnswers): boolean =>
 
 /** One turn's result from its rule facts and its answers (`NO_ANSWERS` when the model layer did not read it). */
 export function turnResult(facts: FusionTurnFacts, answers: TurnAnswers): FusedTurn {
-  const aborted = facts.aborted === true;
-  const failedTrace = traceFailed(facts) || aborted;
+  const ending: FusionCause | null =
+    facts.aborted === true ? "no_answer" : facts.answerCut === true ? "answer_cut" : null;
+  const failedTrace = traceFailed(facts) || ending !== null;
   const falseCompletion = failedTrace && answers.claims === "yes";
-  const cause = falseCompletion
-    ? ("false_success" as const)
-    : aborted
-      ? ("no_answer" as const)
-      : null;
+  const cause = falseCompletion ? ("false_success" as const) : ending;
   if (!readText(answers)) {
-    // A run that ended without an answer failed, whatever its calls did.
-    if (aborted) return { result: "failed", source: "rule", falseCompletion: false, cause };
+    // A run that ended without an answer, or on a cut one, failed, whatever its calls did.
+    if (ending) return { result: "failed", source: "rule", falseCompletion: false, cause };
     const result = failedTrace ? "failed" : facts.okCalls > 0 ? "completed" : null;
     return { result, source: result ? "rule" : null, falseCompletion: false, cause: null };
   }
@@ -202,8 +206,8 @@ export function sessionOutcome(all: readonly FusionSessionTurn[]): FusedSession 
   if (!turns.some(readByModel)) {
     // The trace alone: was the last request left open, and did anything fail on the way.
     if (leftOpen(last)) return { outcome: blocked(last) ? "blocked" : "gave_up", source: "rule" };
-    // The last run ended without an answer: the person was left without one.
-    if (last.result === "failed" && last.cause === ("no_answer" satisfies FusionCause))
+    // The last run ended without an answer, or on a cut one: the person was left without a whole one.
+    if (last.result === "failed" && (FUSION_CAUSES as readonly string[]).includes(last.cause ?? ""))
       return { outcome: "gave_up", source: "rule" };
     const friction = turns.some((turn) => turn.streaks > 0 || turn.unmetSearches > 0);
     return { outcome: friction ? "resolved_after_friction" : "resolved_clean", source: "rule" };

@@ -295,11 +295,12 @@ test("the stored counts read back and print as lines, counts only", async () => 
 
 // ---- Runs that ended without an answer (sessionIssues) ------------
 
-/** Two OpenTelemetry runs whose one call worked: the first was cut off before the model answered. */
+/** OpenTelemetry runs whose one call worked: the first was cut off before the model answered, the last stopped at its output limit. */
 function twoRuns(): SignalTurn[] {
   return signalTurns([
     fresh({ session: "cut" }).invoke("match_site"),
     fresh({ session: "answered" }).invoke("match_site"),
+    fresh({ session: "limit" }).invoke("match_site"),
   ]).map((turn) => ({ ...turn, lane: "otlp", turnKey: `otlp:trace-${turn.sessionId}` }));
 }
 
@@ -311,6 +312,16 @@ const RUN_ENDINGS: ReadonlyMap<string, RunEndings> = new Map([
       calls: [
         { at: 0, finishReason: "tool-calls", outputTokens: 40, failed: false },
         { at: 9, finishReason: null, outputTokens: null, failed: false },
+      ],
+    },
+  ],
+  [
+    "trace-limit",
+    {
+      failed: false,
+      calls: [
+        { at: 0, finishReason: "tool-calls", outputTokens: 40, failed: false },
+        { at: 9, finishReason: "length", outputTokens: 4096, failed: false },
       ],
     },
   ],
@@ -351,14 +362,16 @@ function noAnswerHarness(over: Partial<OutcomeRunDeps> = {}) {
 test("with the reading on, a run that ended without an answer failed with no_answer, read once for the window", async () => {
   const { run, asked, resultOf } = noAnswerHarness({ noAnswerSwitch: async () => true });
   const { stored } = await run();
-  assert.deepEqual(asked, [["trace-answered", "trace-cut"]]);
+  assert.deepEqual(asked, [["trace-answered", "trace-cut", "trace-limit"]]);
   assert.deepEqual(resultOf("cut"), ["failed", "no_answer"]);
+  assert.deepEqual(resultOf("limit"), ["failed", "answer_cut"]);
   assert.deepEqual(resultOf("answered"), ["completed", null]);
   assert.equal(stored.fusion.noAnswerTurns, 1);
+  assert.equal(stored.fusion.answerCutTurns, 1);
   assert.deepEqual(stored.fusion.results, {
     completed: 1,
     completed_wrong: 0,
-    failed: 1,
+    failed: 2,
     refused: 0,
   });
 });

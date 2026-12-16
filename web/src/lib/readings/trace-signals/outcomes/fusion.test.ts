@@ -625,3 +625,37 @@ test("with rules only, a session whose last run ended without an answer gave up"
     source: "rule",
   });
 });
+
+// ---- Answers cut at the output limit --------------------------------------
+
+test("a run whose answer was cut at the output limit failed, with the cause answer_cut, though its calls worked", () => {
+  const fused = turnResult({ ...WORKED, answerCut: true }, NO_ANSWERS);
+  assert.deepEqual(
+    [fused.result, fused.source, fused.cause, fused.falseCompletion],
+    ["failed", "rule", "answer_cut", false],
+  );
+  // A reply that says done over a cut answer is a false completion.
+  const claimed = turnResult({ ...WORKED, answerCut: true }, answers({ claims: "yes" }));
+  assert.deepEqual(
+    [claimed.result, claimed.cause, claimed.falseCompletion],
+    ["failed", "false_success", true],
+  );
+  // A satisfied person still makes it completed.
+  assert.deepEqual(
+    result({ ...WORKED, answerCut: true }, { satisfied: "yes", reaction: "satisfied" }),
+    ["completed", "model"],
+  );
+});
+
+test("with rules only, a session whose last answer was cut gave up", () => {
+  const last: FusionSessionTurn = {
+    okCalls: 2,
+    failedCalls: 0,
+    streaks: 0,
+    unmetSearches: 0,
+    result: "failed",
+    resultSource: "rule",
+    cause: "answer_cut",
+  };
+  assert.deepEqual(sessionOutcome([last]), { outcome: "gave_up", source: "rule" });
+});

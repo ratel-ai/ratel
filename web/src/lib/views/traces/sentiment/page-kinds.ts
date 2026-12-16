@@ -70,6 +70,7 @@ export const DISSATISFACTION_GROUP_OF: Record<RootCause, DissatisfactionGroup> =
   not_allowed: "system",
   missing_capability: "system",
   no_answer: "system",
+  answer_cut: "system",
   other: "other",
   unread: "other",
   no_failure: "other",
@@ -132,6 +133,7 @@ export const CAUSE_OWNER: Record<RootCause, CauseOwner> = {
   over_asking: "prompt",
   unhelpful_answer: "prompt",
   no_answer: "integration_setup",
+  answer_cut: "integration_setup",
   correct_refusal: "nobody",
   unclear_request: "nobody",
   no_failure: "prompt",
@@ -152,6 +154,7 @@ export const CAUSE_LABEL: Record<RootCause, string> = {
   over_asking: "Asked too much",
   unhelpful_answer: "Unhelpful answer",
   no_answer: "Ended without an answer",
+  answer_cut: "Answer cut at the output limit",
   correct_refusal: "Correct refusal",
   unclear_request: "Unclear request",
   no_failure: "No cause found",
@@ -175,6 +178,8 @@ export const CAUSE_MEANING: Record<RootCause, string> = {
   unhelpful_answer: "The agent answered, and the answer did not help.",
   no_answer:
     "The run stopped before the model answered, with no error: a time limit or an abort cut its last model call off.",
+  answer_cut:
+    "The model's last answer stopped at its output limit, with no error: the person got a cut answer.",
   correct_refusal: "The agent was right not to do it. It does not count against the agent.",
   unclear_request: "The request could not be told from the person's message.",
   no_failure:
@@ -272,6 +277,7 @@ export const TASK_REASON_LABEL: Record<TaskReason, string> = {
   goal_missed: "Work missed the goal",
   unsatisfied: "Person not satisfied",
   no_answer: "Ended without an answer",
+  answer_cut: "Answer cut at the output limit",
 };
 
 /** What got in the way of a task completed after friction. */
@@ -301,4 +307,6 @@ export const TASK_REASON_MEANING: Record<TaskReason, string> = {
   unsatisfied: "The person was not satisfied, with no clearer reason.",
   no_answer:
     "The task's last run stopped before the model answered, with no error, so the person got no answer.",
+  answer_cut:
+    "The task's last answer stopped at the model's output limit, with no error, so the person got a cut answer.",
 };

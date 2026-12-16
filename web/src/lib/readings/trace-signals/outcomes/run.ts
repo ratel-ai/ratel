@@ -9,6 +9,7 @@ import { sessionOutcome, turnResult } from "@/lib/readings/trace-signals/outcome
 import {
   FAILURE_FOLLOWED,
   type FailureFollowed,
+  type FusionCause,
   OUTCOME_RULE_VERSION,
   type OutcomeCause,
   SESSION_OUTCOMES,
@@ -62,7 +63,7 @@ import {
   type SelfCorrectionTrust,
   trustOf,
 } from "@/lib/readings/trace-signals/self-corrections/detect";
-import { endingsReadOf, runEndedWithoutAnswer } from "@/lib/readings/trace-signals/signals/cut-off";
+import { endingsReadOf, runEnding } from "@/lib/readings/trace-signals/signals/cut-off";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis";
 
@@ -111,7 +112,9 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * (`endingsReadOf`). A turn whose run ended without an answer
  * (`runEndedWithoutAnswer`, the reading Session issues takes) failed, with the
  * cause `no_answer`, whatever its calls did: without it the rules call such a
- * turn completed when one of its calls worked. Off, or when the read fails,
+ * turn completed when one of its calls worked. A turn whose run's last model
+ * call stopped at its output limit failed the same way, with the cause
+ * `answer_cut` (`runEnding`): the span ends OK, and the answer is cut. Off, or when the read fails,
  * turns are read by their calls alone.
  *
  * PRIVACY: error messages are read a page at a time and sorted into a cause
@@ -173,6 +176,8 @@ export interface StoredFusion {
   sessions: Record<SessionOutcome, number>;
   /** Turns whose run ended without an answer; absent when that reading is off. */
   noAnswerTurns?: number;
+  /** Turns whose run ended on an answer cut at the output limit; absent when that reading is off. */
+  answerCutTurns?: number;
   /** Of those, the sessions decided from the trace alone: no answer about the person's text was part of it. */
   ruleOnlySessions: number;
 }
@@ -416,12 +421,12 @@ export async function recordOutcomes(
   );
   const model = asked.model;
   if (asked.failed) questionsOff = "failed";
-  const noAnswer = await turnsWithoutAnswer(projectId, runOfTurn, deps);
+  const endings = await turnEndings(projectId, runOfTurn, deps);
   // The fusion, turn by turn: the rule facts just read and the answers, where there are any.
   const fused = rows.map((row) => ({
     turnId: row.turnId,
     ...turnResult(
-      noAnswer?.has(row.turnId) ? { ...row, aborted: true } : row,
+      endingFacts(row, endings?.get(row.turnId)),
       model?.answers.get(row.turnId) ?? NO_ANSWERS,
     ),
   }));
@@ -563,7 +568,12 @@ export async function recordOutcomes(
         falseCompletions: fused.filter((turn) => turn.falseCompletion).length,
         sessions: outcomes,
         ruleOnlySessions: sessionRows.filter((row) => row.outcomeSource === "rule").length,
-        ...(noAnswer ? { noAnswerTurns: noAnswer.size } : {}),
+        ...(endings
+          ? {
+              noAnswerTurns: countOf(endings, "no_answer"),
+              answerCutTurns: countOf(endings, "answer_cut"),
+            }
+          : {}),
       },
       ...(taskCounts ? { tasks: taskCounts } : {}),
       ...(model ? { questions: model.stored } : {}),
@@ -610,28 +620,43 @@ async function searchContexts(
 /** An OpenTelemetry turn's key: the run is the trace after it. */
 const OTLP_TURN_PREFIX = "otlp:";
 
+/** A turn's rule facts with how its run ended, for the fusion. */
+function endingFacts<T extends object>(
+  row: T,
+  ending: FusionCause | undefined,
+): T & { aborted?: boolean; answerCut?: boolean } {
+  if (ending === "no_answer") return { ...row, aborted: true };
+  if (ending === "answer_cut") return { ...row, answerCut: true };
+  return row;
+}
+
+const countOf = (endings: ReadonlyMap<string, FusionCause>, cause: FusionCause): number =>
+  [...endings.values()].filter((ending) => ending === cause).length;
+
 /**
- * The turns whose run ended without an answer, read once over the window's
+ * The turns whose run ended without an answer (`no_answer`) or on an answer
+ * cut at the output limit (`answer_cut`), read once over the window's
  * runs; null when the reading is off (no loader, the switch off or unreadable),
  * has no OpenTelemetry run to read, or failed. A run with an error is a failure the rules already read: it is
  * not one of them. Never throws: the rule rows stand without it.
  */
-async function turnsWithoutAnswer(
+async function turnEndings(
   projectId: string,
   runOfTurn: ReadonlyMap<string, string>,
   deps: Pick<OutcomeRunDeps, "loadRunEndings" | "noAnswerSwitch">,
-): Promise<ReadonlySet<string> | null> {
+): Promise<ReadonlyMap<string, FusionCause> | null> {
   // No OpenTelemetry run in the window: nothing to read, and the switch is not asked.
   if (!deps.loadRunEndings || runOfTurn.size === 0) return null;
   try {
     if (deps.noAnswerSwitch && !(await deps.noAnswerSwitch(projectId))) return null;
     const runs = await deps.loadRunEndings(projectId, [...runOfTurn.values()]);
     const endings = endingsReadOf([...runs.values()].map((run) => run.calls));
-    const out = new Set<string>();
+    const out = new Map<string, FusionCause>();
     if (endings === null) return out;
     for (const [turnId, traceId] of runOfTurn) {
       const run = runs.get(traceId);
-      if (run && !run.failed && runEndedWithoutAnswer(run.calls, endings)) out.add(turnId);
+      const ending = run && !run.failed ? runEnding(run.calls, endings) : null;
+      if (ending) out.set(turnId, ending);
     }
     return out;
   } catch (err) {

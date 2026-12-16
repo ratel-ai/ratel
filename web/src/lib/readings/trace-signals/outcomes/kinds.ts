@@ -112,12 +112,12 @@ export const MODEL_CAUSES = [
 export type ModelCause = (typeof MODEL_CAUSES)[number];
 
 /**
- * Causes the fusion reads from the trace alone (`fusion.ts`): `no_answer`, the
- * run ended without an answer (its last model call cut off,
- * `runEndedWithoutAnswer` in `signals/cut-off.ts`), read with
- * `sessionIssues` on.
+ * Causes the fusion reads from the trace alone (`fusion.ts`), with
+ * `sessionIssues` on (`runEnding` in `signals/cut-off.ts`):
+ *   no_answer   the run ended without an answer: its last model call was cut off
+ *   answer_cut  the run's last model call stopped at its output limit: the answer is cut
  */
-export const FUSION_CAUSES = ["no_answer"] as const;
+export const FUSION_CAUSES = ["no_answer", "answer_cut"] as const;
 
 export type FusionCause = (typeof FUSION_CAUSES)[number];
 
@@ -221,6 +221,8 @@ export type TaskResult = (typeof TASK_RESULTS)[number];
  *   did_part        only part of the goal was done
  *   goal_missed     the calls worked, and the model says they did not achieve the goal
  *   unsatisfied     the person was not satisfied, with no other reason
+ *   no_answer       the task's last run ended without an answer
+ *   answer_cut      the task's last answer was cut at the model's output limit
  */
 export const TASK_REASONS = [
   "escalated",
@@ -234,6 +236,7 @@ export const TASK_REASONS = [
   "goal_missed",
   "unsatisfied",
   "no_answer",
+  "answer_cut",
 ] as const;
 
 export type TaskReason = (typeof TASK_REASONS)[number];

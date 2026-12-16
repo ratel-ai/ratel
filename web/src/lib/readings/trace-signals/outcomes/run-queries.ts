@@ -230,7 +230,7 @@ export interface TurnResultRow {
   source: FusionSource | null;
   /**
    * A cause the fusion found; written only where the rules left the cause
-   * open. `no_answer` is read from the trace, so it is kept as a rule's cause:
+   * open. `no_answer` and `answer_cut` are read from the trace, so they are kept as a rule's cause:
    * the next reading replaces it, and writes it again only where it still holds.
    */
   cause: ModelCause | FusionCause | null;
@@ -260,7 +260,7 @@ export async function writeTurnResults(
         result = case when o.result_source = 'model' and v.source is distinct from 'model' then o.result else v.result end,
         result_source = case when o.result_source = 'model' and v.source is distinct from 'model' then o.result_source else v.source end,
         cause = case when v.cause is not null and (o.cause is null or o.cause = 'other' or o.cause_source = 'model') then v.cause else o.cause end,
-        cause_source = case when v.cause is not null and (o.cause is null or o.cause = 'other' or o.cause_source = 'model') then (case when v.cause = 'no_answer' then 'rule' else 'model' end) else o.cause_source end
+        cause_source = case when v.cause is not null and (o.cause is null or o.cause = 'other' or o.cause_source = 'model') then (case when v.cause in ('no_answer', 'answer_cut') then 'rule' else 'model' end) else o.cause_source end
       from (values ${values}) as v(turn_id, result, source, cause)
       where o.project_id = ${projectId} and o.turn_id = v.turn_id
     `);

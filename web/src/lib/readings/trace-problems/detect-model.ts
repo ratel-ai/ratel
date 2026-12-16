@@ -1,3 +1,4 @@
+import { stoppedAtLimit } from "@/lib/readings/trace-signals/signals/cut-off";
 import type { WindowFindings } from "./detect-window";
 import { sumUsd } from "./timeline";
 import type { ModelCall, ProblemInstance, ProblemMetric, SessionTimeline, ToolCall } from "./types";
@@ -23,20 +24,10 @@ import type { ModelCall, ProblemInstance, ProblemMetric, SessionTimeline, ToolCa
 const round = (value: number, places = 4): number =>
   Math.round(value * 10 ** places) / 10 ** places;
 
-/** Finish reasons that say the model reached its output limit (OpenAI and OTel `length`, Anthropic and Bedrock `max_tokens`, Gemini `MAX_TOKENS`). */
-const LIMIT_REASONS: ReadonlySet<string> = new Set([
-  "length",
-  "max_tokens",
-  "max_output_tokens",
-  "model_length",
-]);
-
 const hasReason = (call: ModelCall) => (call.finishReason?.trim() ?? "") !== "";
 
-/** Whether the call stopped at its output limit. */
-export function stoppedAtLimit(call: Pick<ModelCall, "finishReason">): boolean {
-  return LIMIT_REASONS.has(call.finishReason?.trim().toLowerCase() ?? "");
-}
+/** Whether the call stopped at its output limit: the one rule task completion's `answer_cut` reads too. */
+export { stoppedAtLimit };
 
 /** The single subject of each kind: one issue a project. */
 export const TRUNCATED_SUBJECT = "answers";
