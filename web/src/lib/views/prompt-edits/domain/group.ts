@@ -2,7 +2,7 @@ import { type ActivePrompt, type FailedRun, type VersionSource, weakestSource } 
 
 /**
  * Failed runs grouped by the exact prompt version they ran with and by their failure pattern
- * (RTL-2303). Pure. A proposal is drafted from one group only, so its evidence always shares one
+ * (RTL-2303). Pure. A run that read several prompts counts in the group of each. A proposal is drafted from one group only, so its evidence always shares one
  * prompt version.
  */
 
@@ -37,32 +37,15 @@ export function failurePattern(error: string): string {
 
 export function groupFailures(
   runs: readonly FailedRun[],
-  resolve: (run: FailedRun) => ActivePrompt | null,
+  resolve: (run: FailedRun) => readonly ActivePrompt[],
   options: { minRuns: number; sample?: number },
 ): FailureGroup[] {
   const sample = options.sample ?? 20;
   const groups = new Map<string, FailureGroup>();
   const newestFirst = [...runs].sort((a, b) => b.at.getTime() - a.at.getTime());
   for (const run of newestFirst) {
-    const prompt = resolve(run);
-    if (!prompt) continue;
-    const pattern = failurePattern(run.error);
-    const key = `${promptKey(prompt)}@${prompt.version}|${pattern}`;
-    const group = groups.get(key) ?? {
-      prompt,
-      pattern,
-      count: 0,
-      traceIds: [],
-      errors: [],
-      source: prompt.source,
-    };
-    group.count += 1;
-    group.source = weakestSource([group.source, prompt.source]);
-    if (group.traceIds.length < sample) group.traceIds.push(run.traceId);
-    const error = run.error.trim();
-    if (error && group.errors.length < sample && !group.errors.includes(error))
-      group.errors.push(error);
-    groups.set(key, group);
+    // A run that read several prompts counts in the group of each.
+    for (const prompt of resolve(run)) addRun(groups, run, prompt, sample);
   }
   return [...groups.values()]
     .filter((group) => group.count >= options.minRuns)
@@ -71,6 +54,31 @@ export function groupFailures(
       prompt: { ...group.prompt, source: group.source } as ActivePrompt,
     }))
     .sort((a, b) => b.count - a.count);
+}
+
+function addRun(
+  groups: Map<string, FailureGroup>,
+  run: FailedRun,
+  prompt: ActivePrompt,
+  sample: number,
+): void {
+  const pattern = failurePattern(run.error);
+  const key = `${promptKey(prompt)}@${prompt.version}|${pattern}`;
+  const group = groups.get(key) ?? {
+    prompt,
+    pattern,
+    count: 0,
+    traceIds: [],
+    errors: [],
+    source: prompt.source,
+  };
+  group.count += 1;
+  group.source = weakestSource([group.source, prompt.source]);
+  if (group.traceIds.length < sample) group.traceIds.push(run.traceId);
+  const error = run.error.trim();
+  if (error && group.errors.length < sample && !group.errors.includes(error))
+    group.errors.push(error);
+  groups.set(key, group);
 }
 
 /** The prompt a proposal targets, whatever its version: `catalog:<id>` or `code:<agent>:<name>`. */
