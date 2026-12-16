@@ -13,7 +13,7 @@ import { agentCards } from "@/lib/agents/schema";
 import { projects } from "@/lib/platform/projects/schema";
 
 /**
- * The requests of a fix to a person (RTL-2302, `fixRequests`): one row each time a fix needs a
+ * The requests of a fix to a person (RTL-2302): one row each time a fix needs a
  * person to decide something. `fix_id` is the Fix model's composite id (`issue:<id>`, `craft:<id>`,
  * …), so it is text and not a foreign key, as in the other fix tables. `fix_key` is the content key
  * of the fix when the request opened (`key.ts`): a request whose key moved is obsolete.

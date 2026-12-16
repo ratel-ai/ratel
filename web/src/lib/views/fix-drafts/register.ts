@@ -32,7 +32,7 @@ fillEvalGateSeams();
 export const computeSeamFills: Required<Pick<typeof computeSeams, "enqueueFixDrafts">> = {
   enqueueFixDrafts: async (projectId) => {
     await enqueueProjectFixDrafts(projectId);
-    // RTL-2303: the same run's failed runs can carry a prompt edit (`fixRequests`).
+    // RTL-2303: the same run's failed runs can carry a prompt edit.
     await queuePromptEdits(projectId);
   },
 };
@@ -50,7 +50,7 @@ export const fixDraftsRegistration: Registration = {
       jobAskFor<DraftFixJobPayload>(JOB_ASKS.draft_fix),
       async (job) => {
         const result = await draftFixJob(job.projectId, job.payload);
-        // RTL-2302: a draft, or a refused budget, can change what the fix needs (`fixRequests`).
+        // RTL-2302: a draft, or a refused budget, can change what the fix needs.
         await queueFixRequestsReconcile(job.projectId);
         return result;
       },

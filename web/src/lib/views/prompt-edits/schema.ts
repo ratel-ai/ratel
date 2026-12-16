@@ -16,7 +16,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import { codeAgents } from "@/lib/views/repositories/code-agents/schema";
 
 /**
- * Proposed prompt edits (RTL-2303, `fixRequests`): one row per prompt and failure pattern, drafted
+ * Proposed prompt edits (RTL-2303): one row per prompt and failure pattern, drafted
  * from failed runs that share one prompt version. Each is the fix `prompt:<id>` on Improvements.
  *
  * - `target` `catalog`: a Catalog prompt. `base_version` is its version counter; the candidate is

@@ -2,7 +2,6 @@ import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { FixCardVisual } from "@/lib/views/fix-requests/card-visual";
-import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { clickHouseFailedRuns } from "@/lib/views/prompt-edits/adapters/failed-runs";
 import { type CardVisualDeps, fixCardVisuals, fixIdsOf } from "./card-visuals";
@@ -14,7 +13,6 @@ const logger = getLogger("fix-requests/card-visuals");
 
 export function liveCardVisualDeps(): CardVisualDeps {
   return {
-    enabled: (projectId) => fixRequestsEnabled({ projectId }),
     async fixes(projectId) {
       const organization = await getOrganizationByProjectId(projectId);
       if (!organization) return [];

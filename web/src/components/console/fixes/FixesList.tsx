@@ -135,9 +135,9 @@ export function FixesList({
   archive?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
-  /** Each fix's stage and requests (`fixRequests`, RTL-2302); null when the switch is off. */
+  /** Each fix's stage and requests (RTL-2302); null when they are not read. */
   requests?: Readonly<Record<string, FixStageView>> | null;
-  /** The panel's example-first view (`fixRequests`, RTL-2306); null when the switch is off. */
+  /** The panel's example-first view (RTL-2306); null keeps the panel as before. */
   review?: FixReview | null;
 }) {
   const router = useRouter();

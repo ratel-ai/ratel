@@ -33,7 +33,6 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
-import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { type AgentFixRow, readAgentFixes } from "@/lib/views/health/issue-judge/store";
 import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
@@ -88,8 +87,6 @@ export interface LoadFixesDeps {
   provenFixesEnabled?: (organization: Organization) => Promise<boolean>;
   /** `sessionIssueModel` for the project's organization: the Project Agent's checked fixes. Off, none is read. */
   agentFixesEnabled?: (organization: Organization) => Promise<boolean>;
-  /** `fixRequests` for the project: the proposed prompt edits (RTL-2303). Off, none is read. */
-  promptEditsEnabled?: (projectId: string, organization: Organization) => Promise<boolean>;
 }
 
 const defaultDeps: LoadFixesDeps = {};
@@ -366,13 +363,7 @@ export async function loadFixes(input: {
     },
   });
 
-  // RTL-2303: the proposed prompt edits, behind `fixRequests`. Not read, the rest are still listed.
-  const promptEditsOn = await (
-    deps.promptEditsEnabled ??
-    ((id: string, org: Organization) =>
-      fixRequestsEnabled({ projectId: id, organizationId: org.id }))
-  )(projectId, organization);
-  if (!promptEditsOn) return model;
+  // RTL-2303: the proposed prompt edits. Not read, the rest are still listed.
   const promptFixes = await read<Fix[] | null>(
     "fixes_prompt_edits",
     null,

@@ -91,10 +91,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "isometricMap",
     note: "The console's Overview draws its map isometric: one plate per GitHub repository, and a card per system (agents, workflows, MCP servers, LLM providers, MCP clients) with its failures, cost, p95 time and evals. get_overview gives the same graph.",
   },
-  {
-    key: "fixRequests",
-    note: "Improvements ask a person to act through one request per fix: a fix that is ready or blocked opens a request and one linked card. list_fix_requests reads them, decide_fix_request answers one, and list_fixes and get_fix give each fix's stage.",
-  },
 ];
 
 export interface AccountOperationDeps {

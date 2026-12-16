@@ -15,7 +15,6 @@ function deps(over: Partial<PromptEditActionDeps> = {}): PromptEditActionDeps {
     getSession: async () => ({ user: { id: "u1", externalId: "user-1", name: "Ann" } }),
     findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: "org-1" } }),
     isRestricted: async () => false,
-    enabled: async () => true,
     apply: () => {
       throw new Error("no database here");
     },
@@ -23,20 +22,13 @@ function deps(over: Partial<PromptEditActionDeps> = {}): PromptEditActionDeps {
   };
 }
 
-test("a support session, the switch off or another fix kind is refused before any write", async () => {
+test("a support session or another fix kind is refused before any write", async () => {
   assert.deepEqual(
     await publishPromptEditAsMember(
       { projectId: PROJECT, fixId: FIX },
       deps({ isRestricted: async () => true }),
     ),
     { ok: false, error: "A support session cannot write to the agent." },
-  );
-  assert.deepEqual(
-    await publishPromptEditAsMember(
-      { projectId: PROJECT, fixId: FIX },
-      deps({ enabled: async () => false }),
-    ),
-    { ok: false, error: "Prompt edits are not on here." },
   );
   assert.deepEqual(
     await openPromptEditPullRequestAsMember({ projectId: PROJECT, fixId: "craft:1" }, deps()),

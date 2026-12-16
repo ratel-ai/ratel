@@ -3,8 +3,8 @@
 ## Status
 
 Accepted. Changes [0019](0019-prompts-and-models-in-the-catalog.md)'s "one version per item and no
-history". The proposed edits ship behind the `fixRequests` switch (RTL-2303); the version history
-is on for every project.
+history". The proposed edits shipped behind the `fixRequests` switch (RTL-2303), now removed: both are
+on for every project.
 
 ## Context
 

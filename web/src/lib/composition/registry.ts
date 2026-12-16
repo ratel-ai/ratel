@@ -170,11 +170,11 @@ const CORE: Registration[] = [
   sessionIssuesRegistration,
   issueJudgeRegistration,
   agentsRegistration,
-  // RTL-2302: `reconcile_fix_requests`, behind `fixRequests`.
+  // RTL-2302: `reconcile_fix_requests`.
   fixRequestsRegistration,
-  // RTL-2303: `propose_prompt_edits`, behind `fixRequests`.
+  // RTL-2303: `propose_prompt_edits`.
   promptEditsRegistration,
-  // RTL-2304: the `fix_tests` drain step ends the sandbox tests of fixes (behind `fixRequests`).
+  // RTL-2304: the `fix_tests` drain step ends the sandbox tests of fixes.
   fixTestsRegistration,
   sessionReplayRegistration,
   taskScorersRegistration,

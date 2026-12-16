@@ -116,8 +116,7 @@ this run:
   `SANDBOX_CALLBACK_URL` yourself.
 - The first VM builds the image `ratel-local-vm:<hash>` from `docker:29-dind`: the first start
   takes longer.
-- Other switches come from the shell, for example `FF_FIX_REQUESTS=true .claude/skills/verify/verify.sh --sandboxes --keep`
-  for the fix tests.
+- Other switches come from the shell, for example `FF_SESSION_ISSUES=true .claude/skills/verify/verify.sh --sandboxes --keep`.
 - When `next dev` runs alone it runs the jobs too. A separate worker (`APP_ROLE=worker`) needs the
   same `SANDBOX_*` values, the same `SANDBOX_BUNDLE_DIR` above all.
 - A real eval run also needs a sandbox (an agent image pushed to the project) and an eval with

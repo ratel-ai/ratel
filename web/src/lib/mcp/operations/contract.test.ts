@@ -370,6 +370,12 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["change_member_role", true],
   ["remove_member", true],
   ["revoke_member_invite", true],
+  // RTL-2302..2304: the fix requests and the proposed prompt edits.
+  ["list_fix_requests", false],
+  ["decide_fix_request", true],
+  ["propose_prompt_edits", true],
+  ["open_prompt_edit_pull_request", true],
+  ["test_fix", true],
 ];
 
 test("the operation contract matches the reviewed snapshot", () => {
@@ -414,6 +420,7 @@ const EXPECTED_API_KEY_SCOPES: Readonly<Record<string, string>> = {
   evals_preview_dataset: "evals:read",
   evals_edit: "evals:write",
   evals_unpin_baseline: "evals:write",
+  test_fix: "evals:write",
 };
 
 test("feature tools ask the API-key scope of their REST route", () => {

@@ -8,7 +8,7 @@ import type { FixExample } from "@/lib/views/fix-tests/example";
 import type { Fix } from "@/lib/views/fixes/types";
 
 /**
- * The example-first pieces of a fix's panel (RTL-2306, `fixRequests`): the stage line, the answer
+ * The example-first pieces of a fix's panel (RTL-2306): the stage line, the answer
  * that the fix changes, the metric strip (the live metric next to the eval results, each labeled
  * with its source, as on the fix's card) and the verification note. `FixDetail` puts them in order.
  */

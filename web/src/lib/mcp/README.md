@@ -161,12 +161,11 @@ Notes on the files marked owned above, and a few others.
 - `route-handler.test.ts`: the verifier-crash fixture names no vendor.
 - `operations/loop/fix-requests.ts` and `fix-requests.test.ts` (RTL-2302): `list_fix_requests` and
   `decide_fix_request` (`approved`, `rejected`, `input_given`, or `handed_off` for a fix handed to a
-  coding agent), listed only for a caller with `fixRequests` (`fixRequestsForCaller`, the
-  `fixRequests` assemble option). With the switch on, `list_fixes` and `get_fix` add a fix's
+  coding agent), listed for every caller. `list_fixes` and `get_fix` add a fix's
   `stage`, `attention`, `fixKey` and `pendingRequest` (`get_fix` also its `requests`).
 - `operations/loop/prompt-edits.ts` and `prompt-edits.test.ts` (RTL-2303, ADR-0030):
   `propose_prompt_edits` (queues the drafts) and `open_prompt_edit_pull_request` (a prompt in code),
-  listed with the fix request tools (`fixRequests`). `get_fix` of a `prompt:<id>` fix returns the
+  listed with the fix request tools. `get_fix` of a `prompt:<id>` fix returns the
   change as `prompt_edit`: the base version, the candidate, the runs and where the version comes
   from (`versionSource`: `sdk`, `text_match` or `live_at_time`, ADR-0030).
   `test_fix` (RTL-2304, `views/fix-tests/actions.ts`, the Test button of the panel) starts the

@@ -1,7 +1,6 @@
 import { type ApproverLookup, approverCheck } from "@/lib/agents/cards/wiring";
 import { type AgentAccessDeps, authorizeAgent } from "@/lib/agents/threads/actions";
 import { trackServerEvent } from "@/lib/platform/telemetry";
-import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 import { DECIDE_OUTCOMES, type DecideDeps, type DecideOutcome, decideFixRequest } from "./decide";
 import { type FixRequestView, requestView } from "./view";
@@ -16,7 +15,6 @@ import { liveDecideDeps } from "./wiring";
 
 export interface FixRequestActionDeps extends AgentAccessDeps {
   approver: ApproverLookup;
-  enabled?(subject: { projectId: string; organizationId: string; actor: string }): Promise<boolean>;
   /** The decision's deps, with the member's refusal; the database by default. */
   decideDeps?(refusal: DecideDeps["refusal"]): DecideDeps;
   afterDecision?(projectId: string): Promise<void>;
@@ -36,8 +34,6 @@ export async function decideFixRequestAsMember(
   const access = await authorizeAgent(input.projectId, deps, { write: true });
   if (!access.ok) return access;
   const { subject } = access;
-  const enabled = deps.enabled ?? ((who) => fixRequestsEnabled(who));
-  if (!(await enabled(subject))) return { ok: false, error: "Fix requests are not on here." };
   const outcome = DECIDE_OUTCOMES.find((entry) => entry === input.outcome);
   if (typeof input.requestId !== "string" || !outcome) return INVALID;
 

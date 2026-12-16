@@ -47,7 +47,6 @@ function deps(over: Partial<CardVisualDeps> = {}): CardVisualDeps & { reads: str
   const reads: string[] = [];
   return {
     reads,
-    enabled: async () => true,
     fixes: async () => {
       reads.push("fixes");
       return [promptFix, craftFix];
@@ -91,12 +90,6 @@ test("cards with no fix link read nothing", async () => {
   const d = deps();
   const out = await fixCardVisuals("p", [card(null)], d);
   assert.equal(out.size, 0);
-  assert.deepEqual(d.reads, []);
-});
-
-test("the switch off reads no fix", async () => {
-  const d = deps({ enabled: async () => false });
-  assert.equal((await fixCardVisuals("p", [card("prompt:p1")], d)).size, 0);
   assert.deepEqual(d.reads, []);
 });
 
