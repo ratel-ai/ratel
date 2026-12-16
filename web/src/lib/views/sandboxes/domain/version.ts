@@ -1,5 +1,6 @@
 import type { RatelYaml } from "./config";
 import type { SmokeResult } from "./contract";
+import type { VersionOrigin } from "./origin";
 
 /** `retired`: a ready version whose snapshot the retention deleted (`snapshot-sweep.ts`). It never runs again. */
 export const VERSION_STATUSES = [
@@ -30,6 +31,8 @@ export type SandboxVersion = {
   image: { digest: string; platform: string | null } | null;
   /** Null when the push had no git information. */
   git: { commit: string; dirty: boolean } | null;
+  /** The branch and pull request of the commit, as its push or build recorded them. */
+  origin?: VersionOrigin | null;
   /** The tarball: of the image (gzip of `docker save`), or of the source for `ratel_build`. */
   bundle: { sha256: string; bytes: number };
   /** `push` when not set. */

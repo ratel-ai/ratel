@@ -7,6 +7,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { snapshotVersionId } from "../domain/snapshot-name";
 import {
   type ExecResult,
+  markVmCreated,
   ProviderRefused,
   ProviderUnavailable,
   type SandboxProvider,
@@ -156,7 +157,7 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
         await provider.deleteVm(vmRef).catch((failure: unknown) => {
           logger.warn({ vm_ref: vmRef, err: failure }, "vm not deleted");
         });
-        throw error;
+        throw markVmCreated(error);
       }
     },
 

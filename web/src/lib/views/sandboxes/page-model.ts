@@ -2,6 +2,7 @@ import type { SealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import type { ProviderKind } from "./adapters/provider-from-env";
 import { type RatelYaml, secretNamesOf } from "./domain/config";
 import type { SmokeResult, ToolMode } from "./domain/contract";
+import type { VersionOrigin } from "./domain/origin";
 import type { SandboxRun } from "./domain/run";
 import { runView } from "./domain/run";
 import type { SandboxVersion, VersionStatus } from "./domain/version";
@@ -80,6 +81,8 @@ export type VersionRow = {
   /** Null when the push had no git information. */
   commit: string | null;
   dirty: boolean;
+  /** The branch and pull request its push or build recorded. Null when none did. */
+  origin: VersionOrigin | null;
   createdAt: string;
   buildLog: string | null;
   smoke: SmokeResult | null;
@@ -200,6 +203,7 @@ function versionRow(version: SandboxVersion): VersionRow {
     reason: version.reason,
     commit: version.git?.commit ?? null,
     dirty: version.git?.dirty ?? false,
+    origin: version.origin ?? null,
     createdAt: version.createdAt.toISOString(),
     buildLog: version.buildLog,
     smoke: version.smoke,

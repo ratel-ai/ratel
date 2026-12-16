@@ -18,7 +18,7 @@ fallback) but does not send it yet.
 
 - **A history table, `prompt_versions`.** Each write of a prompt (create, edit, publish, archive,
   restore) keeps one row with the counter after the write, the text, the name, the description and
-  the status, in the same transaction as the write. Migration 0155 backfills the current row of each
+  the status, in the same transaction as the write. Migration 0157 backfills the current row of each
   prompt (`source = backfill`). The live `prompts` row stays the one the SDK reads; nothing in the
   pull changes.
 - **A candidate is a history row with no version.** `source = proposal`, `version` null, and the

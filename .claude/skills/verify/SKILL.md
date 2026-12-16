@@ -32,6 +32,16 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
 - `--keep`: leave the app and the database up after a PASS. The script prints how to stop them.
 - `--no-browser`: skip step 7 (no `agent-browser` needed).
 - `--sandboxes`: turn on local sandboxes for the app of the run (see "Local sandboxes" below).
+- `--sandbox`: the Playground flow (`FF_EVALS=1`). After step 4, `seed-sandbox.mts` seeds the
+  sandbox `support-bot`: six ready versions (a pull request with its title, a branch, a commit, a
+  commit with uncommitted changes, and a repeat of the pull request and of the dirty commit that
+  only the version id tells apart) and two completed runs, all synthetic. Step 6 also calls
+  `sandbox_list` and checks that the newest version is named `#123 …` and that the two runs of the
+  pull request get different labels. Step 7 also opens the
+  Playground and takes `playground.png`, `playground-version-list.png`, `playground-reply.png`,
+  `playground-lanes.png` (lane B on the branch version) and, at 390 px wide,
+  `playground-lanes-narrow.png` and `playground-version-list-narrow.png`. No provider runs: a new
+  message cannot start, and the reply is a seeded run.
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
 
 The script does these steps. Each step waits for a condition, never for a fixed time:
@@ -74,6 +84,7 @@ The script covers the main flow. For a change, add the flow that the change touc
 | `web/src/lib/synthesis/rql/` | `VERIFY_RQL='<query>' verify.sh` | the expected columns and rows |
 | Agent health (`web/src/lib/views/health/`, `app/(console)/project/[projectId]/health/`) | open the health page with `agent-browser --session <name>` (the signed-in session of the run), do the flow, take a screenshot | the changed figure on the page |
 | Traces (`app/(console)/project/[projectId]/traces/`) | open the trace page, do the flow, take a screenshot | the changed part of the page |
+| Sandboxes (`web/src/lib/views/sandboxes/`, `components/console/sandboxes/`) | `verify.sh --sandbox` | the `playground-*.png` screenshots and `mcp-sandbox_list.json` |
 
 When no row matches, the main flow of the script is enough.
 

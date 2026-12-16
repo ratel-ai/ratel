@@ -5,6 +5,7 @@ import { snapshotPrefix, snapshotVersionId } from "../domain/snapshot-name";
 import {
   type ExecRequest,
   type ExecResult,
+  markVmCreated,
   ProviderAtCapacity,
   ProviderRateLimited,
   ProviderRefused,
@@ -128,7 +129,7 @@ export function createBoatProvider(options: BoatProviderOptions): SandboxProvide
           // The TTL of the VM still ends it.
           logger.warn({ vm_ref: vmRef, error_type: errorType(failure) }, "vm not deleted");
         });
-        throw error;
+        throw markVmCreated(error);
       }
     },
 
