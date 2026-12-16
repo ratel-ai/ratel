@@ -37,6 +37,7 @@ export function FixDetail({
   actions,
   projectId,
   gate,
+  request,
   shipped = null,
   proven = false,
 }: {
@@ -44,6 +45,8 @@ export function FixDetail({
   actions: ReactNode;
   projectId?: string;
   gate?: ReactNode;
+  /** What the fix asks of a person now and its past decisions (`fixRequests`), at the top. */
+  request?: ReactNode;
   /**
    * Proven fixes (`sessionIssues`): the fix's title first and its effect under the actions, the
    * instructions for a coding agent shown in a box with their copy button, the issues'
@@ -61,6 +64,7 @@ export function FixDetail({
       data-fix-source={fix.source}
       data-fix-group={fix.group}
     >
+      {request ?? null}
       {/* Where it came from (RC-45). */}
       {projectId ? <FixSource projectId={projectId} fix={fix} /> : null}
       {proven ? (

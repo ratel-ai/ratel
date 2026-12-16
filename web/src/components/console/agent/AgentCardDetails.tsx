@@ -3,6 +3,7 @@ import { cn } from "@ratel/design-system/cn";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { evalHref, runHref } from "@/lib/views/evals/paths";
+import { fixHref } from "@/lib/views/fixes/href";
 import { callText } from "@/lib/views/home/card-buttons";
 import type { NeedsYouCard, NeedsYouVisual } from "@/lib/views/home/needs-you";
 import { traceHref } from "@/lib/views/scorers/paths";
@@ -69,6 +70,12 @@ export function AgentCardDetails({
   );
 }
 
+/** The fix a card asks about (RTL-2302): its `fix` visual, when it has one. */
+export function cardFixId(card: Pick<NeedsYouCard, "visual">): string | null {
+  const visual = card.visual?.find((item) => item.type === "fix");
+  return visual?.type === "fix" ? visual.fixId : null;
+}
+
 /** Whether a card has anything behind `Show more…` besides a long summary. */
 export function hasCardDetails(
   card: Pick<NeedsYouCard, "why" | "evidence" | "visual" | "action">,
@@ -115,6 +122,16 @@ function VisualRef({
           className={chip}
         >
           Eval result
+        </RefLink>
+      );
+    case "fix":
+      return (
+        <RefLink
+          href={fixHref(projectId, { peek: visual.fixId })}
+          preview={preview}
+          className={chip}
+        >
+          Fix in Improvements
         </RefLink>
       );
     case "widget": {

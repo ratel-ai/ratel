@@ -26,6 +26,7 @@ import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { EvalBadgeValue } from "@/components/console/eval-gate/EvalBadge";
 import { EvalGateSection } from "@/components/console/eval-gate/EvalGateSection";
+import type { FixStageView } from "@/lib/agents/fix-requests/view";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import { changeOf } from "@/lib/views/eval-gate/change";
 import { nothingToSimulate } from "@/lib/views/eval-gate/method";
@@ -54,6 +55,7 @@ import { CopyChangeButton } from "./CopyChangeButton";
 import { AffectsPins } from "./FixAffects";
 import { EvidenceBar, FixTitle, FixTitleCell, MeasuredEffectValue, ProblemValue } from "./FixCells";
 import { FixDetail } from "./FixDetail";
+import { FixRequestBlock, FixStageChip, MissingFixNotice } from "./FixRequestBlock";
 import { FIX_KIND_ICONS } from "./kind-icons";
 import { MarkShippedButton } from "./MarkShippedButton";
 import { useFixFilters } from "./url";
@@ -108,6 +110,7 @@ export function FixesList({
   taskSimulations = false,
   archive = false,
   releases = [],
+  requests = null,
 }: {
   model: FixesModel;
   now: string;
@@ -120,6 +123,8 @@ export function FixesList({
   archive?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
+  /** Each fix's stage and requests (`fixRequests`, RTL-2302); null when the switch is off. */
+  requests?: Readonly<Record<string, FixStageView>> | null;
 }) {
   const router = useRouter();
   const peek = usePeek();
@@ -529,6 +534,7 @@ export function FixesList({
                 className="min-w-0 truncate font-medium text-fg max-lg:line-clamp-2 max-lg:whitespace-normal"
               />
               <ShippedMark shipped={shippedFor(shipped, fix)} />
+              {requests ? <FixStageChip view={requests[fix.id]} /> : null}
             </span>
             <span className="flex min-w-0">{pins(fix)}</span>
             <NarrowReadings fix={fix} withEffect={withEffect} icons={proven} />
@@ -676,8 +682,11 @@ export function FixesList({
       onRowOpen={(fix) => openRow(fix.id)}
     />
   );
+  const showingRequest = showing && requests ? requests[showing.id] : undefined;
   return (
     <>
+      {/* RTL-2302: a card's "Review fix" whose fix changed or left the list. */}
+      {requests && peek.id && !current ? <MissingFixNotice /> : null}
       <Filters
         model={model}
         lists={lists}
@@ -777,6 +786,11 @@ export function FixesList({
           <FixDetail
             key={showing.id}
             fix={showing}
+            request={
+              showingRequest ? (
+                <FixRequestBlock projectId={model.projectId} view={showingRequest} />
+              ) : null
+            }
             actions={panelActions(showing)}
             projectId={model.projectId}
             proven={model.provenOnly}

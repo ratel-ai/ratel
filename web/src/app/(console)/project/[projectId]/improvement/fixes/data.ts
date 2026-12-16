@@ -1,3 +1,4 @@
+import { type FixStageView, loadFixStages } from "@/lib/agents/fix-requests/view";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getLogger } from "@/lib/platform/logger";
@@ -5,6 +6,7 @@ import type { Organization } from "@/lib/platform/organizations";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
+import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { listProjectShipments } from "@/lib/views/fixes/loop-queries";
@@ -34,6 +36,8 @@ export type FixesPageData =
       archived: ArchivedFix[] | null;
       /** The project's releases, oldest first, for the release filter; empty when none shows. */
       releases: ReleaseMark[];
+      /** Each open fix's stage and requests (`fixRequests`, RTL-2302); null when the switch is off. */
+      requests: Record<string, FixStageView> | null;
     };
 
 const logger = getLogger("fixes/data");
@@ -55,6 +59,7 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     loadArchived(project.id, organization, user.externalId),
     loadReleases(project.id),
   ]);
+  const requests = await loadRequests(project.id, organization.id, user.externalId, model);
   return {
     kind: "ready",
     projectId: project.id,
@@ -65,7 +70,25 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     progress,
     archived,
     releases,
+    requests,
   };
+}
+
+/** Each open fix's stage and requests, behind `fixRequests`. A failed read costs the chips, never the page. */
+async function loadRequests(
+  projectId: string,
+  organizationId: string,
+  externalId: string,
+  model: FixesModel,
+): Promise<Record<string, FixStageView> | null> {
+  if (!(await fixRequestsEnabled({ projectId, organizationId, actor: externalId }))) return null;
+  try {
+    return await loadFixStages(projectId, model.open);
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "fix requests read failed");
+    reportServerException(err, externalId, { project_id: projectId, operation: "fix_requests" });
+    return {};
+  }
 }
 
 /** The archived fixes, behind `sessionIssues` (null when off). A failed read costs the list, never the page. */
