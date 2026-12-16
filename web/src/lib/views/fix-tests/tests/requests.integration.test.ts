@@ -10,9 +10,11 @@ import {
   failedRuns,
   fixedModel,
   GOOD_REPLY,
+  ORG,
   PROJECT,
   setupPromptEdits,
 } from "@/lib/views/prompt-edits/test-support";
+import { type TestFixDeps, testFixNow } from "../actions";
 import { MIN_TEST_CASES } from "../domain/result";
 import type { FixTestView, TestableFixes } from "../facts";
 import type { PromptTestSubject } from "../start";
@@ -175,4 +177,50 @@ test("a test whose runs used the code fallback blocks the fix and asks for input
   assert.equal(row?.decision, "input");
   assert.match(row?.question ?? "", /code fallback/);
   assert.match(row?.question ?? "", /Only 3 of 5/);
+});
+
+test("test_fix's action starts the test of a testable fix once, and refuses another fix", async () => {
+  const { db, proposal } = await readyProposal();
+  const evalsOff = { enabled: async () => false } as never;
+  const started: string[] = [];
+  const fake = {
+    db,
+    experiments: {
+      sandboxes: { enabled: async () => true },
+      evals: { list: async () => [] },
+      experiments: { list: async () => [] },
+    } as unknown as TestFixDeps["experiments"],
+    limits: { check: async () => ({ ok: true as const }) },
+    runsToday: async () => 0,
+    configReads: async () => new Map(),
+    mayCopyContent: async () => true,
+    afterStart: async (projectId: string) => {
+      started.push(projectId);
+    },
+    now: () => NOW,
+  };
+  const input = {
+    projectId: PROJECT,
+    organizationId: ORG,
+    fixId: `prompt:${proposal.id}`,
+    actor: "user_1",
+  };
+  const first = await testFixNow(input, fake);
+  assert.ok(first.ok);
+  // No eval reads the prompt yet: the test is kept as refused with the reason.
+  assert.equal(first.test.refusalCode, "no_eval");
+  const second = await testFixNow(input, fake);
+  assert.ok(second.ok);
+  assert.equal(second.created, true, "a refused test starts again when a person asks");
+  assert.deepEqual(started, [PROJECT, PROJECT]);
+  const other = await testFixNow(
+    { ...input, fixId: "prompt:00000000-0000-4000-8000-000000000000" },
+    fake,
+  );
+  assert.deepEqual(other.ok ? null : other.error, "not_found");
+  const off = await testFixNow(input, {
+    ...fake,
+    experiments: { ...fake.experiments, sandboxes: evalsOff },
+  });
+  assert.deepEqual(off.ok ? null : off.error, "sandboxes_off");
 });

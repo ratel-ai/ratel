@@ -1,6 +1,8 @@
 import { type AgentAccessDeps, authorizeAgent } from "@/lib/agents/threads/actions";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
+import { type TestFixInput, type TestFixResult, testFixNow } from "@/lib/views/fix-tests/actions";
+import { liveTestFixDeps } from "@/lib/views/fix-tests/wiring";
 import {
   type ApplyDeps,
   type ApplyResult,
@@ -16,8 +18,8 @@ import { liveApplyDeps } from "@/lib/views/prompt-edits/wiring";
 /**
  * What a member does with a proposed prompt edit on its fix's panel (RTL-2303): publish the
  * candidate, restore the version it replaced, open the pull request of a prompt in code, or ask
- * for a new draft. Each is the call of an MCP operation (`publish_prompt`,
- * `open_prompt_edit_pull_request`, `propose_prompt_edits`). The member needs write access to the
+ * for a new draft, and test it in its sandbox eval (RTL-2304). Each is the call of an MCP operation
+ * (`publish_prompt`, `open_prompt_edit_pull_request`, `propose_prompt_edits`, `test_fix`). The member needs write access to the
  * project (no support session) and `fixRequests` on.
  */
 
@@ -25,6 +27,7 @@ export interface PromptEditActionDeps extends AgentAccessDeps {
   enabled?(subject: { projectId: string; organizationId: string; actor: string }): Promise<boolean>;
   apply?(): ApplyDeps;
   queue?(projectId: string, payload: ProposePayload): Promise<{ queued: boolean }>;
+  testFix?(input: TestFixInput): Promise<TestFixResult>;
 }
 
 export type PromptEditActionResult =
@@ -70,6 +73,34 @@ export async function redraftPromptEditAsMember(
   return queued
     ? { ok: true, status: "queued" }
     : { ok: false, error: "The draft could not be queued. Try again." };
+}
+
+/**
+ * Test the fix now (RTL-2304): its sandbox test on the eval that covers the prompt, or again after
+ * a refusal. It never publishes and never approves.
+ */
+export async function testPromptEditAsMember(
+  raw: unknown,
+  deps: PromptEditActionDeps,
+): Promise<PromptEditActionResult> {
+  const checked = await check(raw, deps);
+  if (!checked.ok) return checked;
+  const { subject } = checked;
+  const input = raw as { fixId: string };
+  const testFix = deps.testFix ?? ((one) => testFixNow(one, liveTestFixDeps()));
+  const result = await testFix({
+    projectId: subject.projectId,
+    organizationId: subject.organizationId,
+    fixId: input.fixId,
+    actor: subject.actor,
+  });
+  if (!result.ok) return { ok: false, error: result.message };
+  await trackServerEvent(
+    "fix_test_started",
+    { externalId: subject.actor, orgId: subject.organizationId, projectId: subject.projectId },
+    { object_action: "fix_test_started", created: result.created, surface: "fixes" },
+  );
+  return { ok: true, status: result.test.status };
 }
 
 async function act(

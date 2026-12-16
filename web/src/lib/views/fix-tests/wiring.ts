@@ -3,8 +3,10 @@ import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { usageLimits } from "@/lib/platform/usage-limits";
 import { experimentDeps } from "@/lib/views/evals/experiment-deps";
+import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 import { configReadsOf, sandboxRunsToday } from "@/lib/views/sandboxes";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
+import type { TestFixDeps } from "./actions";
 import { type FactsDeps, fixTestFacts, type TestableFixes } from "./facts";
 import { type FixTestDeps, type PromptTestSubject, startFixTest } from "./start";
 
@@ -65,4 +67,13 @@ export function liveFactsDeps(db: ReturnType<typeof getDb> = getDb()): FactsDeps
 export function liveFixTests(db: ReturnType<typeof getDb> = getDb()) {
   return (projectId: string, testable: TestableFixes) =>
     fixTestFacts(projectId, testable, liveFactsDeps(db));
+}
+
+/** The Test action's deps: a start queues the reconcile, so the fix's stage follows the test. */
+export function liveTestFixDeps(): TestFixDeps {
+  return {
+    ...liveFixTestDeps(),
+    afterStart: (projectId) => queueFixRequestsReconcile(projectId),
+    now: () => new Date(),
+  };
 }

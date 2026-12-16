@@ -168,6 +168,11 @@ Notes on the files marked owned above, and a few others.
   listed with the fix request tools (`fixRequests`). `get_fix` of a `prompt:<id>` fix returns the
   change as `prompt_edit`: the base version, the candidate, the runs and whether the version is
   verified.
+  `test_fix` (RTL-2304, `views/fix-tests/actions.ts`, the Test button of the panel) starts the
+  fix's sandbox test: the eval run on the base version and on the candidate, each pinned, on the
+  same cases. `get_fix` returns the test as `test` (method, gates, changed cases, next action),
+  apart from the live metrics. `sandbox_get_run` returns the run's agent-config reads as
+  `agentConfig`, with a warning when a pinned run used its code fallback (#810).
 - `operations/loop/index.ts` and `loop.test.ts`: `mark_fix_shipped` loads the task loop's shipment
   record (`views/task-evals/ship.ts`), so it queues the post-ship measures. `list_fixes` and
   `get_fix` return a fix's newest draft (`lib/views/fix-drafts`), and a ready draft supplies

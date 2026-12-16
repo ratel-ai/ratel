@@ -4,6 +4,7 @@ import {
   openPromptEditPullRequestAsMember,
   type PromptEditActionDeps,
   publishPromptEditAsMember,
+  testPromptEditAsMember,
 } from "./prompt-edit-actions";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -41,4 +42,38 @@ test("a support session, the switch off or another fix kind is refused before an
     await openPromptEditPullRequestAsMember({ projectId: PROJECT, fixId: "craft:1" }, deps()),
     { ok: false, error: "The request is invalid." },
   );
+});
+
+test("Test the fix starts its sandbox test in the member's name; a support session cannot (RTL-2304)", async () => {
+  const asked: unknown[] = [];
+  const testFix: PromptEditActionDeps["testFix"] = async (input) => {
+    asked.push(input);
+    return { ok: true, created: true, test: { status: "running" } as never };
+  };
+  assert.deepEqual(
+    await testPromptEditAsMember({ projectId: PROJECT, fixId: FIX }, deps({ testFix })),
+    { ok: true, status: "running" },
+  );
+  assert.deepEqual(asked, [
+    { projectId: PROJECT, organizationId: "org-1", fixId: FIX, actor: "user-1" },
+  ]);
+  assert.deepEqual(
+    await testPromptEditAsMember(
+      { projectId: PROJECT, fixId: FIX },
+      deps({ testFix, isRestricted: async () => true }),
+    ),
+    { ok: false, error: "A support session cannot write to the agent." },
+  );
+  assert.equal(asked.length, 1);
+  const refused = await testPromptEditAsMember(
+    { projectId: PROJECT, fixId: FIX },
+    deps({
+      testFix: async () => ({
+        ok: false,
+        error: "not_testable",
+        message: "Only a Catalog prompt.",
+      }),
+    }),
+  );
+  assert.deepEqual(refused, { ok: false, error: "Only a Catalog prompt." });
 });

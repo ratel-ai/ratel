@@ -235,7 +235,7 @@ function stageFields(
     attention: view.attention.map((item) => item.text),
     fixKey: view.key,
     pendingRequest: view.pendingRequest,
-    ...(options.history ? { requests: view.history } : {}),
+    ...(options.history ? { requests: view.history, test: view.test } : {}),
   };
 }
 

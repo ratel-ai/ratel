@@ -1,4 +1,4 @@
-import type { CompareRefusal, ComparedCase, Comparison } from "@/lib/views/evals/domain/compare";
+import type { ComparedCase, CompareRefusal, Comparison } from "@/lib/views/evals/domain/compare";
 
 /**
  * The result of a fix test (RTL-2304), pure. A fix test runs one sandbox eval two times on the

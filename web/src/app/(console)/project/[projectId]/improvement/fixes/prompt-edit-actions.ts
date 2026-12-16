@@ -8,6 +8,7 @@ import {
   publishPromptEditAsMember,
   redraftPromptEditAsMember,
   restorePromptEditAsMember,
+  testPromptEditAsMember,
 } from "@/lib/agents/fix-requests/prompt-edit-actions";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getLogger } from "@/lib/platform/logger";
@@ -57,4 +58,9 @@ export async function openPromptEditPullRequestAction(
 
 export async function redraftPromptEditAction(input: Input): Promise<PromptEditActionResult> {
   return run("prompt_edit_redraft", input, redraftPromptEditAsMember);
+}
+
+/** Start the fix's sandbox test (RTL-2304), as `test_fix`. */
+export async function testPromptEditAction(input: Input): Promise<PromptEditActionResult> {
+  return run("prompt_edit_test", input, testPromptEditAsMember);
 }

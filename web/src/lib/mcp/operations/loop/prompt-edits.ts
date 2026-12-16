@@ -3,6 +3,9 @@ import { authDistinctId } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
+import { getProjectById } from "@/lib/platform/projects/queries";
+import { type TestFixInput, type TestFixResult, testFixNow } from "@/lib/views/fix-tests/actions";
+import { liveTestFixDeps } from "@/lib/views/fix-tests/wiring";
 import { type ApplyResult, openPromptEditPullRequest } from "@/lib/views/prompt-edits/apply";
 import { proposalIdOf } from "@/lib/views/prompt-edits/fixes";
 import { type ProposePayload, queuePromptEdits } from "@/lib/views/prompt-edits/queue";
@@ -22,11 +25,14 @@ export type PromptEditOperationDeps = {
     proposalId: string;
     actor: string;
   }): Promise<ApplyResult>;
+  /** Starts the fix's sandbox test (RTL-2304), the action of the panel's Test button. */
+  testFix(input: TestFixInput): Promise<TestFixResult>;
 };
 
 export const livePromptEditDeps: PromptEditOperationDeps = {
   queue: (projectId, payload) => queuePromptEdits(projectId, payload),
   openPullRequest: (input) => openPromptEditPullRequest(input, liveApplyDeps()),
+  testFix: (input) => testFixNow(input, liveTestFixDeps()),
 };
 
 const fixIdParam = z
@@ -94,6 +100,57 @@ export function promptEditOperations(
         return {
           data: { status: result.proposal.status, pullRequest: result.proposal.prUrl },
           hint: "Review and merge it in GitHub; then mark_fix_shipped records the release.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "test_fix",
+      domain: "writes",
+      title: "Test a fix",
+      description:
+        "Start the sandbox test of a prompt edit: one run of a sandbox eval with the base version and one with the proposed version, on the same cases, each pinned for its own runs. This tool changes data: it starts sandbox runs within the project's daily budget. Name the eval, or the eval whose last run read the prompt is used. A test of the same fix and eval that runs or ran is returned as it is. It never publishes or approves: get_fix shows the result, its gates and the next action.",
+      keywords: ["test fix", "test prompt edit", "baseline candidate", "sandbox test"],
+      scope: "project",
+      mutates: true,
+      apiKeyScope: "evals:write",
+      params: z.object({
+        ...projectScoped,
+        fixId: fixIdParam,
+        eval: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("The name or the id of a sandbox eval."),
+      }),
+      async execute(ctx, params) {
+        const organizationId =
+          ctx.organizationId ?? (await getProjectById(ctx.projectId))?.organizationId ?? null;
+        if (!organizationId) throw notFound("project");
+        const result = await deps.testFix({
+          projectId: ctx.projectId,
+          organizationId,
+          fixId: params.fixId,
+          ...(params.eval ? { evalName: params.eval } : {}),
+          actor: actorOf(ctx),
+        });
+        if (!result.ok) {
+          if (result.error === "not_found") throw notFound("prompt edit");
+          throw new McpOperationError("conflict", result.message, { reason: result.error });
+        }
+        const { test } = result;
+        return {
+          data: {
+            testId: test.id,
+            status: test.status,
+            started: result.created,
+            eval: test.evalName,
+            refusal: test.refusalMessage,
+          },
+          hint:
+            test.status === "refused"
+              ? `The test did not start: ${test.refusalMessage} Fix this, then call test_fix again.`
+              : "get_fix shows the test: its method, its gates and the changed cases, when both runs end.",
         };
       },
     }),
