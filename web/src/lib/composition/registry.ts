@@ -59,6 +59,7 @@ import { evalSandboxVersionHolds } from "@/lib/views/evals/version-holds";
 import { fixDraftsRegistration } from "@/lib/views/fix-drafts/register";
 import { issueJudgeRegistration } from "@/lib/views/health/issue-judge/register";
 import { sessionIssuesRegistration } from "@/lib/views/health/session-issues/register";
+import { fixTestsRegistration } from "@/lib/views/fix-tests/register";
 import { promptEditsRegistration } from "@/lib/views/prompt-edits/register";
 import { repositoriesRegistration } from "@/lib/views/repositories/register";
 import { createSandboxesRegistration } from "@/lib/views/sandboxes/register";
@@ -173,6 +174,8 @@ const CORE: Registration[] = [
   fixRequestsRegistration,
   // RTL-2303: `propose_prompt_edits`, behind `fixRequests`.
   promptEditsRegistration,
+  // RTL-2304: the `fix_tests` drain step ends the sandbox tests of fixes (behind `fixRequests`).
+  fixTestsRegistration,
   sessionReplayRegistration,
   taskScorersRegistration,
   taskEvalsRegistration,

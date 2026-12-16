@@ -1,0 +1,68 @@
+import { getDb } from "@/lib/platform/db/client";
+import { getLogger } from "@/lib/platform/logger";
+import { getOrganizationByProjectId } from "@/lib/platform/organizations";
+import { usageLimits } from "@/lib/platform/usage-limits";
+import { experimentDeps } from "@/lib/views/evals/experiment-deps";
+import { configReadsOf, sandboxRunsToday } from "@/lib/views/sandboxes";
+import { contentOptIn } from "@/lib/views/session-replay/runs";
+import { type FactsDeps, fixTestFacts, type TestableFixes } from "./facts";
+import { type FixTestDeps, type PromptTestSubject, startFixTest } from "./start";
+
+/** Fix tests on the database, the eval core, the sandboxes and the usage limits (RTL-2304). */
+
+const logger = getLogger("fix-tests");
+
+export function liveFixTestDeps(db: ReturnType<typeof getDb> = getDb()): FixTestDeps {
+  return {
+    db,
+    experiments: experimentDeps(),
+    limits: usageLimits(),
+    runsToday: (projectId) => sandboxRunsToday(projectId, db),
+    configReads: (runs) => configReadsOf(runs, db),
+    mayCopyContent: (projectId) => contentOptIn(projectId),
+  };
+}
+
+/**
+ * Starts the test of each fix that can be tested and has no test for its key yet. A project
+ * without sandboxes starts none: its fixes stay "not tested". A failure of one fix is logged and
+ * does not stop the others.
+ */
+export async function autoTestFixes(
+  projectId: string,
+  subjects: ReadonlyMap<string, PromptTestSubject>,
+  deps: FixTestDeps = liveFixTestDeps(),
+): Promise<{ started: number }> {
+  if (subjects.size === 0) return { started: 0 };
+  if (!(await deps.experiments.sandboxes.enabled(projectId))) return { started: 0 };
+  const organization = await getOrganizationByProjectId(projectId);
+  if (!organization) return { started: 0 };
+  let started = 0;
+  for (const fix of subjects.values()) {
+    try {
+      const result = await startFixTest(
+        { subject: { projectId, organizationId: organization.id }, fix, startedBy: "auto" },
+        deps,
+      );
+      if (result.created) started += 1;
+    } catch (err) {
+      logger.error({ err, project_id: projectId, fix_id: fix.fixId }, "fix_test_start_failed");
+    }
+  }
+  return { started };
+}
+
+/** The facts of the fix tests over the database; the eval core is built only when a test exists. */
+export function liveFactsDeps(db: ReturnType<typeof getDb> = getDb()): FactsDeps {
+  return {
+    db,
+    configReads: (runs) => configReadsOf(runs, db),
+    experiments: () => experimentDeps(),
+  };
+}
+
+/** The newest test of each testable fix, over the database. */
+export function liveFixTests(db: ReturnType<typeof getDb> = getDb()) {
+  return (projectId: string, testable: TestableFixes) =>
+    fixTestFacts(projectId, testable, liveFactsDeps(db));
+}

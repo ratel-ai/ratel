@@ -3,6 +3,10 @@ import { getDb } from "@/lib/platform/db/client";
 import { badgeOf } from "@/lib/views/eval-gate/service";
 import { isTimedOut, listSetsWithLatestRun } from "@/lib/views/eval-gate/store";
 import { fixDrafts } from "@/lib/views/fix-drafts/schema";
+import type { FixTestView, TestableFixes } from "@/lib/views/fix-tests/facts";
+import type { PromptTestSubject } from "@/lib/views/fix-tests/start";
+import { testSubjects } from "@/lib/views/fix-tests/subjects";
+import { liveFixTests } from "@/lib/views/fix-tests/wiring";
 import { listProjectShipments } from "@/lib/views/fixes/loop-queries";
 import type { Fix } from "@/lib/views/fixes/types";
 import { type PromptFixFacts, promptFixFacts } from "@/lib/views/prompt-edits/fixes";
@@ -29,10 +33,22 @@ export type FixFacts = {
   requests: Map<string, FixRequestRow[]>;
   /** Each prompt-edit fix's versions and state (RTL-2303), by fix id. */
   prompts: Map<string, PromptFixFacts>;
+  /** The prompt-edit fixes that a sandbox test can test now (RTL-2304), by fix id. */
+  testable: Map<string, PromptTestSubject>;
+  /** The newest sandbox test of each testable fix that has one (RTL-2304). */
+  tests: Map<string, FixTestView>;
 };
+
+/** Reads the newest test of each testable fix (`views/fix-tests/facts.ts`). */
+export type TestsLoader = (
+  projectId: string,
+  testable: TestableFixes,
+) => Promise<Map<string, FixTestView>>;
 
 export type FixState = StageResult & {
   fixId: string;
+  /** The fix's sandbox test, when it has one (RTL-2304). */
+  test: FixTestView | null;
   /** The content key of the fix now (`key.ts`). */
   key: string;
   /** The open requests of the fix (one per decision at most). */
@@ -46,7 +62,11 @@ type Db = ReturnType<typeof getDb>;
 const DRAFT_STATUSES: readonly DraftStatus[] = ["drafting", "ready", "budget_refused", "failed"];
 
 /** The facts of every fix of the project. */
-export async function loadFixFacts(projectId: string, db: Db = getDb()): Promise<FixFacts> {
+export async function loadFixFacts(
+  projectId: string,
+  db: Db = getDb(),
+  options: { tests?: TestsLoader } = {},
+): Promise<FixFacts> {
   const now = Date.now();
   const [sets, tasks, drafts, shipments, requests, prompts] = await Promise.all([
     listSetsWithLatestRun(projectId, db),
@@ -82,6 +102,9 @@ export async function loadFixFacts(projectId: string, db: Db = getDb()): Promise
         inArray(taskEvalRuns.status, ["queued", "running"]),
       ),
     );
+
+  const testable = await testSubjects(projectId, prompts, db);
+  const tests = await (options.tests ?? liveFixTests(db))(projectId, testable);
 
   const evals = new Map<string, EvalResult[]>();
   const add = (fixId: string, result: EvalResult) =>
@@ -126,6 +149,8 @@ export async function loadFixFacts(projectId: string, db: Db = getDb()): Promise
     measuringFixIds: new Set(measuring.map((row) => row.fixId)),
     requests: byFix,
     prompts,
+    testable,
+    tests,
   };
 }
 
@@ -139,9 +164,14 @@ export function stateOf(
   const evals = facts.evals.get(fix.id) ?? [];
   const draft = facts.drafts.get(fix.id) ?? null;
   const prompt = facts.prompts.get(fix.id);
+  // A testable fix with a test takes its stage from it; its runs are evidence, so they move the key.
+  const test = facts.testable.has(fix.id) ? facts.tests.get(fix.id) : undefined;
   const key = fixKey({
     fixId: fix.id,
-    evalIds: evals.map((run) => run.id),
+    evalIds: [
+      ...evals.map((run) => run.id),
+      ...(test?.testId ? [`test:${test.testId}`, ...test.experimentIds] : []),
+    ],
     draftId: draft?.id ?? null,
     versionKey: prompt?.versionKey ?? null,
   });
@@ -170,10 +200,12 @@ export function stateOf(
           },
         }
       : {}),
+    ...(test ? { test } : {}),
   });
   return {
     ...result,
     fixId: fix.id,
+    test: test ?? null,
     key,
     open: history.filter((row) => row.status === "open"),
     history,

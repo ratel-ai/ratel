@@ -1,11 +1,11 @@
-import { asc, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { ConfigRead, RunTokenConfig } from "@/lib/catalog/agent-config/pull-route-handler";
 import { pinnedPrompts } from "@/lib/catalog/agent-config/queries";
 import { getDb } from "@/lib/platform/db/client";
 import { createDrizzleRunStore } from "./adapters/drizzle-run-store";
 import { sandboxesEnabledForProject, sandboxesOffForAll } from "./gate";
 import type { RunStore } from "./ports/run-store";
-import { type ConfigReadPrompt, sandboxRunConfigReads } from "./schema";
+import { type ConfigReadPrompt, sandboxRunConfigReads, sandboxRuns } from "./schema";
 
 /**
  * The agent config of a sandbox run (#810, RTL-2304). A run token reads its own project's
@@ -113,4 +113,18 @@ export function configWarning(
   );
   const unread = names.filter((name) => !served.has(`${name}:${pins[name]}`));
   return unread.length ? `The run did not get the pinned version of ${unread.join(", ")}.` : null;
+}
+
+/** The runs that a project started this UTC day: what `sandbox_runs_per_day` counts. */
+export async function sandboxRunsToday(projectId: string, db: Db = getDb()): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(sandboxRuns)
+    .where(
+      and(
+        eq(sandboxRuns.projectId, projectId),
+        sql`${sandboxRuns.createdAt} >= date_trunc('day', now(), 'UTC')`,
+      ),
+    );
+  return row?.n ?? 0;
 }
