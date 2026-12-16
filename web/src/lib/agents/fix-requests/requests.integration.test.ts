@@ -332,7 +332,7 @@ test("a fix of a source that could not be read keeps its request", async () => {
   assert.equal((await requests())[0]?.status, "open");
 });
 
-test("a blocked fix asks for input; the answer is kept", async () => {
+test("a blocked fix asks for input on its panel; its card only points there; the answer is kept", async () => {
   await client.query(
     `insert into fix_drafts (project_id, fix_id, status, created_by) values ($1, $2, 'budget_refused', 'system')`,
     [PROJECT, FIX_ID],
@@ -341,30 +341,52 @@ test("a blocked fix asks for input; the answer is kept", async () => {
   const [request] = await requests();
   assert.equal(request?.decision, "input");
   assert.match(String(request?.question), /budget/);
-  const wrong = await decideFixRequest(
+  const [card] = await cards();
+  assert.equal(card?.kind, "notification");
+  assert.equal(card?.action, null);
+  assert.deepEqual(card?.visual, [{ type: "fix", fixId: FIX_ID }]);
+  const decide = (outcome: "approved" | "input_given", input?: string) =>
+    decideFixRequest(
+      {
+        projectId: PROJECT,
+        requestId: String(request?.id),
+        outcome,
+        ...(input !== undefined ? { input } : {}),
+        actor: ALICE,
+        via: "mcp",
+      },
+      decideDeps(),
+    );
+  const wrong = await decide("approved");
+  assert.ok(!wrong.ok && wrong.error === "invalid");
+  const empty = await decide("input_given", "  ");
+  assert.ok(!empty.ok && empty.error === "invalid");
+  const given = await decide("input_given", "Budget raised to $5 a day.");
+  assert.ok(given.ok);
+  assert.equal(given.request.input, "Budget raised to $5 a day.");
+  assert.equal((await cards())[0]?.status, "acknowledged");
+  // The same version is not asked again.
+  await reconcile();
+  assert.equal((await requests()).length, 1);
+});
+
+test("the Project Agent decides only through a member's accept of the card", async () => {
+  await addEvalRun(FIX_ID, "better");
+  await reconcile();
+  const [request] = await requests();
+  const byAgent = await decideFixRequest(
     {
       projectId: PROJECT,
       requestId: String(request?.id),
       outcome: "approved",
-      actor: ALICE,
-      via: "ui",
-    },
-    decideDeps(),
-  );
-  assert.ok(!wrong.ok && wrong.error === "invalid");
-  const given = await decideFixRequest(
-    {
-      projectId: PROJECT,
-      requestId: String(request?.id),
-      outcome: "input_given",
-      input: "Budget raised to $5 a day.",
-      actor: ALICE,
+      actor: { id: "project-agent", name: null, projectAgent: true },
       via: "mcp",
     },
     decideDeps(),
   );
-  assert.ok(given.ok);
-  assert.equal(given.request.input, "Budget raised to $5 a day.");
+  assert.ok(!byAgent.ok && byAgent.error === "forbidden");
+  assert.equal((await requests())[0]?.status, "open");
+  assert.equal((await cards())[0]?.status, "open");
 });
 
 test("a refused member leaves the request open; an unrelated card stays as it is", async () => {

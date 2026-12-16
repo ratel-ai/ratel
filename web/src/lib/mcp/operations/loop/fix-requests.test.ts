@@ -105,7 +105,8 @@ test("a lost race and a moved fix answer conflict; a missing request answers not
       run("decide_fix_request", member, { requestId: REQUEST, outcome: "approved" }),
       (error: unknown) => error instanceof McpOperationError && error.code === code,
     );
-    assert.deepEqual(queued, []);
+    // A moved fix queues a reconcile, so the request closes and a new one opens if still needed.
+    assert.deepEqual(queued, answer === answers[1] ? [PROJECT] : []);
   }
 });
 

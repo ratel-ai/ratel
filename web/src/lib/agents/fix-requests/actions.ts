@@ -67,6 +67,9 @@ export async function decideFixRequestAsMember(
     (deps.decideDeps ?? liveDecideDeps)(refusal),
   );
   if (!result.ok) {
+    // A moved fix: the next reconcile closes the request and opens one on the fix as it is now.
+    if (result.error === "stale")
+      await (deps.afterDecision ?? queueFixRequestsReconcile)(subject.projectId);
     return result.error === "conflict" || result.error === "stale"
       ? { ok: false, error: result.message, reason: result.error }
       : { ok: false, error: result.message };

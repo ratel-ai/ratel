@@ -182,9 +182,20 @@ function cardOf(
   decision: RequestDecision,
 ): AgentCardInput {
   const name = fix.title || fix.short;
+  // Input is written on the fix's panel: its card says so and holds no call to accept.
+  const call =
+    decision === "approve"
+      ? {
+          kind: "proposal" as const,
+          action: {
+            operationId: "decide_fix_request",
+            params: { requestId: request.id, outcome: "approved" },
+          },
+        }
+      : { kind: "notification" as const };
   return {
     projectId,
-    kind: "proposal",
+    ...call,
     severity: SEVERITY[decision],
     title: clip(decision === "approve" ? `Approve fix: ${name}` : `Fix needs input: ${name}`, 120),
     summary: clip(
@@ -194,13 +205,6 @@ function cardOf(
     ...(fix.why ? { why: clip(fix.why, 600) } : {}),
     evidence: (request.evidence as { label: string; value?: string }[]) ?? [],
     visual: [{ type: "fix", fixId: fix.id }],
-    action: {
-      operationId: "decide_fix_request",
-      params: {
-        requestId: request.id,
-        outcome: decision === "approve" ? "approved" : "input_given",
-      },
-    },
     dedupeKey: clip(`fix:${fix.id}:${decision}`, 200),
   };
 }

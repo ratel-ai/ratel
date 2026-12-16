@@ -144,7 +144,11 @@ export function fixRequestOperations(
           actor: actorOf(ctx.auth, ctx.projectId),
           via: "mcp",
         });
-        if (!result.ok) throw errorOf(result);
+        if (!result.ok) {
+          // A moved fix: the next reconcile closes the request and opens one if it still needs a person.
+          if (result.error === "stale") await deps.afterDecision(ctx.projectId);
+          throw errorOf(result);
+        }
         await deps.afterDecision(ctx.projectId);
         await trackServerEvent("fix_request_decided", eventActor(ctx), {
           object_action: "fix_request_decided",

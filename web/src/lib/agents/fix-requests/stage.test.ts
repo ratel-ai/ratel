@@ -55,7 +55,7 @@ test("a fix is ready only when every latest eval says better and none is stale",
 });
 
 test("a worse, same, unreliable or failed eval sends the fix back to revising", () => {
-  for (const verdict of ["worse", "same", "unreliable"]) {
+  for (const verdict of ["worse", "same", "unreliable", "a-verdict-added-later"]) {
     assert.equal(stageOf({ evals: [done(verdict)] }), "revising", verdict);
   }
   assert.equal(

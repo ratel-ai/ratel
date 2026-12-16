@@ -73,6 +73,8 @@ export async function decideFixRequest(
   const text = typeof input.input === "string" ? input.input.trim() : "";
   if (text.length > MAX_INPUT_LENGTH)
     return invalid(`The input can have ${MAX_INPUT_LENGTH} characters.`);
+  if (input.outcome === "input_given" && !text)
+    return invalid("Write the input that the fix needs.");
 
   const [found] = await deps.db
     .select()
@@ -132,6 +134,17 @@ export async function decideFixRequest(
         id: linked.resolvedBy,
         name: linked.resolvedByName,
         via: (linked.resolvedVia as DecideSurface | null) ?? "ui",
+      };
+    } else if (input.actor.projectAgent) {
+      // A request is a person's decision: the agent reaches it only through a member's accept.
+      return {
+        result: {
+          ok: false as const,
+          error: "forbidden" as const,
+          message:
+            "A member decides a fix's request: accept its card, or decide on the fix's panel.",
+        },
+        card: null,
       };
     } else if (linked?.status === "open") {
       card = await resolveCard(tx, linked, input.outcome, { ...decider, at }, row.id);
@@ -205,15 +218,13 @@ async function resolveCard(
     resolution: null,
   };
   const event = { by: actor.id, name: actor.name, via: actor.via, at: actor.at };
-  const first = transition(state, { type: outcome === "rejected" ? "reject" : "accept", ...event });
-  if (!first.ok) return null;
-  const next = outcome === "rejected" ? first : transition(first.state, { type: "applied" });
-  if (!next.ok) return null;
+  const next = settle(state, outcome, event);
+  if (!next) return null;
   const [updated] = await tx
     .update(agentCards)
     .set({
-      status: next.state.status,
-      outcome: next.state.outcome,
+      status: next.status,
+      outcome: next.outcome,
       resolvedBy: actor.id,
       resolvedByName: actor.name,
       resolvedVia: actor.via,
@@ -232,6 +243,23 @@ async function resolveCard(
       set: { status: "resolved_by_me", deferredUntil: null, updatedAt: actor.at },
     });
   return toCard(updated);
+}
+
+/** The card's state once the request is decided: a notification is acked, a proposal resolved. */
+function settle(
+  state: CardState,
+  outcome: DecideOutcome,
+  event: { by: string; name: string | null; via: DecideSurface; at: Date },
+): CardState | null {
+  if (state.kind === "notification") {
+    const acked = transition(state, { type: "ack", ...event });
+    return acked.ok ? acked.state : null;
+  }
+  const first = transition(state, { type: outcome === "rejected" ? "reject" : "accept", ...event });
+  if (!first.ok) return null;
+  if (outcome === "rejected") return first.state;
+  const applied = transition(first.state, { type: "applied" });
+  return applied.ok ? applied.state : null;
 }
 
 function conflict(row: FixRequestRow): DecideResult {

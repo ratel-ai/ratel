@@ -53,7 +53,9 @@ export function FixRequestBlock({ projectId, view }: { projectId: string; view: 
   if (!pending && past.length === 0 && view.attention.length === 0) return null;
   return (
     <section className="flex flex-col gap-3" data-fix-request-block={view.stage}>
-      {pending ? <PendingRequest projectId={projectId} request={pending} /> : null}
+      {pending ? (
+        <PendingRequest projectId={projectId} request={pending} fixKey={view.key} />
+      ) : null}
       {!pending && view.attention.length > 0 ? (
         <ul className="flex flex-col gap-1 text-ui text-fg-muted">
           {view.attention.map((item) => (
@@ -66,7 +68,16 @@ export function FixRequestBlock({ projectId, view }: { projectId: string; view: 
   );
 }
 
-function PendingRequest({ projectId, request }: { projectId: string; request: FixRequestView }) {
+function PendingRequest({
+  projectId,
+  request,
+  fixKey,
+}: {
+  projectId: string;
+  request: FixRequestView;
+  /** The fix as this page read it: a fix that moved since answers stale. */
+  fixKey: string;
+}) {
   const router = useRouter();
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +91,7 @@ function PendingRequest({ projectId, request }: { projectId: string; request: Fi
         projectId,
         requestId: request.id,
         outcome,
-        expectedKey: request.fixKey,
+        expectedKey: fixKey,
         ...(outcome === "input_given" ? { input } : {}),
       });
       if (!result.ok) {

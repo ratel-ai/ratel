@@ -131,6 +131,10 @@ export function fixStage(input: StageInput): StageResult {
   if (revising.length > 0) return { stage: "revising", attention: revising };
 
   if (evals.length === 0) return { stage: "drafted", attention: [say("not_tested")] };
+  // Ready only on a known gain: any other verdict, also one added later, is not a gain.
+  if (!completed.every((run) => run.verdict === "better")) {
+    return { stage: "revising", attention: [say("eval_no_gain")] };
+  }
   if (evals.some((run) => run.stale)) return { stage: "drafted", attention: [say("eval_stale")] };
   return { stage: "ready", attention: [] };
 }
