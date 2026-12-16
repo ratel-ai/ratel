@@ -14,6 +14,7 @@ const ROW =
 
 const CAME_ICON: Record<RecentWorkRow["came"], ReactNode> = {
   applied: <Check aria-hidden className="size-3.5 text-success" />,
+  handed_off: <Check aria-hidden className="size-3.5 text-success" />,
   failed: <CircleAlert aria-hidden className="size-3.5 text-danger" />,
   dismissed: <X aria-hidden className="size-3.5 text-fg-subtle" />,
   read: <Eye aria-hidden className="size-3.5 text-fg-subtle" />,
