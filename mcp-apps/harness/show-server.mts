@@ -18,7 +18,8 @@ import { buildView } from "../scripts/build.mjs";
 
 const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
 const DAY = 86_400_000;
-const loose = z.object({ projectId: z.string().optional() }).passthrough();
+// Typed as the registry wants: this zod is the same package, reached through web.
+const loose = z.object({ projectId: z.string().optional() }).passthrough() as unknown as McpOperation["params"];
 
 function days(since: Date, until: Date): string[] {
   const out: string[] = [];
