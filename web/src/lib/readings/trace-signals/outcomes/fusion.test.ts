@@ -10,6 +10,7 @@ import {
   turnResult,
 } from "@/lib/readings/trace-signals/outcomes/fusion";
 import {
+  FUSION_CAUSES,
   RULE_SESSION_OUTCOMES,
   SESSION_OUTCOMES,
   TURN_RESULTS,
@@ -587,7 +588,7 @@ test("one answer about the person's text anywhere in the session makes it a mode
 // ---- Runs that ended without an answer ------------------------------------
 
 test("a run that ended without an answer failed, with the cause no_answer, though its calls worked", () => {
-  const fused = turnResult({ ...WORKED, aborted: true }, NO_ANSWERS);
+  const fused = turnResult({ ...WORKED, ending: "no_answer" }, NO_ANSWERS);
   assert.deepEqual(
     [fused.result, fused.source, fused.cause, fused.falseCompletion],
     ["failed", "rule", "no_answer", false],
@@ -598,10 +599,10 @@ test("a run that ended without an answer failed, with the cause no_answer, thoug
 
 test("ended without an answer: a satisfied person still makes it completed, and a reply that says done is a false completion", () => {
   assert.deepEqual(
-    result({ ...WORKED, aborted: true }, { satisfied: "yes", reaction: "satisfied" }),
+    result({ ...WORKED, ending: "no_answer" }, { satisfied: "yes", reaction: "satisfied" }),
     ["completed", "model"],
   );
-  const claimed = turnResult({ ...WORKED, aborted: true }, answers({ claims: "yes" }));
+  const claimed = turnResult({ ...WORKED, ending: "no_answer" }, answers({ claims: "yes" }));
   assert.deepEqual(
     [claimed.result, claimed.cause, claimed.falseCompletion],
     ["failed", "false_success", true],
@@ -624,4 +625,57 @@ test("with rules only, a session whose last run ended without an answer gave up"
     outcome: "resolved_clean",
     source: "rule",
   });
+});
+
+// ---- Answers cut at the output limit --------------------------------------
+
+test("a run whose answer was cut at the output limit failed, with the cause answer_cut, though its calls worked", () => {
+  const fused = turnResult({ ...WORKED, ending: "answer_cut" }, NO_ANSWERS);
+  assert.deepEqual(
+    [fused.result, fused.source, fused.cause, fused.falseCompletion],
+    ["failed", "rule", "answer_cut", false],
+  );
+  // A reply that says done over a cut answer is a false completion.
+  const claimed = turnResult({ ...WORKED, ending: "answer_cut" }, answers({ claims: "yes" }));
+  assert.deepEqual(
+    [claimed.result, claimed.cause, claimed.falseCompletion],
+    ["failed", "false_success", true],
+  );
+  // A satisfied person still makes it completed.
+  assert.deepEqual(
+    result({ ...WORKED, ending: "answer_cut" }, { satisfied: "yes", reaction: "satisfied" }),
+    ["completed", "model"],
+  );
+});
+
+test("with rules only, a session whose last answer was cut gave up", () => {
+  const last: FusionSessionTurn = {
+    okCalls: 2,
+    failedCalls: 0,
+    streaks: 0,
+    unmetSearches: 0,
+    result: "failed",
+    resultSource: "rule",
+    cause: "answer_cut",
+  };
+  assert.deepEqual(sessionOutcome([last]), { outcome: "gave_up", source: "rule" });
+});
+
+// ---- Every silent cause ----------------------------------------------------
+
+test("every silent cause fails a turn whose calls worked, and the rules alone read its session as given up", () => {
+  for (const ending of FUSION_CAUSES) {
+    const fused = turnResult({ ...WORKED, ending }, NO_ANSWERS);
+    assert.deepEqual([fused.result, fused.source, fused.cause], ["failed", "rule", ending], ending);
+    const last: FusionSessionTurn = {
+      okCalls: 2,
+      failedCalls: 0,
+      streaks: 0,
+      unmetSearches: 0,
+      result: "failed",
+      resultSource: "rule",
+      cause: ending,
+    };
+    assert.deepEqual(sessionOutcome([last]), { outcome: "gave_up", source: "rule" }, ending);
+  }
 });

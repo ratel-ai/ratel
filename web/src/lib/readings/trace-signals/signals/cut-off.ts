@@ -3,7 +3,9 @@
  * (`otel-facts.ts`) reads a run with it. Session issues' "Ended without an
  * answer" (`readings/trace-problems/detect-run.ts`) and task completion
  * (`outcomes/run.ts`, behind `sessionIssues`) read a run with
- * {@link runEndedWithoutAnswer}, so both say the same of the same run. Pure,
+ * {@link runEndedWithoutAnswer}, so both say the same of the same run. Task
+ * completion also reads an answer cut at the output limit ({@link runEnding}),
+ * by the rule Agent health's `answer_truncated` reads. Pure,
  * with no import, so the rules that run in the browser bundle can share it.
  */
 
@@ -51,6 +53,27 @@ export function modelCallCutOff(call: ModelCallEnding, reportsEndings: boolean):
   const reason = call.finishReason?.trim().toLowerCase() ?? "";
   if (reason.length > 0) return ABORT_FINISH_REASONS.has(reason);
   return reportsEndings && (call.outputTokens ?? 0) === 0;
+}
+
+/**
+ * Finish reasons that say the model reached its output limit (lower case):
+ * OpenAI and OTel `length`, Anthropic and Bedrock `max_tokens`, Gemini
+ * `MAX_TOKENS`.
+ */
+const LIMIT_FINISH_REASONS: ReadonlySet<string> = new Set([
+  "length",
+  "max_tokens",
+  "max_output_tokens",
+  "model_length",
+]);
+
+/**
+ * Whether a model call stopped at its output limit: the answer is cut, and
+ * the span still ends OK. Agent health's "Answer cut at the output limit"
+ * (`answer_truncated`) and task completion's `answer_cut` both read it.
+ */
+export function stoppedAtLimit(call: { finishReason?: string | null }): boolean {
+  return LIMIT_FINISH_REASONS.has(call.finishReason?.trim().toLowerCase() ?? "");
 }
 
 /** One model call of a run, in the order the run's calls are read. */
@@ -111,4 +134,22 @@ export function runEndedWithoutAnswer(
     reportsEndings ||= !call.failed && hasFinishReason(call) && (call.outputTokens ?? 0) > 0;
   }
   return aborted;
+}
+
+/**
+ * How a run ended without a whole answer, with no error to show for it:
+ * - `no_answer`: its last model call was cut off ({@link runEndedWithoutAnswer});
+ * - `answer_cut`: its last model call stopped at the output limit
+ *   ({@link stoppedAtLimit}), so the answer the person got is cut. A limit on
+ *   an earlier call the agent went on from is not read.
+ * Null when the run ended on a whole answer, or its last call failed: a
+ * failure is read as one of its own.
+ */
+export function runEnding(
+  calls: readonly RunModelCall[],
+  endings: EndingsRead,
+): "no_answer" | "answer_cut" | null {
+  if (runEndedWithoutAnswer(calls, endings)) return "no_answer";
+  const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
+  return last !== undefined && !last.failed && stoppedAtLimit(last) ? "answer_cut" : null;
 }

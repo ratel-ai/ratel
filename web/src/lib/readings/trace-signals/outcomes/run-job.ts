@@ -135,7 +135,7 @@ export function outcomeRunDeps(
       chooseRunBasis(await loadRunBasisCounts(projectId, window)),
     loadErrors: (projectId, eventIds) => loadErrorMessages(projectId, eventIds),
     loadRunEndings: (projectId, traceIds) => loadRunEndings(projectId, traceIds),
-    noAnswerSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
+    endingsSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
     loadSearchQueries: (projectId, eventIds) => loadSearchQueries(projectId, eventIds),
     loadLastCalls: (projectId, sessionIds) => loadLastCalls(projectId, sessionIds),
     replaceTurnRows: (projectId, range, rows, at) =>

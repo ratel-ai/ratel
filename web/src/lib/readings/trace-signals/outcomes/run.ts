@@ -4,11 +4,13 @@ import type { StepDraft } from "@/lib/ledger/types";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
+import { type EndingTurn, readEndings } from "@/lib/readings/trace-signals/outcomes/endings";
 import { createCauseTally, readError } from "@/lib/readings/trace-signals/outcomes/error-cause";
 import { sessionOutcome, turnResult } from "@/lib/readings/trace-signals/outcomes/fusion";
 import {
   FAILURE_FOLLOWED,
   type FailureFollowed,
+  type FusionCause,
   OUTCOME_RULE_VERSION,
   type OutcomeCause,
   SESSION_OUTCOMES,
@@ -62,7 +64,7 @@ import {
   type SelfCorrectionTrust,
   trustOf,
 } from "@/lib/readings/trace-signals/self-corrections/detect";
-import { endingsReadOf, runEndedWithoutAnswer } from "@/lib/readings/trace-signals/signals/cut-off";
+import { endingsReadOf } from "@/lib/readings/trace-signals/signals/cut-off";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis";
 
@@ -105,14 +107,17 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * The answer goes on the turn's row as `reply_reaction`, and the session and
  * task folds read it where the person's own reaction is missing.
  *
- * NO ANSWER. With `sessionIssues` on (`noAnswerSwitch`), the
- * OpenTelemetry turns' runs are read for how they ended, after the walk and in
- * one pass, so the window decides once how its runs are read
- * (`endingsReadOf`). A turn whose run ended without an answer
- * (`runEndedWithoutAnswer`, the reading Session issues takes) failed, with the
- * cause `no_answer`, whatever its calls did: without it the rules call such a
- * turn completed when one of its calls worked. Off, or when the read fails,
- * turns are read by their calls alone.
+ * SILENT FAILURES. With `sessionIssues` on (`endingsSwitch`), the window's
+ * turns are read for a silent failure after the walk, in one pass: the
+ * OpenTelemetry runs' model calls are loaded once, so the window decides once
+ * how its runs are read (`endingsReadOf`), then every reader in `endings/`
+ * reads the turns and the first cause per turn wins (`ENDING_READERS`). A
+ * turn with a cause failed, with that cause, whatever its calls did: without
+ * it the rules call such a turn completed when one of its calls worked (a run
+ * that ended without an answer, `no_answer`, or on one cut at the output
+ * limit, `answer_cut`: the spans end OK). Off, or when the runs cannot be
+ * read, turns are read by their calls alone; a reader that fails is left out
+ * and the others stand.
  *
  * PRIVACY: error messages are read a page at a time and sorted into a cause
  * in memory. With the model layer on, a clipped copy stays in memory until
@@ -171,8 +176,8 @@ export interface StoredFusion {
   falseCompletions: number;
   /** Sessions folded, by outcome. */
   sessions: Record<SessionOutcome, number>;
-  /** Turns whose run ended without an answer; absent when that reading is off. */
-  noAnswerTurns?: number;
+  /** Turns that failed silently, by their cause (`endings/`), a reader that failed left out; absent when that reading is off. */
+  endingTurns?: Partial<Record<FusionCause, number>>;
   /** Of those, the sessions decided from the trace alone: no answer about the person's text was part of it. */
   ruleOnlySessions: number;
 }
@@ -233,17 +238,17 @@ export interface OutcomeRunDeps {
    * is kept or loaded and no call is made. Absent: on.
    */
   questionsSwitch?: (projectId: string) => Promise<boolean>;
-  /** The model calls of these runs, by OTel trace id (`loadRunEndings`). Absent: no run is read as ended without an answer. */
+  /** The model calls of these runs, by OTel trace id (`loadRunEndings`). Absent: no turn is read for a silent failure. */
   loadRunEndings?: (
     projectId: string,
     traceIds: readonly string[],
   ) => Promise<ReadonlyMap<string, RunEndings>>;
   /**
-   * The switch of that reading: `sessionIssues` for the project's
-   * organization, asked once per reading. A switch that cannot be read is
-   * off. Absent: on.
+   * The switch of the silent-failure reading: `sessionIssues` for the
+   * project's organization, asked once per reading. A switch that cannot be
+   * read is off. Absent: on.
    */
-  noAnswerSwitch?: (projectId: string) => Promise<boolean>;
+  endingsSwitch?: (projectId: string) => Promise<boolean>;
   /** Writes the fused result on the turns' rows. Absent: results are counted, not stored. */
   writeTurnResults?: (projectId: string, rows: readonly TurnResultRow[]) => Promise<void>;
   /** Writes the model layer's answers on the turns' rows. */
@@ -351,8 +356,8 @@ export async function recordOutcomes(
   const modelTurns: ModelTurn[] = [];
   // Each turn's first steps, to find its trace and the reply in it. Ids only.
   const stepEvents = new Map<string, string[]>();
-  // Each OpenTelemetry turn's run (`otlp:<trace id>`), for how it ended. Ids only.
-  const runOfTurn = new Map<string, string>();
+  // Each turn with its OpenTelemetry run (`otlp:<trace id>`), for the silent-failure readers. Ids only.
+  const endingTurns: EndingTurn[] = [];
 
   const readPage = async (turns: readonly SignalTurn[]) => {
     const events = turns.flatMap((turn) => failedCalls(turn.steps).map(errorEventOf));
@@ -370,8 +375,13 @@ export async function recordOutcomes(
       }
       const row = turnOutcomeRow(turn, readTurnOutcome(turn.steps, context), causeAt);
       rows.push(row);
-      if (turn.turnKey?.startsWith(OTLP_TURN_PREFIX))
-        runOfTurn.set(turn.id, turn.turnKey.slice(OTLP_TURN_PREFIX.length));
+      endingTurns.push({
+        turnId: turn.id,
+        sessionId: turn.sessionId,
+        runId: turn.turnKey?.startsWith(OTLP_TURN_PREFIX)
+          ? turn.turnKey.slice(OTLP_TURN_PREFIX.length)
+          : null,
+      });
       if (deps.loadReplyTexts)
         stepEvents.set(
           turn.id,
@@ -416,12 +426,12 @@ export async function recordOutcomes(
   );
   const model = asked.model;
   if (asked.failed) questionsOff = "failed";
-  const noAnswer = await turnsWithoutAnswer(projectId, runOfTurn, deps);
+  const endings = await turnEndings(projectId, endingTurns, deps);
   // The fusion, turn by turn: the rule facts just read and the answers, where there are any.
   const fused = rows.map((row) => ({
     turnId: row.turnId,
     ...turnResult(
-      noAnswer?.has(row.turnId) ? { ...row, aborted: true } : row,
+      { ...row, ending: endings?.byTurn.get(row.turnId) },
       model?.answers.get(row.turnId) ?? NO_ANSWERS,
     ),
   }));
@@ -563,7 +573,7 @@ export async function recordOutcomes(
         falseCompletions: fused.filter((turn) => turn.falseCompletion).length,
         sessions: outcomes,
         ruleOnlySessions: sessionRows.filter((row) => row.outcomeSource === "rule").length,
-        ...(noAnswer ? { noAnswerTurns: noAnswer.size } : {}),
+        ...(endings ? { endingTurns: endings.turns } : {}),
       },
       ...(taskCounts ? { tasks: taskCounts } : {}),
       ...(model ? { questions: model.stored } : {}),
@@ -611,31 +621,33 @@ async function searchContexts(
 const OTLP_TURN_PREFIX = "otlp:";
 
 /**
- * The turns whose run ended without an answer, read once over the window's
- * runs; null when the reading is off (no loader, the switch off or unreadable),
- * has no OpenTelemetry run to read, or failed. A run with an error is a failure the rules already read: it is
- * not one of them. Never throws: the rule rows stand without it.
+ * The window's silent failures (`endings/`), read in one pass: the runs' model
+ * calls loaded once, then every reader. Null when the reading is off (no
+ * loader, the switch off or unreadable), has no OpenTelemetry run to read, or
+ * the runs could not be loaded. Never throws: the rule rows stand without it.
  */
-async function turnsWithoutAnswer(
+async function turnEndings(
   projectId: string,
-  runOfTurn: ReadonlyMap<string, string>,
-  deps: Pick<OutcomeRunDeps, "loadRunEndings" | "noAnswerSwitch">,
-): Promise<ReadonlySet<string> | null> {
+  turns: readonly EndingTurn[],
+  deps: Pick<OutcomeRunDeps, "loadRunEndings" | "endingsSwitch">,
+): Promise<Awaited<ReturnType<typeof readEndings>> | null> {
+  const runIds = turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId]));
   // No OpenTelemetry run in the window: nothing to read, and the switch is not asked.
-  if (!deps.loadRunEndings || runOfTurn.size === 0) return null;
+  if (!deps.loadRunEndings || runIds.length === 0) return null;
   try {
-    if (deps.noAnswerSwitch && !(await deps.noAnswerSwitch(projectId))) return null;
-    const runs = await deps.loadRunEndings(projectId, [...runOfTurn.values()]);
-    const endings = endingsReadOf([...runs.values()].map((run) => run.calls));
-    const out = new Set<string>();
-    if (endings === null) return out;
-    for (const [turnId, traceId] of runOfTurn) {
-      const run = runs.get(traceId);
-      if (run && !run.failed && runEndedWithoutAnswer(run.calls, endings)) out.add(turnId);
+    if (deps.endingsSwitch && !(await deps.endingsSwitch(projectId))) return null;
+    const runs = await deps.loadRunEndings(projectId, runIds);
+    const endingsRead = endingsReadOf([...runs.values()].map((run) => run.calls));
+    const read = await readEndings(turns, { projectId, runs, endingsRead });
+    for (const { cause, err } of read.failed) {
+      logger.error({ err, project_id: projectId, cause }, "silent-failure reader failed");
+      reportServerException(err, `project:${projectId}`, {
+        operation: "trace_outcomes_ending_reader",
+      });
     }
-    return out;
+    return read;
   } catch (err) {
-    logger.error({ err, project_id: projectId }, "no answer reading failed");
+    logger.error({ err, project_id: projectId }, "silent-failure reading failed");
     reportServerException(err, `project:${projectId}`, {
       operation: "trace_outcomes_no_answer",
     });
