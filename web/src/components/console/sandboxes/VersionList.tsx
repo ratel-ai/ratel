@@ -5,10 +5,11 @@ import { Check } from "lucide-react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { VERSION_STATUS } from "./sandbox-status";
+import { VersionName } from "./VersionName";
 
 /**
- * The versions to choose from, newest first: the commit, the id, when it was pushed, and the
- * status of a version that is not ready. The lane popover of the Playground and the version picker
+ * The versions to choose from, newest first: the pull request or branch with the commit
+ * (`VersionName`), when it was pushed, and the status of a version that is not ready. The lane popover of the Playground and the version picker
  * of Configuration share it.
  */
 export function VersionList({
@@ -37,15 +38,12 @@ export function VersionList({
           >
             {chosen ? <Check aria-hidden className="size-3.5 text-fg" /> : <span aria-hidden />}
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className="font-mono text-ui text-fg">{shortCommit(candidate)}</span>
-              <span className="truncate font-mono text-xs text-fg-faint">
-                {candidate.id.slice(0, 8)}
-              </span>
+              <VersionName version={candidate} className="text-ui" />
               {candidate.id === newestId ? (
-                <span className="text-xs text-fg-subtle">newest</span>
+                <span className="shrink-0 text-xs text-fg-subtle">newest</span>
               ) : null}
             </span>
-            <span className="flex items-center gap-2 text-xs text-fg-subtle">
+            <span className="flex shrink-0 items-center gap-2 text-xs text-fg-subtle">
               {candidate.status === "ready" ? null : (
                 <Badge tone={VERSION_STATUS[candidate.status].tone}>
                   {VERSION_STATUS[candidate.status].label}
@@ -60,9 +58,4 @@ export function VersionList({
       })}
     </div>
   );
-}
-
-/** The commit of a version, short, with a star for uncommitted changes; else its id. */
-export function shortCommit(version: Pick<VersionRow, "commit" | "id" | "dirty">): string {
-  return `${version.commit?.slice(0, 7) ?? version.id.slice(0, 8)}${version.dirty ? "*" : ""}`;
 }

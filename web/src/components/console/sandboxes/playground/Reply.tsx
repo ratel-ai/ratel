@@ -10,6 +10,7 @@ import type { RunRow, VersionRow } from "@/lib/views/sandboxes/page-model";
 import { replyTextOf, replyViewOf } from "@/lib/views/sandboxes/playground-chat";
 import { expectedOutputOf } from "@/lib/views/sandboxes/run-form";
 import { SaveAsEvalCase } from "../../evals/SaveAsEvalCase";
+import { VersionName } from "../VersionName";
 import {
   Fact,
   formatSeconds,
@@ -64,7 +65,11 @@ export function Reply({
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center gap-2 text-xs text-fg-subtle">
         {showLane ? <LaneMark lane={lane} /> : null}
-        <span className="truncate font-mono">{versionLabel(version, run.versionId)}</span>
+        {version ? (
+          <VersionName version={version} className="max-w-full" />
+        ) : (
+          <span className="truncate font-mono">{run.versionId.slice(0, 8)}</span>
+        )}
         {failed ? <Badge tone={failed.tone}>{failed.label}</Badge> : null}
       </div>
       {result && result.toolCalls.length > 0 ? <ToolCalls calls={result.toolCalls} /> : null}
@@ -223,12 +228,6 @@ function ToolCalls({ calls }: { calls: ToolCall[] }) {
       ) : null}
     </div>
   );
-}
-
-/** A short name of a version: its commit, else its id. */
-export function versionLabel(version: VersionRow | undefined, versionId: string): string {
-  if (!version) return versionId.slice(0, 8);
-  return `${version.commit?.slice(0, 7) ?? version.id.slice(0, 8)}${version.dirty ? "*" : ""}`;
 }
 
 function caseNameOf(input: unknown): string {

@@ -16,6 +16,8 @@ export type VersionLabelInput = {
 export type VersionLabel = {
   /** `#123 Title`, else the branch, else `#123`, else the short commit, else the short version id. */
   primary: string;
+  /** What `primary` is. */
+  kind: "pull_request" | "branch" | "commit" | "id";
   /** The short commit when `primary` names the origin: two builds of one branch differ by it. */
   secondary: string | null;
   /** `primary (secondary)`, for an accessible name. */
@@ -48,6 +50,7 @@ export function versionLabel(version: VersionLabelInput): VersionLabel {
   ];
   return {
     primary,
+    kind: source?.kind ?? (commit ? "commit" : "id"),
     secondary,
     text: secondary ? `${primary} (${secondary})` : primary,
     title: parts.filter((part) => part !== null).join(" · "),

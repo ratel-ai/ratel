@@ -38,3 +38,26 @@ organization do not run the server.
 3. Register the name in `adapters/provider-from-env.ts` (`ProviderKind`, `sandboxProviderKind`,
    `createProvider`), add it to `SANDBOX_PROVIDER` in `web/src/config.ts` and `web/.env.example`,
    and add a test of the choice to `tests/provider-from-env.test.ts`.
+
+## The origin of a version
+
+A version keeps the branch and the pull request of its commit when its push or its build named them
+(`domain/origin.ts`, columns `git_branch`, `git_pull_request` and `git_pull_request_title` of
+`sandbox_versions`, migration 0154). Ratel never looks them up from the commit: one commit can be on
+many branches and pull requests. The push body's `git` may carry, next to `commit` and `dirty`:
+
+| Field | Type | Kept |
+|---|---|---|
+| `branch` | string | Up to 255 characters, with no control character. `refs/heads/` is removed. `HEAD` (a detached HEAD) is no branch |
+| `pullRequest` | integer | 1 to 2147483647 |
+| `pullRequestTitle` | string | Only with `pullRequest`: its first line, without control characters, cut to 200 characters |
+| `title` | string | With `pullRequest` and no `pullRequestTitle`, the pull request title (`ratel push --ci` sends it so) |
+
+A field of the wrong type or over its limit is dropped. It never refuses the push. An old client that
+sends only `commit` and `dirty`, or no `git`, gets a version with no origin. A source build
+(`repositories/source-build`) gives its version the branch and the pull request of the event that
+started it. The wire view of the push API (`versionView`) does not change; the console
+(`page-model`) and the MCP tools `sandbox_list` and `sandbox_get_version` show the origin, and
+`version-label.ts` gives the one name of a version: `#123 Title`, else the branch, else `#123`, then
+the short commit; with no origin the short commit, else the version id.
+

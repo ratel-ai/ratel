@@ -19,6 +19,7 @@ test("a pull request with its title names the version; the short commit comes se
     origin: origin({ branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" }),
   });
   assert.equal(label.primary, "#123 Fix refunds");
+  assert.equal(label.kind, "pull_request");
   assert.equal(label.secondary, "37c84fb");
   assert.equal(label.text, "#123 Fix refunds (37c84fb)");
   assert.equal(label.title, "#123 Fix refunds · fix/refunds · 37c84fb · version 7c720893");
@@ -26,7 +27,7 @@ test("a pull request with its title names the version; the short commit comes se
 
 test("with no pull request title, a branch names the version, then a bare pull request number", () => {
   const branch = of({ origin: origin({ branch: "main", pullRequest: 9 }) });
-  assert.deepEqual([branch.primary, branch.secondary], ["main", "37c84fb"]);
+  assert.deepEqual([branch.primary, branch.kind, branch.secondary], ["main", "branch", "37c84fb"]);
   assert.equal(branch.title, "main · #9 · 37c84fb · version 7c720893");
   const number = of({ origin: origin({ pullRequest: 9 }) });
   assert.deepEqual([number.primary, number.secondary], ["#9", "37c84fb"]);
@@ -34,11 +35,11 @@ test("with no pull request title, a branch names the version, then a bare pull r
 
 test("with no origin the short commit names the version; with no commit, the version id", () => {
   const commit = of();
-  assert.deepEqual([commit.primary, commit.secondary], ["37c84fb", null]);
+  assert.deepEqual([commit.primary, commit.kind, commit.secondary], ["37c84fb", "commit", null]);
   assert.equal(commit.text, "37c84fb");
   assert.equal(commit.title, "37c84fb · version 7c720893");
   const none = of({ commit: null });
-  assert.deepEqual([none.primary, none.secondary], ["7c720893", null]);
+  assert.deepEqual([none.primary, none.kind, none.secondary], ["7c720893", "id", null]);
   assert.equal(none.title, "version 7c720893");
 });
 

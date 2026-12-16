@@ -10,11 +10,14 @@
 #      Agent health page and of one trace page
 # Ends with PASS or FAIL and stops what it started. Never runs a test suite.
 #
-#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser]
+#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandbox]
 #
 #   --keep       leave the app and the database up at the end (prints how to stop them)
 #   --turns N    turns to seed (default 200: enough for a 30-day health reading)
 #   --no-browser skip step 7 (CI has no agent-browser)
+#   --sandbox    also seed the sandbox `support-bot` (versions of a pull request, a branch, a commit
+#                and a dirty commit, two runs), call sandbox_list, and screenshot the Playground:
+#                the version list, a reply, two compared lanes and a narrow screen (FF_EVALS=1)
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
 #   VERIFY_RQL   the RQL text to run (default: traces by has_error)
 set -euo pipefail
@@ -31,6 +34,7 @@ DB_CONTAINER="ratel-verify-$STAMP-$$"
 BROWSER_SESSION="ratel-verify-$$"
 CH_CONTAINER="ratel-verify-ch-$STAMP-$$"
 BROWSER=1
+SANDBOX=0
 DEV_PID=""
 STARTED_AT=$(date +%s)
 RESULT="FAIL"
@@ -40,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --turns) TURNS="$2"; shift 2 ;;
     --no-browser) BROWSER=0; shift ;;
+    --sandbox) SANDBOX=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -187,6 +192,15 @@ MCP_KEY=$(cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/mint-key.mts" "$SLUG" 2
 [[ $MCP_KEY == rtl_* ]] || fail "no key minted (see $OUT/mint-key.log)"
 ok "minted ${MCP_KEY:0:8}… (throwaway, dies with the container)"
 
+if [[ $SANDBOX == 1 ]]; then
+  # Sandboxes are behind the `evals` switch. No provider: the Playground shows the versions and
+  # the runs, and a new message cannot start.
+  export FF_EVALS=1
+  SANDBOX_NAME=$(cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/seed-sandbox.mts" "$SLUG" 2>>"$OUT/seed-sandbox.log" | tail -1)
+  [[ $SANDBOX_NAME == support-bot ]] || fail "no sandbox seeded (see $OUT/seed-sandbox.log)"
+  ok "sandbox $SANDBOX_NAME: 4 ready versions, 2 runs"
+fi
+
 # ---- 5. app -----------------------------------------------------------------------------------
 
 step 5/8 "next dev"
@@ -224,6 +238,15 @@ jq -r '.data | "    " + ([.columns[].name] | join("  |  ")), (.rows[] | "    " +
   "$OUT/mcp-run_rql.json"
 [[ $(jq '.data.rows | length' "$OUT/mcp-run_rql.json") -gt 0 ]] || fail "run_rql returned no rows"
 ok "run_rql"
+
+if [[ $SANDBOX == 1 ]]; then
+  echo "  sandbox_list {}"
+  mcp_call sandbox_list '{}'
+  jq -r '.data.sandboxes[].versions[] | "    \(.label)"' "$OUT/mcp-sandbox_list.json"
+  [[ $(jq -r '.data.sandboxes[0].versions[0].label' "$OUT/mcp-sandbox_list.json") == "#123 "* ]] ||
+    fail "sandbox_list does not name the pull request of the newest version"
+  ok "sandbox_list"
+fi
 
 # ---- 7. browser -------------------------------------------------------------------------------
 
@@ -263,6 +286,42 @@ ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/traces/$TRACE_ID" >/dev/
 ab wait --text "Timeline" >/dev/null || fail "trace page shows no timeline"
 ab screenshot "$OUT/trace.png" >/dev/null || fail "trace screenshot"
 ok "trace $TRACE_ID -> $OUT/trace.png"
+
+if [[ $SANDBOX == 1 ]]; then
+  # The Playground names each version by its pull request or branch, then its commit.
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME" >/dev/null ||
+    fail "open playground"
+  ab wait --text "Never refund an order twice" >/dev/null || fail "the lane does not name the pull request"
+  ab screenshot "$OUT/playground.png" >/dev/null || fail "playground screenshot"
+  ab click '[aria-label^="Version and params"]' >/dev/null || fail "open the lane"
+  ab wait --text "feat/faster-order-lookup" >/dev/null || fail "the version list does not name the branch"
+  ab screenshot "$OUT/playground-version-list.png" >/dev/null || fail "version list screenshot"
+  ab press Escape >/dev/null
+  ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
+  # The recent runs are newest first: the last one is the pull request's.
+  ab find last 'h3 + ol button' click >/dev/null || fail "continue a recent run"
+  ab wait --text "A second refund is refused" >/dev/null || fail "the reply does not show"
+  ab screenshot "$OUT/playground-reply.png" >/dev/null || fail "reply screenshot"
+  ab find role button click --name "Compare (new chat)" >/dev/null || fail "add a lane"
+  ab click '[aria-label^="Lane B"]' >/dev/null || fail "open lane B"
+  # A row of the version list is a button with aria-pressed; a recent run is not.
+  ab eval "[...document.querySelectorAll('button[aria-pressed]')].find((b) => b.textContent.includes('feat/faster-order-lookup')).click()" >/dev/null ||
+    fail "choose the branch version for lane B"
+  ab press Escape >/dev/null
+  ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
+  ab wait '[aria-label^="Lane B: feat/faster-order-lookup"]' >/dev/null || fail "lane B does not name the branch"
+  ab screenshot "$OUT/playground-lanes.png" >/dev/null || fail "lanes screenshot"
+  ab set viewport 390 844 >/dev/null
+  ab scrollintoview '[aria-label^="Lane B"]' >/dev/null || fail "scroll to the lanes"
+  ab screenshot "$OUT/playground-lanes-narrow.png" >/dev/null || fail "narrow screenshot"
+  ab click '[aria-label^="Lane A"]' >/dev/null || fail "open lane A on a narrow screen"
+  ab wait --text "feat/faster-order-lookup" >/dev/null || fail "the narrow version list"
+  ab screenshot "$OUT/playground-version-list-narrow.png" >/dev/null || fail "narrow list screenshot"
+  ab press Escape >/dev/null
+  ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
+  ab set viewport 1440 900 >/dev/null
+  ok "Playground: version list, reply, lanes, narrow screen -> $OUT/playground-*.png"
+fi
 else
   step 7/8 "Browser: skipped (--no-browser)"
 fi
