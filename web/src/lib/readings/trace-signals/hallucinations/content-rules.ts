@@ -128,12 +128,8 @@ export function nearMiss(a: string, b: string): boolean {
   if (a === b || a.length !== b.length || prefixOf(a) !== prefixOf(b)) return false;
   const diff = [...a].flatMap((char, i) => (char === b[i] ? [] : [i]));
   if (diff.length === 1) return true;
-  return (
-    diff.length === 2 &&
-    diff[1] === diff[0]! + 1 &&
-    a[diff[0]!] === b[diff[1]!] &&
-    a[diff[1]!] === b[diff[0]!]
-  );
+  const [i, j] = diff;
+  return diff.length === 2 && i !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i];
 }
 
 /** Whether the ids a call sent were all in the person's messages: a record they named. False when it sent none. */
@@ -184,8 +180,8 @@ function namedOther(content: TurnContent): ContentFinding | null {
   const names = namedRecords(content.calls.map((call) => call.result));
   const ask = content.ask.toLowerCase();
   const wanted = [...names].filter(([name]) => ask.includes(name)).map(([, id]) => id);
-  if (wanted.length !== 1) return null;
-  const want = wanted[0]!;
+  const want = wanted.length === 1 ? wanted[0] : undefined;
+  if (want === undefined) return null;
   const sent = content.calls.map((call) => idsIn(call.args));
   if (sent.some((ids) => ids.includes(want))) return null;
   const index = sent.findIndex((ids) => ids.some((id) => prefixOf(id) === prefixOf(want)));
@@ -200,9 +196,9 @@ function wrongReference(content: TurnContent): ContentFinding | null {
   const named = new Set(asked);
   const sent = content.calls.map((call) => idsIn(call.args));
   const used = new Set(sent.flat());
+  // An id the person named is theirs to ask about ("That's RFI-027, I meant RFI-072").
   for (const [index, ids] of sent.entries())
     for (const id of ids)
-      // An id the person named is theirs to ask about ("That's RFI-027, I meant RFI-072").
       for (const want of asked)
         if (!named.has(id) && !used.has(want) && nearMiss(want, id))
           return { kind: "wrong_reference", evidence: "near_miss_of_asked", callIndex: index };

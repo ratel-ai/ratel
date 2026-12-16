@@ -44,7 +44,7 @@ test("tool names are read per tool from the window's closed turns, and the page 
   });
   assert.deepEqual(page.toolNames, { calls: 4, callsOnWorking: 3 });
   const unchecked = Object.fromEntries(page.groups.map((g) => [g.group, g.unchecked !== null]));
-  assert.deepEqual(unchecked, { tool: false, input: true, completion: true });
+  assert.deepEqual(unchecked, { tool: false, input: true, answer: true, completion: true });
 });
 
 test("with the asked-for name in the traces the rules check tools, and no name list is loaded", async () => {

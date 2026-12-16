@@ -123,7 +123,7 @@ export async function loadCoverage(
       return false;
     }
   };
-  const [requestedToolIds, errorText, replies, modelReads] = await Promise.all([
+  const [requestedToolIds, errorText, replies, modelReads, toolContent] = await Promise.all([
     chExists(ch`JSONHas(payload, 'requested_tool_id')`),
     // Words: a message with spaces, the words ingest kept (`error_text`), or a code made of words
     // (`project_not_found`, which `error-shapes.ts` reads); not a bare type like `404` or `error`.
@@ -159,8 +159,23 @@ export async function loadCoverage(
         )
         .limit(1),
     ),
+    // The conversation with a call's result: a captured model call that carries a tool message.
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(events)
+        .where(
+          and(
+            eq(events.projectId, projectId),
+            gte(events.occurredAt, window.from),
+            lt(events.occurredAt, window.to),
+            sql`${events.payload} -> 'messages' @> '[{"role":"tool"}]'::jsonb`,
+          ),
+        )
+        .limit(1),
+    ),
   ]);
-  return { requestedToolIds, errorText, replies, modelReads };
+  return { requestedToolIds, errorText, replies, modelReads, toolContent };
 }
 
 /**

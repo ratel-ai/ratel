@@ -41,6 +41,7 @@ test("a model call's messages become the turn's ask, its calls with their result
     ],
     [{ role: "assistant", content: [{ type: "text", text: "RFI-074 was answered." }] }],
   );
+  assert.ok(content);
   assert.equal(content.ask, "Who has the ball on RFI-047?");
   assert.deepEqual(content.calls, [
     {
