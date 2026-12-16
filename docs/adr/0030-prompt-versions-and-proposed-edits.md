@@ -1,0 +1,59 @@
+# 30. Prompts keep their versions; Ratel proposes prompt edits that a person publishes
+
+## Status
+
+Accepted. Changes [0019](0019-prompts-and-models-in-the-catalog.md)'s "one version per item and no
+history". The proposed edits ship behind the `fixRequests` switch (RTL-2303); the version history
+is on for every project.
+
+## Context
+
+ADR-0019 keeps one row per prompt: `version` is a counter that every write bumps, and the old text
+is gone. To improve a prompt from the runs that failed with it, Ratel must know which text those
+runs used, show a reviewer the exact change from that text, and let a person undo a publish. The
+traces do not record which prompt version ran: the SDK knows it (`version`, `source` platform or
+fallback) but does not send it yet.
+
+## Decision
+
+- **A history table, `prompt_versions`.** Each write of a prompt (create, edit, publish, archive,
+  restore) keeps one row with the counter after the write, the text, the name, the description and
+  the status, in the same transaction as the write. Migration 0155 backfills the current row of each
+  prompt (`source = backfill`). The live `prompts` row stays the one the SDK reads; nothing in the
+  pull changes.
+- **A candidate is a history row with no version.** `source = proposal`, `version` null, and the
+  `base_version` it was made from. It is never served. Publishing it is an explicit act
+  (`publish_prompt` with `candidateId`, or Publish on the fix's panel): the live row gets its text
+  and the next counter, only while the live version is still its base (`stale_base` otherwise), and
+  the candidate's row becomes that version.
+- **Restore is a publish of an older version** (`publish_prompt` with `version`): the live row gets
+  that version's text as a new version. A restore never rewrites history.
+- **Proposed edits (`prompt_edit_proposals`, `views/prompt-edits/`).** The job
+  `propose_prompt_edits` reads the failed runs of the last 7 days (ClickHouse), finds the prompt
+  each one ran with, groups them by the exact prompt version and the failure pattern, and drafts one
+  minimal edit per group (at least 3 runs, on the live version) through the model kit
+  (`prompt_edit_draft`, at most $0.05 of the daily budget). Without a configured model nothing is
+  drafted. Each proposal is the fix `prompt:<id>` (kind `prompt-edit`), with its evidence and its
+  exact versions.
+- **The active prompt of a run.** When a run's spans carry `ratel.prompt.name` and
+  `ratel.prompt.version`, that version is the active one and it is `verified`. Until the SDK sets
+  them, the active prompt is inferred (the Catalog prompt named as the run's agent, or the one prompt
+  of the run's code agent, or the one prompt live in the project) at the version live at the run's
+  time, and it is shown as not verified. A run that read the code's fallback did not run the
+  platform prompt.
+- **Prompts in code** (`code_agents.prompts`) get a pull request on `ratel/prompt-edit-<id>`, never a
+  publish. An open pull request is `applying`, never shipped. Without a linked repository, write
+  access, or the prompt's text in the agent's folder, the fix is `blocked` with the reason.
+- **Invalidation.** The fix's content key (`agents/fix-requests/key.ts`) includes the base version,
+  the candidate and the live version, so an edit of the candidate or a new live version closes an
+  open request as obsolete. A live version past the base makes the fix `revising` ("The live prompt
+  changed since this draft").
+
+## Consequences
+
+- A person can read the exact change from the exact text that failed, publish it with one explicit
+  act, and restore the earlier version.
+- An inferred version can be wrong for a project with several agents or prompts; the panel and
+  `get_fix` say so. The SDK's span attributes make it exact without a change here.
+- The history grows by one row per write. A prompt is written by people and by the proposals, not
+  by traffic, so the growth is small.
