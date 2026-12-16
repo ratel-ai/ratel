@@ -77,7 +77,7 @@ export const DISSATISFACTION_GROUP_OF: Record<RootCause, DissatisfactionGroup> =
   claimed_without_action: "agent",
   looped_out: "agent",
   empty_answer: "agent",
-  unanswered_question: "agent",
+  abandoned: "agent",
   other: "other",
   unread: "other",
   no_failure: "other",
@@ -147,7 +147,7 @@ export const CAUSE_OWNER: Record<RootCause, CauseOwner> = {
   looped_out: "prompt",
   time_limit_cut: "integration_setup",
   empty_answer: "prompt",
-  unanswered_question: "prompt",
+  abandoned: "prompt",
   correct_refusal: "nobody",
   unclear_request: "nobody",
   no_failure: "prompt",
@@ -175,7 +175,7 @@ export const CAUSE_LABEL: Record<RootCause, string> = {
   looped_out: "Stopped at the step limit",
   time_limit_cut: "Stopped at a time limit",
   empty_answer: "Empty final answer",
-  unanswered_question: "Question left unanswered",
+  abandoned: "Abandoned on the agent's question",
   correct_refusal: "Correct refusal",
   unclear_request: "Unclear request",
   no_failure: "No cause found",
@@ -210,7 +210,7 @@ export const CAUSE_MEANING: Record<RootCause, string> = {
   time_limit_cut:
     "A time limit stopped the run before the model answered, with no error: the person got no answer.",
   empty_answer: "The run ended on a final answer with no text: the person got nothing.",
-  unanswered_question:
+  abandoned:
     "The agent asked the person a question, and the session ended on it: the work was not done.",
   correct_refusal: "The agent was right not to do it. It does not count against the agent.",
   unclear_request: "The request could not be told from the person's message.",
@@ -316,7 +316,7 @@ export const TASK_REASON_LABEL: Record<TaskReason, string> = {
   looped_out: "Stopped at the step limit",
   time_limit_cut: "Stopped at a time limit",
   empty_answer: "Empty final answer",
-  unanswered_question: "Question left unanswered",
+  abandoned: "Abandoned on the agent's question",
 };
 
 /** What got in the way of a task completed after friction. */
@@ -357,6 +357,6 @@ export const TASK_REASON_MEANING: Record<TaskReason, string> = {
   time_limit_cut:
     "A time limit stopped the task's last run before the model answered, with no error, so the person got no answer.",
   empty_answer: "The task's last run ended on a final answer with no text.",
-  unanswered_question:
+  abandoned:
     "The agent asked the person a question at the end of the task, and the session ended on it.",
 };
