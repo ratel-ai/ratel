@@ -22,18 +22,27 @@ const BRANCH_PREFIX = "refs/heads/";
 const CONTROL = /[\u0000-\u001f\u007f]/g;
 
 /**
- * The origin in the `git` of a push body (`ratel push --ci` sends `branch`, `pullRequest` and, for
- * a pull request, its title as `title`; `pullRequestTitle` wins over `title`). Each field is read
- * on its own: a value of the wrong type or over its limit is dropped, and never refuses the push.
- * A detached HEAD is no branch. Null when no field is left.
+ * The origin in the `git` of a push body (protocol `sandbox/v1`). `ratel push --ci` sends `branch`,
+ * `pullRequest` and `title`: the pull request title on a pull request event, else the commit
+ * subject, so `title` is kept only with a valid `pullRequest`. A plain `ratel push` sends only
+ * `commit` and `dirty`. Each field is read on its own: a value of the wrong type or over its limit
+ * is dropped, and never refuses the push. A detached HEAD is no branch. Null when no field is left.
  */
 export function versionOriginOf(git: unknown): VersionOrigin | null {
   if (!git || typeof git !== "object") return null;
   const sent = git as Record<string, unknown>;
-  const branch = branchOf(sent.branch);
-  const pullRequest = pullRequestOf(sent.pullRequest);
-  const pullRequestTitle =
-    pullRequest === null ? null : (titleOf(sent.pullRequestTitle) ?? titleOf(sent.title));
+  return originOf(sent.branch, sent.pullRequest, sent.title);
+}
+
+/** The origin that a build row recorded from its GitHub event, read with the same limits. */
+export function buildOriginOf(build: VersionOrigin): VersionOrigin | null {
+  return originOf(build.branch, build.pullRequest, build.pullRequestTitle);
+}
+
+function originOf(branchSent: unknown, pullRequestSent: unknown, titleSent: unknown) {
+  const branch = branchOf(branchSent);
+  const pullRequest = pullRequestOf(pullRequestSent);
+  const pullRequestTitle = pullRequest === null ? null : titleOf(titleSent);
   if (branch === null && pullRequest === null) return null;
   return { branch, pullRequest, pullRequestTitle };
 }

@@ -1,5 +1,5 @@
 {
-  "id": "90a75914-7a4d-4cef-87bd-64e3707e87cc",
+  "id": "cf1df5dd-b3e5-4ed0-8a8f-6e091a9f7e1e",
   "prevId": "fd812bf1-1479-4fb2-88b4-9dc2fc5b77d6",
   "version": "7",
   "dialect": "postgresql",
@@ -20676,6 +20676,22 @@
           ],
           "isUnique": true,
           "where": "\"sandbox_builds\".\"kind\" = 'source' and \"sandbox_builds\".\"state\" <> 'failed'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sandbox_builds_version_idx": {
+          "name": "sandbox_builds_version_idx",
+          "columns": [
+            {
+              "expression": "sandbox_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sandbox_builds\".\"sandbox_version_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}

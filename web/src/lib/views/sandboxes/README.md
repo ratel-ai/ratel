@@ -43,21 +43,28 @@ organization do not run the server.
 
 A version keeps the branch and the pull request of its commit when its push or its build named them
 (`domain/origin.ts`, columns `git_branch`, `git_pull_request` and `git_pull_request_title` of
-`sandbox_versions`, migration 0154). Ratel never looks them up from the commit: one commit can be on
-many branches and pull requests. The push body's `git` may carry, next to `commit` and `dirty`:
+`sandbox_versions`, migration 0155). Ratel never looks them up from the commit: one commit can be on
+many branches and pull requests. The push body's `git` (protocol `sandbox/v1`, as `ratel push --ci`
+sends it) may carry, next to `commit` and `dirty`:
 
 | Field | Type | Kept |
 |---|---|---|
 | `branch` | string | Up to 255 characters, with no control character. `refs/heads/` is removed. `HEAD` (a detached HEAD) is no branch |
 | `pullRequest` | integer | 1 to 2147483647 |
-| `pullRequestTitle` | string | Only with `pullRequest`: its first line, without control characters, cut to 200 characters |
-| `title` | string | With `pullRequest` and no `pullRequestTitle`, the pull request title (`ratel push --ci` sends it so) |
+| `title` | string | Only with a valid `pullRequest`, as the pull request title: its first line, without control characters, cut to 200 characters. Without a pull request, `ratel push --ci` sends the commit subject here, and it is not kept |
 
 A field of the wrong type or over its limit is dropped. It never refuses the push. An old client that
 sends only `commit` and `dirty`, or no `git`, gets a version with no origin. A source build
-(`repositories/source-build`) gives its version the branch and the pull request of the event that
-started it. The wire view of the push API (`versionView`) does not change; the console
+(`repositories/source-build`) and a simulated build (`repositories/builder`) keep the branch and
+the pull request of the event that started them on their `sandbox_builds` row. A version with no
+origin of its own (one from before these columns, or one a simulated build pushed) reads the origin
+of the build that made it: `sandbox_builds.sandbox_version_id`, in the same project
+(`adapters/drizzle-version-store.ts`). Ratel does not read `repository_commits` for it (one row per
+commit: its branch and title are the first ones seen, and a later pull request number can join a
+commit message) nor `github_events` (a commit lookup). The wire view of the push API (`versionView`) does not change; the console
 (`page-model`) and the MCP tools `sandbox_list` and `sandbox_get_version` show the origin, and
 `version-label.ts` gives the one name of a version: `#123 Title`, else the branch, else `#123`, then
-the short commit; with no origin the short commit, else the version id.
+the short commit; with no origin the short commit, else the version id. A list shows the short
+version id too, and a chip or a reply shows it when another version has the same name
+(`repeatedVersionIds`): two pushes of one dirty HEAD, or two CI runs of one pull request.
 

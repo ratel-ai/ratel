@@ -88,6 +88,10 @@ export const sandboxBuilds = pgTable(
     uniqueIndex("sandbox_builds_source_commit_idx")
       .on(t.codeAgentId, t.commitSha)
       .where(sql`${t.kind} = 'source' and ${t.state} <> 'failed'`),
+    // The build of a version, for its origin (`sandboxes/adapters/drizzle-version-store.ts`).
+    index("sandbox_builds_version_idx")
+      .on(t.sandboxVersionId)
+      .where(sql`${t.sandboxVersionId} is not null`),
     index("sandbox_builds_open_idx")
       .on(t.state)
       .where(sql`${t.state} in ('waiting_for_traces', 'queued', 'building')`),

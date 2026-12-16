@@ -3,7 +3,7 @@ import type { BundleStore } from "@/lib/contracts/bundle-store";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import type { UsageLimitsPort, UsageSubject } from "@/lib/contracts/usage-limits";
 import { getLogger } from "@/lib/platform/logger";
-import { versionOriginOf } from "@/lib/views/sandboxes/domain/origin";
+import { buildOriginOf } from "@/lib/views/sandboxes/domain/origin";
 import { bundleKey } from "@/lib/views/sandboxes/domain/version";
 import { SOURCE_TOO_LONG_REASON } from "@/lib/views/sandboxes/image-build-job";
 import type { VersionStore } from "@/lib/views/sandboxes/ports/version-store";
@@ -236,10 +236,10 @@ async function buildVersion(
       image: null,
       git: { commit: commitSha, dirty: false },
       // What the event that started the build named, read with the rules of a push.
-      origin: versionOriginOf({
-        branch: build.branch,
+      origin: buildOriginOf({
+        branch: build.branch ?? null,
         pullRequest: build.pullRequest,
-        pullRequestTitle: build.pullRequestTitle,
+        pullRequestTitle: build.pullRequestTitle ?? null,
       }),
       bundle,
       source: "ratel_build",
