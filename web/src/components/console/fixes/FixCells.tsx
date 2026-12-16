@@ -13,7 +13,13 @@ import {
   Upload,
 } from "lucide-react";
 import { fixSavingsParts, fixSavingsText, type SavingsMeasure } from "@/lib/views/fixes/period";
-import { evidenceCells, measuredEffect, problemFigure, titleParts } from "@/lib/views/fixes/review";
+import {
+  evidenceCells,
+  measuredEffect,
+  problemFigure,
+  type TestMeasures,
+  titleParts,
+} from "@/lib/views/fixes/review";
 import type {
   EvidenceStrength,
   Fix,
@@ -94,21 +100,49 @@ export function ProblemValue({
 }
 
 /**
- * What a test on past runs measured, bold: the savings over the URL's period, else a replay of
- * past searches ("+46 pts found"). A dash when nothing was measured, never a guess. With `icons`
- * (`sessionIssues`), savings show one icon per measure.
+ * What a test on past runs measured, bold: the cases a sandbox test fixed and regressed ("3 fixed ·
+ * 0 regressed"), else the savings over the URL's period, else a replay of past searches ("+46 pts
+ * found"), else a fix eval's passes before and after ("4 → 7 of 10 passed"). A dash when nothing
+ * was measured, never a guess. With `icons` (`sessionIssues`), savings show one icon per measure.
  */
 export function MeasuredEffectValue({
   fix,
   icons = false,
   className,
+  measures,
 }: {
-  fix: Pick<Fix, "source" | "detail" | "effect" | "gain">;
+  fix: Pick<Fix, "id" | "source" | "detail" | "effect" | "gain">;
   icons?: boolean;
   className?: string;
+  /** The fixes' sandbox tests and evals (`testMeasures`). */
+  measures?: TestMeasures;
 }) {
   const [period] = useSavingsPeriod();
-  const measured = measuredEffect(fix, period);
+  const measured = measuredEffect(fix, period, measures);
+  if (measured?.kind === "cases")
+    return (
+      <span
+        className={cn("font-medium tabular-nums", className)}
+        data-test-cases=""
+        title={`${measured.compared} cases compared in the sandbox test`}
+      >
+        <span className="text-fg">{measured.fixed} fixed</span>
+        <span className="text-fg-subtle"> · </span>
+        <span className={measured.regressed > 0 ? "text-danger" : "text-fg"}>
+          {measured.regressed} regressed
+        </span>
+      </span>
+    );
+  if (measured?.kind === "eval")
+    return (
+      <span
+        className={cn("font-medium text-fg tabular-nums", className)}
+        data-eval-passes={measured.verdict}
+      >
+        {measured.before} → {measured.after}{" "}
+        <span className="text-fg-subtle">of {measured.total} passed</span>
+      </span>
+    );
   if (measured?.kind === "savings")
     return (
       <EffectValue
