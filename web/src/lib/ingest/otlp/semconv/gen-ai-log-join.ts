@@ -144,6 +144,7 @@ export function toDecodedSpan(row: OtelSpan): DecodedSpan {
     attributes: structuredClone(row.attributes) as DecodedSpan["attributes"],
     events: [],
     statusCode: row.statusCode,
+    statusMessage: row.statusMessage ?? null,
     resourceAttributes: row.serviceName ? { "service.name": row.serviceName } : {},
     scopeName: row.scopeName,
   };

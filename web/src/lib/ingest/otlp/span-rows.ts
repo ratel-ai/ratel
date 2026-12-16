@@ -44,6 +44,8 @@ export interface OtelSpanRow {
   endedAt: Date;
   durationMs: number;
   statusCode: number;
+  /** The OTLP span status message, bounded; null when absent. */
+  statusMessage: string | null;
   serviceName: string | null;
   scopeName: string | null;
   operationName: string | null;
@@ -243,6 +245,7 @@ export function toOtelSpanRows(
       endedAt: new Date(span.endUnixMs),
       durationMs: Math.max(0, span.endUnixMs - span.startUnixMs),
       statusCode: intColumn(span.statusCode) ?? 0,
+      statusMessage: text(span.statusMessage),
       serviceName,
       scopeName,
       spanClass,

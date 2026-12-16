@@ -21,17 +21,13 @@ import type { RawSpanView, TraceRawRouteResponse } from "@/lib/ingest/otlp-raw/t
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { AgentSubtree } from "@/lib/synthesis/traces/v2/agent-rollup";
 import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
+import { spanErrorDetail } from "@/lib/synthesis/traces/v2/error-detail";
 import { formatDuration, formatInteger, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import type { RunEvent, RunMetrics } from "@/lib/synthesis/traces/v2/run-metrics";
 import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
 import type { RunTotals } from "@/lib/synthesis/traces/v2/run-summary";
 import { INCOMPLETE_HINT, RUN_STATUS_LABEL, type RunStatus } from "@/lib/synthesis/traces/v2/runs";
-import {
-  STEP_KIND_LABEL,
-  type StepKind,
-  stepKind,
-  stringAttribute,
-} from "@/lib/synthesis/traces/v2/span-kind";
+import { STEP_KIND_LABEL, type StepKind, stepKind } from "@/lib/synthesis/traces/v2/span-kind";
 import {
   crowdedFolds,
   nearestVisible,
@@ -525,10 +521,8 @@ function summarizeKinds(kinds: readonly StepKind[]): string {
 function firstError(rows: readonly { span: TraceSpanView }[]): string | undefined {
   for (const { span } of rows) {
     if (span.statusCode !== 2) continue;
-    const said =
-      stringAttribute(span.attributes, "error.type") ??
-      stringAttribute(span.attributes, "error.message") ??
-      stringAttribute(span.attributes, "exception.message");
+    const detail = span.errorDetail ?? spanErrorDetail(span);
+    const said = detail?.type ?? detail?.message;
     if (said) return said;
   }
   return undefined;

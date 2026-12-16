@@ -149,6 +149,8 @@ export type OtelSpan = {
   endedAt: Date;
   durationMs: number;
   statusCode: number;
+  /** The OTLP span status message; null for rows written before it was stored. */
+  statusMessage?: string | null;
   serviceName: string | null;
   scopeName: string | null;
   operationName: string | null;
@@ -203,6 +205,7 @@ export type NewOtelSpan = {
   endedAt: Date;
   durationMs: number;
   statusCode: number;
+  statusMessage?: string | null;
   serviceName?: string | null;
   scopeName?: string | null;
   operationName?: string | null;

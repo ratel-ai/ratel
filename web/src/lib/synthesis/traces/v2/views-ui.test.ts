@@ -487,6 +487,58 @@ test("the timeline is a tree of plain step names with the selection, the folds a
   assert.match(renderTrace(search), /Message content isn(?:&#x27;|')t captured/);
 });
 
+test("a failed step shows its error type, message and stack trace, or says no detail was exported", () => {
+  const failed = otelSpan({
+    spanId: "f7a1000000000014",
+    parentSpanId: "f7a1000000000011",
+    spanClass: "llm_call",
+    name: "chat gpt-5",
+    model: "gpt-5",
+    statusCode: 2,
+    statusMessage: "Provider returned 503",
+    events: [
+      {
+        name: "exception",
+        timeUnixMs: T0 + 50,
+        attributes: {
+          "exception.type": "AI_APICallError",
+          "exception.message": "Service unavailable",
+          "exception.stacktrace": "Error: 503\n    at call",
+        },
+      },
+    ],
+  });
+  const waterfall = buildTraceWaterfall([SPANS[0], failed]);
+  const html = renderTrace({ waterfall, initialSpanId: failed.spanId, fetchRaw: false });
+  assert.match(html, /data-error-type[^>]*>AI_APICallError</);
+  assert.match(html, /data-error-message[^>]*>Provider returned 503</);
+  assert.match(html, /data-error-stacktrace/);
+  assert.doesNotMatch(html, /No error detail was exported/);
+
+  const onlyType = otelSpan({
+    spanId: "f7a1000000000015",
+    statusCode: 2,
+    attributes: { "error.type": "upstream_timeout" },
+  });
+  const typed = renderTrace({
+    waterfall: buildTraceWaterfall([SPANS[0], onlyType]),
+    initialSpanId: onlyType.spanId,
+    fetchRaw: false,
+  });
+  assert.match(typed, /data-error-type[^>]*>upstream_timeout</);
+  assert.doesNotMatch(typed, /data-error-message/);
+  assert.doesNotMatch(typed, /No error detail was exported/);
+
+  const noDetail = otelSpan({ spanId: "f7a1000000000016", statusCode: 2 });
+  const blank = renderTrace({
+    waterfall: buildTraceWaterfall([SPANS[0], noDetail]),
+    initialSpanId: noDetail.spanId,
+    fetchRaw: false,
+  });
+  assert.match(blank, /No error detail was exported/);
+  assert.doesNotMatch(blank, /data-error-type/);
+});
+
 test("Details shows raw names; Ranking appears only with records; a long run says it was cut", () => {
   const details = renderTrace({ initialTab: "details", initialSpanId: "f7a1000000000012" });
   assert.match(details, /data-span-details/);

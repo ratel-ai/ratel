@@ -96,6 +96,11 @@ export async function redactSpans(
     collector.text(span.name, (text) => {
       span.name = text;
     });
+    if (span.statusMessage) {
+      collector.text(span.statusMessage, (text) => {
+        span.statusMessage = text;
+      });
+    }
     attributesOf(collector, span.attributes, options.sessionKeys);
     for (const event of span.events) collector.map(event.attributes);
     for (const link of span.links ?? []) collector.map(link.attributes);

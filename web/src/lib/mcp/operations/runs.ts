@@ -62,6 +62,7 @@ import {
   type TraceWindow,
 } from "@/lib/synthesis/traces/queries";
 import { conversationMessages } from "@/lib/synthesis/traces/v2/conversation";
+import { spanErrorDetail } from "@/lib/synthesis/traces/v2/error-detail";
 import { logPresentation, salientAttributes } from "@/lib/synthesis/traces/v2/logs";
 import { buildRunSummary, MAX_SUMMARY_STEPS } from "@/lib/synthesis/traces/v2/run-summary";
 import {
@@ -468,13 +469,18 @@ export function spanFacts(span: OtelSpan, tracker: TruncationTracker, content: b
   const failed = span.statusCode === 2;
   const tool = spanToolName(span);
   const cost = toNumber(span.costUsd);
-  const errorType = failed ? stringAttribute(span.attributes, "error.type") : null;
+  const error = failed ? spanErrorDetail(span) : null;
+  const errorType = error?.type ?? null;
+  const errorMessage = error?.message ?? null;
+  const errorStacktrace = error?.stacktrace ?? null;
   return {
     step: stepKind(span),
     ...(span.model ? { model: span.model } : {}),
     ...(tool ? { toolName: tool } : {}),
     ...(cost !== null && cost > 0 ? { costUsd: round(cost, 6) } : {}),
     ...(errorType ? { errorType } : {}),
+    ...(errorMessage ? { errorMessage } : {}),
+    ...(errorStacktrace ? { errorStacktrace } : {}),
     ...(content && span.searchQuery
       ? { searchQuery: tracker.text(span.searchQuery, STEP_TITLE_CHARS) }
       : {}),
@@ -678,6 +684,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             ),
             kind: formatSpanKind(span.kind),
             status: formatSpanStatus(span.statusCode),
+            statusMessage: span.statusMessage ?? null,
             startedAt: span.startedAt.toISOString(),
             durationMs: round(span.durationMs, 1),
             operationName: span.operationName,
