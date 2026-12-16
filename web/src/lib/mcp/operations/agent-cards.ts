@@ -52,7 +52,7 @@ export function agentCardOperations(
       domain: "observability",
       title: "List the Needs you cards",
       description:
-        "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply. A card about a fix also has fix: the fix's stage, its live metric (the last 7 days of runs) and its eval results (cases passed before and after, fixed and regressed). These are the same facts that the Overview card shows.",
+        "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply. A card about a fix also has fix: its stage, live metric and eval results.",
       keywords: ["needs you", "agent cards", "agent proposals", "notifications", "inbox"],
       scope: "project",
       mutates: false,
