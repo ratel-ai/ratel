@@ -34,8 +34,8 @@ export async function queuePromptEdits(
     const enabled = deps.enabled ?? ((id: string) => fixRequestsEnabled({ projectId: id }));
     if (!(await enabled(projectId))) return { queued: false };
     const db = deps.db ?? getDb();
-    const [waiting] = await db
-      .select({ id: jobs.id })
+    const waiting = await db
+      .select({ payload: jobs.payload })
       .from(jobs)
       .where(
         and(
@@ -44,12 +44,21 @@ export async function queuePromptEdits(
           eq(jobs.status, "queued"),
         ),
       )
-      .limit(1);
-    if (waiting) return { queued: true };
+      .limit(20);
+    // A waiting job with the same ask covers this one; a redraft or one prompt is its own ask.
+    if (waiting.some((job) => sameAsk(job.payload, payload))) return { queued: true };
     await enqueueJob({ projectId, kind: PROPOSE_PROMPT_EDITS_JOB, payload }, db);
     return { queued: true };
   } catch (err) {
     logger.error({ err, project_id: projectId }, "prompt_edits_queue_failed");
     return { queued: false };
   }
+}
+
+/** The same ask: the same redraft and prompt, whoever asked. */
+function sameAsk(waiting: unknown, payload: ProposePayload): boolean {
+  const other = (waiting ?? {}) as ProposePayload;
+  return (
+    (other.redraft ?? false) === (payload.redraft ?? false) && other.promptId === payload.promptId
+  );
 }

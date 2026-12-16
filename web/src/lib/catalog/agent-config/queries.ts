@@ -328,7 +328,14 @@ export async function publishPromptVersion(
         // The candidate's own row becomes the version it published: one row per version.
         await tx
           .update(promptVersions)
-          .set({ version: row.version, status: row.status, name: row.name, publishedAt: now })
+          // Dated by its publish: runs before it used the version it replaced.
+          .set({
+            version: row.version,
+            status: row.status,
+            name: row.name,
+            createdAt: now,
+            publishedAt: now,
+          })
           .where(and(eq(promptVersions.id, source.id), isNull(promptVersions.version)));
       } else {
         await keepVersion(tx, row, "restore", { baseVersion: source.version, by: input.actor });

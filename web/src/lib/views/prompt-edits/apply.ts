@@ -76,7 +76,8 @@ export async function publishPromptEdit(
     deps.db,
   );
   if (!result.ok) {
-    if (result.reason === "not_found") return notFound();
+    // Another publish of the same candidate won the race.
+    if (result.reason === "not_found") return conflict("This change is published already.");
     if (result.reason === "name_conflict") return conflict("Another live prompt has this name.");
     return {
       ok: false,
@@ -211,9 +212,9 @@ export async function openPromptEditPullRequest(
       );
     }
     const branch = `ratel/prompt-edit-${proposal.id.slice(0, 8)}`;
-    const content = found.content.replace(
-      found.text,
-      encodeLike(found.text, proposal.candidateText, proposal.baseText),
+    // A function replacer: the candidate's `$&` or `$$` stays as it is written.
+    const content = found.content.replace(found.text, () =>
+      encodeLike(found.text, proposal.candidateText as string, proposal.baseText),
     );
     await app.writeBranch(repository, {
       branch,

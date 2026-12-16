@@ -245,3 +245,29 @@ test("a candidate published by publish_prompt marks its proposal published, once
   );
   assert.equal(shipments.length, 1);
 });
+
+test("a candidate with $ patterns is written as is in the pull request", async () => {
+  const { db, proposal } = await drafted(
+    failedRuns(3, { agentKey: "billing" }),
+    fixedModel({
+      rationale: "Prices.",
+      edits: [
+        { find: "Never charge twice.", replace: "Never charge twice. Say $& and $' and $$ as is." },
+      ],
+    }),
+  );
+  const { app, writes } = fakeApp({
+    "billing/prompts.py": "SYSTEM = '''You bill customers.\nNever charge twice.'''\n",
+  });
+  const { deps: d } = deps(db, { github: { app, link: async () => LINK } });
+  const result = await openPromptEditPullRequest(
+    { projectId: PROJECT, proposalId: proposal.id, actor: "user-1" },
+    d,
+  );
+  assert.ok(result.ok);
+  const write = writes[0] as { files: Record<string, string> };
+  assert.equal(
+    write.files["billing/prompts.py"],
+    "SYSTEM = '''You bill customers.\nNever charge twice. Say $& and $' and $$ as is.'''\n",
+  );
+});

@@ -15,6 +15,7 @@ import {
   listModels,
   listPrompts,
   listPromptVersions,
+  promptTimelines,
   publishedConfig,
   publishedRevisions,
   publishPromptVersion,
@@ -262,6 +263,11 @@ test("a candidate is never served; publishing it makes the next version, and onl
       [false, 1, "create", null],
     ],
   );
+  // The version dates from its publish, not from its draft: a run between them used version 1.
+  const [timeline] = (await promptTimelines(PROJECT_ID, [created.row.id], db)).filter(
+    (row) => row.version === 2,
+  );
+  assert.ok((timeline?.createdAt.getTime() ?? 0) > candidate.row.createdAt.getTime());
   // Published once: a second publish of the same candidate is refused.
   assert.deepEqual(
     await publishPromptVersion(
