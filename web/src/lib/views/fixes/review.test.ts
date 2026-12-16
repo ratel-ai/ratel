@@ -365,3 +365,29 @@ test("a sandbox test wins over an eval of the same fix: it compares case by case
   });
   assert.equal(measuredEffect(merge, "month", measures)?.kind, "cases");
 });
+
+test("a test that compared no case, or an eval it could not trust, measured nothing", () => {
+  const merge = byId(model.open, "craft:c-merge");
+  const tally = { passed: 1, total: 2, passRate: 0.5, score: null };
+  const measures = testMeasures({
+    tests: {
+      [merge.id]: {
+        state: "done",
+        changed: { fixed: [], regressed: [] },
+        coverage: { compared: 0 },
+      },
+    },
+    evals: {
+      [merge.id]: {
+        state: "done",
+        verdict: "unreliable",
+        before: tally,
+        after: tally,
+        runs: 2,
+        finishedAt: null,
+        stale: false,
+      },
+    },
+  });
+  assert.equal(isTested(merge, measures), false);
+});

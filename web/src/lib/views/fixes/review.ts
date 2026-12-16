@@ -49,8 +49,11 @@ export type TestFacts = Pick<FixTestResult, "state"> & {
 
 const NO_MEASURES: TestMeasures = new Map();
 
-/** The verdicts of an eval that measured nothing: too few runs, or a change it cannot simulate. */
-const UNMEASURED = new Set(["too-few", "unsupported"]);
+/**
+ * The verdicts of an eval that measured nothing: too few runs, a change it cannot simulate, or a
+ * replay too far from the recorded path for its numbers to mean anything.
+ */
+const UNMEASURED = new Set(["too-few", "unsupported", "unreliable"]);
 
 /** One pin under a row's title; a click filters the list by it. */
 export interface RowPin {
@@ -87,9 +90,10 @@ export function splitByTest<T extends Pick<Fix, "id" | "source" | "detail" | "ga
 }
 
 /**
- * Each fix's finished sandbox test (`state = done`) or, without one, its finished eval with a
- * verdict that measured something. A running, refused or missing test, and an eval with too few
- * runs or that cannot simulate the change, measure nothing.
+ * Each fix's finished sandbox test (`state = done`) that compared at least one case or, without
+ * one, its finished eval with a verdict that measured something. A running, refused, missing or
+ * empty test, and an eval with too few runs, that cannot simulate the change or is unreliable,
+ * measure nothing.
  */
 export function testMeasures(input: {
   tests: Readonly<Record<string, TestFacts | null | undefined>>;
@@ -108,7 +112,7 @@ export function testMeasures(input: {
   }
   // A sandbox test compares case by case: it says more than the eval's pass counts.
   for (const [fixId, test] of Object.entries(input.tests)) {
-    if (test?.state !== "done") continue;
+    if (test?.state !== "done" || test.coverage.compared === 0) continue;
     out.set(fixId, {
       kind: "cases",
       fixed: test.changed.fixed.length,

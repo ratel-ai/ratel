@@ -52,14 +52,15 @@ fallback) but does not send it yet.
   carries system instructions or system messages and no `ratel.prompt.name`, ingest compares that
   text with the project's stored prompt texts: each version that went live and each candidate, under
   the prompt's name now. Each run of whitespace reads as one space, and a `{{name}}` variable reads
-  as any text. A version matches when its text is inside the system text; the longest match wins,
-  the most recent version of one prompt wins a tie, and the same longest text in two prompts is no
-  match. The span keeps `ratel.prompt.inferred_name`, `ratel.prompt.inferred_version` (or
+  as any text (also none). A version matches when its text is inside the system text; the longest
+  match wins, a published version wins a tie with a candidate, then the most recent version of one
+  prompt, and the same longest text in two prompts is no match. The span keeps `ratel.prompt.inferred_name`, `ratel.prompt.inferred_version` (or
   `ratel.prompt.inferred_candidate` for a candidate, which is never an active prompt) and
   `ratel.prompt.match = text`; never the text. So the match does not depend on `read_content`. The
   cost has a bound: a batch without system text reads nothing, a project's prompts are read at most
-  once a minute (also when it has none, and then nothing is compared), at most 500 texts, and only
-  the first 100,000 characters of a system text. Content that arrives later than its span (a log
+  once a minute (also when it has none, and then nothing is compared), at most 500 texts, each
+  distinct system text of a batch once and at most 20 of them, and only the first 100,000 characters
+  of a system text. Content that arrives later than its span (a log
   record joined after the span is stored) is not matched.
 - **Prompts in code** (`code_agents.prompts`) get a pull request on `ratel/prompt-edit-<id>`, never a
   publish. An open pull request is `applying`, never shipped. Without a linked repository, write

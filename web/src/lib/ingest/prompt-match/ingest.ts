@@ -6,6 +6,7 @@ import {
   matchPrompt,
   type PreparedCandidates,
   type PromptCandidate,
+  type PromptMatch,
   preparePromptCandidates,
 } from "./match";
 
@@ -17,7 +18,9 @@ import {
  * result is stored, so it does not depend on the project's content settings.
  *
  * The cost has a bound: a batch without system text reads nothing, a project's prompts are read at
- * most once per `TTL_MS` (also when it has none), and the matcher reads a bounded text. A span that
+ * most once per `TTL_MS` (also when it has none), the matcher reads a bounded text, and a batch
+ * compares each distinct system text once, at most `MAX_TEXTS_PER_BATCH` of them (a coding agent
+ * sends the same long system text on each call). A span that
  * names its version through the SDK (`ratel.prompt.name`) is left as it is: the SDK wins.
  */
 
@@ -33,6 +36,8 @@ export type PromptMatches = ReadonlyMap<string, AttrMap>;
 
 /** How long a project's prompts are kept before they are read again. */
 export const TTL_MS = 60_000;
+/** The distinct system texts one batch compares at most; the spans of the others get no match. */
+export const MAX_TEXTS_PER_BATCH = 20;
 /** The most projects kept: the oldest read goes first. */
 const MAX_PROJECTS = 1_000;
 
@@ -62,8 +67,13 @@ export function createPromptMatch(deps: PromptMatchDeps) {
       if (texts.length === 0) return out;
       const candidates = await candidatesOf(projectId);
       if (candidates.length === 0) return out;
+      const matched = new Map<string, PromptMatch | null>();
       for (const [spanId, text] of texts) {
-        const match = matchPrompt(text, candidates);
+        if (!matched.has(text)) {
+          if (matched.size >= MAX_TEXTS_PER_BATCH) continue;
+          matched.set(text, matchPrompt(text, candidates));
+        }
+        const match = matched.get(text);
         if (!match) continue;
         out.set(spanId, {
           [RATEL_PROMPT.inferredName]: match.name,

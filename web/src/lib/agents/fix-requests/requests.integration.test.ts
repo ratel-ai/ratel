@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { z } from "zod";
 import { createAgentCardsService } from "@/lib/agents/cards/core-service";
+import { memberActions } from "@/lib/agents/cards/domain";
 import { type CardStore, createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { buildRegistry, type McpOperation } from "@/lib/mcp/registry";
 import type { getDb } from "@/lib/platform/db/client";
@@ -224,6 +225,15 @@ test("dismissing a hand-off card leaves its request open: a rejection of its car
   assert.ok(rejected.ok);
   assert.equal(await rejectRequestOfCard(rejected.card, decideDeps()), null);
   assert.equal((await requests())[0]?.status, "open");
+});
+
+test("the posted hand-off card offers no reject on any surface: Dismiss is the member's own skip", async () => {
+  await addEvalRun(FIX_ID, "better");
+  await reconcileLive();
+  const [request] = await requests();
+  const card = await store.getCard(PROJECT, String(request?.card_id));
+  assert.ok(card);
+  assert.deepEqual(memberActions(card), ["accept", "skip", "defer"]);
 });
 
 test("approving on the panel resolves the request and its card once; a second decision conflicts", async () => {

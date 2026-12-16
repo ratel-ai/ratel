@@ -1,3 +1,4 @@
+import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
 import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
 
 /**
@@ -36,7 +37,7 @@ export function cardFace(
   >,
 ): CardFace {
   const has = (action: NeedsYouAction) => card.actions.includes(action);
-  if (isFixHandoff(card) && card.status === "open") {
+  if (isFixHandoff(card.action) && card.status === "open") {
     return {
       handoff: has("accept") ? (card.fix?.handoff ?? null) : null,
       badge: { label: "Hand it to your coding agent.", tone: "decide" },
@@ -56,13 +57,6 @@ export function cardFace(
     dismiss: has("reject") ? { action: "reject" } : has("skip") ? { action: "skip" } : null,
     notNow: has("defer"),
   };
-}
-
-/** Whether the card's call hands a fix to the person's coding agent (`decide_fix_request`). */
-export function isFixHandoff(card: Pick<NeedsYouCard, "action">): boolean {
-  return (
-    card.action?.operationId === "decide_fix_request" && card.action.params.outcome === "handed_off"
-  );
 }
 
 function badgeOf(card: Pick<NeedsYouCard, "kind" | "status">): CardFace["badge"] {

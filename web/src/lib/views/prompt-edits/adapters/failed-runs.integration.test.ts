@@ -44,6 +44,29 @@ test("each trace with a failed span is a failed run, with its agent, prompt and 
         name: "tool.refund",
         attributes: { "error.message": "Refund 12 was issued twice" },
       }),
+      // Two model calls at the same time, each matched by its text: one span's match, whole.
+      span({
+        trace_id: "t-fail",
+        span_id: "f",
+        parent_span_id: "b",
+        started_at: "2026-12-10 10:00:00.200000",
+        attributes: {
+          "ratel.prompt.inferred_name": "support-agent",
+          "ratel.prompt.inferred_version": "2",
+          "ratel.prompt.match": "text",
+        },
+      }),
+      span({
+        trace_id: "t-fail",
+        span_id: "g",
+        parent_span_id: "b",
+        started_at: "2026-12-10 10:00:00.200000",
+        attributes: {
+          "ratel.prompt.inferred_name": "billing",
+          "ratel.prompt.inferred_candidate": "cand-1",
+          "ratel.prompt.match": "text",
+        },
+      }),
       span({
         trace_id: "t-attrs",
         span_id: "d",
@@ -68,6 +91,12 @@ test("each trace with a failed span is a failed run, with its agent, prompt and 
     PROJECT,
     new Date("2026-12-01T00:00:00Z"),
     10,
+  );
+  const matched = runs.find((run) => run.traceId === "t-fail")?.matched;
+  assert.ok(
+    (matched?.name === "support-agent" && matched.version === 2 && matched.candidateId === null) ||
+      (matched?.name === "billing" && matched.version === null && matched.candidateId === "cand-1"),
+    JSON.stringify(matched),
   );
   assert.deepEqual(
     runs.map((run) => [run.traceId, run.agentKey, run.prompt, run.error]),
