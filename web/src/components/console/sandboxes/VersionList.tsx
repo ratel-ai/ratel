@@ -16,16 +16,18 @@ import { VersionCommit, VersionName } from "./VersionName";
  */
 export function VersionList({
   versions,
+  older = olderOfOriginIds(versions),
   chosenId,
   now,
   onChoose,
 }: {
   versions: readonly VersionRow[];
+  /** The versions named by their commit: by default `olderOfOriginIds` of `versions`. */
+  older?: ReadonlySet<string>;
   chosenId: string;
   now: string;
   onChoose: (versionId: string) => void;
 }) {
-  const older = olderOfOriginIds(versions);
   return (
     <div className="flex max-h-44 flex-col overflow-y-auto">
       {versions.map((candidate) => {

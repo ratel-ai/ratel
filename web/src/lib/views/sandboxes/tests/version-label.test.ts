@@ -196,3 +196,12 @@ test("older versions named by their commit stay distinct: a repeated commit show
   // Without the console rule (the MCP tools), each version keeps its branch.
   assert.equal(repeatedVersionIds(rows).size, 3);
 });
+
+test("a pull request is one origin, whether a push knows its branch or not", () => {
+  const rows = [
+    row("11111111", "aaaaaaa", { origin: origin({ pullRequest: 123 }) }),
+    row("22222222", "bbbbbbb", { origin: origin({ branch: "fix/refunds", pullRequest: 123 }) }),
+    row("33333333", "ccccccc", { origin: origin({ branch: "fix/refunds" }) }),
+  ];
+  assert.deepEqual([...olderOfOriginIds(rows)].sort(), [rows[1].id, rows[2].id].sort());
+});

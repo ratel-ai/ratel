@@ -69,6 +69,8 @@ export function SandboxPlayground({
   now: string;
 }) {
   const ready = versions.filter((version) => version.status === "ready");
+  // Over every push, not only the ready ones, so that a version has one name in each part here.
+  const older = olderOfOriginIds(versions);
   const presetVersion = ready.find((candidate) => candidate.id === preset?.versionId);
   const laneOf = (version: VersionRow | undefined, given?: Record<string, unknown>): Lane => ({
     versionId: version?.id ?? "",
@@ -317,6 +319,7 @@ export function SandboxPlayground({
                       lane={index as LaneIndex}
                       showLane={compare}
                       ready={ready}
+                      older={older}
                       version={version}
                       params={lane.params}
                       errors={lane.errors}

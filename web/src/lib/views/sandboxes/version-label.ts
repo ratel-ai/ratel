@@ -117,22 +117,24 @@ export function repeatedVersionIds(
 
 /**
  * The ids of the versions of a list, newest first, that are not the newest of their origin (the
- * same branch, else the same pull request): the console names them by their commit
+ * same branch or the same pull request): the console names them by their commit
  * (`versionLabel` with `byCommit`), so that a branch shows once, on its newest push.
  */
 export function olderOfOriginIds(versions: readonly VersionLabelInput[]): Set<string> {
+  // A push may know the branch, the pull request or both: either key ties it to its origin.
   const seen = new Set<string>();
   const older = new Set<string>();
   for (const version of versions) {
-    const key = originKey(version.origin ?? null);
-    if (!key) continue;
-    if (seen.has(key)) older.add(version.id);
-    seen.add(key);
+    const keys = originKeys(version.origin ?? null);
+    if (keys.some((key) => seen.has(key))) older.add(version.id);
+    for (const key of keys) seen.add(key);
   }
   return older;
 }
 
-function originKey(origin: VersionOrigin | null): string | null {
-  if (origin?.branch) return `branch:${origin.branch}`;
-  return origin?.pullRequest ? `pull_request:${origin.pullRequest}` : null;
+function originKeys(origin: VersionOrigin | null): string[] {
+  return [
+    origin?.branch ? `branch:${origin.branch}` : null,
+    origin?.pullRequest ? `pull_request:${origin.pullRequest}` : null,
+  ].filter((key) => key !== null);
 }

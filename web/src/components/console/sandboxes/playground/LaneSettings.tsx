@@ -13,11 +13,7 @@ import Link from "next/link";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { sandboxHref } from "@/lib/views/sandboxes/paths";
 import type { ParamDraft } from "@/lib/views/sandboxes/run-form";
-import {
-  olderOfOriginIds,
-  repeatedVersionIds,
-  versionLabel,
-} from "@/lib/views/sandboxes/version-label";
+import { repeatedVersionIds, versionLabel } from "@/lib/views/sandboxes/version-label";
 import { AddParams } from "../AddParams";
 import { ParamControl } from "../ParamControl";
 import { VersionList } from "../VersionList";
@@ -33,6 +29,7 @@ export function LaneSettings({
   lane,
   showLane,
   ready,
+  older,
   version,
   params,
   errors,
@@ -46,6 +43,8 @@ export function LaneSettings({
   lane: LaneIndex;
   showLane: boolean;
   ready: VersionRow[];
+  /** `olderOfOriginIds` over every version of the sandbox, so the lane names it as the replies do. */
+  older: ReadonlySet<string>;
   version: VersionRow;
   params: ParamDraft;
   errors: Record<string, string>;
@@ -63,7 +62,6 @@ export function LaneSettings({
     return value !== undefined && value !== fallback;
   });
   const failing = Object.keys(errors).length > 0;
-  const older = olderOfOriginIds(ready);
   const byCommit = older.has(version.id);
   const withId = repeatedVersionIds(ready, older).has(version.id);
   const name = showLane ? `Lane ${lane === 0 ? "A" : "B"}` : "Version and params";
@@ -109,7 +107,13 @@ export function LaneSettings({
         <div className="min-h-0 flex-1 overflow-y-auto">
           <fieldset className="flex flex-col px-1.5 py-1.5">
             <legend className="px-1.5 pt-1 pb-1.5 text-xs text-fg-subtle">Version</legend>
-            <VersionList versions={ready} chosenId={version.id} now={now} onChoose={onVersion} />
+            <VersionList
+              versions={ready}
+              older={older}
+              chosenId={version.id}
+              now={now}
+              onChoose={onVersion}
+            />
           </fieldset>
           <div className="flex flex-col gap-3 border-t border-line px-3 py-3">
             <h4 className="text-xs text-fg-subtle">Parameters</h4>
