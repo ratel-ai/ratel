@@ -541,7 +541,7 @@
       "checkConstraints": {
         "fix_requests_decision_check": {
           "name": "fix_requests_decision_check",
-          "value": "\"fix_requests\".\"decision\" in ('approve', 'input')"
+          "value": "\"fix_requests\".\"decision\" in ('approve', 'input', 'handoff')"
         },
         "fix_requests_status_check": {
           "name": "fix_requests_status_check",
@@ -553,7 +553,7 @@
         },
         "fix_requests_outcome_check": {
           "name": "fix_requests_outcome_check",
-          "value": "\"fix_requests\".\"outcome\" is null or \"fix_requests\".\"outcome\" in ('approved', 'rejected', 'input_given')"
+          "value": "\"fix_requests\".\"outcome\" is null or \"fix_requests\".\"outcome\" in ('approved', 'rejected', 'input_given', 'handed_off')"
         },
         "fix_requests_decided_via_check": {
           "name": "fix_requests_decided_via_check",

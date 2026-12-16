@@ -12,7 +12,9 @@
  *   the change, or runs to test it on. Keep this list small and explicit.
  * - `drafted` otherwise: the change exists and is not tested yet.
  *
- * A request to a person exists only for `ready` (approve the fix) and `blocked` (give input).
+ * A request to a person exists only for `ready` and `blocked` (give input). A ready fix that Ratel
+ * applies itself asks for an approval. Any other ready fix asks the person to hand it to their own
+ * coding agent (`handoff`): Ratel cannot apply it, so there is nothing to approve.
  */
 
 export type FixStage =
@@ -55,7 +57,10 @@ export type StageInput = {
   /** The fix's latest draft, when it has one. */
   draft: { id: string; status: DraftStatus } | null;
   evals: readonly EvalResult[];
-  /** A person approved the fix as it is now (a resolved request on the current key). */
+  /**
+   * A person approved the fix, or handed it to their coding agent, as it is now (a resolved request
+   * on the current key).
+   */
   approved: boolean;
   /** A shipment of the fix is recorded. */
   shipped: boolean;
@@ -92,7 +97,10 @@ export type Attention = { code: AttentionCode; text: string };
 
 export type StageResult = { stage: FixStage; attention: Attention[] };
 
-export type RequestDecision = "approve" | "input";
+export type RequestDecision = "approve" | "input" | "handoff";
+
+/** What a ready fix asks of a person: an approval (Ratel applies it) or a hand-off. */
+export type ReadyDecision = Extract<RequestDecision, "approve" | "handoff">;
 
 export type RequestNeed = { decision: RequestDecision; question: string };
 
@@ -113,6 +121,13 @@ const TEXT: Record<AttentionCode, string> = {
     "The live prompt changed since this draft. Draft the change again on the live version.",
   apply_blocked: "The change cannot be applied.",
 };
+
+/**
+ * The sources of the fixes that Ratel applies itself once a person approves them: a prompt edit
+ * (RTL-2303), published as a Catalog version or opened as a pull request on an explicit act. Every
+ * other ready fix goes to the person's coding agent.
+ */
+const APPLIED_BY_RATEL: ReadonlySet<string> = new Set<string>(["prompt"]);
 
 const NO_GAIN = new Set(["same", "worse", "unreliable"]);
 const NEEDS_RUNS = new Set(["too-few"]);
@@ -162,8 +177,23 @@ export function fixStage(input: StageInput): StageResult {
   return { stage: "ready", attention: [] };
 }
 
-/** What a person must decide about the fix now; null when the work goes on without one. */
-export function requestNeed(result: StageResult): RequestNeed | null {
+/** What a ready fix of this source asks: `approve` when Ratel applies it, else `handoff`. */
+export function readyDecisionOf(source: string): ReadyDecision {
+  return APPLIED_BY_RATEL.has(source) ? "approve" : "handoff";
+}
+
+/**
+ * What a person must decide about the fix now; null when the work goes on without one. `ready`
+ * says what a ready fix asks (`readyDecisionOf`).
+ */
+export function requestNeed(result: StageResult, ready: ReadyDecision): RequestNeed | null {
+  if (result.stage === "ready" && ready === "handoff") {
+    return {
+      decision: "handoff",
+      question:
+        "The evals say this fix is better. Hand it to your coding agent: copy its prompt into Claude Code, Cursor or another coding agent.",
+    };
+  }
   if (result.stage === "ready") {
     return {
       decision: "approve",
