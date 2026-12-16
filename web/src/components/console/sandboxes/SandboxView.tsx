@@ -21,6 +21,7 @@ import { SandboxVersions } from "./SandboxVersions";
 import { ProblemsCallout } from "./sandbox-status";
 import { VersionConfiguration } from "./VersionConfiguration";
 import { VersionPicker } from "./VersionPicker";
+import { VersionSourceProvider } from "./version-source";
 
 const REFRESH_MS = 3_000;
 
@@ -71,55 +72,57 @@ export function SandboxView({
   }, [building, router]);
 
   return (
-    <Page>
-      <PageHeader
-        title={model.name}
-        crumbs={[{ label: "Sandboxes", href: sandboxesHref(model.projectId) }]}
-        tabs={
-          <TabNav
-            label="Sandbox sections"
-            tabs={SECTIONS.filter(({ section: tab }) => github || tab !== "pull-requests").map(
-              ({ section: tab, label }) => ({
-                href: sandboxHref(model.projectId, model.name, tab),
-                label,
-                exact: tab === "playground",
-              }),
-            )}
-          />
-        }
-      />
-      <PageBody wide>
-        <ProblemsCallout model={model} />
-        {section === "playground" ? (
-          <SandboxPlayground
-            projectId={model.projectId}
-            versions={model.versions}
-            runs={model.runs}
-            preset={preset}
-            canSaveCases={canSaveCases}
-            configured={model.configured}
-            now={now}
-          />
-        ) : null}
-        {section === "pull-requests" && github ? (
-          <PullRequestChecks repositories={github.repositories} checks={github.checks} />
-        ) : null}
-        {section === "versions" && github?.build ? (
-          <SandboxBuilds
-            projectId={model.projectId}
-            agents={[github.build]}
-            restricted={github.restricted}
-          />
-        ) : null}
-        {section === "versions" ? (
-          <SandboxVersions projectId={model.projectId} versions={model.versions} now={now} />
-        ) : null}
-        {section === "secrets" ? <SandboxSecrets model={model} now={now} /> : null}
-        {section === "configuration" ? (
-          <Configuration model={model} versionId={configurationVersionId} now={now} />
-        ) : null}
-      </PageBody>
-    </Page>
+    <VersionSourceProvider on={model.versionSource}>
+      <Page>
+        <PageHeader
+          title={model.name}
+          crumbs={[{ label: "Sandboxes", href: sandboxesHref(model.projectId) }]}
+          tabs={
+            <TabNav
+              label="Sandbox sections"
+              tabs={SECTIONS.filter(({ section: tab }) => github || tab !== "pull-requests").map(
+                ({ section: tab, label }) => ({
+                  href: sandboxHref(model.projectId, model.name, tab),
+                  label,
+                  exact: tab === "playground",
+                }),
+              )}
+            />
+          }
+        />
+        <PageBody wide>
+          <ProblemsCallout model={model} />
+          {section === "playground" ? (
+            <SandboxPlayground
+              projectId={model.projectId}
+              versions={model.versions}
+              runs={model.runs}
+              preset={preset}
+              canSaveCases={canSaveCases}
+              configured={model.configured}
+              now={now}
+            />
+          ) : null}
+          {section === "pull-requests" && github ? (
+            <PullRequestChecks repositories={github.repositories} checks={github.checks} />
+          ) : null}
+          {section === "versions" && github?.build ? (
+            <SandboxBuilds
+              projectId={model.projectId}
+              agents={[github.build]}
+              restricted={github.restricted}
+            />
+          ) : null}
+          {section === "versions" ? (
+            <SandboxVersions projectId={model.projectId} versions={model.versions} now={now} />
+          ) : null}
+          {section === "secrets" ? <SandboxSecrets model={model} now={now} /> : null}
+          {section === "configuration" ? (
+            <Configuration model={model} versionId={configurationVersionId} now={now} />
+          ) : null}
+        </PageBody>
+      </Page>
+    </VersionSourceProvider>
   );
 }
 

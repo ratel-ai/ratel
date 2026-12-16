@@ -41,6 +41,10 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   `playground-lanes.png` (lane B on the branch version) and, at 390 px wide,
   `playground-lanes-narrow.png` and `playground-version-list-narrow.png`. No provider runs: a new
   message cannot start, and the reply is a seeded run.
+  `--sandbox` sets `FF_SANDBOX_VERSION_SOURCE=1`. With `VERIFY_VERSION_SOURCE=0` it runs with that
+  switch off: `sandbox_list` must give no `label` or `origin`, and the Playground must name each
+  version by its short commit and id, as before the switch (`playground-flag-off.png`,
+  `playground-version-list-flag-off.png`).
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
 
 The script does these steps. Each step waits for a condition, never for a fixed time:

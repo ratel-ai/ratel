@@ -41,6 +41,15 @@ organization do not run the server.
 
 ## The origin of a version
 
+Behind the switch `sandboxVersionSource` (`FF_SANDBOX_VERSION_SOURCE`, `flags.sandboxVersionSource`),
+off by default; `gate.ts` `versionSourceEnabled` reads it per project. Off, Ratel works as before the
+switch: a push and a build store no branch, pull request or title on the version or the build
+(a build keeps its pull request number, as before), the console names each version by its short
+commit and id, and `sandbox_list` and `sandbox_get_version` give no `label` and no `origin`. The
+columns of migration 0155 stay, null. Remove the switch once it has been on in production with no
+issues: the cleanup PR deletes the off path (the `versionSource` deps, `version-source.tsx` of the
+console) and its tests.
+
 A version keeps the branch and the pull request of its commit when its push or its build named them
 (`domain/origin.ts`, columns `git_branch`, `git_pull_request` and `git_pull_request_title` of
 `sandbox_versions`, migration 0155). Ratel never looks them up from the commit: one commit can be on

@@ -10,7 +10,7 @@ import { NounIcon } from "@ratel/design-system/entity";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import type { ReactNode } from "react";
-import { Cell, type CellOptions, isNumeric, Redacted } from "./cells";
+import { Cell, type CellOptions, fieldValue, isNumeric, Redacted } from "./cells";
 import { type ColumnConfig, type DetailConfig, type FieldConfig, getPath } from "./config";
 import { formatValue } from "./format";
 import type { ToolSuccess } from "./state";
@@ -26,14 +26,16 @@ function Fields({
 }) {
   return (
     <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2 text-ui">
-      {fields.map((field) => (
-        <div key={field.key} className="contents">
-          <dt className="text-fg-subtle">{field.label}</dt>
-          <dd className="min-w-0 text-fg tabular-nums">
-            <Cell field={field} source={source} options={{ context: "detail", withheld }} />
-          </dd>
-        </div>
-      ))}
+      {fields
+        .filter((field) => !field.optional || fieldValue(field, source) !== undefined)
+        .map((field) => (
+          <div key={field.key} className="contents">
+            <dt className="text-fg-subtle">{field.label}</dt>
+            <dd className="min-w-0 text-fg tabular-nums">
+              <Cell field={field} source={source} options={{ context: "detail", withheld }} />
+            </dd>
+          </div>
+        ))}
     </dl>
   );
 }

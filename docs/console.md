@@ -52,6 +52,7 @@ Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools ar
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
 | Isometric Overview map (`isometricMap`) | `FF_ISOMETRIC_MAP` | on | Nothing. A repository plate needs a linked GitHub repository, and eval chips need eval runs |
+| Sandbox version source (`sandboxVersionSource`) | `FF_SANDBOX_VERSION_SOURCE` | experimental | `evals`. A version names its pull request or branch only when its push (`ratel push --ci`) or its build recorded them |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 

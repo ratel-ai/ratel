@@ -53,6 +53,11 @@ export type SourceBuildDeps = {
   /** Queues the job of a source build. */
   queue(projectId: string, buildId: string): Promise<void>;
   /**
+   * The `sandboxVersionSource` switch (`sandboxes/gate.ts`): off, the build keeps no branch or
+   * title and its version no origin, as before the switch.
+   */
+  versionSource(projectId: string): Promise<boolean>;
+  /**
    * Called once the build ended (ready or failed): it queues again the pull request checks that
    * wait for the image of its commit. A failure is logged.
    */
@@ -85,10 +90,11 @@ const logger = getLogger("repositories/source-build");
  */
 export async function startSourceBuild(
   input: StartSourceBuildInput,
-  deps: Pick<SourceBuildDeps, "builds" | "reusable" | "queue">,
+  deps: Pick<SourceBuildDeps, "builds" | "reusable" | "queue" | "versionSource">,
 ): Promise<{ build: SandboxBuild; reused: boolean }> {
   const existing = await deps.reusable(input.codeAgentId, input.commitSha);
   if (existing) return { build: existing, reused: true };
+  const source = await deps.versionSource(input.projectId);
   let build: SandboxBuild;
   try {
     build = await deps.builds.create({
@@ -97,8 +103,8 @@ export async function startSourceBuild(
       commitSha: input.commitSha,
       trigger: input.trigger,
       pullRequest: input.pullRequest ?? null,
-      branch: input.branch ?? null,
-      pullRequestTitle: input.pullRequestTitle ?? null,
+      branch: source ? (input.branch ?? null) : null,
+      pullRequestTitle: source ? (input.pullRequestTitle ?? null) : null,
       state: "queued",
       reason: null,
       kind: "source",
@@ -236,11 +242,13 @@ async function buildVersion(
       image: null,
       git: { commit: commitSha, dirty: false },
       // What the event that started the build named, read with the rules of a push.
-      origin: buildOriginOf({
-        branch: build.branch ?? null,
-        pullRequest: build.pullRequest,
-        pullRequestTitle: build.pullRequestTitle ?? null,
-      }),
+      origin: !(await deps.versionSource(projectId))
+        ? null
+        : buildOriginOf({
+            branch: build.branch ?? null,
+            pullRequest: build.pullRequest,
+            pullRequestTitle: build.pullRequestTitle ?? null,
+          }),
       bundle,
       source: "ratel_build",
     },

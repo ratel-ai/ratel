@@ -18,7 +18,9 @@
 #   --sandbox    also seed the sandbox `support-bot` (versions of a pull request, a branch, a commit
 #                and a dirty commit, a repeat of the first and the last, two runs), call
 #                sandbox_list, and screenshot the Playground:
-#                the version list, a reply, two compared lanes and a narrow screen (FF_EVALS=1)
+#                the version list, a reply, two compared lanes and a narrow screen (FF_EVALS=1,
+#                FF_SANDBOX_VERSION_SOURCE=1). VERIFY_VERSION_SOURCE=0 runs it with that switch off:
+#                sandbox_list has no label and the Playground names versions by commit, as before
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
 #   VERIFY_RQL   the RQL text to run (default: traces by has_error)
 set -euo pipefail
@@ -197,6 +199,9 @@ if [[ $SANDBOX == 1 ]]; then
   # Sandboxes are behind the `evals` switch. No provider: the Playground shows the versions and
   # the runs, and a new message cannot start.
   export FF_EVALS=1
+  # The source of a version (its pull request or branch) is behind its own switch.
+  SOURCE="${VERIFY_VERSION_SOURCE:-1}"
+  export FF_SANDBOX_VERSION_SOURCE="$SOURCE"
   SANDBOX_NAME=$(cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/seed-sandbox.mts" "$SLUG" 2>>"$OUT/seed-sandbox.log" | tail -1)
   [[ $SANDBOX_NAME == support-bot ]] || fail "no sandbox seeded (see $OUT/seed-sandbox.log)"
   ok "sandbox $SANDBOX_NAME: 6 ready versions (2 repeats), 2 runs"
@@ -240,7 +245,14 @@ jq -r '.data | "    " + ([.columns[].name] | join("  |  ")), (.rows[] | "    " +
 [[ $(jq '.data.rows | length' "$OUT/mcp-run_rql.json") -gt 0 ]] || fail "run_rql returned no rows"
 ok "run_rql"
 
-if [[ $SANDBOX == 1 ]]; then
+if [[ $SANDBOX == 1 && $SOURCE == 0 ]]; then
+  echo "  sandbox_list {} (FF_SANDBOX_VERSION_SOURCE=0)"
+  mcp_call sandbox_list '{}'
+  jq -r '.data.sandboxes[].versions[] | "    \(.commit)"' "$OUT/mcp-sandbox_list.json"
+  [[ $(jq '[.data.sandboxes[].versions[] | has("label") or has("origin")] | any' "$OUT/mcp-sandbox_list.json") == false ]] ||
+    fail "sandbox_list gives a label or an origin with the switch off"
+  ok "sandbox_list, switch off: commit only"
+elif [[ $SANDBOX == 1 ]]; then
   echo "  sandbox_list {}"
   mcp_call sandbox_list '{}'
   jq -r '.data.sandboxes[].versions[] | "    \(.label)"' "$OUT/mcp-sandbox_list.json"
@@ -292,7 +304,20 @@ ab wait --text "Timeline" >/dev/null || fail "trace page shows no timeline"
 ab screenshot "$OUT/trace.png" >/dev/null || fail "trace screenshot"
 ok "trace $TRACE_ID -> $OUT/trace.png"
 
-if [[ $SANDBOX == 1 ]]; then
+if [[ $SANDBOX == 1 && $SOURCE == 0 ]]; then
+  # The switch off: the Playground names each version by its short commit and id, as before.
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME" >/dev/null ||
+    fail "open playground"
+  ab wait '[aria-label^="Version and params: "]' >/dev/null || fail "the playground shows no lane"
+  ab screenshot "$OUT/playground-flag-off.png" >/dev/null || fail "playground screenshot"
+  ab click '[aria-label^="Version and params"]' >/dev/null || fail "open the lane"
+  ab wait 'button[aria-pressed]' >/dev/null || fail "the version list does not open"
+  ab screenshot "$OUT/playground-version-list-flag-off.png" >/dev/null || fail "list screenshot"
+  [[ $(ab get text body) != *"Never refund"* && $(ab get text body) != *"feat/faster-order-lookup"* ]] ||
+    fail "the Playground names a pull request or a branch with the switch off"
+  ab press Escape >/dev/null
+  ok "Playground, switch off: commit and id only -> $OUT/playground-*-flag-off.png"
+elif [[ $SANDBOX == 1 ]]; then
   # The Playground names each version by its pull request or branch, then its commit.
   ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME" >/dev/null ||
     fail "open playground"

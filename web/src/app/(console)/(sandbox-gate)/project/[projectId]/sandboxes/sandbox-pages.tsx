@@ -39,7 +39,7 @@ import {
   sandboxProviderConfigured,
   sandboxProviderKind,
 } from "@/lib/views/sandboxes/adapters/provider-from-env";
-import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
+import { sandboxesEnabledForProject, versionSourceEnabled } from "@/lib/views/sandboxes/gate";
 import {
   configurationProblems,
   loadSandboxDetail,
@@ -111,6 +111,7 @@ export async function sandboxSectionPage(
         versions: createDrizzleVersionStore(db),
         secrets: createDrizzleSecretStore(db),
         runs: createDrizzleRunStore(db),
+        versionSource: (projectId) => versionSourceEnabled(projectId),
       }),
     { attributes: { "project.id": project.id } },
   );

@@ -12,6 +12,7 @@ import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { sandboxHref } from "@/lib/views/sandboxes/paths";
 import { VERSION_STATUS } from "./sandbox-status";
 import { VersionName } from "./VersionName";
+import { useVersionSource } from "./version-source";
 
 /** Each pushed version with its commit and its build state, the newest first. */
 export function SandboxVersions({
@@ -81,6 +82,7 @@ function VersionItem({
 }) {
   const [open, setOpen] = useState(false);
   const status = VERSION_STATUS[version.status];
+  const source = useVersionSource();
   const { spec, smoke } = version;
   const logs = [
     smoke?.logs ? { key: "smoke", label: "Smoke check", text: smoke.logs } : null,
@@ -94,14 +96,20 @@ function VersionItem({
       <div className="grid grid-cols-[minmax(0,1fr)_auto_4.5rem] items-center gap-x-4 gap-y-2 px-4 py-3 @3xl:grid-cols-[minmax(0,1fr)_6.5rem_minmax(0,12rem)_6rem_4.5rem] @3xl:gap-y-1">
         <div className="col-span-2 flex min-w-0 flex-col gap-0.5 @3xl:col-span-1">
           <span className="flex min-w-0 items-baseline gap-2">
-            {version.commit || version.origin ? (
+            {source && (version.commit || version.origin) ? (
               <VersionName version={version} className="text-ui" />
             ) : (
-              <span className="font-mono text-ui text-fg">No commit</span>
+              <code className="font-mono text-ui text-fg" title={version.commit ?? undefined}>
+                {version.commit ? version.commit.slice(0, 7) : "No commit"}
+              </code>
             )}
-            {newest ? <span className="shrink-0 text-xs text-fg-subtle">newest</span> : null}
+            {newest ? (
+              <span className={cn("text-xs text-fg-subtle", source && "shrink-0")}>newest</span>
+            ) : null}
             {version.dirty ? (
-              <span className="shrink-0 text-xs text-warning">uncommitted changes</span>
+              <span className={cn("text-xs text-warning", source && "shrink-0")}>
+                uncommitted changes
+              </span>
             ) : null}
           </span>
           <code className="truncate font-mono text-xs text-fg-faint" title={version.id}>

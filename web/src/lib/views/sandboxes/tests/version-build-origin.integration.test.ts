@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createDrizzleRunStore } from "../adapters/drizzle-run-store";
+import { createDrizzleSecretStore } from "../adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "../adapters/drizzle-version-store";
 import type { VersionOrigin } from "../domain/origin";
+import { loadSandboxDetail } from "../page-model";
 import {
   bundleInfo,
   CONFIG,
@@ -69,7 +72,17 @@ async function setup() {
       ],
     );
   };
-  return { versions, push, build };
+  const page = (versionSource: boolean) =>
+    loadSandboxDetail(PROJECT_ID, CONFIG.name, true, {
+      configured: () => true,
+      problems: () => [],
+      choices: () => [],
+      versions,
+      runs: createDrizzleRunStore(db),
+      secrets: createDrizzleSecretStore(db),
+      versionSource: async () => versionSource,
+    });
+  return { versions, push, build, page };
 }
 
 test("a version with no origin of its own shows the pull request of the build that made it", async () => {
@@ -118,4 +131,16 @@ test("a build of another project never names a version, even with the same commi
     [null],
   );
   assert.deepEqual((await t.versions.get(OTHER_PROJECT_ID, theirs))?.origin?.pullRequest, 8);
+});
+
+test("the build's origin shows only with the version source switch on", async () => {
+  const t = await setup();
+  const built = await t.push(PROJECT_ID);
+  await t.build(PROJECT_ID, built, { branch: "fix/x", title: "Fix X" });
+  assert.deepEqual((await t.page(true))?.versions[0]?.origin, {
+    branch: "fix/x",
+    pullRequest: 12,
+    pullRequestTitle: "Fix X",
+  });
+  assert.equal((await t.page(false))?.versions[0]?.origin, null);
 });
