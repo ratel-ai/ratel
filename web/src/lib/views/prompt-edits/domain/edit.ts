@@ -50,7 +50,10 @@ export function applyEdits(base: string, edits: readonly PromptEdit[]): EditResu
   text += base.slice(at);
   if (text === base) return { ok: false, reason: "The draft changes nothing." };
   if (removed > Math.max(base.length, 1) * MAX_REMOVED_SHARE || added > MAX_ADDED)
-    return { ok: false, reason: "The draft rewrites most of the prompt: it is not a minimal change." };
+    return {
+      ok: false,
+      reason: "The draft rewrites most of the prompt: it is not a minimal change.",
+    };
   return { ok: true, text };
 }
 
@@ -64,7 +67,8 @@ export function diffLines(before: string, after: string): DiffRow[] {
   const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      lcs[i]![j] = a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+      lcs[i]![j] =
+        a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
     }
   }
   const rows: DiffRow[] = [];

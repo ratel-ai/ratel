@@ -177,7 +177,11 @@ async function draftGroup(
     if (!applied.ok) {
       await updateProposal(
         row.id,
-        { status: "failed", summary: `The draft could not be applied: ${applied.reason}`, spendUsd: spend },
+        {
+          status: "failed",
+          summary: `The draft could not be applied: ${applied.reason}`,
+          spendUsd: spend,
+        },
         deps.db,
       );
       return "failed";

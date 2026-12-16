@@ -110,7 +110,9 @@ test("a code agent's one prompt is the active prompt of its runs", () => {
   // Two prompts in the agent: which one ran is not known.
   const two = {
     ...catalog,
-    code: [{ ...catalog.code[0]!, prompts: [...catalog.code[0]!.prompts, { name: "B", text: "b" }] }],
+    code: [
+      { ...catalog.code[0]!, prompts: [...catalog.code[0]!.prompts, { name: "B", text: "b" }] },
+    ],
   };
   assert.equal(activePromptOf(run({ agentKey: "billing" }), two), null);
 });

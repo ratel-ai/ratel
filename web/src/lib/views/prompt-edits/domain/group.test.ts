@@ -5,7 +5,9 @@ import { failurePattern, groupFailures } from "./group";
 
 test("a failure pattern drops the parts that change from run to run", () => {
   assert.equal(
-    failurePattern('Refund 4f1c2a9e-1111-4111-8111-111111111111 failed: order "A-1234" was refunded twice at 12:01'),
+    failurePattern(
+      'Refund 4f1c2a9e-1111-4111-8111-111111111111 failed: order "A-1234" was refunded twice at 12:01',
+    ),
     "refund <id> failed: order <text> was refunded twice at <n>:<n>",
   );
   assert.equal(failurePattern("   "), "the run failed");
@@ -41,14 +43,22 @@ test("failures group by the exact prompt version and pattern, biggest first, wit
   const resolve = (run: FailedRun) => (run.traceId.startsWith("b") ? V3 : V2);
   const groups = groupFailures(all, resolve, { minRuns: 3 });
   assert.deepEqual(
-    groups.map((group) => [group.prompt.version, group.pattern, group.traceIds.length, group.verified]),
+    groups.map((group) => [
+      group.prompt.version,
+      group.pattern,
+      group.traceIds.length,
+      group.verified,
+    ]),
     [
       [2, "refund <n> failed twice", 4, false],
       [3, "refund <n> failed twice", 3, true],
     ],
   );
   // Runs without an active prompt are left out.
-  assert.deepEqual(groupFailures(all, () => null, { minRuns: 1 }), []);
+  assert.deepEqual(
+    groupFailures(all, () => null, { minRuns: 1 }),
+    [],
+  );
 });
 
 test("a group keeps at most the sample cap of trace ids and errors, and counts every run", () => {

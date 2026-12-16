@@ -120,10 +120,7 @@ export const promptVersions = pgTable(
       "prompt_versions_source_check",
       sql`${t.source} in ('create', 'edit', 'publish', 'archive', 'restore', 'proposal', 'backfill')`,
     ),
-    check(
-      "prompt_versions_candidate_check",
-      sql`(${t.version} is null) = (${t.status} is null)`,
-    ),
+    check("prompt_versions_candidate_check", sql`(${t.version} is null) = (${t.status} is null)`),
   ],
 );
 

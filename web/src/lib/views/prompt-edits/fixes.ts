@@ -76,7 +76,8 @@ function factsOf(row: ShownProposal): PromptFixFacts {
     versionKey: versionKeyOf(row),
     baseMoved: baseMoved(row),
     pullRequestOpen: row.status === "pr_open",
-    blockedReason: row.status === "blocked" ? (row.blockedReason ?? "The change is blocked.") : null,
+    blockedReason:
+      row.status === "blocked" ? (row.blockedReason ?? "The change is blocked.") : null,
     budgetRefused: row.status === "budget_refused",
   };
 }
@@ -128,9 +129,7 @@ function fixOf(projectId: string, row: ShownProposal): Fix {
     liveVersion: row.liveVersion,
     candidateId: row.candidateId,
     candidateText: row.candidateText,
-    candidateLabel: row.publishedVersion
-      ? `v${row.publishedVersion}`
-      : `candidate on ${baseLabel}`,
+    candidateLabel: row.publishedVersion ? `v${row.publishedVersion}` : `candidate on ${baseLabel}`,
     summary: row.summary,
     pattern: row.pattern,
     evidence: {
@@ -147,7 +146,11 @@ function fixOf(projectId: string, row: ShownProposal): Fix {
     blockedReason: facts.blockedReason,
     prUrl: row.prUrl,
     publishedVersion: row.publishedVersion,
-    restoreVersion: catalog && row.status === "published" ? Number(row.baseVersion) : null,
+    // Restore stays while the published version is the live one; after that, the prompt's history.
+    restoreVersion:
+      catalog && row.status === "published" && String(row.liveVersion) === row.publishedVersion
+        ? Number(row.baseVersion)
+        : null,
     versionKey: facts.versionKey,
   };
   const why = `${failedRuns} failed ${failedRuns === 1 ? "run" : "runs"} with ${row.promptName} ${baseLabel}: ${row.pattern}`;
@@ -173,7 +176,9 @@ function fixOf(projectId: string, row: ShownProposal): Fix {
       dismiss: false,
       revert: false,
       catalogHref: detail.promptHref,
-      copy: row.candidateText ? { label: "Copy the proposed prompt", text: row.candidateText } : null,
+      copy: row.candidateText
+        ? { label: "Copy the proposed prompt", text: row.candidateText }
+        : null,
       descriptionHref: null,
     },
     detail,

@@ -66,7 +66,10 @@ export function groupFailures(
   }
   return [...groups.values()]
     .filter((group) => group.count >= options.minRuns)
-    .map((group) => ({ ...group, prompt: { ...group.prompt, verified: group.verified } as ActivePrompt }))
+    .map((group) => ({
+      ...group,
+      prompt: { ...group.prompt, verified: group.verified } as ActivePrompt,
+    }))
     .sort((a, b) => b.count - a.count);
 }
 

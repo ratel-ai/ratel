@@ -85,7 +85,9 @@ test("a code agent's prompt gets a candidate text with no Catalog version", asyn
   const { db } = await setupPromptEdits();
   const model = fixedModel({
     rationale: "It charges twice.",
-    edits: [{ find: "Never charge twice.", replace: "Never charge twice. Check past charges first." }],
+    edits: [
+      { find: "Never charge twice.", replace: "Never charge twice. Check past charges first." },
+    ],
   });
   await proposePromptEdits(
     PROJECT,
@@ -96,7 +98,10 @@ test("a code agent's prompt gets a candidate text with no Catalog version", asyn
   assert.equal(row?.codeAgentId, CODE_AGENT);
   assert.equal(row?.baseVersion, "abc1234def");
   assert.equal(row?.candidateId, null);
-  assert.equal(row?.candidateText, "You bill customers.\nNever charge twice. Check past charges first.");
+  assert.equal(
+    row?.candidateText,
+    "You bill customers.\nNever charge twice. Check past charges first.",
+  );
 });
 
 test("a spent daily budget refuses the draft and calls no model", async () => {
@@ -123,6 +128,9 @@ test("a draft whose change cannot be applied fails, and a later run drafts it ag
   assert.equal(report.drafted, 1);
   const rows = await db.select().from(promptEditProposals);
   assert.deepEqual(rows.map((row) => row.status).sort(), ["ready", "superseded"]);
-  const [old] = await db.select().from(promptEditProposals).where(eq(promptEditProposals.id, failed!.id));
+  const [old] = await db
+    .select()
+    .from(promptEditProposals)
+    .where(eq(promptEditProposals.id, failed!.id));
   assert.equal(old?.status, "superseded");
 });

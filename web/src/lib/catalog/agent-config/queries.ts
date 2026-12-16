@@ -352,9 +352,7 @@ async function sourceVersion(
     const [row] = await tx
       .select()
       .from(promptVersions)
-      .where(
-        and(scope, eq(promptVersions.id, input.candidateId), isNull(promptVersions.version)),
-      )
+      .where(and(scope, eq(promptVersions.id, input.candidateId), isNull(promptVersions.version)))
       .limit(1);
     return row ?? null;
   }

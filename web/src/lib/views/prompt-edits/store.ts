@@ -116,8 +116,7 @@ export async function openProposal(
 /** Whether an open proposal may be replaced by a new draft: it holds no change in flight. */
 export function replaceable(row: PromptEditProposalRow, now: Date): boolean {
   if (row.status === "failed" || row.status === "budget_refused") return true;
-  if (row.status === "drafting")
-    return row.updatedAt.getTime() < now.getTime() - STALE_DRAFT_MS;
+  if (row.status === "drafting") return row.updatedAt.getTime() < now.getTime() - STALE_DRAFT_MS;
   return false;
 }
 
@@ -222,10 +221,7 @@ export async function promptEditSpendSince(
     .where(
       and(
         sql`${projects.organizationId} = (select ${projects.organizationId} from ${projects} where ${projects.id} = ${projectId})`,
-        or(
-          gte(promptEditProposals.createdAt, since),
-          eq(promptEditProposals.status, "drafting"),
-        ),
+        or(gte(promptEditProposals.createdAt, since), eq(promptEditProposals.status, "drafting")),
         notInArray(promptEditProposals.status, ["budget_refused"]),
       ),
     );

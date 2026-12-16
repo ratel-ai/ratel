@@ -6,8 +6,13 @@ const BASE = "You help customers.\nNever refund twice.\nBe brief.";
 
 test("an edit replaces text that occurs exactly once", () => {
   assert.deepEqual(
-    applyEdits(BASE, [{ find: "Be brief.", replace: "Be brief. Check the order's refunds first." }]),
-    { ok: true, text: "You help customers.\nNever refund twice.\nBe brief. Check the order's refunds first." },
+    applyEdits(BASE, [
+      { find: "Be brief.", replace: "Be brief. Check the order's refunds first." },
+    ]),
+    {
+      ok: true,
+      text: "You help customers.\nNever refund twice.\nBe brief. Check the order's refunds first.",
+    },
   );
 });
 
@@ -40,7 +45,10 @@ test("the line diff rebuilds both texts (property, 500 seeded random pairs)", ()
     return seed / 2_147_483_648;
   };
   const text = () =>
-    Array.from({ length: Math.floor(next() * 12) }, () => ["a", "b", "c", "d", ""][Math.floor(next() * 5)]).join("\n");
+    Array.from(
+      { length: Math.floor(next() * 12) },
+      () => ["a", "b", "c", "d", ""][Math.floor(next() * 5)],
+    ).join("\n");
   for (let i = 0; i < 500; i++) {
     const before = text();
     const after = text();

@@ -47,7 +47,11 @@ async function blockedProposal() {
   });
   const [row] = await setup.db.select().from(promptEditProposals);
   // A blocked fix asks a person for input: one open request.
-  await updateProposal(row!.id, { status: "blocked", blockedReason: "Link the repository." }, setup.db);
+  await updateProposal(
+    row!.id,
+    { status: "blocked", blockedReason: "Link the repository." },
+    setup.db,
+  );
   return { ...setup, proposal: row! };
 }
 

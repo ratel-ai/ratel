@@ -124,7 +124,10 @@ export function fixStage(input: StageInput): StageResult {
   if (input.shipped) return { stage: input.measuring ? "measuring" : "shipped", attention: [] };
   if (input.approved || input.prompt?.pullRequestOpen) return { stage: "applying", attention: [] };
   if (input.prompt?.blockedReason) {
-    return { stage: "blocked", attention: [{ code: "apply_blocked", text: input.prompt.blockedReason }] };
+    return {
+      stage: "blocked",
+      attention: [{ code: "apply_blocked", text: input.prompt.blockedReason }],
+    };
   }
   if (input.prompt?.budgetRefused) return { stage: "blocked", attention: [say("draft_budget")] };
   if (input.prompt?.baseMoved) return { stage: "revising", attention: [say("prompt_base_moved")] };
