@@ -112,6 +112,9 @@ test("a window's findings are written once, with their counts", async () => {
       tool_action_changed: 0,
       unknown_reference: 1,
       value_not_allowed: 0,
+      wrong_reference: 0,
+      reply_contradicts_result: 0,
+      corrected_by_person: 0,
       claimed_done_after_failure: 0,
       done_but_person_says_not: 0,
     },
@@ -318,5 +321,121 @@ test("replies are loaded only for turns where a false done could be read", async
   assert.deepEqual(
     store.rows.map((row) => [row.kind, row.toolId]),
     [["claimed_done_after_failure", "add_task_comment"]],
+  );
+});
+
+test("where the project sends the conversation, the content rules add their findings on the call they name", async () => {
+  const turns = signalTurns([
+    fresh({ session: "swapped" }).invoke("get_rfi"),
+    fresh({ session: "clean" }).invoke("get_rfi"),
+  ]);
+  const { store, run } = harness(
+    turns,
+    {},
+    {
+      loadTurnContents: async (_projectId, list) =>
+        new Map(
+          list.map(([turnId]) => [
+            turnId,
+            {
+              ask: "Who has the ball on RFI-047?",
+              asks: ["Who has the ball on RFI-047?"],
+              calls: [
+                {
+                  name: "get_rfi",
+                  args: { rfi_number: turnId === turns[0]!.id ? "RFI-074" : "RFI-047" },
+                  result: null,
+                },
+              ],
+              reply: null,
+            },
+          ]),
+        ),
+    },
+  );
+  await run();
+  assert.deepEqual(
+    store.rows.map((row) => [row.kind, row.evidence, row.toolId, row.stepOrdinal]),
+    [["wrong_reference", "near_miss_of_asked", "get_rfi", 1]],
+  );
+});
+
+test("a record the person named themselves that is not found is their typo, not the agent's invention", async () => {
+  const turns = signalTurns([
+    fresh({ session: "typed" }).invoke("get_rfi").error("get_rfi"),
+    fresh({ session: "guessed" }).invoke("get_rfi").error("get_rfi"),
+    fresh({ session: "no content" }).invoke("get_rfi").error("get_rfi"),
+  ]);
+  const { store, run } = harness(
+    turns,
+    { errors: { get_rfi: "RFI not found" } },
+    {
+      loadTurnContents: async () =>
+        new Map([
+          [
+            turns[0]!.id,
+            {
+              ask: "Status of RFI-099?",
+              asks: ["Status of RFI-099?"],
+              calls: [{ name: "get_rfi", args: { rfi_number: "RFI-099" }, result: null }],
+              reply: null,
+            },
+          ],
+          [
+            turns[1]!.id,
+            {
+              ask: "Status of the duct RFI?",
+              asks: ["Status of the duct RFI?"],
+              calls: [{ name: "get_rfi", args: { rfi_number: "RFI-099" }, result: null }],
+              reply: null,
+            },
+          ],
+        ]),
+    },
+  );
+  await run();
+  const sessionOf = new Map(turns.map((turn) => [turn.id, turn.sessionId]));
+  assert.deepEqual(
+    store.rows.map((row) => [sessionOf.get(row.turnId), row.kind]),
+    [
+      ["guessed", "unknown_reference"],
+      ["no content", "unknown_reference"],
+    ],
+  );
+});
+
+test("an answer the person corrected on the next turn is a finding on its last call, unless another answer finding covers it", async () => {
+  const turns = signalTurns([
+    fresh({ session: "corrected" }).invoke("list_rfis").invoke("get_rfi"),
+    // Corrected too, but the reply's date already says what was wrong.
+    fresh({ session: "dated" }).invoke("get_schedule"),
+    fresh({ session: "clean" }).invoke("get_rfi"),
+  ]);
+  const { store, run } = harness(
+    turns,
+    {},
+    {
+      loadCorrectedTurns: async () => new Set([turns[0]!.id, turns[1]!.id]),
+      loadTurnContents: async () =>
+        new Map([
+          [
+            turns[1]!.id,
+            {
+              ask: "Is the pour on the 21st on track?",
+              asks: ["Is the pour on the 21st on track?"],
+              calls: [{ name: "get_schedule", args: {}, result: '{"finish":"the 21st"}' }],
+              reply: "The pour on the 19th is on track.",
+            },
+          ],
+        ]),
+    },
+  );
+  await run();
+  assert.deepEqual(
+    store.rows.map((row) => [row.kind, row.evidence, row.toolId, row.stepOrdinal]),
+    [
+      ["reply_contradicts_result", "date_differs", "get_schedule", 1],
+      ["corrected_by_person", "next_reply_concedes", "get_rfi", 2],
+    ],
   );
 });

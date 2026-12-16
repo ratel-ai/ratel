@@ -52,6 +52,31 @@ export async function loadFalseSuccessTurns(
   return new Map(rows.map((row) => [row.turnId, row.endedAt]));
 }
 
+/**
+ * The window's turns whose answer the person corrected: the outcome reading
+ * read the agent's next reply as conceding a mistake (`reply_reaction =
+ * 'corrects'`, `outcomes/reply-reading.ts`), stored on the corrected turn. Ids
+ * only.
+ */
+export async function loadCorrectedTurns(
+  projectId: string,
+  range: { from: Date; to: Date },
+  db: Pick<HallucinationsDb, "select"> = getDb(),
+): Promise<ReadonlySet<string>> {
+  const rows = await db
+    .select({ turnId: traceTurnOutcomes.turnId })
+    .from(traceTurnOutcomes)
+    .where(
+      and(
+        eq(traceTurnOutcomes.projectId, projectId),
+        eq(traceTurnOutcomes.replyReaction, "corrects"),
+        gte(traceTurnOutcomes.endedAt, range.from),
+        lt(traceTurnOutcomes.endedAt, range.to),
+      ),
+    );
+  return new Set(rows.map((row) => row.turnId));
+}
+
 export interface CallFacts {
   /** Error text: the words ingest kept (`payload.error_text`), else the column's type, else the payload's `error` (rows a replay loaded). */
   errors: Map<string, string>;
