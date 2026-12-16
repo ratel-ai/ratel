@@ -55,6 +55,11 @@ export const sandboxVersions = pgTable(
     // Null when the push had no git information.
     gitCommit: text("git_commit"),
     gitDirty: boolean("git_dirty"),
+    // Where the commit came from, as the push or the build recorded it (`domain/origin.ts`). Null
+    // when it did not say: never looked up from the commit.
+    gitBranch: text("git_branch"),
+    gitPullRequest: integer("git_pull_request"),
+    gitPullRequestTitle: text("git_pull_request_title"),
     bundleSha256: text("bundle_sha256").notNull(),
     bundleBytes: bigint("bundle_bytes", { mode: "number" }).notNull(),
     // The key that pushed. No foreign key: a deleted key must not change a version.
@@ -222,6 +227,8 @@ export const sandboxVms = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    // The provider did not start the VM: the row does not count in the VM start budgets.
+    startFailed: boolean("start_failed").notNull().default(false),
   },
   (t) => [
     index("sandbox_vms_project_started_idx").on(t.projectId, t.startedAt),

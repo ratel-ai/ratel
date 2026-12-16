@@ -540,6 +540,36 @@ test("a push from CI hands its whole git, diff included, to the commit record", 
   assert.deepEqual((await read(await t.get(versionId))).git, { commit: COMMIT, dirty: false });
 });
 
+test("a push keeps the branch and the pull request it names on its version, for its project only", async () => {
+  const t = await setup();
+  const store = createDrizzleVersionStore(t.db);
+  const fromCi = await read(await t.create({}, { ...input(), git: CI_GIT }));
+  assert.deepEqual((await store.get(PROJECT_ID, fromCi.versionId))?.origin, {
+    branch: "fix/refund-once",
+    pullRequest: 12,
+    pullRequestTitle: "Never refund an order twice",
+  });
+  assert.equal(await store.get(OTHER_PROJECT_ID, fromCi.versionId), null);
+  // An old client sends only the commit; a detached HEAD names no branch; a bad value is dropped.
+  const plain = await read(await t.create());
+  const detached = await read(
+    await t.create({}, { ...input(), git: { commit: COMMIT, dirty: false, branch: "HEAD" } }),
+  );
+  const bad = await read(
+    await t.create(
+      {},
+      {
+        ...input(),
+        git: { commit: COMMIT, dirty: false, branch: "x".repeat(300), pullRequest: -4 },
+      },
+    ),
+  );
+  for (const created of [plain, detached, bad]) {
+    assert.ok(created.versionId);
+    assert.equal((await store.get(PROJECT_ID, created.versionId))?.origin, null);
+  }
+});
+
 test("a commit record that fails never fails the push", async () => {
   const t = await setup();
   const created = await t.create(

@@ -1,5 +1,6 @@
 import type { UsageCheck, UsageRefusal } from "@/lib/contracts/usage-limits";
 import type { CreateVersionInput } from "../domain/config";
+import type { VersionOrigin } from "../domain/origin";
 import type { SandboxVersion, VersionSource } from "../domain/version";
 
 /**
@@ -12,6 +13,8 @@ export type NewVersion = Omit<CreateVersionInput, "image"> & {
   apiKeyId: string | null;
   /** `push` when not set. */
   source?: VersionSource;
+  /** None when not set. */
+  origin?: VersionOrigin | null;
 };
 
 /** The versions of a project. Every read and write names the project. */

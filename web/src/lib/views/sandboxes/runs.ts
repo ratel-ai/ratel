@@ -26,10 +26,12 @@ import {
   ProviderUnavailable,
   refusalLogFields,
   type SandboxProvider,
+  VM_START_TIMEOUT_MS,
+  vmNotCreated,
 } from "./ports/sandbox-provider";
 import type { SecretStore } from "./ports/secret-store";
 import type { VersionStore } from "./ports/version-store";
-import type { RunVm, VmStore } from "./ports/vm-store";
+import type { RunVm, VmClaim, VmStore } from "./ports/vm-store";
 import { openSecretValues } from "./secret-values";
 import { agentVmNetwork, attachVmSession, startVmSession } from "./vm-session";
 import { recordVmStart, vmStartCheck } from "./vm-starts";
@@ -52,6 +54,8 @@ export type RunDeps = {
   now: () => Date;
   /** Runs the long part of a run after the start returns. It must not throw. */
   background: (work: () => Promise<void>) => void;
+  /** Waits between two reads of a VM that starts. Default: a timer. */
+  sleep?: (ms: number) => Promise<void>;
 };
 
 export type StartRunOptions = {
@@ -73,6 +77,12 @@ export type StartRunOptions = {
    * not ask for it: its params also hold its earlier turns.
    */
   strict?: boolean;
+  /**
+   * When each live VM of the version is full: `start` (the default) starts one more VM, `queue`
+   * starts none and refuses with `vm_busy`, so the caller starts the run later. Eval trials queue:
+   * all trials of a version go to one VM.
+   */
+  whenVmFull?: "start" | "queue";
 };
 
 export type StartRunResult =
@@ -86,7 +96,8 @@ type RefusalReason =
   | "not_configured"
   | "missing_secrets"
   | "input_too_large"
-  | "invalid";
+  | "invalid"
+  | "vm_busy";
 
 /** A VM takes at most this many runs at the same time. */
 export const MAX_RUNS_PER_VM = 4;
@@ -94,6 +105,9 @@ export const MAX_RUNS_PER_VM = 4;
 export const VM_TTL_S = 2 * 60 * 60;
 /** A VM takes no new run in the last part of its life: the longest run must end before its TTL. */
 const VM_CLAIM_MAX_AGE_S = VM_TTL_S - 40 * 60;
+/** A run that waits for a VM that starts reads the VM again after this time. */
+const VM_WAIT_POLL_MS = 1000;
+const VM_BUSY_MESSAGE = "The VM of the version runs as many runs as it can. Start the run later.";
 
 const logger = getLogger("sandboxes/runs");
 
@@ -173,19 +187,20 @@ export async function startRun(
   }
 
   const now = deps.now();
-  const claimed = await deps.vms.claim(
-    {
-      projectId,
-      versionId,
-      runId,
-      maxRuns: MAX_RUNS_PER_VM,
-      startedAfter: new Date(now.getTime() - VM_CLAIM_MAX_AGE_S * 1000),
-      now,
-    },
-    vmStartCheck(deps.limits, subject),
-  );
+  const claim: VmClaim = {
+    projectId,
+    versionId,
+    runId,
+    maxRuns: MAX_RUNS_PER_VM,
+    startedAfter: new Date(now.getTime() - VM_CLAIM_MAX_AGE_S * 1000),
+    now,
+    whenFull: options.whenVmFull ?? "start",
+  };
+  const check = vmStartCheck(deps.limits, subject);
+  const claimed = await deps.vms.claim(claim, check);
   if (!claimed.ok) {
     await deps.runs.discard(runId);
+    if ("busy" in claimed) return refused("vm_busy", VM_BUSY_MESSAGE);
     return { reason: "limit_reached", ...claimed };
   }
   const { provider } = deps;
@@ -197,6 +212,8 @@ export async function startRun(
     secrets: secrets.values,
     token,
     subject,
+    claim,
+    check,
   };
   deps.background(() => executeRun(launch, provider, deps));
   return { ok: true, run: launch.run };
@@ -252,6 +269,16 @@ export async function deleteVm(
   }
 }
 
+/** Gives the unit of a VM start back: the provider did not start the VM. A failure is logged. */
+async function markStartFailed(
+  vm: Pick<RunVm, "id" | "projectId">,
+  deps: Pick<RunDeps, "vms" | "now">,
+): Promise<void> {
+  await deps.vms.markStartFailed(vm.id, deps.now()).catch((error: unknown) => {
+    logger.error({ project_id: vm.projectId, vm_id: vm.id, err: error }, "vm start not given back");
+  });
+}
+
 /** What the VM seconds of a run come from. */
 type RunTime = Pick<SandboxRun, "id" | "durationMs" | "startedAt" | "finishedAt">;
 
@@ -263,36 +290,45 @@ type Launch = {
   secrets: Record<string, string>;
   token: string;
   subject: UsageSubject;
+  /** The claim of the VM, to claim again when the VM that the run waited for did not start. */
+  claim: VmClaim;
+  check: ReturnType<typeof vmStartCheck>;
 };
 
 /**
- * The long part of a run: the VM (a new one when the claim made it), a new container, the request
- * and the answer. A provider failure deletes the VM and ends the run `infra_error`, with the code
- * `provider_refused` when the provider refused the account (401, 402, 403). It never throws.
+ * The VM that a run has now. A run that waited for a VM that did not start gets another one.
+ * `used`: the VM is ready and the run went on with it.
+ */
+type HeldVm = { vm: RunVm; vmRef: string | null; used: boolean };
+
+/** A VM of the run was not started: a limit refused the start. */
+class VmStartRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "VmStartRefused";
+  }
+}
+
+/**
+ * The long part of a run: the VM (a new one when the claim made it, else the VM of the claim, when
+ * it is ready), a new container, the request and the answer. A provider failure deletes the VM and
+ * ends the run `infra_error`, with the code `provider_refused` when the provider refused the account
+ * (401, 402, 403). It never throws.
  */
 async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDeps): Promise<void> {
-  const { run, vm, subject } = launch;
+  const { run, subject } = launch;
   const attributes = { "project.id": run.projectId, "sandbox.run_id": run.id };
-  let vmRef = vm.vmRef;
+  const held: HeldVm = { vm: launch.vm, vmRef: launch.vm.vmRef, used: false };
   try {
-    if (launch.isNew) {
-      vmRef = await withFeatureSpan(
-        "sandboxes",
-        "start_vm",
-        () => startVm(launch, provider, deps),
-        {
-          attributes,
-        },
-      );
-    }
-    if (!vmRef) throw new Error("a ready VM has no reference");
+    const vmRef = await readyVm(launch, held, provider, deps);
+    held.used = true;
     const startedAt = deps.now();
     const status = await deps.runs.markStarted(run.id, vmRef, startedAt);
     if (status !== "running") return;
     const ran = await withFeatureSpan(
       "sandboxes",
       "run_container",
-      () => runIn(launch, vmRef ?? "", provider, deps),
+      () => runIn(launch, vmRef, provider, deps),
       { attributes },
     );
     const finishedAt = deps.now();
@@ -305,26 +341,102 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
       "sandbox run finished",
     );
     // A container or a file that stays could reach the next run.
-    if (!ran.cleaned) await deleteVm(vm, vmRef, deps);
+    if (!ran.cleaned) await deleteVm(held.vm, vmRef, deps);
   } catch (error) {
     const refusal = refusalLogFields(error);
     if (refusal) logger.warn({ ...logged(run), ...refusal }, "sandbox service refused the run");
     else logger.error({ ...logged(run), err: error }, "sandbox run broke");
-    await deleteVm(vm, vmRef, deps);
+    // A run that failed before it used the VM leaves it to the run that starts it.
+    if (held.used) await deleteVm(held.vm, held.vmRef, deps);
     const errorCode = accountRefusedReason(error) ? "provider_refused" : "infra_error";
     await deps.runs
       .finish(run.id, { status: "infra_error", errorCode, message: infraReason(error) }, deps.now())
       .catch((failure: unknown) => logger.error({ ...logged(run), err: failure }, "run not ended"));
   } finally {
     await deps.vms
-      .touch(vm.id, deps.now())
+      .touch(held.vm.id, deps.now())
       .catch((failure: unknown) => logger.warn({ ...logged(run), err: failure }, "vm not touched"));
   }
 }
 
-/** Starts the VM of a claim from the snapshot of the version, and counts its start. */
-async function startVm(launch: Launch, provider: SandboxProvider, deps: RunDeps): Promise<string> {
-  const { run, version, vm, subject } = launch;
+/**
+ * The reference of the VM of the run when it is ready. A new VM of the claim starts here. A VM
+ * that another run starts is waited for. When that start fails, the run claims one time again: the
+ * runs that waited go to one new VM (the first claim starts it, the next ones wait for it), not to
+ * one VM each.
+ */
+async function readyVm(
+  launch: Launch,
+  held: HeldVm,
+  provider: SandboxProvider,
+  deps: RunDeps,
+): Promise<string> {
+  if (launch.isNew) {
+    held.vmRef = await startVmInSpan(launch, held.vm, provider, deps);
+    return held.vmRef;
+  }
+  if (held.vmRef) return held.vmRef;
+  const waited = await waitForVm(held.vm.id, deps);
+  if (waited) {
+    held.vmRef = waited;
+    return waited;
+  }
+  // The sweep may have ended a run that waited long: such a run takes no new VM.
+  const current = await deps.runs.get(launch.run.projectId, launch.run.id);
+  if (current?.status !== "queued") throw new Error("the run ended while it waited for its VM");
+  const again = await deps.vms.claim(
+    { ...launch.claim, now: deps.now(), whenFull: "start" },
+    launch.check,
+  );
+  if (!again.ok) {
+    throw new VmStartRefused("busy" in again ? VM_BUSY_MESSAGE : again.message);
+  }
+  held.vm = again.vm;
+  held.vmRef = again.vm.vmRef;
+  if (again.isNew) held.vmRef = await startVmInSpan(launch, again.vm, provider, deps);
+  else if (!held.vmRef) held.vmRef = await waitForVm(again.vm.id, deps);
+  if (!held.vmRef) throw new Error("the VM of the run did not start");
+  return held.vmRef;
+}
+
+/**
+ * The reference of a VM when it is ready; null when its start failed, or did not end in the time
+ * of a start.
+ */
+async function waitForVm(vmId: string, deps: RunDeps): Promise<string | null> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  for (let waited = 0; waited <= VM_START_TIMEOUT_MS; waited += VM_WAIT_POLL_MS) {
+    const vm = await deps.vms.get(vmId);
+    if (!vm || vm.state === "deleted") return null;
+    if (vm.state === "ready" && vm.vmRef) return vm.vmRef;
+    await sleep(VM_WAIT_POLL_MS);
+  }
+  return null;
+}
+
+function startVmInSpan(
+  launch: Launch,
+  vm: RunVm,
+  provider: SandboxProvider,
+  deps: RunDeps,
+): Promise<string> {
+  const attributes = { "project.id": launch.run.projectId, "sandbox.run_id": launch.run.id };
+  return withFeatureSpan("sandboxes", "start_vm", () => startVm(launch, vm, provider, deps), {
+    attributes,
+  });
+}
+
+/**
+ * Starts a VM of a claim from the snapshot of the version, and counts its start. A start that the
+ * service refused before it made a VM gives its unit of the budgets back (`vmNotCreated`).
+ */
+async function startVm(
+  launch: Launch,
+  vm: RunVm,
+  provider: SandboxProvider,
+  deps: RunDeps,
+): Promise<string> {
+  const { run, version, subject } = launch;
   let vmRef: string | null = null;
   try {
     ({ vmRef } = await startVmSession(provider, {
@@ -344,7 +456,9 @@ async function startVm(launch: Launch, provider: SandboxProvider, deps: RunDeps)
     }));
     await deps.vms.markReady(vm.id, vmRef, deps.now());
   } catch (error) {
-    await deleteVm(vm, vmRef, deps);
+    if (vmRef) await deleteVm(vm, vmRef, deps);
+    else if (vmNotCreated(error)) await markStartFailed(vm, deps);
+    else await deleteVm(vm, null, deps);
     throw error;
   }
   await recordVmStart(deps.limits, subject, vm.id, "run");
@@ -400,6 +514,7 @@ function infraReason(error: unknown): string {
   if (error instanceof ProviderUnavailable) {
     return "The sandbox service did not answer. Run again later.";
   }
+  if (error instanceof VmStartRefused) return error.message;
   return accountRefusedReason(error) ?? "The sandbox did not work. Run again.";
 }
 

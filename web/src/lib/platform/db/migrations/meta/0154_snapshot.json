@@ -1,5 +1,5 @@
 {
-  "id": "a3c9feff-65ab-4f07-8786-97a4a8dc2c9c",
+  "id": "fd812bf1-1479-4fb2-88b4-9dc2fc5b77d6",
   "prevId": "a0c37b07-6209-4fd3-b91c-51716a174548",
   "version": "7",
   "dialect": "postgresql",
@@ -316,250 +316,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.fix_requests": {
-      "name": "fix_requests",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fix_id": {
-          "name": "fix_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decision": {
-          "name": "decision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fix_key": {
-          "name": "fix_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
-        },
-        "close_reason": {
-          "name": "close_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "card_id": {
-          "name": "card_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "question": {
-          "name": "question",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "evidence": {
-          "name": "evidence",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "input": {
-          "name": "input",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_by": {
-          "name": "decided_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_by_name": {
-          "name": "decided_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_via": {
-          "name": "decided_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fix_requests_project_fix_idx": {
-          "name": "fix_requests_project_fix_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "fix_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fix_requests_open_idx": {
-          "name": "fix_requests_open_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "fix_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "decision",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"fix_requests\".\"status\" = 'open'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fix_requests_card_idx": {
-          "name": "fix_requests_card_idx",
-          "columns": [
-            {
-              "expression": "card_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fix_requests_project_id_projects_id_fk": {
-          "name": "fix_requests_project_id_projects_id_fk",
-          "tableFrom": "fix_requests",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "fix_requests_card_id_agent_cards_id_fk": {
-          "name": "fix_requests_card_id_agent_cards_id_fk",
-          "tableFrom": "fix_requests",
-          "tableTo": "agent_cards",
-          "columnsFrom": [
-            "card_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "fix_requests_decision_check": {
-          "name": "fix_requests_decision_check",
-          "value": "\"fix_requests\".\"decision\" in ('approve', 'input', 'handoff')"
-        },
-        "fix_requests_status_check": {
-          "name": "fix_requests_status_check",
-          "value": "\"fix_requests\".\"status\" in ('open', 'resolved', 'closed')"
-        },
-        "fix_requests_close_reason_check": {
-          "name": "fix_requests_close_reason_check",
-          "value": "\"fix_requests\".\"close_reason\" is null or \"fix_requests\".\"close_reason\" in ('obsolete', 'fix_left_review', 'withdrawn')"
-        },
-        "fix_requests_outcome_check": {
-          "name": "fix_requests_outcome_check",
-          "value": "\"fix_requests\".\"outcome\" is null or \"fix_requests\".\"outcome\" in ('approved', 'rejected', 'input_given', 'handed_off')"
-        },
-        "fix_requests_decided_via_check": {
-          "name": "fix_requests_decided_via_check",
-          "value": "\"fix_requests\".\"decided_via\" is null or \"fix_requests\".\"decided_via\" in ('ui', 'mcp', 'slack')"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.agent_approvals": {
@@ -18701,6 +18457,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "start_waiting_since": {
+          "name": "start_waiting_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "result": {
           "name": "result",
           "type": "text",
@@ -23383,6 +23145,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "start_failed": {
+          "name": "start_failed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {

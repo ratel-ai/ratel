@@ -74,6 +74,9 @@ export async function rebuildOnChange(
       commitSha: event.sha,
       trigger: event.kind,
       pullRequest: event.pullRequest,
+      branch: event.branch,
+      // A push's title is its commit message: only a pull request's title names the change.
+      pullRequestTitle: event.kind === "pull_request" ? event.title : null,
     });
     outcome.started.push({ codeAgentId: agent.id, buildId: build.id, why: decision.why });
   }

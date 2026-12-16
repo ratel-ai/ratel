@@ -3,7 +3,8 @@ import type { UsageCheck, UsageRefusal } from "@/lib/contracts/usage-limits";
 /**
  * The VM starts before a new one, by scope: the project and its organization this UTC day, and all
  * projects of this deployment (one provider account) in the last minute, the last hour and this
- * UTC day. Each start counts from its row, also when its VM did not start.
+ * UTC day. Each start counts from its row, except a start that the provider did not do
+ * (`markStartFailed`).
  */
 export type VmStartCounts = {
   project: number;
@@ -35,24 +36,35 @@ export type VmClaim = {
   /** A VM that started before this time takes no new run: its end at the provider is near. */
   startedAfter: Date;
   now: Date;
+  /**
+   * What happens when each live VM of the version has `maxRuns` active runs: `start` starts one
+   * more VM, `queue` starts none and answers {@link VmBusy}. An eval trial queues: all trials of a
+   * version go to one VM, and a trial that finds it full starts later.
+   */
+  whenFull?: "start" | "queue";
 };
+
+/** Each live VM of the version is full, and the claim queues. */
+export type VmBusy = { ok: false; busy: true };
 
 /**
  * The VMs of the projects. Each run VM of a version takes a few runs at the same time while it is
- * warm. Each VM start of each purpose (prepare, smoke, run) has a row, and the rows are the VM
- * starts of the budgets of `vm-starts.ts`. A row counts from
- * its insert, also when its VM does not start: the budget counts attempts.
+ * warm, also while it starts. Each VM start of each purpose (prepare, smoke, run) has a row, and the
+ * rows are the VM starts of the budgets of `vm-starts.ts`. A row counts from its insert. When the
+ * provider does not start the VM, `markStartFailed` gives the unit back.
  */
 export interface VmStore {
   /**
-   * Gives the run a `ready` VM of its version that has room, else a new `starting` VM when `check`
-   * passes. `check` gets the {@link VmStartCounts}. Two claims at the same time, of any project,
-   * do not see the same numbers.
+   * Gives the run a live VM of its version that has room (a `ready` one first, else a `starting`
+   * one: the run waits for it), else a new `starting` VM when `check` passes. With `whenFull:
+   * "queue"` and a live VM of the version, it starts none and answers {@link VmBusy}. `check` gets
+   * the {@link VmStartCounts}. Two claims at the same time, of any project, do not see the same
+   * numbers.
    */
   claim(
     claim: VmClaim,
     check: (starts: VmStartCounts) => Promise<UsageCheck>,
-  ): Promise<{ ok: true; vm: RunVm; isNew: boolean } | UsageRefusal>;
+  ): Promise<{ ok: true; vm: RunVm; isNew: boolean } | UsageRefusal | VmBusy>;
   /**
    * Counts the start of a VM that takes no run (the prepare VM and the smoke VM of a build) when
    * `check` passes.
@@ -66,6 +78,11 @@ export interface VmStore {
   /** The end of a run on the VM. */
   touch(vmId: string, now: Date): Promise<void>;
   markDeleted(vmId: string, now: Date): Promise<void>;
+  /**
+   * Marks a VM deleted that the provider did not start: its row no longer counts in the budgets.
+   * Only for a start with no VM at the provider. A VM that started keeps its unit.
+   */
+  markStartFailed(vmId: string, now: Date): Promise<void>;
   get(vmId: string): Promise<RunVm | null>;
   /**
    * The VMs to delete: `ready` with no active run and not used since `idleSince`, and `starting`
