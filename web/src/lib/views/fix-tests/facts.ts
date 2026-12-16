@@ -113,7 +113,12 @@ async function viewOf(
   // No eval to run is not a refused budget: nothing ran, and a person adds or names an eval.
   const view =
     row.status === "refused" && row.refusalCode === "no_eval"
-      ? { ...result, state: "none" as const }
+      ? {
+          ...result,
+          state: "none" as const,
+          method: null,
+          nextAction: row.refusalMessage ?? result.nextAction,
+        }
       : result;
   const evalId = row.evalId;
   const runLink = (id: string | null) => (evalId && id ? runHref(projectId, evalId, id) : null);

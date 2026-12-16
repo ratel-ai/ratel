@@ -199,6 +199,8 @@ test("with no eval known to read the prompt, the test is not started and says wh
   const view = await t.facts();
   assert.equal(view?.state, "none");
   assert.match(view?.nextAction ?? "", /No sandbox eval is known to use the prompt support/);
+  assert.equal(view?.method, null, "no eval: no method to show");
+  assert.doesNotMatch(view?.nextAction ?? "", /Fix this/);
 });
 
 test("an eval whose last run read the prompt from Ratel is chosen on its own", async () => {

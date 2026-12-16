@@ -87,6 +87,7 @@ export function FixTestBlock({
             className="rounded-full"
             loading={busy}
             onClick={start}
+            data-action="test-fix"
           >
             {state === "none" ? "Test now" : "Test again"}
           </Button>
