@@ -463,7 +463,8 @@ function spanToolName(span: Pick<OtelSpan, "name" | "spanClass" | "attributes">)
  * What the step inspector shows beside the timeline, minus payloads: the kind
  * of step, its model or tool, cost, the error type when it failed, and the
  * search it ran. Fields that do not apply are omitted rather than sent as null,
- * and the search's text only when the caller may read captured text.
+ * and the error message, stack trace and search text only when the caller may
+ * read captured text.
  */
 export function spanFacts(span: OtelSpan, tracker: TruncationTracker, content: boolean) {
   const failed = span.statusCode === 2;
@@ -471,8 +472,8 @@ export function spanFacts(span: OtelSpan, tracker: TruncationTracker, content: b
   const cost = toNumber(span.costUsd);
   const error = failed ? spanErrorDetail(span) : null;
   const errorType = error?.type ?? null;
-  const errorMessage = error?.message ?? null;
-  const errorStacktrace = error?.stacktrace ?? null;
+  const errorMessage = content ? (error?.message ?? null) : null;
+  const errorStacktrace = content ? (error?.stacktrace ?? null) : null;
   return {
     step: stepKind(span),
     ...(span.model ? { model: span.model } : {}),
@@ -684,7 +685,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             ),
             kind: formatSpanKind(span.kind),
             status: formatSpanStatus(span.statusCode),
-            statusMessage: span.statusMessage ?? null,
+            ...(content ? { statusMessage: span.statusMessage ?? null } : {}),
             startedAt: span.startedAt.toISOString(),
             durationMs: round(span.durationMs, 1),
             operationName: span.operationName,

@@ -885,6 +885,27 @@ const CONTENT_CASES = [
   { name: "a signed-in member, whatever the opt-in", caller: OAUTH, optIn: false, sees: true },
 ] as const;
 
+const failedModel = span({
+  spanId: "failed-model",
+  at: 3,
+  spanClass: "llm_call",
+  name: "chat gpt-5",
+  model: "gpt-5",
+  statusCode: 2,
+  statusMessage: "Provider secret 4111",
+  events: [
+    {
+      name: "exception",
+      timeUnixMs: T0 + 8,
+      attributes: {
+        "exception.type": "AI_APICallError",
+        "exception.message": "Provider secret message",
+        "exception.stacktrace": "stack secret",
+      },
+    },
+  ],
+});
+
 const searchStep = span({
   spanId: "search1",
   at: 2,
@@ -918,7 +939,7 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
     const deps: Partial<RunsOperationDeps> = {
       contentOptIn: async (projectId) => (asked.push(projectId), optIn),
       getTraceSpansWithTruncation: async () => ({
-        spans: [root, searchStep, modelCall, failedTool],
+        spans: [root, searchStep, modelCall, failedTool, failedModel],
         truncated: false,
       }),
       loadTurnDetail: async () => ({
@@ -943,6 +964,9 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
     const search = ok<{ title: string; searchQuery?: string; experimentAttributes: Text }>(
       await runAs(caller, "get_span", { traceId: TRACE, spanId: "search1" }, deps),
     );
+    const failed = ok<ErrorSpanData & { contentWithheld?: true }>(
+      await runAs(caller, "get_span", { traceId: TRACE, spanId: "failed-model" }, deps),
+    );
     const conversation = ok<
       ConversationData & {
         toolCalls: { name: string; arguments: string | null }[];
@@ -965,6 +989,11 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
         search.data.experimentAttributes["ratel.experiment.query"],
         "refund my order 1234",
       );
+      assert.equal(failed.data.statusMessage, "Provider secret 4111");
+      assert.equal(failed.data.errorType, "AI_APICallError");
+      assert.equal(failed.data.errorMessage, "Provider secret 4111");
+      assert.equal(failed.data.errorStacktrace, "stack secret");
+      assert.equal(failed.data.contentWithheld, undefined);
       assert.deepEqual(
         conversation.data.messages.map((message) => message.text),
         ["Where is order 1234?", "It shipped yesterday."],
@@ -996,6 +1025,11 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
       assert.equal(search.data.searchQuery, undefined);
       assert.equal(search.data.title, "Searched tools");
       assert.deepEqual(search.data.experimentAttributes, { "ratel.experiment.arm": "ratel" });
+      assert.equal(failed.data.statusMessage, undefined);
+      assert.equal(failed.data.errorType, "AI_APICallError", "the error type is a naming fact");
+      assert.equal(failed.data.errorMessage, undefined);
+      assert.equal(failed.data.errorStacktrace, undefined);
+      assert.equal(failed.data.contentWithheld, true);
       assert.equal(conversation.data.messageCount, 2);
       assert.deepEqual(conversation.data.messages, []);
       assert.deepEqual(
