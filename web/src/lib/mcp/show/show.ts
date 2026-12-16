@@ -180,6 +180,8 @@ export type ShownBlock =
       }[];
       href: string;
       source: string;
+      /** get_dashboard's own view model, which the side panel draws as the console does. */
+      console?: Record<string, unknown>;
     };
 
 export interface ShowOutcome {
@@ -571,6 +573,7 @@ async function resolveDashboard(
     widgets: reading,
     href: view?.href ?? "",
     source: `Ratel · dashboard ${block.dashboardId.slice(0, 8)}…`,
+    ...(view ? { console: view as unknown as Record<string, unknown> } : {}),
   };
   return {
     block: shown,

@@ -215,24 +215,33 @@ const operations: McpOperation[] = [
       const total = per.series.reduce((sum, s) => sum + s.total, 0);
       const one = (unit: string, value: number) => ({ kind: "metric", unit, bucket: "day", buckets: ["x"], series: [{ groups: [], total: value, samples: 1, values: [value] }] });
       const widget = (title: string, chart: string, layout: object, result: unknown) => ({ id: title, title, layout, widget: { title, chart, query: {} }, result });
+      const layouts: Record<string, { x: number; y: number; w: number; h: number }> = {
+        number: { x: 0, y: 0, w: 4, h: 3 },
+        bar: { x: 4, y: 0, w: 8, h: 6 },
+        line: { x: 0, y: 3, w: 4, h: 6 },
+        table: { x: 0, y: 9, w: 12, h: 6 },
+      };
+      const widgets = Object.entries(layouts).map(([kind, layout]) => ({ ...KINDS[kind], layout }));
       return {
-        data: { summary: `Cost per agent: 6 widgets.\nCost: $${total.toFixed(2)}.\nRuns: 18,204.`, widgets: [] },
+        data: {
+          summary: `Cost per agent: ${widgets.length} widgets.\nCost: $${total.toFixed(2)}.\nRuns: 18,204.`,
+          widgets: widgets.map(({ id, name, layout }) => ({ id, name, layout, summary: "" })),
+        },
         view: {
+          kind: "dashboard",
+          projectId: PROJECT,
           name: "Cost per agent",
           href: `/project/${PROJECT}/dashboards/d77c1f0e`,
-          widgets: [
-            widget("Cost", "number", { x: 0, y: 0, w: 3, h: 3 }, one("usd", total)),
-            widget("Runs", "number", { x: 3, y: 0, w: 3, h: 3 }, one("count", 18204)),
-            widget("Cost per run", "number", { x: 6, y: 0, w: 3, h: 3 }, one("usd", total / 18204)),
-            widget("Tokens", "number", { x: 9, y: 0, w: 3, h: 3 }, one("tokens", 41_200_000)),
-            widget("Cost per day, per agent", "line", { x: 0, y: 3, w: 8, h: 7 }, per),
-            widget("Cost by agent", "table", { x: 8, y: 3, w: 4, h: 7 }, per),
-          ],
+          range: { preset: "30d", from: since.toISOString().slice(0, 10), to: until.toISOString().slice(0, 10) },
+          filters: {},
+          widgets,
         },
       };
     },
   }),
 ];
+
+import { KINDS } from "../views/dashboard/fixtures";
 
 const built = await buildView("show");
 const catalog = buildMcpAppCatalog(

@@ -5,6 +5,7 @@
  */
 import { type ShownBlock, shapeResult } from "@/lib/mcp/show/show";
 import { okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";
+import { KINDS } from "../dashboard/fixtures";
 
 const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
 const DAY = 86_400_000;
@@ -189,6 +190,21 @@ const dashboard: ShownBlock = {
   ],
   href: `/project/${PROJECT}/dashboards/d77c1f`,
   source: "Ratel · dashboard d77c1f0e…",
+  // get_dashboard's own model: the console's widgets, which the side panel draws.
+  console: {
+    kind: "dashboard",
+    projectId: PROJECT,
+    name: "Cost per agent",
+    href: `/project/${PROJECT}/dashboards/d77c1f`,
+    range: { preset: "30d", from: "2026-11-16", to: "2026-12-16" },
+    filters: {},
+    widgets: [
+      { ...KINDS.number, layout: { x: 0, y: 0, w: 4, h: 3 } },
+      { ...KINDS.bar, layout: { x: 4, y: 0, w: 8, h: 6 } },
+      { ...KINDS.line, layout: { x: 0, y: 3, w: 4, h: 6 } },
+      { ...KINDS.table, layout: { x: 0, y: 9, w: 12, h: 6 } },
+    ],
+  },
 };
 const dashboardCard = card(
   [dashboard],
