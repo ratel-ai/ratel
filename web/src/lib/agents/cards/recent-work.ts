@@ -1,10 +1,11 @@
 import type { Card } from "@/lib/agents/cards/types";
 import { agentHref } from "@/lib/agents/paths";
+import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
 
 /**
  * What the agent's cards came to lately, for the Overview's conversation: the cards finished in the
  * last seven days (accepted and applied, dismissed, read, or failed when applied), newest first,
- * each with who did it. Open cards stay in the stack; a card being applied is not finished. Pure.
+ * each with who did it. A fix's hand-off says "Handed off": Ratel applied nothing. Open cards stay in the stack; a card being applied is not finished. Pure.
  */
 
 export type FinishedCard = Pick<
@@ -21,13 +22,14 @@ export type FinishedCard = Pick<
   | "resolvedAt"
   | "failure"
   | "updatedAt"
+  | "action"
 >;
 
 export interface RecentWorkRow {
   id: string;
   title: string;
   /** What came of it. */
-  came: "applied" | "dismissed" | "read" | "failed";
+  came: "applied" | "handed_off" | "dismissed" | "read" | "failed";
   /** The same in words, with who: "Accepted and applied by Roby". */
   done: string;
   tone: "success" | "danger" | "neutral";
@@ -69,16 +71,20 @@ function finished(card: FinishedCard): boolean {
 function came(card: FinishedCard): RecentWorkRow["came"] {
   if (card.status === "failed") return "failed";
   if (card.status === "acknowledged") return "read";
-  return card.outcome === "accepted" ? "applied" : "dismissed";
+  if (card.outcome !== "accepted") return "dismissed";
+  return isFixHandoff(card.action) ? "handed_off" : "applied";
 }
 
 function doneLine(card: FinishedCard, viewer: string): string {
   const who =
     card.resolvedBy === viewer ? "you" : card.resolvedBy ? (card.resolvedByName ?? null) : null;
   const by = who ? ` by ${who}` : "";
+  const handoff = isFixHandoff(card.action);
+  const why = card.failure ? `: ${card.failure}` : ".";
   if (card.status === "failed") {
-    return `Accepted${by}, but it failed${card.failure ? `: ${card.failure}` : "."}`;
+    return handoff ? `The hand-off${by} failed${why}` : `Accepted${by}, but it failed${why}`;
   }
   if (card.status === "acknowledged") return `Read${by}`;
-  return card.outcome === "accepted" ? `Accepted and applied${by}` : `Dismissed${by}`;
+  if (card.outcome !== "accepted") return `Dismissed${by}`;
+  return handoff ? `Handed off${by}` : `Accepted and applied${by}`;
 }

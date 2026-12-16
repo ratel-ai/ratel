@@ -7,7 +7,9 @@ import {
   decideFixRequest,
   MAX_INPUT_LENGTH,
 } from "@/lib/agents/fix-requests/decide";
+import { loadFixFacts, stateOf } from "@/lib/agents/fix-requests/inputs";
 import { fixRequests } from "@/lib/agents/fix-requests/schema";
+import type { FixStage } from "@/lib/agents/fix-requests/stage";
 import { type FixRequestView, requestView } from "@/lib/agents/fix-requests/view";
 import { liveDecideDeps } from "@/lib/agents/fix-requests/wiring";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
@@ -36,7 +38,18 @@ export type FixRequestOperationDeps = {
   ): Promise<FixRequestView[]>;
   decide(input: DecideInput): Promise<DecideResult>;
   afterDecision(projectId: string): Promise<void>;
+  /** The fix's stage as it reads now; null when it cannot be read. */
+  stageOf(projectId: string, fixId: string): Promise<FixStage | null>;
 };
+
+/** What the stage after a decision means, for the stages that a decision leads to. */
+const HINT_AFTER: Partial<Record<FixStage, string>> = {
+  handed_off:
+    "The fix is handed off to your coding agent. Its stage is handed_off until mark_fix_shipped records the release; then it is shipped and measured.",
+  applying:
+    "The fix is approved. Its stage is applying until mark_fix_shipped records the release.",
+};
+const HINT_OTHER = "get_fix shows the fix's stage and what it needs now.";
 
 const fixIdParam = z.string().min(1).max(300).describe("The fix id, as list_fixes returns it.");
 
@@ -60,6 +73,9 @@ export const liveFixRequestDeps: FixRequestOperationDeps = {
   },
   decide: (input) => decideFixRequest(input, liveDecideDeps()),
   afterDecision: (projectId) => queueFixRequestsReconcile(projectId),
+  async stageOf(projectId, fixId) {
+    return stateOf({ id: fixId, aliases: [] }, await loadFixFacts(projectId)).stage;
+  },
 };
 
 /** Whether the fix request tools exist for this caller: `fixRequests` of its organization. */
@@ -156,9 +172,12 @@ export function fixRequestOperations(
           decision: result.request.decision,
           surface: "mcp",
         });
+        // The stage as it reads now: a hand-off is handed_off (Ratel applies nothing), an approval
+        // applying. A failed read costs the stage only: the decision is made.
+        const stage = await deps.stageOf(ctx.projectId, result.request.fixId).catch(() => null);
         return {
-          data: { request: requestView(result.request) },
-          hint: "get_fix shows the fix's stage now; an approved or handed-off fix is applying until mark_fix_shipped.",
+          data: { request: requestView(result.request), ...(stage ? { stage } : {}) },
+          hint: (stage ? HINT_AFTER[stage] : undefined) ?? HINT_OTHER,
         };
       },
     }),

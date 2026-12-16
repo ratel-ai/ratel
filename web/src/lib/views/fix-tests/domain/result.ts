@@ -1,4 +1,5 @@
 import type { ComparedCase, CompareRefusal, Comparison } from "@/lib/views/evals/domain/compare";
+import type { TrialResult } from "@/lib/views/evals/domain/score";
 
 /**
  * The result of a fix test (RTL-2304), pure. A fix test runs one sandbox eval two times on the
@@ -67,6 +68,16 @@ export type Gate = { code: GateCode; ok: boolean; text: string };
 
 export type CaseRef = { caseId: string; name: string };
 
+/**
+ * One compared case of a done test, with its result on each side (RTL-2306): the card's tick
+ * cells and the before and after pass counts. `fixed` and `regressed` as the gates count them.
+ */
+export type CaseOutcome = CaseRef & {
+  change: "fixed" | "regressed" | "unchanged" | "inconclusive";
+  before: TrialResult | null;
+  after: TrialResult | null;
+};
+
 export type FixTestResult = {
   state: "none" | "running" | "refused" | "done";
   /** How the fix was tested, for the panel; null before a test. */
@@ -81,6 +92,8 @@ export type FixTestResult = {
   } | null;
   gates: Gate[];
   changed: { fixed: CaseRef[]; regressed: CaseRef[]; unchanged: number; inconclusive: number };
+  /** Each case compared on both sides, in the comparison's order; empty before the test is done. */
+  cases: CaseOutcome[];
   coverage: { compared: number; required: number };
   /** What happens next, or what a person must do, in one sentence. */
   nextAction: string;
@@ -101,6 +114,8 @@ export type TestInput = {
 };
 
 const VALID = new Set<ComparedCase["change"]>(["regressed", "improved", "unchanged"]);
+/** The cases in both runs with the same scorers: the others are not compared. */
+const SHARED = new Set<ComparedCase["change"]>([...VALID, "inconclusive"]);
 const NO_CHANGES = { fixed: [], regressed: [], unchanged: 0, inconclusive: 0 };
 
 export function testResult(input: TestInput): FixTestResult {
@@ -111,6 +126,7 @@ export function testResult(input: TestInput): FixTestResult {
       method: null,
       gates: [],
       changed: NO_CHANGES,
+      cases: [],
       coverage: { compared: 0, required: MIN_TEST_CASES },
       nextAction: "The test starts when a sandbox eval covers the prompt.",
       passed: false,
@@ -126,6 +142,7 @@ export function testResult(input: TestInput): FixTestResult {
       state: "refused",
       gates: [],
       changed: NO_CHANGES,
+      cases: [],
       nextAction: `${refusal.message} Fix this, then start the test again.`,
       refusal,
     };
@@ -140,6 +157,7 @@ export function testResult(input: TestInput): FixTestResult {
       state: "running",
       gates: [],
       changed: NO_CHANGES,
+      cases: [],
       nextAction: "The baseline and the candidate run on the same cases. Wait for both to end.",
       refusal: null,
     };
@@ -188,6 +206,7 @@ export function testResult(input: TestInput): FixTestResult {
       unchanged: compared.filter((one) => one.change === "unchanged").length,
       inconclusive: compared.filter((one) => one.change === "inconclusive").length,
     },
+    cases: compared.filter((one) => SHARED.has(one.change)).map(outcomeOf),
     coverage: { compared: valid.length, required: MIN_TEST_CASES },
     nextAction: passed
       ? "Every gate passes. A reviewer approves or rejects the fix."
@@ -296,6 +315,20 @@ function isRegression(one: ComparedCase): boolean {
     one.baseline?.status === "pass" &&
     one.candidate?.status === "invalid"
   );
+}
+
+function outcomeOf(one: ComparedCase): CaseOutcome {
+  const change = isRegression(one)
+    ? "regressed"
+    : one.change === "improved"
+      ? "fixed"
+      : (one.change as "unchanged" | "inconclusive");
+  return {
+    ...refOf(one),
+    change,
+    before: one.baseline?.status ?? null,
+    after: one.candidate?.status ?? null,
+  };
 }
 
 function refOf(one: ComparedCase): CaseRef {

@@ -64,6 +64,7 @@ import { AffectsPins } from "./FixAffects";
 import { EvidenceBar, FixTitle, FixTitleCell, MeasuredEffectValue, ProblemValue } from "./FixCells";
 import { FixDetail } from "./FixDetail";
 import { FixRequestBlock, FixStageChip, MissingFixNotice } from "./FixRequestBlock";
+import type { FixReview } from "./FixReview";
 import { FixTestBlock } from "./FixTestBlock";
 import { FIX_KIND_ICONS } from "./kind-icons";
 import { MarkShippedButton } from "./MarkShippedButton";
@@ -121,6 +122,7 @@ export function FixesList({
   archive = false,
   releases = [],
   requests = null,
+  review = null,
 }: {
   model: FixesModel;
   now: string;
@@ -135,6 +137,8 @@ export function FixesList({
   releases?: readonly ReleaseMark[];
   /** Each fix's stage and requests (`fixRequests`, RTL-2302); null when the switch is off. */
   requests?: Readonly<Record<string, FixStageView>> | null;
+  /** The panel's example-first view (`fixRequests`, RTL-2306); null when the switch is off. */
+  review?: FixReview | null;
 }) {
   const router = useRouter();
   const peek = usePeek();
@@ -704,6 +708,15 @@ export function FixesList({
     />
   );
   const showingRequest = showing && requests ? requests[showing.id] : undefined;
+  // RTL-2306: with the switch on, the panel of an open fix is example first.
+  const showingReview =
+    showing && review && showing.status === "open"
+      ? {
+          face: review.faces[showing.id] ?? null,
+          example: review.examples[showing.id] ?? null,
+          stage: showingRequest ?? null,
+        }
+      : null;
   return (
     <>
       {/* RTL-2302: a card's "Review fix" whose fix changed or left the list. */}
@@ -743,10 +756,10 @@ export function FixesList({
           {tested.length > 0 ? (
             <div id="fixes-tested" className="scroll-mt-6" data-fix-test="tested">
               <Section
-                title={<Counted label="Tested on your past runs" count={tested.length} />}
+                title={<Counted label="Tested" count={tested.length} />}
                 description={proven ? PROVEN_LINE : undefined}
               >
-                {table("Fixes tested on your past runs, biggest effect first", tested, true)}
+                {table("Tested fixes, biggest effect first", tested, true)}
               </Section>
             </div>
           ) : null}
@@ -807,11 +820,23 @@ export function FixesList({
           <FixDetail
             key={showing.id}
             fix={showing}
+            review={showingReview}
             request={
               showingRequest ? (
                 <FixRequestBlock
                   projectId={model.projectId}
                   view={showingRequest}
+                  part={showingReview ? "decision" : "all"}
+                  handoff={handoffOf(showing, model.projectId)}
+                />
+              ) : null
+            }
+            history={
+              showingRequest && showingReview ? (
+                <FixRequestBlock
+                  projectId={model.projectId}
+                  view={showingRequest}
+                  part="history"
                   handoff={handoffOf(showing, model.projectId)}
                 />
               ) : null

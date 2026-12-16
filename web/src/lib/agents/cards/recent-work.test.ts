@@ -19,6 +19,7 @@ function card(overrides: Partial<FinishedCard> = {}): FinishedCard {
     resolvedAt: hoursAgo(2),
     failure: null,
     updatedAt: hoursAgo(2),
+    action: { operationId: "change_scorer", params: {} },
     ...overrides,
   };
 }
@@ -69,6 +70,35 @@ test("what the agent's cards came to, newest first, each with who did it", () =>
   );
   assert.equal(rows[0]?.href, "/project/p1/agent?thread=t1");
   assert.equal(rows[0]?.at, hoursAgo(1).toISOString());
+});
+
+test("a fix's hand-off came to Handed off, never Accepted and applied", () => {
+  const action = { operationId: "decide_fix_request", params: { outcome: "handed_off" } };
+  const rows = recentWork(
+    [
+      card({ id: "h", action }),
+      card({
+        id: "f",
+        action,
+        status: "failed",
+        failure: "The fix changed.",
+        resolvedAt: hoursAgo(3),
+      }),
+    ],
+    { viewer: "u2", now: NOW },
+  );
+  assert.deepEqual(
+    rows.map(({ id, came, done, tone }) => ({ id, came, done, tone })),
+    [
+      { id: "h", came: "handed_off", done: "Handed off by you", tone: "success" },
+      {
+        id: "f",
+        came: "failed",
+        done: "The hand-off by you failed: The fix changed.",
+        tone: "danger",
+      },
+    ],
+  );
 });
 
 test("only finished cards of the last seven days, at most five", () => {

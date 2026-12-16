@@ -26,7 +26,7 @@ import { OverviewStatusSkeleton, WidgetSkeleton } from "@/components/console/hom
 import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { OnboardingChecklist } from "@/components/console/onboarding/flow/OnboardingChecklist";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
-import { cardDto } from "@/lib/agents/cards/dto";
+import { cardDtos } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { type RecentWorkRow, recentWork } from "@/lib/agents/cards/recent-work";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
@@ -436,7 +436,7 @@ async function agentOnOverview(
       ),
     load: async () => {
       const listed = await memberCards(store, projectId, actor, now);
-      return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
+      return { cards: await cardDtos(projectId, listed.cards), settings: listed.settings, limit };
     },
   };
 }
