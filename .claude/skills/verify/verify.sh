@@ -16,7 +16,8 @@
 #   --turns N    turns to seed (default 200: enough for a 30-day health reading)
 #   --no-browser skip step 7 (CI has no agent-browser)
 #   --sandbox    also seed the sandbox `support-bot` (versions of a pull request, a branch, a commit
-#                and a dirty commit, two runs), call sandbox_list, and screenshot the Playground:
+#                and a dirty commit, a repeat of the first and the last, two runs), call
+#                sandbox_list, and screenshot the Playground:
 #                the version list, a reply, two compared lanes and a narrow screen (FF_EVALS=1)
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
 #   VERIFY_RQL   the RQL text to run (default: traces by has_error)
@@ -198,7 +199,7 @@ if [[ $SANDBOX == 1 ]]; then
   export FF_EVALS=1
   SANDBOX_NAME=$(cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/seed-sandbox.mts" "$SLUG" 2>>"$OUT/seed-sandbox.log" | tail -1)
   [[ $SANDBOX_NAME == support-bot ]] || fail "no sandbox seeded (see $OUT/seed-sandbox.log)"
-  ok "sandbox $SANDBOX_NAME: 4 ready versions, 2 runs"
+  ok "sandbox $SANDBOX_NAME: 6 ready versions (2 repeats), 2 runs"
 fi
 
 # ---- 5. app -----------------------------------------------------------------------------------
@@ -245,6 +246,10 @@ if [[ $SANDBOX == 1 ]]; then
   jq -r '.data.sandboxes[].versions[] | "    \(.label)"' "$OUT/mcp-sandbox_list.json"
   [[ $(jq -r '.data.sandboxes[0].versions[0].label' "$OUT/mcp-sandbox_list.json") == "#123 "* ]] ||
     fail "sandbox_list does not name the pull request of the newest version"
+  # Two CI runs of one pull request head: only the version id tells them apart.
+  [[ $(jq -r '.data.sandboxes[0].versions[0].label' "$OUT/mcp-sandbox_list.json") != \
+    $(jq -r '.data.sandboxes[0].versions[1].label' "$OUT/mcp-sandbox_list.json") ]] ||
+    fail "sandbox_list gives two versions the same label"
   ok "sandbox_list"
 fi
 

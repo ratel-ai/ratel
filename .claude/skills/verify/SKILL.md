@@ -32,9 +32,11 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
 - `--keep`: leave the app and the database up after a PASS. The script prints how to stop them.
 - `--no-browser`: skip step 7 (no `agent-browser` needed).
 - `--sandbox`: the Playground flow (`FF_EVALS=1`). After step 4, `seed-sandbox.mts` seeds the
-  sandbox `support-bot`: four ready versions (a pull request with its title, a branch, a commit, a
-  commit with uncommitted changes) and two completed runs, all synthetic. Step 6 also calls
-  `sandbox_list` and checks that the newest version is named `#123 …`. Step 7 also opens the
+  sandbox `support-bot`: six ready versions (a pull request with its title, a branch, a commit, a
+  commit with uncommitted changes, and a repeat of the pull request and of the dirty commit that
+  only the version id tells apart) and two completed runs, all synthetic. Step 6 also calls
+  `sandbox_list` and checks that the newest version is named `#123 …` and that the two runs of the
+  pull request get different labels. Step 7 also opens the
   Playground and takes `playground.png`, `playground-version-list.png`, `playground-reply.png`,
   `playground-lanes.png` (lane B on the branch version) and, at 390 px wide,
   `playground-lanes-narrow.png` and `playground-version-list-narrow.png`. No provider runs: a new
