@@ -20,6 +20,7 @@ import { snapshotVersionId } from "../domain/snapshot-name";
 import {
   type ExecRequest,
   type ExecResult,
+  markVmCreated,
   ProviderAtCapacity,
   ProviderRefused,
   ProviderUnavailable,
@@ -123,7 +124,7 @@ export function createRatelProvider(options: RatelProviderOptions): SandboxProvi
           // The TTL of the VM still ends it.
           logger.warn({ vm_ref: vm.id, error_type: errorType(failure) }, "vm not deleted");
         });
-        throw error;
+        throw markVmCreated(error);
       }
     },
 

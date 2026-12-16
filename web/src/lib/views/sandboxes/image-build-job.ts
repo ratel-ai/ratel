@@ -20,6 +20,7 @@ import {
   refusalLogFields,
   type SandboxProvider,
   type StartVmRequest,
+  vmNotCreated,
 } from "./ports/sandbox-provider";
 import type { VmStore } from "./ports/vm-store";
 import { openSecretValues, type SecretValuesDeps } from "./secret-values";
@@ -390,7 +391,7 @@ async function smokeCheck(
  * a unit of the daily budget before the provider gets a call: a refusal fails the build with the
  * name of the limit. The usage records the start only when the VM started. `end` deletes the VM
  * and marks its row deleted; the row still counts in the budget of today. A start that the
- * provider did not do gives its unit back. The row stays `starting` with no reference until then,
+ * service refused before it made a VM gives its unit back. The row stays `starting` with no reference until then,
  * so no run claims the VM.
  */
 async function startCountedVm(
@@ -426,13 +427,16 @@ async function startCountedVm(
       },
     });
   } catch (error) {
-    // The provider did not start the VM: the start gives its unit of the budgets back.
-    await deps.vms.markStartFailed(row.id, deps.now()).catch((failure: unknown) => {
-      logger.warn(
-        { version_id: version.id, vm_id: row.id, purpose, err: failure },
-        "vm not marked",
-      );
-    });
+    // A start that the service refused before it made a VM gives its unit of the budgets back.
+    if (!vmNotCreated(error)) await markDeleted();
+    else {
+      await deps.vms.markStartFailed(row.id, deps.now()).catch((failure: unknown) => {
+        logger.warn(
+          { version_id: version.id, vm_id: row.id, purpose, err: failure },
+          "vm not marked",
+        );
+      });
+    }
     throw error;
   }
   await recordVmStart(deps.limits, subject, row.id, purpose);

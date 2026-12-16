@@ -14,6 +14,7 @@ import { createDrizzleVmStore } from "../adapters/drizzle-vm-store";
 import type { RatelYaml } from "../domain/config";
 import { runView, sandboxRunSchema, sandboxRunView } from "../domain/run";
 import {
+  markVmCreated,
   ProviderAtCapacity,
   ProviderRateLimited,
   ProviderRefused,
@@ -602,6 +603,32 @@ test("a VM start that fails gives its unit of the daily budget back", async () =
   assert.equal(t.provider.starts.length, 1);
 });
 
+test("a VM start that fails after the service made the VM keeps its unit of the budget", async () => {
+  const t = await setup({ limits: { sandbox_vm_starts_per_day: 1 } });
+  await t.makeReady();
+  for (const error of [
+    markVmCreated(new ProviderUnavailable("the VM did not get ready")),
+    new ProviderUnavailable("no answer to the create call"),
+    new Error("unknown"),
+  ]) {
+    const provider: SandboxProvider = {
+      ...t.provider,
+      startVm: async () => {
+        throw error;
+      },
+    };
+    const before = await t.client.query<{ n: number }>(
+      "select count(*)::int as n from sandbox_vms where not start_failed",
+    );
+    await t.ran({ provider }).catch(() => undefined);
+    const after = await t.client.query<{ n: number }>(
+      "select count(*)::int as n from sandbox_vms where not start_failed",
+    );
+    assert.equal(after.rows[0]?.n, (before.rows[0]?.n ?? 0) + 1, error.message);
+    await t.client.exec("delete from sandbox_vms");
+  }
+});
+
 test("runs that wait for a VM whose start fails go to one new VM", async () => {
   const t = await setup();
   await t.makeReady();
@@ -622,6 +649,58 @@ test("runs that wait for a VM whose start fails go to one new VM", async () => {
   const statuses = runs.map(({ status }) => status).sort();
   assert.deepEqual(statuses, ["completed", "completed", "completed", "infra_error"]);
   assert.equal(t.provider.starts.length, 1, "one new VM, not one for each run");
+});
+
+test("a run that fails while it waits for a VM does not delete the VM that another run starts", async () => {
+  const t = await setup();
+  await t.makeReady();
+  let broken = false;
+  const vms = {
+    ...t.vms,
+    get: async (vmId: string) => {
+      if (broken) throw new Error("the database did not answer");
+      return t.vms.get(vmId);
+    },
+  };
+  let release = () => {};
+  const slow: SandboxProvider = {
+    ...t.provider,
+    startVm: async (request) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return t.provider.startVm(request);
+    },
+  };
+  const starter = await t.start({ provider: slow });
+  broken = true;
+  const waiter = await t.start({ provider: slow, vms });
+  assert.ok(starter.ok && waiter.ok);
+  // The waiter reads the VM, fails and ends, while the start goes on.
+  await new Promise((resolve) => setImmediate(resolve));
+  broken = false;
+  release();
+  await t.settle();
+  assert.equal((await t.read(waiter.run.id)).status, "infra_error");
+  const run = await t.read(starter.run.id);
+  assert.equal(run.status, "completed");
+  assert.deepEqual(t.provider.deleted, [], "the shared VM stays");
+});
+
+test("the sweep counts the wait of a queued run from the VM that it claimed again", async () => {
+  const t = await setup();
+  await t.makeReady();
+  const started = await t.start({ background: () => {} });
+  assert.ok(started.ok);
+  t.wait(START_STOPPED_MS - 60_000);
+  // The run claims a VM again (its first VM did not start): a new VM row starts now.
+  await t.client.query("update sandbox_vms set started_at = $1", [t.deps.now()]);
+  t.wait(120_000);
+  await t.sweep();
+  assert.equal((await t.read(started.run.id)).status, "queued");
+  t.wait(START_STOPPED_MS);
+  await t.sweep();
+  assert.equal((await t.read(started.run.id)).status, "infra_error");
 });
 
 test("a VM start over the daily limit is refused with the limit name, and the run is not kept", async () => {
