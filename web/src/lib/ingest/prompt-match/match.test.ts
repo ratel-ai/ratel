@@ -67,6 +67,30 @@ test("the same text in two versions of one prompt is the most recent version", (
   assert.deepEqual(match(SUPPORT_V1, republished), { name: "support", version: 3 });
 });
 
+test("a candidate with the same text as a published version: the published version ran", () => {
+  const copy = [
+    ...versions,
+    { name: "support", version: null, candidateId: "cand-1", text: SUPPORT_V2, createdAt: at(9) },
+  ];
+  assert.deepEqual(match(SUPPORT_V2, copy), { name: "support", version: 2 });
+});
+
+test("a variable left empty still matches: the spaces around it do not count", () => {
+  const optional = [
+    {
+      name: "greeter",
+      version: 1,
+      candidateId: null,
+      text: "You help customers. {{extra}} Answer in two sentences.",
+      createdAt: at(1),
+    },
+  ];
+  assert.deepEqual(match("You help customers. Answer in two sentences.", optional), {
+    name: "greeter",
+    version: 1,
+  });
+});
+
 test("the same longest text in two prompts is ambiguous: no match", () => {
   const twins = [
     ...versions,
