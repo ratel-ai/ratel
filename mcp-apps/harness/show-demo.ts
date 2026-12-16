@@ -5,7 +5,8 @@
  * `show` reads (query_monitoring, get_run_summary, get_agent_health, get_dashboard, plus list_traces
  * and list_dashboards to find ids) are fakes that answer with made-up figures in the shape the real
  * ones answer. With `stage`, the server also keeps stages (lib/mcp/show/stage.ts) in this process.
- * Used by show-server.mts (stdio) and by the harness's /stage page (in memory).
+ * Used by show-server.mts (stdio), show-http.mts (Streamable HTTP) and by the harness's /stage page
+ * (in memory).
  */
 // zod is a dependency of web, not of this package.
 import { z } from "../../web/node_modules/zod/index.js";
@@ -359,9 +360,18 @@ export const operations: McpOperation[] = [
   }),
 ];
 
-/** The demo server; `stage` adds the side panel's stages. */
-export async function createShowDemoServer({ stage = false }: { stage?: boolean } = {}) {
-  const built = await buildView("show");
+let builtShow: ReturnType<typeof buildView> | undefined;
+
+/**
+ * The demo server; `stage` adds the side panel's stages. `stages` shares one store between
+ * servers, as the HTTP entry does across its sessions; the view is built once per process.
+ */
+export async function createShowDemoServer({
+  stage = false,
+  stages,
+}: { stage?: boolean; stages?: StageStore } = {}) {
+  builtShow ??= buildView("show");
+  const built = await builtShow;
   const catalog = buildMcpAppCatalog(
     // The stage demo's view has its own address, so a host never mixes it up with ratel-show-demo's ui://ratel/show.
     [{ view: stage ? "show-stage" : "show", title: "Ratel card", html: built.html, bindings: [{ tool: "show" }] }],
@@ -374,6 +384,6 @@ export async function createShowDemoServer({ stage = false }: { stage?: boolean 
     apps: catalog,
     clientRendersViews: true,
     consoleOrigin: "http://localhost:3000",
-    ...(stage ? { stages: new StageStore() } : {}),
+    ...(stage ? { stages: stages ?? new StageStore() } : {}),
   });
 }
