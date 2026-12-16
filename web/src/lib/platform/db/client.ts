@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { getConfig } from "@/config";
 import { hardenPoolClients, poolConfig } from "@/lib/platform/db/pool";
+import { guardProjectTransactions } from "@/lib/platform/db/project-writes";
 import * as tables from "@/lib/platform/db/tables";
 import { getLogger, type LogError } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
@@ -44,7 +45,8 @@ function createDb(url: string) {
   hardenPoolClients(pool, {
     logWarn: (message, error) => logger.warn({ err: error }, message),
   });
-  return drizzle({ client: pool, schema: tables });
+  // A job's transactions take its project row first (`project-writes.ts`).
+  return guardProjectTransactions(drizzle({ client: pool, schema: tables }));
 }
 
 export function attachPoolErrorHandler(

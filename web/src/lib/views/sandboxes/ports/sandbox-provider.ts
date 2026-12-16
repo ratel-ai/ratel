@@ -83,6 +83,31 @@ export type VmInfo = { vmRef: string; labels: Record<string, string>; createdAt:
 
 export type SnapshotInfo = { snapshotRef: string; versionId: string };
 
+/** The mark of an error of `startVm` that came after the service made the VM. */
+const VM_CREATED = Symbol("ratel.sandbox.vm_created");
+
+/**
+ * Marks an error of `startVm` that came after the service made the VM (it did not get ready in
+ * time, it broke): that start used a start of the plan of the account. An adapter throws it so.
+ */
+export function markVmCreated<E>(error: E): E {
+  if (error && typeof error === "object") Object.defineProperty(error, VM_CREATED, { value: true });
+  return error;
+}
+
+/**
+ * True when the service refused to make the VM: a rate limit, a full account or a refusal, before
+ * any VM. Only such a start gives its unit of the VM start budgets back. A network error or a
+ * timeout can come after the service made the VM, so it keeps its unit.
+ */
+export function vmNotCreated(error: unknown): boolean {
+  const refused =
+    error instanceof ProviderRateLimited ||
+    error instanceof ProviderAtCapacity ||
+    error instanceof ProviderRefused;
+  return refused && !(VM_CREATED in error);
+}
+
 /** Too many calls or starts. Try again after `retryAfterS` seconds, when known. */
 export class ProviderRateLimited extends Error {
   constructor(

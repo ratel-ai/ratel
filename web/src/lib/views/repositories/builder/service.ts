@@ -9,6 +9,9 @@ export type RequestBuildInput = {
   /** `push`, `pull_request`, `manual` or `traces`. */
   trigger: string;
   pullRequest?: number | null;
+  /** The branch and the pull request title of the change, from its GitHub event. */
+  branch?: string | null;
+  pullRequestTitle?: string | null;
   /** Who hears of the end of the build in Slack. */
   notify?: BuildNotify | null;
   /** The Ratel user who asks (null or absent: an API key or Ratel itself). */
@@ -51,6 +54,8 @@ export async function requestBuild(
     commitSha: input.commitSha,
     trigger: input.trigger,
     pullRequest: input.pullRequest ?? null,
+    branch: input.branch ?? null,
+    pullRequestTitle: input.pullRequestTitle ?? null,
     state,
     reason: null,
     notify: input.notify ?? null,

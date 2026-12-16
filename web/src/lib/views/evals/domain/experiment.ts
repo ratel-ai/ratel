@@ -102,6 +102,8 @@ export type Trial = {
   durationMs: number | null;
   traceId: string | null;
   sandboxRunId: string | null;
+  /** The first time a VM start budget of a minute or an hour held the start back. */
+  startWaitingSince?: Date | null;
 };
 
 /** What the agent did in a trial. It can be large, so it is read for one trial at a time. */

@@ -11,6 +11,7 @@ import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { sandboxHref } from "@/lib/views/sandboxes/paths";
 import { VERSION_STATUS } from "./sandbox-status";
+import { VersionName } from "./VersionName";
 
 /** Each pushed version with its commit and its build state, the newest first. */
 export function SandboxVersions({
@@ -93,12 +94,14 @@ function VersionItem({
       <div className="grid grid-cols-[minmax(0,1fr)_auto_4.5rem] items-center gap-x-4 gap-y-2 px-4 py-3 @3xl:grid-cols-[minmax(0,1fr)_6.5rem_minmax(0,12rem)_6rem_4.5rem] @3xl:gap-y-1">
         <div className="col-span-2 flex min-w-0 flex-col gap-0.5 @3xl:col-span-1">
           <span className="flex min-w-0 items-baseline gap-2">
-            <code className="font-mono text-ui text-fg" title={version.commit ?? undefined}>
-              {version.commit ? version.commit.slice(0, 7) : "No commit"}
-            </code>
-            {newest ? <span className="text-xs text-fg-subtle">newest</span> : null}
+            {version.commit || version.origin ? (
+              <VersionName version={version} className="text-ui" />
+            ) : (
+              <span className="font-mono text-ui text-fg">No commit</span>
+            )}
+            {newest ? <span className="shrink-0 text-xs text-fg-subtle">newest</span> : null}
             {version.dirty ? (
-              <span className="text-xs text-warning">uncommitted changes</span>
+              <span className="shrink-0 text-xs text-warning">uncommitted changes</span>
             ) : null}
           </span>
           <code className="truncate font-mono text-xs text-fg-faint" title={version.id}>

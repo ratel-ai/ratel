@@ -1,6 +1,6 @@
 {
-  "id": "c48f4dc2-3984-44a2-95c0-15e9aaadddc0",
-  "prevId": "508c6c9c-a7dd-432f-9d69-b43c9d88b4a6",
+  "id": "947ca7fb-cbe7-4ad6-a55c-a362b13ce1f5",
+  "prevId": "cf1df5dd-b3e5-4ed0-8a8f-6e091a9f7e1e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3509,186 +3509,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.prompt_versions": {
-      "name": "prompt_versions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prompt_id": {
-          "name": "prompt_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "base_version": {
-          "name": "base_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "published_at": {
-          "name": "published_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "prompt_versions_prompt_version_idx": {
-          "name": "prompt_versions_prompt_version_idx",
-          "columns": [
-            {
-              "expression": "prompt_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "version",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"prompt_versions\".\"version\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "prompt_versions_project_prompt_idx": {
-          "name": "prompt_versions_project_prompt_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "prompt_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "prompt_versions_project_id_projects_id_fk": {
-          "name": "prompt_versions_project_id_projects_id_fk",
-          "tableFrom": "prompt_versions",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "prompt_versions_prompt_id_prompts_id_fk": {
-          "name": "prompt_versions_prompt_id_prompts_id_fk",
-          "tableFrom": "prompt_versions",
-          "tableTo": "prompts",
-          "columnsFrom": [
-            "prompt_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "prompt_versions_source_check": {
-          "name": "prompt_versions_source_check",
-          "value": "\"prompt_versions\".\"source\" in ('create', 'edit', 'publish', 'archive', 'restore', 'proposal', 'backfill')"
-        },
-        "prompt_versions_candidate_check": {
-          "name": "prompt_versions_candidate_check",
-          "value": "(\"prompt_versions\".\"version\" is null) = (\"prompt_versions\".\"status\" is null)"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.prompts": {
@@ -18881,6 +18701,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "start_waiting_since": {
+          "name": "start_waiting_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "result": {
           "name": "result",
           "type": "text",
@@ -19144,238 +18970,6 @@
         "fix_drafts_status_check": {
           "name": "fix_drafts_status_check",
           "value": "\"fix_drafts\".\"status\" in ('drafting', 'ready', 'budget_refused', 'failed')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.fix_tests": {
-      "name": "fix_tests",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fix_id": {
-          "name": "fix_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "test_key": {
-          "name": "test_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version_key": {
-          "name": "version_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "refusal_code": {
-          "name": "refusal_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "refusal_message": {
-          "name": "refusal_message",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "prompt_name": {
-          "name": "prompt_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "eval_id": {
-          "name": "eval_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "eval_name": {
-          "name": "eval_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trials": {
-          "name": "trials",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "baseline_version_id": {
-          "name": "baseline_version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "baseline_label": {
-          "name": "baseline_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "candidate_version_id": {
-          "name": "candidate_version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "candidate_label": {
-          "name": "candidate_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "baseline_experiment_id": {
-          "name": "baseline_experiment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "candidate_experiment_id": {
-          "name": "candidate_experiment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "started_by": {
-          "name": "started_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "fix_tests_fix_key_idx": {
-          "name": "fix_tests_fix_key_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "fix_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "test_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fix_tests_project_fix_idx": {
-          "name": "fix_tests_project_fix_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "fix_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fix_tests_running_idx": {
-          "name": "fix_tests_running_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"fix_tests\".\"status\" = 'running'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fix_tests_project_id_projects_id_fk": {
-          "name": "fix_tests_project_id_projects_id_fk",
-          "tableFrom": "fix_tests",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "fix_tests_status_check": {
-          "name": "fix_tests_status_check",
-          "value": "\"fix_tests\".\"status\" in ('running', 'refused', 'completed')"
         }
       },
       "isRLSEnabled": false
@@ -20893,286 +20487,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.prompt_edit_proposals": {
-      "name": "prompt_edit_proposals",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target": {
-          "name": "target",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_key": {
-          "name": "target_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prompt_id": {
-          "name": "prompt_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_agent_id": {
-          "name": "code_agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "prompt_name": {
-          "name": "prompt_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "base_version": {
-          "name": "base_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "base_text": {
-          "name": "base_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "candidate_text": {
-          "name": "candidate_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "candidate_id": {
-          "name": "candidate_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pattern": {
-          "name": "pattern",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "summary": {
-          "name": "summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "evidence": {
-          "name": "evidence",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "version_source": {
-          "name": "version_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'live_at_time'"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'drafting'"
-        },
-        "blocked_reason": {
-          "name": "blocked_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pr_url": {
-          "name": "pr_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "published_version": {
-          "name": "published_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "spend_usd": {
-          "name": "spend_usd",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "prompt_edit_proposals_open_idx": {
-          "name": "prompt_edit_proposals_open_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "target_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "pattern",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"prompt_edit_proposals\".\"status\" not in ('superseded', 'published')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "prompt_edit_proposals_project_idx": {
-          "name": "prompt_edit_proposals_project_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "prompt_edit_proposals_project_id_projects_id_fk": {
-          "name": "prompt_edit_proposals_project_id_projects_id_fk",
-          "tableFrom": "prompt_edit_proposals",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "prompt_edit_proposals_prompt_id_prompts_id_fk": {
-          "name": "prompt_edit_proposals_prompt_id_prompts_id_fk",
-          "tableFrom": "prompt_edit_proposals",
-          "tableTo": "prompts",
-          "columnsFrom": [
-            "prompt_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "prompt_edit_proposals_code_agent_id_code_agents_id_fk": {
-          "name": "prompt_edit_proposals_code_agent_id_code_agents_id_fk",
-          "tableFrom": "prompt_edit_proposals",
-          "tableTo": "code_agents",
-          "columnsFrom": [
-            "code_agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "prompt_edit_proposals_candidate_id_prompt_versions_id_fk": {
-          "name": "prompt_edit_proposals_candidate_id_prompt_versions_id_fk",
-          "tableFrom": "prompt_edit_proposals",
-          "tableTo": "prompt_versions",
-          "columnsFrom": [
-            "candidate_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "prompt_edit_proposals_target_check": {
-          "name": "prompt_edit_proposals_target_check",
-          "value": "\"prompt_edit_proposals\".\"target\" in ('catalog', 'code')"
-        },
-        "prompt_edit_proposals_version_source_check": {
-          "name": "prompt_edit_proposals_version_source_check",
-          "value": "\"prompt_edit_proposals\".\"version_source\" in ('sdk', 'text_match', 'live_at_time')"
-        },
-        "prompt_edit_proposals_status_check": {
-          "name": "prompt_edit_proposals_status_check",
-          "value": "\"prompt_edit_proposals\".\"status\" in ('drafting', 'ready', 'failed', 'budget_refused', 'published', 'pr_open', 'blocked', 'superseded')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.pull_request_checks": {
       "name": "pull_request_checks",
       "schema": "",
@@ -21449,6 +20763,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "branch": {
+          "name": "branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pull_request_title": {
+          "name": "pull_request_title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -21594,6 +20920,22 @@
           ],
           "isUnique": true,
           "where": "\"sandbox_builds\".\"kind\" = 'source' and \"sandbox_builds\".\"state\" <> 'failed'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sandbox_builds_version_idx": {
+          "name": "sandbox_builds_version_idx",
+          "columns": [
+            {
+              "expression": "sandbox_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sandbox_builds\".\"sandbox_version_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23413,113 +22755,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.sandbox_run_config_reads": {
-      "name": "sandbox_run_config_reads",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ok": {
-          "name": "ok",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "prompts": {
-          "name": "prompts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "sandbox_run_config_reads_run_idx": {
-          "name": "sandbox_run_config_reads_run_idx",
-          "columns": [
-            {
-              "expression": "run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "sandbox_run_config_reads_project_id_projects_id_fk": {
-          "name": "sandbox_run_config_reads_project_id_projects_id_fk",
-          "tableFrom": "sandbox_run_config_reads",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "sandbox_run_config_reads_run_id_sandbox_runs_id_fk": {
-          "name": "sandbox_run_config_reads_run_id_sandbox_runs_id_fk",
-          "tableFrom": "sandbox_run_config_reads",
-          "tableTo": "sandbox_runs",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.sandbox_runs": {
       "name": "sandbox_runs",
       "schema": "",
@@ -23621,12 +22856,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "prompt_pins": {
-          "name": "prompt_pins",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -23954,6 +23183,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "git_branch": {
+          "name": "git_branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "git_pull_request": {
+          "name": "git_pull_request",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "git_pull_request_title": {
+          "name": "git_pull_request_title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "bundle_sha256": {
           "name": "bundle_sha256",
           "type": "text",
@@ -24188,6 +23435,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "start_failed": {
+          "name": "start_failed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {

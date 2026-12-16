@@ -10,7 +10,7 @@ import {
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
-import { clearProjectTraceRows, TRACE_TABLES } from "@/lib/platform/clickhouse/test-rows";
+import { clearProjectTraceRows, type TRACE_TABLES } from "@/lib/platform/clickhouse/test-rows";
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
@@ -96,8 +96,17 @@ export async function clearClickHouseProject(projectId: string = PROJECT_ID): Pr
   if (testProcessClickHouse()) await clearProjectTraceRows(projectId);
 }
 
-export async function setupDb(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
-  await clearClickHouseProject();
+export async function setupDb(
+  open = createMigratedPGlite,
+  options: {
+    /**
+     * Keeps the process's ClickHouse rows of the project: for a file whose cases all read the same
+     * seeded events (`seedFixtureEvents` once, `seedLedgerTurns` in each case).
+     */
+    keepClickHouse?: boolean;
+  } = {},
+): Promise<{ client: PGlite; db: Db }> {
+  if (!options.keepClickHouse) await clearClickHouseProject();
   const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -150,6 +159,11 @@ export async function seedLedger(
   edit?: (row: SeededEvent) => SeededEvent,
 ): Promise<void> {
   await seedFixtureEvents(fixtures, edit);
+  await seedLedgerTurns(db, fixtures);
+}
+
+/** The Postgres half of {@link seedLedger}: the turns and steps of the fixtures. */
+export async function seedLedgerTurns(db: Db, fixtures: readonly TurnFixture[]): Promise<void> {
   const { rows } = fixtureRows(fixtures);
   const turns = buildFixtureTurns(fixtures);
   const through = new Date(Math.max(...rows.map((r) => r.receivedAt.getTime()))).toISOString();

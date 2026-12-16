@@ -14,8 +14,9 @@ import type { VmStartCounts } from "./ports/vm-store";
  * minute, hour and UTC day over all projects: they share one provider account, and its plan limits
  * the starts. `VmStore.claim` and `VmStore.claimStart` reserve a start: they count the VM rows and
  * insert the new row in one transaction under the lock of the account, so two starts cannot both
- * take the last unit. The budgets count each attempt: a row stays counted also when its VM did not
- * start. Usage records only a start that succeeded (`recordVmStart`).
+ * take the last unit. A row stays counted when its VM started, also after its delete. A start that the
+ * provider did not do gives its unit back (`VmStore.markStartFailed`): it is not a VM start.
+ * Usage records only a start that succeeded (`recordVmStart`).
  */
 
 const logger = getLogger("sandboxes/vm-starts");

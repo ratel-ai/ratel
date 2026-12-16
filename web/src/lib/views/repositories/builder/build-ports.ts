@@ -22,6 +22,9 @@ export type SandboxBuild = {
   kind?: BuildKind;
   trigger: string;
   pullRequest: number | null;
+  /** The branch and the pull request title of a source build's change. Null for another trigger. */
+  branch?: string | null;
+  pullRequestTitle?: string | null;
   state: BuildState;
   phase: BuildPhase | null;
   reason: BuildReason | null;
@@ -60,7 +63,11 @@ export type BuildPatch = Partial<
 export type NewBuild = Pick<
   SandboxBuild,
   "projectId" | "codeAgentId" | "commitSha" | "trigger" | "pullRequest" | "state" | "reason"
-> & { notify?: BuildNotify | null; kind?: BuildKind };
+> &
+  Partial<Pick<SandboxBuild, "branch" | "pullRequestTitle">> & {
+    notify?: BuildNotify | null;
+    kind?: BuildKind;
+  };
 
 export interface BuildStore {
   create(build: NewBuild): Promise<SandboxBuild>;
