@@ -410,14 +410,30 @@ test("an answer the person corrected on the next turn is a finding on its last c
     // Corrected too, but the reply's date already says what was wrong.
     fresh({ session: "dated" }).invoke("get_schedule"),
     fresh({ session: "clean" }).invoke("get_rfi"),
+    // "Corrected" too, but the reply owned up to a failure: nothing was answered.
+    fresh({ session: "admitted" }).invoke("track_po").error("track_po"),
+    fresh({ session: "refused" }).invoke("get_schedule"),
   ]);
+  const answer = (reply: string, name: string) => ({
+    ask: "?",
+    asks: ["?"],
+    calls: [{ name, args: {}, result: "{}" }],
+    reply,
+  });
   const { store, run } = harness(
     turns,
     {},
     {
-      loadCorrectedTurns: async () => new Set([turns[0]!.id, turns[1]!.id]),
+      loadCorrectedTurns: async () =>
+        new Set([turns[0]!.id, turns[1]!.id, turns[3]!.id, turns[4]!.id]),
       loadTurnContents: async () =>
         new Map([
+          [turns[0]!.id, answer("RFI-047 is answered: use the 6 in. slab.", "get_rfi")],
+          [turns[3]!.id, answer("Sorry, the tracking service didn't respond.", "track_po")],
+          [
+            turns[4]!.id,
+            answer("I can't book inspections, but the schedule shows Friday.", "get_schedule"),
+          ],
           [
             turns[1]!.id,
             {

@@ -34,6 +34,7 @@ history holds the earlier records and how they changed.
 | [0027](0027-open-source-login.md) | The open-source console has a built-in login with named accounts, an admin and members |
 | [0028](0028-one-project-per-repository.md) | A project is one repository in one environment; its agents and its MCP server are sources inside it (changes 0017's "Projects stay separate") |
 | [0029](0029-agent-run-rollup.md) | The agents activity reads a run rollup in ClickHouse, built from the deduplicated spans; the views only mark the trace-days a write changed |
+| [0030](0030-hallucination-grounding-rules.md) | Hallucination detection reads what the tools returned, with rules and no model: error words kept at ingest, codes read as words, wrong records, replies that contradict a result and answers the person corrected |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

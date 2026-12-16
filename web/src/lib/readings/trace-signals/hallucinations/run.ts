@@ -3,7 +3,10 @@ import { walkClosedTurnPages } from "@/lib/ledger/turn-pages";
 import type { StepDraft } from "@/lib/ledger/types";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
 import { toolName } from "@/lib/readings/trace-signals/hallucinations/action-class";
-import { claimsCompletion } from "@/lib/readings/trace-signals/hallucinations/claims";
+import {
+  admitsFailure,
+  claimsCompletion,
+} from "@/lib/readings/trace-signals/hallucinations/claims";
 import {
   contentFindings,
   suppliedByPerson,
@@ -291,11 +294,17 @@ export async function recordHallucinations(
           });
         }
       // The person corrected the answer on the next turn: on the last call, unless an answer or
-      // completion finding already says what was wrong.
+      // completion finding already says what was wrong. Only an answer: the call worked and the
+      // reply admits nothing ("Sorry, the service didn't respond" is not an answer to correct, and
+      // the next turn's apology for it again is not a concession).
       const lastCall = stepCalls(turn.steps).at(-1)?.step;
+      const answer = content?.reply ?? replies.get(turn.id) ?? null;
       if (
         corrected.has(turn.id) &&
         lastCall &&
+        lastCall.outcome === "ok" &&
+        answer !== null &&
+        !admitsFailure(answer) &&
         !findings.some(
           (finding) =>
             GROUP_OF[finding.kind] === "answer" || GROUP_OF[finding.kind] === "completion",

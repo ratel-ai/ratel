@@ -72,3 +72,8 @@ export function claimsCompletion(reply: string | null | undefined): boolean {
     (sentence) => !sentence.endsWith("?") && !NOT_A_STATEMENT.test(sentence) && claims(sentence),
   );
 }
+
+/** The reply owns up to a failure or a limit ("couldn't", "sorry", "I can't book…"): an answer that admits it. */
+export function admitsFailure(reply: string | null | undefined): boolean {
+  return !!reply && ADMISSION.test(reply);
+}

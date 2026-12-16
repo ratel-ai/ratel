@@ -132,14 +132,20 @@ export function nearMiss(a: string, b: string): boolean {
   return diff.length === 2 && i !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i];
 }
 
-/** Whether the ids a call sent were all in the person's messages: a record they named. False when it sent none. */
+/**
+ * Whether the record a call did not find is one the person named: every id it sent is in the
+ * person's messages, or its error names an id it sent that the person named ("no RFI-041 on
+ * PRJ-2041" after "Any update on RFI-041?"). False when it sent none.
+ */
 export function suppliedByPerson(content: TurnContent, callIndex: number): boolean {
   const call = content.calls[callIndex];
   if (!call) return false;
   const sent = idsIn(call.args);
   if (sent.length === 0) return false;
   const named = new Set(content.asks.flatMap((ask) => idsIn(ask)));
-  return sent.every((id) => named.has(id));
+  if (sent.every((id) => named.has(id))) return true;
+  const inError = new Set(idsIn(call.result ?? ""));
+  return sent.some((id) => named.has(id) && inError.has(id));
 }
 
 const parsed = (text: string | null): unknown => {

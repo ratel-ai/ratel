@@ -285,6 +285,25 @@ test("an id the person typed is theirs: a call that finds nothing under it is no
     calls: [{ name: "get_project_schedule", args: { project_id: "PRJ-2040" }, result: null }],
   });
   assert.equal(suppliedByPerson(guessed, 0), false);
+  // The call also sent a project id the person never typed, but the error names their RFI.
+  const theirs = turn({
+    ask: "Any update on RFI-041?",
+    asks: ["Any update on RFI-041?"],
+    calls: [
+      {
+        name: "get_rfi",
+        args: { project_id: "PRJ-2041", rfi_number: "RFI-041" },
+        result: "Error: 404 Not Found: no RFI-041 on PRJ-2041",
+      },
+    ],
+  });
+  assert.equal(suppliedByPerson(theirs, 0), true);
+  // The error names only the id the agent chose: still the agent's.
+  const ours = turn({
+    ...theirs,
+    calls: [{ ...theirs.calls[0]!, result: "Error: no project PRJ-2041" }],
+  });
+  assert.equal(suppliedByPerson(ours, 0), false);
   // No id in the call: nothing to say.
   assert.equal(
     suppliedByPerson(turn({ calls: [{ name: "x", args: {}, result: null }] }), 0),
