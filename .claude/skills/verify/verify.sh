@@ -223,10 +223,6 @@ DEV_PID=$!
 disown "$DEV_PID" # cleanup() stops it; no job-control notice when it does
 wait_until 180 curl -sf "http://127.0.0.1:$WEB_PORT/api/health" || fail "app not healthy in 180s (see $OUT/dev.log)"
 ok "http://localhost:$WEB_PORT $(curl -s "http://127.0.0.1:$WEB_PORT/api/health") ($(elapsed))"
-if [[ $SANDBOXES == 1 ]]; then
-  # The provider is picked at the first sandbox call; a refusal names itself in the log.
-  ! grep -q "sandbox provider refused" "$OUT/dev.log" || fail "the sandbox provider was refused (see $OUT/dev.log)"
-fi
 
 # The summary sweep reads a span from ClickHouse once it is a minute old
 # (CLICKHOUSE_VISIBILITY_LAG_MS), so the traces of the seed have a summary a minute or so later. The

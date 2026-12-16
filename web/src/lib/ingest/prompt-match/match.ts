@@ -8,11 +8,13 @@
  * its text, with each run of whitespace read as one space, is inside the system text. The rules:
  *
  * - The longest match wins: a version that extends an older one is the one that ran.
- * - The same text in several versions of one prompt is its most recent version.
+ * - The same text in several versions of one prompt is its most recent version; a published
+ *   version wins over a candidate with the same text (a copy that was never live).
  * - The same longest text in two prompts is ambiguous: no match.
  * - A text shorter than `MIN_PROMPT_CHARS` tells nothing: it never matches.
- * - A `{{name}}` variable, which the SDK fills, matches any text: the literal parts of the version
- *   must come in its order. Its length is the length of those literal parts.
+ * - A `{{name}}` variable, which the SDK fills, matches any text, also none: the literal parts of
+ *   the version, without the spaces at their edges, must come in its order. Its length is the
+ *   length of those parts.
  * - Only the first `MAX_SYSTEM_CHARS` of the system text are read, so the cost has a bound.
  *
  * Only the result is stored on the span, never the text.
@@ -83,6 +85,7 @@ export function preparePromptCandidates(rows: readonly PromptCandidate[]): Prepa
     .map((row) => {
       const parts = normalizePromptText(row.text)
         .split(VARIABLE)
+        .map((part) => part.trim())
         .filter((part) => part.length > 0);
       return { ...row, parts, length: parts.reduce((sum, part) => sum + part.length, 0) };
     })
@@ -101,8 +104,12 @@ function holds(text: string, parts: readonly string[]): boolean {
   return true;
 }
 
-/** The more recent of two texts of one prompt: the later one, then the higher version. */
+/**
+ * The better of two matching texts of one prompt: a published version over a candidate, then the
+ * later one, then the higher version.
+ */
 function newer(a: PromptCandidate, b: PromptCandidate): boolean {
+  if ((a.version === null) !== (b.version === null)) return a.version !== null;
   const byTime = a.createdAt.getTime() - b.createdAt.getTime();
   if (byTime !== 0) return byTime > 0;
   return (a.version ?? Number.MAX_SAFE_INTEGER) > (b.version ?? Number.MAX_SAFE_INTEGER);

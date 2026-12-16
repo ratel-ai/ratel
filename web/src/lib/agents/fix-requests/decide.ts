@@ -180,7 +180,7 @@ export async function decideFixRequest(
 
 /**
  * The open request of a card that a member rejected: rejected too, by the same member. A hand-off
- * has nothing to reject: its request stays open (null), and its fix is archived on Improvements.
+ * has nothing to reject (its card offers no Reject, `memberActions`): its request stays open (null).
  */
 export async function rejectRequestOfCard(
   card: Pick<Card, "id" | "projectId" | "resolvedBy" | "resolvedByName" | "resolvedVia">,

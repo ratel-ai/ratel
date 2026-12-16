@@ -247,6 +247,23 @@ test("reject stores the feedback, and a second member sees who resolved it, how 
   assert.deepEqual(await listed("ben"), []);
 });
 
+test("a fix's hand-off card cannot be rejected: it stays open for all, and a skip hides it for one", async () => {
+  const handoff = await card({
+    action: {
+      operationId: "decide_fix_request",
+      params: { requestId: "r1", outcome: "handed_off" },
+    },
+  });
+  const rejected = await act("ana", handoff.id, { action: "reject" });
+  assert.ok(!rejected.ok);
+  assert.match(rejected.error, /nothing to reject/);
+  assert.equal((await store.getCard(PROJECT, handoff.id))?.status, "open");
+  const skipped = await act("ana", handoff.id, { action: "skip" });
+  assert.ok(skipped.ok);
+  assert.deepEqual(await listed("ana"), []);
+  assert.equal((await listed("ben"))[0]?.status, "open");
+});
+
 test("acking a notification resolves it for all; others still see who acked it", async () => {
   const note = await card({ kind: "notification", action: undefined });
   const acked = await act("ana", note.id, { action: "ack" });

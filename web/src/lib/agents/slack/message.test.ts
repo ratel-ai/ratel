@@ -83,6 +83,23 @@ test("an open proposal has Accept, Reject, Skip, Defer and Open in Ratel", () =>
   assert.match(text(message), /change_scorer/);
 });
 
+test("a fix's hand-off asks no approval in Slack: no Accept, no Reject; the prompt is copied in Ratel", () => {
+  const message = cardMessage(
+    card({
+      action: {
+        operationId: "decide_fix_request",
+        params: { requestId: "r1", outcome: "handed_off" },
+      },
+    }),
+    ORIGIN,
+  );
+  assert.deepEqual(buttons(message), [
+    CARD_ACTION_IDS.skip,
+    CARD_ACTION_IDS.defer,
+    CARD_ACTION_IDS.open,
+  ]);
+});
+
 test("an open notification has Ack, Skip, Defer and Open in Ratel", () => {
   const message = cardMessage(card({ kind: "notification", action: null }), ORIGIN);
   assert.deepEqual(buttons(message), [
