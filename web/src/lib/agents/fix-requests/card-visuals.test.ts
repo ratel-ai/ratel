@@ -126,3 +126,21 @@ test("a failed read costs the faces and is reported, never the cards", async () 
   assert.equal(out.size, 0);
   assert.equal(errors.length, 1);
 });
+
+test("a failed read of the runs costs the trend only: the stage and the eval stay", async () => {
+  const errors: unknown[] = [];
+  const out = await fixCardVisuals(
+    "p",
+    [card("prompt:p1")],
+    deps({
+      failedRuns: async () => {
+        throw new Error("clickhouse down");
+      },
+      onError: (err) => errors.push(err),
+    }),
+  );
+  const visual = out.get("prompt:p1");
+  assert.equal(visual?.stage.label, "Ready to apply");
+  assert.equal(visual?.live, null);
+  assert.equal(errors.length, 1);
+});

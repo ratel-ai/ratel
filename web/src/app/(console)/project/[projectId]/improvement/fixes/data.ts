@@ -130,10 +130,12 @@ async function loadReview(
     const tested = prompts.filter((fix) => stages[fix.id]?.test?.state === "done");
     const examples: Record<string, FixExample> = {};
     if (tested.length > 0) {
-      const { experiments } = experimentDeps();
+      const { experiments, traces } = experimentDeps();
       const deps = {
         caseVersion: (versionId: string) => experiments.caseVersion(versionId),
         trialEvidence: (id: string, trialId: string) => experiments.trialEvidence(id, trialId),
+        trialFromTrace: (id: string, trialId: string) => experiments.trialFromTrace(id, trialId),
+        readContent: (id: string) => traces.readContent(id),
       };
       await Promise.all(
         tested.map(async (fix) => {

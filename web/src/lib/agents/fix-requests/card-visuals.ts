@@ -52,13 +52,19 @@ export async function fixCardVisuals(
     const [stages, badges, runs] = await Promise.all([
       deps.stages(projectId, fixes),
       deps.badges(projectId),
+      // A failed read of the runs costs the trends only: a zero would say that nothing failed.
       hasPrompt
-        ? deps.failedRuns(
-            projectId,
-            new Date(now.getTime() - LIVE_DAYS * 86_400_000),
-            MAX_FAILED_RUNS,
-          )
-        : Promise.resolve([]),
+        ? deps
+            .failedRuns(
+              projectId,
+              new Date(now.getTime() - LIVE_DAYS * 86_400_000),
+              MAX_FAILED_RUNS,
+            )
+            .catch((err: unknown) => {
+              deps.onError(err);
+              return null;
+            })
+        : Promise.resolve(null),
     ]);
     const out = new Map<string, FixCardVisual>();
     for (const [id, fix] of linked) {
@@ -68,7 +74,7 @@ export async function fixCardVisuals(
           fix,
           stage: stages[fix.id] ?? null,
           badge: badges[fix.id] ?? null,
-          failures: failuresOf(fix, runs),
+          failures: runs ? failuresOf(fix, runs) : null,
           now,
         }),
       );

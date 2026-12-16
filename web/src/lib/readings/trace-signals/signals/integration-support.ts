@@ -10,7 +10,7 @@ import {
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
-import { clearProjectTraceRows, TRACE_TABLES } from "@/lib/platform/clickhouse/test-rows";
+import { clearProjectTraceRows, type TRACE_TABLES } from "@/lib/platform/clickhouse/test-rows";
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";

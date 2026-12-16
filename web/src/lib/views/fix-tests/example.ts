@@ -5,7 +5,9 @@ import type { FixTestView } from "./facts";
  * The example at the top of a tested fix's panel (RTL-2306): one case that the fix changes, with
  * its input, the agent's answer on the baseline (current) and on the candidate. The case is the
  * first fixed one, else the first regressed one: the answer a reviewer must see first. These are
- * eval cases that the project saved, as its eval pages show them. Each text is cut.
+ * eval cases that the project saved, as its eval pages show them. Each text is cut. A case copied
+ * from a trace keeps its text when the project does not let Ratel read captured text, as the run
+ * grid and the trial page do: the example then says the text is withheld.
  */
 
 /** The characters of each text that the panel shows. */
@@ -22,11 +24,17 @@ export type FixExample = {
   /** Null when the candidate has no trial for the case. */
   candidate: string | null;
   candidateHref: string | null;
+  /** The case came from a trace and the project does not let Ratel read captured text. */
+  withheld: boolean;
 };
 
 export type ExampleDeps = {
-  caseVersion(versionId: string): Promise<{ input: unknown } | null>;
+  caseVersion(versionId: string): Promise<{ input: unknown; sourceTurnId: string | null } | null>;
   trialEvidence(projectId: string, trialId: string): Promise<{ output: unknown } | null>;
+  /** The trial's case was copied from a trace. */
+  trialFromTrace(projectId: string, trialId: string): Promise<boolean>;
+  /** The project lets Ratel read captured text. */
+  readContent(projectId: string): Promise<boolean>;
 };
 
 export async function fixTestExample(
@@ -39,19 +47,40 @@ export async function fixTestExample(
   if (!picked) return null;
   const trials = test.caseTrials[picked.caseId];
   if (!trials) return null;
+  const head = {
+    caseName: picked.name,
+    change: picked.change,
+    candidateHref: test.trialLinks[picked.caseId] ?? null,
+  };
+  if (await withheld(projectId, trials, deps)) {
+    return { ...head, input: null, current: null, candidate: null, withheld: true };
+  }
   const [version, before, after] = await Promise.all([
     deps.caseVersion(trials.versionId),
     trials.baseline ? deps.trialEvidence(projectId, trials.baseline) : null,
     trials.candidate ? deps.trialEvidence(projectId, trials.candidate) : null,
   ]);
   return {
-    caseName: picked.name,
-    change: picked.change,
+    ...head,
     input: textOf(version?.input ?? null, EXAMPLE_CHARS),
     current: textOf(before?.output ?? null, EXAMPLE_CHARS),
     candidate: textOf(after?.output ?? null, EXAMPLE_CHARS),
-    candidateHref: test.trialLinks[picked.caseId] ?? null,
+    withheld: false,
   };
+}
+
+/** Captured text that the project does not let Ratel read: a case copied from a trace. */
+async function withheld(
+  projectId: string,
+  trials: FixTestView["caseTrials"][string],
+  deps: ExampleDeps,
+): Promise<boolean> {
+  if (await deps.readContent(projectId)) return false;
+  const version = await deps.caseVersion(trials.versionId);
+  if (version?.sourceTurnId) return true;
+  const trialIds = [trials.baseline, trials.candidate].filter((id): id is string => id !== null);
+  const fromTrace = await Promise.all(trialIds.map((id) => deps.trialFromTrace(projectId, id)));
+  return fromTrace.some(Boolean);
 }
 
 /** The first fixed case, else the first regressed one; null when no case changed. */

@@ -410,7 +410,7 @@ export function AgentCard({
             <Button
               size="sm"
               // A fix card's primary button is Review fix: the decision is made on the panel.
-              variant={fixId && !preview ? "secondary" : "primary"}
+              variant={fixFace ? "secondary" : "primary"}
               className="rounded-full"
               loading={busy && face.primary.action === "accept"}
               disabled={still || revision?.revising}
@@ -423,7 +423,11 @@ export function AgentCard({
             // RTL-2302: the card asks about one fix; its panel shows the change and the evidence.
             <Link
               href={fixHref(projectId, { peek: fixId })}
-              className={cn(buttonVariants({ size: "sm", variant: "primary" }), "rounded-full")}
+              // Without a face (the fix could not be read) the card's own primary button stays.
+              className={cn(
+                buttonVariants({ size: "sm", variant: fixFace ? "primary" : "secondary" }),
+                "rounded-full",
+              )}
               data-card-review-fix
             >
               Review fix

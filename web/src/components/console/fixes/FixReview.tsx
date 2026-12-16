@@ -53,10 +53,18 @@ export function AffectedAnswer({ fix, example }: { fix: Fix; example: FixExample
     return (
       <ReviewSection title="An answer the fix changes" hint={`Eval case · ${example.caseName}`}>
         <div className="flex flex-col gap-3 rounded-lg bg-fg/[0.03] p-3.5" data-fix-example="eval">
+          {example.withheld ? (
+            <p className="text-ui text-fg-muted" data-fix-example-withheld>
+              This case was copied from a trace, and this project does not let Ratel read captured
+              text. Open the trial to see what the eval keeps.
+            </p>
+          ) : null}
           {example.input ? (
             <p className="text-sm font-medium whitespace-pre-wrap text-fg">{example.input}</p>
           ) : null}
-          <Answer label="Current" tone="current" text={example.current ?? "No answer."} />
+          {example.withheld ? null : (
+            <Answer label="Current" tone="current" text={example.current ?? "No answer."} />
+          )}
           {example.candidate ? (
             <Answer
               label="Candidate"
@@ -119,7 +127,8 @@ export function VerificationNote({ review }: { review: FixReviewOf }) {
       </p>
     );
   }
-  const attention = face?.attention ?? [];
+  // The stage's own items: they show also when the faces could not be read.
+  const attention = face?.attention ?? review.stage?.attention.map((item) => item.text) ?? [];
   if (attention.length === 0) return null;
   return (
     <div

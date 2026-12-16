@@ -40,7 +40,12 @@ const VIEW = {
 
 function deps(over: Partial<ExampleDeps> = {}): ExampleDeps {
   return {
-    caseVersion: async () => ({ input: { question: "Where do I set the project ID?" } }),
+    caseVersion: async () => ({
+      input: { question: "Where do I set the project ID?" },
+      sourceTurnId: null,
+    }),
+    trialFromTrace: async () => false,
+    readContent: async () => false,
     trialEvidence: async (_projectId, trialId) => ({
       output: trialId === "t-base" ? "In project settings." : "Open Settings, then General.",
     }),
@@ -57,7 +62,34 @@ test("the example has the case's input, the current answer and the candidate's",
     current: "In project settings.",
     candidate: "Open Settings, then General.",
     candidateHref: "/trial/cand",
+    withheld: false,
   });
+});
+
+test("a case copied from a trace keeps its text when the project does not let Ratel read it", async () => {
+  const fromTurn = deps({
+    caseVersion: async () => ({ input: "captured ask", sourceTurnId: "turn-1" }),
+  });
+  const example = await fixTestExample("p", VIEW, fromTurn);
+  assert.equal(example?.withheld, true);
+  assert.equal(example?.input, null);
+  assert.equal(example?.current, null);
+  assert.equal(example?.candidate, null);
+  assert.equal(example?.caseName, "case c1");
+
+  const fromTrace = await fixTestExample("p", VIEW, deps({ trialFromTrace: async () => true }));
+  assert.equal(fromTrace?.withheld, true);
+
+  const allowed = await fixTestExample(
+    "p",
+    VIEW,
+    deps({
+      caseVersion: async () => ({ input: "captured ask", sourceTurnId: "turn-1" }),
+      readContent: async () => true,
+    }),
+  );
+  assert.equal(allowed?.withheld, false);
+  assert.equal(allowed?.input, "captured ask");
 });
 
 test("no candidate trial: only the current answer", async () => {
