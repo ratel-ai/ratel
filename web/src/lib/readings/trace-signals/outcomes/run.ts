@@ -65,6 +65,7 @@ import {
   trustOf,
 } from "@/lib/readings/trace-signals/self-corrections/detect";
 import { endingsReadOf } from "@/lib/readings/trace-signals/signals/cut-off";
+import type { RunToolCall } from "@/lib/readings/trace-signals/signals/hidden-error";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis";
 
@@ -243,6 +244,15 @@ export interface OutcomeRunDeps {
     projectId: string,
     traceIds: readonly string[],
   ) => Promise<ReadonlyMap<string, RunEndings>>;
+  /**
+   * The tool calls of these runs, by OTel trace id (`loadRunToolCalls`), loaded
+   * at most once per reading and only when a reader asks. Absent: the readers
+   * that read tool calls read nothing.
+   */
+  loadRunToolCalls?: (
+    projectId: string,
+    traceIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, readonly RunToolCall[]>>;
   /**
    * The switch of the silent-failure reading: `sessionIssues` for the
    * project's organization, asked once per reading. A switch that cannot be
@@ -629,7 +639,7 @@ const OTLP_TURN_PREFIX = "otlp:";
 async function turnEndings(
   projectId: string,
   turns: readonly EndingTurn[],
-  deps: Pick<OutcomeRunDeps, "loadRunEndings" | "endingsSwitch">,
+  deps: Pick<OutcomeRunDeps, "loadRunEndings" | "loadRunToolCalls" | "endingsSwitch">,
 ): Promise<Awaited<ReturnType<typeof readEndings>> | null> {
   const runIds = turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId]));
   // No OpenTelemetry run in the window: nothing to read, and the switch is not asked.
@@ -638,7 +648,20 @@ async function turnEndings(
     if (deps.endingsSwitch && !(await deps.endingsSwitch(projectId))) return null;
     const runs = await deps.loadRunEndings(projectId, runIds);
     const endingsRead = endingsReadOf([...runs.values()].map((run) => run.calls));
-    const read = await readEndings(turns, { projectId, runs, endingsRead });
+    const loadTools = deps.loadRunToolCalls;
+    let tools: ReturnType<NonNullable<typeof loadTools>> | undefined;
+    const toolCalls = loadTools
+      ? () => {
+          tools ??= loadTools(projectId, runIds);
+          return tools;
+        }
+      : undefined;
+    const read = await readEndings(turns, {
+      projectId,
+      runs,
+      endingsRead,
+      ...(toolCalls ? { toolCalls } : {}),
+    });
     for (const { cause, err } of read.failed) {
       logger.error({ err, project_id: projectId, cause }, "silent-failure reader failed");
       reportServerException(err, `project:${projectId}`, {

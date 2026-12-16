@@ -31,6 +31,7 @@ import {
   loadErrorMessages,
   loadLastCalls,
   loadRunEndings,
+  loadRunToolCalls,
   loadSessionTurns,
   loadTaskVerdicts,
   replaceSessionOutcomes,
@@ -201,6 +202,7 @@ export function outcomeTestDeps(
     writeReplyReactions: (p, rows) => writeReplyReactions(p, rows, db),
     writeTurnResults: (p, rows) => writeTurnResults(p, rows, db),
     loadRunEndings: (p, ids) => loadRunEndings(p, ids),
+    loadRunToolCalls: (p, ids) => loadRunToolCalls(p, ids),
     // Off unless a test turns it on: the reading as it was before `sessionIssues`.
     endingsSwitch: async () => false,
     ...over,

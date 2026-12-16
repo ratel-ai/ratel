@@ -1,6 +1,7 @@
 import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
 import type { RunEndings } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import type { EndingsRead } from "@/lib/readings/trace-signals/signals/cut-off";
+import type { RunToolCall } from "@/lib/readings/trace-signals/signals/hidden-error";
 
 /**
  * The one shape every silent-cause reader has: the window's turns in, the
@@ -24,6 +25,12 @@ export interface EndingContext {
   runs: ReadonlyMap<string, RunEndings>;
   /** How the window's runs report an ending (`endingsReadOf`); null when they cannot be read. */
   endingsRead: EndingsRead | null;
+  /**
+   * The tool calls of the window's runs, by trace id, each run's in order
+   * (`loadRunToolCalls`): loaded on the first ask, once for every reader.
+   * Absent: tool calls cannot be read, and the readers of them read nothing.
+   */
+  toolCalls?: () => Promise<ReadonlyMap<string, readonly RunToolCall[]>>;
 }
 
 export interface EndingReader {

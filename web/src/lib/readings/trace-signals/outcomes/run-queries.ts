@@ -3,7 +3,12 @@ import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
-import { eventsById, payloadText, TRACE_EVENTS } from "@/lib/readings/trace-event-reads";
+import {
+  EVENT_TIME_MS_INT,
+  eventsById,
+  payloadText,
+  TRACE_EVENTS,
+} from "@/lib/readings/trace-event-reads";
 import type {
   FusionCause,
   FusionSource,
@@ -29,6 +34,10 @@ import {
   traceTurnOutcomes,
 } from "@/lib/readings/trace-signals/schema";
 import type { RunModelCall } from "@/lib/readings/trace-signals/signals/cut-off";
+import {
+  HIDDEN_ERROR_CLASSES,
+  type RunToolCall,
+} from "@/lib/readings/trace-signals/signals/hidden-error";
 
 /**
  * The database side of an outcome reading (`run.ts`): the error messages of
@@ -592,6 +601,49 @@ export async function loadRunEndings(
     for (const row of failed) {
       const entry = out.get(row.trace_id);
       if (entry) entry.failed = true;
+    }
+  }
+  return out;
+}
+
+/**
+ * The tool calls of these runs (OTel trace ids), each run's in time order: the
+ * tool id, whether it reported OK, and its `result_error` class when it is one
+ * of the closed classes ingest writes. PRIVACY: ids and closed values only; no
+ * result text is read. A run with no tool call is absent.
+ */
+export async function loadRunToolCalls(
+  projectId: string,
+  traceIds: readonly string[],
+): Promise<Map<string, RunToolCall[]>> {
+  const out = new Map<string, RunToolCall[]>();
+  const client = await telemetryReadClient();
+  for (const ids of chunks([...new Set(traceIds)])) {
+    const rows = await chRows<{
+      trace_id: string;
+      tool_id: string | null;
+      ok: boolean | number;
+      result_error: string | null;
+    }>(
+      client,
+      ch`SELECT trace_id, tool_id, type = 'invoke_end' AS ok,
+            if(${payloadText("result_error")} IN ${[...HIDDEN_ERROR_CLASSES]},
+              ${payloadText("result_error")}, NULL) AS result_error
+          FROM ${TRACE_EVENTS}
+          WHERE project_id = ${projectId} AND type IN ('invoke_end', 'invoke_error')
+            AND trace_id IN ${ids}
+          ORDER BY trace_id, ${EVENT_TIME_MS_INT}, id`,
+    );
+    for (const row of rows) {
+      if (row.tool_id === null) continue;
+      const calls = out.get(row.trace_id) ?? [];
+      calls.push({
+        toolId: row.tool_id,
+        traceId: row.trace_id,
+        ok: row.ok === true || row.ok === 1,
+        resultError: row.result_error,
+      });
+      out.set(row.trace_id, calls);
     }
   }
   return out;

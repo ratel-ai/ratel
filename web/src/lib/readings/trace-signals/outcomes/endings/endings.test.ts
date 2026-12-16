@@ -109,3 +109,36 @@ test("the run readers: a cut-off run is no_answer, a run stopped at its limit is
   });
   assert.equal(unread.byTurn.size, 0);
 });
+
+test("hidden_error: a run whose tool's last call hides an error unretried is read; a working retry, a failed run and no tool calls are not", async () => {
+  const call = (toolId: string, resultError: string | null = null) => ({
+    toolId,
+    ok: true,
+    resultError,
+  });
+  const tools = new Map([
+    ["hidden", [call("list"), call("save", "denied"), call("read")]],
+    ["retried", [call("save", "error"), call("save")]],
+    ["old", [call("list"), call("save")]],
+    ["failed", [call("save", "error")]],
+  ]);
+  let loads = 0;
+  const runs = new Map<string, RunEndings>([["failed", { failed: true, calls: [] }]]);
+  const turns = ["hidden", "retried", "old", "failed"].map((id) => turn(`t-${id}`, id));
+  const read = await readEndings(turns, {
+    projectId: "p-1",
+    runs,
+    endingsRead: "finish_reason",
+    toolCalls: async () => {
+      loads += 1;
+      return tools;
+    },
+  });
+  assert.deepEqual(Object.fromEntries(read.byTurn), { "t-hidden": "hidden_error" });
+  assert.equal(read.turns.hidden_error, 1);
+  assert.equal(loads, 1);
+  // Without tool calls in the context, the reader reads nothing.
+  const none = await readEndings(turns, NO_RUNS);
+  assert.equal(none.byTurn.size, 0);
+  assert.deepEqual(none.failed, []);
+});
