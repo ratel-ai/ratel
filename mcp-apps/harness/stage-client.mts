@@ -13,7 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [path.join(ROOT, "node_modules/tsx/dist/cli.mjs"), path.join(ROOT, "harness/show-server.mts"), "--stage"],
-  env: { LOG_LEVEL: "silent", TSX_TSCONFIG_PATH: path.join(ROOT, "tsconfig.json"), PATH: process.env.PATH ?? "" },
+  env: { LOG_LEVEL: "silent", TSX_TSCONFIG_PATH: path.join(ROOT, "tsconfig.json"), PATH: process.env.PATH ?? "", ...(process.env.RATEL_STAGE_LOG ? { RATEL_STAGE_LOG: process.env.RATEL_STAGE_LOG } : {}) },
   stderr: "inherit",
 });
 const client = new Client({ name: "stage-client", version: "0.0.0" });

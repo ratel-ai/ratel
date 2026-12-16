@@ -67,6 +67,11 @@ export type StageSetParams = z.infer<typeof stageSetParams>;
 export const stageGetParams = z.object({
   projectId: z.string().optional(),
   stageId: z.string().min(1).max(32),
+  view: z
+    .string()
+    .max(80)
+    .optional()
+    .describe("Diagnostics only: where the view is (its display mode, frame height)."),
   since: z
     .number()
     .int()

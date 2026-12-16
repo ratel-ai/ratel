@@ -660,7 +660,7 @@ function StageBlocks({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView
   return <Blocks blocks={blocks} ratel={ratel} expanded />;
 }
 
-function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel: RatelView }) {
+function Stage({ model, ratel, status }: { model: ShowModel & { stage: StageRef }; ratel: RatelView; status: PollStatus }) {
   const footer = model.blocks.map(footerOf);
   const href = footer.length === 1 ? footer[0].href : undefined;
   const at = new Date(model.stage.updatedAt);
@@ -677,6 +677,7 @@ function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel
           <div className="mt-0.5 text-xs text-fg-subtle tabular-nums">
             Live · {model.stage.id} · updated {Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
           </div>
+          <PollLine status={status} ratel={ratel} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {href && !ownHeader ? (
@@ -705,23 +706,63 @@ function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel
  * The stage's live content while it is the side panel: stage_get every 1.5 s while the document
  * is visible, one call at a time, kept when the version moved.
  */
-function useStagePoll(ratel: RatelView, stage: StageRef | undefined, active: boolean, onChange: (model: ShowModel) => void) {
+/** PROTOTYPE (diagnostics): what the poll is doing, shown on the card while the stage is tried in hosts. */
+interface PollStatus {
+  polling: boolean;
+  calls: number;
+  last: string;
+}
+
+function useStagePoll(
+  ratel: RatelView,
+  stage: StageRef | undefined,
+  active: boolean,
+  onChange: (model: ShowModel) => void,
+): PollStatus {
   const version = useRef(stage?.version ?? 0);
   version.current = Math.max(version.current, stage?.version ?? 0);
   const changed = useRef(onChange);
   changed.current = onChange;
+  const mode = useRef(ratel.displayMode);
+  mode.current = ratel.displayMode;
+  const [status, setStatus] = useState<PollStatus>({ polling: false, calls: 0, last: "no stage_get yet" });
   const id = stage?.id;
   const { callTool } = ratel;
   useEffect(() => {
-    if (!active || !id) return;
+    if (!active || !id) {
+      setStatus((current) => ({ ...current, polling: false }));
+      return;
+    }
     let timer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;
+    let calls = 0;
     const tick = async () => {
       timer = null;
-      if (stopped || document.visibilityState !== "visible") return;
-      const answer = await callTool("stage_get", { stageId: id, since: version.current });
+      if (stopped) return;
+      if (document.visibilityState !== "visible") {
+        setStatus((current) => ({ ...current, polling: false, last: `paused: document ${document.visibilityState}` }));
+        return;
+      }
+      setStatus((current) => ({ ...current, polling: true }));
+      calls += 1;
+      const at = new Date().toLocaleTimeString("en-US", { hour12: false });
+      const where = `${mode.current} ${window.innerWidth}x${window.innerHeight}`;
+      let answer: Awaited<ReturnType<typeof callTool>>;
+      try {
+        answer = await callTool("stage_get", { stageId: id, since: version.current, view: where });
+      } catch (cause) {
+        answer = { ok: false, error: { code: "threw", message: cause instanceof Error ? cause.message : String(cause) } };
+      }
       if (stopped) return;
       const next = answer.ok ? (answer.value.view as ShowModel | undefined) : undefined;
+      const data = answer.ok ? (answer.value.data as { version?: number; changed?: boolean } | null) : null;
+      setStatus({
+        polling: true,
+        calls,
+        last: answer.ok
+          ? `stage_get #${calls} ok v${data?.version ?? "?"}${data?.changed ? " changed" : ""} at ${at}`
+          : `stage_get #${calls} failed at ${at}: ${answer.error.code} ${answer.error.message}`.slice(0, 160),
+      });
       if (next?.stage && next.stage.version > version.current) {
         version.current = next.stage.version;
         changed.current(next);
@@ -739,6 +780,17 @@ function useStagePoll(ratel: RatelView, stage: StageRef | undefined, active: boo
       document.removeEventListener("visibilitychange", wake);
     };
   }, [active, id, callTool]);
+  return status;
+}
+
+/** PROTOTYPE (diagnostics): one quiet line, display mode, frame size, poll and the last stage_get. */
+function PollLine({ status, ratel }: { status: PollStatus; ratel: RatelView }) {
+  return (
+    <div className="mt-0.5 truncate font-mono text-[10.5px] text-fg-subtle" title={status.last}>
+      {ratel.displayMode} ({ratel.displayModes.join("/")}) · {typeof window === "undefined" ? "" : `${window.innerWidth}×${window.innerHeight}`} ·{" "}
+      {status.polling ? "polling" : "not polling"} · {status.last}
+    </div>
+  );
 }
 
 function Card() {
@@ -766,7 +818,7 @@ function Card() {
   const staged = stage !== undefined && ((full === "stage" && ratel.displayMode === "fullscreen") || (isLive && tall));
   // Refused fullscreen: a quiet hint where the button was, never a link out.
   const [hint, setHint] = useState<string | null>(null);
-  useStagePoll(ratel, stage, isLive, (next) => {
+  const poll = useStagePoll(ratel, stage, isLive, (next) => {
     setLive(next);
     // The model's view of the panel follows it, so a later turn names what is on it now.
     if (next.stage) void ratel.setContext(stageContext(next.stage, next.title), { stageId: next.stage.id });
@@ -816,7 +868,7 @@ function Card() {
     return <p className="m-0 px-3.5 py-2 text-xs text-fg-subtle">Ratel could not draw this card: {state.error.message}</p>;
   }
 
-  if (staged && model?.stage) return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} />;
+  if (staged && model?.stage) return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} status={poll} />;
 
   if (fullscreen && model) {
     const block = typeof full === "number" ? model.blocks[full] : null;
@@ -880,6 +932,7 @@ function Card() {
               {isLive && stage ? <span className="shrink-0 text-xs text-fg-subtle tabular-nums">Live · {stage.id}</span> : null}
             </div>
           ) : null}
+          {isLive ? <PollLine status={poll} ratel={ratel} /> : null}
           {!model ? (
             <Skeleton blocks={inputBlocks.length ? inputBlocks : [{ kind: "number" }]} />
           ) : (
