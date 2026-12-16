@@ -241,10 +241,13 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
         .where(and(eq(evalTrials.id, trialId), eq(evalTrials.state, "starting")));
     },
 
-    async releaseStart(trialId) {
+    async releaseStart(trialId, waitingSince) {
+      const waiting = waitingSince
+        ? { startWaitingSince: sql`coalesce(${evalTrials.startWaitingSince}, ${waitingSince})` }
+        : {};
       await db
         .update(evalTrials)
-        .set({ state: "pending", claimedAt: null })
+        .set({ state: "pending", claimedAt: null, ...waiting })
         .where(and(eq(evalTrials.id, trialId), eq(evalTrials.state, "starting")));
     },
 

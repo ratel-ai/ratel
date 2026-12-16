@@ -126,6 +126,16 @@ export const OPEN_TRIALS = 20;
 export const CLAIM_STOPPED_MS = 10 * 60_000;
 /** The running experiments of one project. */
 export const MAX_RUNNING_EXPERIMENTS = 10;
+/**
+ * The longest time that the VM start budgets of a minute and an hour hold a trial back. Each step
+ * of the drain tries the start again. After this time the trial is invalid, with the limit name.
+ */
+export const MAX_START_WAIT_MS = 30 * 60_000;
+/** The VM start budgets that free a unit in a short time: a refusal waits, not ends the trial. */
+const WAITING_LIMITS: readonly string[] = [
+  "sandbox_account_vm_starts_per_minute",
+  "sandbox_account_vm_starts_per_hour",
+];
 const PARALLEL = 5;
 const LATEST_OF = 100;
 
@@ -370,19 +380,30 @@ async function startTrial(
         requestedBy: `${EVAL_TRIAL_PREFIX}${trial.id}`,
         params: paramsOfTrial(experiment, trial),
         fixtures: version.toolFixtures,
+        // All trials of the version go to one VM: a trial that finds it full starts later.
+        whenVmFull: "queue",
       },
     );
     if (started.ok) {
       sandboxRunId = started.run.id;
       return await deps.experiments.markRunning(trial.id, sandboxRunId);
     }
-    // A place gets free when a run ends. The other limits do not change in the time of a run.
+    // A place gets free when a run ends.
     if (
-      started.reason === "limit_reached" &&
-      started.limit === "sandbox_concurrent_instances" &&
-      started.max > 0
+      started.reason === "vm_busy" ||
+      (started.reason === "limit_reached" &&
+        started.limit === "sandbox_concurrent_instances" &&
+        started.max > 0)
     ) {
       return await deps.experiments.releaseStart(trial.id);
+    }
+    // A unit of the budget of a minute or an hour gets free soon. The daily limits do not change
+    // in the time of a run.
+    if (started.reason === "limit_reached" && WAITING_LIMITS.includes(started.limit)) {
+      const since = trial.startWaitingSince;
+      if (!since || deps.now().getTime() - since.getTime() <= MAX_START_WAIT_MS) {
+        return await deps.experiments.releaseStart(trial.id, deps.now());
+      }
     }
     const why =
       started.reason === "limit_reached" ? `${started.limit}: ${started.message}` : started.message;

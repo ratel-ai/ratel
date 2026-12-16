@@ -54,7 +54,7 @@ test("starts that race for the last unit of the budget: exactly one gets it", as
   const results = await Promise.all([t.start(), t.claim(), t.start(), t.claim()]);
   assert.equal(results.filter((result) => result.ok).length, 1);
   for (const result of results.filter((result) => !result.ok)) {
-    assert.ok(!result.ok);
+    assert.ok(!result.ok && !("busy" in result));
     assert.equal(result.limit, "sandbox_vm_starts_per_day");
     assert.equal(result.current, 1);
   }

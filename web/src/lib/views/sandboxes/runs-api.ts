@@ -31,6 +31,7 @@ const STATUS: Record<Exclude<StartRunResult, { ok: true }>["reason"], number> = 
   input_too_large: 413,
   invalid: 400,
   limit_reached: 429,
+  vm_busy: 429,
 };
 
 export function handleStartRun(

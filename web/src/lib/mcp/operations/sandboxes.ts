@@ -355,6 +355,7 @@ const REFUSAL_CODE = {
   input_too_large: "invalid_params",
   invalid: "invalid_params",
   limit_reached: "quota_exceeded",
+  vm_busy: "conflict",
 } as const;
 
 function linkOf(deps: SandboxOperationDeps): ConsoleLink {
