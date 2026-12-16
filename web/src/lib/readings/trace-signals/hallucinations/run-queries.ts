@@ -52,8 +52,33 @@ export async function loadFalseSuccessTurns(
   return new Map(rows.map((row) => [row.turnId, row.endedAt]));
 }
 
+/**
+ * The window's turns whose answer the person corrected: the outcome reading
+ * read the agent's next reply as conceding a mistake (`reply_reaction =
+ * 'corrects'`, `outcomes/reply-reading.ts`), stored on the corrected turn. Ids
+ * only.
+ */
+export async function loadCorrectedTurns(
+  projectId: string,
+  range: { from: Date; to: Date },
+  db: Pick<HallucinationsDb, "select"> = getDb(),
+): Promise<ReadonlySet<string>> {
+  const rows = await db
+    .select({ turnId: traceTurnOutcomes.turnId })
+    .from(traceTurnOutcomes)
+    .where(
+      and(
+        eq(traceTurnOutcomes.projectId, projectId),
+        eq(traceTurnOutcomes.replyReaction, "corrects"),
+        gte(traceTurnOutcomes.endedAt, range.from),
+        lt(traceTurnOutcomes.endedAt, range.to),
+      ),
+    );
+  return new Set(rows.map((row) => row.turnId));
+}
+
 export interface CallFacts {
-  /** Error text: the column ingest fills, else the payload's `error` (rows a replay loaded). */
+  /** Error text: the words ingest kept (`payload.error_text`), else the column's type, else the payload's `error` (rows a replay loaded). */
   errors: Map<string, string>;
   /** The tool id the agent asked for, where the SDK sent one (it does only when it differs from the tool that ran). */
   requested: Map<string, string>;
@@ -85,7 +110,8 @@ export async function loadCallFacts(
     await telemetryReadClient(),
     projectId,
     eventIds,
-    ch`id, coalesce(error_message, ${payloadText("error")}) AS error,
+    // The error's words where ingest kept them (`error_text`), else its type, else a replay's `error`.
+    ch`id, coalesce(nullIf(${payloadText("error_text")}, ''), error_message, ${payloadText("error")}) AS error,
       ${payloadText("requested_tool_id")} AS requested,
       ${payloadText("result_no_such_tool")} = 'true' AS noSuchTool`,
     ch`error_message IS NOT NULL OR ${payloadHas("error")} OR ${payloadHas("requested_tool_id")}

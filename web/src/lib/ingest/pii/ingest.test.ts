@@ -137,6 +137,13 @@ test("spans: content under every key, span events, the name and the ids are mask
   );
 });
 
+test("spans: a status message is masked like the name, so a failed call's error words are", async () => {
+  const failed = span({ statusCode: 2, statusMessage: "No customer ana@example.com found" });
+  const { ingest } = setup();
+  await ingest.spans("p", [failed]);
+  assert.equal(failed.statusMessage, "No customer [EMAIL] found");
+});
+
 test("off: no row, a row that is off, or the switch off leave a batch as it was", async () => {
   const cases: [Partial<PiiIngestDeps>, StoredPiiSettings | null][] = [
     [{}, null],

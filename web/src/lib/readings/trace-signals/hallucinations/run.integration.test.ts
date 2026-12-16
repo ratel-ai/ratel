@@ -61,7 +61,8 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const errors: Record<string, string> = {
     create_document: "validation_failed",
     filter_tasks: "validation_failed",
-    update_task: "Task not found",
+    // An OTel span's error type; its words are in `error_text` (below).
+    update_task: "404",
   };
   await seedLedger(client, db, fixtures(), (row) => {
     const tool = row.toolId ?? "";
@@ -71,6 +72,8 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
       payload: {
         ...(requested[tool] ? { requested_tool_id: requested[tool] } : {}),
         // A replayed dump keeps the message in the payload.
+        // Ingest keeps an error's words beside its type: the reading reads the words.
+        ...(failed && tool === "update_task" ? { error_text: "Task not found" } : {}),
         ...(failed && tool === "set_status"
           ? { error: "Invalid status. Available: To Do (a1), Done (b2)" }
           : {}),
@@ -169,6 +172,9 @@ test("a run writes the window's hallucinations and their counts into the run sum
       tool_action_changed: 2,
       unknown_reference: 3,
       value_not_allowed: 1,
+      wrong_reference: 0,
+      reply_contradicts_result: 0,
+      corrected_by_person: 0,
       claimed_done_after_failure: 0,
       done_but_person_says_not: 0,
     },
@@ -218,6 +224,8 @@ test("with the switch off the run completes and the reading reads and writes not
           loadCatalog: untouched,
           loadReplyTexts: untouched,
           loadFalseSuccessTurns: untouched,
+          loadTurnContents: untouched,
+          loadCorrectedTurns: untouched,
           replaceRows: untouched,
         }),
     },

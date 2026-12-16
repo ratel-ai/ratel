@@ -80,7 +80,7 @@ test("the group ring: a linked slice per group with findings, the groups beside 
   // Every group is listed beside the ring, the empty one too.
   assert.deepEqual(
     [...html.matchAll(/data-hallucination-group="([a-z]+)"/g)].map((match) => match[1]),
-    ["tool", "input", "completion"],
+    ["tool", "input", "answer", "completion"],
   );
   const [tool, input] = arcs(html);
   assert.ok(Math.abs(tool! - (0.25 * CIRCUMFERENCE - 2)) < 0.01);

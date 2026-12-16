@@ -204,6 +204,54 @@ test("errors: status, error.type, MCP tool_error, tool status and exceptions", (
   assert.equal(row.payload.error_type, "tool_error");
 });
 
+test("a failed call keeps its error's words: the span's status message, else the exception's message, cut short", () => {
+  const [byStatus] = deriveToolInvocations([
+    span({
+      statusCode: 2,
+      statusMessage: "404 Not Found: no RFI-047 on PRJ-2041",
+      attributes: { "gen_ai.operation.name": "execute_tool", "error.type": "404" },
+    }),
+  ]);
+  assert.equal(byStatus.errorMessage, "404", "the error's type stays the type");
+  assert.equal(byStatus.payload.error_text, "404 Not Found: no RFI-047 on PRJ-2041");
+
+  const [byException] = deriveToolInvocations([
+    span({
+      attributes: { "gen_ai.operation.name": "execute_tool" },
+      events: [
+        {
+          name: "exception",
+          timeUnixMs: T0,
+          attributes: {
+            "exception.type": "KeyError",
+            "exception.message": "Order ORD-1 not found",
+          },
+        },
+      ],
+    }),
+  ]);
+  assert.equal(byException.payload.error_text, "Order ORD-1 not found");
+
+  const [long] = deriveToolInvocations([
+    span({
+      statusCode: 2,
+      statusMessage: "x".repeat(2_000),
+      attributes: { "gen_ai.operation.name": "execute_tool" },
+    }),
+  ]);
+  assert.equal(String(long.payload.error_text).length, 500);
+
+  // A call that worked, or failed with no words, keeps none.
+  const [ok] = deriveToolInvocations([
+    span({ statusMessage: "fine", attributes: { "gen_ai.operation.name": "execute_tool" } }),
+  ]);
+  assert.equal("error_text" in ok.payload, false);
+  const [bare] = deriveToolInvocations([
+    span({ statusCode: 2, attributes: { "gen_ai.operation.name": "execute_tool" } }),
+  ]);
+  assert.equal("error_text" in bare.payload, false);
+});
+
 test("a tool span nested in another tool span counts once", () => {
   const outer = span({
     spanId: "3".repeat(16),

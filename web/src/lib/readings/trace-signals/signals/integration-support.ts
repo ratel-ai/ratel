@@ -15,6 +15,7 @@ import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite, organizations } from "@/lib/platform/db/test-support";
+import { loadTurnContents } from "@/lib/readings/trace-signals/hallucinations/content-queries";
 import { recordHallucinations } from "@/lib/readings/trace-signals/hallucinations/run";
 import {
   hallucinationRunDeps,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
 import {
   loadCallFacts,
+  loadCorrectedTurns,
   loadFalseSuccessTurns,
   replaceHallucinations,
 } from "@/lib/readings/trace-signals/hallucinations/run-queries";
@@ -261,6 +263,8 @@ export function jobDeps(
         loadCatalog: (p) => loadCatalogIdentities(p, (id) => loadCatalogNames(id, db)),
         loadReplyTexts: (p, turns) => loadTurnReplies(p, turns, db),
         loadFalseSuccessTurns: (p, range) => loadFalseSuccessTurns(p, range, db),
+        loadTurnContents: (p, turns) => loadTurnContents(p, turns, db),
+        loadCorrectedTurns: (p, range) => loadCorrectedTurns(p, range, db),
         replaceRows: (p, range, rows) => replaceHallucinations(p, range, rows, db),
       }),
     // The topic and explorer readings are their own jobs with their own tests; here no

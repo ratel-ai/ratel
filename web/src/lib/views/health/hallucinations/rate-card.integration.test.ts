@@ -80,6 +80,7 @@ test("the rate is turns with a finding over the window's closed turns, by group"
     [
       ["tool", 1],
       ["input", 3],
+      ["answer", 0],
       ["completion", 0],
     ],
   );

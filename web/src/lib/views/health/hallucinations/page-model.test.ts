@@ -87,6 +87,7 @@ test("the rate is turns with a finding of the window's turns; shares are of ever
     [
       ["tool", 2, 0.5, [["tool_rerouted", 2, 0.5]]],
       ["input", 1, 0.25, [["unknown_reference", 1, 0.25]]],
+      ["answer", 0, 0, []],
       ["completion", 1, 0.25, [["claimed_done_after_failure", 1, 0.25]]],
     ],
   );
@@ -138,6 +139,7 @@ test("links: a group narrows the table and lets go on a second pick; an occurren
     [
       ["Tool hallucinations", "/project/p1/health/hallucinations?group=tool", false],
       ["Input hallucinations", "/project/p1/health/hallucinations?group=input", false],
+      ["Answer hallucinations", "/project/p1/health/hallucinations?group=answer", false],
       ["Completion hallucinations", "/project/p1/health/hallucinations?group=completion", false],
     ],
   );
@@ -268,7 +270,13 @@ test("a turn's markers say what the trace shows, from stored values alone", () =
 
 test("a group whose rules had nothing to read is not checked, with the reason; one with findings always was", () => {
   // A model reading people's messages alone does not check completion: the claim is in the reply.
-  const coverage = { requestedToolIds: false, errorText: false, replies: false, modelReads: true };
+  const coverage = {
+    requestedToolIds: false,
+    errorText: false,
+    replies: false,
+    modelReads: true,
+    toolContent: false,
+  };
   const model = buildHallucinationsPage(
     {
       projectId: "p1",
@@ -286,10 +294,14 @@ test("a group whose rules had nothing to read is not checked, with the reason; o
     [
       ["tool", false],
       ["input", false],
+      ["answer", false],
       ["completion", false],
     ],
   );
   assert.equal(uncheckedReason("completion", { ...coverage, replies: true }), null);
+  assert.equal(uncheckedReason("answer", { ...coverage, toolContent: true }), null);
+  assert.equal(uncheckedReason("input", { ...coverage, toolContent: true }), null);
+  assert.match(uncheckedReason("answer", coverage)!, /no conversation/);
   assert.match(uncheckedReason("input", coverage)!, /no text/);
   const found = buildHallucinationsPage(
     {
@@ -316,7 +328,13 @@ test("the kind a model reads is not checked where no model reads the project's r
         turns: 100,
         lastReadAt: new Date("2026-09-02T00:00:00Z"),
         capped: false,
-        coverage: { requestedToolIds: true, errorText: true, replies: true, modelReads },
+        coverage: {
+          requestedToolIds: true,
+          errorText: true,
+          replies: true,
+          modelReads,
+          toolContent: true,
+        },
       },
       parseHallucinationsQuery({}),
     );
@@ -362,4 +380,32 @@ test("a hallucination rate reads to one decimal under 10%, never rounds a few to
   assert.equal(formatHallucinationRate(0.011), "1.1%");
   assert.equal(formatHallucinationRate(0.099), "9.9%");
   assert.equal(formatHallucinationRate(0.42), "42%");
+});
+
+test("the content kinds are not checked where the project sends no tool arguments or results", () => {
+  const model = buildHallucinationsPage(
+    {
+      projectId: "p1",
+      windowDays: 30,
+      findings: [],
+      turns: 100,
+      lastReadAt: new Date("2026-09-02T00:00:00Z"),
+      capped: false,
+      coverage: {
+        requestedToolIds: true,
+        errorText: true,
+        replies: true,
+        modelReads: true,
+        toolContent: false,
+      },
+    },
+    parseHallucinationsQuery({}),
+  );
+  assert.deepEqual(
+    model.uncheckedKinds.map((entry) => entry.kind),
+    ["wrong_reference", "reply_contradicts_result"],
+  );
+  assert.match(model.uncheckedKinds[0]!.reason, /no tool arguments or results/);
+  // The answer group is still checked: a corrected answer is read from the replies.
+  assert.equal(model.groups.find((group) => group.group === "answer")!.unchecked, null);
 });
