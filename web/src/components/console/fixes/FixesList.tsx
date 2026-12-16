@@ -756,10 +756,10 @@ export function FixesList({
           {tested.length > 0 ? (
             <div id="fixes-tested" className="scroll-mt-6" data-fix-test="tested">
               <Section
-                title={<Counted label="Tested on your past runs" count={tested.length} />}
+                title={<Counted label="Tested" count={tested.length} />}
                 description={proven ? PROVEN_LINE : undefined}
               >
-                {table("Fixes tested on your past runs, biggest effect first", tested, true)}
+                {table("Tested fixes, biggest effect first", tested, true)}
               </Section>
             </div>
           ) : null}

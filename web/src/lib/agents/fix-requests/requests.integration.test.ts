@@ -206,9 +206,15 @@ test("handing a fix off resolves its request and card once, records who and when
   assert.equal(card?.status, "resolved");
   assert.equal(card?.resolved_by, row?.decided_by);
 
-  assert.equal(stateOf(fix(FIX_ID), await loadFixFacts(PROJECT, db)).stage, "applying");
+  // Handed off, not applying: Ratel applies nothing. It stays so until it is marked shipped.
+  assert.equal(stateOf(fix(FIX_ID), await loadFixFacts(PROJECT, db)).stage, "handed_off");
   await reconcileLive();
   assert.equal((await requests()).length, 1);
+  await client.query(
+    "insert into fix_shipments (project_id, fix_id, version, shipped_by) values ($1, $2, 'v2', 'alice')",
+    [PROJECT, FIX_ID],
+  );
+  assert.equal(stateOf(fix(FIX_ID), await loadFixFacts(PROJECT, db)).stage, "shipped");
 });
 
 test("dismissing a hand-off card leaves its request open: a rejection of its card is not the fix's", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { callText, cardFace, operationLabel } from "./card-buttons";
+import { callText, cardFace, operationLabel, resolutionWord } from "./card-buttons";
 import type { NeedsYouCard } from "./needs-you";
 
 type Shape = Pick<
@@ -89,6 +89,45 @@ test("a hand-off card with its fix's prompt: the copy is its primary, and it acc
     }),
   );
   assert.equal(readOnly.handoff, null);
+});
+
+const HANDOFF_CALL = {
+  operationId: "decide_fix_request",
+  params: { requestId: "r1", outcome: "handed_off" },
+};
+
+test("a hand-off card that a person did says Handed off, never Applying or Accepted", () => {
+  const done = card({
+    status: "resolved",
+    outcome: "accepted",
+    resolution: RESOLUTION,
+    action: HANDOFF_CALL,
+  });
+  assert.deepEqual(cardFace(done).badge, { label: "Handed off.", tone: "quiet" });
+  assert.equal(resolutionWord(done), "Handed off");
+  const running = card({ status: "applying", outcome: "accepted", action: HANDOFF_CALL });
+  assert.deepEqual(cardFace(running).badge, { label: "Handing off.", tone: "progress" });
+  assert.equal(
+    callText(HANDOFF_CALL).effect,
+    "It records who handed the fix off and when. The fix is Handed off until it is marked shipped.",
+  );
+});
+
+test("any other card keeps its words: Accepted, Rejected, Acked, failed", () => {
+  assert.equal(resolutionWord(card({ status: "resolved", outcome: "accepted" })), "Accepted");
+  assert.equal(resolutionWord(card({ status: "resolved", outcome: "rejected" })), "Rejected");
+  assert.equal(resolutionWord(card({ status: "acknowledged" })), "Acked");
+  assert.equal(resolutionWord(card({ status: "failed" })), "Accepted, but it failed,");
+  // A hand-off that failed to record says so, not "Accepted".
+  assert.equal(
+    resolutionWord(card({ status: "failed", outcome: "accepted", action: HANDOFF_CALL })),
+    "Tried to hand off, but it failed,",
+  );
+  // A hand-off that was skipped or rejected is not a hand-off.
+  assert.equal(
+    resolutionWord(card({ status: "resolved", outcome: "rejected", action: HANDOFF_CALL })),
+    "Rejected",
+  );
 });
 
 test("a notification has nothing to decide: Ok acks, Dismiss skips", () => {
