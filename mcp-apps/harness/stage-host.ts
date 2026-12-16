@@ -1,0 +1,288 @@
+/**
+ * PROTOTYPE (stage): the harness's /stage page. A chat with a side panel, hosted by ext-apps'
+ * AppBridge like host.ts, but every tools/call goes to the real demo server with the stage
+ * (show-demo.ts, in the harness process, POST /stage/call). The "agent" is a script: each request
+ * calls show or stage_set as a model would, and the page prints what the model would read.
+ * Bundled by scripts/harness.mts.
+ */
+import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
+import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+
+export interface StagePageConfig {
+  html: string;
+  theme: "light" | "dark";
+}
+
+interface Request {
+  user: string;
+  tool: "show" | "stage_set";
+  args: Record<string, unknown>;
+}
+
+const cost = { version: 1, kind: "metric", measures: [{ measure: "cost", aggregation: "sum" }] };
+const errors = {
+  version: 1,
+  kind: "metric",
+  measures: [{ measure: "error_rate", aggregation: "avg" }],
+};
+const byAgent = { ...cost, dimensions: ["agent"] };
+
+/** What the scripted agent does at each request; `$stage` is the id the first show answered. */
+const SCRIPT: Request[] = [
+  {
+    user: "Keep this week's cost in the side panel while we talk.",
+    tool: "show",
+    args: {
+      stage: true,
+      title: "Cost this week",
+      blocks: [
+        { kind: "number", query: cost, compare: "previous" },
+        { kind: "chart", query: cost, chart: "line" },
+      ],
+    },
+  },
+  {
+    user: "Split it by agent.",
+    tool: "stage_set",
+    args: {
+      stageId: "$stage",
+      title: "Cost by agent",
+      blocks: [
+        { kind: "number", query: cost },
+        { kind: "chart", query: byAgent, chart: "line" },
+        { kind: "table", query: byAgent },
+      ],
+    },
+  },
+  {
+    user: "And the errors?",
+    tool: "stage_set",
+    args: {
+      stageId: "$stage",
+      title: "Error rate",
+      blocks: [
+        { kind: "number", query: errors, compare: "previous" },
+        { kind: "chart", query: errors, chart: "line" },
+      ],
+    },
+  },
+  {
+    user: "Which tools fail?",
+    tool: "stage_set",
+    args: {
+      stageId: "$stage",
+      title: "Failing tools",
+      blocks: [
+        {
+          kind: "table",
+          query: { kind: "sql", text: "select tool, failed_runs, error_rate from tools" },
+        },
+        { kind: "health" },
+      ],
+    },
+  },
+  {
+    user: "Show me the run that failed this morning.",
+    tool: "stage_set",
+    args: {
+      stageId: "$stage",
+      title: "The failed refund",
+      blocks: [{ kind: "run", traceId: "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e" }],
+    },
+  },
+  {
+    user: "Open the cost dashboard.",
+    tool: "stage_set",
+    args: {
+      stageId: "$stage",
+      title: "Cost per agent",
+      blocks: [{ kind: "dashboard", dashboardId: "d77c1f0e-5a2b-4c3d-9e8f-0a1b2c3d4e5f" }],
+    },
+  },
+  {
+    user: "Just give me the health score here in the chat.",
+    tool: "show",
+    args: { title: "Agent health", blocks: [{ kind: "health" }] },
+  },
+];
+
+async function callServer(name: string, args: Record<string, unknown>): Promise<CallToolResult> {
+  const response = await fetch("/stage/call", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name, arguments: args }),
+  });
+  return (await response.json()) as CallToolResult;
+}
+
+const textOf = (result: CallToolResult) =>
+  (result.content ?? [])
+    .map((part) => (part.type === "text" ? part.text : `[${part.type}]`))
+    .join("\n");
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+const config = JSON.parse(
+  document.getElementById("harness-config")!.textContent!,
+) as StagePageConfig;
+const chat = document.getElementById("chat")!;
+const panel = document.getElementById("panel")!;
+const contextBox = document.getElementById("context")!;
+const logBox = document.getElementById("log")!;
+let stageId = "";
+
+function log(line: string): void {
+  const item = el("li", "", `${new Date().toLocaleTimeString("en-US", { hour12: false })} ${line}`);
+  logBox.prepend(item);
+  while (logBox.children.length > 60) logBox.lastElementChild?.remove();
+}
+
+/** A tool result's card in the chat, as a host mounts it: inline until the view asks for fullscreen. */
+async function mountCard(request: Request, result: CallToolResult): Promise<void> {
+  const frame = el("section", "frame");
+  const slot = el("div", "slot");
+  frame.append(slot);
+  chat.append(frame);
+  const placeholder = el("p", "moved", "Opened in the side panel.");
+
+  const iframe = document.createElement("iframe");
+  iframe.sandbox.add("allow-scripts");
+  slot.append(iframe);
+
+  let hostContext: McpUiHostContext = {
+    theme: config.theme,
+    displayMode: "inline",
+    availableDisplayModes: ["inline", "fullscreen"],
+    platform: "web",
+    locale: "en-US",
+    containerDimensions: { maxHeight: 270 },
+    toolInfo: { tool: { name: request.tool, inputSchema: { type: "object" } } },
+  };
+  const bridge = new AppBridge(
+    null,
+    { name: "ratel-stage-harness", version: "0.1.0" },
+    { openLinks: {}, serverTools: {}, message: { text: {} }, updateModelContext: { text: {} } },
+    { hostContext },
+  );
+  bridge.oncalltool = async (params) => {
+    const answer = await callServer(params.name, params.arguments ?? {});
+    const version = (
+      answer.structuredContent as { data?: { version?: number; changed?: boolean } } | undefined
+    )?.data;
+    log(
+      `view → ${params.name} ${JSON.stringify(params.arguments)} → v${version?.version}${version?.changed ? " changed" : ""}`,
+    );
+    return answer;
+  };
+  bridge.onopenlink = async ({ url }) => {
+    log(`open-link ${url}`);
+    return {};
+  };
+  bridge.onmessage = async (params) => {
+    log(`message ${JSON.stringify(params.content)}`);
+    return {};
+  };
+  bridge.onupdatemodelcontext = async (params) => {
+    const text = (params.content ?? [])
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("\n");
+    contextBox.textContent = text;
+    log("update-model-context");
+    return {};
+  };
+  bridge.onsizechange = ({ height }) => {
+    if (height && hostContext.displayMode === "inline")
+      iframe.style.height = `${Math.min(height, 270)}px`;
+  };
+  bridge.onrequestdisplaymode = async ({ mode: requested }) => {
+    const mode = requested === "fullscreen" ? "fullscreen" : "inline";
+    log(`request-display-mode ${mode}`);
+    if (mode === "fullscreen") {
+      // One side panel: whatever held it goes back inline, as a host would.
+      for (const other of panel.querySelectorAll<HTMLElement>("[data-close]")) other.click();
+      frame.classList.add("in-panel");
+      frame.after(placeholder);
+      panel.append(el("button", "", "close"));
+      const close = panel.lastElementChild as HTMLButtonElement;
+      close.dataset.close = "";
+      close.onclick = () => {
+        close.remove();
+        void leave();
+      };
+    }
+    if (mode === "inline") {
+      panel.querySelector("[data-close]")?.remove();
+      frame.classList.remove("in-panel");
+      placeholder.remove();
+    }
+    hostContext = {
+      ...hostContext,
+      displayMode: mode,
+      containerDimensions:
+        mode === "fullscreen" ? { height: panel.clientHeight } : { maxHeight: 270 },
+    };
+    bridge.setHostContext(hostContext);
+    return { mode };
+  };
+  // The host's own close button.
+  const leave = async () => {
+    frame.classList.remove("in-panel");
+    placeholder.remove();
+    hostContext = {
+      ...hostContext,
+      displayMode: "inline",
+      containerDimensions: { maxHeight: 270 },
+    };
+    bridge.setHostContext(hostContext);
+  };
+  bridge.oninitialized = () => {
+    void bridge.sendToolInput({ arguments: request.args });
+    void bridge.sendToolResult(result);
+  };
+  await bridge.connect(new PostMessageTransport(iframe.contentWindow!, iframe.contentWindow!));
+  iframe.srcdoc = config.html;
+}
+
+let next = 0;
+const button = document.getElementById("next") as HTMLButtonElement;
+
+function label(): void {
+  const request = SCRIPT[next];
+  button.textContent = request ? `Ask: “${request.user}”` : "Done (reload to start again)";
+  button.disabled = !request;
+}
+
+button.onclick = async () => {
+  const request = SCRIPT[next++];
+  label();
+  if (!request) return;
+  chat.append(el("p", "user", request.user));
+  const args = JSON.parse(
+    JSON.stringify(request.args).replace(/"\$stage"/g, JSON.stringify(stageId)),
+  ) as Record<string, unknown>;
+  const result = await callServer(request.tool, args);
+  const id = (result.structuredContent as { data?: { stageId?: string } } | undefined)?.data
+    ?.stageId;
+  if (request.tool === "show" && id) stageId = id;
+  chat.append(
+    el(
+      "pre",
+      "tool",
+      `${request.tool}(${JSON.stringify(args).slice(0, 140)}…)\n\n${textOf(result)}`,
+    ),
+  );
+  // Only a tool bound to a view draws a card: show is, stage_set is not.
+  if (request.tool === "show" && !result.isError) await mountCard(request, result);
+  chat.scrollTop = chat.scrollHeight;
+};
+label();

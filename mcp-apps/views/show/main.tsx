@@ -7,6 +7,11 @@
  * height. The card never scrolls inside: the shell reports its height
  * (size-changed) and the host follows. The dashboard and the run open full
  * screen only on a click.
+ *
+ * PROTOTYPE (stage): a card the server keeps as a stage (`view.stage`) can stay in the side panel
+ * (fullscreen): on its own with `show({ stage: true })`, or with its "Side panel" button. There it
+ * polls the app-only stage_get while the document is visible and morphs when stage_set moved its
+ * version; it tells the model the stage's id with ui/update-model-context.
  */
 import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
@@ -441,7 +446,7 @@ function footerOf(block: ShownBlock): { source: string; href?: string; label: st
 const INLINE_BUDGET = 260;
 const FOOTER_PX = 32;
 
-type Full = number | "all" | null;
+type Full = number | "all" | "stage" | null;
 
 function FullHeader({ title, href, ratel }: { title: ReactNode; href?: string; ratel: RatelView }) {
   return (
@@ -485,19 +490,177 @@ function Blocks({ blocks, ratel, openFull }: { blocks: ShownBlock[]; ratel: Rate
   );
 }
 
+// ------------------------------------------------------------------ stage
+
+interface StageRef {
+  id: string;
+  version: number;
+  updatedAt: string;
+}
+interface ShowModel {
+  title: string | null;
+  blocks: ShownBlock[];
+  stage?: StageRef;
+  openStage?: boolean;
+}
+
+const STAGE_POLL_MS = 1500;
+
+/** A swap the eye can follow: the new content rises 4 px as it fades in; opacity alone with reduced motion. */
+const STAGE_STYLE = `@keyframes ratel-stage-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){@keyframes ratel-stage-in{from{opacity:0}to{opacity:1}}}`;
+
+function stageContext(stage: StageRef, title: string | null): string {
+  return `The Ratel side panel is open: stage ${stage.id}${title ? `, showing "${title}"` : ""}. The person keeps it open while you talk. To change what it shows, call stage_set with stageId "${stage.id}"; do not call show for it.`;
+}
+
+/** The stage's blocks with the room of the side panel: taller charts, a run with its steps. */
+function StageBlocks({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView }) {
+  const only = blocks.length === 1 ? blocks[0] : null;
+  if (only?.kind === "dashboard")
+    return only.console ? (
+      <Dashboard result={{ view: only.console } as unknown as ToolSuccess} openInConsole={ratel.openInConsole} />
+    ) : (
+      <DashboardGrid block={only} />
+    );
+  return (
+    <div className="flex flex-col gap-4">
+      {blocks.map((block, index) => (
+        <section key={index} className={cn(index > 0 && "border-t border-line pt-4")}>
+          {block.kind === "chart" || block.kind === "table" || (block.kind === "number" && block.items.length > 1) ? (
+            <BlockTitle>{block.title}</BlockTitle>
+          ) : null}
+          {block.kind === "run" ? (
+            <>
+              <Run block={block} />
+              <div className="mt-3">
+                <Waterfall block={block} />
+              </div>
+            </>
+          ) : block.kind === "health" ? (
+            <Health block={block} onAsk={(issue) => void ratel.askAgent(`Fix the agent health issue "${issue}".`)} />
+          ) : block.kind === "chart" ? (
+            <Chart block={block} height={block.chart === "spark" ? 36 : 180} />
+          ) : block.kind === "dashboard" ? (
+            <DashboardInline block={block} onOpen={() => block.href && ratel.openInConsole(block.href)} />
+          ) : (
+            <BlockBody block={block} ratel={ratel} />
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel: RatelView }) {
+  const footer = model.blocks.map(footerOf);
+  const href = footer.length === 1 ? footer[0].href : undefined;
+  const at = new Date(model.stage.updatedAt);
+  // A dashboard draws its own header, with its name and its way to Ratel.
+  const ownHeader = model.blocks.length === 1 && model.blocks[0].kind === "dashboard" && model.blocks[0].console !== undefined;
+  return (
+    <main className="min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
+      <style>{STAGE_STYLE}</style>
+      <header className="mb-4 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 key={`t${model.stage.version}`} hidden={ownHeader} className="m-0 truncate text-base font-semibold tracking-tight text-fg" style={{ animation: "ratel-stage-in 200ms cubic-bezier(0.2, 0.7, 0.2, 1)" }}>
+            {model.title ?? "Ratel"}
+          </h1>
+          <div className="mt-0.5 text-xs text-fg-subtle tabular-nums">
+            Side panel · {model.stage.id} · updated {Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {href && !ownHeader ? (
+            <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(href)}>
+              Open in Ratel
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={() => void ratel.requestDisplayMode("inline")}>
+            Close
+          </Button>
+        </div>
+      </header>
+      <div key={model.stage.version} style={{ animation: "ratel-stage-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1)" }}>
+        <StageBlocks blocks={model.blocks} ratel={ratel} />
+      </div>
+      <footer className="mt-4 border-t border-line pt-2 text-xs text-fg-subtle">
+        {footer.map((entry) => entry.source).filter(Boolean).join(" · ")}
+      </footer>
+    </main>
+  );
+}
+
+/**
+ * The stage's live content while it is the side panel: stage_get every 1.5 s while the document
+ * is visible, one call at a time, kept when the version moved.
+ */
+function useStagePoll(ratel: RatelView, stage: StageRef | undefined, active: boolean, onChange: (model: ShowModel) => void) {
+  const version = useRef(stage?.version ?? 0);
+  version.current = Math.max(version.current, stage?.version ?? 0);
+  const changed = useRef(onChange);
+  changed.current = onChange;
+  const id = stage?.id;
+  const { callTool } = ratel;
+  useEffect(() => {
+    if (!active || !id) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
+    const tick = async () => {
+      timer = null;
+      if (stopped || document.visibilityState !== "visible") return;
+      const answer = await callTool("stage_get", { stageId: id, since: version.current });
+      if (stopped) return;
+      const next = answer.ok ? (answer.value.view as ShowModel | undefined) : undefined;
+      if (next?.stage && next.stage.version > version.current) {
+        version.current = next.stage.version;
+        changed.current(next);
+      }
+      timer = setTimeout(() => void tick(), STAGE_POLL_MS);
+    };
+    const wake = () => {
+      if (document.visibilityState === "visible" && timer === null) void tick();
+    };
+    void tick();
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [active, id, callTool]);
+}
+
 function Card() {
   const ratel = useRatelView();
   const { state } = ratel;
   const [full, setFull] = useState<Full>(null);
-  const model = state.result?.view as { title: string | null; blocks: ShownBlock[] } | undefined;
+  const result = state.result?.view as ShowModel | undefined;
+  // The stage's latest content, once stage_get moved it past the result.
+  const [live, setLive] = useState<ShowModel | null>(null);
+  const model = live ?? result;
+  const stage = model?.stage;
   const inputBlocks = (state.input?.blocks as { kind?: string; chart?: string }[] | undefined) ?? [];
   const title = model?.title ?? (state.input?.title as string | undefined) ?? null;
   const fullscreen = ratel.displayMode === "fullscreen" && full !== null;
 
-  // Back inline when the host leaves fullscreen (its own close button).
+  // Back inline when the host leaves fullscreen (its own close button); the model hears the stage closed.
+  const wasStage = useRef(false);
   useEffect(() => {
-    if (ratel.displayMode !== "fullscreen") setFull(null);
+    if (ratel.displayMode === "fullscreen") return;
+    setFull(null);
+    if (wasStage.current && stage) {
+      wasStage.current = false;
+      void ratel.setContext(`The Ratel side panel (stage ${stage.id}) is closed. stage_set still changes it, but the person sees the change only if they reopen it; use show for a card in the chat.`);
+    }
   }, [ratel.displayMode]);
+
+  const staged = full === "stage" && ratel.displayMode === "fullscreen";
+  useStagePoll(ratel, stage, staged, (next) => {
+    setLive(next);
+    // The model's view of the panel follows it, so a later turn names what is on it now.
+    if (next.stage) void ratel.setContext(stageContext(next.stage, next.title), { stageId: next.stage.id });
+  });
 
   // The content's own height, which the budget below never changes.
   const body = useRef<HTMLDivElement>(null);
@@ -517,16 +680,37 @@ function Card() {
     const mode = await ratel.requestDisplayMode("fullscreen");
     if (mode !== "fullscreen") {
       setFull(null);
+      if (which === "stage") {
+        if (stage)
+          void ratel.setContext(`The Ratel side panel did not open: the host kept stage ${stage.id} as a card in the chat, with a "Side panel" button for the person. stage_set still changes it.`);
+        return;
+      }
       const block = typeof which === "number" ? model?.blocks[which] : model?.blocks[0];
       if (block && "href" in block && block.href) ratel.openInConsole(block.href);
+      return;
+    }
+    if (which === "stage" && stage) {
+      wasStage.current = true;
+      void ratel.setContext(stageContext(stage, model?.title ?? null), { stageId: stage.id });
     }
   };
+
+  // show({ stage: true }): to the side panel on its own, once, as soon as the host says it can.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !result?.openStage || !result.stage || !ratel.app) return;
+    if (!ratel.displayModes.includes("fullscreen")) return;
+    opened.current = true;
+    void openFull("stage");
+  }, [result, ratel.app, ratel.displayModes]);
 
   const footer = useMemo(() => (model?.blocks ?? []).map(footerOf), [model]);
 
   if (state.status === "error" && state.error) {
     return <p className="m-0 px-3.5 py-2 text-xs text-fg-subtle">Ratel could not draw this card: {state.error.message}</p>;
   }
+
+  if (staged && model?.stage) return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} />;
 
   if (fullscreen && model) {
     const block = typeof full === "number" ? model.blocks[full] : null;
@@ -588,7 +772,11 @@ function Card() {
       {model && (fits || clipped) ? (
         <footer className="flex h-8 items-center justify-between gap-2 border-t border-line pr-1.5 pl-3.5 text-xs text-fg-subtle">
           <span className="min-w-0 truncate">{sources}</span>
-          {clipped && ratel.displayModes.includes("fullscreen") ? (
+          {stage && ratel.displayModes.includes("fullscreen") ? (
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => void openFull("stage")}>
+              {clipped ? "Show all, side panel" : "Side panel"}
+            </Button>
+          ) : clipped && ratel.displayModes.includes("fullscreen") ? (
             <Button variant="ghost" size="sm" className="shrink-0" onClick={() => void openFull("all")}>
               Show all
             </Button>

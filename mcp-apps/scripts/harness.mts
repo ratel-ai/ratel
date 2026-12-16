@@ -5,6 +5,9 @@
  *   pnpm --filter @ratel/mcp-apps dev   http://localhost:4180
  *   PORT=4200 pnpm --filter @ratel/mcp-apps dev
  *
+ * PROTOTYPE (stage): /stage hosts the show view against the real demo server with the stage
+ * (harness/show-demo.ts) in this process: a scripted agent asks, the side panel morphs.
+ *
  * Each page load rebuilds the view, so editing a view or a DS component and
  * reloading shows the change. Fixtures are views/<view>/fixtures.ts.
  */
@@ -17,13 +20,15 @@ import type { ViewFixtures } from "../shell/types";
 import type { HarnessConfig } from "../harness/host";
 import { buildView, listViews } from "./build.mjs";
 import { COMBOS } from "../harness/combos";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.PORT ?? 4180);
 
-async function hostScript(): Promise<string> {
+async function hostScript(entry = "host.ts"): Promise<string> {
   const result = await build({
-    entryPoints: [path.join(ROOT, "harness", "host.ts")],
+    entryPoints: [path.join(ROOT, "harness", entry)],
     bundle: true,
     write: false,
     format: "iife",
@@ -113,13 +118,75 @@ async function comboPage(name: string, theme: "light" | "dark", maxHeight: numbe
 <script>${script}</script></body></html>`;
 }
 
+// PROTOTYPE (stage): the demo server with the stage, in this process, and a client of it for the page's host.
+let stageClient: Promise<Client> | null = null;
+function stageServer(): Promise<Client> {
+  stageClient ??= (async () => {
+    const { createShowDemoServer } = await import("../harness/show-demo");
+    const server = await createShowDemoServer({ stage: true });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: "ratel-stage-harness", version: "0.1.0" });
+    await client.connect(clientSide);
+    return client;
+  })();
+  return stageClient;
+}
+
+async function readJson(request: import("node:http").IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>;
+}
+
+const STAGE_STYLE = `
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: auto minmax(0, 1fr); background: #262624; color: #e8e6dc; font: 15px/1.6 ui-sans-serif, system-ui, sans-serif; }
+  body.light { background: #faf9f5; color: #141413; }
+  nav { grid-column: 1 / -1; }
+  #left { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; border-right: 1px solid #3d3d3a; }
+  #chat { overflow: auto; padding: 16px 20px 40px; }
+  #controls { padding: 10px 16px; border-top: 1px solid #3d3d3a; display: grid; gap: 8px; font-size: 12px; }
+  #controls button { font: inherit; font-size: 13px; padding: 8px 12px; border-radius: 8px; border: 0; background: #ed5126; color: white; cursor: pointer; text-align: left; }
+  #controls button:disabled { background: #555; cursor: default; }
+  #context { white-space: pre-wrap; font: 11px ui-monospace, monospace; color: #c9c7bd; background: #1b1b19; padding: 6px 8px; border-radius: 6px; min-height: 2em; }
+  body.light #context { background: #f0eee6; color: #333; }
+  #log { margin: 0; padding: 0 0 0 16px; max-height: 90px; overflow: auto; font: 10.5px ui-monospace, monospace; color: #888; }
+  p.user { margin: 20px 0 10px auto; max-width: 80%; width: fit-content; background: #141413; padding: 8px 14px; border-radius: 14px; }
+  body.light p.user { background: #f0eee6; }
+  pre.tool { white-space: pre-wrap; font: 11px/1.5 ui-monospace, monospace; color: #9a988f; border-left: 2px solid #3d3d3a; margin: 8px 0; padding: 2px 10px; }
+  p.moved { font-size: 12px; color: #9a988f; margin: 6px 0; }
+  .frame { border: 1px solid #3d3d3a; border-radius: 10px; overflow: hidden; margin: 8px 0; }
+  .frame iframe { width: 100%; border: 0; height: 60px; display: block; }
+  #panel { position: relative; min-height: 0; display: flex; justify-content: flex-end; padding: 6px 10px; }
+  #panel:empty::before { content: "Side panel (empty)"; margin: auto; color: #6b6a64; font-size: 13px; }
+  #panel button { font: 12px ui-sans-serif, system-ui; background: none; border: 1px solid #555; color: inherit; border-radius: 6px; padding: 2px 8px; height: 24px; cursor: pointer; }
+  .frame.in-panel { position: fixed; top: var(--panel-top); right: 0; bottom: 0; width: var(--panel-width); margin: 0; border-radius: 0; border: 0; border-top: 1px solid #3d3d3a; z-index: 5; }
+  .frame.in-panel .slot { height: 100%; }
+  .frame.in-panel iframe { height: 100% !important; }
+`;
+
+async function stagePage(theme: "light" | "dark"): Promise<string> {
+  const [built, script] = await Promise.all([buildView("show"), hostScript("stage-host.ts")]);
+  const config = { html: built.html, theme };
+  return `<!doctype html><html><head><meta charset="utf-8"><title>stage · show</title><style>${PAGE_STYLE}${STAGE_STYLE}</style></head>
+<body class="${theme}"><nav><a href="/">views</a><strong>show · stage</strong><span>tools/call goes to the demo server with the stage, in the harness process</span></nav>
+<div id="left"><div id="chat"></div><div id="controls"><button id="next"></button><div>What the model reads from the view (ui/update-model-context):</div><div id="context"></div><ol id="log"></ol></div></div>
+<div id="panel"></div>
+<script>
+  const place = () => { const r = document.getElementById("panel").getBoundingClientRect(); document.body.style.setProperty("--panel-top", (r.top + 36) + "px"); document.body.style.setProperty("--panel-width", r.width + "px"); };
+  addEventListener("resize", place); addEventListener("load", place); place();
+</script>
+<script type="application/json" id="harness-config">${JSON.stringify(config).replace(/</g, "\\u003c")}</script>
+<script>${script}</script></body></html>`;
+}
+
 async function indexPage(): Promise<string> {
   const views = await listViews();
   const items = await Promise.all(
     views.map(async (view) => {
       const fixtures = Object.keys(await fixturesFor(view));
       const links = fixtures.map((name) => `<a href="/view/${view}?fixture=${encodeURIComponent(name)}">${escape(name)}</a>`).join(" · ");
-      return `<li><a href="/view/${view}"><strong>${escape(view)}</strong></a> ${links}</li>`;
+      return `<li><a href="/view/${view}"><strong>${escape(view)}</strong></a> ${links}${view === "show" ? ` · <a href="/stage">stage (live server)</a>` : ""}</li>`;
     }),
   );
   return `<!doctype html><html><head><meta charset="utf-8"><title>MCP Apps harness</title><style>${PAGE_STYLE} ul{padding:16px 32px}</style></head>
@@ -129,6 +196,18 @@ async function indexPage(): Promise<string> {
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://localhost:${PORT}`);
   try {
+    if (url.pathname === "/stage/call" && request.method === "POST") {
+      const { name, arguments: args } = await readJson(request);
+      const client = await stageServer();
+      const result = await client.callTool({ name: String(name), arguments: (args ?? {}) as Record<string, unknown> });
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
+      return;
+    }
+    if (url.pathname === "/stage") {
+      const html = await stagePage(url.searchParams.get("theme") === "light" ? "light" : "dark");
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(html);
+      return;
+    }
     const match = url.pathname.match(/^\/view\/([a-z][a-z0-9-]*)$/);
     const theme = url.searchParams.get("theme");
     const themes: Array<"light" | "dark"> = theme === "light" || theme === "dark" ? [theme] : ["light", "dark"];

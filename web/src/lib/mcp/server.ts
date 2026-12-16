@@ -19,6 +19,22 @@ import {
   ShowBlockError,
   showParams,
 } from "@/lib/mcp/show/show";
+import {
+  STAGE_GET_DESCRIPTION,
+  STAGE_GET_TITLE,
+  STAGE_GET_TOOL,
+  STAGE_SET_DESCRIPTION,
+  STAGE_SET_TITLE,
+  STAGE_SET_TOOL,
+  STAGE_SHOW_DESCRIPTION,
+  STAGE_SHOW_PARAM,
+  type StageStore,
+  stageGetParams,
+  stageOpenedText,
+  stageSetParams,
+  stageSetText,
+  stageView,
+} from "@/lib/mcp/show/stage";
 import { stageMeta, toolStage } from "@/lib/mcp/stages";
 import { productName, productSlug } from "@/lib/platform/product-name";
 
@@ -95,6 +111,11 @@ export interface McpServerDeps {
    * person already sees the data; a client without views reads what main sends.
    */
   clientRendersViews?: boolean;
+  /**
+   * PROTOTYPE (stage): where the side panel's stages live. Present, `show` takes `stage: true` and
+   * the server lists stage_set and the app-only stage_get (lib/mcp/show/stage.ts).
+   */
+  stages?: StageStore;
 }
 
 /**
@@ -312,76 +333,185 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
 
 /** PROTOTYPE: the `show` tool (lib/mcp/show/show.ts): each block read through dispatch, as the caller. */
 function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void {
+  const stages = deps.stages;
+  const params = stages ? showParams.extend({ stage: STAGE_SHOW_PARAM }) : showParams;
+  const projectOf = (given: string | undefined) =>
+    given ?? (deps.auth as { projectId?: string }).projectId ?? "";
+  const callerFor =
+    (given: string | undefined): CallOperation =>
+    (operationId, callArgs) =>
+      dispatchOperation(operationId, given ? { ...callArgs, projectId: given } : callArgs, {
+        registry: deps.registry,
+        auth: deps.auth,
+        projectOwner: deps.projectOwner,
+        onOutcome: deps.onOutcome,
+        forView: true,
+      });
+
   server.registerTool(
     SHOW_TOOL,
     {
       title: SHOW_TITLE,
-      description: SHOW_DESCRIPTION,
-      inputSchema: showParams,
+      description: stages ? `${SHOW_DESCRIPTION}\n${STAGE_SHOW_DESCRIPTION}` : SHOW_DESCRIPTION,
+      inputSchema: params,
       annotations: { title: SHOW_TITLE, readOnlyHint: true },
       _meta: { ui: { resourceUri: uri } },
     },
     async (args: Record<string, unknown>) => {
-      const parsed = showParams.safeParse(args ?? {});
-      if (!parsed.success) {
-        const body = {
-          ok: false,
-          error: "invalid_params",
-          message: "One or more blocks are invalid.",
-          details: parsed.error.issues.map((issue) => ({
-            path: issue.path.join("."),
-            message: issue.message,
-          })),
-        };
-        return asToolResult(body, true);
-      }
-      const projectId =
-        parsed.data.projectId ?? (deps.auth as { projectId?: string }).projectId ?? "";
-      const call: CallOperation = (operationId, callArgs) =>
-        dispatchOperation(
-          operationId,
-          parsed.data.projectId ? { ...callArgs, projectId: parsed.data.projectId } : callArgs,
-          {
-            registry: deps.registry,
-            auth: deps.auth,
-            projectOwner: deps.projectOwner,
-            onOutcome: deps.onOutcome,
-            forView: true,
-          },
-        );
-      try {
-        const outcome = await resolveShow(parsed.data, call, projectId);
+      const parsed = params.safeParse(args ?? {});
+      if (!parsed.success) return invalidBlocks(parsed.error);
+      const projectId = projectOf(parsed.data.projectId);
+      const asStage = stages !== undefined && (parsed.data as { stage?: boolean }).stage === true;
+      return withBlockErrors(async () => {
+        const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
+        // Each card is a stage the person can keep in the side panel; only stage:true says so to the model.
+        const stage = stages?.open(projectId, {
+          title: parsed.data.title ?? null,
+          blocks: outcome.blocks,
+          lines: outcome.lines,
+        });
         const body = {
           ok: true,
-          data: { title: parsed.data.title ?? null, summary: outcome.lines },
+          data: {
+            title: parsed.data.title ?? null,
+            summary: outcome.lines,
+            ...(asStage && stage ? { stageId: stage.id } : {}),
+          },
         };
         return {
-          content: [{ type: "text" as const, text: outcome.text }],
+          content: [
+            {
+              type: "text" as const,
+              text: asStage && stage ? stageOpenedText(stage) : outcome.text,
+            },
+          ],
           structuredContent: body,
           _meta: {
             [BINDING_META_KEY]: { view: SHOW_TOOL, tool: SHOW_TOOL },
-            [VIEW_META_KEY]: {
-              kind: "show",
-              projectId,
-              title: parsed.data.title ?? null,
-              blocks: outcome.blocks,
-            },
+            [VIEW_META_KEY]: stage
+              ? { ...stageView(stage), openStage: asStage }
+              : {
+                  kind: "show",
+                  projectId,
+                  title: parsed.data.title ?? null,
+                  blocks: outcome.blocks,
+                },
           },
         };
-      } catch (error) {
-        if (error instanceof ShowBlockError) {
-          return asToolResult(
-            {
-              ok: false,
-              error: error.body.error,
-              message: `blocks[${error.index}]: ${error.body.message}`,
-              ...(error.body.details ? { details: error.body.details } : {}),
-            },
-            true,
-          );
-        }
-        throw error;
-      }
+      });
     },
   );
+
+  if (!stages) return;
+
+  server.registerTool(
+    STAGE_SET_TOOL,
+    {
+      title: STAGE_SET_TITLE,
+      description: STAGE_SET_DESCRIPTION,
+      inputSchema: stageSetParams,
+      annotations: { title: STAGE_SET_TITLE, readOnlyHint: true },
+    },
+    async (args: Record<string, unknown>) => {
+      const parsed = stageSetParams.safeParse(args ?? {});
+      if (!parsed.success) return invalidBlocks(parsed.error);
+      const projectId = projectOf(parsed.data.projectId);
+      if (!stages.get(parsed.data.stageId, projectId)) return noStage(parsed.data.stageId);
+      return withBlockErrors(async () => {
+        const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
+        const stage = stages.set(parsed.data.stageId, projectId, {
+          title: parsed.data.title ?? null,
+          blocks: outcome.blocks,
+          lines: outcome.lines,
+        });
+        if (!stage) return noStage(parsed.data.stageId);
+        const watched = stages.isWatched(stage);
+        return {
+          content: [{ type: "text" as const, text: stageSetText(stage, watched) }],
+          structuredContent: {
+            ok: true,
+            data: { stageId: stage.id, version: stage.version, watched, summary: outcome.lines },
+          },
+        };
+      });
+    },
+  );
+
+  server.registerTool(
+    STAGE_GET_TOOL,
+    {
+      title: STAGE_GET_TITLE,
+      description: STAGE_GET_DESCRIPTION,
+      inputSchema: stageGetParams,
+      annotations: { title: STAGE_GET_TITLE, readOnlyHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async (args: Record<string, unknown>) => {
+      const parsed = stageGetParams.safeParse(args ?? {});
+      if (!parsed.success) return invalidBlocks(parsed.error);
+      const stage = stages.get(parsed.data.stageId, projectOf(parsed.data.projectId));
+      if (!stage) return noStage(parsed.data.stageId);
+      stages.seen(stage);
+      const changed = stage.version > (parsed.data.since ?? 0);
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `Stage ${stage.id}, version ${stage.version}${changed ? "" : ", unchanged"}.`,
+          },
+        ],
+        structuredContent: {
+          ok: true,
+          data: { stageId: stage.id, version: stage.version, changed },
+        },
+        ...(changed ? { _meta: { [VIEW_META_KEY]: stageView(stage) } } : {}),
+      };
+    },
+  );
+}
+
+function invalidBlocks(error: z.ZodError) {
+  return asToolResult(
+    {
+      ok: false,
+      error: "invalid_params",
+      message: "One or more blocks are invalid.",
+      details: error.issues.map((issue) => ({
+        path: issue.path.join("."),
+        message: issue.message,
+      })),
+    },
+    true,
+  );
+}
+
+function noStage(stageId: string) {
+  return asToolResult(
+    {
+      ok: false,
+      error: "not_found",
+      message: `No stage ${stageId}. Open one with show and stage:true.`,
+    },
+    true,
+  );
+}
+
+/** A block that fails fails the call, as the error body of the operation it read. */
+async function withBlockErrors<T>(run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ShowBlockError) {
+      return asToolResult(
+        {
+          ok: false,
+          error: error.body.error,
+          message: `blocks[${error.index}]: ${error.body.message}`,
+          ...(error.body.details ? { details: error.body.details } : {}),
+        },
+        true,
+      );
+    }
+    throw error;
+  }
 }
