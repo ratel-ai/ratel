@@ -27,7 +27,7 @@ export const FIX_STAGE_TONE: Record<FixCardTone, string> = {
 const CELL: Record<FixCardCellState, { className: string; label: string }> = {
   fixed: { className: "bg-success", label: "fixed" },
   regressed: { className: "bg-danger", label: "regressed" },
-  pass: { className: "bg-success/45", label: "passed before and after" },
+  pass: { className: "bg-success/30", label: "passed before and after" },
   fail: { className: "bg-fg/15", label: "failed before and after" },
   invalid: { className: "border border-dashed border-fg/30", label: "no valid result" },
 };
