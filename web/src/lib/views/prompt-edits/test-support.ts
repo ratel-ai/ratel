@@ -46,8 +46,8 @@ export function failedRuns(
     traceId: `${prefix}${i}`,
     at: new Date(Date.UTC(2026, 11, 10, i)),
     agentKey: "support-agent",
-    prompt: null,
-    matched: null,
+    prompts: [],
+    matched: [],
     error: `Refund ${100 + i} was issued twice`,
     ...overrides,
   }));

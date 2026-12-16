@@ -92,17 +92,65 @@ test("each trace with a failed span is a failed run, with its agent, prompt and 
     new Date("2026-12-01T00:00:00Z"),
     10,
   );
-  const matched = runs.find((run) => run.traceId === "t-fail")?.matched;
-  assert.ok(
-    (matched?.name === "support-agent" && matched.version === 2 && matched.candidateId === null) ||
-      (matched?.name === "billing" && matched.version === null && matched.candidateId === "cand-1"),
-    JSON.stringify(matched),
+  const matched = runs.find((run) => run.traceId === "t-fail")?.matched ?? [];
+  assert.deepEqual(
+    [...matched].sort((a, b) => a.name.localeCompare(b.name)),
+    [
+      { name: "billing", version: null, candidateId: "cand-1" },
+      { name: "support-agent", version: 2, candidateId: null },
+    ],
   );
   assert.deepEqual(
-    runs.map((run) => [run.traceId, run.agentKey, run.prompt, run.error]),
+    runs.map((run) => [run.traceId, run.agentKey, run.prompts, run.error]),
     [
-      ["t-attrs", null, { name: "support-agent", version: 3, source: "platform" }, "agent.run"],
-      ["t-fail", "support-agent", null, "Refund 12 was issued twice"],
+      ["t-attrs", null, [{ name: "support-agent", version: 3, source: "platform" }], "agent.run"],
+      ["t-fail", "support-agent", [], "Refund 12 was issued twice"],
+    ],
+  );
+});
+
+test("a trace that read two prompts keeps each read span's name, version and source together", {
+  skip: CLICKHOUSE_SKIP,
+}, async () => {
+  const ch = testProcessClickHouse();
+  assert.ok(ch);
+  // The SDK's `ratel.prompt.read` spans (ratel-sdk #101): one per prompt read, never on the host span.
+  await ch.client.insert({
+    table: "spans",
+    format: "JSONEachRow",
+    values: [
+      span({ trace_id: "t-two", span_id: "r0", status_code: 2, name: "agent.run" }),
+      span({
+        trace_id: "t-two",
+        span_id: "r1",
+        parent_span_id: "r0",
+        name: "ratel.prompt.read",
+        attributes: {
+          "ratel.prompt.name": "support-agent",
+          "ratel.prompt.version": "3",
+          "ratel.prompt.source": "platform",
+        },
+      }),
+      span({
+        trace_id: "t-two",
+        span_id: "r2",
+        parent_span_id: "r0",
+        name: "ratel.prompt.read",
+        attributes: { "ratel.prompt.name": "triage", "ratel.prompt.source": "fallback" },
+      }),
+    ],
+  });
+  const runs = await clickHouseFailedRuns(async () => ch.client).failedRuns(
+    PROJECT,
+    new Date("2026-12-01T00:00:00Z"),
+    10,
+  );
+  const two = runs.find((run) => run.traceId === "t-two");
+  assert.deepEqual(
+    [...(two?.prompts ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    [
+      { name: "support-agent", version: 3, source: "platform" },
+      { name: "triage", version: null, source: "fallback" },
     ],
   );
 });
