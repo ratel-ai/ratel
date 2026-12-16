@@ -8,7 +8,8 @@ import type { FailedRunsReader } from "../ports";
  * The failed runs of a project from the `spans` table (ADR-0025), for the prompt edits
  * (RTL-2303): each trace of the window with a failed span, its first agent, the prompt its spans
  * name (`ratel.prompt.name`, `ratel.prompt.version`, `ratel.prompt.source`, when the SDK set
- * them) and the first failed span's error. Newest first.
+ * them), the version ingest matched by its system text (`ratel.prompt.inferred_*`, ADR-0030) and
+ * the first failed span's error. Newest first.
  */
 
 type Row = {
@@ -18,6 +19,9 @@ type Row = {
   prompt_name: string;
   prompt_version: string;
   prompt_source: string;
+  inferred_name: string;
+  inferred_version: string;
+  inferred_candidate: string;
   error: string;
 };
 
@@ -34,6 +38,9 @@ export function clickHouseFailedRuns(
             anyIf(attributes['ratel.prompt.name'], mapContains(attributes, 'ratel.prompt.name')) AS prompt_name,
             anyIf(attributes['ratel.prompt.version'], mapContains(attributes, 'ratel.prompt.version')) AS prompt_version,
             anyIf(attributes['ratel.prompt.source'], mapContains(attributes, 'ratel.prompt.source')) AS prompt_source,
+            argMinIf(attributes['ratel.prompt.inferred_name'], started_at, mapContains(attributes, 'ratel.prompt.inferred_name')) AS inferred_name,
+            argMinIf(attributes['ratel.prompt.inferred_version'], started_at, mapContains(attributes, 'ratel.prompt.inferred_name')) AS inferred_version,
+            argMinIf(attributes['ratel.prompt.inferred_candidate'], started_at, mapContains(attributes, 'ratel.prompt.inferred_name')) AS inferred_candidate,
             argMinIf(
               coalesce(
                 nullIf(attributes['error.message'], ''),
@@ -69,6 +76,18 @@ export function toFailedRun(row: Row): FailedRun {
           source: row.prompt_source || null,
         }
       : null,
+    matched: row.inferred_name
+      ? {
+          name: row.inferred_name,
+          version: positive(row.inferred_version),
+          candidateId: row.inferred_candidate || null,
+        }
+      : null,
     error: row.error ?? "",
   };
+}
+
+function positive(text: string): number | null {
+  const value = Number.parseInt(text, 10);
+  return Number.isInteger(value) && value > 0 ? value : null;
 }

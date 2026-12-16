@@ -20,10 +20,15 @@ import { type FixRequestRow, fixRequests } from "./schema";
  * member's own list and never reach the request.
  */
 
-export type DecideOutcome = "approved" | "rejected" | "input_given";
+export type DecideOutcome = "approved" | "rejected" | "input_given" | "handed_off";
 export type DecideSurface = "ui" | "mcp" | "slack";
 
-export const DECIDE_OUTCOMES: readonly DecideOutcome[] = ["approved", "rejected", "input_given"];
+export const DECIDE_OUTCOMES: readonly DecideOutcome[] = [
+  "approved",
+  "rejected",
+  "input_given",
+  "handed_off",
+];
 
 export const MAX_INPUT_LENGTH = 4_000;
 
@@ -59,9 +64,14 @@ export type DecideDeps = {
   now(): Date;
 };
 
+/**
+ * The answers of each request. A hand-off has one: the person hands the fix to their coding agent.
+ * To leave it, the person dismisses its card or defers it (their own list) or archives the fix.
+ */
 const OUTCOMES_OF: Record<string, readonly DecideOutcome[]> = {
   approve: ["approved", "rejected"],
   input: ["input_given", "rejected"],
+  handoff: ["handed_off"],
 };
 
 export async function decideFixRequest(
@@ -69,7 +79,7 @@ export async function decideFixRequest(
   deps: DecideDeps,
 ): Promise<DecideResult> {
   if (!DECIDE_OUTCOMES.includes(input.outcome))
-    return invalid("Pick approved, rejected or input_given.");
+    return invalid("Pick approved, rejected, input_given or handed_off.");
   const text = typeof input.input === "string" ? input.input.trim() : "";
   if (text.length > MAX_INPUT_LENGTH)
     return invalid(`The input can have ${MAX_INPUT_LENGTH} characters.`);
@@ -168,13 +178,16 @@ export async function decideFixRequest(
   return done.result;
 }
 
-/** The open request of a card that a member rejected: rejected too, by the same member. */
+/**
+ * The open request of a card that a member rejected: rejected too, by the same member. A hand-off
+ * has nothing to reject: its request stays open (null), and its fix is archived on Improvements.
+ */
 export async function rejectRequestOfCard(
   card: Pick<Card, "id" | "projectId" | "resolvedBy" | "resolvedByName" | "resolvedVia">,
   deps: DecideDeps,
 ): Promise<DecideResult | null> {
   const [row] = await deps.db
-    .select({ id: fixRequests.id })
+    .select({ id: fixRequests.id, decision: fixRequests.decision })
     .from(fixRequests)
     .where(
       and(
@@ -183,7 +196,7 @@ export async function rejectRequestOfCard(
         eq(fixRequests.status, "open"),
       ),
     );
-  if (!row || !card.resolvedBy) return null;
+  if (!row || !card.resolvedBy || row.decision === "handoff") return null;
   return decideFixRequest(
     {
       projectId: card.projectId,

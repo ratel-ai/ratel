@@ -414,7 +414,7 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
         failure: detail.pattern,
         failedRuns: detail.evidence.failedRuns,
         traceIds: detail.evidence.traces.map((trace) => trace.id),
-        versionVerified: detail.evidence.verified,
+        versionSource: detail.evidence.versionSource,
         baseMoved: detail.baseMoved,
         blockedReason: detail.blockedReason,
         pullRequest: detail.prUrl,

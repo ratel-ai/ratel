@@ -43,7 +43,7 @@ test("failed runs on one prompt version become one candidate; the live prompt do
     row.candidateText,
     "You help customers with their orders.\nBe brief.\nNever issue a refund twice for one order.",
   );
-  assert.equal(row.verified, false);
+  assert.equal(row.versionSource, "live_at_time");
   assert.deepEqual((row.evidence as { traceIds: string[] }).traceIds.length, 4);
   assert.equal((row.evidence as { failedRuns: number }).failedRuns, 4);
   // The candidate is a history row with no version: never served.

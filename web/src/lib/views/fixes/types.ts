@@ -297,8 +297,11 @@ export interface PromptEditDetail {
     windowDays: number;
     traces: { id: string; href: string }[];
     errors: string[];
-    /** Every run named its prompt version; else the version is the one live at the run's time. */
-    verified: boolean;
+    /**
+     * Where the runs' prompt version comes from (ADR-0030): `sdk` (each run named it), `text_match`
+     * (ingest found its text in the runs' system text) or `live_at_time` (the version live then).
+     */
+    versionSource: "sdk" | "text_match" | "live_at_time";
   };
   /** The live Catalog prompt moved past the base: the draft must be made again. */
   baseMoved: boolean;

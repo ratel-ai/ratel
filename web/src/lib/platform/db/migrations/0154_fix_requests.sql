@@ -17,10 +17,10 @@ CREATE TABLE "fix_requests" (
 	"decided_at" timestamp with time zone,
 	"closed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "fix_requests_decision_check" CHECK ("fix_requests"."decision" in ('approve', 'input')),
+	CONSTRAINT "fix_requests_decision_check" CHECK ("fix_requests"."decision" in ('approve', 'input', 'handoff')),
 	CONSTRAINT "fix_requests_status_check" CHECK ("fix_requests"."status" in ('open', 'resolved', 'closed')),
 	CONSTRAINT "fix_requests_close_reason_check" CHECK ("fix_requests"."close_reason" is null or "fix_requests"."close_reason" in ('obsolete', 'fix_left_review', 'withdrawn')),
-	CONSTRAINT "fix_requests_outcome_check" CHECK ("fix_requests"."outcome" is null or "fix_requests"."outcome" in ('approved', 'rejected', 'input_given')),
+	CONSTRAINT "fix_requests_outcome_check" CHECK ("fix_requests"."outcome" is null or "fix_requests"."outcome" in ('approved', 'rejected', 'input_given', 'handed_off')),
 	CONSTRAINT "fix_requests_decided_via_check" CHECK ("fix_requests"."decided_via" is null or "fix_requests"."decided_via" in ('ui', 'mcp', 'slack'))
 );
 --> statement-breakpoint

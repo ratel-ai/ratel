@@ -15,6 +15,7 @@ import {
   listModels,
   listPrompts,
   listPromptVersions,
+  promptMatchCandidates,
   promptTimelines,
   publishedConfig,
   publishedRevisions,
@@ -345,5 +346,29 @@ test("restore publishes an older version's text as a new version, under the live
   assert.deepEqual(
     await publishPromptVersion(OTHER_PROJECT_ID, created.row.id, { version: 1, actor: "u" }, db),
     { ok: false, reason: "not_found" },
+  );
+});
+
+test("ingest compares a call with each version that went live and each candidate, never a draft", async () => {
+  const db = await setup();
+  const live = await createPrompt({ ...PROMPT, status: "published" }, db);
+  assert.ok(live.ok);
+  const candidate = await createPromptCandidate(
+    PROJECT_ID,
+    live.row.id,
+    { baseVersion: 1, text: "Hi {{customer}}. Never refund twice.", createdBy: "ratel" },
+    db,
+  );
+  assert.ok(candidate.ok);
+  await createPrompt({ ...PROMPT, name: "draft-only", text: "Never served." }, db);
+  await createPrompt({ ...PROMPT, projectId: OTHER_PROJECT_ID, status: "published" }, db);
+
+  const rows = await promptMatchCandidates(PROJECT_ID, db);
+  assert.deepEqual(
+    rows.map((row) => [row.name, row.version, row.candidateId, row.text]).sort(),
+    [
+      ["support-agent", 1, null, "Hi {{customer}}."],
+      ["support-agent", null, candidate.row.id, "Hi {{customer}}. Never refund twice."],
+    ].sort(),
   );
 });

@@ -309,11 +309,11 @@ export const PROMPT_EDIT_GROUP: FailureGroup = {
     name: "support-agent",
     version: 3,
     text: "You help customers with their orders.\nBe brief.",
-    verified: true,
+    source: "sdk",
   },
   pattern: "refund <n> was issued twice",
   count: 4,
   traceIds: ["t1", "t2", "t3", "t4"],
   errors: ["Refund 12 was issued twice", "Refund 40 was issued twice"],
-  verified: true,
+  source: "sdk",
 };
