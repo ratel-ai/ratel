@@ -26,6 +26,7 @@ const version = (over: Partial<VersionRow> = {}): VersionRow => ({
   reason: null,
   commit: COMMIT,
   dirty: false,
+  origin: null,
   createdAt: NOW,
   buildLog: "> install command 1 (npm install)\n",
   smoke: null,

@@ -261,6 +261,29 @@ test("sandbox_list: a sandbox with no ready version still names a version to ope
   assert.equal(ready.data.sandboxes[0]?.versionId, VERSION);
 });
 
+test("sandbox_list and sandbox_get_version: each version names its branch and pull request, as the console does", async () => {
+  const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
+  const plain = version({ id: "55555555-5555-4555-8555-555555555555" });
+  const listed = ok<{
+    sandboxes: Array<{ versions: Array<{ label: string; origin: unknown }> }>;
+  }>(await call("sandbox_list", {}, { listVersions: async () => [version({ origin }), plain] }));
+  assert.deepEqual(
+    listed.data.sandboxes[0]?.versions.map((row) => [row.label, row.origin]),
+    [
+      ["#123 Fix refunds (aaaaaaa)", origin],
+      ["aaaaaaa", null],
+    ],
+  );
+  const read = ok<{ label: string; origin: unknown }>(
+    await call(
+      "sandbox_get_version",
+      { versionId: VERSION },
+      { getVersion: async () => version({ origin }) },
+    ),
+  );
+  assert.deepEqual([read.data.label, read.data.origin], ["#123 Fix refunds (aaaaaaa)", origin]);
+});
+
 test("sandbox_list: an empty project says how to push a version", async () => {
   const result = ok<{ sandboxes: unknown[] }>(
     await call("sandbox_list", {}, { listVersions: async () => [] }),

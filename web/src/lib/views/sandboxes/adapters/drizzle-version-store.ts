@@ -47,6 +47,9 @@ export function createDrizzleVersionStore(db: Db): VersionStore {
             source: input.source ?? "push",
             gitCommit: input.git?.commit ?? null,
             gitDirty: input.git?.dirty ?? null,
+            gitBranch: input.origin?.branch ?? null,
+            gitPullRequest: input.origin?.pullRequest ?? null,
+            gitPullRequestTitle: input.origin?.pullRequestTitle ?? null,
             bundleSha256: input.bundle.sha256,
             bundleBytes: input.bundle.bytes,
             apiKeyId: input.apiKeyId,
@@ -125,6 +128,14 @@ export function toVersion(row: typeof sandboxVersions.$inferSelect, name: string
     config: row.config,
     image: row.imageDigest ? { digest: row.imageDigest, platform: row.imagePlatform } : null,
     git: row.gitCommit === null ? null : { commit: row.gitCommit, dirty: row.gitDirty ?? false },
+    origin:
+      row.gitBranch === null && row.gitPullRequest === null
+        ? null
+        : {
+            branch: row.gitBranch,
+            pullRequest: row.gitPullRequest,
+            pullRequestTitle: row.gitPullRequestTitle,
+          },
     bundle: { sha256: row.bundleSha256, bytes: row.bundleBytes },
     source: row.source,
     status: row.status as VersionStatus,

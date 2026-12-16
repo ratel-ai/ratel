@@ -44,6 +44,12 @@ export const sandboxBuilds = pgTable(
     trigger: text("trigger").notNull(),
     /** The pull request of a `pull_request` build. */
     pullRequest: integer("pull_request"),
+    /**
+     * The branch and the pull request title of the change that started a source build, from its
+     * GitHub event. Its version shows them. Null for another trigger.
+     */
+    branch: text("branch"),
+    pullRequestTitle: text("pull_request_title"),
     state: text("state").$type<BuildState>().notNull(),
     phase: text("phase").$type<BuildPhase>(),
     reason: text("reason").$type<BuildReason>(),
