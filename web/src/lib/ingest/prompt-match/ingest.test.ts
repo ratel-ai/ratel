@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
-import { createPromptMatch } from "./ingest";
+import { createPromptMatch, MAX_TEXTS_PER_BATCH } from "./ingest";
 import type { PromptCandidate } from "./match";
 
 const SUPPORT = "You are the support agent of Acme. Answer in two sentences.";
@@ -64,6 +64,21 @@ test("the system text of a details event counts; a span the SDK named is left as
     "ratel.prompt.inferred_version": 3,
     "ratel.prompt.match": "text",
   });
+});
+
+test("a batch compares each distinct system text once, and at most a bounded number of them", async () => {
+  const { matcher } = harness();
+  const same = Array.from({ length: 50 }, (_, i) =>
+    span(`s${i}`, { "gen_ai.system_instructions": SUPPORT }),
+  );
+  const out = await matcher.match("p1", same);
+  assert.equal(out.size, 50);
+  // Distinct texts past the bound are not compared: their spans keep no inferred version.
+  const distinct = Array.from({ length: MAX_TEXTS_PER_BATCH + 5 }, (_, i) =>
+    span(`d${i}`, { "gen_ai.system_instructions": `${SUPPORT} Call ${i}.` }),
+  );
+  const bounded = await matcher.match("p1", distinct);
+  assert.equal(bounded.size, MAX_TEXTS_PER_BATCH);
 });
 
 test("a candidate match names the candidate, with no version", async () => {

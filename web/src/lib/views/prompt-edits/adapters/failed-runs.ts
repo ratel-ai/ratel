@@ -38,9 +38,18 @@ export function clickHouseFailedRuns(
             anyIf(attributes['ratel.prompt.name'], mapContains(attributes, 'ratel.prompt.name')) AS prompt_name,
             anyIf(attributes['ratel.prompt.version'], mapContains(attributes, 'ratel.prompt.version')) AS prompt_version,
             anyIf(attributes['ratel.prompt.source'], mapContains(attributes, 'ratel.prompt.source')) AS prompt_source,
-            argMinIf(attributes['ratel.prompt.inferred_name'], started_at, mapContains(attributes, 'ratel.prompt.inferred_name')) AS inferred_name,
-            argMinIf(attributes['ratel.prompt.inferred_version'], started_at, mapContains(attributes, 'ratel.prompt.inferred_name')) AS inferred_version,
-            argMinIf(attributes['ratel.prompt.inferred_candidate'], started_at, mapContains(attributes, 'ratel.prompt.inferred_name')) AS inferred_candidate,
+            argMinIf(
+              tuple(
+                attributes['ratel.prompt.inferred_name'],
+                attributes['ratel.prompt.inferred_version'],
+                attributes['ratel.prompt.inferred_candidate']
+              ),
+              started_at,
+              mapContains(attributes, 'ratel.prompt.inferred_name')
+            ) AS inferred,
+            inferred.1 AS inferred_name,
+            inferred.2 AS inferred_version,
+            inferred.3 AS inferred_candidate,
             argMinIf(
               coalesce(
                 nullIf(attributes['error.message'], ''),
