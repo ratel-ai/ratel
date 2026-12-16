@@ -3,12 +3,16 @@ import {
   type ActionResult,
   type AgentConfigActionDeps,
   defaultAgentConfigActionDeps,
+  defaultPromptVersionDeps,
   modelActions,
+  type PromptVersionDeps,
   promptActions,
+  promptVersionActions,
   type Transition,
 } from "@/lib/catalog/agent-config/actions";
 import { AGENT_CONFIG_STATUSES, modelSettings } from "@/lib/catalog/agent-config/domain";
 import type { ModelRecord, PromptRecord } from "@/lib/catalog/agent-config/serialize";
+import { authDistinctId } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
@@ -20,10 +24,13 @@ import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 
 export interface AgentConfigOperationDeps {
   actions(): AgentConfigActionDeps;
+  /** A prompt's history and the publish of one version (RTL-2303). */
+  versions?(): PromptVersionDeps;
 }
 
 export const defaultAgentConfigOperationDeps: AgentConfigOperationDeps = {
   actions: () => defaultAgentConfigActionDeps,
+  versions: () => defaultPromptVersionDeps,
 };
 
 const PREVIEW = 160;
@@ -111,6 +118,68 @@ function promptMove(deps: AgentConfigOperationDeps, transition: Transition): Mcp
         ),
       );
       return { data: { prompt }, hint: move.hint("prompt") };
+    },
+  });
+}
+
+/**
+ * `publish_prompt`: publish the prompt as it is, or one version of its history (RTL-2303): an older
+ * version again (`version`, a restore) or a candidate (`candidateId`). Always an explicit call.
+ */
+function publishPrompt(deps: AgentConfigOperationDeps): McpOperation {
+  const move = MOVES.publish;
+  return defineOperation({
+    id: "publish_prompt",
+    domain: "writes",
+    title: "Publish prompt",
+    description: `${move.what("prompt")} Pass version to publish an older version again (a restore), or candidateId to publish a candidate from list_prompt_versions; each makes a new version.`,
+    keywords: ["publish prompt", "restore prompt", "publish prompt version"],
+    scope: "project",
+    mutates: true,
+    params: promptIdParams.extend({
+      version: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("An older version to publish again (restore). Not with candidateId."),
+      candidateId: uuidParam()
+        .optional()
+        .describe("A candidate from list_prompt_versions to publish. Not with version."),
+    }),
+    async execute(ctx, params) {
+      if (params.version === undefined && params.candidateId === undefined) {
+        const prompt = unwrap(
+          await promptActions.transition(
+            ctx.projectId,
+            params.promptId,
+            "publish",
+            { expectedVersion: params.expectedVersion },
+            deps.actions(),
+          ),
+        );
+        return { data: { prompt }, hint: move.hint("prompt") };
+      }
+      const actor = ctx.auth.kind === "project-agent" ? "project-agent" : authDistinctId(ctx.auth);
+      const prompt = unwrap(
+        await promptVersionActions.publish(
+          ctx.projectId,
+          params.promptId,
+          {
+            ...(params.version !== undefined ? { version: params.version } : {}),
+            ...(params.candidateId !== undefined ? { candidateId: params.candidateId } : {}),
+            ...(params.expectedVersion !== undefined
+              ? { expectedVersion: params.expectedVersion }
+              : {}),
+          },
+          actor,
+          (deps.versions ?? defaultAgentConfigOperationDeps.versions!)(),
+        ),
+      );
+      return {
+        data: { prompt },
+        hint: `${move.hint("prompt")} list_prompt_versions shows the history; publish_prompt with an older version restores it.`,
+      };
     },
   });
 }
@@ -232,8 +301,32 @@ export function agentConfigOperations(
         return { data: { prompt } };
       },
     }),
-    promptMove(deps, "publish"),
+    publishPrompt(deps),
     promptMove(deps, "archive"),
+    defineOperation({
+      id: "list_prompt_versions",
+      domain: "catalog",
+      title: "List prompt versions",
+      description:
+        "A prompt's history, newest first: each version it had (its text, status, what made it and who) and each candidate that waits to be published (candidate: true, no version yet). publish_prompt with version restores an older one; with candidateId it publishes a candidate.",
+      keywords: ["prompt history", "prompt versions", "restore prompt", "prompt candidate"],
+      scope: "project",
+      mutates: false,
+      params: z.object({ ...projectScoped, promptId: uuidParam() }),
+      async execute(ctx, params) {
+        const versions = unwrap(
+          await promptVersionActions.list(
+            ctx.projectId,
+            params.promptId,
+            (deps.versions ?? defaultAgentConfigOperationDeps.versions!)(),
+          ),
+        );
+        return {
+          data: { count: versions.length, versions },
+          hint: "Only the live prompt reaches the SDK. A candidate is never served until it is published.",
+        };
+      },
+    }),
 
     defineOperation({
       id: "list_models",
