@@ -29,7 +29,7 @@ function reconcileDeps(db: Db): ReconcileDeps {
     loadFixes: async () => ({ open: await loadPromptEditFixes(PROJECT, NOW, db), failed: [] }),
     cards: {
       post: async () => ({ ok: false }) as never,
-      expire: async () => {},
+      expire: async () => ({ ok: true }) as never,
     },
     now: () => new Date(),
   };

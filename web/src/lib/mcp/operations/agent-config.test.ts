@@ -59,6 +59,26 @@ test("publish_prompt with a version restores it, in the caller's name", async ()
   ]);
 });
 
+test("publish_prompt with a candidate publishes its proposed edit too", async () => {
+  const published: unknown[] = [];
+  const op = agentConfigOperations({
+    actions: () => {
+      throw new Error("not used");
+    },
+    versions: () => ({
+      listPromptVersions: async () => [],
+      publishPromptVersion: async () => ({ ok: true, row: live }),
+    }),
+    afterCandidatePublished: async (input) => {
+      published.push(input);
+    },
+  }).find((entry) => entry.id === "publish_prompt");
+  assert.ok(op);
+  const candidateId = "55555555-5555-4555-8555-555555555555";
+  await op.execute(ctx, op.params.parse({ promptId: PROMPT_ID, candidateId }));
+  assert.deepEqual(published, [{ projectId: PROJECT, candidateId, version: 3, actor: "user-1" }]);
+});
+
 test("publish_prompt with a stale candidate answers conflict", async () => {
   const op = operation("publish_prompt", {
     listPromptVersions: async () => [],

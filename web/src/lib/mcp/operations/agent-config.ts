@@ -16,6 +16,8 @@ import { authDistinctId } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
+import { markCandidatePublished } from "@/lib/views/prompt-edits/apply";
+import { liveApplyDeps } from "@/lib/views/prompt-edits/wiring";
 
 /**
  * Prompts and Models over MCP (ADR-0019): the same actions as the Catalog's Prompts and Models
@@ -26,11 +28,21 @@ export interface AgentConfigOperationDeps {
   actions(): AgentConfigActionDeps;
   /** A prompt's history and the publish of one version (RTL-2303). */
   versions?(): PromptVersionDeps;
+  /** After a candidate is published: its proposed prompt edit is published too (RTL-2303). */
+  afterCandidatePublished?(input: {
+    projectId: string;
+    candidateId: string;
+    version: number;
+    actor: string;
+  }): Promise<void>;
 }
 
 export const defaultAgentConfigOperationDeps: AgentConfigOperationDeps = {
   actions: () => defaultAgentConfigActionDeps,
   versions: () => defaultPromptVersionDeps,
+  afterCandidatePublished: async (input) => {
+    await markCandidatePublished(input, liveApplyDeps());
+  },
 };
 
 const PREVIEW = 160;
@@ -176,6 +188,14 @@ function publishPrompt(deps: AgentConfigOperationDeps): McpOperation {
           (deps.versions ?? defaultAgentConfigOperationDeps.versions!)(),
         ),
       );
+      if (params.candidateId !== undefined) {
+        await deps.afterCandidatePublished?.({
+          projectId: ctx.projectId,
+          candidateId: params.candidateId,
+          version: prompt.version,
+          actor,
+        });
+      }
       return {
         data: { prompt },
         hint: `${move.hint("prompt")} list_prompt_versions shows the history; publish_prompt with an older version restores it.`,

@@ -91,6 +91,7 @@ import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimenta
 import { archiveOperations } from "./archive";
 import { issueFindingOperations } from "./issue-finding";
 import { fixRequestOperations } from "./loop/fix-requests";
+import { promptEditOperations } from "./loop/prompt-edits";
 
 const SANDBOX_BUILD_PREFIX = "sandbox_build_";
 
@@ -212,7 +213,7 @@ export function assembleOperations(
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
     ...loopWriteOperations(),
-    ...(options.fixRequests ? fixRequestOperations() : []),
+    ...(options.fixRequests ? [...fixRequestOperations(), ...promptEditOperations()] : []),
     ...loopTaskWriteOperations(),
     ...loopEvalSetWriteOperations(),
     ...scorerWriteOperations(),

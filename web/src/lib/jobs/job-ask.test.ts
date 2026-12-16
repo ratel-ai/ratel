@@ -57,6 +57,11 @@ const CASES: Record<Kind, { payload: unknown; ask: string; hidden: readonly stri
     ask: "Draft a fix (fixId fix-9)",
     hidden: ["requestedBy", "user_2abcDEFghiJKL"],
   },
+  propose_prompt_edits: {
+    payload: { redraft: true, requestedBy: "user_2abcDEFghiJKL" },
+    ask: "Propose prompt edits from failed runs (redraft true)",
+    hidden: ["requestedBy", "user_2abcDEFghiJKL"],
+  },
   what_if_step: {
     payload: {
       runId: "run-3",

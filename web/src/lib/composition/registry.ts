@@ -57,6 +57,7 @@ import { evalGateRegistration } from "@/lib/views/eval-gate/register";
 import { evalsRegistration } from "@/lib/views/evals/register";
 import { evalSandboxVersionHolds } from "@/lib/views/evals/version-holds";
 import { fixDraftsRegistration } from "@/lib/views/fix-drafts/register";
+import { promptEditsRegistration } from "@/lib/views/prompt-edits/register";
 import { issueJudgeRegistration } from "@/lib/views/health/issue-judge/register";
 import { sessionIssuesRegistration } from "@/lib/views/health/session-issues/register";
 import { repositoriesRegistration } from "@/lib/views/repositories/register";
@@ -170,6 +171,8 @@ const CORE: Registration[] = [
   agentsRegistration,
   // RTL-2302: `reconcile_fix_requests`, behind `fixRequests`.
   fixRequestsRegistration,
+  // RTL-2303: `propose_prompt_edits`, behind `fixRequests`.
+  promptEditsRegistration,
   sessionReplayRegistration,
   taskScorersRegistration,
   taskEvalsRegistration,

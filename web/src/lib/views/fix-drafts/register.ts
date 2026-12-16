@@ -7,6 +7,7 @@ import { draftFixJob, enqueueProjectFixDrafts } from "@/lib/views/fix-drafts/job
 import { type DraftFixJobPayload, resolveFixChange } from "@/lib/views/fix-drafts/resolve";
 import { fixDraftSpendSince } from "@/lib/views/fix-drafts/store";
 import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
+import { queuePromptEdits } from "@/lib/views/prompt-edits/queue";
 
 /**
  * Fix drafts' registration (upstream's `draft_fix` line in `lib/jobs/handlers.ts`), and what it
@@ -29,7 +30,11 @@ fillEvalGateSeams();
 
 /** A completed signal run queues drafts for the project's new rewrite and tell-apart fixes. */
 export const computeSeamFills: Required<Pick<typeof computeSeams, "enqueueFixDrafts">> = {
-  enqueueFixDrafts: (projectId) => enqueueProjectFixDrafts(projectId),
+  enqueueFixDrafts: async (projectId) => {
+    await enqueueProjectFixDrafts(projectId);
+    // RTL-2303: the same run's failed runs can carry a prompt edit (`fixRequests`).
+    await queuePromptEdits(projectId);
+  },
 };
 
 export function fillComputeSeams(seams: typeof computeSeams = computeSeams): void {
