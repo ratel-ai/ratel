@@ -92,8 +92,20 @@ test("each run comes back with its model calls in full and whether it holds an e
   assert.deepEqual(
     [...cut.calls].sort((a, b) => a.at - b.at),
     [
-      { at: AT, finishReason: "tool-calls", outputTokens: 40, failed: false },
-      { at: AT + 9_000, finishReason: null, outputTokens: null, failed: false },
+      {
+        at: AT,
+        finishReason: "tool-calls",
+        outputTokens: 40,
+        failed: false,
+        reasoningTokens: null,
+      },
+      {
+        at: AT + 9_000,
+        finishReason: null,
+        outputTokens: null,
+        failed: false,
+        reasoningTokens: null,
+      },
     ],
   );
   assert.equal(runs.get("trace-failed")!.failed, true);

@@ -28,7 +28,7 @@ import {
   traceTaskOutcomes,
   traceTurnOutcomes,
 } from "@/lib/readings/trace-signals/schema";
-import type { RunModelCall } from "@/lib/readings/trace-signals/signals/cut-off";
+import type { ReasonedModelCall } from "@/lib/readings/trace-signals/signals/cut-off";
 
 /**
  * The database side of an outcome reading (`run.ts`): the error messages of
@@ -539,7 +539,8 @@ export async function writeReplyReactions(
 
 /** One run's model calls, and whether a span of it ended on an error: what "ended without an answer" is read from. */
 export interface RunEndings {
-  calls: RunModelCall[];
+  /** With the reasoning tokens each call's span reported, where it did. */
+  calls: ReasonedModelCall[];
   failed: boolean;
   /** When the run started, how long it took and when it last did something; absent without a run summary. */
   span?: RunSpan;
@@ -579,6 +580,7 @@ export async function loadRunEndings(
   for (const ids of chunks([...new Set(traceIds)])) {
     type CallRow = {
       trace_id: string;
+      span_id: string | null;
       at_ms: string | number | null;
       output_tokens: number | null;
       finish_reason: string | null;
@@ -586,13 +588,27 @@ export async function loadRunEndings(
     };
     const calls = await chRows<CallRow>(
       client,
-      ch`SELECT trace_id,
+      ch`SELECT trace_id, span_id,
               if(occurred_at IS NULL, NULL,
                 intDiv(toUnixTimestamp64Micro(occurred_at) + 500, 1000)) AS at_ms,
               output_tokens, ${payloadText("finish_reason")} AS finish_reason,
               coalesce(error_message, ${payloadText("error")}) IS NOT NULL AS failed
             FROM ${TRACE_EVENTS}
             WHERE project_id = ${projectId} AND type = 'otlp_model_call' AND trace_id IN ${ids}`,
+    );
+    // The reasoning tokens are on the call's span, not on its event.
+    const reasoned = await chRows<{
+      trace_id: string;
+      span_id: string;
+      reasoning: string | number;
+    }>(
+      client,
+      ch`SELECT trace_id, span_id, reasoning_tokens AS reasoning
+            FROM spans FINAL
+            WHERE project_id = ${projectId} AND trace_id IN ${ids} AND reasoning_tokens IS NOT NULL`,
+    );
+    const reasoningOf = new Map(
+      reasoned.map((row) => [`${row.trace_id}:${row.span_id}`, Number(row.reasoning)]),
     );
     for (const row of calls) {
       const entry = out.get(row.trace_id) ?? { calls: [], failed: false };
@@ -601,6 +617,8 @@ export async function loadRunEndings(
         finishReason: row.finish_reason,
         outputTokens: row.output_tokens === null ? null : Number(row.output_tokens),
         failed: row.failed === true || row.failed === 1,
+        reasoningTokens:
+          row.span_id === null ? null : (reasoningOf.get(`${row.trace_id}:${row.span_id}`) ?? null),
       });
       out.set(row.trace_id, entry);
     }
