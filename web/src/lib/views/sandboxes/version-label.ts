@@ -51,8 +51,8 @@ export function versionLabel(
     ? `${version.commit.slice(0, SHORT_COMMIT)}${version.dirty ? "*" : ""}`
     : null;
   const id = version.id.slice(0, SHORT_ID);
-  const branch = origin?.branch ?? null;
-  const pullRequest = origin?.pullRequest ?? null;
+  const branch = origin?.branch || null;
+  const pullRequest = origin?.pullRequest || null;
   const pullRequestName = pullRequest
     ? [`#${pullRequest}`, origin?.pullRequestTitle].filter(Boolean).join(" ")
     : null;

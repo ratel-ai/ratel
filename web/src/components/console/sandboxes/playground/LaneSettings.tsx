@@ -74,7 +74,7 @@ export function LaneSettings({
         )}
       >
         {showLane ? <LaneMark lane={lane} /> : null}
-        <VersionName version={version} withId={withId} className="max-w-56" />
+        <VersionName version={version} withId={withId} className="max-w-72" />
         {newest ? <span className="shrink-0 text-fg-subtle">newest</span> : null}
         {changed.length > 0 ? (
           <span className="min-w-0 truncate font-mono text-fg-subtle">
@@ -88,7 +88,7 @@ export function LaneSettings({
         side="top"
         align="start"
         collisionAvoidance={{ fallbackAxisSide: "none" }}
-        className="flex max-h-(--available-height) w-96 max-w-[90vw] flex-col p-0"
+        className="flex max-h-(--available-height) w-[28rem] max-w-[90vw] flex-col p-0"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
           {showLane ? <LaneMark lane={lane} /> : null}

@@ -31,7 +31,7 @@ export function VersionPicker({
         aria-label={`Version: ${versionLabel(version, { withId }).text}`}
         className="inline-flex h-8 max-w-full min-w-0 items-center gap-2 rounded-lg border border-line bg-raised pr-2 pl-3 text-ui text-fg-muted outline-none transition-colors duration-120 hover:border-line-active hover:text-fg focus-visible:ring-2 focus-visible:ring-focus data-popup-open:border-line-active data-popup-open:text-fg"
       >
-        <VersionName version={version} withId={withId} className="max-w-64" />
+        <VersionName version={version} withId={withId} className="max-w-80" />
         {newest ? <span className="shrink-0 text-xs text-fg-subtle">newest</span> : null}
         {version.status === "ready" ? null : (
           <Badge tone={VERSION_STATUS[version.status].tone}>
@@ -40,7 +40,7 @@ export function VersionPicker({
         )}
         <ChevronDown aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 max-w-[90vw] p-1.5">
+      <PopoverContent align="end" className="w-[28rem] max-w-[90vw] p-1.5">
         <VersionList
           versions={versions}
           chosenId={version.id}

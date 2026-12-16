@@ -63,8 +63,11 @@ of the build that made it: `sandbox_builds.sandbox_version_id`, in the same proj
 commit: its branch and title are the first ones seen, and a later pull request number can join a
 commit message) nor `github_events` (a commit lookup). The wire view of the push API (`versionView`) does not change; the console
 (`page-model`) and the MCP tools `sandbox_list` and `sandbox_get_version` show the origin, and
-`version-label.ts` gives the one name of a version: `#123 Title`, else the branch, else `#123`, then
-the short commit; with no origin the short commit, else the version id. A list shows the short
+`version-label.ts` gives the one name of a version: the branch with the number of its pull request
+(`fix/refunds (#123)`), else `#123` (a pull request with no known branch), then the short commit;
+with no origin the short commit, else the version id. The console shows a GitHub icon before it
+(branch, pull request, commit) and the commit small and faint. The pull request title stays in the
+tooltip and the accessible name (`text`), which the MCP tools also read. A list shows the short
 version id too, and a chip or a reply shows it when another version has the same name
 (`repeatedVersionIds`): two pushes of one dirty HEAD, or two CI runs of one pull request.
 
