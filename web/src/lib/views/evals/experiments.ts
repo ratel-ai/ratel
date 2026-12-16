@@ -370,6 +370,7 @@ async function startTrial(
         requestedBy: `${EVAL_TRIAL_PREFIX}${trial.id}`,
         params: paramsOfTrial(experiment, trial),
         fixtures: version.toolFixtures,
+        ...(experiment.changes.prompts ? { promptPins: experiment.changes.prompts } : {}),
       },
     );
     if (started.ok) {

@@ -12,6 +12,12 @@
  *   the change, or runs to test it on. Keep this list small and explicit.
  * - `drafted` otherwise: the change exists and is not tested yet.
  *
+ * - a prompt edit with a sandbox test (RTL-2304) takes its stage from the test: `testing` while it
+ *   runs; `ready` only when every gate passes (verified versions, current inputs, enough cases, no
+ *   regression); `blocked` when a person must act (a refused budget or permission, no eval, runs
+ *   that used the code fallback, too few cases); `revising` on a regression; `drafted` when the test
+ *   is out of date and a new one starts. Each failed gate is its own attention item.
+ *
  * A request to a person exists only for `ready` (approve the fix) and `blocked` (give input).
  */
 
@@ -71,6 +77,17 @@ export type StageInput = {
     blockedReason: string | null;
     budgetRefused: boolean;
   };
+  /** A prompt edit's sandbox test (RTL-2304); absent for every fix that has none. */
+  test?: TestFacts;
+};
+
+/** A fix test as the stage reads it (`views/fix-tests/domain/result.ts`). */
+export type TestFacts = {
+  state: "none" | "running" | "refused" | "done";
+  passed: boolean;
+  gates: readonly { code: string; ok: boolean; text: string }[];
+  /** What happens next, or what a person must do. */
+  nextAction: string;
 };
 
 export type AttentionCode =
@@ -85,7 +102,14 @@ export type AttentionCode =
   | "eval_too_few"
   | "eval_unsupported"
   | "prompt_base_moved"
-  | "apply_blocked";
+  | "apply_blocked"
+  | "test_running"
+  | "test_refused"
+  | "test_no_eval"
+  | "test_versions"
+  | "test_coverage"
+  | "test_regressed"
+  | "test_stale";
 
 /** One thing that stands between the fix and `ready`, in words for a person. */
 export type Attention = { code: AttentionCode; text: string };
@@ -112,6 +136,20 @@ const TEXT: Record<AttentionCode, string> = {
   prompt_base_moved:
     "The live prompt changed since this draft. Draft the change again on the live version.",
   apply_blocked: "The change cannot be applied.",
+  test_running: "The sandbox test of the fix is running.",
+  test_refused: "The sandbox test of the fix was refused.",
+  test_no_eval: "No sandbox eval covers the prompt.",
+  test_versions: "The test runs did not read the expected prompt versions.",
+  test_coverage: "The test compared too few cases.",
+  test_regressed: "A case regressed in the test.",
+  test_stale: "The fix or its eval changed after the test. A new test starts.",
+};
+
+/** The attention item of each failed test gate, and whether a person must act on it. */
+const GATE_ATTENTION: Record<string, { code: AttentionCode; blocks: boolean }> = {
+  versions: { code: "test_versions", blocks: true },
+  coverage: { code: "test_coverage", blocks: true },
+  regressions: { code: "test_regressed", blocks: false },
 };
 
 const NO_GAIN = new Set(["same", "worse", "unreliable"]);
@@ -131,6 +169,7 @@ export function fixStage(input: StageInput): StageResult {
   }
   if (input.prompt?.budgetRefused) return { stage: "blocked", attention: [say("draft_budget")] };
   if (input.prompt?.baseMoved) return { stage: "revising", attention: [say("prompt_base_moved")] };
+  if (input.test) return testStage(input.test);
 
   const { evals, draft } = input;
   if (evals.some((run) => run.status === "queued" || run.status === "running")) {
@@ -167,7 +206,7 @@ export function requestNeed(result: StageResult): RequestNeed | null {
   if (result.stage === "ready") {
     return {
       decision: "approve",
-      question: "The evals say this fix is better. Approve it to apply it, or reject it.",
+      question: "The tests say this fix is better. Approve it to apply it, or reject it.",
     };
   }
   if (result.stage === "blocked") {
@@ -177,6 +216,28 @@ export function requestNeed(result: StageResult): RequestNeed | null {
     };
   }
   return null;
+}
+
+/** The stage of a fix from its sandbox test. */
+function testStage(test: TestFacts): StageResult {
+  if (test.state === "running") return { stage: "testing", attention: [say("test_running")] };
+  if (test.state === "refused") {
+    return { stage: "blocked", attention: [{ code: "test_refused", text: test.nextAction }] };
+  }
+  if (test.state === "none") {
+    return { stage: "blocked", attention: [{ code: "test_no_eval", text: test.nextAction }] };
+  }
+  if (test.passed) return { stage: "ready", attention: [] };
+  const failed = test.gates.filter((gate) => !gate.ok);
+  if (failed.some((gate) => gate.code === "inputs")) {
+    return { stage: "drafted", attention: [say("test_stale")] };
+  }
+  const attention: Attention[] = failed.map((gate) => ({
+    code: GATE_ATTENTION[gate.code]?.code ?? "test_versions",
+    text: gate.text,
+  }));
+  const blocks = failed.some((gate) => GATE_ATTENTION[gate.code]?.blocks ?? true);
+  return { stage: blocks ? "blocked" : "revising", attention };
 }
 
 function say(code: AttentionCode): Attention {
