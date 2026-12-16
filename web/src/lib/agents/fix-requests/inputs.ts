@@ -176,19 +176,20 @@ export function stateOf(
     versionKey: prompt?.versionKey ?? null,
   });
   const history = facts.requests.get(fix.id) ?? [];
-  // Approved, or handed to the person's coding agent: either way the fix is applying.
-  const approved = history.some(
-    (row) =>
-      row.status === "resolved" &&
-      ((row.decision === "approve" && row.outcome === "approved") ||
-        (row.decision === "handoff" && row.outcome === "handed_off")) &&
-      row.fixKey === key,
-  );
+  const decided = (decision: string, outcome: string) =>
+    history.some(
+      (row) =>
+        row.status === "resolved" &&
+        row.decision === decision &&
+        row.outcome === outcome &&
+        row.fixKey === key,
+    );
   const result = fixStage({
     archived: options.archived ?? false,
     draft,
     evals,
-    approved,
+    approved: decided("approve", "approved"),
+    handedOff: decided("handoff", "handed_off"),
     shipped: ids.some((id) => facts.shippedFixIds.has(id)),
     measuring: ids.some((id) => facts.measuringFixIds.has(id)),
     ...(prompt

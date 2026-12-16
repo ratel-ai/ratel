@@ -12,7 +12,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react"
 import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
-import { type CardBadgeTone, cardFace } from "@/lib/views/home/card-buttons";
+import { type CardBadgeTone, cardFace, resolutionWord } from "@/lib/views/home/card-buttons";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { AgentCardDetails, cardFixId, hasCardDetails } from "./AgentCardDetails";
@@ -608,14 +608,7 @@ function StateWord({
 function Resolution({ card }: { card: NeedsYouCard }) {
   if (!card.resolution) return null;
   const who = card.resolution.name ?? card.resolution.by;
-  const how =
-    card.status === "acknowledged"
-      ? "Acked"
-      : card.status === "failed"
-        ? "Accepted, but it failed,"
-        : card.outcome === "rejected"
-          ? "Rejected"
-          : "Accepted";
+  const how = resolutionWord(card);
   return (
     <div className="text-ui text-fg-muted" data-agent-card-resolution>
       <p>

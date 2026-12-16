@@ -36,6 +36,15 @@ test("a card still being applied says it is accepted and running", () => {
   assert.equal(note?.word, "Accepted, applying");
 });
 
+test("a fix's hand-off says it was sent to the coding agent, never Applied", () => {
+  const action = { operationId: "decide_fix_request", params: { outcome: "handed_off" } };
+  for (const status of ["resolved", "applying"]) {
+    const note = doneNote(card({ status, action }) as never);
+    assert.equal(note?.kind, "handed_off", status);
+    assert.equal(note?.word, "Sent to your coding agent", status);
+  }
+});
+
 test("Ok on an answer or an update: read", () => {
   const note = doneNote(card({ status: "acknowledged", outcome: null }) as never);
   assert.equal(note?.kind, "read");
