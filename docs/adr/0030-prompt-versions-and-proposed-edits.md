@@ -58,7 +58,7 @@ fallback) but does not send it yet.
   reconcile job runs the eval that read the prompt two times on the same cases: the base version
   pinned (baseline) and the candidate pinned. The fix is ready only when each run read its pinned
   version from Ratel, the test is of the fix and the eval as they are now, at least 5 cases were
-  compared and none regressed. Each failed gate says what needs attention. The test never publishes
+  compared, none regressed and at least one went from fail to pass (a config read alone does not prove that the agent uses the prompt). Each failed gate says what needs attention. The test never publishes
   and never approves.
 
 ## Consequences
