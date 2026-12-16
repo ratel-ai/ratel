@@ -109,7 +109,10 @@ this run:
 - When `next dev` runs alone it runs the jobs too. A separate worker (`APP_ROLE=worker`) needs the
   same `SANDBOX_*` values, the same `SANDBOX_BUNDLE_DIR` above all.
 - A real eval run also needs a sandbox (an agent image pushed to the project) and an eval with
-  cases. The seed makes neither.
+  cases. The seed makes neither. `web/scripts/fix-test-agent` is a sample agent with no model: it
+  reads the prompt `support-agent` from Ratel on each run, and its answer follows that prompt. Push
+  it with `RATEL_API_KEY=<key> RATEL_BASE_URL=http://localhost:<port>/api/v1 npx @ratel-ai/cli push`
+  in its folder.
 - With `--keep`, the script prints the command that removes the run's VMs.
 
 ## 4. Proof
