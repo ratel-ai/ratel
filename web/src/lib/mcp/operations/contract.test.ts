@@ -285,6 +285,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_dashboard_templates", false],
   ["list_dashboards", false],
   ["get_dashboard", false],
+  ["show", false],
   ["change_dashboard", true],
   ["import_dashboard", true],
   // RQL over trace data (RTL-325).

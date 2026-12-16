@@ -182,9 +182,11 @@ test("the server loads the built views and links the generic views' tools", () =
     "overview",
     "replay",
     "series",
+    "show",
     "table",
     "trace",
   ]);
+  assert.equal(catalog.boundTool("show")?.uri, "ui://ratel/show");
   assert.equal(catalog.boundTool("list_traces")?.uri, "ui://ratel/list");
   assert.equal(catalog.boundTool("list_intents")?.uri, "ui://ratel/list");
   assert.equal(catalog.boundTool("get_trace")?.uri, "ui://ratel/trace");

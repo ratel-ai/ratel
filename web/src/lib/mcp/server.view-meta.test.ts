@@ -72,6 +72,9 @@ const registry = buildRegistry(
   ].map(stubbed),
 );
 const catalog = buildMcpAppCatalog(VIEWS, new Set(["whoami", ...registry.keys()]));
+// A tool for views alone (`show`) is not listed with the flag off or to a client without views, so
+// it has no answer there to match: operations/show.test.ts covers it.
+const MATCHED = BOUND.filter((tool) => registry.get(tool)?.viewsOnly !== true);
 
 async function callTool(flagOn: boolean, name: string, clientRendersViews = true) {
   const server = createRatelMcpServer({
@@ -104,7 +107,7 @@ test("every published view binds at least one tool", () => {
     assert.ok(BOUND.includes(tool), tool);
 });
 
-for (const tool of BOUND) {
+for (const tool of MATCHED) {
   test(`${tool}: content and structuredContent are byte-identical flag on and off; the view rides in _meta`, async () => {
     const off = await callTool(false, tool);
     const on = await callTool(true, tool);
@@ -141,7 +144,7 @@ for (const tool of BOUND) {
 }
 
 test("flag on, a client that does not show views: no view read and no view payload, only the binding", async () => {
-  for (const tool of BOUND.filter((id) => id !== "whoami")) {
+  for (const tool of MATCHED.filter((id) => id !== "whoami")) {
     const plain = await callTool(true, tool, false);
     assert.equal(
       plain._meta?.[VIEW_META_KEY],

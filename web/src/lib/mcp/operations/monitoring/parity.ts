@@ -460,6 +460,7 @@ export const MCP_ONLY: Readonly<Record<string, string>> = {
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
   run_rql: "the console has no RQL page yet",
+  show: "a card in an MCP host's chat, drawn by its view; the console's pages already show what its blocks read",
 };
 
 /** Each change a module's action takes (its `action: "…"`), and the operation's own `action`, or the operation it is alone. */

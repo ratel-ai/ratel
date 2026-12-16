@@ -76,6 +76,7 @@ import { runsOperations } from "@/lib/mcp/operations/runs";
 import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
+import { showOperations } from "@/lib/mcp/operations/show";
 import { toolCallOperations } from "@/lib/mcp/operations/tool-calls";
 import {
   toolCrafterOperations,
@@ -85,7 +86,12 @@ import { toolExplorerOperations } from "@/lib/mcp/operations/tool-explorer";
 import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
-import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
+import {
+  buildRegistry,
+  listedWithoutViews,
+  type McpOperation,
+  type Registry,
+} from "@/lib/mcp/registry";
 import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
 import { archiveOperations } from "./archive";
@@ -198,6 +204,8 @@ export function assembleOperations(
     ...scorerReadOperations(),
     ...alertReadOperations(),
     ...dashboardReadOperations(),
+    // A card of what the reads above answer, for a client that shows views.
+    ...showOperations(),
     ...rqlOperations(),
     ...askOperations(),
     ...dashboardTemplateOperations(),
@@ -225,12 +233,12 @@ export function assembleOperations(
 
 /**
  * How many tools an agent is offered with these switches: every operation but
- * the app-only ones (registered for MCP Apps views alone), plus `whoami`. With
- * no switches it is the flag-off count, which flag-off.test.ts pins to the
+ * the ones for MCP Apps views alone (a view's own reads, `show`), plus `whoami`.
+ * With no switches it is the flag-off count, which flag-off.test.ts pins to the
  * server's own tools/list.
  */
 export function agentToolCount(options: AssembleOptions = {}): number {
-  return assembleOperations(options).filter((operation) => !operation.appOnly).length + 1;
+  return assembleOperations(options).filter(listedWithoutViews).length + 1;
 }
 
 /** The switches that add tools to an agent's list, as the MCP route decides them. */

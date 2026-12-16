@@ -56,6 +56,20 @@ The shell (`mcp-apps/shell/state.ts` readToolResult) puts it back on the result
 a view sees as `result.view`, for results from the host and from the view's own
 tool calls alike.
 
+## Tools for views only
+
+Two kinds of tool exist only for views, and a client without views never lists them:
+
+- **App-only** (`appOnly`): a view's own read, such as the replay's step content. Listed with the
+  switch on, marked `_meta.ui.visibility: ["app"]`, so the host keeps it from the model.
+- **Views-only** (`viewsOnly`): `show` (`../operations/show.ts`), a tool the model calls to draw
+  its view. Listed only to a client that shows views (`client-views.ts`), with the switch on and
+  the tool bound to a built view (`../server.ts`). The flag-off surface, a client without views and
+  the project's agent (`lib/agents/tools/toolset.ts`) do not have it.
+
+`listedWithoutViews` (`../registry.ts`) is the test for both; the tool counts and the flag-off
+fixtures leave them out.
+
 ## Adding a view to a tool
 
 Add `{ tool: "<operation id>", config }` to the view's `bindings.ts`. Nothing on

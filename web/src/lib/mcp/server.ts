@@ -258,6 +258,8 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
 
   for (const operation of deps.registry.values()) {
     if (operation.appOnly && !deps.apps?.views.length) continue;
+    // A tool for views alone (`show`): only where its view is drawn.
+    if (operation.viewsOnly && !(shownAsViews && deps.apps?.boundTool(operation.id))) continue;
     const meta = toolMeta(operation.id, deps.apps, operation.appOnly);
     server.registerTool(
       operation.id,
