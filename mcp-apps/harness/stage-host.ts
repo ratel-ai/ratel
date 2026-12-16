@@ -326,8 +326,54 @@ async function mountCard(request: Request, result: CallToolResult): Promise<void
     void bridge.sendToolResult(result);
   };
   await bridge.connect(new PostMessageTransport(iframe.contentWindow!, iframe.contentWindow!));
-  iframe.srcdoc = config.html;
+  // ?slow=N: the view's morph timings N times longer, to look at its frames.
+  const slow = Number(new URLSearchParams(location.search).get("slow") ?? "");
+  iframe.srcdoc = slow > 1 ? config.html.replace("<head>", `<head><script>window.__RATEL_SLOW=${slow}</script>`) : config.html;
 }
+
+/**
+ * ?script=morph: three versions that keep, swap and drop blocks, to watch the card morph between
+ * them (an overview, the failing tools, the cost by model), then back to the overview.
+ */
+const overview: Request["args"] = {
+  title: "Overview",
+  blocks: [
+    { kind: "number", query: cost, compare: "previous" },
+    { kind: "number", query: errors, compare: "previous" },
+    { kind: "chart", query: cost, chart: "line" },
+    { kind: "table", query: byAgent },
+  ],
+};
+const MORPH_SCRIPT: Request[] = [
+  { user: "Give me an overview, live.", tool: "show", args: { stage: true, ...overview } },
+  {
+    user: "Which tools fail?",
+    tool: "stage_set",
+    args: {
+      stageId: "$stage",
+      title: "Failing tools",
+      blocks: [
+        { kind: "table", query: { kind: "sql", text: "select tool, failed_runs, error_rate from tools" } },
+        { kind: "health" },
+      ],
+    },
+  },
+  {
+    user: "Now the cost by model.",
+    tool: "stage_set",
+    args: {
+      stageId: "$stage",
+      title: "Cost by model",
+      blocks: [
+        { kind: "number", query: cost, compare: "previous" },
+        { kind: "chart", query: byModel, chart: "line" },
+        { kind: "table", query: byModel },
+      ],
+    },
+  },
+  { user: "Back to the overview.", tool: "stage_set", args: { stageId: "$stage", ...overview } },
+];
+if (new URLSearchParams(location.search).get("script") === "morph") SCRIPT.splice(0, SCRIPT.length, ...MORPH_SCRIPT);
 
 let next = 0;
 const button = document.getElementById("next") as HTMLButtonElement;

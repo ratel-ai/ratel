@@ -20,7 +20,8 @@ import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { DataTable } from "@ratel/design-system/data-table";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { matchUnits, type UnitId } from "./morph";
 import { KIND_DOT } from "@/components/console/traces/kind";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import type { DashboardRange } from "@/lib/views/dashboards/links";
@@ -74,7 +75,17 @@ function reducedMotion(): boolean {
 }
 
 const EASE_OUT = "cubic-bezier(0.2, 0.7, 0.2, 1)";
-const TWEEN_MS = 200;
+/** PROTOTYPE (harness ?slow=N): every timing of a change N times longer, to look at its frames. */
+const SLOW = typeof window === "undefined" ? 1 : Math.max(1, Number((window as { __RATEL_SLOW?: number }).__RATEL_SLOW ?? 1) || 1);
+/** One timing family for a change of a live card: units move, figures count, the card's height follows. */
+const TWEEN_MS = 260 * SLOW;
+/** A unit or a row that leaves fades out at once, out of the layout. */
+const EXIT_MS = 140 * SLOW;
+/** A new unit or row fades in once the matched ones are mostly in place. */
+const ENTER_AT_MS = 110 * SLOW;
+const ENTER_MS = 180 * SLOW;
+/** The wash on a changed unit, with reduced motion. */
+const MARK_MS = 1200;
 
 /**
  * Numbers that move to their new values over 200 ms instead of jumping; the first values are drawn
@@ -139,7 +150,7 @@ function Morph({ children, active }: { children: ReactNode; active: boolean }) {
       if (reducedMotion()) return;
       // Clipped only while it shrinks: growing content enters faded, so nothing shows outside.
       box.style.overflow = height < from ? "clip" : "";
-      const run = box.animate([{ height: `${from}px` }, { height: `${height}px` }], { duration: 220, easing: EASE_OUT });
+      const run = box.animate([{ height: `${from}px` }, { height: `${height}px` }], { duration: TWEEN_MS, easing: EASE_OUT });
       running = run;
       run.onfinish = () => {
         if (running !== run) return;
@@ -169,11 +180,15 @@ function BlockTitle({ children }: { children: ReactNode }) {
 
 type NumberItem = Extract<ShownBlock, { kind: "number" }>["items"][number];
 
-function statOf(item: NumberItem, bare?: boolean): StatProps {
-  const change =
-    item.previous !== undefined && item.previous !== null && item.value !== null && item.previous !== 0
-      ? Math.round(((item.value - item.previous) / Math.abs(item.previous)) * 100)
-      : null;
+function changeOf(item: NumberItem): number | null {
+  return item.previous !== undefined && item.previous !== null && item.value !== null && item.previous !== 0
+    ? ((item.value - item.previous) / Math.abs(item.previous)) * 100
+    : null;
+}
+
+function statOf(item: NumberItem, bare?: boolean, tweened?: number | null): StatProps {
+  const exact = changeOf(item);
+  const change = exact === null ? null : Math.round(tweened ?? exact);
   return {
     label: bare ? "" : item.label,
     value: <Tween value={item.value} unit={item.unit} />,
@@ -195,10 +210,12 @@ function statOf(item: NumberItem, bare?: boolean): StatProps {
 
 /** The console's own key numbers (DESIGN.md, Numbers): one to four in a row. */
 function Numbers({ items, bare }: { items: NumberItem[]; bare?: boolean }) {
+  // The change badge counts with its figure.
+  const changes = useTweened(items.map(changeOf));
   const wide = ["", "", "@min-[420px]:grid-cols-2", "@min-[480px]:grid-cols-3", "@min-[560px]:grid-cols-4"][items.length] ?? "";
   return (
     <StatRow
-      stats={items.map((item) => statOf(item, bare && items.length === 1))}
+      stats={items.map((item, at) => statOf(item, bare && items.length === 1, changes[at]))}
       className={cn(items.length === 1 && "grid-cols-1", wide, "@min-[420px]:[&>*:last-child:nth-child(odd)]:col-span-1")}
     />
   );
@@ -259,9 +276,43 @@ function Line({ values: target, height, color, max }: { values: (number | null)[
     )
     .filter(Boolean)
     .join(" ");
+  // Values that cannot move to the new ones (another number of buckets): a crossfade of the lines.
+  const drawn = useRef<{ length: number; points: string; generation: number }>({ length: target.length, points, generation: 0 });
+  const swap = drawn.current.length !== target.length;
+  const ghost = swap ? drawn.current.points : null;
+  const generation = drawn.current.generation + (swap ? 1 : 0);
+  useLayoutEffect(() => {
+    drawn.current = { length: target.length, points, generation };
+  });
+  const [fading, setFading] = useState<{ points: string; generation: number } | null>(null);
+  useLayoutEffect(() => {
+    if (ghost === null || reducedMotion()) return;
+    setFading({ points: ghost, generation });
+    const timer = setTimeout(() => setFading(null), TWEEN_MS);
+    return () => clearTimeout(timer);
+  }, [generation]);
   return (
-    <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="block w-full" style={{ height }} aria-hidden>
-      <polyline fill="none" stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" points={points} />
+    <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="block w-full overflow-visible" style={{ height }} aria-hidden>
+      {fading ? (
+        <polyline
+          key={`ghost-${fading.generation}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+          points={fading.points}
+          style={{ animation: `ratel-fade-out ${EXIT_MS}ms ease-out both` }}
+        />
+      ) : null}
+      <polyline
+        key={generation}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+        vectorEffect="non-scaling-stroke"
+        points={points}
+        style={generation > 0 ? { animation: `ratel-change-in ${TWEEN_MS}ms ${EASE_OUT} both` } : undefined}
+      />
     </svg>
   );
 }
@@ -278,7 +329,7 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
       {block.series.length > 1 ? (
         <ul className="mb-1.5 flex flex-wrap gap-x-3 text-xs text-fg-muted">
           {block.series.map((series, index) => (
-            <li key={series.name} className="inline-flex items-center gap-1">
+            <li key={index} className="inline-flex items-center gap-1">
               <span className="size-2 rounded-[2px]" style={{ background: SERIES_COLORS[index] }} />
               {series.name}
             </li>
@@ -304,7 +355,7 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
           <div className="pt-4">
             <div className="relative" style={{ height: height - 16 }}>
               {block.series.map((series, index) => (
-                <div key={series.name} className="absolute inset-0">
+                <div key={index} className="absolute inset-0">
                   <Line values={series.values} height={height - 16} color={SERIES_COLORS[index]} max={max} />
                 </div>
               ))}
@@ -333,14 +384,20 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
 type TableBlock = Extract<ShownBlock, { kind: "table" }>;
 
 function Table({ block, onMore }: { block: TableBlock; onMore?: () => void }) {
-  const rows = block.rows.map((cells, index) => ({ index, cells }));
+  const seen = new Map<string, number>();
+  const rows = block.rows.map((cells, index) => {
+    const name = String(cells[0] ?? index);
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    return { index, cells, key: n ? `${name}#${n}` : name };
+  });
   return (
     <div>
       <DataTable
         caption={block.title}
         density="compact"
         rows={rows}
-        rowKey={({ index }) => String(index)}
+        rowKey={({ key }) => key}
         columns={block.columns.map((column, at) => ({
           id: String(at),
           header: column.name,
@@ -349,7 +406,7 @@ function Table({ block, onMore }: { block: TableBlock; onMore?: () => void }) {
             const cell = cells[at];
             return column.unit === "text"
               ? String(cell ?? "–")
-              : <span className="tabular-nums">{fmt(cell === null ? null : Number(cell), column.unit)}</span>;
+              : <span className="tabular-nums"><Tween value={cell === null ? null : Number(cell)} unit={column.unit} /></span>;
           },
         }))}
       />
@@ -637,79 +694,222 @@ function FullHeader({ title, href, ratel }: { title: ReactNode; href?: string; r
   );
 }
 
-/** What a unit is across versions: its kind and its title, so a block that stays keeps its place. */
-function unitKeys(units: Unit2[]): string[] {
-  const seen = new Map<string, number>();
-  return units.map((unit) => {
-    const base =
-      unit.kind === "stats"
-        ? `stats:${unit.title ?? unit.items.map((item) => item.label).join("|")}`
-        : `${unit.block.kind}:${unit.block.kind === "dashboard" ? unit.block.name : "title" in unit.block ? unit.block.title : ""}`;
-    const n = seen.get(base) ?? 0;
-    seen.set(base, n + 1);
-    return n ? `${base}#${n}` : base;
-  });
+/** What a unit is, to find it in the next version (morph.ts, matchUnits). */
+function unitIdOf(unit: Unit2): UnitId {
+  if (unit.kind === "stats") return { kind: "stats", exact: unit.title ?? unit.items.map((item) => item.label).join("|") };
+  const block = unit.block;
+  const exact =
+    block.kind === "dashboard" ? block.name : block.kind === "run" ? block.traceId : "title" in block ? String(block.title) : block.kind;
+  return { kind: block.kind, exact };
 }
 
-/** New units enter one after another; units whose figures changed light up briefly. */
-interface Marks {
-  fresh: Map<string, number>;
-  changed: Set<string>;
+/** Keys that stay with a unit across versions, so React keeps its element and the element morphs. */
+function useUnitKeys(units: Unit2[]): { keys: string[]; ids: UnitId[]; commit: () => void } {
+  const ids = units.map(unitIdOf);
+  const before = useRef<{ key: string; id: UnitId }[]>([]);
+  const count = useRef(0);
+  const signature = ids.map((id) => `${id.kind}\u0001${id.exact}`).join("\u0000");
+  const keys = useMemo(() => matchUnits(before.current, ids, (kind) => `${kind}@${count.current++}`), [signature]);
+  const commit = () => {
+    before.current = keys.map((key, at) => ({ key, id: ids[at] }));
+  };
+  return { keys, ids, commit };
 }
-const NO_MARKS: Marks = { fresh: new Map(), changed: new Set() };
-const ENTER_STAGGER_MS = 40;
-const MARK_MS = 1200;
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function boxOf(node: Element, base: DOMRect): Box {
+  const rect = node.getBoundingClientRect();
+  return { x: rect.left - base.left, y: rect.top - base.top, w: rect.width, h: rect.height };
+}
+
+/** A table's rows by their first cell, where they are in the table. */
+function rowsOf(table: Element): Map<string, { row: HTMLTableRowElement; y: number }> {
+  const base = table.getBoundingClientRect();
+  const seen = new Map<string, number>();
+  const rows = new Map<string, { row: HTMLTableRowElement; y: number }>();
+  for (const row of table.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
+    const name = row.cells[0]?.textContent ?? "";
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    rows.set(n ? `${name}#${n}` : name, { row, y: row.getBoundingClientRect().top - base.top });
+  }
+  return rows;
+}
+
+/** The card as it looked just before a new version: where each unit was, and copies of what may leave. */
+interface Snapshot {
+  boxes: Map<string, Box>;
+  leaving: Map<string, { copy: HTMLElement; box: Box }>;
+  tables: Map<string, { copy: HTMLElement; box: Box; rows: Map<string, number>; header: string }>;
+  signatures: Map<string, string>;
+}
+
+function snapshotOf(root: HTMLElement, nodes: Map<string, HTMLElement>, next: Set<string>, signatures: Map<string, string>): Snapshot {
+  const base = root.getBoundingClientRect();
+  const snapshot: Snapshot = { boxes: new Map(), leaving: new Map(), tables: new Map(), signatures };
+  for (const [key, node] of nodes) {
+    const box = boxOf(node, base);
+    if (!next.has(key)) {
+      snapshot.leaving.set(key, { copy: node.cloneNode(true) as HTMLElement, box });
+      continue;
+    }
+    snapshot.boxes.set(key, box);
+    const table = node.querySelector("table");
+    if (table)
+      snapshot.tables.set(key, {
+        copy: table.cloneNode(true) as HTMLElement,
+        box: boxOf(table, node.getBoundingClientRect()),
+        rows: new Map([...rowsOf(table)].map(([name, { y }]) => [name, y])),
+        header: table.tHead?.textContent ?? "",
+      });
+  }
+  return snapshot;
+}
+
+/** A copy laid over the card where the original was, out of the layout, fading out. */
+function fadeCopy(copy: HTMLElement, box: Box, parent: HTMLElement, ghosts: Set<HTMLElement>, under = false): void {
+  Object.assign(copy.style, {
+    position: "absolute",
+    left: `${box.x}px`,
+    top: `${box.y}px`,
+    width: `${box.w}px`,
+    height: `${box.h}px`,
+    margin: "0",
+    pointerEvents: "none",
+    animation: "none",
+    transform: "none",
+    clipPath: "none",
+    // A unit that leaves fades under the units that move through its place.
+    zIndex: under ? "-1" : "",
+  });
+  copy.setAttribute("aria-hidden", "true");
+  copy.inert = true;
+  parent.appendChild(copy);
+  ghosts.add(copy);
+  const run = copy.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(0.98)" }], { duration: EXIT_MS, easing: "ease-out", fill: "forwards" });
+  run.onfinish = () => {
+    copy.remove();
+    ghosts.delete(copy);
+  };
+}
 
 /**
- * Between two versions of a live card: the units that stay slide from where they were (FLIP,
- * 200 ms), new ones enter in turn, and changed ones get a short mark. Nothing on the first draw.
+ * Between two versions of a live card, a shared-element morph: a unit that stays (same kind) moves
+ * and grows from where it was, its figures count and its lines move; its table's rows slide, new
+ * rows fade in and old rows fade out. Units that leave fade out of the layout at once; new ones
+ * fade in as the rest lands. All in ~300 ms, and a newer version starts from where things are.
+ * With reduced motion: the new version at once, and changed units get a short wash.
  */
-function useUnitMotion(keys: string[], signatures: string[], live: boolean) {
+function useCardMorph(keys: string[], signatures: string[], live: boolean) {
   const nodes = useRef(new Map<string, HTMLElement>());
   const root = useRef<HTMLDivElement>(null);
-  const before = useRef<{ places: Map<string, { x: number; y: number }>; signatures: Map<string, string> } | null>(null);
-  const [marks, setMarks] = useState<Marks>(NO_MARKS);
-  const signature = signatures.join("\u0000") + keys.join("\u0000");
+  const measured = useRef<string | null>(null);
+  const snapshot = useRef<Snapshot | null>(null);
+  const running = useRef(new Set<Animation>());
+  const ghosts = useRef(new Set<HTMLElement>());
+  const [washed, setWashed] = useState<Set<string>>(new Set());
+  const signature = keys.map((key, at) => `${key}\u0001${signatures[at]}`).join("\u0000");
+  // Read the card as it is on screen before React changes it (mid-animation too).
+  if (live && root.current && measured.current !== null && measured.current !== signature)
+    snapshot.current = snapshotOf(root.current, nodes.current, new Set(keys), new Map(keys.map((key, at) => [key, signatures[at]])));
   useLayoutEffect(() => {
-    const base = root.current?.getBoundingClientRect();
-    const places = new Map<string, { x: number; y: number }>();
-    for (const key of keys) {
-      const rect = nodes.current.get(key)?.getBoundingClientRect();
-      if (rect && base) places.set(key, { x: rect.left - base.left, y: rect.top - base.top });
+    const before = snapshot.current;
+    snapshot.current = null;
+    const first = measured.current === null;
+    measured.current = signature;
+    const card = root.current;
+    if (first || !before || !card) return;
+    // A newer version interrupts: the old moves stop where they are; they were measured there.
+    for (const run of running.current) run.cancel();
+    running.current.clear();
+    for (const ghost of ghosts.current) ghost.remove();
+    ghosts.current.clear();
+    if (reducedMotion()) {
+      const changed = new Set(keys.filter((key, at) => before.signatures.has(key) && before.signatures.get(key) !== signatures[at]));
+      setWashed(changed);
+      const timer = setTimeout(() => setWashed(new Set()), MARK_MS);
+      return () => clearTimeout(timer);
     }
-    const last = before.current;
-    before.current = { places, signatures: new Map(keys.map((key, i) => [key, signatures[i]])) };
-    if (!live || !last) return;
-    const fresh = new Map<string, number>();
-    const changed = new Set<string>();
-    keys.forEach((key, i) => {
-      if (!last.signatures.has(key)) fresh.set(key, fresh.size);
-      else if (last.signatures.get(key) !== signatures[i]) changed.add(key);
-      const from = last.places.get(key);
-      const to = places.get(key);
+    const play = (node: Element, frames: Keyframe[], options: KeyframeAnimationOptions) => {
+      const run = node.animate(frames, { easing: EASE_OUT, ...options });
+      running.current.add(run);
+      const done = () => running.current.delete(run);
+      run.onfinish = done;
+      run.oncancel = done;
+      return run;
+    };
+    const base = card.getBoundingClientRect();
+    let entering = 0;
+    keys.forEach((key) => {
       const node = nodes.current.get(key);
-      if (from && to && node && !reducedMotion() && (from.x !== to.x || from.y !== to.y))
-        node.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` }, { transform: "none" }], {
-          duration: TWEEN_MS,
-          easing: EASE_OUT,
+      if (!node) return;
+      const from = before.boxes.get(key);
+      if (!from) {
+        // A new unit: in after the matched ones are mostly in place.
+        play(node, [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], {
+          duration: ENTER_MS,
+          delay: ENTER_AT_MS + Math.min(entering++, 3) * 40 * SLOW,
+          fill: "backwards",
         });
+        return;
+      }
+      // A unit that stays: from its old place, its new height revealed as the card grows (the
+      // clip does not move the layout, so the units below land with it).
+      const to = boxOf(node, base);
+      const grow = Math.max(0, to.h - from.h);
+      if (Math.abs(from.x - to.x) > 0.5 || Math.abs(from.y - to.y) > 0.5 || grow > 0.5)
+        play(
+          node,
+          [
+            { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)`, clipPath: `inset(0 0 ${grow}px 0)` },
+            { transform: "none", clipPath: "inset(0 0 0 0)" },
+          ],
+          { duration: TWEEN_MS },
+        );
+      const table = before.tables.get(key);
+      const shown = node.querySelector("table");
+      if (!table || !shown) return;
+      // Its rows: the ones that stay slide, new ones fade in, old ones fade out where they were.
+      const rows = rowsOf(shown);
+      let fresh = 0;
+      for (const [name, { row, y }] of rows) {
+        const was = table.rows.get(name);
+        if (was === undefined)
+          play(row, [{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_MS, delay: (60 + Math.min(fresh++, 6) * 20) * SLOW, fill: "backwards" });
+        else if (Math.abs(was - y) > 0.5) play(row, [{ transform: `translateY(${was - y}px)` }, { transform: "none" }], { duration: TWEEN_MS });
+      }
+      const header = shown.tHead?.textContent ?? "";
+      const gone = [...table.rows.keys()].some((name) => !rows.has(name));
+      if (!gone && header === table.header) return;
+      if (header !== table.header && shown.tHead) play(shown.tHead, [{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_MS, delay: 60 * SLOW, fill: "backwards" });
+      // The copy keeps only what left: its rows that stay are hidden, as is a header that stays.
+      const copied = rowsOf(table.copy);
+      for (const [name, { row }] of copied) if (rows.has(name)) row.style.visibility = "hidden";
+      if (header === table.header && table.copy instanceof HTMLTableElement && table.copy.tHead) table.copy.tHead.style.visibility = "hidden";
+      node.style.position = "relative";
+      fadeCopy(table.copy, table.box, node, ghosts.current);
     });
-    if (fresh.size === 0 && changed.size === 0) return;
-    setMarks({ fresh, changed });
-    const timer = setTimeout(() => setMarks(NO_MARKS), MARK_MS + fresh.size * ENTER_STAGGER_MS + 100);
-    return () => clearTimeout(timer);
+    // Units that left: out of the layout at once, so the rest closes the gap while they fade.
+    for (const { copy, box } of before.leaving.values()) fadeCopy(copy, box, card, ghosts.current, true);
   }, [signature, live]);
+  useEffect(
+    () => () => {
+      for (const run of running.current) run.cancel();
+      for (const ghost of ghosts.current) ghost.remove();
+    },
+    [],
+  );
   const ref = (key: string) => (node: HTMLElement | null) => {
     if (node) nodes.current.set(key, node);
     else nodes.current.delete(key);
   };
-  const style = (key: string): CSSProperties | undefined => {
-    const animations = [
-      marks.fresh.has(key) ? `ratel-unit-in 220ms ${EASE_OUT} ${(marks.fresh.get(key) ?? 0) * ENTER_STAGGER_MS}ms both` : "",
-      marks.changed.has(key) ? `ratel-unit-mark ${MARK_MS}ms ease-out` : "",
-    ].filter(Boolean);
-    return animations.length ? { animation: animations.join(", ") } : undefined;
-  };
+  const style = (key: string) => (washed.has(key) ? { animation: `ratel-unit-mark ${MARK_MS}ms ease-out` } : undefined);
   return { root, ref, style };
 }
 
@@ -725,17 +925,19 @@ function Blocks({
   openFull?: (index: number) => void;
   /** With room (a side panel): a run shows its steps. */
   expanded?: boolean;
-  /** A live card: between versions, units move, enter and light up (useUnitMotion). */
+  /** A live card: between versions, the card morphs (useCardMorph). */
   live?: boolean;
 }) {
   const canFull = openFull && ratel.displayModes.includes("fullscreen");
   const units = unitsOf(blocks);
-  const keys = unitKeys(units);
-  const motion = useUnitMotion(
+  const unitKeys = useUnitKeys(units);
+  const keys = unitKeys.keys;
+  const motion = useCardMorph(
     keys,
     units.map((unit) => JSON.stringify(unit.kind === "stats" ? unit.items : unit.block)),
     live,
   );
+  useLayoutEffect(unitKeys.commit);
   // A lone stat or a health block reads well at half the card's width: two of them share a row.
   const narrow = (unit: Unit2) =>
     (unit.kind === "stats" && unit.items.length === 1) || (unit.kind === "block" && unit.block.kind === "health");
@@ -747,7 +949,7 @@ function Blocks({
     } else at += 1;
   }
   return (
-    <div ref={motion.root} className="grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
+    <div ref={motion.root} className="relative isolate grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
       {units.map((unit, at) => (
         <div
           key={keys[at]}
@@ -822,13 +1024,12 @@ const SHOWN_AS = ["inline", "fullscreen", "pip"];
 const EXPANDED_PX = 420;
 
 /**
- * A new unit rises 4 px as it fades in; a changed one gets a neutral wash that fades out. With
- * reduced motion, a new unit only fades and the wash stays (it does not move anything).
+ * The keyframes of a live card: the wash on a changed unit (reduced motion only), and the fades
+ * of a change line, a title and a line that swaps.
  */
-const STAGE_STYLE = `@keyframes ratel-unit-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@keyframes ratel-unit-mark{from{background:color-mix(in oklab,var(--ds-fg) 9%,transparent);box-shadow:0 0 0 6px color-mix(in oklab,var(--ds-fg) 9%,transparent)}to{background:transparent;box-shadow:0 0 0 6px transparent}}
+const STAGE_STYLE = `@keyframes ratel-unit-mark{from{background:color-mix(in oklab,var(--ds-fg) 9%,transparent);box-shadow:0 0 0 6px color-mix(in oklab,var(--ds-fg) 9%,transparent)}to{background:transparent;box-shadow:0 0 0 6px transparent}}
 @keyframes ratel-change-in{from{opacity:0}to{opacity:1}}
-@media (prefers-reduced-motion: reduce){@keyframes ratel-unit-in{from{opacity:0}to{opacity:1}}}`;
+@keyframes ratel-fade-out{from{opacity:1}to{opacity:0}}`;
 
 /** Titles of a version's blocks, to say what came and went. */
 function blockNames(blocks: ShownBlock[]): string[] {
@@ -853,6 +1054,38 @@ function changeLine(before: ShowModel | null, now: ShowModel): string | null {
   ].filter(Boolean);
   if (parts.length) return parts.join(" · ").replace(/^removed/, "Removed");
   return before.title !== now.title && now.title ? `Now "${now.title}"` : "New figures";
+}
+
+/**
+ * A title that crossfades to a new one in place: the old one fades out over the new one as it
+ * fades in. With reduced motion, the new one at once.
+ */
+function Crossfade({ text, className, live }: { text: string; className?: string; live: boolean }) {
+  const [old, setOld] = useState<{ text: string; at: number } | null>(null);
+  const last = useRef(text);
+  const turn = useRef(0);
+  useLayoutEffect(() => {
+    if (last.current === text) return;
+    const was = last.current;
+    last.current = text;
+    if (!live || reducedMotion()) return;
+    turn.current += 1;
+    setOld({ text: was, at: turn.current });
+    const timer = setTimeout(() => setOld(null), TWEEN_MS);
+    return () => clearTimeout(timer);
+  }, [text, live]);
+  return (
+    <span className={cn("grid min-w-0 [&>*]:col-start-1 [&>*]:row-start-1", className)}>
+      {old ? (
+        <span key={`old-${old.at}`} aria-hidden className="truncate" style={{ animation: `ratel-fade-out ${EXIT_MS}ms ease-out both` }}>
+          {old.text}
+        </span>
+      ) : null}
+      <span key={turn.current} className="truncate" style={old ? { animation: `ratel-change-in ${TWEEN_MS}ms ${EASE_OUT} both` } : undefined}>
+        {text}
+      </span>
+    </span>
+  );
 }
 
 /** The change line under the card's title, faded in at each version. */
@@ -918,8 +1151,8 @@ function Stage({
       <style>{STAGE_STYLE}</style>
       <header className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 key={model.title ?? ""} hidden={ownHeader} className="m-0 truncate text-base font-semibold tracking-tight text-fg" style={{ animation: `ratel-change-in 200ms ${EASE_OUT}` }}>
-            {model.title ?? "Ratel"}
+          <h1 hidden={ownHeader} className="m-0 text-base font-semibold tracking-tight text-fg">
+            <Crossfade text={model.title ?? "Ratel"} live />
           </h1>
           <ChangeLine text={change} version={model.stage.version} />
           <div className="mt-0.5 text-xs text-fg-subtle tabular-nums">
@@ -1227,9 +1460,7 @@ function Card() {
             {title || isLive ? (
               <div className="mb-2">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span key={title} className="min-w-0 truncate text-sm font-semibold text-fg" style={isLive ? { animation: `ratel-change-in 200ms ${EASE_OUT}` } : undefined}>
-                    {title}
-                  </span>
+                  <Crossfade text={title ?? ""} live={isLive} className="text-sm font-semibold text-fg" />
                   {isLive && stage ? <span className="shrink-0 text-xs text-fg-subtle tabular-nums">Live · {stage.id}</span> : null}
                 </div>
                 {isLive && stage ? <ChangeLine text={change} version={stage.version} /> : null}
