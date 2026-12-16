@@ -6,6 +6,7 @@ import { dismissProposal } from "@/lib/synthesis/match-quality/apply";
 import { liveApplyDeps } from "@/lib/synthesis/match-quality/apply-deps";
 import { restoreDismissedProposal } from "@/lib/synthesis/match-quality/queries";
 import { dismissCraftProposal, restoreCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
+import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 import { FOUND_ISSUE_KIND } from "@/lib/views/health/issue-judge/found-rows";
 import { MODEL_READ_KIND, readQuestion } from "@/lib/views/health/issue-judge/read-questions";
 import {
@@ -244,6 +245,16 @@ export async function setIssuesArchived(
 export async function setFixArchived(
   input: ArchiveInput<FixRef>,
   deps: ArchiveDeps = liveArchiveDeps(),
+): Promise<ArchiveResult> {
+  const result = await changeFixArchived(input, deps);
+  // RTL-2302: an archive closes the fix's requests; a restore checks if a person must act.
+  if (result.ok) await queueFixRequestsReconcile(input.projectId);
+  return result;
+}
+
+async function changeFixArchived(
+  input: ArchiveInput<FixRef>,
+  deps: ArchiveDeps,
 ): Promise<ArchiveResult> {
   if (!input.enabled) return FORBIDDEN;
   const now = input.now ?? new Date();

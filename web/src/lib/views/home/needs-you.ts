@@ -23,7 +23,8 @@ export type NeedsYouAction = "accept" | "reject" | "ack" | "skip" | "defer";
 export type NeedsYouVisual =
   | { type: "widget"; definition: Record<string, unknown> }
   | { type: "traces"; traceIds: string[] }
-  | { type: "eval"; evalId: string; runId?: string };
+  | { type: "eval"; evalId: string; runId?: string }
+  | { type: "fix"; fixId: string };
 
 export type NeedsYouOrigin =
   | { kind: "request"; text: string; by: string | null; at: string }

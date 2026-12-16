@@ -1,0 +1,190 @@
+/**
+ * Where a fix stands in its work, and what a person must do about it (RTL-2302). Pure: the stage
+ * comes from what the fix tables already hold (its draft, its latest evals, its decisions, its
+ * shipments and its archive), so Improvements, the cards and MCP read the same answer.
+ *
+ * - `archived` wins over everything.
+ * - `shipped` and `measuring` come only from a recorded shipment. An approval, or an open pull
+ *   request, is `applying`: it is never shipped.
+ * - `testing` while an eval waits or runs. `ready` only when every latest eval says `better` and
+ *   none is stale. `revising` when an eval failed or did not show a gain: the agent can try again.
+ * - `blocked` when a person must give something that the agent cannot get: the budget to draft
+ *   the change, or runs to test it on. Keep this list small and explicit.
+ * - `drafted` otherwise: the change exists and is not tested yet.
+ *
+ * A request to a person exists only for `ready` and `blocked` (give input). A ready fix that Ratel
+ * applies itself asks for an approval. Any other ready fix asks the person to hand it to their own
+ * coding agent (`handoff`): Ratel cannot apply it, so there is nothing to approve.
+ */
+
+export type FixStage =
+  | "drafted"
+  | "testing"
+  | "revising"
+  | "blocked"
+  | "ready"
+  | "applying"
+  | "shipped"
+  | "measuring"
+  | "archived";
+
+export const FIX_STAGES: readonly FixStage[] = [
+  "drafted",
+  "testing",
+  "revising",
+  "blocked",
+  "ready",
+  "applying",
+  "shipped",
+  "measuring",
+  "archived",
+];
+
+export type DraftStatus = "drafting" | "ready" | "budget_refused" | "failed";
+
+/** The latest eval of the fix: its own eval set's, or one task's simulation. */
+export type EvalResult = {
+  id: string;
+  status: "queued" | "running" | "completed" | "failed";
+  /** `better`, `same`, `worse`, `too-few`, `unsupported` or `unreliable`; null before it ends. */
+  verdict: string | null;
+  /** The inputs changed after it ran. */
+  stale: boolean;
+};
+
+export type StageInput = {
+  archived: boolean;
+  /** The fix's latest draft, when it has one. */
+  draft: { id: string; status: DraftStatus } | null;
+  evals: readonly EvalResult[];
+  /**
+   * A person approved the fix, or handed it to their coding agent, as it is now (a resolved request
+   * on the current key).
+   */
+  approved: boolean;
+  /** A shipment of the fix is recorded. */
+  shipped: boolean;
+  /** A measure after the shipment waits or runs. */
+  measuring: boolean;
+};
+
+export type AttentionCode =
+  | "not_tested"
+  | "drafting"
+  | "eval_stale"
+  | "eval_running"
+  | "eval_failed"
+  | "eval_no_gain"
+  | "draft_failed"
+  | "draft_budget"
+  | "eval_too_few"
+  | "eval_unsupported";
+
+/** One thing that stands between the fix and `ready`, in words for a person. */
+export type Attention = { code: AttentionCode; text: string };
+
+export type StageResult = { stage: FixStage; attention: Attention[] };
+
+export type RequestDecision = "approve" | "input" | "handoff";
+
+/** What a ready fix asks of a person: an approval (Ratel applies it) or a hand-off. */
+export type ReadyDecision = Extract<RequestDecision, "approve" | "handoff">;
+
+export type RequestNeed = { decision: RequestDecision; question: string };
+
+const TEXT: Record<AttentionCode, string> = {
+  not_tested: "No eval has tested this fix yet.",
+  drafting: "The change is being drafted.",
+  eval_stale: "The eval results are out of date: the eval set changed after the last run.",
+  eval_running: "An eval of the fix is running.",
+  eval_failed: "The last eval of the fix failed.",
+  eval_no_gain: "The last eval did not show that the fix is better.",
+  draft_failed: "Drafting the change failed.",
+  draft_budget:
+    "Drafting the change was refused by the daily model budget. Raise the budget or write the change by hand.",
+  eval_too_few: "Too few past runs to test the fix. Add runs to its eval set.",
+  eval_unsupported:
+    "The eval cannot simulate this change. Test it another way and report the result.",
+};
+
+/**
+ * The sources of the fixes that Ratel applies itself once a person approves them. Ratel applies
+ * none yet: each ready fix goes to the person's coding agent.
+ */
+const APPLIED_BY_RATEL: ReadonlySet<string> = new Set<string>();
+
+const NO_GAIN = new Set(["same", "worse", "unreliable"]);
+const NEEDS_RUNS = new Set(["too-few"]);
+const UNSUPPORTED = new Set(["unsupported"]);
+
+/** The fix's stage and what keeps it from `ready`. */
+export function fixStage(input: StageInput): StageResult {
+  if (input.archived) return { stage: "archived", attention: [] };
+  if (input.shipped) return { stage: input.measuring ? "measuring" : "shipped", attention: [] };
+  if (input.approved) return { stage: "applying", attention: [] };
+
+  const { evals, draft } = input;
+  if (evals.some((run) => run.status === "queued" || run.status === "running")) {
+    return { stage: "testing", attention: [say("eval_running")] };
+  }
+  if (draft?.status === "drafting") return { stage: "drafted", attention: [say("drafting")] };
+
+  const completed = evals.filter((run) => run.status === "completed");
+  const blocked: Attention[] = [];
+  if (draft?.status === "budget_refused") blocked.push(say("draft_budget"));
+  if (completed.some((run) => NEEDS_RUNS.has(run.verdict ?? ""))) blocked.push(say("eval_too_few"));
+  if (completed.some((run) => UNSUPPORTED.has(run.verdict ?? "")))
+    blocked.push(say("eval_unsupported"));
+  if (blocked.length > 0) return { stage: "blocked", attention: blocked };
+
+  const revising: Attention[] = [];
+  if (draft?.status === "failed") revising.push(say("draft_failed"));
+  if (evals.some((run) => run.status === "failed")) revising.push(say("eval_failed"));
+  if (completed.some((run) => NO_GAIN.has(run.verdict ?? "") || run.verdict === null))
+    revising.push(say("eval_no_gain"));
+  if (revising.length > 0) return { stage: "revising", attention: revising };
+
+  if (evals.length === 0) return { stage: "drafted", attention: [say("not_tested")] };
+  // Ready only on a known gain: any other verdict, also one added later, is not a gain.
+  if (!completed.every((run) => run.verdict === "better")) {
+    return { stage: "revising", attention: [say("eval_no_gain")] };
+  }
+  if (evals.some((run) => run.stale)) return { stage: "drafted", attention: [say("eval_stale")] };
+  return { stage: "ready", attention: [] };
+}
+
+/** What a ready fix of this source asks: `approve` when Ratel applies it, else `handoff`. */
+export function readyDecisionOf(source: string): ReadyDecision {
+  return APPLIED_BY_RATEL.has(source) ? "approve" : "handoff";
+}
+
+/**
+ * What a person must decide about the fix now; null when the work goes on without one. `ready`
+ * says what a ready fix asks (`readyDecisionOf`).
+ */
+export function requestNeed(result: StageResult, ready: ReadyDecision): RequestNeed | null {
+  if (result.stage === "ready" && ready === "handoff") {
+    return {
+      decision: "handoff",
+      question:
+        "The evals say this fix is better. Hand it to your coding agent: copy its prompt into Claude Code, Cursor or another coding agent.",
+    };
+  }
+  if (result.stage === "ready") {
+    return {
+      decision: "approve",
+      question: "The evals say this fix is better. Approve it to apply it, or reject it.",
+    };
+  }
+  if (result.stage === "blocked") {
+    return {
+      decision: "input",
+      question: result.attention.map((item) => item.text).join(" "),
+    };
+  }
+  return null;
+}
+
+function say(code: AttentionCode): Attention {
+  return { code, text: TEXT[code] };
+}

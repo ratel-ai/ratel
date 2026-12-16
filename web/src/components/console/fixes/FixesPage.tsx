@@ -3,6 +3,7 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
+import type { FixStageView } from "@/lib/agents/fix-requests/view";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { ArchivedFix } from "@/lib/views/fixes/archived";
@@ -48,6 +49,7 @@ export function FixesPage({
   progress = null,
   archived = null,
   releases = [],
+  requests = null,
 }: {
   projectId: string;
   model: FixesModel;
@@ -64,6 +66,8 @@ export function FixesPage({
   archived?: readonly ArchivedFix[] | null;
   /** The project's releases, oldest first, for the release filter; empty shows none. */
   releases?: readonly ReleaseMark[];
+  /** Each fix's stage and requests (`fixRequests`); null when the switch is off. */
+  requests?: Readonly<Record<string, FixStageView>> | null;
 }) {
   const root = `/project/${encodeURIComponent(projectId)}`;
   const empty = model.open.length === 0 && model.applied.length === 0;
@@ -117,6 +121,7 @@ export function FixesPage({
               taskSimulations={taskSimulations}
               archive={archived !== null}
               releases={releases}
+              requests={requests}
             />
             <SavingsSummary savings={model.stats.savings} />
           </>

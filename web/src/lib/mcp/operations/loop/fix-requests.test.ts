@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { DecideInput, DecideResult } from "@/lib/agents/fix-requests/decide";
+import type { FixRequestRow } from "@/lib/agents/fix-requests/schema";
+import type { McpAuthContext } from "@/lib/mcp/auth";
+import { McpOperationError } from "@/lib/mcp/errors";
+import { assembleOperations } from "@/lib/mcp/operations";
+import { getLogger } from "@/lib/platform/logger";
+import { type FixRequestOperationDeps, fixRequestOperations } from "./fix-requests";
+
+const PROJECT = "11111111-1111-4111-8111-111111111111";
+const REQUEST = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+const row: FixRequestRow = {
+  id: REQUEST,
+  projectId: PROJECT,
+  fixId: "craft:1",
+  decision: "approve",
+  fixKey: "k1",
+  status: "resolved",
+  closeReason: null,
+  outcome: "approved",
+  cardId: null,
+  question: "Approve?",
+  evidence: [],
+  input: null,
+  decidedBy: "user-1",
+  decidedByName: null,
+  decidedVia: "mcp",
+  decidedAt: new Date("2026-12-16T10:00:00Z"),
+  closedAt: null,
+  createdAt: new Date("2026-12-16T09:00:00Z"),
+};
+
+function harness(over: Partial<FixRequestOperationDeps> = {}) {
+  const calls: DecideInput[] = [];
+  const queued: string[] = [];
+  const deps: FixRequestOperationDeps = {
+    enabled: async () => true,
+    list: async () => [],
+    decide: async (input) => {
+      calls.push(input);
+      return { ok: true, request: row };
+    },
+    afterDecision: async (projectId) => {
+      queued.push(projectId);
+    },
+    ...over,
+  };
+  const ops = new Map(fixRequestOperations(deps).map((operation) => [operation.id, operation]));
+  const run = (id: string, auth: McpAuthContext, params: Record<string, unknown>) => {
+    const operation = ops.get(id);
+    assert.ok(operation);
+    return operation.execute(
+      { auth, projectId: PROJECT, organizationId: "org-1", logger: getLogger("test") },
+      operation.params.parse({ projectId: PROJECT, ...params }),
+    );
+  };
+  return { run, calls, queued };
+}
+
+const member: McpAuthContext = {
+  kind: "oauth",
+  externalUserId: "user-1",
+  userId: "u1",
+  memberships: [],
+} as unknown as McpAuthContext;
+const agent: McpAuthContext = {
+  kind: "project-agent",
+  projectId: PROJECT,
+  organization: null,
+};
+
+test("decide_fix_request decides as the caller and queues a reconcile", async () => {
+  const { run, calls, queued } = harness();
+  const result = await run("decide_fix_request", member, {
+    requestId: REQUEST,
+    outcome: "approved",
+  });
+  assert.equal((result.data as { request: { outcome: string } }).request.outcome, "approved");
+  assert.deepEqual(calls[0]?.actor, { id: "user-1", name: null });
+  assert.equal(calls[0]?.via, "mcp");
+  assert.deepEqual(queued, [PROJECT]);
+});
+
+test("decide_fix_request takes handed_off: a hand-off of a fix to the caller's coding agent", async () => {
+  const { run, calls } = harness();
+  await run("decide_fix_request", member, { requestId: REQUEST, outcome: "handed_off" });
+  assert.equal(calls[0]?.outcome, "handed_off");
+});
+
+test("a card's call runs as the Project Agent, which decides in the accepting member's name", async () => {
+  const { run, calls } = harness();
+  await run("decide_fix_request", agent, { requestId: REQUEST, outcome: "approved" });
+  assert.equal(calls[0]?.actor.projectAgent, true);
+});
+
+test("a lost race and a moved fix answer conflict; a missing request answers not_found", async () => {
+  const answers: DecideResult[] = [
+    { ok: false, error: "conflict", message: "Already decided by Alice." },
+    { ok: false, error: "stale", message: "This fix changed." },
+    { ok: false, error: "not_found", message: "gone" },
+  ];
+  for (const [answer, code] of [
+    [answers[0], "conflict"],
+    [answers[1], "conflict"],
+    [answers[2], "not_found"],
+  ] as const) {
+    const { run, queued } = harness({ decide: async () => answer as DecideResult });
+    await assert.rejects(
+      run("decide_fix_request", member, { requestId: REQUEST, outcome: "approved" }),
+      (error: unknown) => error instanceof McpOperationError && error.code === code,
+    );
+    // A moved fix queues a reconcile, so the request closes and a new one opens if still needed.
+    assert.deepEqual(queued, answer === answers[1] ? [PROJECT] : []);
+  }
+});
+
+test("with the switch off for the project the tools refuse, and they are not listed for a caller without it", async () => {
+  const { run } = harness({ enabled: async () => false });
+  await assert.rejects(
+    run("list_fix_requests", member, {}),
+    (error: unknown) => error instanceof McpOperationError && error.code === "forbidden",
+  );
+  const ids = (options: { fixRequests?: boolean }) =>
+    assembleOperations({ clickhouse: false, ...options }).map((operation) => operation.id);
+  assert.ok(!ids({}).includes("decide_fix_request"));
+  assert.ok(ids({ fixRequests: true }).includes("decide_fix_request"));
+  assert.ok(ids({ fixRequests: true }).includes("list_fix_requests"));
+});
