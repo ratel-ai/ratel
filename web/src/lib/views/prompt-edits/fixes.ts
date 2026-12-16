@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { getDb } from "@/lib/platform/db/client";
 import { FIX_KIND_LABELS } from "@/lib/views/fixes/kinds";
 import type { Fix, FixEvidence, PromptEditDetail } from "@/lib/views/fixes/types";
+import { VERSION_SOURCE_WORDS, VERSION_SOURCES, type VersionSource } from "./domain/active";
 import type { PromptEditProposalRow } from "./schema";
 import { listShownProposals } from "./store";
 
@@ -140,7 +141,7 @@ function fixOf(projectId: string, row: ShownProposal): Fix {
         href: `/project/${projectId}/traces/${encodeURIComponent(id)}`,
       })),
       errors: evidence.errors ?? [],
-      verified: row.verified,
+      versionSource: sourceOf(row.versionSource),
     },
     baseMoved: facts.baseMoved,
     blockedReason: facts.blockedReason,
@@ -169,7 +170,7 @@ function fixOf(projectId: string, row: ShownProposal): Fix {
     subject: { tools: [], tasks: [], topics: [] },
     effect: null,
     gain: null,
-    evidence: evidenceOf(failedRuns, row.verified),
+    evidence: evidenceOf(failedRuns, sourceOf(row.versionSource)),
     issues: [],
     actions: {
       apply: false,
@@ -189,13 +190,18 @@ function fixOf(projectId: string, row: ShownProposal): Fix {
   };
 }
 
-function evidenceOf(failedRuns: number, verified: boolean): FixEvidence {
+function evidenceOf(failedRuns: number, source: VersionSource): FixEvidence {
   const strength = failedRuns >= 20 ? "strong" : failedRuns >= 8 ? "solid" : "early";
   return {
     strength,
     label: strength === "strong" ? "Strong" : strength === "solid" ? "Solid" : "Early",
-    detail: `${failedRuns} failed runs on one prompt version${verified ? "" : " (version inferred from the run time)"}`,
+    detail: `${failedRuns} failed runs on one prompt version (${VERSION_SOURCE_WORDS[source].short})`,
   };
+}
+
+/** A stored source; an unknown one reads as the weakest. */
+function sourceOf(stored: string): VersionSource {
+  return VERSION_SOURCES.find((source) => source === stored) ?? "live_at_time";
 }
 
 export type { PromptEditProposalRow };

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { isUniqueViolation } from "@/lib/platform/db/errors";
 import type { AgentConfigStatus, ModelSettings } from "./domain";
@@ -234,6 +234,53 @@ export async function promptTimelines(
       ),
     )
     .orderBy(asc(promptVersions.promptId), asc(promptVersions.version));
+}
+
+/** The most stored prompt texts that ingest compares a model call with, newest first. */
+const MATCH_CANDIDATES_LIMIT = 500;
+
+/**
+ * The texts ingest compares each model call's system text with (RTL-2303,
+ * `lib/ingest/prompt-match`): every version of the project's prompts that went live, and every
+ * candidate, under the prompt's name now. Newest first, bounded.
+ */
+export async function promptMatchCandidates(
+  projectId: string,
+  db: AgentConfigDb = getDb(),
+): Promise<
+  {
+    name: string;
+    version: number | null;
+    candidateId: string | null;
+    text: string;
+    createdAt: Date;
+  }[]
+> {
+  const rows = await db
+    .select({
+      id: promptVersions.id,
+      name: prompts.name,
+      version: promptVersions.version,
+      text: promptVersions.text,
+      createdAt: promptVersions.createdAt,
+    })
+    .from(promptVersions)
+    .innerJoin(prompts, eq(prompts.id, promptVersions.promptId))
+    .where(
+      and(
+        eq(promptVersions.projectId, projectId),
+        or(isNotNull(promptVersions.publishedAt), isNull(promptVersions.version)),
+      ),
+    )
+    .orderBy(desc(promptVersions.createdAt))
+    .limit(MATCH_CANDIDATES_LIMIT);
+  return rows.map((row) => ({
+    name: row.name,
+    version: row.version,
+    candidateId: row.version === null ? row.id : null,
+    text: row.text,
+    createdAt: row.createdAt,
+  }));
 }
 
 /**

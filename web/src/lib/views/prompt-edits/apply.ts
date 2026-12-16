@@ -300,9 +300,11 @@ function pullRequestBody(proposal: PromptEditProposalRow): string {
     proposal.summary,
     "",
     `It stands on ${evidence.failedRuns ?? 0} failed runs with the same failure: ${proposal.pattern}.`,
-    proposal.verified
-      ? "Each run named this prompt version."
-      : "The prompt version of the runs is inferred from the agent that ran them: check that this is the prompt they used.",
+    proposal.versionSource === "live_at_time"
+      ? "The prompt version of the runs is inferred from the agent that ran them: check that this is the prompt they used."
+      : proposal.versionSource === "text_match"
+        ? "The prompt version of the runs is matched by their prompt text."
+        : "Each run named this prompt version.",
     "",
     "Review the change before you merge it. Ratel never merges.",
   ].join("\n");

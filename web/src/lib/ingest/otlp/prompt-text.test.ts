@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isSystemPrompt, MAX_PROMPT_CHARS, promptOf } from "./prompt-text";
+import { isSystemPrompt, MAX_PROMPT_CHARS, promptOf, systemTextOf } from "./prompt-text";
 
 test("GenAI parts: the last user message wins", () => {
   const messages = [
@@ -74,4 +74,25 @@ test("isSystemPrompt tells a system's opening message from a person's", () => {
   ]) {
     assert.equal(isSystemPrompt(person), false, person);
   }
+});
+
+test("the system text of a call: its system instructions, then its system messages", () => {
+  assert.equal(
+    systemTextOf({
+      "gen_ai.system_instructions": '[{"type":"text","content":"You are the support agent."}]',
+      "gen_ai.input.messages": JSON.stringify([
+        { role: "system", parts: [{ type: "text", content: "Cite the order id." }] },
+        { role: "user", parts: [{ type: "text", content: "Where is my order?" }] },
+      ]),
+    }),
+    "You are the support agent.\nCite the order id.",
+  );
+  assert.equal(systemTextOf({ "gen_ai.system_instructions": "Be brief." }), "Be brief.");
+  assert.equal(
+    systemTextOf({
+      "gen_ai.input.messages": [{ role: "developer", content: "Answer in French." }],
+    } as never),
+    "Answer in French.",
+  );
+  assert.equal(systemTextOf({ "gen_ai.operation.name": "chat" }), null);
 });

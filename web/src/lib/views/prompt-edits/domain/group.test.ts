@@ -20,9 +20,9 @@ const V2: ActivePrompt = {
   name: "support-agent",
   version: 2,
   text: "v2",
-  verified: false,
+  source: "live_at_time",
 };
-const V3: ActivePrompt = { ...V2, version: 3, text: "v3", verified: true };
+const V3: ActivePrompt = { ...V2, version: 3, text: "v3", source: "sdk" };
 
 function runs(n: number, error: string, prefix: string): FailedRun[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -30,6 +30,7 @@ function runs(n: number, error: string, prefix: string): FailedRun[] {
     at: new Date(Date.UTC(2026, 11, 3, i)),
     agentKey: "support-agent",
     prompt: null,
+    matched: null,
     error,
   }));
 }
@@ -47,11 +48,11 @@ test("failures group by the exact prompt version and pattern, biggest first, wit
       group.prompt.version,
       group.pattern,
       group.traceIds.length,
-      group.verified,
+      group.source,
     ]),
     [
-      [2, "refund <n> failed twice", 4, false],
-      [3, "refund <n> failed twice", 3, true],
+      [2, "refund <n> failed twice", 4, "live_at_time"],
+      [3, "refund <n> failed twice", 3, "sdk"],
     ],
   );
   // Runs without an active prompt are left out.
@@ -66,4 +67,13 @@ test("a group keeps at most the sample cap of trace ids and errors, and counts e
   assert.equal(groups[0]?.count, 30);
   assert.equal(groups[0]?.traceIds.length, 5);
   assert.equal(groups[0]?.errors.length, 1);
+});
+
+test("a group claims the weakest source of its runs: one text match among SDK runs is a text match", () => {
+  const all = runs(4, "Boom", "a");
+  const resolve = (run: FailedRun): ActivePrompt =>
+    run.traceId === "a2" ? { ...V3, source: "text_match" } : V3;
+  const [group] = groupFailures(all, resolve, { minRuns: 3 });
+  assert.equal(group?.source, "text_match");
+  assert.equal(group?.prompt.source, "text_match");
 });

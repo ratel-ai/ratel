@@ -1,4 +1,4 @@
-import type { ActivePrompt, FailedRun } from "./active";
+import { type ActivePrompt, type FailedRun, type VersionSource, weakestSource } from "./active";
 
 /**
  * Failed runs grouped by the exact prompt version they ran with and by their failure pattern
@@ -15,8 +15,8 @@ export type FailureGroup = {
   traceIds: string[];
   /** Distinct errors as the runs said them, up to the sample cap. */
   errors: string[];
-  /** Every run named its prompt version itself. */
-  verified: boolean;
+  /** Where the group's version comes from: the weakest source of its runs (`active.ts`). */
+  source: VersionSource;
 };
 
 const MAX_PATTERN = 160;
@@ -49,15 +49,15 @@ export function groupFailures(
     const pattern = failurePattern(run.error);
     const key = `${promptKey(prompt)}@${prompt.version}|${pattern}`;
     const group = groups.get(key) ?? {
-      prompt: { ...prompt, verified: false } as ActivePrompt,
+      prompt,
       pattern,
       count: 0,
       traceIds: [],
       errors: [],
-      verified: true,
+      source: prompt.source,
     };
     group.count += 1;
-    group.verified &&= prompt.verified;
+    group.source = weakestSource([group.source, prompt.source]);
     if (group.traceIds.length < sample) group.traceIds.push(run.traceId);
     const error = run.error.trim();
     if (error && group.errors.length < sample && !group.errors.includes(error))
@@ -68,7 +68,7 @@ export function groupFailures(
     .filter((group) => group.count >= options.minRuns)
     .map((group) => ({
       ...group,
-      prompt: { ...group.prompt, verified: group.verified } as ActivePrompt,
+      prompt: { ...group.prompt, source: group.source } as ActivePrompt,
     }))
     .sort((a, b) => b.count - a.count);
 }

@@ -167,8 +167,8 @@ Notes on the files marked owned above, and a few others.
 - `operations/loop/prompt-edits.ts` and `prompt-edits.test.ts` (RTL-2303, ADR-0030):
   `propose_prompt_edits` (queues the drafts) and `open_prompt_edit_pull_request` (a prompt in code),
   listed with the fix request tools (`fixRequests`). `get_fix` of a `prompt:<id>` fix returns the
-  change as `prompt_edit`: the base version, the candidate, the runs and whether the version is
-  verified.
+  change as `prompt_edit`: the base version, the candidate, the runs and where the version comes
+  from (`versionSource`: `sdk`, `text_match` or `live_at_time`, ADR-0030).
 - `operations/loop/index.ts` and `loop.test.ts`: `mark_fix_shipped` loads the task loop's shipment
   record (`views/task-evals/ship.ts`), so it queues the post-ship measures. `list_fixes` and
   `get_fix` return a fix's newest draft (`lib/views/fix-drafts`), and a ready draft supplies
