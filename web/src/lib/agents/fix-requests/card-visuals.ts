@@ -1,8 +1,10 @@
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { type FixCardVisual, fixCardVisual, LIVE_DAYS } from "@/lib/views/fix-requests/card-visual";
+import { handoffOf } from "@/lib/views/fixes/copy";
 import type { Fix } from "@/lib/views/fixes/types";
 import type { FailedRun } from "@/lib/views/prompt-edits/domain/active";
 import { failurePattern } from "@/lib/views/prompt-edits/domain/group";
+import { readyDecisionOf } from "./stage";
 import type { FixStageView } from "./view";
 
 /**
@@ -73,6 +75,8 @@ export async function fixCardVisuals(
           stage: stages[fix.id] ?? null,
           badge: badges[fix.id] ?? null,
           failures: runs ? failuresOf(fix, runs) : null,
+          // A fix that Ratel does not apply goes to the person's coding agent: the card copies it.
+          handoff: readyDecisionOf(fix.source) === "handoff" ? handoffOf(fix, projectId) : null,
           now,
         }),
       );

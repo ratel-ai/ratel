@@ -56,8 +56,11 @@ export const promptEditProposals = pgTable(
     summary: text("summary").notNull().default(""),
     /** `{ traceIds, errors, failedRuns, windowDays }`: what the draft stands on. */
     evidence: jsonb("evidence").notNull().default(sql`'{}'::jsonb`),
-    /** Every run named its prompt version itself (span attributes); else the version is inferred. */
-    verified: boolean("verified").notNull().default(false),
+    /**
+     * Where the version of the runs comes from (`VersionSource`, ADR-0030): `sdk`, `text_match` or
+     * `live_at_time`, the weakest of the runs.
+     */
+    versionSource: text("version_source").notNull().default("live_at_time"),
     status: text("status").notNull().default("drafting"),
     blockedReason: text("blocked_reason"),
     prUrl: text("pr_url"),
@@ -74,6 +77,10 @@ export const promptEditProposals = pgTable(
       .where(sql`${t.status} not in ('superseded', 'published')`),
     index("prompt_edit_proposals_project_idx").on(t.projectId, t.createdAt),
     check("prompt_edit_proposals_target_check", sql`${t.target} in ('catalog', 'code')`),
+    check(
+      "prompt_edit_proposals_version_source_check",
+      sql`${t.versionSource} in ('sdk', 'text_match', 'live_at_time')`,
+    ),
     check(
       "prompt_edit_proposals_status_check",
       sql`${t.status} in ('drafting', 'ready', 'failed', 'budget_refused', 'published', 'pr_open', 'blocked', 'superseded')`,

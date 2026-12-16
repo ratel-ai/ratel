@@ -149,7 +149,9 @@ RQL runs on ClickHouse and needs `CLICKHOUSE_RQL_PASSWORD` (the RQL README). The
 and Postgres otherwise (`views/project-entities/store-choice.ts`). The Overview shows the agent's cards and no
 chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),
 Reply on a card makes a card that replaces it, and Accept applies the card as it was read. `evals` gates Ratel
-sandboxes and the evals on them together. Linked GitHub repositories have no flag: the commits
+sandboxes and the evals on them together. For local sandboxes in development, the verify skill's
+`--sandboxes` (`.claude/skills/verify/`) sets `SANDBOX_PROVIDER=local-docker` and the settings it
+needs; the local Docker provider never runs in production. Linked GitHub repositories have no flag: the commits
 `ratel push --ci` records, and the webhook once `GITHUB_WEBHOOK_SECRET` is set. The Project
 Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)) have no flag. A flag
 takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port

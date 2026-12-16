@@ -13,6 +13,7 @@ import {
   restorePromptEditAction,
 } from "@/app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions";
 import type { PromptEditDetail } from "@/lib/views/fixes/types";
+import { VERSION_SOURCE_WORDS } from "@/lib/views/prompt-edits/domain/active";
 import { diffLines } from "@/lib/views/prompt-edits/domain/edit";
 
 /**
@@ -246,13 +247,8 @@ function Evidence({ detail }: { detail: PromptEditDetail }) {
         {evidence.windowDays} days used {detail.promptName} {detail.baseLabel} and failed the same
         way: <span className="text-fg">{detail.pattern}</span>
       </p>
-      <p
-        className="text-xs text-fg-subtle"
-        data-version-verified={evidence.verified ? "" : undefined}
-      >
-        {evidence.verified
-          ? "Each run named this prompt version."
-          : "Version inferred: the runs do not name their prompt version, so it is the one that was live when they ran."}
+      <p className="text-xs text-fg-subtle" data-version-source={evidence.versionSource}>
+        {VERSION_SOURCE_WORDS[evidence.versionSource].long}
       </p>
       {evidence.traces.length > 0 ? (
         <div className="flex flex-wrap gap-x-3 gap-y-1">

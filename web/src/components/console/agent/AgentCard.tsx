@@ -4,6 +4,8 @@ import { Button, IconButton } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Input } from "@ratel/design-system/input";
+import { toast } from "@ratel/design-system/toast";
+import { useCopyToClipboard } from "@ratel/design-system/use-copy-to-clipboard";
 import { ArrowLeft, ArrowRight, CalendarClock } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
@@ -35,7 +37,9 @@ import { FIX_STAGE_TONE, FixCardFace } from "./FixCardFace";
  * kind and task and ends with the fix's stage ("Ready to apply" only when every gate passes), and
  * in place of the summary it shows the live metric and the eval results side by side
  * (`FixCardFace`). Its summary waits behind `Show more…`, and "Review fix →" is the primary button:
- * it opens the fix's panel, where the person decides.
+ * it opens the fix's panel, where the person decides. A card that hands a fix to the person's
+ * coding agent asks no approval: its primary button copies the fix's prompt and records the
+ * hand-off (the card's accept); Review fix is then secondary, and Dismiss is the member's own skip.
  */
 
 export type StackSize = "large" | "compact";
@@ -353,13 +357,16 @@ export function AgentCard({
           key="actions"
           className={`${barIn}mt-auto flex flex-wrap items-center justify-end gap-2`}
         >
+          {/* A hand-off copies the fix's own prompt: one copy button, not two. */}
           <span className="mr-auto" data-card-copy-prompt>
-            <CopyChangeButton
-              text={cardPrompt({ id: card.id, projectId })}
-              label="Copy prompt"
-              className="rounded-full"
-              disabled={preview}
-            />
+            {face.handoff ? null : (
+              <CopyChangeButton
+                text={cardPrompt({ id: card.id, projectId })}
+                label="Copy prompt"
+                className="rounded-full"
+                disabled={preview}
+              />
+            )}
           </span>
           {face.dismiss ? (
             <Button
@@ -406,6 +413,14 @@ export function AgentCard({
               Open thread
             </Link>
           )}
+          {face.handoff ? (
+            <HandoffButton
+              handoff={face.handoff}
+              busy={busy}
+              disabled={still || revision?.revising === true}
+              onCopied={() => act({ action: "accept" })}
+            />
+          ) : null}
           {face.primary ? (
             <Button
               size="sm"
@@ -425,7 +440,10 @@ export function AgentCard({
               href={fixHref(projectId, { peek: fixId })}
               // Without a face (the fix could not be read) the card's own primary button stays.
               className={cn(
-                buttonVariants({ size: "sm", variant: fixFace ? "primary" : "secondary" }),
+                buttonVariants({
+                  size: "sm",
+                  variant: fixFace && !face.handoff ? "primary" : "secondary",
+                }),
                 "rounded-full",
               )}
               data-card-review-fix
@@ -437,6 +455,47 @@ export function AgentCard({
         </footer>
       )}
     </article>
+  );
+}
+
+/**
+ * A fix's hand-off on its card: the prompt goes to the clipboard first, and only then is the
+ * hand-off recorded (the card's accept). A blocked clipboard records nothing.
+ */
+function HandoffButton({
+  handoff,
+  busy,
+  disabled,
+  onCopied,
+}: {
+  handoff: { label: string; text: string };
+  busy: boolean;
+  disabled: boolean;
+  onCopied: () => void;
+}) {
+  const { copyToClipboard } = useCopyToClipboard();
+  return (
+    <Button
+      size="sm"
+      variant="primary"
+      className="rounded-full"
+      loading={busy}
+      disabled={disabled}
+      data-card-handoff
+      onClick={() => {
+        void copyToClipboard(handoff.text).then((copied) => {
+          if (copied) onCopied();
+          else
+            toast({
+              title: "Couldn't copy the prompt",
+              description: "Your browser blocked the clipboard. Try again.",
+              tone: "danger",
+            });
+        });
+      }}
+    >
+      {handoff.label}
+    </Button>
   );
 }
 

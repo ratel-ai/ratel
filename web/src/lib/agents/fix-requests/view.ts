@@ -13,9 +13,9 @@ import type { Attention, FixStage } from "./stage";
 export type FixRequestView = {
   id: string;
   fixId: string;
-  decision: "approve" | "input";
+  decision: "approve" | "input" | "handoff";
   status: "open" | "resolved" | "closed";
-  outcome: "approved" | "rejected" | "input_given" | null;
+  outcome: "approved" | "rejected" | "input_given" | "handed_off" | null;
   closeReason: "obsolete" | "fix_left_review" | "withdrawn" | null;
   question: string;
   evidence: { label: string; value?: string }[];

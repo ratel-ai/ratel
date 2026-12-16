@@ -18,6 +18,10 @@ import { projects } from "@/lib/platform/projects/schema";
  * …), so it is text and not a foreign key, as in the other fix tables. `fix_key` is the content key
  * of the fix when the request opened (`key.ts`): a request whose key moved is obsolete.
  *
+ * A ready fix that Ratel applies asks for an approval (`approve`). Any other ready fix asks the
+ * person to hand it to their own coding agent (`handoff`, resolved as `handed_off` with who and
+ * when). A blocked fix asks for input (`input`).
+ *
  * A request is `open` until a person decides it (`resolved`, with its `outcome`) or the fix moves
  * on (`closed`, with its `close_reason`). Resolved and closed rows stay: they are the decision
  * history of the fix. The partial unique index keeps one open request per fix and decision, so
@@ -31,14 +35,14 @@ export const fixRequests = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     fixId: text("fix_id").notNull(),
-    // "approve" | "input"
+    // "approve" | "input" | "handoff"
     decision: text("decision").notNull(),
     fixKey: text("fix_key").notNull(),
     // "open" | "resolved" | "closed"
     status: text("status").notNull().default("open"),
     // "obsolete" | "fix_left_review" | "withdrawn", once closed
     closeReason: text("close_reason"),
-    // "approved" | "rejected" | "input_given", once resolved
+    // "approved" | "rejected" | "input_given" | "handed_off", once resolved
     outcome: text("outcome"),
     /** The linked card on Overview; null until it is posted, or after it is deleted. */
     cardId: uuid("card_id").references(() => agentCards.id, { onDelete: "set null" }),
@@ -62,7 +66,7 @@ export const fixRequests = pgTable(
       .on(t.projectId, t.fixId, t.decision)
       .where(sql`${t.status} = 'open'`),
     index("fix_requests_card_idx").on(t.cardId),
-    check("fix_requests_decision_check", sql`${t.decision} in ('approve', 'input')`),
+    check("fix_requests_decision_check", sql`${t.decision} in ('approve', 'input', 'handoff')`),
     check("fix_requests_status_check", sql`${t.status} in ('open', 'resolved', 'closed')`),
     check(
       "fix_requests_close_reason_check",
@@ -70,7 +74,7 @@ export const fixRequests = pgTable(
     ),
     check(
       "fix_requests_outcome_check",
-      sql`${t.outcome} is null or ${t.outcome} in ('approved', 'rejected', 'input_given')`,
+      sql`${t.outcome} is null or ${t.outcome} in ('approved', 'rejected', 'input_given', 'handed_off')`,
     ),
     check(
       "fix_requests_decided_via_check",

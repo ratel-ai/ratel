@@ -34,6 +34,7 @@ import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { evalHref } from "@/lib/views/eval-gate/view";
 import { type Acted, withActed } from "@/lib/views/fixes/acted";
 import type { FixRef } from "@/lib/views/fixes/archive";
+import { handoffOf } from "@/lib/views/fixes/copy";
 import { FIX_GROUP_TITLES, type FixGroup } from "@/lib/views/fixes/groups";
 import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
 import {
@@ -44,7 +45,14 @@ import {
   type ReleaseSide,
   releaseOptions,
 } from "@/lib/views/fixes/release";
-import { filterOptions, isTested, problemFigure, splitByTest } from "@/lib/views/fixes/review";
+import {
+  filterOptions,
+  isTested,
+  problemFigure,
+  splitByTest,
+  type TestMeasures,
+  testMeasures,
+} from "@/lib/views/fixes/review";
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
 import { type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import { type FixShipped, shippedFor, shippedLabel } from "@/lib/views/fixes/shipped";
@@ -145,8 +153,19 @@ export function FixesList({
   const lists = useMemo(() => withActed(model, acted, new Date().toISOString()), [model, acted]);
   const open = filterFixes(lists.open, filters, releases);
   const applied = filterFixes(lists.applied, filters, releases);
+  // A finished sandbox test or eval of a fix measured it too (RTL-2304).
+  const measures = useMemo(
+    () =>
+      testMeasures({
+        tests: Object.fromEntries(
+          Object.entries(requests ?? {}).map(([id, view]) => [id, view.test]),
+        ),
+        evals: evalBadges ?? {},
+      }),
+    [requests, evalBadges],
+  );
   // What a test on past runs measured comes first: it is the quickest to say yes to.
-  const { tested, untested } = splitByTest(open);
+  const { tested, untested } = splitByTest(open, measures);
   // Session issues' fixes marked applied, each measured; one just reopened leaves until the list is read again.
   const measured = filterFixes(
     (model.measured ?? []).filter((fix) => !acted.has(fix.id)),
@@ -543,7 +562,7 @@ export function FixesList({
               {requests ? <FixStageChip view={requests[fix.id]} /> : null}
             </span>
             <span className="flex min-w-0">{pins(fix)}</span>
-            <NarrowReadings fix={fix} withEffect={withEffect} icons={proven} />
+            <NarrowReadings fix={fix} withEffect={withEffect} icons={proven} measures={measures} />
           </span>
         </span>
       ),
@@ -562,7 +581,7 @@ export function FixesList({
             header: "Measured effect",
             hiddenBelow: "md",
             className: "min-w-44 whitespace-nowrap",
-            cell: (fix) => <MeasuredEffectValue fix={fix} icons={proven} />,
+            cell: (fix) => <MeasuredEffectValue fix={fix} icons={proven} measures={measures} />,
           } satisfies Column<Fix>,
         ]
       : []),
@@ -808,12 +827,18 @@ export function FixesList({
                   projectId={model.projectId}
                   view={showingRequest}
                   part={showingReview ? "decision" : "all"}
+                  handoff={handoffOf(showing, model.projectId)}
                 />
               ) : null
             }
             history={
               showingRequest && showingReview ? (
-                <FixRequestBlock projectId={model.projectId} view={showingRequest} part="history" />
+                <FixRequestBlock
+                  projectId={model.projectId}
+                  view={showingRequest}
+                  part="history"
+                  handoff={handoffOf(showing, model.projectId)}
+                />
               ) : null
             }
             test={
@@ -889,13 +914,15 @@ function NarrowReadings({
   fix,
   withEffect,
   icons,
+  measures,
 }: {
   fix: Fix;
   withEffect: boolean;
   icons: boolean;
+  measures: TestMeasures;
 }) {
   const problem = problemFigure(fix);
-  const effect = withEffect && isTested(fix);
+  const effect = withEffect && isTested(fix, measures);
   if (!problem && !effect && !fix.evidence) return null;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 lg:hidden">
@@ -907,7 +934,7 @@ function NarrowReadings({
       ) : null}
       {effect ? (
         <span className="md:hidden">
-          <MeasuredEffectValue fix={fix} icons={icons} />
+          <MeasuredEffectValue fix={fix} icons={icons} measures={measures} />
         </span>
       ) : null}
       {/* Below sm the Evidence column is gone too. */}

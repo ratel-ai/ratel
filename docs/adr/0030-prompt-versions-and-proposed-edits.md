@@ -35,12 +35,32 @@ fallback) but does not send it yet.
   (`prompt_edit_draft`, at most $0.05 of the daily budget). Without a configured model nothing is
   drafted. Each proposal is the fix `prompt:<id>` (kind `prompt-edit`), with its evidence and its
   exact versions.
-- **The active prompt of a run.** When a run's spans carry `ratel.prompt.name` and
-  `ratel.prompt.version`, that version is the active one and it is `verified`. Until the SDK sets
-  them, the active prompt is inferred (the Catalog prompt named as the run's agent, or the one prompt
-  of the run's code agent, or the one prompt live in the project) at the version live at the run's
-  time, and it is shown as not verified. A run that read the code's fallback did not run the
-  platform prompt.
+- **The active prompt of a run** (`views/prompt-edits/domain/active.ts`). The version is resolved
+  in this order, and the proposal records the source that gave it (`version_source`, the weakest
+  source of its runs):
+  1. `sdk`: the run's spans carry `ratel.prompt.name` and `ratel.prompt.version`, which the SDK sets
+     on each agent-config read. A run with `ratel.prompt.source = fallback` read the code's fallback:
+     it has no active prompt.
+  2. `text_match`: ingest found a stored version's text in the run's system text (below).
+  3. `live_at_time`: else the version live at the run's time, of the Catalog prompt named as the
+     run's agent, the one prompt of the run's code agent, or the one prompt live in the project.
+  The panel, the fix's evidence and `get_fix` say which: "verified by the SDK", "matched by prompt
+  text" or "inferred from the live version at run time".
+- **The prompt text match is done at ingest, and only its result is stored**
+  (`lib/ingest/prompt-match`). Ingest strips prompt text from the stored spans, and the raw bodies
+  are pruned and read only with `read_content`, so the text cannot be read later. When a model call
+  carries system instructions or system messages and no `ratel.prompt.name`, ingest compares that
+  text with the project's stored prompt texts: each version that went live and each candidate, under
+  the prompt's name now. Each run of whitespace reads as one space, and a `{{name}}` variable reads
+  as any text. A version matches when its text is inside the system text; the longest match wins,
+  the most recent version of one prompt wins a tie, and the same longest text in two prompts is no
+  match. The span keeps `ratel.prompt.inferred_name`, `ratel.prompt.inferred_version` (or
+  `ratel.prompt.inferred_candidate` for a candidate, which is never an active prompt) and
+  `ratel.prompt.match = text`; never the text. So the match does not depend on `read_content`. The
+  cost has a bound: a batch without system text reads nothing, a project's prompts are read at most
+  once a minute (also when it has none, and then nothing is compared), at most 500 texts, and only
+  the first 100,000 characters of a system text. Content that arrives later than its span (a log
+  record joined after the span is stored) is not matched.
 - **Prompts in code** (`code_agents.prompts`) get a pull request on `ratel/prompt-edit-<id>`, never a
   publish. An open pull request is `applying`, never shipped. Without a linked repository, write
   access, or the prompt's text in the agent's folder, the fix is `blocked` with the reason.

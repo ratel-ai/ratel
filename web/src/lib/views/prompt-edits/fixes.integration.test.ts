@@ -41,7 +41,7 @@ test("a ready proposal is the fix prompt:<id>, with its exact versions, its diff
   assert.equal(detail.baseMoved, false);
   assert.equal(detail.evidence.failedRuns, 4);
   assert.equal(detail.evidence.traces[0]?.href, `/project/${PROJECT}/traces/trace-3`);
-  assert.equal(detail.evidence.verified, false);
+  assert.equal(detail.evidence.versionSource, "live_at_time");
   assert.equal(fix.actions.copy?.text, proposal.candidateText);
 });
 

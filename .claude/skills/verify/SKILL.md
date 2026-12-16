@@ -31,6 +31,7 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
 - `--turns N`: the turns to seed. Default 200, enough for a 30-day health reading.
 - `--keep`: leave the app and the database up after a PASS. The script prints how to stop them.
 - `--no-browser`: skip step 7 (no `agent-browser` needed).
+- `--sandboxes`: turn on local sandboxes for the app of the run (see "Local sandboxes" below).
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
 
 The script does these steps. Each step waits for a condition, never for a fixed time:
@@ -79,6 +80,37 @@ When no row matches, the main flow of the script is enough.
 The seed is fixed: the project id, the trace id and the MCP figures are the same on each run.
 The Agent health figures can grow between runs, because `next dev` also drains jobs once it
 starts. To check a health figure, compare it with the same page in the same run.
+
+## Local sandboxes (`--sandboxes`)
+
+Use it when the change touches sandboxes, evals or fix tests (`web/src/lib/views/sandboxes/`,
+`views/evals/`, `views/fix-tests/`, `views/eval-gate/`). It uses the local Docker provider that
+already exists (`views/sandboxes/adapters/local-docker-provider.ts`): each VM is a privileged
+Docker-in-Docker container on this machine. It is for development and proof only. The provider
+refuses to run when `NODE_ENV` is `production`, and the Cloud edition accepts it only on
+`next dev`. The flag changes no production default: it only sets these variables for the app of
+this run:
+
+| Variable | Value | Why |
+|---|---|---|
+| `SANDBOX_PROVIDER` | `local-docker` | the local Docker provider |
+| `SANDBOX_DEPLOYMENT_ID` | `verify-<pid>` | the label of the run's VMs; the cleanup removes only these |
+| `SANDBOX_SECRETS_KEY` | 32 random bytes (base64), new on each run | seals the sandbox secrets; never printed |
+| `SANDBOX_CALLBACK_URL` | `http://host.docker.internal:<app port>` | the address at which a sandbox reaches the app |
+| `SANDBOX_BUNDLE_DIR` | `$VERIFY_OUT/sandbox-bundles` | the pushed bundles; one folder for the web and a worker |
+| `FF_EVALS` | `true` | the evals that run on sandboxes |
+
+- Needs: Docker that can run privileged containers (Docker Desktop on macOS does).
+  `host.docker.internal` resolves on Docker Desktop. On Linux, give the app's host address in
+  `SANDBOX_CALLBACK_URL` yourself.
+- The first VM builds the image `ratel-local-vm:<hash>` from `docker:29-dind`: the first start
+  takes longer.
+- Other switches come from the shell, for example `FF_SESSION_ISSUES=true .claude/skills/verify/verify.sh --sandboxes --keep`.
+- When `next dev` runs alone it runs the jobs too. A separate worker (`APP_ROLE=worker`) needs the
+  same `SANDBOX_*` values, the same `SANDBOX_BUNDLE_DIR` above all.
+- A real eval run also needs a sandbox (an agent image pushed to the project) and an eval with
+  cases. The seed makes neither.
+- With `--keep`, the script prints the command that removes the run's VMs.
 
 ## 4. Proof
 

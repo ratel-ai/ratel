@@ -82,6 +82,12 @@ test("decide_fix_request decides as the caller and queues a reconcile", async ()
   assert.deepEqual(queued, [PROJECT]);
 });
 
+test("decide_fix_request takes handed_off: a hand-off of a fix to the caller's coding agent", async () => {
+  const { run, calls } = harness();
+  await run("decide_fix_request", member, { requestId: REQUEST, outcome: "handed_off" });
+  assert.equal(calls[0]?.outcome, "handed_off");
+});
+
 test("a card's call runs as the Project Agent, which decides in the accepting member's name", async () => {
   const { run, calls } = harness();
   await run("decide_fix_request", agent, { requestId: REQUEST, outcome: "approved" });
