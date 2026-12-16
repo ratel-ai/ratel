@@ -56,6 +56,7 @@ import { AffectsPins } from "./FixAffects";
 import { EvidenceBar, FixTitle, FixTitleCell, MeasuredEffectValue, ProblemValue } from "./FixCells";
 import { FixDetail } from "./FixDetail";
 import { FixRequestBlock, FixStageChip, MissingFixNotice } from "./FixRequestBlock";
+import type { FixReview } from "./FixReview";
 import { FixTestBlock } from "./FixTestBlock";
 import { FIX_KIND_ICONS } from "./kind-icons";
 import { MarkShippedButton } from "./MarkShippedButton";
@@ -113,6 +114,7 @@ export function FixesList({
   archive = false,
   releases = [],
   requests = null,
+  review = null,
 }: {
   model: FixesModel;
   now: string;
@@ -127,6 +129,8 @@ export function FixesList({
   releases?: readonly ReleaseMark[];
   /** Each fix's stage and requests (`fixRequests`, RTL-2302); null when the switch is off. */
   requests?: Readonly<Record<string, FixStageView>> | null;
+  /** The panel's example-first view (`fixRequests`, RTL-2306); null when the switch is off. */
+  review?: FixReview | null;
 }) {
   const router = useRouter();
   const peek = usePeek();
@@ -685,6 +689,15 @@ export function FixesList({
     />
   );
   const showingRequest = showing && requests ? requests[showing.id] : undefined;
+  // RTL-2306: with the switch on, the panel of an open fix is example first.
+  const showingReview =
+    showing && review && showing.status === "open"
+      ? {
+          face: review.faces[showing.id] ?? null,
+          example: review.examples[showing.id] ?? null,
+          stage: showingRequest ?? null,
+        }
+      : null;
   return (
     <>
       {/* RTL-2302: a card's "Review fix" whose fix changed or left the list. */}
@@ -788,9 +801,19 @@ export function FixesList({
           <FixDetail
             key={showing.id}
             fix={showing}
+            review={showingReview}
             request={
               showingRequest ? (
-                <FixRequestBlock projectId={model.projectId} view={showingRequest} />
+                <FixRequestBlock
+                  projectId={model.projectId}
+                  view={showingRequest}
+                  part={showingReview ? "decision" : "all"}
+                />
+              ) : null
+            }
+            history={
+              showingRequest && showingReview ? (
+                <FixRequestBlock projectId={model.projectId} view={showingRequest} part="history" />
               ) : null
             }
             test={

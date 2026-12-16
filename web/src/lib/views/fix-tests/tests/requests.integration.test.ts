@@ -45,6 +45,7 @@ function view(over: Partial<FixTestView> = {}): FixTestView {
       inconclusive: 0,
     },
     cases: [],
+    caseTrials: {},
     coverage: { compared: MIN_TEST_CASES, required: MIN_TEST_CASES },
     nextAction: "Every gate passes. A reviewer approves or rejects the fix.",
     passed: true,

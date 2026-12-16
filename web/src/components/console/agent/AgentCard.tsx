@@ -4,7 +4,7 @@ import { Button, IconButton } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Input } from "@ratel/design-system/input";
-import { ArrowLeft, CalendarClock } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarClock } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
@@ -15,6 +15,7 @@ import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { AgentCardDetails, cardFixId, hasCardDetails } from "./AgentCardDetails";
 import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
+import { FIX_STAGE_TONE, FixCardFace } from "./FixCardFace";
 
 /**
  * One card of the agent: a proposal or a notification. It reads as a card by depth and color, with
@@ -29,6 +30,12 @@ import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
  * the page to the card (`onReply`); the linked card stands higher. Two sizes: `large` on the
  * Overview, `compact` in the floating agent. A `preview` (`AgentCardPreview`) is a card that is not
  * made yet: it draws the buttons of its actions, and none of them does anything or links anywhere.
+ *
+ * A card that asks about one fix (RTL-2306, `card.fix`) is visual: its first line names the fix's
+ * kind and task and ends with the fix's stage ("Ready to apply" only when every gate passes), and
+ * in place of the summary it shows the live metric and the eval results side by side
+ * (`FixCardFace`). Its summary waits behind `Show more…`, and "Review fix →" is the primary button:
+ * it opens the fix's panel, where the person decides.
  */
 
 export type StackSize = "large" | "compact";
@@ -155,6 +162,8 @@ export function AgentCard({
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const details = hasCardDetails(card);
   const fixId = cardFixId(card);
+  // The visual face of a fix card; the preview and a card whose fix could not be read have none.
+  const fixFace = !preview ? card.fix : null;
   const error = actError ?? dismissError ?? null;
   const large = size === "large";
 
@@ -200,11 +209,19 @@ export function AgentCard({
     >
       <header className="flex min-w-0 items-center gap-2">
         <TopicTag topic={topic} />
+        {fixFace ? <FixLine kind={fixFace.kindLabel} task={fixFace.task} /> : null}
         <OriginLine card={card} />
         <div className="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
           {revision?.revising ? (
             <p className="agent-shimmer shrink-0 text-xs font-medium" role="status">
               Updating…
+            </p>
+          ) : fixFace && !linked && card.status === "open" ? (
+            <p
+              className={cn("shrink-0 text-xs font-medium", FIX_STAGE_TONE[fixFace.stage.tone])}
+              data-card-fix-stage={fixFace.stage.code}
+            >
+              {fixFace.stage.label}
             </p>
           ) : (
             <StateWord linked={linked} label={linkedLabel} badge={face.badge} />
@@ -219,15 +236,21 @@ export function AgentCard({
       >
         <span data-card-words>{card.title}</span>
       </h3>
+      {fixFace ? <FixCardFace fix={fixFace} wide={large} /> : null}
       <div className="flex flex-col items-start gap-1">
         <p
           ref={summary}
           id={summaryId}
-          className={cn("max-w-3xl text-ui text-fg", !expanded && "line-clamp-3")}
+          className={cn(
+            "max-w-3xl text-ui text-fg",
+            !expanded && "line-clamp-3",
+            // A fix card shows its face; its words wait behind Show more.
+            fixFace && !expanded && "hidden",
+          )}
         >
           <span data-card-words>{card.summary}</span>
         </p>
-        {details || clamped ? (
+        {details || clamped || fixFace ? (
           <button
             type="button"
             onClick={() => setExpanded((current) => !current)}
@@ -383,19 +406,11 @@ export function AgentCard({
               Open thread
             </Link>
           )}
-          {fixId && !preview ? (
-            // RTL-2302: the card asks about one fix; its panel shows the change and the evidence.
-            <Link
-              href={fixHref(projectId, { peek: fixId })}
-              className={cn(buttonVariants({ size: "sm" }), "rounded-full")}
-            >
-              Review fix
-            </Link>
-          ) : null}
           {face.primary ? (
             <Button
               size="sm"
-              variant="primary"
+              // A fix card's primary button is Review fix: the decision is made on the panel.
+              variant={fixId && !preview ? "secondary" : "primary"}
               className="rounded-full"
               loading={busy && face.primary.action === "accept"}
               disabled={still || revision?.revising}
@@ -404,9 +419,33 @@ export function AgentCard({
               {face.primary.label}
             </Button>
           ) : null}
+          {fixId && !preview ? (
+            // RTL-2302: the card asks about one fix; its panel shows the change and the evidence.
+            <Link
+              href={fixHref(projectId, { peek: fixId })}
+              className={cn(buttonVariants({ size: "sm", variant: "primary" }), "rounded-full")}
+              data-card-review-fix
+            >
+              Review fix
+              <ArrowRight aria-hidden className="size-3.5" />
+            </Link>
+          ) : null}
         </footer>
       )}
     </article>
+  );
+}
+
+/** The fix's kind and the task it touches, beside the tag of a fix card. */
+function FixLine({ kind, task }: { kind: string; task: string | null }) {
+  const text = task ? `${kind} · ${task}` : kind;
+  return (
+    <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-card-fix-line>
+      <span aria-hidden>·</span>
+      <span className="min-w-0 truncate" title={text}>
+        {text}
+      </span>
+    </p>
   );
 }
 

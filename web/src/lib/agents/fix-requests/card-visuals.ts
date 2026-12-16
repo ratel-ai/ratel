@@ -14,7 +14,7 @@ import type { FixStageView } from "./view";
  */
 
 /** The failed runs a live trend reads at most. */
-const MAX_FAILED_RUNS = 2_000;
+export const MAX_FAILED_RUNS = 2_000;
 
 export type CardVisualDeps = {
   enabled(projectId: string): Promise<boolean>;
@@ -91,7 +91,7 @@ export function fixIdsOf(card: CardLike): string[] {
  * A prompt edit's live failures: the window's failed runs with its failure pattern, on its prompt
  * when the run named one. Null for every other fix: it has no live series.
  */
-function failuresOf(fix: Fix, runs: readonly FailedRun[]): Date[] | null {
+export function failuresOf(fix: Fix, runs: readonly FailedRun[]): Date[] | null {
   const detail = fix.detail;
   if (detail.source !== "prompt") return null;
   return runs

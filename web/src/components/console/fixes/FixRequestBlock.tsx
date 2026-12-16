@@ -46,19 +46,33 @@ export function FixStageChip({ view }: { view: FixStageView | undefined }) {
   );
 }
 
-/** The top of the fix's panel: what the fix asks of a person now, and what was decided before. */
-export function FixRequestBlock({ projectId, view }: { projectId: string; view: FixStageView }) {
-  const pending = view.pendingRequest;
-  const past = view.history.filter((row) => row.status !== "open");
-  if (!pending && past.length === 0 && view.attention.length === 0) return null;
+/**
+ * The top of the fix's panel: what the fix asks of a person now, and what was decided before.
+ * The example-first panel (RTL-2306) splits it: `decision` (the request and its buttons, at the
+ * foot of the panel) and `history` (the past decisions, under Evidence and history). Its
+ * verification note says the attention items there.
+ */
+export function FixRequestBlock({
+  projectId,
+  view,
+  part = "all",
+}: {
+  projectId: string;
+  view: FixStageView;
+  part?: "all" | "decision" | "history";
+}) {
+  const pending = part === "history" ? null : view.pendingRequest;
+  const past = part === "decision" ? [] : view.history.filter((row) => row.status !== "open");
+  const attention = part === "all" ? view.attention : [];
+  if (!pending && past.length === 0 && attention.length === 0) return null;
   return (
     <section className="flex flex-col gap-3" data-fix-request-block={view.stage}>
       {pending ? (
         <PendingRequest projectId={projectId} request={pending} fixKey={view.key} />
       ) : null}
-      {!pending && view.attention.length > 0 ? (
+      {!pending && attention.length > 0 ? (
         <ul className="flex flex-col gap-1 text-ui text-fg-muted">
-          {view.attention.map((item) => (
+          {attention.map((item) => (
             <li key={item.code}>{item.text}</li>
           ))}
         </ul>
