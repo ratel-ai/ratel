@@ -10,6 +10,7 @@ import {
   problemFigure,
   rowSubject,
   splitByTest,
+  testMeasures,
   titleParts,
 } from "@/lib/views/fixes/review";
 import { fixesInput, measuredDrafts } from "@/lib/views/fixes/test-fixtures";
@@ -76,10 +77,10 @@ test("split by test keeps the order of each side and loses no fix", () => {
   const { tested, untested } = splitByTest(measured.open);
   assert.deepEqual(
     tested.map((fix) => fix.id),
-    measured.open.filter(isTested).map((fix) => fix.id),
+    measured.open.filter((fix) => isTested(fix)).map((fix) => fix.id),
   );
   assert.equal(tested.length + untested.length, measured.open.length);
-  assert.ok(tested.every(isTested));
+  assert.ok(tested.every((fix) => isTested(fix)));
   assert.ok(untested.every((fix) => !isTested(fix)));
   // Edge cases: nothing, all tested, none tested.
   assert.deepEqual(splitByTest([]), { tested: [], untested: [] });
@@ -281,4 +282,112 @@ test("filter options: kinds in order, tasks and tools by name, and a filter the 
   // No fixes: no options, so no menus.
   const none = filterOptions([], { kind: null, task: null, tool: null });
   assert.deepEqual([none.kinds, none.tasks, none.tools], [[], [], []]);
+});
+
+test("a fix with a finished sandbox test or a finished eval with a verdict is tested, with its cases", () => {
+  const merge = byId(model.open, "craft:c-merge");
+  const retry = byId(model.open, "issue:i-retry");
+  const done = {
+    state: "done" as const,
+    changed: { fixed: [{ id: "a" }, { id: "b" }], regressed: [{ id: "c" }] },
+    coverage: { compared: 12 },
+  };
+  const measures = testMeasures({
+    tests: { [merge.id]: done, [retry.id]: { ...done, state: "running" as const } },
+    evals: {},
+  });
+  assert.equal(isTested(merge, measures), true);
+  assert.equal(isTested(retry, measures), false);
+  assert.deepEqual(measuredEffect(merge, "month", measures), {
+    kind: "cases",
+    fixed: 2,
+    regressed: 1,
+    compared: 12,
+  });
+  assert.deepEqual(splitByTest([merge, retry], measures), { tested: [merge], untested: [retry] });
+
+  const tally = (passed: number) => ({ passed, total: 10, passRate: passed / 10, score: null });
+  const evaluated = testMeasures({
+    tests: {},
+    evals: {
+      [merge.id]: {
+        state: "done",
+        verdict: "better",
+        before: tally(4),
+        after: tally(7),
+        runs: 10,
+        finishedAt: null,
+        stale: false,
+      },
+      // Too few runs, or a running eval: nothing was measured.
+      [retry.id]: {
+        state: "done",
+        verdict: "too-few",
+        before: tally(0),
+        after: tally(0),
+        runs: 0,
+        finishedAt: null,
+        stale: false,
+      },
+    },
+  });
+  assert.deepEqual(measuredEffect(merge, "month", evaluated), {
+    kind: "eval",
+    verdict: "better",
+    before: 4,
+    after: 7,
+    total: 10,
+  });
+  assert.equal(isTested(retry, evaluated), false);
+});
+
+test("a sandbox test wins over an eval of the same fix: it compares case by case", () => {
+  const merge = byId(model.open, "craft:c-merge");
+  const measures = testMeasures({
+    tests: {
+      [merge.id]: {
+        state: "done",
+        changed: { fixed: [{ id: "a" }], regressed: [] },
+        coverage: { compared: 6 },
+      },
+    },
+    evals: {
+      [merge.id]: {
+        state: "done",
+        verdict: "same",
+        before: { passed: 1, total: 2, passRate: 0.5, score: null },
+        after: { passed: 1, total: 2, passRate: 0.5, score: null },
+        runs: 2,
+        finishedAt: null,
+        stale: false,
+      },
+    },
+  });
+  assert.equal(measuredEffect(merge, "month", measures)?.kind, "cases");
+});
+
+test("a test that compared no case, or an eval it could not trust, measured nothing", () => {
+  const merge = byId(model.open, "craft:c-merge");
+  const tally = { passed: 1, total: 2, passRate: 0.5, score: null };
+  const measures = testMeasures({
+    tests: {
+      [merge.id]: {
+        state: "done",
+        changed: { fixed: [], regressed: [] },
+        coverage: { compared: 0 },
+      },
+    },
+    evals: {
+      [merge.id]: {
+        state: "done",
+        verdict: "unreliable",
+        before: tally,
+        after: tally,
+        runs: 2,
+        finishedAt: null,
+        stale: false,
+      },
+    },
+  });
+  assert.equal(isTested(merge, measures), false);
 });

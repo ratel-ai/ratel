@@ -12,7 +12,7 @@ import { datasetQuerySchema } from "../domain/dataset";
 import { datasetOf, type EvalScorer } from "../domain/eval";
 import { paramsOfTrial } from "../domain/experiment";
 import { startEachEvalRun, startEvalRun } from "../eval-runs";
-import { type ExperimentDeps, startExperiment } from "../experiments";
+import { advanceExperiment, type ExperimentDeps, startExperiment } from "../experiments";
 import {
   content,
   createEvalsDb,
@@ -514,4 +514,34 @@ test("a run with no ready version names the unset secrets of the failed newest v
     "not_ready",
     "No version of the sandbox support-demo is ready. Push one first.",
   ]);
+});
+
+test("a run pins prompt versions for itself only, and each trial's sandbox run gets the pins", async () => {
+  const { deps, start } = await setup();
+  const pins = { support: "77777777-7777-4777-8777-777777777771" };
+  const result = await start({ prompts: pins, trials: 1 });
+  assert.ok(result.ok, result.ok ? "" : result.message);
+  assert.deepEqual(result.experiment.changes, { prompts: pins, trials: 1 });
+  const asked: Array<Record<string, string> | undefined> = [];
+  const withRuns: ExperimentDeps = {
+    ...deps,
+    sandboxes: {
+      ...deps.sandboxes,
+      startRun: async (versionId, _input, options) => {
+        asked.push(options.promptPins);
+        return {
+          ok: true,
+          run: {
+            id: crypto.randomUUID(),
+            projectId: options.projectId,
+            versionId,
+            status: "running",
+          },
+        } as unknown as Awaited<ReturnType<ExperimentDeps["sandboxes"]["startRun"]>>;
+      },
+    },
+  };
+  await advanceExperiment(result.experiment, withRuns);
+  assert.equal(asked.length, 2);
+  for (const one of asked) assert.deepEqual(one, pins);
 });

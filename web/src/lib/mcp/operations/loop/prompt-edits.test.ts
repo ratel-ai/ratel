@@ -20,6 +20,7 @@ const member = {
 function harness(over: Partial<PromptEditOperationDeps> = {}) {
   const queued: unknown[] = [];
   const opened: unknown[] = [];
+  const tested: unknown[] = [];
   const deps: PromptEditOperationDeps = {
     queue: async (projectId, payload) => {
       queued.push([projectId, payload]);
@@ -35,6 +36,19 @@ function harness(over: Partial<PromptEditOperationDeps> = {}) {
         } as PromptEditProposalRow,
       };
     },
+    testFix: async (input) => {
+      tested.push(input);
+      return {
+        ok: true,
+        created: true,
+        test: {
+          id: "test-1",
+          status: "running",
+          evalName: "Refunds",
+          refusalMessage: null,
+        } as never,
+      };
+    },
     ...over,
   };
   const ops = new Map(promptEditOperations(deps).map((operation) => [operation.id, operation]));
@@ -46,7 +60,7 @@ function harness(over: Partial<PromptEditOperationDeps> = {}) {
       operation.params.parse({ projectId: PROJECT, ...params }),
     );
   };
-  return { run, queued, opened };
+  return { run, queued, opened, tested };
 }
 
 test("propose_prompt_edits queues the job in the caller's name", async () => {
@@ -82,4 +96,34 @@ test("the prompt edit tools exist only with fixRequests", () => {
   assert.ok(!ids({}).includes("propose_prompt_edits"));
   assert.ok(ids({ fixRequests: true }).includes("propose_prompt_edits"));
   assert.ok(ids({ fixRequests: true }).includes("open_prompt_edit_pull_request"));
+  assert.ok(ids({ fixRequests: true }).includes("test_fix"));
+  assert.ok(!ids({}).includes("test_fix"));
+});
+
+test("test_fix starts the fix's sandbox test in the caller's name, and says not_testable as a conflict", async () => {
+  const { run, tested } = harness();
+  const result = await run("test_fix", { fixId: `prompt:${PROPOSAL}`, eval: "Refunds" });
+  assert.deepEqual(result.data, {
+    testId: "test-1",
+    status: "running",
+    started: true,
+    eval: "Refunds",
+    refusal: null,
+  });
+  assert.deepEqual(tested, [
+    {
+      projectId: PROJECT,
+      organizationId: "org-1",
+      fixId: `prompt:${PROPOSAL}`,
+      evalName: "Refunds",
+      actor: "user-1",
+    },
+  ]);
+  const refused = harness({
+    testFix: async () => ({ ok: false, error: "not_testable", message: "Only a Catalog prompt." }),
+  });
+  await assert.rejects(
+    refused.run("test_fix", { fixId: `prompt:${PROPOSAL}` }),
+    (error: unknown) => error instanceof McpOperationError && error.code === "conflict",
+  );
 });

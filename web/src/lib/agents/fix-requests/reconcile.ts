@@ -1,8 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import type { AgentCardInput, AgentCardsPort } from "@/lib/contracts/agent-cards";
 import type { getDb } from "@/lib/platform/db/client";
+import type { PromptTestSubject } from "@/lib/views/fix-tests/start";
 import type { Fix } from "@/lib/views/fixes/types";
-import { type FixState, loadFixFacts, stateOf } from "./inputs";
+import { type FixState, loadFixFacts, stateOf, type TestsLoader } from "./inputs";
 import { type FixRequestRow, fixRequests } from "./schema";
 import {
   type ReadyDecision,
@@ -27,6 +28,10 @@ import {
  * - an open request whose fix no longer needs it (testing again, applying, shipped) or left the
  *   open list (archived, gone) closes as `fix_left_review` and its card expires.
  *
+ * Before that, it starts the sandbox test of each prompt edit that can be tested (RTL-2304,
+ * `autoTest`): the stage of a tested fix follows its test, so it asks a person only when the test
+ * passes every gate (approve) or when a person must act (input).
+ *
  * Idempotent: the partial unique index keeps one open request per fix and decision, each close is
  * conditional on `open`, and a request without a card gets one on the next run. Fixes of a source
  * that could not be read are left as they are.
@@ -38,6 +43,13 @@ export type ReconcileDeps = {
   loadFixes(projectId: string): Promise<{ open: Fix[]; failed: readonly string[] }>;
   cards: Pick<AgentCardsPort, "post" | "expire">;
   now(): Date;
+  /**
+   * Starts the sandbox test of each fix that can be tested and has none for its key (RTL-2304).
+   * A test never publishes or approves: only a test that passes every gate opens a request.
+   */
+  autoTest?(projectId: string, subjects: ReadonlyMap<string, PromptTestSubject>): Promise<unknown>;
+  /** Reads the fix tests; the database's by default. */
+  tests?: TestsLoader;
   /** What a ready fix asks; `readyDecisionOf` its source by default. */
   readyDecision?(fix: Fix): ReadyDecision;
 };
@@ -53,9 +65,14 @@ export async function reconcileFixRequests(
   deps: ReconcileDeps,
 ): Promise<ReconcileReport> {
   const report: ReconcileReport = { opened: 0, closed: 0, posted: 0 };
+  const options = deps.tests ? { tests: deps.tests } : {};
+  if (deps.autoTest) {
+    const { testable } = await loadFixFacts(projectId, deps.db, options);
+    await deps.autoTest(projectId, testable);
+  }
   const [{ open, failed }, facts] = await Promise.all([
     deps.loadFixes(projectId),
-    loadFixFacts(projectId, deps.db),
+    loadFixFacts(projectId, deps.db, options),
   ]);
   const seen = new Set<string>();
   for (const fix of open) {
@@ -173,12 +190,21 @@ async function expireCard(deps: ReconcileDeps, row: FixRequestRow): Promise<void
 /** What the request and its card stand on: the fix, its stage and what the evals said. */
 function evidenceOf(
   fix: Fix,
-  state: Pick<FixState, "stage" | "attention">,
+  state: Pick<FixState, "stage" | "attention" | "test">,
 ): { label: string; value?: string }[] {
   const evidence: { label: string; value?: string }[] = [
     { label: "Fix", value: clip(fix.kindLabel, 200) },
   ];
-  if (state.stage === "ready") {
+  if (state.test?.state === "done" && state.test.method) {
+    const { method, changed, coverage } = state.test;
+    evidence.push({
+      label: "Sandbox test",
+      value: clip(
+        `${method.evalName ?? "eval"}: ${method.baseline.label} vs ${method.candidate.label}, ${coverage.compared} cases, ${changed.fixed.length} fixed, ${changed.regressed.length} regressed`,
+        200,
+      ),
+    });
+  } else if (state.stage === "ready") {
     evidence.push({ label: "Eval on past runs", value: "better, with no regression" });
   }
   for (const item of state.attention) evidence.push({ label: clip(item.text, 200) });

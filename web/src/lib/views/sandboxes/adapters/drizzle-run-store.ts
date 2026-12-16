@@ -104,10 +104,14 @@ export function createDrizzleRunStore(db: Db): RunStore {
 
     async findByTokenHash(tokenHash) {
       const [row] = await db
-        .select({ id: sandboxRuns.id, projectId: sandboxRuns.projectId })
+        .select({
+          id: sandboxRuns.id,
+          projectId: sandboxRuns.projectId,
+          promptPins: sandboxRuns.promptPins,
+        })
         .from(sandboxRuns)
         .where(and(eq(sandboxRuns.tokenHash, tokenHash), inArray(sandboxRuns.status, ACTIVE)));
-      return row ?? null;
+      return row ? { ...row, promptPins: row.promptPins ?? {} } : null;
     },
 
     async markStarted(runId, instanceRef, now) {

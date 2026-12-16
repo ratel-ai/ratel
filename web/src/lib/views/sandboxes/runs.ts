@@ -68,6 +68,11 @@ export type StartRunOptions = {
   tools?: ToolChoice;
   fixtures?: ToolFixture[];
   /**
+   * The prompt version (a `prompt_versions` id) that the run's agent-config reads get for each
+   * prompt name, instead of the live one (RTL-2304). A fix test's baseline and candidate.
+   */
+  promptPins?: Record<string, string>;
+  /**
    * Refuses params and tools that ratel.yaml does not declare, or of the wrong type. An eval does
    * not ask for it: its params also hold its earlier turns.
    */
@@ -160,6 +165,10 @@ export async function startRun(
       traceId,
       timeoutS,
       requestedBy,
+      promptPins:
+        options.promptPins && Object.keys(options.promptPins).length > 0
+          ? options.promptPins
+          : null,
     },
     async ({ active, today }) => {
       const concurrent = await deps.limits.check(subject, "sandbox_concurrent_instances", {

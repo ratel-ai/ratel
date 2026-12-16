@@ -230,3 +230,124 @@ test("a prompt edit refused by the budget is blocked", () => {
 test("archive still wins over a prompt edit's state", () => {
   assert.equal(stageOf({ archived: true, prompt: prompt({ pullRequestOpen: true }) }), "archived");
 });
+
+/* — Fix tests (RTL-2304) ———————————————————————————————————————————————————————— */
+
+const gate = (code: string, ok: boolean, text = `${code} text`) => ({ code, ok, text });
+const tested = (over: Partial<NonNullable<StageInput["test"]>> = {}): StageInput["test"] => ({
+  state: "done",
+  passed: true,
+  gates: [
+    gate("versions", true),
+    gate("inputs", true),
+    gate("coverage", true),
+    gate("regressions", true),
+  ],
+  nextAction: "Every gate passes.",
+  ...over,
+});
+
+test("a prompt edit whose test passes every gate is ready, and asks for approval", () => {
+  const result = fixStage({ ...base, prompt: prompt(), test: tested() });
+  assert.equal(result.stage, "ready");
+  assert.equal(requestNeed(result, readyDecisionOf("prompt"))?.decision, "approve");
+});
+
+test("a running test makes the fix testing; a refused or missing one blocks it with the reason", () => {
+  assert.equal(
+    stageOf({ prompt: prompt(), test: tested({ state: "running", passed: false, gates: [] }) }),
+    "testing",
+  );
+  const refused = fixStage({
+    ...base,
+    prompt: prompt(),
+    test: tested({
+      state: "refused",
+      passed: false,
+      gates: [],
+      nextAction: "The limit sandbox_runs_per_day is reached.",
+    }),
+  });
+  assert.equal(refused.stage, "blocked");
+  assert.deepEqual(
+    refused.attention.map((item) => item.code),
+    ["test_refused"],
+  );
+  assert.match(refused.attention[0]?.text ?? "", /sandbox_runs_per_day/);
+  const none = fixStage({
+    ...base,
+    prompt: prompt(),
+    test: tested({
+      state: "none",
+      passed: false,
+      gates: [],
+      nextAction: "No sandbox eval covers the prompt.",
+    }),
+  });
+  assert.equal(none.stage, "blocked");
+  assert.deepEqual(
+    none.attention.map((item) => item.code),
+    ["test_no_eval"],
+  );
+});
+
+test("each failed gate is its own attention item: fallback and coverage block, a regression revises", () => {
+  const blocked = fixStage({
+    ...base,
+    prompt: prompt(),
+    test: tested({
+      passed: false,
+      gates: [
+        gate("versions", false, "Both runs used the code fallback."),
+        gate("inputs", true),
+        gate("coverage", false, "Only 3 of 5 required cases were compared on both runs."),
+        gate("regressions", false, "2 cases regressed: a, b."),
+      ],
+    }),
+  });
+  assert.equal(blocked.stage, "blocked");
+  assert.deepEqual(
+    blocked.attention.map((item) => [item.code, item.text]),
+    [
+      ["test_versions", "Both runs used the code fallback."],
+      ["test_coverage", "Only 3 of 5 required cases were compared on both runs."],
+      ["test_regressed", "2 cases regressed: a, b."],
+    ],
+  );
+  const revising = fixStage({
+    ...base,
+    prompt: prompt(),
+    test: tested({
+      passed: false,
+      gates: [gate("versions", true), gate("regressions", false, "1 case regressed: a.")],
+    }),
+  });
+  assert.equal(revising.stage, "revising");
+  assert.deepEqual(
+    revising.attention.map((item) => item.code),
+    ["test_regressed"],
+  );
+});
+
+test("a stale test keeps the fix drafted until the new test runs, whatever its gates", () => {
+  const result = fixStage({
+    ...base,
+    prompt: prompt(),
+    test: tested({
+      passed: false,
+      gates: [gate("inputs", false, "out of date"), gate("regressions", false)],
+    }),
+  });
+  assert.equal(result.stage, "drafted");
+  assert.deepEqual(
+    result.attention.map((item) => item.code),
+    ["test_stale"],
+  );
+});
+
+test("a test never overrides a pull request, a blocked apply or a moved base", () => {
+  assert.equal(stageOf({ prompt: prompt({ pullRequestOpen: true }), test: tested() }), "applying");
+  assert.equal(stageOf({ prompt: prompt({ baseMoved: true }), test: tested() }), "revising");
+  assert.equal(stageOf({ prompt: prompt({ blockedReason: "x" }), test: tested() }), "blocked");
+  assert.equal(stageOf({ prompt: prompt(), test: tested(), archived: true }), "archived");
+});

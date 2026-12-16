@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/platform/db/client";
+import type { FixTestView } from "@/lib/views/fix-tests/facts";
 import type { Fix } from "@/lib/views/fixes/types";
 import { loadFixFacts, stateOf } from "./inputs";
 import type { FixRequestRow } from "./schema";
@@ -36,6 +37,11 @@ export type FixStageView = {
   pendingRequest: FixRequestView | null;
   /** Every request of the fix, newest first. */
   history: FixRequestView[];
+  /**
+   * The fix's sandbox test (RTL-2304): its method, its gates, the changed cases and the next
+   * action. Null when the fix has no test. These are test results, not live metrics.
+   */
+  test: FixTestView | null;
 };
 
 /** Each open fix's stage and requests, by fix id. */
@@ -55,6 +61,7 @@ export async function loadFixStages(
       key: state.key,
       pendingRequest: pending ? requestView(pending) : null,
       history: state.history.map(requestView),
+      test: state.test,
     };
   }
   return out;

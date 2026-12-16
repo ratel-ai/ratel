@@ -120,6 +120,8 @@ export const SERVER_EVENT_NAMES = [
   "fix_request_decided",
   // RTL-2303: a proposed prompt edit published, restored, or sent as a pull request.
   "prompt_edit_applied",
+  // RTL-2304: a person or a key started the sandbox test of a fix.
+  "fix_test_started",
   "agent_override_updated",
   "sandbox_version_pushed",
   "sandbox_run_started",
