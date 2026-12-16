@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  type RunModelCall,
+  runEndedOnPendingTool,
+} from "@/lib/readings/trace-signals/signals/cut-off";
+import {
   type RunToolCall,
   runEndsOnHiddenError,
 } from "@/lib/readings/trace-signals/signals/hidden-error";
@@ -55,4 +59,35 @@ test("hidden_error: the look-alike control fails no turn", () => {
     assert.equal(issue.size, 0, domain.id);
     assert.equal(failed.size, 0, domain.id);
   }
+});
+
+/**
+ * `tool_pending`: runs that ask for the write tool, run it,
+ * ask for it again and stop (a step cap) are read; the clean control, the
+ * same runs whose second call ran and that then answered, stays completed.
+ */
+function pendingWindow(stopped: boolean) {
+  const runs: Array<{ calls: RunModelCall[]; toolStarts: number[] }> = [];
+  for (let k = 0; k < 40; k += 1) {
+    const at = k * 60_000;
+    const model = (offset: number, finishReason: string): RunModelCall => ({
+      at: at + offset,
+      finishReason,
+      outputTokens: 30,
+      failed: false,
+    });
+    const calls = [model(0, k % 2 ? "tool_calls" : "tool-calls"), model(2_000, "tool_calls")];
+    const toolStarts = [at + 1_000];
+    if (!stopped) {
+      toolStarts.push(at + 3_000);
+      calls.push(model(4_000, "stop"));
+    }
+    runs.push({ calls, toolStarts });
+  }
+  return runs.filter((run) => runEndedOnPendingTool(run.calls, run.toolStarts)).length;
+}
+
+test("tool_pending: every stopped run is read, and the clean control stays completed", () => {
+  assert.equal(pendingWindow(true), 40);
+  assert.equal(pendingWindow(false), 0);
 });
