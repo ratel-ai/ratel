@@ -14,6 +14,9 @@ import { DataTable } from "@ratel/design-system/data-table";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { KIND_DOT } from "@/components/console/traces/kind";
+import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
+import type { DashboardRange } from "@/lib/views/dashboards/links";
+import type { DashboardFilters, WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
 import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import {
   formatCompact,
@@ -71,6 +74,9 @@ function statOf(item: NumberItem, bare?: boolean): StatProps {
   return {
     label: bare ? "" : item.label,
     value: fmt(item.value, item.unit),
+    ...(item.trend && item.trend.length > 2
+      ? { trend: <Line values={item.trend} height={28} color="var(--ds-chart-1)" /> }
+      : {}),
     ...(change !== null
       ? {
           delta: {
@@ -86,7 +92,13 @@ function statOf(item: NumberItem, bare?: boolean): StatProps {
 
 /** The console's own key numbers (DESIGN.md, Numbers): one to four in a row. */
 function Numbers({ items, bare }: { items: NumberItem[]; bare?: boolean }) {
-  return <StatRow stats={items.map((item) => statOf(item, bare && items.length === 1))} />;
+  const wide = ["", "", "@min-[420px]:grid-cols-2", "@min-[480px]:grid-cols-3", "@min-[560px]:grid-cols-4"][items.length] ?? "";
+  return (
+    <StatRow
+      stats={items.map((item) => statOf(item, bare && items.length === 1))}
+      className={cn(items.length === 1 && "grid-cols-1", wide, "@min-[420px]:[&>*:last-child:nth-child(odd)]:col-span-1")}
+    />
+  );
 }
 
 /** The DS categorical palette, in its fixed order (DESIGN.md, Data visualization). */
@@ -94,15 +106,38 @@ const SERIES_COLORS = ["var(--ds-chart-1)", "var(--ds-chart-2)", "var(--ds-chart
 
 type ChartBlock = Extract<ShownBlock, { kind: "chart" }>;
 
+/** A key number with its trend beside it: the label and value as the console's Stat, the line at full width. */
 function Spark({ block }: { block: ChartBlock }) {
   const values = block.series[0]?.values ?? [];
   const last = [...values].reverse().find((value) => value !== null) ?? null;
   return (
-    <div className="flex items-center gap-3">
-      <div className="min-w-0 flex-1">
-        <Line values={values} height={36} color={SERIES_COLORS[0]} />
+    <div className="flex items-center gap-4">
+      <div className="shrink-0">
+        <div className="text-xs font-medium text-fg-subtle">{block.title}</div>
+        <div className="numeral mt-1 text-fg">{fmt(last, block.unit)}</div>
       </div>
-      <div className="numeral shrink-0 text-fg">{fmt(last, block.unit)}</div>
+      <div className="min-w-0 flex-1">
+        <Line values={values} height={44} color="var(--ds-chart-1)" />
+      </div>
+    </div>
+  );
+}
+
+/** The console's own widget (WidgetBody, as a dashboard draws it), when the server sent one. */
+function ConsoleBody({ block, height }: { block: Extract<ShownBlock, { kind: "chart" | "table" }>; height?: number }) {
+  const widget = block.console;
+  if (!widget) return null;
+  return (
+    <div className="flex min-w-0 flex-col" style={height ? { height } : undefined}>
+      <WidgetBody
+        projectId={widget.projectId}
+        widget={widget.widget as unknown as WidgetInput}
+        result={widget.result as WidgetResult}
+        range={widget.range as DashboardRange}
+        filters={widget.filters as DashboardFilters}
+        fill={height !== undefined}
+        compact
+      />
     </div>
   );
 }
@@ -320,16 +355,16 @@ type HealthBlock = Extract<ShownBlock, { kind: "health" }>;
 
 function Health({ block, onAsk }: { block: HealthBlock; onAsk: (title: string) => void }) {
   return (
-    <div>
+    <div className="@min-[520px]:grid @min-[520px]:grid-cols-[11rem_minmax(0,1fr)] @min-[520px]:gap-4">
       <div className="flex items-baseline gap-3">
         <div className="numeral text-fg">{block.score ? block.score.value : "–"}</div>
         <div className="min-w-0 text-xs text-fg-subtle">
-          <span className="capitalize text-fg-muted">{block.score?.band ?? "No score yet"}</span>
+          <span className="text-fg-muted capitalize">{block.score?.band ?? "No score yet"}</span>
           {block.score?.change ? ` · ${block.score.change > 0 ? "+" : ""}${block.score.change} pts` : ""}
           <div className="truncate">{block.line}</div>
         </div>
       </div>
-      <ul className="mt-2">
+      <ul className="mt-2 @min-[520px]:mt-0 @min-[520px]:[&>li:first-child]:border-t-0">
         {block.issues.map((issue, index) => (
           <li key={index} className="flex h-8 items-center justify-between gap-2 border-t border-line text-ui">
             <span className="min-w-0 truncate text-fg">
@@ -391,8 +426,10 @@ function BlockBody({ block, inGrid, ratel, onFull }: { block: ShownBlock | { kin
     case "number":
       return <Numbers items={block.items} bare={inGrid} />;
     case "chart":
+      if (block.chart !== "spark" && block.console) return <ConsoleBody block={block} height={inGrid ? undefined : 150} />;
       return <Chart block={block} height={inGrid ? 140 : block.chart === "spark" ? 36 : 120} />;
     case "table":
+      if (block.console) return <ConsoleBody block={block} />;
       return <Table block={block} onMore={() => block.href && ratel?.openInConsole(block.href)} />;
     case "text":
       return <p className="m-0 text-xs text-fg-muted">{block.text}</p>;
@@ -443,6 +480,35 @@ const FOOTER_PX = 32;
 
 type Full = number | "all" | null;
 
+/** A spark is a key number with its trend: the same stat as a number block. */
+function statsOf(block: ShownBlock): NumberItem[] | null {
+  if (block.kind === "number") return block.items;
+  if (block.kind === "chart" && block.chart === "spark") {
+    const values = block.series[0]?.values ?? [];
+    const last = [...values].reverse().find((value) => value !== null) ?? null;
+    return [{ label: block.title, value: last, unit: block.unit, trend: values }];
+  }
+  return null;
+}
+
+type Unit2 = { kind: "stats"; items: NumberItem[]; title: string | null } | { kind: "block"; block: ShownBlock; index: number };
+
+/** Consecutive key numbers become one row of up to four stats; every other block stays itself. */
+function unitsOf(blocks: ShownBlock[]): Unit2[] {
+  const units: Unit2[] = [];
+  blocks.forEach((block, index) => {
+    const items = statsOf(block);
+    const last = units[units.length - 1];
+    if (items && last?.kind === "stats" && last.items.length + items.length <= 4) {
+      last.items.push(...items);
+      last.title = null;
+    } else if (items)
+      units.push({ kind: "stats", items: [...items], title: block.kind === "number" && items.length > 1 ? block.title : null });
+    else units.push({ kind: "block", block, index });
+  });
+  return units;
+}
+
 function FullHeader({ title, href, ratel }: { title: ReactNode; href?: string; ratel: RatelView }) {
   return (
     <header className="mb-4 flex items-center justify-between gap-3">
@@ -463,21 +529,41 @@ function FullHeader({ title, href, ratel }: { title: ReactNode; href?: string; r
 
 function Blocks({ blocks, ratel, openFull }: { blocks: ShownBlock[]; ratel: RatelView; openFull?: (index: number) => void }) {
   const canFull = openFull && ratel.displayModes.includes("fullscreen");
+  const units = unitsOf(blocks);
+  // A lone stat or a health block reads well at half the card's width: two of them share a row.
+  const narrow = (unit: Unit2) =>
+    (unit.kind === "stats" && unit.items.length === 1) || (unit.kind === "block" && unit.block.kind === "health");
+  const half = units.map(() => false);
+  for (let at = 0; at + 1 < units.length; ) {
+    if (narrow(units[at]) && narrow(units[at + 1])) {
+      half[at] = half[at + 1] = true;
+      at += 2;
+    } else at += 1;
+  }
   return (
-    <div className="flex flex-col gap-3">
-      {blocks.map((block, index) => (
-        <div key={index} className={cn(index > 0 && "border-t border-line pt-3")}>
-          {block.kind === "chart" || block.kind === "table" || (block.kind === "number" && block.items.length > 1) ? (
-            <BlockTitle>{block.title}</BlockTitle>
-          ) : null}
-          {block.kind === "run" ? (
-            <Run block={block} onReplay={canFull ? () => openFull(index) : undefined} />
-          ) : block.kind === "health" ? (
-            <Health block={block} onAsk={(issue) => void ratel.askAgent(`Fix the agent health issue "${issue}".`)} />
-          ) : block.kind === "dashboard" ? (
-            <DashboardInline block={block} onOpen={() => openFull?.(index)} />
+    <div className="grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
+      {units.map((unit, at) => (
+        <div key={at} className={cn("@container min-w-0", !half[at] && "@min-[600px]:col-span-2")}>
+          {unit.kind === "stats" ? (
+            <>
+              {unit.title ? <BlockTitle>{unit.title}</BlockTitle> : null}
+              <Numbers items={unit.items} />
+            </>
           ) : (
-            <BlockBody block={block} ratel={ratel} />
+            <>
+              {(unit.block.kind === "chart" && unit.block.chart !== "spark") || unit.block.kind === "table" ? (
+                <BlockTitle>{unit.block.title}</BlockTitle>
+              ) : null}
+              {unit.block.kind === "run" ? (
+                <Run block={unit.block} onReplay={canFull ? () => openFull(unit.index) : undefined} />
+              ) : unit.block.kind === "health" ? (
+                <Health block={unit.block} onAsk={(issue) => void ratel.askAgent(`Fix the agent health issue "${issue}".`)} />
+              ) : unit.block.kind === "dashboard" ? (
+                <DashboardInline block={unit.block} onOpen={() => openFull?.(unit.index)} />
+              ) : (
+                <BlockBody block={unit.block} ratel={ratel} />
+              )}
+            </>
           )}
         </div>
       ))}
@@ -502,6 +588,8 @@ function Card() {
   // The content's own height, which the budget below never changes.
   const body = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState(0);
+  // Past the budget the card scrolls inside; the fade stays until its end.
+  const [atEnd, setAtEnd] = useState(false);
   useLayoutEffect(() => {
     const node = body.current;
     if (!node) return;
@@ -531,7 +619,7 @@ function Card() {
   if (fullscreen && model) {
     const block = typeof full === "number" ? model.blocks[full] : null;
     return (
-      <main className="min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
+      <main className="@container min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
         {block?.kind === "dashboard" && block.console ? (
           <>
             <div className="-mt-1 mb-1 flex justify-end">
@@ -573,8 +661,15 @@ function Card() {
   const sources = footer.map((entry) => entry.source).filter(Boolean).join(" · ");
 
   return (
-    <main className="bg-app text-sm text-fg antialiased">
-      <div className="relative overflow-hidden" style={clipped ? { maxHeight: INLINE_BUDGET - FOOTER_PX } : undefined}>
+    <main className="@container bg-app text-sm text-fg antialiased">
+      <div
+        className={cn("relative", clipped ? "overflow-y-auto overscroll-contain" : "overflow-hidden")}
+        style={clipped ? { maxHeight: INLINE_BUDGET - FOOTER_PX } : undefined}
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          setAtEnd(node.scrollTop + node.clientHeight >= node.scrollHeight - 4);
+        }}
+      >
         <div ref={body} className="px-3.5 pt-3 pb-2.5">
           {title ? <div className="mb-2 text-sm font-semibold text-fg">{title}</div> : null}
           {!model ? (
@@ -583,7 +678,7 @@ function Card() {
             <Blocks blocks={model.blocks} ratel={ratel} openFull={(index) => void openFull(index)} />
           )}
         </div>
-        {clipped ? <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-app" /> : null}
+        {clipped && !atEnd ? <div className="pointer-events-none sticky inset-x-0 bottom-0 -mt-10 h-10 bg-gradient-to-t from-app" /> : null}
       </div>
       {model && (fits || clipped) ? (
         <footer className="flex h-8 items-center justify-between gap-2 border-t border-line pr-1.5 pl-3.5 text-xs text-fg-subtle">

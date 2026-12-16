@@ -5,6 +5,9 @@
  */
 import { type ShownBlock, shapeResult } from "@/lib/mcp/show/show";
 import { okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";
+import type { MetricQuery } from "@/lib/contracts/query";
+import type { MetricChartKind } from "@/lib/views/dashboards/types";
+import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { KINDS } from "../dashboard/fixtures";
 
 const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
@@ -25,7 +28,7 @@ function metric(unit: string, buckets: string[], series: { groups?: string[]; va
     bucket: "day",
     buckets,
     series: series.map(({ groups = [], values }) => ({
-      groups,
+      groups: groups.map((value) => ({ value })),
       total: values.reduce((a, b) => a + b, 0),
       samples: 100,
       values,
@@ -37,10 +40,25 @@ function shaped(
   want: "number" | "chart" | "table",
   title: string,
   result: unknown,
-  extra: { chart?: "spark" | "line" | "bar"; source: string },
+  extra: { chart?: "spark" | "line" | "bar"; source: string; query?: Record<string, unknown> },
 ): ShownBlock {
   const block = shapeResult(want, title, result, { ...extra, href: explore });
   if (!block) throw new Error(`fixture ${title} does not shape`);
+  // The console's own widget, as show_server builds it from query_monitoring's view.
+  if (extra.query && (block.kind === "chart" || block.kind === "table")) {
+    const chart = want === "table" ? "table" : extra.chart === "bar" ? "bar" : "line";
+    const widget =
+      extra.query.kind === "sql"
+        ? { title, query: extra.query, chart }
+        : formWidget(formOf(extra.query as unknown as MetricQuery), chart as MetricChartKind);
+    block.console = {
+      projectId: PROJECT,
+      range: { preset: "exact", from: "2026-12-09T00:00:00.000Z", to: "2026-12-16T00:00:00.000Z" },
+      filters: {},
+      widget: widget as { title: string; query: Record<string, unknown>; chart: string },
+      result,
+    };
+  }
   return block;
 }
 
@@ -86,7 +104,11 @@ const errorSpark = shaped(
   "chart",
   "Failed runs, last 7 days",
   metric("ratio", days(7), [{ values: [0.021, 0.019, 0.024, 0.018, 0.022, 0.081, 0.092] }]),
-  { chart: "spark", source: "Ratel · error_rate, rate" },
+  {
+    chart: "spark",
+    source: "Ratel · error_rate, rate",
+    query: { version: 1, kind: "metric", measures: [{ measure: "error_rate", aggregation: "rate" }], dimensions: [], filters: {} },
+  },
 );
 
 const run: ShownBlock = {
@@ -128,7 +150,15 @@ const byTool = shaped(
     ],
     truncated: false,
   },
-  { source: "Ratel · RQL" },
+  {
+    source: "Ratel · RQL",
+    query: {
+      version: 1,
+      kind: "sql",
+      rqlVersion: 1,
+      text: "select tool, countIf(failed) as failed_runs, avgIf(failed) as error_rate from steps where kind = 'tool' group by tool order by failed_runs desc",
+    },
+  },
 );
 
 const sparkCard = card(
@@ -265,6 +295,33 @@ const fixtures: ViewFixtures = {
   "2c · by tool": tableCard,
   "3 · dashboard": dashboardCard,
   "health": card([health], { blocks: [{ kind: "health" }] }, ["Agent health…"]),
+  "three numbers": card(
+    [
+      cost,
+      errorSpark,
+      shaped("number", "p95 latency, last 7 days", metric("ms", days(7), [{ values: [2100, 2240, 2180, 2300, 2900, 4100, 3800] }]), { source: "Ratel · latency, p95" }),
+    ],
+    { blocks: [{ kind: "number" }, { kind: "chart", chart: "spark" }, { kind: "number" }] },
+    ["Cost…", "Failed runs…", "p95 latency…"],
+    "Support agent, last 7 days",
+  ),
+  "health + three numbers": card(
+    [
+      health,
+      cost,
+      errorSpark,
+      shaped("number", "p95 latency, last 7 days", metric("ms", days(7), [{ values: [2100, 2240, 2180, 2300, 2900, 4100, 3800] }]), { source: "Ratel · latency, p95" }),
+    ],
+    { blocks: [{ kind: "health" }, { kind: "number" }, { kind: "chart", chart: "spark" }, { kind: "number" }] },
+    ["Agent health…", "Cost…", "Failed runs…", "p95 latency…"],
+    "Agent health and the week",
+  ),
+  "health + spark": card(
+    [health, errorSpark],
+    { blocks: [{ kind: "health" }, { kind: "chart", chart: "spark" }] },
+    ["Agent health…", "Failed runs…"],
+    "Agent health and where the errors are",
+  ),
   "worst case": worst,
   "loading (input only)": { tool: "show", input: { blocks: [{ kind: "number" }, { kind: "chart", chart: "spark" }] } },
 };
