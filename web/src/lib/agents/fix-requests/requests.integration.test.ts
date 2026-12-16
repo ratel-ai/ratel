@@ -12,6 +12,7 @@ import type { Fix } from "@/lib/views/fixes/types";
 import { type DecideDeps, decideFixRequest, rejectRequestOfCard } from "./decide";
 import { loadFixFacts, stateOf } from "./inputs";
 import { type ReconcileDeps, reconcileFixRequests } from "./reconcile";
+import type { ReadyDecision } from "./stage";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -43,6 +44,7 @@ const decideOperation = {
 const fix = (id: string, title = "Rewrite lookup_order's description"): Fix =>
   ({
     id,
+    source: "craft",
     aliases: [],
     title,
     short: title,
@@ -73,7 +75,10 @@ function decideDeps(over: Partial<DecideDeps> = {}): DecideDeps {
   };
 }
 
-const reconcile = () => reconcileFixRequests(PROJECT, reconcileDeps());
+/** The tests of an approval stand on a fix that Ratel applies: none of today's sources is one. */
+const reconcile = (ready: ReadyDecision = "approve") =>
+  reconcileFixRequests(PROJECT, { ...reconcileDeps(), readyDecision: () => ready });
+const reconcileLive = () => reconcileFixRequests(PROJECT, reconcileDeps());
 
 async function addEvalRun(fixId: string, verdict: string, status = "completed"): Promise<string> {
   const set = await client.query<{ id: string }>(
@@ -157,6 +162,68 @@ test("a ready fix opens one request and one linked card, however often it runs",
   });
   assert.match(String(card?.title), /^Approve fix: /);
   assert.ok(((card?.evidence ?? []) as unknown[]).length > 0);
+});
+
+test("a ready fix that Ratel does not apply asks for a hand-off: its card asks no approval", async () => {
+  await addEvalRun(FIX_ID, "better");
+  await Promise.all([reconcileLive(), reconcileLive()]);
+  const [request, ...more] = await requests();
+  assert.equal(more.length, 0);
+  assert.equal(request?.decision, "handoff");
+  assert.match(String(request?.question), /coding agent/);
+  const [card] = await cards();
+  assert.equal(request?.card_id, card?.id);
+  assert.equal(card?.dedupe_key, `fix:${FIX_ID}:handoff`);
+  assert.match(String(card?.title), /^Hand off fix: /);
+  assert.doesNotMatch(`${card?.title} ${card?.summary}`, /approve/i);
+  assert.deepEqual(card?.action, {
+    operationId: "decide_fix_request",
+    params: { requestId: request?.id, outcome: "handed_off" },
+  });
+});
+
+test("handing a fix off resolves its request and card once, records who and when, and applies it", async () => {
+  await addEvalRun(FIX_ID, "better");
+  await reconcileLive();
+  const [request] = await requests();
+  const handOff = (actor: typeof ALICE, outcome: "handed_off" | "approved" | "rejected") =>
+    decideFixRequest(
+      { projectId: PROJECT, requestId: String(request?.id), outcome, actor, via: "ui" },
+      decideDeps(),
+    );
+  for (const wrong of ["approved", "rejected"] as const) {
+    const refused = await handOff(ALICE, wrong);
+    assert.ok(!refused.ok && refused.error === "invalid", wrong);
+  }
+  const results = await Promise.all([handOff(ALICE, "handed_off"), handOff(BOB, "handed_off")]);
+  assert.equal(results.filter((result) => result.ok).length, 1);
+  const [row] = await requests();
+  assert.equal(row?.status, "resolved");
+  assert.equal(row?.outcome, "handed_off");
+  assert.ok(row?.decided_by && row?.decided_at);
+  const [card] = await cards();
+  assert.equal(card?.status, "resolved");
+  assert.equal(card?.resolved_by, row?.decided_by);
+
+  assert.equal(stateOf(fix(FIX_ID), await loadFixFacts(PROJECT, db)).stage, "applying");
+  await reconcileLive();
+  assert.equal((await requests()).length, 1);
+});
+
+test("dismissing a hand-off card leaves its request open: a rejection of its card is not the fix's", async () => {
+  await addEvalRun(FIX_ID, "better");
+  await reconcileLive();
+  const [request] = await requests();
+  const rejected = await store.resolve(PROJECT, String(request?.card_id), {
+    type: "reject",
+    by: BOB.id,
+    name: BOB.name,
+    via: "ui",
+    at: new Date(),
+  });
+  assert.ok(rejected.ok);
+  assert.equal(await rejectRequestOfCard(rejected.card, decideDeps()), null);
+  assert.equal((await requests())[0]?.status, "open");
 });
 
 test("approving on the panel resolves the request and its card once; a second decision conflicts", async () => {

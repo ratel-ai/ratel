@@ -79,7 +79,7 @@ export function fixRequestOperations(
       domain: "improvement",
       title: "List fix requests",
       description:
-        "List what fixes ask of a person: each request (approve a ready fix, or give input to a blocked one) with its question, evidence, status and decision. Pass fixId for one fix's open request and decision history. Call decide_fix_request to answer one.",
+        "List what fixes ask of a person: each request (approve a ready fix that Ratel applies, hand a ready fix to your coding agent, or give input to a blocked one) with its question, evidence, status and decision. Pass fixId for one fix's open request and decision history. Call decide_fix_request to answer one.",
       keywords: ["fix requests", "needs you", "approve fix", "pending decisions"],
       scope: "project",
       mutates: false,
@@ -113,7 +113,7 @@ export function fixRequestOperations(
       domain: "writes",
       title: "Decide a fix request",
       description:
-        "Answer a fix's open request: approve or reject a ready fix, or give input to a blocked one (input_given with input, or rejected). The first decision wins; a fix that changed answers conflict. Resolves the request's card too. Approving does not ship the fix: mark_fix_shipped records the release.",
+        "Answer a fix's open request: approve or reject (approve), handed_off once you gave the fix's prompt to a coding agent (handoff), or input_given with input or rejected (input). The first decision wins; a fix that changed answers conflict. Resolves the request's card too. Neither ships the fix: mark_fix_shipped records the release.",
       keywords: ["approve fix", "reject fix", "decide fix request", "give input"],
       scope: "project",
       mutates: true,
@@ -158,7 +158,7 @@ export function fixRequestOperations(
         });
         return {
           data: { request: requestView(result.request) },
-          hint: "get_fix shows the fix's stage now; an approved fix is applying until mark_fix_shipped.",
+          hint: "get_fix shows the fix's stage now; an approved or handed-off fix is applying until mark_fix_shipped.",
         };
       },
     }),

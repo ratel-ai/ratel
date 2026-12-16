@@ -160,7 +160,8 @@ Notes on the files marked owned above, and a few others.
   (`composition.embeddingProvider`), as the Playground route does, instead of a vendor key.
 - `route-handler.test.ts`: the verifier-crash fixture names no vendor.
 - `operations/loop/fix-requests.ts` and `fix-requests.test.ts` (RTL-2302): `list_fix_requests` and
-  `decide_fix_request`, listed only for a caller with `fixRequests` (`fixRequestsForCaller`, the
+  `decide_fix_request` (`approved`, `rejected`, `input_given`, or `handed_off` for a fix handed to a
+  coding agent), listed only for a caller with `fixRequests` (`fixRequestsForCaller`, the
   `fixRequests` assemble option). With the switch on, `list_fixes` and `get_fix` add a fix's
   `stage`, `attention`, `fixKey` and `pendingRequest` (`get_fix` also its `requests`).
 - `operations/loop/index.ts` and `loop.test.ts`: `mark_fix_shipped` loads the task loop's shipment

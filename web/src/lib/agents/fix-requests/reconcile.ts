@@ -4,7 +4,13 @@ import type { getDb } from "@/lib/platform/db/client";
 import type { Fix } from "@/lib/views/fixes/types";
 import { type FixState, loadFixFacts, stateOf } from "./inputs";
 import { type FixRequestRow, fixRequests } from "./schema";
-import { type RequestDecision, type RequestNeed, requestNeed } from "./stage";
+import {
+  type ReadyDecision,
+  type RequestDecision,
+  type RequestNeed,
+  readyDecisionOf,
+  requestNeed,
+} from "./stage";
 
 /**
  * Brings the requests of a project in line with its fixes (RTL-2302), the job
@@ -13,6 +19,8 @@ import { type RequestDecision, type RequestNeed, requestNeed } from "./stage";
  * - `ready` or `blocked`, with no request yet on the fix as it is now: one request opens and one
  *   card is posted, as the Project Agent's (`AgentCardsPort.post`: no daily cap holds it back),
  *   with the dedupe key `fix:<id>:<decision>`, a `fix` visual and the call `decide_fix_request`.
+ *   A ready fix that Ratel applies asks for an approval; any other asks for a hand-off to the
+ *   person's coding agent (`readyDecisionOf`), and its card asks no approval.
  *   A request that a person already decided on this version is not asked again.
  * - an open request whose fix moved (another key) closes as `obsolete`; the new request's card
  *   supersedes its card under the same dedupe key.
@@ -30,13 +38,15 @@ export type ReconcileDeps = {
   loadFixes(projectId: string): Promise<{ open: Fix[]; failed: readonly string[] }>;
   cards: Pick<AgentCardsPort, "post" | "expire">;
   now(): Date;
+  /** What a ready fix asks; `readyDecisionOf` its source by default. */
+  readyDecision?(fix: Fix): ReadyDecision;
 };
 
 export type ReconcileReport = { opened: number; closed: number; posted: number };
 
 type Db = ReturnType<typeof getDb>;
 
-const SEVERITY = { approve: "medium", input: "medium" } as const;
+const SEVERITY = { approve: "medium", input: "medium", handoff: "medium" } as const;
 
 export async function reconcileFixRequests(
   projectId: string,
@@ -69,7 +79,8 @@ async function reconcileFix(
   deps: ReconcileDeps,
   report: ReconcileReport,
 ): Promise<void> {
-  const need = requestNeed(state);
+  const ready = deps.readyDecision ? deps.readyDecision(fix) : readyDecisionOf(fix.source);
+  const need = requestNeed(state, ready);
   let current: FixRequestRow | null = null;
   // The cards of obsolete requests: the new request's card supersedes them, else they expire.
   const obsolete: FixRequestRow[] = [];
@@ -182,32 +193,46 @@ function cardOf(
   decision: RequestDecision,
 ): AgentCardInput {
   const name = fix.title || fix.short;
+  const words = CARD_WORDS[decision];
   // Input is written on the fix's panel: its card says so and holds no call to accept.
   const call =
-    decision === "approve"
-      ? {
+    decision === "input"
+      ? { kind: "notification" as const }
+      : {
           kind: "proposal" as const,
           action: {
             operationId: "decide_fix_request",
-            params: { requestId: request.id, outcome: "approved" },
+            params: {
+              requestId: request.id,
+              outcome: decision === "approve" ? "approved" : "handed_off",
+            },
           },
-        }
-      : { kind: "notification" as const };
+        };
   return {
     projectId,
     ...call,
     severity: SEVERITY[decision],
-    title: clip(decision === "approve" ? `Approve fix: ${name}` : `Fix needs input: ${name}`, 120),
-    summary: clip(
-      `${request.question} ${decision === "approve" ? "Review the fix to read the change and its eval, then approve or reject it." : "Review the fix and give what is missing."}`,
-      600,
-    ),
+    title: clip(`${words.title}: ${name}`, 120),
+    summary: clip(`${request.question} ${words.next}`, 600),
     ...(fix.why ? { why: clip(fix.why, 600) } : {}),
     evidence: (request.evidence as { label: string; value?: string }[]) ?? [],
     visual: [{ type: "fix", fixId: fix.id }],
     dedupeKey: clip(`fix:${fix.id}:${decision}`, 200),
   };
 }
+
+/** The title and the next step of each request's card. */
+const CARD_WORDS: Record<RequestDecision, { title: string; next: string }> = {
+  approve: {
+    title: "Approve fix",
+    next: "Review the fix to read the change and its eval, then approve or reject it.",
+  },
+  handoff: {
+    title: "Hand off fix",
+    next: "Review the fix to read the change and its eval, then copy its prompt for your coding agent.",
+  },
+  input: { title: "Fix needs input", next: "Review the fix and give what is missing." },
+};
 
 /** The source of a fix id: `craft`, `issue`, `rewrite`, `intent` or `session`. */
 function sourceOf(fixId: string): string {

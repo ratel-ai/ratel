@@ -34,6 +34,7 @@ import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { evalHref } from "@/lib/views/eval-gate/view";
 import { type Acted, withActed } from "@/lib/views/fixes/acted";
 import type { FixRef } from "@/lib/views/fixes/archive";
+import { handoffOf } from "@/lib/views/fixes/copy";
 import { FIX_GROUP_TITLES, type FixGroup } from "@/lib/views/fixes/groups";
 import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
 import {
@@ -788,7 +789,11 @@ export function FixesList({
             fix={showing}
             request={
               showingRequest ? (
-                <FixRequestBlock projectId={model.projectId} view={showingRequest} />
+                <FixRequestBlock
+                  projectId={model.projectId}
+                  view={showingRequest}
+                  handoff={handoffOf(showing, model.projectId)}
+                />
               ) : null
             }
             actions={panelActions(showing)}

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type EvalResult, type FixStage, fixStage, requestNeed, type StageInput } from "./stage";
+import {
+  type EvalResult,
+  type FixStage,
+  fixStage,
+  type RequestDecision,
+  readyDecisionOf,
+  requestNeed,
+  type StageInput,
+} from "./stage";
 
 const base: StageInput = {
   archived: false,
@@ -28,7 +36,7 @@ test("a fix with no draft and no eval is drafted and says it is not tested", () 
     result.attention.map((item) => item.code),
     ["not_tested"],
   );
-  assert.equal(requestNeed(result), null);
+  assert.equal(requestNeed(result, "approve"), null);
 });
 
 test("a draft that is being written keeps the fix drafted", () => {
@@ -49,7 +57,7 @@ test("a queued or running eval makes the fix testing", () => {
 test("a fix is ready only when every latest eval says better and none is stale", () => {
   const ready = fixStage({ ...base, evals: [done("better"), { ...done("better"), id: "r2" }] });
   assert.equal(ready.stage, "ready");
-  assert.deepEqual(requestNeed(ready)?.decision, "approve");
+  assert.deepEqual(requestNeed(ready, "approve")?.decision, "approve");
   assert.equal(stageOf({ evals: [done("better"), done("same")] }), "revising");
   assert.equal(stageOf({ evals: [done("better", { stale: true })] }), "drafted");
 });
@@ -68,10 +76,23 @@ test("a worse, same, unreliable or failed eval sends the fix back to revising", 
 test("a fix is blocked when a person must give something: budget, or runs to test on", () => {
   const budget = fixStage({ ...base, draft: { id: "d1", status: "budget_refused" } });
   assert.equal(budget.stage, "blocked");
-  assert.equal(requestNeed(budget)?.decision, "input");
-  assert.match(requestNeed(budget)?.question ?? "", /budget/i);
+  assert.equal(requestNeed(budget, "approve")?.decision, "input");
+  assert.equal(requestNeed(budget, "handoff")?.decision, "input");
+  assert.match(requestNeed(budget, "approve")?.question ?? "", /budget/i);
   assert.equal(stageOf({ evals: [done("too-few")] }), "blocked");
   assert.equal(stageOf({ evals: [done("unsupported")] }), "blocked");
+});
+
+test("a ready fix that Ratel does not apply asks for a hand-off to a coding agent, not an approval", () => {
+  const ready = fixStage({ ...base, evals: [done("better")] });
+  const need = requestNeed(ready, "handoff");
+  assert.equal(need?.decision, "handoff");
+  assert.match(need?.question ?? "", /coding agent/);
+  assert.doesNotMatch(need?.question ?? "", /approve/i);
+  // A fix of any source of today goes to the person's coding agent.
+  for (const source of ["craft", "rewrite", "issue", "intent", "session"]) {
+    assert.equal(readyDecisionOf(source), "handoff", source);
+  }
 });
 
 test("an approved fix is applying until a shipment is recorded, then shipped or measuring", () => {
@@ -81,10 +102,10 @@ test("an approved fix is applying until a shipment is recorded, then shipped or 
 });
 
 test("only applying, shipped and measuring stages need no request; ready and blocked need one", () => {
-  const needs = new Map<FixStage, "approve" | "input" | null>();
+  const needs = new Map<FixStage, RequestDecision | null>();
   for (const input of allInputs()) {
     const result = fixStage(input);
-    const need = requestNeed(result)?.decision ?? null;
+    const need = requestNeed(result, "approve")?.decision ?? null;
     const seen = needs.get(result.stage);
     if (seen !== undefined) assert.equal(need, seen, result.stage);
     needs.set(result.stage, need);

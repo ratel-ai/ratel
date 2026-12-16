@@ -2,6 +2,8 @@
 
 import { Button } from "@ratel/design-system/button";
 import { Textarea } from "@ratel/design-system/input";
+import { toast } from "@ratel/design-system/toast";
+import { useCopyToClipboard } from "@ratel/design-system/use-copy-to-clipboard";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { decideFixRequestAction } from "@/app/(console)/project/[projectId]/improvement/fixes/request-actions";
@@ -12,7 +14,13 @@ import type { FixRequestView, FixStageView } from "@/lib/agents/fix-requests/vie
  * A fix's requests on Improvements (RTL-2302, `fixRequests`): the stage chip of a row, and in the
  * fix's panel the request that waits for a person (its question, evidence and Approve / Reject /
  * Provide input) with the past decisions. The same decision as the fix's card on Overview.
+ *
+ * A ready fix that Ratel does not apply asks for no approval: its one button copies the fix's prompt
+ * for the person's coding agent and records the hand-off (who and when). Its card's Dismiss and
+ * Not now stay the member's own list and leave the request as it is.
  */
+
+type Handoff = { label: string; text: string };
 
 const STAGE_WORDS: Record<FixStage, string | null> = {
   drafted: "Drafting",
@@ -47,14 +55,28 @@ export function FixStageChip({ view }: { view: FixStageView | undefined }) {
 }
 
 /** The top of the fix's panel: what the fix asks of a person now, and what was decided before. */
-export function FixRequestBlock({ projectId, view }: { projectId: string; view: FixStageView }) {
+export function FixRequestBlock({
+  projectId,
+  view,
+  handoff,
+}: {
+  projectId: string;
+  view: FixStageView;
+  /** What a hand-off copies (`handoffOf`). */
+  handoff: Handoff;
+}) {
   const pending = view.pendingRequest;
   const past = view.history.filter((row) => row.status !== "open");
   if (!pending && past.length === 0 && view.attention.length === 0) return null;
   return (
     <section className="flex flex-col gap-3" data-fix-request-block={view.stage}>
       {pending ? (
-        <PendingRequest projectId={projectId} request={pending} fixKey={view.key} />
+        <PendingRequest
+          projectId={projectId}
+          request={pending}
+          fixKey={view.key}
+          handoff={handoff}
+        />
       ) : null}
       {!pending && view.attention.length > 0 ? (
         <ul className="flex flex-col gap-1 text-ui text-fg-muted">
@@ -72,19 +94,22 @@ function PendingRequest({
   projectId,
   request,
   fixKey,
+  handoff,
 }: {
   projectId: string;
   request: FixRequestView;
   /** The fix as this page read it: a fix that moved since answers stale. */
   fixKey: string;
+  handoff: Handoff;
 }) {
   const router = useRouter();
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [giving, setGiving] = useState(false);
   const [input, setInput] = useState("");
+  const { copyToClipboard } = useCopyToClipboard();
 
-  const decide = (outcome: "approved" | "rejected" | "input_given") =>
+  const decide = (outcome: "approved" | "rejected" | "input_given" | "handed_off") =>
     startTransition(async () => {
       setError(null);
       const result = await decideFixRequestAction({
@@ -101,6 +126,47 @@ function PendingRequest({
       }
       router.refresh();
     });
+
+  // The prompt goes to the clipboard first: a hand-off is recorded only once it is copied.
+  const handOff = () =>
+    void copyToClipboard(handoff.text).then((copied) => {
+      if (copied) decide("handed_off");
+      else
+        toast({
+          title: "Couldn't copy the prompt",
+          description: "Your browser blocked the clipboard. Try again.",
+          tone: "danger",
+        });
+    });
+
+  if (request.decision === "handoff") {
+    return (
+      <div
+        className="flex flex-col gap-3 rounded-lg border border-accent/40 bg-accent/5 p-4"
+        data-fix-request={request.id}
+        data-fix-request-handoff=""
+      >
+        <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Needs you</p>
+        <p className="text-sm text-fg">{request.question}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            className="rounded-full"
+            loading={busy}
+            onClick={handOff}
+          >
+            {handoff.label}
+          </Button>
+        </div>
+        {error ? (
+          <p role="alert" className="text-ui text-danger">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -182,6 +248,7 @@ const OUTCOME_WORDS: Record<string, string> = {
   approved: "Approved",
   rejected: "Rejected",
   input_given: "Input given",
+  handed_off: "Handed to a coding agent",
 };
 
 const CLOSE_WORDS: Record<string, string> = {

@@ -139,11 +139,12 @@ export function stateOf(
     draftId: draft?.id ?? null,
   });
   const history = facts.requests.get(fix.id) ?? [];
+  // Approved, or handed to the person's coding agent: either way the fix is applying.
   const approved = history.some(
     (row) =>
-      row.decision === "approve" &&
       row.status === "resolved" &&
-      row.outcome === "approved" &&
+      ((row.decision === "approve" && row.outcome === "approved") ||
+        (row.decision === "handoff" && row.outcome === "handed_off")) &&
       row.fixKey === key,
   );
   const result = fixStage({
