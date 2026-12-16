@@ -68,7 +68,7 @@ export function logStageTransport(
         ? (args.blocks as { kind?: string }[]).map((b) => b.kind).join(",")
         : "";
       tagged(
-        `in tools/call ${name} id ${m.id}${args.stageId ? ` stage ${args.stageId}` : ""}${args.since !== undefined ? ` since ${args.since}` : ""}${args.shownAs ? ` shownAs ${args.shownAs}` : ""}${args.view ? ` view "${args.view}"` : ""}${args.stage ? " stage:true" : ""}${blocks ? ` blocks ${blocks}` : ""}`,
+        `in tools/call ${name} id ${m.id}${args.stageId ? ` stage ${args.stageId}` : ""}${args.since !== undefined ? ` since ${args.since}` : ""}${args.shownAs ? ` shownAs ${args.shownAs}` : ""}${args.inView !== undefined ? ` inView ${args.inView}` : ""}${args.viewId ? ` viewId ${String(args.viewId).slice(0, 4)}` : ""}${args.view ? ` view "${args.view}"` : ""}${args.stage ? " stage:true" : ""}${blocks ? ` blocks ${blocks}` : ""}`,
       );
     } else if (m.method) {
       tagged(`in ${m.method}${m.id !== undefined ? ` id ${m.id}` : ""}`);
@@ -106,6 +106,7 @@ export function logStageTransport(
             : "",
         data?.changed !== undefined ? `changed ${data.changed}` : "",
         data?.watched !== undefined ? `watched ${data.watched}` : "",
+        data?.applied !== undefined ? `applied ${data.applied} reason ${data.reason} views ${data.views}` : "",
         name === "stage_set" && data ? `shownAs ${data.shownAs ?? "none"}` : "",
         name === "stage_set" && data ? `lastSeenAgoMs ${data.lastSeenAgoMs ?? "none"}` : "",
       ].filter(Boolean);

@@ -974,9 +974,27 @@ function useStagePoll(
   const mode = useRef(ratel.displayMode);
   mode.current = ratel.displayMode;
   const [status, setStatus] = useState<PollStatus>({ polling: false, calls: 0, last: "no stage_get yet" });
-  // A change of display mode is reported at once, not at the next tick.
+  // A change of display mode, or of being on screen, is reported at once, not at the next tick.
   const nudge = useRef<() => void>(() => undefined);
   useEffect(() => nudge.current(), [ratel.displayMode]);
+  // This card's own id: a stage can have several cards, each reporting where it is.
+  const viewId = useRef(Math.random().toString(36).slice(2, 10));
+  // On screen: a quarter of the card (or 120 px) in the viewport, as the host page scrolls.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const now = entry.isIntersecting && (entry.intersectionRatio >= 0.25 || entry.intersectionRect.height >= 120);
+        if (now === onScreen.current) return;
+        onScreen.current = now;
+        nudge.current();
+      },
+      { threshold: [0, 0.1, 0.25, 0.5, 1] },
+    );
+    observer.observe(document.body);
+    return () => observer.disconnect();
+  }, []);
   const id = stage?.id;
   const { callTool } = ratel;
   useEffect(() => {
@@ -992,6 +1010,8 @@ function useStagePoll(
       if (stopped) return;
       if (document.visibilityState !== "visible") {
         setStatus((current) => ({ ...current, polling: false, last: `paused: document ${document.visibilityState}` }));
+        // One last report before the pause, so the server knows nobody sees this card.
+        void callTool("stage_get", { stageId: id, since: version.current, viewId: viewId.current, inView: false }).catch(() => undefined);
         return;
       }
       setStatus((current) => ({ ...current, polling: true }));
@@ -1004,6 +1024,8 @@ function useStagePoll(
           stageId: id,
           since: version.current,
           view: where,
+          viewId: viewId.current,
+          inView: onScreen.current && document.visibilityState === "visible",
           ...(SHOWN_AS.includes(mode.current as never) ? { shownAs: mode.current } : {}),
         });
       } catch (cause) {
@@ -1027,6 +1049,7 @@ function useStagePoll(
     };
     const wake = () => {
       if (document.visibilityState === "visible" && timer === null) void tick();
+      else if (document.visibilityState !== "visible") nudge.current();
     };
     let busy = false;
     nudge.current = () => {

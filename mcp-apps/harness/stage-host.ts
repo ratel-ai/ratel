@@ -359,6 +359,19 @@ button.onclick = async () => {
   );
   // Only a tool bound to a view draws a card: show is, stage_set is not.
   if (request.tool === "show" && !result.isError) await mountCard(request, result);
+  const decided = (result.structuredContent as { data?: { applied?: boolean; reason?: string; views?: string } } | undefined)?.data;
+  if (request.tool === "stage_set" && decided?.applied !== undefined)
+    chat.append(el("p", "decision", `decision: ${decided.applied ? "edit" : "new card"} (${decided.reason}; views ${decided.views})`));
+  // The server did not change a card the person cannot see: as a model would, continue the
+  // stage in a new card with show and the same stageId, title and blocks.
+  const applied = (result.structuredContent as { data?: { applied?: boolean } } | undefined)?.data?.applied;
+  if (request.tool === "stage_set" && applied === false) {
+    const { change: _change, ...rest } = args;
+    const again: Request = { user: request.user, tool: "show", args: rest };
+    const drawn = await callServer("show", rest);
+    chat.append(el("pre", "tool", `show(${JSON.stringify(rest).slice(0, 140)}…)\n\n${textOf(drawn)}`));
+    if (!drawn.isError) await mountCard(again, drawn);
+  }
   chat.scrollTop = chat.scrollHeight;
 };
 label();

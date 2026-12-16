@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { STAGE_SEEN_MS, StageStore } from "@/lib/mcp/show/stage";
+import { STAGE_JUST_DRAWN_MS, STAGE_SEEN_MS, StageStore } from "@/lib/mcp/show/stage";
 
 const content = { title: null, blocks: [], lines: [] };
 
@@ -44,4 +44,34 @@ test("set stores the model's line on what changed, and clears it when absent", (
   assert.equal(stages.get(stage.id, "p")?.change, "Now split by model");
   stages.set(stage.id, "p", content);
   assert.equal(stages.get(stage.id, "p")?.change, null);
+});
+
+test("a stage is seen when one of its views is open in the panel or on screen inline", () => {
+  let now = 0;
+  const stages = new StageStore(() => now);
+  const stage = stages.open("p", content);
+  now = STAGE_JUST_DRAWN_MS + 1;
+  // Nobody has read it since it was drawn: a new card.
+  assert.deepEqual(stages.decide(stage), { edit: false, reason: "nobody_watching" });
+
+  stages.seen(stage, "fullscreen", { viewId: "a", inView: true });
+  assert.deepEqual(stages.decide(stage), { edit: true, reason: "panel_open" });
+
+  stages.seen(stage, "inline", { viewId: "a", inView: false });
+  assert.deepEqual(stages.decide(stage), { edit: false, reason: "not_in_view" });
+
+  // A second card of the same stage, on screen, is enough.
+  stages.seen(stage, "inline", { viewId: "b", inView: true });
+  assert.deepEqual(stages.decide(stage), { edit: true, reason: "on_screen" });
+
+  now += STAGE_SEEN_MS + 1;
+  assert.deepEqual(stages.decide(stage), { edit: false, reason: "nobody_watching" });
+});
+
+test("a card just drawn counts as seen before its view has read it", () => {
+  let now = 0;
+  const stages = new StageStore(() => now);
+  const stage = stages.open("p", content);
+  now = STAGE_JUST_DRAWN_MS;
+  assert.deepEqual(stages.decide(stage), { edit: true, reason: "just_drawn" });
 });

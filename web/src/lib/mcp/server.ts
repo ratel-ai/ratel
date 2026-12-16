@@ -29,11 +29,14 @@ import {
   STAGE_SHOW_DESCRIPTION,
   STAGE_SHOW_PARAM,
   type StageStore,
+  STAGE_CONTINUE_PARAM,
   stageGetParams,
+  stageNotAppliedText,
   stageOpenedText,
   stageSetParams,
   stageSetText,
   stageView,
+  viewsLine,
 } from "@/lib/mcp/show/stage";
 import { stageMeta, toolStage } from "@/lib/mcp/stages";
 import { productName, productSlug } from "@/lib/platform/product-name";
@@ -334,7 +337,7 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
 /** PROTOTYPE: the `show` tool (lib/mcp/show/show.ts): each block read through dispatch, as the caller. */
 function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void {
   const stages = deps.stages;
-  const params = stages ? showParams.extend({ stage: STAGE_SHOW_PARAM }) : showParams;
+  const params = stages ? showParams.extend({ stage: STAGE_SHOW_PARAM, stageId: STAGE_CONTINUE_PARAM }) : showParams;
   const projectOf = (given: string | undefined) =>
     given ?? (deps.auth as { projectId?: string }).projectId ?? "";
   const callerFor =
@@ -361,21 +364,21 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
       const parsed = params.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const projectId = projectOf(parsed.data.projectId);
-      const asStage = stages !== undefined && (parsed.data as { stage?: boolean }).stage === true;
+      const continued = stages ? (parsed.data as { stageId?: string }).stageId : undefined;
+      if (continued && !stages?.get(continued, projectId)) return noStage(continued);
+      const asStage = stages !== undefined && ((parsed.data as { stage?: boolean }).stage === true || continued !== undefined);
       return withBlockErrors(async () => {
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
+        const content = { title: parsed.data.title ?? null, blocks: outcome.blocks, lines: outcome.lines };
         // Each card is a stage (a fullscreen host can pin any card); only stage:true says so to the model.
-        const stage = stages?.open(projectId, {
-          title: parsed.data.title ?? null,
-          blocks: outcome.blocks,
-          lines: outcome.lines,
-        });
+        // With stageId, the new card continues that stage: its next version, drawn anew in the chat.
+        const stage = continued ? (stages?.redraw(continued, projectId, content) ?? undefined) : stages?.open(projectId, content);
         const body = {
           ok: true,
           data: {
             title: parsed.data.title ?? null,
             summary: outcome.lines,
-            ...(asStage && stage ? { stageId: stage.id } : {}),
+            ...(asStage && stage ? { stageId: stage.id, version: stage.version } : {}),
           },
         };
         return {
@@ -416,7 +419,24 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
       const parsed = stageSetParams.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const projectId = projectOf(parsed.data.projectId);
-      if (!stages.get(parsed.data.stageId, projectId)) return noStage(parsed.data.stageId);
+      const current = stages.get(parsed.data.stageId, projectId);
+      if (!current) return noStage(parsed.data.stageId);
+      // One decision, the server's: change the card only where the person sees it.
+      const decision = stages.decide(current);
+      if (!decision.edit)
+        return {
+          content: [{ type: "text" as const, text: stageNotAppliedText(current, decision) }],
+          structuredContent: {
+            ok: true,
+            data: {
+              applied: false,
+              reason: decision.reason,
+              stageId: current.id,
+              version: current.version,
+              views: viewsLine(current, Date.now()),
+            },
+          },
+        };
       return withBlockErrors(async () => {
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
         const stage = stages.set(parsed.data.stageId, projectId, {
@@ -431,7 +451,15 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
           content: [{ type: "text" as const, text: stageSetText(stage, presence) }],
           structuredContent: {
             ok: true,
-            data: { stageId: stage.id, version: stage.version, ...presence, summary: outcome.lines },
+            data: {
+              applied: true,
+              reason: decision.reason,
+              stageId: stage.id,
+              version: stage.version,
+              ...presence,
+              views: viewsLine(stage, Date.now()),
+              summary: outcome.lines,
+            },
           },
         };
       });
@@ -452,7 +480,11 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
       if (!parsed.success) return invalidBlocks(parsed.error);
       const stage = stages.get(parsed.data.stageId, projectOf(parsed.data.projectId));
       if (!stage) return noStage(parsed.data.stageId);
-      stages.seen(stage, parsed.data.shownAs);
+      stages.seen(
+        stage,
+        parsed.data.shownAs,
+        parsed.data.viewId ? { viewId: parsed.data.viewId, inView: parsed.data.inView ?? true } : undefined,
+      );
       const changed = stage.version > (parsed.data.since ?? 0);
       return {
         content: [

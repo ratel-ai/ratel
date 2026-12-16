@@ -21,6 +21,8 @@ export const STAGE_GET_TOOL = "stage_get";
 
 /** After this long without a read from a view, the stage counts as nobody watching. */
 export const STAGE_SEEN_MS = 60_000;
+/** A card drawn this recently counts as seen until its view first reads it. */
+export const STAGE_JUST_DRAWN_MS = 20_000;
 const MAX_STAGES = 50;
 
 export const STAGE_SHOW_PARAM = z
@@ -30,10 +32,16 @@ export const STAGE_SHOW_PARAM = z
     "Make the card live: it stays where it is and changes in place at each stage_set. Use it when the person asks to keep something in view or to follow figures while you talk.",
   );
 
-export const STAGE_SHOW_DESCRIPTION = `With stage:true the card is live: for each later request about it, change it with stage_set, never with another show. The person can expand it into the side panel; it changes there too.`;
+export const STAGE_SHOW_DESCRIPTION = `With stage:true the card is live: for each later request about it, change it with stage_set. When stage_set answers applied:false (the card is out of the person's sight), call show with that stageId instead: a new card in the chat continues the same live card. The person can expand it into the side panel; it changes there too.`;
+
+export const STAGE_CONTINUE_PARAM = z
+  .string()
+  .max(32)
+  .optional()
+  .describe("Continue this live card in a new card, after stage_set answered applied:false. The new card becomes the live one.");
 
 export const STAGE_SET_TITLE = "Change the live card";
-export const STAGE_SET_DESCRIPTION = `Changes what a live Ratel card (opened by show with stage:true) shows: its title and its blocks, the same blocks as show, up to 6. The card changes in place, in the chat or in the side panel where the person expanded it, and no new card appears. Use it for each later request while the person follows that card; use show only for a new card. The result says where the card is shown (shownAs) and how long ago its view last read it.`;
+export const STAGE_SET_DESCRIPTION = `Changes what a live Ratel card (opened by show with stage:true) shows: its title and its blocks, the same blocks as show, up to 6. The card changes in place, in the chat or in the side panel where the person expanded it, and no new card appears. Use it for each later request while the person follows that card. The server changes the card only where the person sees it (open in the side panel, or on screen in the chat); otherwise it answers applied:false and you call show with the same stageId, title and blocks, which draws a new card that continues it.`;
 
 export const STAGE_GET_TITLE = "Read the live card";
 export const STAGE_GET_DESCRIPTION = `Only the live card's view calls this: the stage's current blocks, when its version moved past since.`;
@@ -85,6 +93,11 @@ export const stageGetParams = z.object({
     .enum(SHOWN_AS)
     .optional()
     .describe("The view's display mode, from the host context."),
+  viewId: z.string().max(40).optional().describe("One card's own id: a stage can have several cards."),
+  inView: z
+    .boolean()
+    .optional()
+    .describe("Whether the card is on screen: in the viewport and the page visible."),
   since: z
     .number()
     .int()
@@ -108,6 +121,16 @@ export interface Stage {
   seenAt: number | null;
   /** Where the view was shown at its last read that named it, or null. */
   shownAs: ShownAs | null;
+  /** When the stage was last drawn as a new card (show). */
+  drawnAt: number;
+  /** Each card's last report, by its view id. */
+  views: Map<string, { at: number; shownAs: ShownAs | null; inView: boolean }>;
+}
+
+/** Edit the card the person sees, or draw a new one; the reason names the state read. */
+export interface StageDecision {
+  edit: boolean;
+  reason: "panel_open" | "on_screen" | "just_drawn" | "not_in_view" | "nobody_watching";
 }
 
 /** What stage_set says about who sees the stage. */
@@ -136,6 +159,8 @@ export class StageStore {
       updatedAt: this.clock(),
       seenAt: null,
       shownAs: null,
+      drawnAt: this.clock(),
+      views: new Map(),
     };
     this.stages.set(id, stage);
     // The oldest go first: a Map keeps its insertion order.
@@ -164,10 +189,37 @@ export class StageStore {
     return stage;
   }
 
-  /** A read by the open view; a read without a mode keeps the last one. */
-  seen(stage: Stage, shownAs?: ShownAs): void {
+  /** A read by an open view; a read without a mode keeps the last one. */
+  seen(stage: Stage, shownAs?: ShownAs, report?: { viewId: string; inView: boolean }): void {
     stage.seenAt = this.clock();
     if (shownAs) stage.shownAs = shownAs;
+    if (report) {
+      stage.views.set(report.viewId, { at: this.clock(), shownAs: shownAs ?? null, inView: report.inView });
+      // Cards that stopped reading long ago are gone.
+      for (const [id, view] of stage.views) if (this.clock() - view.at > STAGE_SEEN_MS) stage.views.delete(id);
+    }
+  }
+
+  /** The stage drawn again as a new card in the chat, with a new version. */
+  redraw(id: string, projectId: string, content: Pick<Stage, "title" | "blocks" | "lines"> & { change?: string | null }): Stage | null {
+    const stage = this.set(id, projectId, content);
+    if (stage) stage.drawnAt = this.clock();
+    return stage;
+  }
+
+  /**
+   * Whether a change goes to the card the person sees (stage_set edits it) or to a new card in
+   * the chat (show with the stageId). Seen: a card open in the panel, or inline and on screen,
+   * in the last minute; or a card drawn moments ago that has not read yet.
+   */
+  decide(stage: Stage): StageDecision {
+    const now = this.clock();
+    const fresh = [...stage.views.values()].filter((view) => now - view.at <= STAGE_SEEN_MS);
+    if (fresh.some((view) => view.shownAs === "fullscreen" || view.shownAs === "pip")) return { edit: true, reason: "panel_open" };
+    if (fresh.some((view) => view.inView)) return { edit: true, reason: "on_screen" };
+    const readSinceDrawn = fresh.some((view) => view.at >= stage.drawnAt);
+    if (!readSinceDrawn && now - stage.drawnAt <= STAGE_JUST_DRAWN_MS) return { edit: true, reason: "just_drawn" };
+    return fresh.length > 0 ? { edit: false, reason: "not_in_view" } : { edit: false, reason: "nobody_watching" };
   }
 
   /** Whether a view read the stage lately, where it was shown, and how long ago. */
@@ -180,9 +232,9 @@ export class StageStore {
 /** The text of the show call that opened a stage. */
 export function stageOpenedText(stage: Stage): string {
   return [
-    `The person now sees a live Ratel card, stage ${stage.id}${stage.title ? ` "${stage.title}"` : ""}, right above your next sentence. It shows these figures; explain what they mean, do not repeat them:`,
+    `The person now sees a live Ratel card, stage ${stage.id}${stage.version > 1 ? ` (continued in a new card, version ${stage.version})` : ""}${stage.title ? ` "${stage.title}"` : ""}, right above your next sentence. It shows these figures; explain what they mean, do not repeat them:`,
     ...stage.lines.map((line) => `- ${line}`),
-    `The card stays live: for each later request about it, call ${STAGE_SET_TOOL} with stageId "${stage.id}" and it changes in place, in the chat or in the side panel if the person expands it (⤢). Do not call show again for it.`,
+    `The card stays live: for each later request about it, call ${STAGE_SET_TOOL} with stageId "${stage.id}" and it changes in place while the person sees it; when stage_set answers applied:false, call show with stageId "${stage.id}" to continue it in a new card.`,
   ].join("\n");
 }
 
@@ -197,6 +249,24 @@ export function stageSetText(stage: Stage, presence: StagePresence): string {
         : "";
   const head = `The live card (stage ${stage.id}) now shows${stage.title ? ` "${stage.title}"` : ""}, changed in place; no new card appeared.${where} It shows these figures; explain what they mean, do not repeat them:`;
   return [head, ...stage.lines.map((line) => `- ${line}`)].join("\n");
+}
+
+/** The text of a stage_set the server did not apply: the person would not see the card change. */
+export function stageNotAppliedText(stage: Stage, decision: StageDecision): string {
+  const why =
+    decision.reason === "not_in_view"
+      ? "the card is in the chat but out of the person's sight"
+      : "nobody has looked at the card in the last minute";
+  return `Not applied: ${why}. Call show with stageId "${stage.id}" and the same title and blocks: a new card in the chat continues this live card, and the old one shows the same content if the person scrolls back to it.`;
+}
+
+/** A short line of each card's last report, for the log. */
+export function viewsLine(stage: Stage, now: number): string {
+  return (
+    [...stage.views.entries()]
+      .map(([id, view]) => `${id.slice(0, 4)}:${view.shownAs ?? "?"}${view.inView ? "+" : "-"}${Math.round((now - view.at) / 1000)}s`)
+      .join(",") || "none"
+  );
 }
 
 /** The model the view reads, in `_meta["sh.ratel/view"]`. */
