@@ -30,6 +30,19 @@ export type PromptFixFacts = {
   blockedReason: string | null;
   /** The draft was refused by the daily model budget. */
   budgetRefused: boolean;
+  /**
+   * What a sandbox test of the change pins (RTL-2304): a Catalog prompt's base version and its
+   * candidate. Null when the change cannot be tested that way (a prompt in code, no candidate, a
+   * change that is published, applying or blocked, or a base that is no longer live).
+   */
+  testable: {
+    promptId: string;
+    promptName: string;
+    baseVersion: number;
+    baseLabel: string;
+    candidateId: string;
+    candidateLabel: string;
+  } | null;
 };
 
 const AS_FIX: ReadonlySet<string> = new Set([
@@ -80,6 +93,20 @@ function factsOf(row: ShownProposal): PromptFixFacts {
     blockedReason:
       row.status === "blocked" ? (row.blockedReason ?? "The change is blocked.") : null,
     budgetRefused: row.status === "budget_refused",
+    testable: testableOf(row),
+  };
+}
+
+function testableOf(row: ShownProposal): PromptFixFacts["testable"] {
+  if (row.target !== "catalog" || row.status !== "ready" || baseMoved(row)) return null;
+  if (!row.promptId || !row.candidateId || !/^\d+$/.test(row.baseVersion)) return null;
+  return {
+    promptId: row.promptId,
+    promptName: row.promptName,
+    baseVersion: Number(row.baseVersion),
+    baseLabel: `v${row.baseVersion}`,
+    candidateId: row.candidateId,
+    candidateLabel: `candidate on v${row.baseVersion}`,
   };
 }
 

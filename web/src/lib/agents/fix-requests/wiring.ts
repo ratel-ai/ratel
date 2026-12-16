@@ -4,6 +4,7 @@ import { slackSyncDeps } from "@/lib/agents/slack/synced-store";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
+import { autoTestFixes, liveFixTestDeps } from "@/lib/views/fix-tests/wiring";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { DecideDeps } from "./decide";
 import { loadFixFacts, stateOf } from "./inputs";
@@ -27,6 +28,8 @@ export function liveReconcileDeps(): ReconcileDeps {
     },
     cards: createAgentCardsService(),
     now: () => new Date(),
+    // RTL-2304: a prompt edit is tested in its sandbox eval before a person is asked.
+    autoTest: (projectId, subjects) => autoTestFixes(projectId, subjects, liveFixTestDeps(db)),
   };
 }
 

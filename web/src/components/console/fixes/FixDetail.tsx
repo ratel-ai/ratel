@@ -39,6 +39,7 @@ export function FixDetail({
   projectId,
   gate,
   request,
+  test,
   shipped = null,
   proven = false,
 }: {
@@ -48,6 +49,8 @@ export function FixDetail({
   gate?: ReactNode;
   /** What the fix asks of a person now and its past decisions (`fixRequests`), at the top. */
   request?: ReactNode;
+  /** A prompt edit's sandbox test (RTL-2304): test results, apart from the live metrics. */
+  test?: ReactNode;
   /**
    * Proven fixes (`sessionIssues`): the fix's title first and its effect under the actions, the
    * instructions for a coding agent shown in a box with their copy button, the issues'
@@ -78,6 +81,7 @@ export function FixDetail({
         <MeasuredSection measured={detail.measured} />
       ) : null}
       {gate ?? null}
+      {test ?? null}
       <AffectsLinks subject={fix.subject} />
       {detail.source === "rewrite" ? (
         <BeforeAfter detail={detail} applied={fix.status === "applied"} />

@@ -1688,3 +1688,37 @@ test("list_fixes returns the Fixes page's savings scaled to the period, and each
     "a failed read costs the badge, never the tool",
   );
 });
+
+test("get_fix returns the fix's sandbox test apart from its stage; list_fixes leaves it out (RTL-2304)", async () => {
+  const testView = {
+    state: "done",
+    passed: false,
+    gates: [{ code: "regressions", ok: false, text: "1 case regressed: refund twice." }],
+    nextAction: "Revise the change so that the regressed cases pass again.",
+  };
+  const fixStages: LoopOperationDeps["fixStages"] = async (_projectId, fixes) =>
+    Object.fromEntries(
+      fixes.map((one) => [
+        one.id,
+        {
+          stage: "revising",
+          attention: [{ code: "test_regressed", text: "1 case regressed: refund twice." }],
+          key: "k1",
+          pendingRequest: null,
+          history: [],
+          test: testView as never,
+        },
+      ]),
+    );
+  const one = data<{ fix: { stage: string; attention: string[]; test: unknown } }>(
+    await run("get_fix", { fixId: fix.id }, [], { fixStages }),
+  );
+  assert.equal(one.fix.stage, "revising");
+  assert.deepEqual(one.fix.attention, ["1 case regressed: refund twice."]);
+  assert.deepEqual(one.fix.test, testView);
+  const listed = data<{ fixes: Record<string, unknown>[] }>(
+    await run("list_fixes", {}, [], { fixStages }),
+  );
+  assert.equal(listed.fixes[0]?.stage, "revising");
+  assert.equal("test" in (listed.fixes[0] ?? {}), false);
+});

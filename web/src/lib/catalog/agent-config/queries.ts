@@ -607,6 +607,44 @@ export async function publishedConfig(
   };
 }
 
+/**
+ * The pinned prompt versions of a sandbox run (RTL-2304), as the SDK gets them: each pin names a
+ * prompt by its name and one of its history rows (a version or a candidate) by id. A pin resolves
+ * only to a row of this project with that name; `missing` names each pin that does not. A
+ * candidate keeps the version it was made from as its wire version.
+ */
+export async function pinnedPrompts(
+  projectId: string,
+  pins: Record<string, string>,
+  db: AgentConfigDb = getDb(),
+): Promise<
+  | { ok: true; prompts: { versionId: string; prompt: WirePrompt }[] }
+  | { ok: false; missing: string[] }
+> {
+  const ids = [...new Set(Object.values(pins))].filter((id) => UUID.test(id));
+  const rows = ids.length
+    ? await db
+        .select()
+        .from(promptVersions)
+        .where(and(eq(promptVersions.projectId, projectId), inArray(promptVersions.id, ids)))
+    : [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const missing: string[] = [];
+  const served: { versionId: string; prompt: WirePrompt }[] = [];
+  for (const [name, versionId] of Object.entries(pins)) {
+    const row = byId.get(versionId);
+    const version = row?.version ?? row?.baseVersion ?? null;
+    if (!row || row.name !== name || version === null) {
+      missing.push(name);
+      continue;
+    }
+    served.push({ versionId, prompt: toWirePrompt({ ...row, version }) });
+  }
+  return missing.length ? { ok: false, missing } : { ok: true, prompts: served };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** A duplicate live name is the caller's to fix (409), not a server error. */
 async function nameGuarded<T>(write: () => Promise<MutationResult<T>>): Promise<MutationResult<T>> {
   try {

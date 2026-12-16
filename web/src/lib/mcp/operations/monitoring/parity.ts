@@ -318,6 +318,10 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "open_prompt_edit_pull_request",
   "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#redraftPromptEditAction":
     "propose_prompt_edits",
+  // RTL-2304: the Test button of a prompt edit's panel.
+  "lib/agents/fix-requests/prompt-edit-actions.ts#testPromptEditAsMember": "test_fix",
+  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#testPromptEditAction":
+    "test_fix",
   "lib/agents/slack/actions.ts#readCardChannel": "get_agent_slack_channel",
   "lib/agents/slack/actions.ts#setCardChannel": "set_agent_slack_channel",
   "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#readCardChannelAction":
