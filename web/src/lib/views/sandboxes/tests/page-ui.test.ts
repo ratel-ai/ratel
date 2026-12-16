@@ -540,12 +540,17 @@ test("the rail shows Sandboxes with the flag on only, at the list address", asyn
   assert.equal(entry?.href, "/project/p1/sandboxes");
 });
 
-test("a version is named by its pull request, then its commit, in the Playground and Versions", () => {
+test("a version is named by its branch and pull request number, then its commit, in the Playground and Versions", () => {
   const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
   const versions = [version({ origin }), version({ id: "77777777-7777-4777-8777-777777777777" })];
   for (const section of ["playground", "versions"] as const) {
     const text = visibleText(html({ versions }, section));
-    assert.ok(text.includes("#123 Fix refunds"), `${section}: names the pull request`);
+    assert.ok(text.includes("fix/refunds"), `${section}: names the branch`);
+    assert.ok(text.includes("#123"), `${section}: names the pull request`);
+    assert.ok(
+      !text.includes("Fix refunds"),
+      `${section}: keeps the pull request title in the tooltip`,
+    );
     assert.ok(text.includes(COMMIT.slice(0, 7)), `${section}: keeps the commit`);
   }
 });

@@ -1,13 +1,53 @@
 import { cn } from "@ratel/design-system/cn";
 import { type VersionLabelInput, versionLabel } from "@/lib/views/sandboxes/version-label";
+import { VersionIcon } from "./VersionIcon";
 
 /**
- * The name of a version on one line: its pull request or branch, then its short commit (a star for
- * uncommitted changes); else the commit or the id. A long name truncates; the tooltip has it all.
- * The version picker and list, the Playground lanes and replies use it. `withId` adds the short
- * version id: a list shows it always, a chip when its name repeats in the list.
+ * The name of a version on one line, after a GitHub icon: its branch with the number of its pull
+ * request (`fix/refunds (#123)`), a pull request with no known branch (`#123`), a branch, else the
+ * commit (muted) or the id. Then its short commit (a star for uncommitted changes) and, with
+ * `withId`, its short version id, both small and faint. A long name truncates; the tooltip has it
+ * all, with the pull request title. `commit={false}` leaves the commit and id out, for a row that
+ * shows them on its right (`VersionCommit`). The version picker and list, the Playground lanes and
+ * replies use it. A list shows the id always, a chip when its name repeats in the list.
  */
 export function VersionName({
+  version,
+  withId = false,
+  commit = true,
+  className,
+}: {
+  version: VersionLabelInput;
+  withId?: boolean;
+  commit?: boolean;
+  className?: string;
+}) {
+  const label = versionLabel(version, { withId });
+  return (
+    <span className={cn("flex min-w-0 items-baseline gap-1.5", className)} title={label.title}>
+      <VersionIcon kind={label.kind} />
+      <span
+        className={cn(
+          "truncate",
+          label.kind === "pull_request" ? "text-fg" : "font-mono",
+          label.kind === "branch" && "text-fg",
+          (label.kind === "commit" || label.kind === "id") && "text-fg-muted",
+        )}
+      >
+        {label.primary}
+      </span>
+      {label.pullRequest ? (
+        <span className="shrink-0 text-fg-muted">
+          (<b className="font-semibold text-fg">#{label.pullRequest}</b>)
+        </span>
+      ) : null}
+      {commit ? <VersionCommit version={version} withId={withId} /> : null}
+    </span>
+  );
+}
+
+/** The short commit and, with `withId`, the short version id of a version: small, faint, mono. */
+export function VersionCommit({
   version,
   withId = false,
   className,
@@ -16,16 +56,17 @@ export function VersionName({
   withId?: boolean;
   className?: string;
 }) {
-  const label = versionLabel(version, { withId });
+  const { secondary, id } = versionLabel(version, { withId });
+  if (!secondary && !id) return null;
   return (
-    <span className={cn("flex min-w-0 items-baseline gap-1.5", className)} title={label.title}>
-      <span className={cn("truncate text-fg", label.kind !== "pull_request" && "font-mono")}>
-        {label.primary}
-      </span>
-      {label.secondary ? (
-        <span className="shrink-0 font-mono text-fg-subtle">{label.secondary}</span>
-      ) : null}
-      {label.id ? <span className="shrink-0 font-mono text-fg-faint">{label.id}</span> : null}
+    <span
+      className={cn(
+        "flex shrink-0 items-baseline gap-1.5 font-mono text-[11px] text-fg-faint",
+        className,
+      )}
+    >
+      {secondary ? <span>{secondary}</span> : null}
+      {id ? <span>{id}</span> : null}
     </span>
   );
 }

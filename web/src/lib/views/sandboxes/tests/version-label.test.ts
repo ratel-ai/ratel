@@ -14,28 +14,49 @@ const origin = (over: Partial<NonNullable<VersionLabelInput["origin"]>> = {}) =>
   ...over,
 });
 
-test("a pull request with its title names the version; the short commit comes second", () => {
+test("a branch with a pull request names the version by its branch, then the pull request number", () => {
   const label = of({
     origin: origin({ branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" }),
   });
-  assert.equal(label.primary, "#123 Fix refunds");
-  assert.equal(label.kind, "pull_request");
+  assert.equal(label.primary, "fix/refunds");
+  assert.equal(label.kind, "branch");
+  assert.equal(label.pullRequest, 123);
   assert.equal(label.secondary, "37c84fb");
-  assert.equal(label.text, "#123 Fix refunds (37c84fb)");
+  assert.equal(label.text, "fix/refunds (#123 Fix refunds), 37c84fb");
   assert.equal(label.title, "#123 Fix refunds · fix/refunds · 37c84fb · version 7c720893");
 });
 
-test("with no pull request title, a branch names the version, then a bare pull request number", () => {
-  const branch = of({ origin: origin({ branch: "main", pullRequest: 9 }) });
-  assert.deepEqual([branch.primary, branch.kind, branch.secondary], ["main", "branch", "37c84fb"]);
-  assert.equal(branch.title, "main · #9 · 37c84fb · version 7c720893");
-  const number = of({ origin: origin({ pullRequest: 9 }) });
-  assert.deepEqual([number.primary, number.secondary], ["#9", "37c84fb"]);
+test("a pull request with no known branch names the version by its number; its title stays in the tooltip", () => {
+  const label = of({ origin: origin({ pullRequest: 9, pullRequestTitle: "Fix X" }) });
+  assert.deepEqual(
+    [label.primary, label.kind, label.pullRequest, label.secondary],
+    ["#9", "pull_request", null, "37c84fb"],
+  );
+  assert.equal(label.text, "#9 Fix X, 37c84fb");
+  assert.equal(label.title, "#9 Fix X · 37c84fb · version 7c720893");
+  const bare = of({ origin: origin({ pullRequest: 9 }) });
+  assert.deepEqual([bare.primary, bare.text], ["#9", "#9, 37c84fb"]);
+});
+
+test("a branch alone names the version", () => {
+  const label = of({ origin: origin({ branch: "main" }) });
+  assert.deepEqual(
+    [label.primary, label.kind, label.pullRequest, label.secondary],
+    ["main", "branch", null, "37c84fb"],
+  );
+  assert.equal(label.text, "main, 37c84fb");
+  assert.equal(label.title, "main · 37c84fb · version 7c720893");
+  const titleless = of({ origin: origin({ branch: "main", pullRequest: 9 }) });
+  assert.equal(titleless.text, "main (#9), 37c84fb");
+  assert.equal(titleless.title, "#9 · main · 37c84fb · version 7c720893");
 });
 
 test("with no origin the short commit names the version; with no commit, the version id", () => {
   const commit = of();
-  assert.deepEqual([commit.primary, commit.kind, commit.secondary], ["37c84fb", "commit", null]);
+  assert.deepEqual(
+    [commit.primary, commit.kind, commit.secondary, commit.pullRequest],
+    ["37c84fb", "commit", null, null],
+  );
   assert.equal(commit.text, "37c84fb");
   assert.equal(commit.title, "37c84fb · version 7c720893");
   const none = of({ commit: null });
@@ -73,9 +94,9 @@ test("two pushes of one dirty HEAD, or two CI runs of one pull request, differ b
   const first = versionLabel(rows[0], { withId: true });
   const second = versionLabel(rows[1], { withId: true });
   assert.equal(first.id, "7c720893");
-  assert.equal(first.text, "#12 Fix X (37c84fb, version 7c720893)");
-  assert.equal(second.text, "#12 Fix X (37c84fb, version aaaaaaaa)");
-  assert.equal(versionLabel(rows[2], { withId: true }).text, "37c84fb* (version bbbbbbbb)");
+  assert.equal(first.text, "#12 Fix X, 37c84fb, version 7c720893");
+  assert.equal(second.text, "#12 Fix X, 37c84fb, version aaaaaaaa");
+  assert.equal(versionLabel(rows[2], { withId: true }).text, "37c84fb*, version bbbbbbbb");
 });
 
 test("a label that names the version by its id does not repeat the id", () => {

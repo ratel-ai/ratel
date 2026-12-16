@@ -14,10 +14,12 @@ export type VersionLabelInput = {
 };
 
 export type VersionLabel = {
-  /** `#123 Title`, else the branch, else `#123`, else the short commit, else the short version id. */
+  /** The branch, else `#123` (a pull request with no known branch), else the short commit, else the short version id. */
   primary: string;
-  /** What `primary` is. */
+  /** What `primary` is: the console shows a GitHub icon for each. */
   kind: "pull_request" | "branch" | "commit" | "id";
+  /** The number of the pull request of the branch that `primary` names, shown after it as `(#123)`. */
+  pullRequest: number | null;
   /** The short commit when `primary` names the origin: two builds of one branch differ by it. */
   secondary: string | null;
   /**
@@ -25,16 +27,21 @@ export type VersionLabel = {
    * one dirty HEAD, two CI runs of one pull request) differ only by it. Null when `primary` is it.
    */
   id: string | null;
-  /** `primary (secondary, version id)`, for an accessible name. */
+  /** `primary (#123 Title), secondary, version id`, for an accessible name and the MCP tools. */
   text: string;
-  /** Each part in full, with the version id, for a tooltip. */
+  /** Each part in full, with the pull request title and the version id, for a tooltip. */
   title: string;
 };
 
 const SHORT_COMMIT = 7;
 const SHORT_ID = 8;
 
-/** The label of a version. A star marks a commit with uncommitted changes. */
+/**
+ * The label of a version. A branch names it, with the number of its pull request after it; a pull
+ * request with no known branch, its number; else the commit; else the version id. The pull request
+ * title stays out of the visible name: `text` and `title` keep it. A star marks a commit with
+ * uncommitted changes.
+ */
 export function versionLabel(
   version: VersionLabelInput,
   options: { withId?: boolean } = {},
@@ -44,27 +51,33 @@ export function versionLabel(
     ? `${version.commit.slice(0, SHORT_COMMIT)}${version.dirty ? "*" : ""}`
     : null;
   const id = version.id.slice(0, SHORT_ID);
-  const source = originName(origin);
-  const primary = source?.name ?? commit ?? id;
+  const branch = origin?.branch ?? null;
+  const pullRequest = origin?.pullRequest ?? null;
+  const pullRequestName = pullRequest
+    ? [`#${pullRequest}`, origin?.pullRequestTitle].filter(Boolean).join(" ")
+    : null;
+  const source = branch ?? (pullRequest ? `#${pullRequest}` : null);
+  const primary = source ?? commit ?? id;
+  const kind = branch ? "branch" : pullRequest ? "pull_request" : commit ? "commit" : "id";
   const secondary = source ? commit : null;
-  const kind = source?.kind ?? (commit ? "commit" : "id");
   const shownId = options.withId && kind !== "id" ? id : null;
-  const detail = [secondary, shownId ? `version ${shownId}` : null].filter((part) => part !== null);
-  // The tooltip names what the primary left out: the branch of a pull request, the number of a
-  // pull request whose branch is shown.
+  const name =
+    branch && pullRequestName ? `${branch} (${pullRequestName})` : (pullRequestName ?? primary);
   const parts = [
-    source?.name ?? null,
-    origin?.branch && source?.kind !== "branch" ? origin.branch : null,
-    origin?.pullRequest && source?.kind === "branch" ? `#${origin.pullRequest}` : null,
+    pullRequestName,
+    branch,
     commit ? `${commit}${version.dirty ? " (uncommitted changes)" : ""}` : null,
     `version ${id}`,
   ];
   return {
     primary,
     kind,
+    pullRequest: branch ? pullRequest : null,
     secondary,
     id: shownId,
-    text: detail.length > 0 ? `${primary} (${detail.join(", ")})` : primary,
+    text: [name, secondary, shownId ? `version ${shownId}` : null]
+      .filter((part) => part !== null)
+      .join(", "),
     title: parts.filter((part) => part !== null).join(" · "),
   };
 }
@@ -80,15 +93,4 @@ export function repeatedVersionIds(versions: readonly VersionLabelInput[]): Set<
     byText.set(text, [...(byText.get(text) ?? []), version.id]);
   }
   return new Set([...byText.values()].filter((ids) => ids.length > 1).flat());
-}
-
-function originName(
-  origin: VersionOrigin | null,
-): { name: string; kind: "pull_request" | "branch" } | null {
-  if (!origin) return null;
-  if (origin.pullRequest && origin.pullRequestTitle) {
-    return { name: `#${origin.pullRequest} ${origin.pullRequestTitle}`, kind: "pull_request" };
-  }
-  if (origin.branch) return { name: origin.branch, kind: "branch" };
-  return origin.pullRequest ? { name: `#${origin.pullRequest}`, kind: "pull_request" } : null;
 }

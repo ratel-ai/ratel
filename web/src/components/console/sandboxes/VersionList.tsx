@@ -5,12 +5,13 @@ import { Check } from "lucide-react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { VERSION_STATUS } from "./sandbox-status";
-import { VersionName } from "./VersionName";
+import { VersionCommit, VersionName } from "./VersionName";
 
 /**
- * The versions to choose from, newest first: the pull request or branch with the commit and the
- * short version id (`VersionName`), when it was pushed, and the status of a version that is not ready. The lane popover of the Playground and the version picker
- * of Configuration share it.
+ * The versions to choose from, newest first: the branch or pull request on the left
+ * (`VersionName`); the short commit and version id, "newest", the status of a version that is not
+ * ready and when it was pushed on the right. The lane popover of the Playground and the version
+ * picker of Configuration share it.
  */
 export function VersionList({
   versions,
@@ -37,13 +38,12 @@ export function VersionList({
             className="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus aria-pressed:bg-selected"
           >
             {chosen ? <Check aria-hidden className="size-3.5 text-fg" /> : <span aria-hidden />}
-            <span className="flex min-w-0 items-baseline gap-2">
-              <VersionName version={candidate} withId className="text-ui" />
-              {candidate.id === newestId ? (
-                <span className="shrink-0 text-xs text-fg-subtle">newest</span>
-              ) : null}
-            </span>
+            <VersionName version={candidate} withId commit={false} className="text-ui" />
             <span className="flex shrink-0 items-center gap-2 text-xs text-fg-subtle">
+              <VersionCommit version={candidate} withId />
+              {candidate.id === newestId ? (
+                <span className="rounded border border-line px-1 text-[11px]">newest</span>
+              ) : null}
               {candidate.status === "ready" ? null : (
                 <Badge tone={VERSION_STATUS[candidate.status].tone}>
                   {VERSION_STATUS[candidate.status].label}
