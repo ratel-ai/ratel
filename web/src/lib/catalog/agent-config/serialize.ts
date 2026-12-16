@@ -1,5 +1,5 @@
 import { type AgentConfigStatus, type ModelSettings, promptVariables } from "./domain";
-import type { ModelConfig, Prompt } from "./schema";
+import type { ModelConfig, Prompt, PromptVersion } from "./schema";
 
 /**
  * A prompt or a model as the console and the MCP operations read it: JSON-safe, with ISO dates,
@@ -48,4 +48,39 @@ export function serializePrompt(row: Prompt): PromptRecord {
 
 export function serializeModel(row: ModelConfig): ModelRecord {
   return { ...base(row), provider: row.provider, model: row.model, settings: row.settings };
+}
+
+/** One version of a prompt, or a candidate (`candidate: true`, no version until it is published). */
+export interface PromptVersionRecord {
+  id: string;
+  promptId: string;
+  version: number | null;
+  candidate: boolean;
+  baseVersion: number | null;
+  name: string;
+  description: string;
+  text: string;
+  status: AgentConfigStatus | null;
+  source: string;
+  createdBy: string | null;
+  createdAt: string;
+  publishedAt: string | null;
+}
+
+export function serializePromptVersion(row: PromptVersion): PromptVersionRecord {
+  return {
+    id: row.id,
+    promptId: row.promptId,
+    version: row.version,
+    candidate: row.version === null,
+    baseVersion: row.baseVersion,
+    name: row.name,
+    description: row.description,
+    text: row.text,
+    status: (row.status as AgentConfigStatus | null) ?? null,
+    source: row.source,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+    publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
+  };
 }

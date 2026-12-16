@@ -9,12 +9,17 @@ import {
   countLivePrompts,
   createModel,
   createPrompt,
+  createPromptCandidate,
   getModel,
   getPrompt,
   listModels,
   listPrompts,
+  listPromptVersions,
+  promptMatchCandidates,
+  promptTimelines,
   publishedConfig,
   publishedRevisions,
+  publishPromptVersion,
   setModelStatus,
   setPromptStatus,
   updateModel,
@@ -195,5 +200,175 @@ test("the published revisions name each served row once, with its kind and count
       { kind: "model", id: model.row.id, version: 1 },
       { kind: "prompt", id: prompt.row.id, version: 1 },
     ],
+  );
+});
+
+/* — Version history (RTL-2303) ———————————————————————————————————————————————— */
+
+test("every write of a prompt keeps the version it made, with its text and status", async () => {
+  const db = await setup();
+  const created = await createPrompt(PROMPT, db);
+  assert.ok(created.ok);
+  await updatePrompt(PROJECT_ID, created.row.id, 1, { text: "Hello." }, db);
+  await setPromptStatus(PROJECT_ID, created.row.id, "published", {}, db);
+  await setPromptStatus(PROJECT_ID, created.row.id, "archived", {}, db);
+  const versions = await listPromptVersions(PROJECT_ID, created.row.id, db);
+  assert.deepEqual(
+    versions.map((row) => [row.version, row.source, row.status, row.text]),
+    [
+      [4, "archive", "archived", "Hello."],
+      [3, "publish", "published", "Hello."],
+      [2, "edit", "draft", "Hello."],
+      [1, "create", "draft", "Hi {{customer}}."],
+    ],
+  );
+  assert.ok(versions[1]?.publishedAt);
+  assert.equal(versions[0]?.publishedAt, null);
+  // A refused write keeps no version.
+  await updatePrompt(PROJECT_ID, created.row.id, 1, { text: "Stale." }, db);
+  assert.equal((await listPromptVersions(PROJECT_ID, created.row.id, db)).length, 4);
+});
+
+test("a candidate is never served; publishing it makes the next version, and only on its base", async () => {
+  const db = await setup();
+  const created = await createPrompt({ ...PROMPT, status: "published" }, db);
+  assert.ok(created.ok);
+  const candidate = await createPromptCandidate(
+    PROJECT_ID,
+    created.row.id,
+    { baseVersion: 1, text: "Hi {{customer}}. Never refund twice.", createdBy: "ratel" },
+    db,
+  );
+  assert.ok(candidate.ok);
+  assert.equal(candidate.row.version, null);
+  assert.equal((await publishedConfig(PROJECT_ID, db)).prompts[0]?.text, "Hi {{customer}}.");
+
+  const published = await publishPromptVersion(
+    PROJECT_ID,
+    created.row.id,
+    { candidateId: candidate.row.id, expectedVersion: 1, actor: "user-1" },
+    db,
+  );
+  assert.ok(published.ok);
+  assert.equal(published.row.version, 2);
+  assert.equal(published.row.status, "published");
+  const served = (await publishedConfig(PROJECT_ID, db)).prompts[0];
+  assert.equal(served?.text, "Hi {{customer}}. Never refund twice.");
+  assert.equal(served?.version, 2);
+  const versions = await listPromptVersions(PROJECT_ID, created.row.id, db);
+  // The candidate's own row became version 2: one row per version.
+  assert.deepEqual(
+    versions.map((row) => [row.id === candidate.row.id, row.version, row.source, row.createdBy]),
+    [
+      [true, 2, "proposal", "ratel"],
+      [false, 1, "create", null],
+    ],
+  );
+  // The version dates from its publish, not from its draft: a run between them used version 1.
+  const [timeline] = (await promptTimelines(PROJECT_ID, [created.row.id], db)).filter(
+    (row) => row.version === 2,
+  );
+  assert.ok((timeline?.createdAt.getTime() ?? 0) > candidate.row.createdAt.getTime());
+  // Published once: a second publish of the same candidate is refused.
+  assert.deepEqual(
+    await publishPromptVersion(
+      PROJECT_ID,
+      created.row.id,
+      { candidateId: candidate.row.id, actor: "user-1" },
+      db,
+    ),
+    { ok: false, reason: "not_found" },
+  );
+});
+
+test("a candidate whose base is no longer live is refused, and the live prompt stays", async () => {
+  const db = await setup();
+  const created = await createPrompt({ ...PROMPT, status: "published" }, db);
+  assert.ok(created.ok);
+  const candidate = await createPromptCandidate(
+    PROJECT_ID,
+    created.row.id,
+    { baseVersion: 1, text: "Candidate." },
+    db,
+  );
+  assert.ok(candidate.ok);
+  await updatePrompt(PROJECT_ID, created.row.id, undefined, { text: "Edited by hand." }, db);
+  assert.deepEqual(
+    await publishPromptVersion(
+      PROJECT_ID,
+      created.row.id,
+      { candidateId: candidate.row.id, actor: "user-1" },
+      db,
+    ),
+    { ok: false, reason: "stale_base" },
+  );
+  assert.equal((await getPrompt(PROJECT_ID, created.row.id, db))?.text, "Edited by hand.");
+  // A candidate needs a version that exists.
+  assert.deepEqual(
+    await createPromptCandidate(PROJECT_ID, created.row.id, { baseVersion: 9, text: "x" }, db),
+    { ok: false, reason: "not_found" },
+  );
+});
+
+test("restore publishes an older version's text as a new version, under the live version's guard", async () => {
+  const db = await setup();
+  const created = await createPrompt({ ...PROMPT, status: "published" }, db);
+  assert.ok(created.ok);
+  await updatePrompt(PROJECT_ID, created.row.id, 1, { text: "Worse." }, db);
+  assert.deepEqual(
+    await publishPromptVersion(
+      PROJECT_ID,
+      created.row.id,
+      { version: 1, expectedVersion: 1, actor: "user-1" },
+      db,
+    ),
+    { ok: false, reason: "version_conflict" },
+  );
+  const restored = await publishPromptVersion(
+    PROJECT_ID,
+    created.row.id,
+    { version: 1, expectedVersion: 2, actor: "user-1" },
+    db,
+  );
+  assert.ok(restored.ok);
+  assert.equal(restored.row.version, 3);
+  assert.equal(restored.row.text, "Hi {{customer}}.");
+  const [latest] = await listPromptVersions(PROJECT_ID, created.row.id, db);
+  assert.deepEqual(
+    [latest?.version, latest?.source, latest?.baseVersion, latest?.createdBy],
+    [3, "restore", 1, "user-1"],
+  );
+  assert.deepEqual(
+    await publishPromptVersion(PROJECT_ID, created.row.id, { version: 42, actor: "user-1" }, db),
+    { ok: false, reason: "not_found" },
+  );
+  // Another project's prompt is not found.
+  assert.deepEqual(
+    await publishPromptVersion(OTHER_PROJECT_ID, created.row.id, { version: 1, actor: "u" }, db),
+    { ok: false, reason: "not_found" },
+  );
+});
+
+test("ingest compares a call with each version that went live and each candidate, never a draft", async () => {
+  const db = await setup();
+  const live = await createPrompt({ ...PROMPT, status: "published" }, db);
+  assert.ok(live.ok);
+  const candidate = await createPromptCandidate(
+    PROJECT_ID,
+    live.row.id,
+    { baseVersion: 1, text: "Hi {{customer}}. Never refund twice.", createdBy: "ratel" },
+    db,
+  );
+  assert.ok(candidate.ok);
+  await createPrompt({ ...PROMPT, name: "draft-only", text: "Never served." }, db);
+  await createPrompt({ ...PROMPT, projectId: OTHER_PROJECT_ID, status: "published" }, db);
+
+  const rows = await promptMatchCandidates(PROJECT_ID, db);
+  assert.deepEqual(
+    rows.map((row) => [row.name, row.version, row.candidateId, row.text]).sort(),
+    [
+      ["support-agent", 1, null, "Hi {{customer}}."],
+      ["support-agent", null, candidate.row.id, "Hi {{customer}}. Never refund twice."],
+    ].sort(),
   );
 });

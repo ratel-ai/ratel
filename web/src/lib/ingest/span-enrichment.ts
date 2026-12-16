@@ -5,6 +5,7 @@ import { type SettleRequest, settleRunSessions } from "@/lib/ingest/otlp/run-ses
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
 import { piiIngest } from "@/lib/ingest/pii/ingest";
+import { promptMatchIngest } from "@/lib/ingest/prompt-match/ingest";
 import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { getDb } from "@/lib/platform/db/client";
 
@@ -36,6 +37,8 @@ export function spanEnrichment(db: Db = getDb()) {
       properties: propertyIngest.capture,
       // The project's own attribute keys, read before the standard ones (ADR-0026).
       attributeMappings: attributeMappingIngest.mappings,
+      // The prompt version each model call ran, from its system text; never the text (ADR-0030).
+      promptMatch: promptMatchIngest.match,
       // The project's own prices, read once per batch (RC-482).
       modelPricing,
       // A run whose own span names no session takes the one of its trace, in either order.

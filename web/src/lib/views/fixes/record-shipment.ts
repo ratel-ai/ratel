@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException, trackServerEvent } from "@/lib/platform/telemetry";
+import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 import { createFixShipment } from "@/lib/views/fixes/loop-queries";
 import type { FixExperimentRow, FixShipmentRow } from "@/lib/views/fixes/schema";
 import type { Fix } from "@/lib/views/fixes/types";
@@ -100,6 +101,8 @@ export async function recordFixShipment(
       operation: "fix_shipment_lineage",
     });
   }
+  // RTL-2302: a shipped fix leaves review; its open requests close (`fixRequests`).
+  await queueFixRequestsReconcile(projectId);
   await deps.trackServerEvent("fix_shipped", input.actor, {
     object_action: "fix_shipped",
     fix_id: fix.id,

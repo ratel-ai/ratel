@@ -1,4 +1,6 @@
 import type { TaskColorSlot } from "@ratel/design-system/task-colors";
+import type { EvalBadge } from "@/lib/views/eval-gate/types";
+import type { FixTestResult } from "@/lib/views/fix-tests/domain/result";
 import type { FixFilters } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
 import { fixSavingsText, type SavingsPeriod } from "@/lib/views/fixes/period";
@@ -9,6 +11,11 @@ import type { SuggestionEffect } from "@/lib/views/quality/suggestions";
  * Fixes as a review queue: the open fixes split by whether a test on past
  * runs measured them, and each row's readings (the problem, the measured
  * effect, the evidence and what the fix touches). Pure: the page reads it.
+ *
+ * A test on past runs is one of: a replay of past searches, savings over a
+ * known window, a finished sandbox test of the fix (baseline against
+ * candidate, RTL-2304) or a finished eval of the fix with a verdict. The last
+ * two come from outside the fix (`testMeasures`).
  */
 
 /** The problem in one number and the few words that say what it counts. */
@@ -17,10 +24,36 @@ export interface ProblemFigure {
   caption: string;
 }
 
-/** What a test measured: the savings over the period, else a replay of past searches. */
+/**
+ * What a test measured: the cases a sandbox test fixed and regressed, else the savings over the
+ * period, else a replay of past searches, else the pass count of a fix eval before and after.
+ */
 export type MeasuredEffect =
   | { kind: "savings"; text: string }
-  | { kind: "replay"; delta: string; direction: SuggestionEffect["direction"] };
+  | { kind: "replay"; delta: string; direction: SuggestionEffect["direction"] }
+  | TestMeasure;
+
+/** What a sandbox test or a fix eval measured on one fix, case by case or as pass counts. */
+export type TestMeasure =
+  | { kind: "cases"; fixed: number; regressed: number; compared: number }
+  | { kind: "eval"; verdict: string; before: number; after: number; total: number };
+
+/** The test measures of the fixes, by fix id (`testMeasures`). */
+export type TestMeasures = ReadonlyMap<string, TestMeasure>;
+
+/** A fix's sandbox test, as far as the list reads it. */
+export type TestFacts = Pick<FixTestResult, "state"> & {
+  changed: { fixed: readonly unknown[]; regressed: readonly unknown[] };
+  coverage: { compared: number };
+};
+
+const NO_MEASURES: TestMeasures = new Map();
+
+/**
+ * The verdicts of an eval that measured nothing: too few runs, a change it cannot simulate, or a
+ * replay too far from the recorded path for its numbers to mean anything.
+ */
+const UNMEASURED = new Set(["too-few", "unsupported", "unreliable"]);
 
 /** One pin under a row's title; a click filters the list by it. */
 export interface RowPin {
@@ -46,13 +79,48 @@ const EVIDENCE_CELLS: Readonly<Record<EvidenceStrength, number>> = {
 };
 
 /** The open fixes in two lists, each in its given order: the ones a test measured, then the rest. */
-export function splitByTest<T extends Pick<Fix, "source" | "detail" | "gain">>(
+export function splitByTest<T extends Pick<Fix, "id" | "source" | "detail" | "gain">>(
   fixes: readonly T[],
+  measures: TestMeasures = NO_MEASURES,
 ): { tested: T[]; untested: T[] } {
   const tested: T[] = [];
   const untested: T[] = [];
-  for (const fix of fixes) (isTested(fix) ? tested : untested).push(fix);
+  for (const fix of fixes) (isTested(fix, measures) ? tested : untested).push(fix);
   return { tested, untested };
+}
+
+/**
+ * Each fix's finished sandbox test (`state = done`) that compared at least one case or, without
+ * one, its finished eval with a verdict that measured something. A running, refused, missing or
+ * empty test, and an eval with too few runs, that cannot simulate the change or is unreliable,
+ * measure nothing.
+ */
+export function testMeasures(input: {
+  tests: Readonly<Record<string, TestFacts | null | undefined>>;
+  evals: Readonly<Record<string, EvalBadge | undefined>>;
+}): TestMeasures {
+  const out = new Map<string, TestMeasure>();
+  for (const [fixId, badge] of Object.entries(input.evals)) {
+    if (badge?.state !== "done" || UNMEASURED.has(badge.verdict)) continue;
+    out.set(fixId, {
+      kind: "eval",
+      verdict: badge.verdict,
+      before: badge.before.passed,
+      after: badge.after.passed,
+      total: badge.after.total,
+    });
+  }
+  // A sandbox test compares case by case: it says more than the eval's pass counts.
+  for (const [fixId, test] of Object.entries(input.tests)) {
+    if (test?.state !== "done" || test.coverage.compared === 0) continue;
+    out.set(fixId, {
+      kind: "cases",
+      fixed: test.changed.fixed.length,
+      regressed: test.changed.regressed.length,
+      compared: test.coverage.compared,
+    });
+  }
+  return out;
 }
 
 /**
@@ -61,8 +129,11 @@ export function splitByTest<T extends Pick<Fix, "source" | "detail" | "gain">>(
  * or in none. A session issue's gain is the most the change could save (if it ends the issue), a
  * bound and not a measurement, so its fix is not tested.
  */
-export function isTested(fix: Pick<Fix, "source" | "detail" | "gain">): boolean {
-  if (replayOf(fix)) return true;
+export function isTested(
+  fix: Pick<Fix, "id" | "source" | "detail" | "gain">,
+  measures: TestMeasures = NO_MEASURES,
+): boolean {
+  if (measures.has(fix.id) || replayOf(fix)) return true;
   const gain = fix.source === "session" ? null : fix.gain;
   return (
     gain !== null &&
@@ -74,14 +145,18 @@ export function isTested(fix: Pick<Fix, "source" | "detail" | "gain">): boolean 
 
 /** What the test measured over the period; null when the fix is not tested. */
 export function measuredEffect(
-  fix: Pick<Fix, "source" | "detail" | "gain">,
+  fix: Pick<Fix, "id" | "source" | "detail" | "gain">,
   period: SavingsPeriod = "month",
+  measures: TestMeasures = NO_MEASURES,
 ): MeasuredEffect | null {
-  if (!isTested(fix)) return null;
+  if (!isTested(fix, measures)) return null;
+  const test = measures.get(fix.id);
+  if (test?.kind === "cases") return test;
   const text = fix.source === "session" ? null : fixSavingsText(fix.gain, period);
   if (text) return { kind: "savings", text };
   const replay = replayOf(fix);
-  return replay ? { kind: "replay", delta: replay.delta, direction: replay.direction } : null;
+  if (replay) return { kind: "replay", delta: replay.delta, direction: replay.direction };
+  return test ?? null;
 }
 
 /**

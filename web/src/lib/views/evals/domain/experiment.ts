@@ -38,6 +38,11 @@ export type RunChanges = {
   params?: Record<string, unknown>;
   matrix?: Record<string, unknown[]>;
   trials?: number;
+  /**
+   * The prompt version (a `prompt_versions` id) that each trial's agent-config reads get, by prompt
+   * name, instead of the live one (RTL-2304): a fix test's baseline or candidate.
+   */
+  prompts?: Record<string, string>;
 };
 
 /** What an experiment is. Nothing but the state and the end changes after the start. */

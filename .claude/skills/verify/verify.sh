@@ -10,9 +10,11 @@
 #      Agent health page and of one trace page
 # Ends with PASS or FAIL and stops what it started. Never runs a test suite.
 #
-#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandbox]
+#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandboxes] [--sandbox]
 #
 #   --keep       leave the app and the database up at the end (prints how to stop them)
+#   --sandboxes  turn on local sandboxes: the local Docker provider, evals and a callback address
+#                that a sandbox reaches (development only; never a production setting)
 #   --turns N    turns to seed (default 200: enough for a 30-day health reading)
 #   --no-browser skip step 7 (CI has no agent-browser)
 #   --sandbox    also seed the sandbox `support-bot` (versions of a pull request, a branch, a commit
@@ -35,6 +37,8 @@ DB_CONTAINER="ratel-verify-$STAMP-$$"
 BROWSER_SESSION="ratel-verify-$$"
 CH_CONTAINER="ratel-verify-ch-$STAMP-$$"
 BROWSER=1
+SANDBOXES=0
+SANDBOX_DEPLOYMENT="verify-$$"
 SANDBOX=0
 DEV_PID=""
 STARTED_AT=$(date +%s)
@@ -45,6 +49,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --turns) TURNS="$2"; shift 2 ;;
     --no-browser) BROWSER=0; shift ;;
+    --sandboxes) SANDBOXES=1; shift ;;
     --sandbox) SANDBOX=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -89,11 +94,18 @@ cleanup() {
     echo
     echo "kept: app http://localhost:${WEB_PORT:-?}  database $DB_CONTAINER  clickhouse $CH_CONTAINER"
     echo "stop: kill $DEV_PID; docker rm -f $DB_CONTAINER $CH_CONTAINER; agent-browser --session $BROWSER_SESSION close"
+    if [[ $SANDBOXES == 1 ]]; then
+      echo "      docker rm -f \$(docker ps -aq --filter label=ratel-deployment=$SANDBOX_DEPLOYMENT)"
+    fi
   else
     if [[ $BROWSER == 1 ]]; then agent-browser --session "$BROWSER_SESSION" close >/dev/null 2>&1 || true; fi
     [[ -n $DEV_PID ]] && kill_tree "$DEV_PID"
     docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
     docker rm -f "$CH_CONTAINER" >/dev/null 2>&1 || true
+    # The sandbox VMs of this run (`--sandboxes`): only the ones with this run's deployment label.
+    if [[ $SANDBOXES == 1 ]]; then
+      docker ps -aq --filter "label=ratel-deployment=$SANDBOX_DEPLOYMENT" | xargs docker rm -f >/dev/null 2>&1 || true
+    fi
   fi
   echo
   if [[ $RESULT == PASS && $code == 0 ]]; then
@@ -206,6 +218,20 @@ fi
 
 step 5/8 "next dev"
 WEB_PORT=$(free_port)
+if [[ $SANDBOXES == 1 ]]; then
+  # Local sandboxes (the local Docker provider, `views/sandboxes`): for development only. The
+  # provider refuses to run when NODE_ENV is production. A sandbox reaches the app on the host
+  # through host.docker.internal. One bundle folder for the web and a worker, when one runs apart.
+  export SANDBOX_PROVIDER=local-docker
+  export SANDBOX_DEPLOYMENT_ID="$SANDBOX_DEPLOYMENT"
+  export SANDBOX_SECRETS_KEY="$(openssl rand -base64 32)"
+  export SANDBOX_CALLBACK_URL="http://host.docker.internal:$WEB_PORT"
+  export SANDBOX_BUNDLE_DIR="$OUT/sandbox-bundles"
+  export FF_EVALS=true
+  mkdir -p "$SANDBOX_BUNDLE_DIR"
+  docker info >/dev/null 2>&1 || fail "--sandboxes needs a running Docker daemon"
+  ok "local sandboxes: provider local-docker, deployment $SANDBOX_DEPLOYMENT, callback $SANDBOX_CALLBACK_URL, bundles $SANDBOX_BUNDLE_DIR"
+fi
 (cd "$REPO/web" && BASE_URL="http://localhost:$WEB_PORT" PORT="$WEB_PORT" exec pnpm dev --port "$WEB_PORT") \
   >"$OUT/dev.log" 2>&1 &
 DEV_PID=$!
@@ -269,11 +295,14 @@ ADMIN_EMAIL="verify@example.com"
 ADMIN_PASSWORD=$(openssl rand -base64 24)
 ab set viewport 1440 900 >/dev/null
 ab open "http://localhost:$WEB_PORT/setup?token=$SETUP_TOKEN" >/dev/null || fail "open setup"
+# next dev compiles the page's client code on the first visit and can reload the page once: a
+# form filled before that reload is gone. Fill it only after the network is idle.
+ab wait --load networkidle >/dev/null || fail "setup page did not settle"
 ab wait 'input[name="password"]' >/dev/null || fail "setup page shows no form"
-ab fill 'input[name="name"]' -- "Verify" >/dev/null
-ab fill 'input[name="email"]' -- "$ADMIN_EMAIL" >/dev/null
-ab fill 'input[name="password"]' -- "$ADMIN_PASSWORD" >/dev/null
-ab fill 'input[name="confirm"]' -- "$ADMIN_PASSWORD" >/dev/null
+ab fill 'input[name="name"]' -- "Verify" >/dev/null || fail "fill the setup form"
+ab fill 'input[name="email"]' -- "$ADMIN_EMAIL" >/dev/null || fail "fill the setup form"
+ab fill 'input[name="password"]' -- "$ADMIN_PASSWORD" >/dev/null || fail "fill the setup form"
+ab fill 'input[name="confirm"]' -- "$ADMIN_PASSWORD" >/dev/null || fail "fill the setup form"
 unset ADMIN_PASSWORD
 ab click 'button[type="submit"]' >/dev/null || fail "submit setup"
 ab wait --fn '!location.pathname.startsWith("/setup")' >/dev/null || fail "setup did not sign in"

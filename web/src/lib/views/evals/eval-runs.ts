@@ -67,6 +67,8 @@ export type EvalRunChanges = {
   /** Replaces the matrix of the eval. `{}`: no matrix. */
   matrix?: ParamMatrix;
   trials?: number;
+  /** The prompt version id of each prompt name that the trials read, for this run only. */
+  prompts?: Record<string, string>;
 };
 
 const LATEST_OF = 100;
@@ -368,6 +370,7 @@ function changesOf(changes: EvalRunChanges, datasetId: string): RunChanges {
     ...(changes.params === undefined ? {} : { params: changes.params }),
     ...(changes.matrix === undefined ? {} : { matrix: changes.matrix }),
     ...(changes.trials === undefined ? {} : { trials: changes.trials }),
+    ...(changes.prompts === undefined ? {} : { prompts: changes.prompts }),
   };
 }
 

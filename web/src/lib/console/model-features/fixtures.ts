@@ -8,6 +8,7 @@ import type { AnalystContext } from "@/lib/synthesis/match-quality/context";
 import type { Candidate, CorpusEntry } from "@/lib/synthesis/match-quality/types";
 import type { RunRecord, ToolDef } from "@/lib/views/eval-gate/types";
 import type { JudgePromptInput } from "@/lib/views/health/issue-judge/judge";
+import type { FailureGroup } from "@/lib/views/prompt-edits/domain/group";
 
 /**
  * One small example per feature, for the live feature check (`checks.ts`). Each is a case a
@@ -299,3 +300,20 @@ export const ISSUE_CHECK_SESSION = [
   '{"kind":"search","at":"2026-11-09T12:00:00.000Z","hits":["find_booking"]}',
   '{"kind":"call","at":"2026-11-09T12:00:01.000Z","tool":"find_booking","outcome":"error","error":"booking abc123 not found: references are upper case"}',
 ].join("\n");
+
+/** A prompt version and its failed runs, for the prompt edit draft's check (RTL-2303). */
+export const PROMPT_EDIT_GROUP: FailureGroup = {
+  prompt: {
+    kind: "catalog",
+    promptId: "prompt-1",
+    name: "support-agent",
+    version: 3,
+    text: "You help customers with their orders.\nBe brief.",
+    source: "sdk",
+  },
+  pattern: "refund <n> was issued twice",
+  count: 4,
+  traceIds: ["t1", "t2", "t3", "t4"],
+  errors: ["Refund 12 was issued twice", "Refund 40 was issued twice"],
+  source: "sdk",
+};

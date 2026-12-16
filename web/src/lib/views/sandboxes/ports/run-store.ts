@@ -12,6 +12,8 @@ export type NewRun = {
   traceId: string;
   timeoutS: number;
   requestedBy: string;
+  /** The prompt version of each prompt name that the run's agent-config reads get (RTL-2304). */
+  promptPins?: Record<string, string> | null;
 };
 
 /** A run that still has work for the sweep. */
@@ -53,7 +55,9 @@ export interface RunStore {
     options?: { excludeEvalTrials?: boolean; sandboxName?: string },
   ): Promise<SandboxRun[]>;
   /** The run of a token, while the run is `queued` or `running`. */
-  findByTokenHash(tokenHash: string): Promise<{ id: string; projectId: string } | null>;
+  findByTokenHash(
+    tokenHash: string,
+  ): Promise<{ id: string; projectId: string; promptPins: Record<string, string> } | null>;
   /**
    * Keeps the VM reference, and moves `queued` to `running`. Returns the status after it, or null
    * when the run was deleted.

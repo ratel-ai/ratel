@@ -29,6 +29,7 @@ const STATUS: Record<Refusal, number> = {
   version_conflict: 409,
   name_conflict: 409,
   limit: 409,
+  stale_base: 409,
 };
 
 function answer<T>(result: ActionResult<T>, created = false): Response {

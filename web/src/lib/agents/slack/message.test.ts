@@ -83,6 +83,58 @@ test("an open proposal has Accept, Reject, Skip, Defer and Open in Ratel", () =>
   assert.match(text(message), /change_scorer/);
 });
 
+test("a fix's hand-off asks no approval in Slack: no Accept, no Reject; the prompt is copied in Ratel", () => {
+  const message = cardMessage(
+    card({
+      action: {
+        operationId: "decide_fix_request",
+        params: { requestId: "r1", outcome: "handed_off" },
+      },
+    }),
+    ORIGIN,
+  );
+  assert.deepEqual(buttons(message), [
+    CARD_ACTION_IDS.skip,
+    CARD_ACTION_IDS.defer,
+    CARD_ACTION_IDS.open,
+  ]);
+});
+
+test("a fix's hand-off that a person did says Handed off in Slack, never Accepted or running", () => {
+  const action = {
+    operationId: "decide_fix_request",
+    params: { requestId: "r1", outcome: "handed_off" },
+  };
+  const who = { resolvedBy: "ext-ada", resolvedByName: "Ada", resolvedVia: "ui" as const };
+  const done = text(
+    cardMessage(
+      card({ action, status: "resolved", outcome: "accepted", ...who, resolvedAt: AT }),
+      ORIGIN,
+    ),
+  );
+  assert.match(done, /Handed off by Ada in the console <!date[^>]+> to their coding agent\./);
+  assert.doesNotMatch(done, /Accepted|Project Agent|Applied/);
+  const running = text(
+    cardMessage(
+      card({ action, status: "applying", outcome: "accepted", ...who, resolvedAt: AT }),
+      ORIGIN,
+    ),
+  );
+  assert.match(running, /Handed off by Ada in the console/);
+  assert.doesNotMatch(running, /running now|Accepted/);
+  const failed = text(
+    cardMessage(
+      card({ action, status: "failed", outcome: "accepted", ...who, resolvedAt: AT, failure: "x" }),
+      ORIGIN,
+    ),
+  );
+  assert.match(
+    failed,
+    /Ada tried to hand off the fix in the console <!date[^>]+>, but it failed: x/,
+  );
+  assert.doesNotMatch(failed, /Accepted/);
+});
+
 test("an open notification has Ack, Skip, Defer and Open in Ratel", () => {
   const message = cardMessage(card({ kind: "notification", action: null }), ORIGIN);
   assert.deepEqual(buttons(message), [

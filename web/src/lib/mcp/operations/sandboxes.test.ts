@@ -740,3 +740,26 @@ test("no sandbox tool result serializes a secret value", async () => {
     if (id === "sandbox_get_version") assert.ok(text.includes("STRIPE_KEY"), "names are shown");
   }
 });
+
+test("sandbox_get_run: the run's agent-config reads show, with a warning when it used the code fallback", async () => {
+  const pinned = run({ promptPins: { support: "ver-1" } });
+  const result = ok<{
+    agentConfig: { pins: Record<string, string>; reads: unknown[]; warning: string | null };
+  }>(
+    await call(
+      "sandbox_get_run",
+      { runId: RUN },
+      {
+        getRun: async () => pinned,
+        configReads: async () => ({
+          pins: { support: "ver-1" },
+          reads: [],
+          warning: "The agent did not read its prompts from Ratel: it used the code fallback.",
+        }),
+      },
+    ),
+  );
+  assert.deepEqual(result.data.agentConfig.pins, { support: "ver-1" });
+  assert.match(result.data.agentConfig.warning ?? "", /code fallback/);
+  assert.match(result.hint ?? "", /code fallback/);
+});
