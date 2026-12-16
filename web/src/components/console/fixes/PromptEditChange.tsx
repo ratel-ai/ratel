@@ -148,6 +148,9 @@ export function PromptEditChange({
         {detail.publishedVersion ? (
           <span className="text-xs text-fg-muted" data-published={detail.publishedVersion}>
             Published as v{detail.publishedVersion}
+            {detail.liveVersion !== null && String(detail.liveVersion) !== detail.publishedVersion
+              ? ` · the live prompt is v${detail.liveVersion} now`
+              : ""}
           </span>
         ) : null}
         {detail.restoreVersion !== null ? (
