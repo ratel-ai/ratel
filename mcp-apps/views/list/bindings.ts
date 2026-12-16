@@ -1268,7 +1268,15 @@ export const listBindings: ListBinding[] = [
           tones: VERSION_STATUS_TONES,
           labels: VERSION_STATUS_LABELS,
         },
-        { key: "versions.0.commit", label: "Commit", format: "id", width: "8rem" },
+        // The console's name of the version (`version-label.ts`): its pull request or branch.
+        { key: "versions.0.label", label: "Version", width: "16rem" },
+        {
+          key: "versions.0.commit",
+          label: "Commit",
+          format: "id",
+          width: "8rem",
+          hiddenBelow: "sm",
+        },
         { key: "versions.0.createdAt", label: "Last push", format: "relative", width: "7rem" },
         {
           key: "versionCount",

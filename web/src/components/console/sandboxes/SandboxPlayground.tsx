@@ -20,11 +20,13 @@ import {
   paramDraftOf,
   paramsOfDraft,
 } from "@/lib/views/sandboxes/run-form";
+import { repeatedVersionIds } from "@/lib/views/sandboxes/version-label";
 import { Composer } from "./playground/Composer";
 import { type LaneIndex, LaneMark, preview, UserMessage } from "./playground/chat";
 import { LaneSettings } from "./playground/LaneSettings";
 import { Reply } from "./playground/Reply";
 import { TurnDiff } from "./playground/TurnDiff";
+import { VersionName } from "./VersionName";
 
 const POLL_MS = 1_500;
 const STATUS: Record<RunRow["status"], { label: string; tone: Tone }> = {
@@ -416,6 +418,7 @@ function CellView({
       showLane={compare}
       run={run}
       version={versions.find((version) => version.id === run.versionId)}
+      withId={repeatedVersionIds(versions).has(run.versionId)}
       canSave={canSave}
     />
   );
@@ -435,7 +438,7 @@ function EmptyChat({
   now: string;
   onContinue?: (run: RunRow) => void;
 }) {
-  const names = new Map(versions.map((version) => [version.id, version.name]));
+  const byId = new Map(versions.map((version) => [version.id, version]));
   return (
     <div className="flex flex-col gap-3">
       <p className="py-6 text-center text-ui text-fg-subtle">
@@ -459,9 +462,14 @@ function EmptyChat({
                   <span className="min-w-0 flex-1 truncate text-ui text-fg">
                     {preview(run.input)}
                   </span>
-                  <span className="text-xs text-fg-subtle">
-                    {names.get(run.versionId) ?? run.versionId.slice(0, 8)}
-                  </span>
+                  <VersionName
+                    // A version past the list keeps its id: the name needs its row.
+                    version={
+                      byId.get(run.versionId) ?? { id: run.versionId, commit: null, dirty: false }
+                    }
+                    // A narrow screen keeps the input: the version is in the reply.
+                    className="hidden max-w-[40%] shrink-0 text-xs sm:flex"
+                  />
                   <span className="text-xs text-fg-faint">
                     {formatRelativeTime(run.createdAt, now)}
                   </span>

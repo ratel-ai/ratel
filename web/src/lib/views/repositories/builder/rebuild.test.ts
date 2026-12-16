@@ -66,6 +66,10 @@ test("a push to the default branch builds only the agents whose folder it touche
       commitSha: "b".repeat(40),
       trigger: "push",
       pullRequest: null,
+      // The build keeps the branch for the label of its version; a push's title is a commit
+      // subject, not kept.
+      branch: "main",
+      pullRequestTitle: null,
     },
   ]);
 });
@@ -111,6 +115,8 @@ test("a pull request that adds a tool starts a build of that agent", async () =>
       commitSha: "b".repeat(40),
       trigger: "pull_request",
       pullRequest: 12,
+      branch: "feature",
+      pullRequestTitle: "change",
     },
   ]);
   assert.match(outcome.started[0]?.why ?? "", /changes a tool/);

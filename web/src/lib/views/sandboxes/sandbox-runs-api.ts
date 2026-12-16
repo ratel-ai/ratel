@@ -46,6 +46,7 @@ const STATUS: Record<Refusal["reason"], number> = {
   input_too_large: 413,
   invalid: 400,
   limit_reached: 429,
+  vm_busy: 429,
 };
 
 export function handleStartSandboxRun(req: Request, deps: SandboxRunsApiDeps): Promise<Response> {

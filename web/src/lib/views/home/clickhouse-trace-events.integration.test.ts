@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { clearProjectTraceRows } from "@/lib/platform/clickhouse/test-rows";
 import { hasModelCall } from "./first-data";
 import { countSdkActivity, countSdkActivityByDay, latestSdkEventAt } from "./overview-reads";
 
@@ -44,6 +45,9 @@ test("the newest SDK event", async () => {
  * a skill run, a model call and an event type Overview does not count. After it: a search.
  */
 async function seed(): Promise<void> {
+  // The unit files of a shard share one ClickHouse: the counts below are of these rows only.
+  await clearProjectTraceRows(PROJECT);
+  await clearProjectTraceRows(EMPTY);
   const row = (n: number, type: string, at: string | null, received = at) => ({
     id: `e0000000-0000-4000-8000-00000000000${n}`,
     projectId: PROJECT,

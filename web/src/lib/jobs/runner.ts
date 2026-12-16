@@ -9,6 +9,7 @@
  * `error` and never aborts the drain.
  */
 import type { JobHandler, JobRecord as RegistryJobRecord } from "@/lib/contracts/registry";
+import { withProjectWrites } from "@/lib/platform/db/project-writes";
 import { getLogger } from "@/lib/platform/logger";
 import {
   type BackgroundObservability,
@@ -105,7 +106,8 @@ export async function drainJobs(
     try {
       const handler = handlers[job.kind];
       if (!handler) throw new Error(`no handler for job kind: ${job.kind}`);
-      const result = await handler(job);
+      // Its transactions take the project row first: a project delete never deadlocks with it.
+      const result = await withProjectWrites(job.projectId, () => handler(job));
       const transitioned = await store.markDone(job.id, result ?? null);
       const durationMs = Math.max(0, (observability?.now() ?? Date.now()) - startedAt);
       if (transitioned) {

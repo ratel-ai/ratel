@@ -255,18 +255,44 @@ export function trialDetail(seed = 63, scorerCount = 3) {
 }
 
 const VERSION_STATUSES = ["ready", "ready", "failed", "preparing", "retired"] as const;
+const VERSION_ORIGINS = [
+  { branch: "fix/refund-once", pullRequest: 123, pullRequestTitle: "Never refund an order twice" },
+  { branch: "main", pullRequest: null, pullRequestTitle: null },
+  null,
+];
+
+/** The label that operations/sandboxes.ts gives (`version-label.ts`), for the harness rows. */
+function labelOf(
+  versionId: string,
+  commit: string | null,
+  origin: (typeof VERSION_ORIGINS)[number],
+): string {
+  const short = commit?.slice(0, 7) ?? null;
+  const name = origin?.pullRequestTitle
+    ? `#${origin.pullRequest} ${origin.pullRequestTitle}`
+    : (origin?.branch ?? null);
+  if (name) return short ? `${name} (${short})` : name;
+  return short ?? versionId.slice(0, 8);
+}
 
 /** sandbox_list's rows: one per sandbox name, with its newest versions. */
 export function sandboxes(count: number, seed = 67) {
   const random = seeded(seed);
   return Array.from({ length: count }, (_, index) => {
     const versionCount = 1 + Math.floor(random() * 8);
-    const versions = Array.from({ length: Math.min(versionCount, 5) }, (_, at) => ({
-      versionId: uuid(random),
-      status: VERSION_STATUSES[(index + at) % VERSION_STATUSES.length] as string,
-      commit: random() < 0.85 ? hex(random, 12) : null,
-      createdAt: ago(15 + index * 600 + at * 1_440),
-    }));
+    const versions = Array.from({ length: Math.min(versionCount, 5) }, (_, at) => {
+      const versionId = uuid(random);
+      const commit = random() < 0.85 ? hex(random, 12) : null;
+      const origin = VERSION_ORIGINS[(index + at) % VERSION_ORIGINS.length] ?? null;
+      return {
+        versionId,
+        status: VERSION_STATUSES[(index + at) % VERSION_STATUSES.length] as string,
+        commit,
+        label: labelOf(versionId, commit, origin),
+        origin,
+        createdAt: ago(15 + index * 600 + at * 1_440),
+      };
+    });
     return {
       name: `${SANDBOX_NAMES[index % SANDBOX_NAMES.length]}${index >= SANDBOX_NAMES.length ? `-${index}` : ""}`,
       newestReadyVersionId: versions.find(({ status }) => status === "ready")?.versionId ?? null,
@@ -318,6 +344,14 @@ export function sandboxVersion(name: string, versionId: string, full = true, rea
         }
       : null,
     git: full ? { commit: "9f2c1e7a4b3d5e6f", dirty: false } : null,
+    label: full ? "#123 Never refund an order twice (9f2c1e7)" : versionId.slice(0, 8),
+    origin: full
+      ? {
+          branch: "fix/refund-once",
+          pullRequest: 123,
+          pullRequestTitle: "Never refund an order twice",
+        }
+      : null,
     createdAt: ago(240),
     secrets: full
       ? [

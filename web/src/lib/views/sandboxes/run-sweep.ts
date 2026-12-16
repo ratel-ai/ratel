@@ -81,7 +81,10 @@ async function sweepRun(run: OpenRun, deps: SweepDeps) {
 async function endIfOver(run: OpenRun, deps: SweepDeps) {
   const now = deps.now();
   if (run.status === "queued") {
-    if (now.getTime() - run.createdAt.getTime() < START_STOPPED_MS) return nothing();
+    // A run that waited for a VM whose start failed claims a VM again: its wait counts from then.
+    const vm = run.vmId ? await deps.vms.get(run.vmId) : null;
+    const since = Math.max(run.createdAt.getTime(), vm?.startedAt.getTime() ?? 0);
+    if (now.getTime() - since < START_STOPPED_MS) return nothing();
     const outcome = { status: "infra_error" as const, errorCode: "infra_error" };
     const ended = await deps.runs.finish(run.id, { ...outcome, message: NOT_STARTED_REASON }, now);
     return { ended, deleted: false };

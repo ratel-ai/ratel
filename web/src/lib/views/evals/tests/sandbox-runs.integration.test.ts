@@ -20,7 +20,13 @@ import { createDrizzleDatasetStore } from "../adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "../adapters/drizzle-eval-store";
 import { createDrizzleExperimentStore } from "../adapters/drizzle-experiment-store";
 import { createDrizzleJudgeBudget } from "../adapters/drizzle-judge-budget";
-import { advanceExperiment, type ExperimentDeps, startExperiment } from "../experiments";
+import type { Experiment } from "../domain/experiment";
+import {
+  advanceExperiment,
+  type ExperimentDeps,
+  MAX_START_WAIT_MS,
+  startExperiment,
+} from "../experiments";
 import {
   content,
   createEvalsDb,
@@ -79,6 +85,7 @@ async function setup(agent: AgentScript = {}) {
     background: (work) => {
       pending.push(work());
     },
+    sleep: () => new Promise((resolve) => setImmediate(resolve)),
     ...more,
   });
   const summary: SandboxVersionSummary = {
@@ -116,8 +123,46 @@ async function setup(agent: AgentScript = {}) {
       recordModelCall: () => {},
       now: () => new Date(),
     },
-    now: () => new Date(),
+    now: () => new Date(clock),
   });
+  let clock = Date.now();
+  const settle = async () => {
+    for (let work = pending.shift(); work; work = pending.shift()) await work;
+  };
+  /** An eval of `count` cases with one trial each, started. */
+  const startEval = async (count: number, more: Partial<RunDeps> = {}) => {
+    for (let index = 0; index < count; index += 1) {
+      await cases.create({
+        projectId: PROJECT_ID,
+        name: `refund ${index}`,
+        labels: [],
+        content: content(),
+        createdBy: "user_1",
+      });
+    }
+    const started = await startExperiment(
+      SUBJECT,
+      {
+        mayCopyContent: true,
+        sandboxVersion: "latest",
+        trialsPerCase: 1,
+        params: {},
+        startedBy: "user_1",
+      },
+      deps(more),
+    );
+    assert.ok(started.ok, JSON.stringify(started));
+    return started.experiment;
+  };
+  /** Steps of the drain until the experiment closes. */
+  const runToEnd = async (experiment: Experiment, more: Partial<RunDeps> = {}) => {
+    for (let step = 0; step < 50; step += 1) {
+      const { closed } = await advanceExperiment(experiment, deps(more));
+      if (closed) return experiments.trials(experiment.id);
+      await settle();
+    }
+    throw new Error("the experiment did not close");
+  };
   /** One trial of one case, to its end. */
   const trial = async (more: Partial<RunDeps> = {}) => {
     const made = await cases.create({
@@ -147,7 +192,18 @@ async function setup(agent: AgentScript = {}) {
     assert.ok(one);
     return one;
   };
-  return { trial };
+  return {
+    trial,
+    startEval,
+    runToEnd,
+    settle,
+    provider,
+    experiments,
+    deps,
+    wait: (ms: number) => {
+      clock += ms;
+    },
+  };
 }
 
 test("an eval trial through a sandbox run passes, and a refund that the case forbids fails it", async () => {
@@ -184,4 +240,49 @@ test("an agent that does not answer in time gives an invalid trial", async () =>
   const trial = await t.trial();
   assert.equal(trial.result, "invalid");
   assert.match(trial.reason ?? "", /timed_out/);
+});
+
+test("a 10-case eval runs all its trials on one VM", async () => {
+  const t = await setup();
+  const experiment = await t.startEval(10);
+  const trials = await t.runToEnd(experiment);
+  assert.equal(trials.length, 10);
+  assert.deepEqual(
+    trials.map(({ result }) => result),
+    Array(10).fill("pass"),
+  );
+  assert.equal(t.provider.starts.length, 1, "one VM start for the run");
+});
+
+test("a VM start refused by the budget of a minute puts the trial back, and it runs later", async () => {
+  const t = await setup();
+  const experiment = await t.startEval(1);
+  const minute = { limits: createInMemoryUsageLimits({ sandbox_account_vm_starts_per_minute: 0 }) };
+  assert.equal((await advanceExperiment(experiment, t.deps(minute))).started, 1);
+  const [waiting] = await t.experiments.trials(experiment.id);
+  assert.equal(waiting?.state, "pending", "not invalid");
+  assert.ok(waiting?.startWaitingSince);
+  t.wait(60_000);
+  const [trial] = await t.runToEnd(experiment);
+  assert.equal(trial?.result, "pass");
+});
+
+test("a trial that the budgets of a minute and an hour hold past the longest wait is invalid with the limit name", async () => {
+  const t = await setup();
+  const experiment = await t.startEval(1);
+  const hour = { limits: createInMemoryUsageLimits({ sandbox_account_vm_starts_per_hour: 0 }) };
+  await advanceExperiment(experiment, t.deps(hour));
+  t.wait(MAX_START_WAIT_MS + 1);
+  const [trial] = await t.runToEnd(experiment, hour);
+  assert.equal(trial?.result, "invalid");
+  assert.match(trial?.reason ?? "", /sandbox_account_vm_starts_per_hour/);
+});
+
+test("a VM start refused by a daily budget makes the trial invalid at once, with the limit name", async () => {
+  const t = await setup();
+  const experiment = await t.startEval(1);
+  const day = { limits: createInMemoryUsageLimits({ sandbox_org_vm_starts_per_day: 0 }) };
+  const [trial] = await t.runToEnd(experiment, day);
+  assert.equal(trial?.result, "invalid");
+  assert.match(trial?.reason ?? "", /sandbox_org_vm_starts_per_day/);
 });
