@@ -38,3 +38,17 @@ organization do not run the server.
 3. Register the name in `adapters/provider-from-env.ts` (`ProviderKind`, `sandboxProviderKind`,
    `createProvider`), add it to `SANDBOX_PROVIDER` in `web/src/config.ts` and `web/.env.example`,
    and add a test of the choice to `tests/provider-from-env.test.ts`.
+
+## The agent config of a run
+
+A run's token (`rtl_run_…`, the `RATEL_API_KEY` of its container) also reads
+`GET /v1/agent-config` (#810), and only that route besides trace ingest (`run-config.ts`). It reads
+the published prompts and models of the run's own project, read-only, while the run is queued or
+running. A run started with `promptPins` (a prompt name → a `prompt_versions` id: a version or a
+candidate) gets that version of the prompt instead of the live one; nobody else does. A pin that
+does not resolve to a version of the project with that name is refused (409).
+
+Each read is kept in `sandbox_run_config_reads`: the prompts it served with their versions, or why
+it refused. `sandbox_get_run` returns them as `agentConfig`, with a warning when a pinned run did
+not read its prompts (the agent used its code fallback) or a read was refused. A fix test
+(`views/fix-tests`) reads them to verify which prompt version each run used.

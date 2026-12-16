@@ -16,6 +16,7 @@ export type { RunStatus, SandboxRun, ToolFixture } from "./domain/run";
 export { apiStatus as sandboxRunStatus } from "./domain/run";
 export { sandboxesEnabledForProject, sandboxOrganizationIds } from "./gate";
 export { sandboxesHref, sandboxHref } from "./paths";
+export { configReadsOf, type RunConfigReads } from "./run-config";
 export type { StartRunOptions, StartRunResult } from "./runs";
 export type { SecretSource as SandboxSecretSource } from "./secret-values";
 

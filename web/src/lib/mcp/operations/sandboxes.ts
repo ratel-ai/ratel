@@ -17,10 +17,12 @@ import { defineOperation, type McpOperation, type OperationContext } from "@/lib
 import { capRows, truncateText } from "@/lib/mcp/serialize";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import {
+  configReadsOf,
   getRun,
   getSandboxVersionDetail,
   listSandboxVersionDetails,
   newestReadySandboxVersion,
+  type RunConfigReads,
   type SandboxRun,
   type SandboxSecretSource,
   type SandboxVersionDetail,
@@ -64,6 +66,8 @@ export interface SandboxOperationDeps {
   ): Promise<Array<{ name: string; source: SandboxSecretSource }>>;
   /** An absolute console link for a path, or null with no public origin (`public-origin.ts`). */
   consoleUrl?(path: string): string | null;
+  /** The agent-config reads of a run (#810): what prompts it got, or why it used its fallback. */
+  configReads?(run: SandboxRun): Promise<RunConfigReads | null>;
 }
 
 /** How long `sandbox_run` waits for the result. It stays far below the 60 second limit of a call. */
@@ -78,6 +82,8 @@ const VALUE_CHARS = 8_000;
 const VERSIONS_READ = 100;
 const VERSIONS_PER_SANDBOX = 5;
 const ACTIVE = new Set(["queued", "running"]);
+/** The newest agent-config reads that a run result keeps. */
+const MAX_CONFIG_READS = 20;
 
 const defaultDeps: SandboxOperationDeps = {
   enabled: (projectId) => sandboxesEnabledForProject(projectId),
@@ -92,6 +98,8 @@ const defaultDeps: SandboxOperationDeps = {
   mayReadContent: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   secretSources: sandboxSecretSources,
   consoleUrl: defaultConsoleLink,
+  configReads: async (run) =>
+    (await configReadsOf([{ id: run.id, promptPins: run.promptPins ?? null }])).get(run.id) ?? null,
 };
 
 const versionIdParam = uuidParam().describe(
@@ -233,7 +241,14 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
         await requireSandboxes(deps, ctx.projectId);
         const run = await deps.getRun(ctx.projectId, params.runId);
         if (!run) throw notFound("sandbox run");
-        return runResult(run, await deps.mayReadContent(ctx), linkOf(deps), ctx.projectId);
+        const result = runResult(run, await deps.mayReadContent(ctx), linkOf(deps), ctx.projectId);
+        const config = (await deps.configReads?.(run)) ?? null;
+        if (!config) return result;
+        return {
+          ...result,
+          data: { ...result.data, agentConfig: agentConfigView(config) },
+          hint: config.warning ? `${config.warning} ${result.hint}` : result.hint,
+        };
       },
     }),
   ];
@@ -451,6 +466,15 @@ function runResult(run: SandboxRun, readable: boolean, link: ConsoleLink, projec
     },
     ...(truncated ? { truncated: true } : {}),
     hint: readable ? hint : `${hint} ${contentWithheldHint(projectId, link)}`,
+  };
+}
+
+/** The agent-config reads of a run, as the tool returns them. */
+function agentConfigView({ pins, reads, warning }: RunConfigReads) {
+  return {
+    pins,
+    reads: reads.slice(-MAX_CONFIG_READS).map((read) => ({ ...read, at: read.at.toISOString() })),
+    warning,
   };
 }
 
