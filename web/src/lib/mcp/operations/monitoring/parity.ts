@@ -35,6 +35,7 @@ export const ACTION_FILES = {
     "lib/agents/user-agent/actions.ts",
     "lib/agents/overview/actions.ts",
     "lib/agents/fix-requests/actions.ts",
+    "lib/agents/fix-requests/prompt-edit-actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The open-source edition's Members (ADR-0027).
@@ -74,6 +75,7 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/overview-actions.ts",
     "app/(console)/project/[projectId]/agent/*actions.ts",
     "app/(console)/project/[projectId]/improvement/fixes/request-actions.ts",
+    "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
     "app/(console)/project/[projectId]/settings/privacy/*actions.ts",
@@ -300,6 +302,22 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/agents/fix-requests/actions.ts#decideFixRequestAsMember": "decide_fix_request",
   "app/(console)/project/[projectId]/improvement/fixes/request-actions.ts#decideFixRequestAction":
     "decide_fix_request",
+  // RTL-2303: a proposed prompt edit's panel. Publish and restore are `publish_prompt` with
+  // `candidateId` or `version`.
+  "lib/agents/fix-requests/prompt-edit-actions.ts#publishPromptEditAsMember": "publish_prompt",
+  "lib/agents/fix-requests/prompt-edit-actions.ts#restorePromptEditAsMember": "publish_prompt",
+  "lib/agents/fix-requests/prompt-edit-actions.ts#openPromptEditPullRequestAsMember":
+    "open_prompt_edit_pull_request",
+  "lib/agents/fix-requests/prompt-edit-actions.ts#redraftPromptEditAsMember":
+    "propose_prompt_edits",
+  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#publishPromptEditAction":
+    "publish_prompt",
+  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#restorePromptEditAction":
+    "publish_prompt",
+  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#openPromptEditPullRequestAction":
+    "open_prompt_edit_pull_request",
+  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#redraftPromptEditAction":
+    "propose_prompt_edits",
   "lib/agents/slack/actions.ts#readCardChannel": "get_agent_slack_channel",
   "lib/agents/slack/actions.ts#setCardChannel": "set_agent_slack_channel",
   "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#readCardChannelAction":

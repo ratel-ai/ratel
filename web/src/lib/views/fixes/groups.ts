@@ -58,7 +58,8 @@ export const FIX_GROUP_TITLES: Readonly<Record<FixGroup, string>> = {
 /** The one line under each title. */
 export const FIX_GROUP_LINES: Readonly<Record<FixGroup, string>> = {
   descriptions: "Words that get the right tool found. You apply them on Quality.",
-  prompts: "Small changes to a prompt, drafted from runs that failed with it. Nothing goes live until you publish it.",
+  prompts:
+    "Small changes to a prompt, drafted from runs that failed with it. Nothing goes live until you publish it.",
   tools: "Changes in your tool server. Copy a prompt for your coding agent.",
   skills: "Steps your agent repeats, written down once as a skill.",
   ranking: "How many results each search returns.",

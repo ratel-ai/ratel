@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { updatePrompt } from "@/lib/catalog/agent-config/queries";
 import { type ReconcileDeps, reconcileFixRequests } from "@/lib/agents/fix-requests/reconcile";
+import { updatePrompt } from "@/lib/catalog/agent-config/queries";
 import { proposePromptEdits } from "./draft";
 import { loadPromptEditFixes } from "./fixes";
 import { promptEditProposals } from "./schema";

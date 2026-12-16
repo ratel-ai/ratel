@@ -21,12 +21,17 @@ test("a run without prompt attributes names no prompt", () => {
 
 test("the prompt attributes name the prompt, its version and its source", () => {
   assert.deepEqual(
-    toFailedRun({ ...row, prompt_name: "support-agent", prompt_version: "3", prompt_source: "platform" })
-      .prompt,
+    toFailedRun({
+      ...row,
+      prompt_name: "support-agent",
+      prompt_version: "3",
+      prompt_source: "platform",
+    }).prompt,
     { name: "support-agent", version: 3, source: "platform" },
   );
   assert.deepEqual(
-    toFailedRun({ ...row, prompt_name: "support-agent", prompt_version: "x", agent_key: "" }).prompt,
+    toFailedRun({ ...row, prompt_name: "support-agent", prompt_version: "x", agent_key: "" })
+      .prompt,
     { name: "support-agent", version: null, source: null },
   );
   assert.equal(toFailedRun({ ...row, agent_key: "" }).agentKey, null);

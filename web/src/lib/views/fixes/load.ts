@@ -33,6 +33,7 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
+import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { type AgentFixRow, readAgentFixes } from "@/lib/views/health/issue-judge/store";
 import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
@@ -43,19 +44,18 @@ import {
 } from "@/lib/views/health/session-issues/stored";
 import { claimModel } from "@/lib/views/health/signals/claims-model";
 import { parseRunSummary, toSignalRecord } from "@/lib/views/health/signals/page-view";
+import { loadPromptEditFixes } from "@/lib/views/prompt-edits/fixes";
 import { buildFixes, type IssueInput, type TaskInput, type TopicInput } from "./build";
 import type { CatalogTool } from "./code-free";
 import { NO_PRICE } from "./crafter-types";
-import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
-import { loadPromptEditFixes } from "@/lib/views/prompt-edits/fixes";
 import { provenFixesEnabled, sessionFixesEnabled } from "./gate";
+import { FIX_KINDS } from "./kinds";
 import { type DraftFixInput, fixSeams, type RewriteRead } from "./seams";
+import { compareFixes } from "./select";
 import { measureFix } from "./session-effect";
 import type { SessionIssueInput } from "./session-issues";
 import { type IntentGapInput, type PublishedSkill, SKILL_GAP_MIN_TURNS } from "./skill-gaps";
 import { loadTopicInputs } from "./topics";
-import { FIX_KINDS } from "./kinds";
-import { compareFixes } from "./select";
 import type { Fix, FixesModel, FixSource, FixUsage } from "./types";
 import { loadTaskUsage, storedTaskUsage } from "./usage";
 
@@ -369,7 +369,8 @@ export async function loadFixes(input: {
   // RTL-2303: the proposed prompt edits, behind `fixRequests`. Not read, the rest are still listed.
   const promptEditsOn = await (
     deps.promptEditsEnabled ??
-    ((id: string, org: Organization) => fixRequestsEnabled({ projectId: id, organizationId: org.id }))
+    ((id: string, org: Organization) =>
+      fixRequestsEnabled({ projectId: id, organizationId: org.id }))
   )(projectId, organization);
   if (!promptEditsOn) return model;
   const promptFixes = await read<Fix[] | null>(
@@ -379,7 +380,10 @@ export async function loadFixes(input: {
     supplementary,
   );
   if (promptFixes === null) return { ...model, failed: [...model.failed, "prompt"] };
-  return { ...model, open: [...model.open, ...promptFixes].sort((a, b) => compareFixes(a, b, FIX_KINDS)) };
+  return {
+    ...model,
+    open: [...model.open, ...promptFixes].sort((a, b) => compareFixes(a, b, FIX_KINDS)),
+  };
 }
 
 /** Open issues in their own words, for the limits' cut (worst first). */

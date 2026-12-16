@@ -17,7 +17,11 @@ import { liveApplyDeps } from "@/lib/views/prompt-edits/wiring";
 
 export type PromptEditOperationDeps = {
   queue(projectId: string, payload: ProposePayload): Promise<{ queued: boolean }>;
-  openPullRequest(input: { projectId: string; proposalId: string; actor: string }): Promise<ApplyResult>;
+  openPullRequest(input: {
+    projectId: string;
+    proposalId: string;
+    actor: string;
+  }): Promise<ApplyResult>;
 };
 
 export const livePromptEditDeps: PromptEditOperationDeps = {

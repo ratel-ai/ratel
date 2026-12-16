@@ -11,7 +11,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { promptVersions, prompts } from "@/lib/catalog/agent-config/schema";
+import { prompts, promptVersions } from "@/lib/catalog/agent-config/schema";
 import { projects } from "@/lib/platform/projects/schema";
 import { codeAgents } from "@/lib/views/repositories/code-agents/schema";
 

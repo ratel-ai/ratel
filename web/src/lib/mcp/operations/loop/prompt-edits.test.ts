@@ -29,7 +29,10 @@ function harness(over: Partial<PromptEditOperationDeps> = {}) {
       opened.push(input);
       return {
         ok: true,
-        proposal: { status: "pr_open", prUrl: "https://github.com/a/b/pull/1" } as PromptEditProposalRow,
+        proposal: {
+          status: "pr_open",
+          prUrl: "https://github.com/a/b/pull/1",
+        } as PromptEditProposalRow,
       };
     },
     ...over,
@@ -55,7 +58,10 @@ test("propose_prompt_edits queues the job in the caller's name", async () => {
 test("open_prompt_edit_pull_request takes a prompt fix id, and a blocked one answers conflict", async () => {
   const { run, opened } = harness();
   const result = await run("open_prompt_edit_pull_request", { fixId: `prompt:${PROPOSAL}` });
-  assert.deepEqual(result.data, { status: "pr_open", pullRequest: "https://github.com/a/b/pull/1" });
+  assert.deepEqual(result.data, {
+    status: "pr_open",
+    pullRequest: "https://github.com/a/b/pull/1",
+  });
   assert.deepEqual(opened, [{ projectId: PROJECT, proposalId: PROPOSAL, actor: "user-1" }]);
   await assert.rejects(
     run("open_prompt_edit_pull_request", { fixId: "craft:1" }),

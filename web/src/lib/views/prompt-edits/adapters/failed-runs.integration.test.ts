@@ -24,7 +24,9 @@ function span(over: Record<string, unknown>) {
   };
 }
 
-test("each trace with a failed span is a failed run, with its agent, prompt and first error", { skip: CLICKHOUSE_SKIP }, async () => {
+test("each trace with a failed span is a failed run, with its agent, prompt and first error", {
+  skip: CLICKHOUSE_SKIP,
+}, async () => {
   const ch = testProcessClickHouse();
   assert.ok(ch);
   await ch.client.insert({
@@ -54,7 +56,12 @@ test("each trace with a failed span is a failed run, with its agent, prompt and 
           "ratel.prompt.source": "platform",
         },
       }),
-      span({ trace_id: "t-old", span_id: "e", status_code: 2, started_at: "2026-11-01 10:00:00.000000" }),
+      span({
+        trace_id: "t-old",
+        span_id: "e",
+        status_code: 2,
+        started_at: "2026-11-01 10:00:00.000000",
+      }),
     ],
   });
   const runs = await clickHouseFailedRuns(async () => ch.client).failedRuns(
