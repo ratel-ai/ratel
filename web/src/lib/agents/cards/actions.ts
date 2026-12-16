@@ -323,7 +323,9 @@ async function accept(
       ? isFixHandoff(action)
         ? `${subject.name} handed the fix off to their coding agent. Ratel applies nothing: the fix is Handed off until it is marked shipped.`
         : `${subject.name} accepted this card. ${action.operationId} ran as the Project Agent.`
-      : `${subject.name} accepted this card, but ${action.operationId} failed: ${applied.message} Ask me to propose a fix and try again.`,
+      : isFixHandoff(action)
+        ? `${subject.name} tried to hand the fix off to their coding agent, but it failed: ${applied.message}`
+        : `${subject.name} accepted this card, but ${action.operationId} failed: ${applied.message} Ask me to propose a fix and try again.`,
   );
   return cardView(subject, card.id, deps);
 }

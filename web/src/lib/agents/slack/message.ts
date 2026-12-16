@@ -220,6 +220,9 @@ function stateLine(card: Card): string | null {
     if (card.status === "applying" || card.status === "resolved") {
       return `:outbox_tray: Handed off by ${who}${where}${when} to their coding agent.`;
     }
+    if (card.status === "failed") {
+      return `:warning: ${who} tried to hand off the fix${where}${when}, but it failed: ${escapeMrkdwn(card.failure ?? "no reason")}`;
+    }
   }
   switch (card.status) {
     case "open":

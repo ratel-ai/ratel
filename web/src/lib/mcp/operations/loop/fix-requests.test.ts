@@ -45,6 +45,7 @@ function harness(over: Partial<FixRequestOperationDeps> = {}) {
     afterDecision: async (projectId) => {
       queued.push(projectId);
     },
+    stageOf: async () => null,
     ...over,
   };
   const ops = new Map(fixRequestOperations(deps).map((operation) => [operation.id, operation]));
@@ -89,32 +90,49 @@ test("decide_fix_request takes handed_off: a hand-off of a fix to the caller's c
   assert.equal(calls[0]?.outcome, "handed_off");
 });
 
-test("a hand-off answers stage handed_off and says so; only an approval is applying", async () => {
+test("a decision answers the fix's stage as read after it, with a hint that matches", async () => {
   const handedOff: FixRequestRow = { ...row, decision: "handoff", outcome: "handed_off" };
-  const handoff = harness({ decide: async () => ({ ok: true, request: handedOff }) });
+  const read: string[] = [];
+  const handoff = harness({
+    decide: async () => ({ ok: true, request: handedOff }),
+    stageOf: async (projectId, fixId) => {
+      read.push(`${projectId}:${fixId}`);
+      return "handed_off";
+    },
+  });
   const done = await handoff.run("decide_fix_request", member, {
     requestId: REQUEST,
     outcome: "handed_off",
   });
+  assert.deepEqual(read, [`${PROJECT}:craft:1`]);
   assert.equal((done.data as { stage?: string }).stage, "handed_off");
   assert.match(done.hint ?? "", /handed off to your coding agent/);
   assert.match(done.hint ?? "", /handed_off until mark_fix_shipped/);
   assert.doesNotMatch(done.hint ?? "", /applying|Applied/);
 
-  const approved = await harness().run("decide_fix_request", member, {
-    requestId: REQUEST,
-    outcome: "approved",
-  });
+  const approved = await harness({ stageOf: async () => "applying" }).run(
+    "decide_fix_request",
+    member,
+    { requestId: REQUEST, outcome: "approved" },
+  );
   assert.equal((approved.data as { stage?: string }).stage, "applying");
   assert.match(approved.hint ?? "", /applying until mark_fix_shipped/);
 
-  const rejected: FixRequestRow = { ...row, outcome: "rejected" };
-  const no = await harness({ decide: async () => ({ ok: true, request: rejected }) }).run(
+  // A stage that moved on (shipped at the same time) is said as it is.
+  const shipped = await harness({ stageOf: async () => "shipped" }).run(
     "decide_fix_request",
     member,
-    { requestId: REQUEST, outcome: "rejected" },
+    { requestId: REQUEST, outcome: "approved" },
   );
-  assert.equal((no.data as { stage?: string }).stage, undefined);
+  assert.equal((shipped.data as { stage?: string }).stage, "shipped");
+  assert.match(shipped.hint ?? "", /get_fix/);
+
+  // No stage read (the fix left the open list): no stage, and get_fix says the rest.
+  const none = await harness().run("decide_fix_request", member, {
+    requestId: REQUEST,
+    outcome: "approved",
+  });
+  assert.equal((none.data as { stage?: string }).stage, undefined);
 });
 
 test("a card's call runs as the Project Agent, which decides in the accepting member's name", async () => {

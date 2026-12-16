@@ -63,7 +63,11 @@ export function cardFace(
 /** How the card was resolved, before "by <name>": "Handed off" for a fix's hand-off. */
 export function resolutionWord(card: Pick<NeedsYouCard, "status" | "outcome" | "action">): string {
   if (card.status === "acknowledged") return "Acked";
-  if (card.status === "failed") return "Accepted, but it failed,";
+  if (card.status === "failed") {
+    return isFixHandoff(card.action)
+      ? "Tried to hand off, but it failed,"
+      : "Accepted, but it failed,";
+  }
   if (card.outcome === "rejected") return "Rejected";
   return isHandedOff(card) ? "Handed off" : "Accepted";
 }

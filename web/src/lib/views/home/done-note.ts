@@ -3,10 +3,10 @@ import type { PageEffect } from "./effects";
 import type { NeedsYouCard } from "./needs-you";
 
 /**
- * What an Accept or an Ok came to, in a few words over the Overview's cards, so
- * the member sees what happened: "Alert created", "Applied", "Accepted, applying", "Marked as
- * read", or "Sent to your coding agent" for a fix's hand-off (Ratel applies nothing). With what it touched, to light up on the page, and the card's thread. Null for a card
- * still open or refused. Pure.
+ * What an Accept or an Ok came to, in a few words over the Overview's cards, so the member sees
+ * what happened: "Alert created", "Applied", "Accepted, applying", "Marked as read", or "Sent to
+ * your coding agent" for a fix's hand-off (Ratel applies nothing). With what it touched, to light
+ * up on the page, and the card's thread. Null for a card still open or refused. Pure.
  */
 
 export interface DoneNote {

@@ -118,6 +118,11 @@ test("any other card keeps its words: Accepted, Rejected, Acked, failed", () => 
   assert.equal(resolutionWord(card({ status: "resolved", outcome: "rejected" })), "Rejected");
   assert.equal(resolutionWord(card({ status: "acknowledged" })), "Acked");
   assert.equal(resolutionWord(card({ status: "failed" })), "Accepted, but it failed,");
+  // A hand-off that failed to record says so, not "Accepted".
+  assert.equal(
+    resolutionWord(card({ status: "failed", outcome: "accepted", action: HANDOFF_CALL })),
+    "Tried to hand off, but it failed,",
+  );
   // A hand-off that was skipped or rejected is not a hand-off.
   assert.equal(
     resolutionWord(card({ status: "resolved", outcome: "rejected", action: HANDOFF_CALL })),

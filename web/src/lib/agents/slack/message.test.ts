@@ -122,6 +122,17 @@ test("a fix's hand-off that a person did says Handed off in Slack, never Accepte
   );
   assert.match(running, /Handed off by Ada in the console/);
   assert.doesNotMatch(running, /running now|Accepted/);
+  const failed = text(
+    cardMessage(
+      card({ action, status: "failed", outcome: "accepted", ...who, resolvedAt: AT, failure: "x" }),
+      ORIGIN,
+    ),
+  );
+  assert.match(
+    failed,
+    /Ada tried to hand off the fix in the console <!date[^>]+>, but it failed: x/,
+  );
+  assert.doesNotMatch(failed, /Accepted/);
 });
 
 test("an open notification has Ack, Skip, Defer and Open in Ratel", () => {

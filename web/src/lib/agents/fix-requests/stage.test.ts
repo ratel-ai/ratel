@@ -113,7 +113,7 @@ test("a handed-off fix is handed_off, never applying and never shipped, until a 
   assert.equal(requestNeed(fixStage({ ...base, handedOff: true }), "handoff"), null);
 });
 
-test("only applying, shipped and measuring stages need no request; ready and blocked need one", () => {
+test("only applying, handed_off, shipped and measuring stages need no request; ready and blocked need one", () => {
   const needs = new Map<FixStage, RequestDecision | null>();
   for (const input of allInputs()) {
     const result = fixStage(input);

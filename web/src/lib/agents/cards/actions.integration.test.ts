@@ -276,6 +276,28 @@ test("accepting a fix's hand-off card says in its thread that it was handed off,
   const line = thread.find((entry) => entry.cardId === handoff.id)?.text ?? "";
   assert.match(line, /Ana handed the fix off to their coding agent\./);
   assert.doesNotMatch(line, /accepted this card|ran as the Project Agent/);
+
+  const failing = await card({
+    dedupeKey: "handoff-fails",
+    action: {
+      operationId: "decide_fix_request",
+      params: { requestId: "r2", outcome: "handed_off" },
+    },
+  });
+  await act(
+    "ana",
+    failing.id,
+    { action: "accept" },
+    {
+      apply: async () => ({ ok: false, message: "The fix changed." }),
+    },
+  );
+  const failed = thread.find((entry) => entry.cardId === failing.id)?.text ?? "";
+  assert.match(
+    failed,
+    /Ana tried to hand the fix off to their coding agent, but it failed: The fix changed\./,
+  );
+  assert.doesNotMatch(failed, /accepted this card/);
 });
 
 test("acking a notification resolves it for all; others still see who acked it", async () => {
