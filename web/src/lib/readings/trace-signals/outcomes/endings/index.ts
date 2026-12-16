@@ -44,6 +44,8 @@ export interface ReadEndings {
   turns: Partial<Record<FusionCause, number>>;
   /** The readers that threw, with their error: they are left out, and the others stand. */
   failed: Array<{ cause: FusionCause; err: unknown }>;
+  /** The causes not read: the window lacks what their reader reads (`readable`), so a zero would say nothing. */
+  unread: FusionCause[];
 }
 
 /** Run every reader over the window's turns in one pass, the first cause per turn winning in `readers` order. */
@@ -52,11 +54,15 @@ export async function readEndings(
   context: EndingContext,
   readers: readonly EndingReader[] = ENDING_READERS,
 ): Promise<ReadEndings> {
-  const read = await Promise.allSettled(readers.map((reader) => reader.read(turns, context)));
+  const unread = readers
+    .filter((reader) => reader.readable && !reader.readable(context))
+    .map((reader) => reader.cause);
+  const run = readers.filter((reader) => !unread.includes(reader.cause));
+  const read = await Promise.allSettled(run.map((reader) => reader.read(turns, context)));
   const byTurn = new Map<string, FusionCause>();
   const turnsOf: Partial<Record<FusionCause, number>> = {};
   const failed: ReadEndings["failed"] = [];
-  readers.forEach(({ cause }, i) => {
+  run.forEach(({ cause }, i) => {
     const result = read[i];
     if (result?.status !== "fulfilled") {
       failed.push({ cause, err: result?.reason });
@@ -66,5 +72,5 @@ export async function readEndings(
     for (const turnId of result.value.keys()) if (!byTurn.has(turnId)) byTurn.set(turnId, cause);
   });
   for (const cause of byTurn.values()) turnsOf[cause] = (turnsOf[cause] ?? 0) + 1;
-  return { byTurn, turns: turnsOf, failed };
+  return { byTurn, turns: turnsOf, failed, unread };
 }

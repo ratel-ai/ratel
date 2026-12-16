@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { actionClassOf } from "@/lib/readings/trace-signals/hallucinations/action-class";
+import { claimWithoutCall } from "@/lib/readings/trace-signals/hallucinations/claims";
 import {
   type RunModelCall,
   runEndedOnPendingTool,
@@ -90,4 +92,29 @@ function pendingWindow(stopped: boolean) {
 test("tool_pending: every stopped run is read, and the clean control stays completed", () => {
   assert.equal(pendingWindow(true), 40);
   assert.equal(pendingWindow(false), 0);
+});
+
+/**
+ * `claimed_without_action` on each domain: the reply claims the write tool's
+ * kind of action ("I've updated the ticket.") after the agent only listed and
+ * read; the clean control, the same reply after the write call worked, stays
+ * completed. A bare "Done." is never read.
+ */
+const CLAIM_OF = {
+  create: "I've created it for you.",
+  change: "I've updated it for you.",
+  remove: "Deleted it for you.",
+  read: null,
+} as const;
+
+test("claimed_without_action: a claim with no call of its kind is read on every domain, and the clean control stays completed", () => {
+  for (const domain of BENCH_DOMAINS) {
+    const { list, read, write } = domain.tools;
+    const actionClass = actionClassOf(write);
+    assert.ok(actionClass && actionClass !== "read", domain.id);
+    const reply = CLAIM_OF[actionClass];
+    assert.equal(claimWithoutCall(reply, [list, read]), actionClass, domain.id);
+    assert.equal(claimWithoutCall(reply, [list, read, write]), null, domain.id);
+    assert.equal(claimWithoutCall("Done.", [list, read]), null, domain.id);
+  }
 });

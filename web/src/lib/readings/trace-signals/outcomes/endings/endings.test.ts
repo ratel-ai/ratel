@@ -174,3 +174,30 @@ test("tool_pending: a run whose last model call asked for a tool that never star
   });
   assert.equal(blind.byTurn.size, 0);
 });
+
+test("claimed_without_action: a reply claiming an action no OK call of its kind made is read; without captured replies the reader is unread", async () => {
+  const turns: EndingTurn[] = [
+    { ...turn("t-sent"), okTools: ["search_contacts"] },
+    { ...turn("t-real"), okTools: ["send_email"] },
+    { ...turn("t-admits"), okTools: [] },
+    { ...turn("t-tr"), okTools: ["list_projects"] },
+    { ...turn("t-done"), okTools: [] },
+  ];
+  const replies = new Map([
+    ["t-sent", "I've sent the email to Ada."],
+    ["t-real", "I've sent the email to Ada."],
+    ["t-admits", "I couldn't send the email."],
+    ["t-tr", "Projeyi sildim."],
+    ["t-done", "Done."],
+  ]);
+  const read = await readEndings(turns, { ...NO_RUNS, replies });
+  assert.deepEqual(Object.fromEntries(read.byTurn), {
+    "t-sent": "claimed_without_action",
+    "t-tr": "claimed_without_action",
+  });
+  assert.deepEqual(read.unread, []);
+  const blind = await readEndings(turns, NO_RUNS);
+  assert.equal(blind.byTurn.size, 0);
+  assert.deepEqual(blind.unread, ["claimed_without_action"]);
+  assert.equal(blind.turns.claimed_without_action, undefined);
+});

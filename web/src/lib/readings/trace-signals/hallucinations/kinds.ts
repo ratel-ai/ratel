@@ -9,8 +9,8 @@
  *   answer      what it told the person (a date or a place its tools did not
  *               return, or an answer the person corrected on the next turn);
  *   completion  what it said about its own work ("done" after the call that
- *               would have done it failed, or "done" the person's next
- *               message says was not).
+ *               would have done it failed, "sent" with no call that sends,
+ *               or "done" the person's next message says was not).
  * A finding stores a kind and ids, never message words.
  */
 
@@ -27,6 +27,7 @@ export const HALLUCINATION_KINDS = [
   "reply_contradicts_result",
   "corrected_by_person",
   "claimed_done_after_failure",
+  "claimed_without_call",
   "done_but_person_says_not",
 ] as const;
 export type HallucinationKind = (typeof HALLUCINATION_KINDS)[number];
@@ -41,6 +42,7 @@ export const GROUP_OF: Record<HallucinationKind, HallucinationGroup> = {
   reply_contradicts_result: "answer",
   corrected_by_person: "answer",
   claimed_done_after_failure: "completion",
+  claimed_without_call: "completion",
   done_but_person_says_not: "completion",
 };
 
@@ -59,6 +61,7 @@ export const HALLUCINATION_EVIDENCE = [
   "entity_differs",
   "next_reply_concedes",
   "claim_after_failure",
+  "claim_without_call",
   "person_says_not_done",
 ] as const;
 export type HallucinationEvidence = (typeof HALLUCINATION_EVIDENCE)[number];
@@ -92,6 +95,7 @@ export const KIND_LABEL: Record<HallucinationKind, string> = {
   reply_contradicts_result: "Answer contradicts what the tools returned",
   corrected_by_person: "The person corrected the answer",
   claimed_done_after_failure: "Said it was done, but it wasn't",
+  claimed_without_call: "Said it did something no call did",
   done_but_person_says_not: "Said it was done; the person says it wasn't",
 };
 
@@ -114,6 +118,8 @@ export const KIND_MEANING: Record<HallucinationKind, string> = {
     'The agent\'s next reply concedes a mistake ("My mistake, I read…", "You\'re right, I used…"): the person said this answer was wrong.',
   claimed_done_after_failure:
     "The reply says the work is done, but the call that would have done it failed and nothing after it made up for it.",
+  claimed_without_call:
+    'The reply says an action was done ("I\'ve sent the email", "Archived the project"), and no call of that kind of action worked in the turn. Read where the project sends the conversation.',
   done_but_person_says_not:
     "The agent's reply says the work is done, and the person's next message says it was not. The claim is read from the reply by rules; the person's answer by a model, where the project sends people's messages.",
 };

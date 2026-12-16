@@ -116,6 +116,7 @@ test("a window's findings are written once, with their counts", async () => {
       reply_contradicts_result: 0,
       corrected_by_person: 0,
       claimed_done_after_failure: 0,
+      claimed_without_call: 0,
       done_but_person_says_not: 0,
     },
     aliases: [],

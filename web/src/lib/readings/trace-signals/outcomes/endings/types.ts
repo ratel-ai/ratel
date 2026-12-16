@@ -16,6 +16,8 @@ export interface EndingTurn {
   sessionId: string;
   /** The OpenTelemetry run (trace id) the turn is, when it is one. */
   runId: string | null;
+  /** The tool ids of the turn's calls that worked, in order. Absent: not known. */
+  okTools?: readonly string[];
 }
 
 /** What the window holds for every reader, loaded once per reading. */
@@ -31,10 +33,18 @@ export interface EndingContext {
    * Absent: tool calls cannot be read, and the readers of them read nothing.
    */
   toolCalls?: () => Promise<ReadonlyMap<string, readonly RunToolCall[]>>;
+  /**
+   * The agent's reply in each turn, by turn id, where content is captured and
+   * sessions are one person's. PRIVACY: held in memory for the reading only;
+   * a reader keeps a cause, never words. Absent: replies cannot be read.
+   */
+  replies?: ReadonlyMap<string, string>;
 }
 
 export interface EndingReader {
   cause: FusionCause;
+  /** Whether the window holds what this reader reads; when it does not, the reader is not run and is listed as unread. Absent: always. */
+  readable?: (context: EndingContext) => boolean;
   /** The turns this cause was found in, each mapped to it. Throwing drops this reader alone. */
   read: (
     turns: readonly EndingTurn[],

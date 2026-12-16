@@ -412,7 +412,9 @@ test("said done after an acting call failed and nothing of its kind worked after
   const read = stepsOf(
     fresh().invoke("entity_lookup").error("entity_lookup").invoke("update_task"),
   );
-  assert.deepEqual(detect(read, { reply }), []);
+  // No failure claimed over; but "Ada has been notified" and no call that notifies worked.
+  assert.deepEqual(detect(read, { reply }), [["claimed_without_call", "update_task", null, 1]]);
+  assert.deepEqual(detect(read, { reply: "Done. RS-202 is closed." }), []);
   assert.deepEqual(detect(partial, { reply: "RS-202 is closed, but I couldn't notify Ada." }), []);
   assert.deepEqual(detect(partial), [], "no reply captured: nothing claimed");
 });
@@ -451,4 +453,21 @@ test("in a streak of mixed errors the finding sits on the try that shows it", ()
     found.map((finding) => [finding.kind, finding.stepOrdinal, finding.repeats]),
     [["value_not_allowed", failed[1]!.ordinal, 2]],
   );
+});
+
+test("a claim of an action no call of its kind made, on the turn's last call; one per turn", () => {
+  const looked = stepsOf(fresh().invoke("get_project").invoke("list_members"));
+  assert.deepEqual(detect(looked, { reply: "Archived the project and sent the summary." }), [
+    ["claimed_without_call", "list_members", null, 1],
+  ]);
+  assert.deepEqual(detect(looked, { reply: "Projeyi sildim." }), [
+    ["claimed_without_call", "list_members", null, 1],
+  ]);
+  // A call of the claimed kind worked: nothing.
+  const archived = stepsOf(fresh().invoke("get_project").invoke("archive_project"));
+  assert.deepEqual(detect(archived, { reply: "Archived the project." }), []);
+  // No known verb, an admission, or no reply: nothing.
+  assert.deepEqual(detect(looked, { reply: "Done." }), []);
+  assert.deepEqual(detect(looked, { reply: "I couldn't archive the project." }), []);
+  assert.deepEqual(detect(looked), []);
 });

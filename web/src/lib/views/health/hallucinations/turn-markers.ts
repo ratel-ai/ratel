@@ -62,6 +62,8 @@ function detailOf(finding: StoredFinding, kind: HallucinationKind): string {
       return "The agent's next reply concedes a mistake: the person said this answer was wrong.";
     case "claimed_done_after_failure":
       return `The reply says the work is done, but ${tool} failed and nothing after it made up for it.`;
+    case "claimed_without_call":
+      return "The reply says an action was done, and no call of that kind of action worked in the turn.";
     case "done_but_person_says_not":
       return "The reply says the work is done; the person's next message says it was not.";
   }
