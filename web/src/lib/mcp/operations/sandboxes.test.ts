@@ -117,7 +117,6 @@ function fakeDeps(overrides: Partial<SandboxOperationDeps> = {}): SandboxOperati
     mayReadContent: async () => true,
     secretSources: async (_projectId, _sandboxName, names) =>
       names.map((name) => ({ name, source: "project" as const })),
-    versionSource: async () => true,
     ...overrides,
   };
 }
@@ -295,25 +294,6 @@ test("sandbox_list: two versions with one name and commit are told apart by thei
     listed.data.sandboxes[0]?.versions.map((row) => row.label),
     ["#12 Fix X (aaaaaaa, version 33333333)", "#12 Fix X (aaaaaaa, version 55555555)"],
   );
-});
-
-test("with the version source switch off, sandbox_list and sandbox_get_version answer as on main", async () => {
-  const origin = { branch: "fix/x", pullRequest: 12, pullRequestTitle: "Fix X" };
-  const off = { versionSource: async () => false, getVersion: async () => version({ origin }) };
-  const listed = ok<{ sandboxes: Array<{ versions: Array<Record<string, unknown>> }> }>(
-    await call("sandbox_list", {}, { ...off, listVersions: async () => [version({ origin })] }),
-  );
-  assert.deepEqual(Object.keys(listed.data.sandboxes[0]?.versions[0] ?? {}), [
-    "versionId",
-    "status",
-    "commit",
-    "createdAt",
-  ]);
-  const read = ok<Record<string, unknown>>(
-    await call("sandbox_get_version", { versionId: VERSION }, off),
-  );
-  assert.equal("label" in read.data, false);
-  assert.equal("origin" in read.data, false);
 });
 
 test("sandbox_list: an empty project says how to push a version", async () => {

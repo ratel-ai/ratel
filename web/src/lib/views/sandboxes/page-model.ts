@@ -61,11 +61,6 @@ export type ProjectSecretRow = {
 
 export type SandboxDetailModel = ServerState & {
   name: string;
-  /**
-   * The `sandboxVersionSource` switch for the project. Off, each version is named by its short
-   * commit and id as before, and no row carries an origin.
-   */
-  versionSource: boolean;
   /** The newest first. */
   versions: VersionRow[];
   /** The runs that a person or a key started, the newest first. */
@@ -161,16 +156,14 @@ export async function loadSandboxDetail(
     versions: Pick<VersionStore, "list">;
     secrets: Pick<SecretStore, "list">;
     runs: Pick<RunStore, "list">;
-    versionSource: (projectId: string) => Promise<boolean>;
   },
 ): Promise<SandboxDetailModel | null> {
-  const [versions, runs, atProject, atSandbox, versionSource] = await Promise.all([
+  const [versions, runs, atProject, atSandbox] = await Promise.all([
     deps.versions.list(projectId, VERSIONS, { sandboxName: name }),
     // The runs that a person tried. The runs of eval trials are on their eval.
     deps.runs.list(projectId, RUNS, { excludeEvalTrials: true, sandboxName: name }),
     deps.secrets.list(projectId, null),
     deps.secrets.list(projectId, name),
-    deps.versionSource(projectId),
   ]);
   const newest = versions[0];
   if (!newest) return null;
@@ -184,10 +177,7 @@ export async function loadSandboxDetail(
   return {
     ...serverState(projectId, canEdit, deps),
     name,
-    versionSource,
-    versions: versions.map((version) =>
-      versionRow(versionSource ? version : { ...version, origin: null }),
-    ),
+    versions: versions.map(versionRow),
     runs: runs.map((run: SandboxRun) => runView(run)),
     secrets: sources.map(({ name: secret, source }) => ({
       name: secret,

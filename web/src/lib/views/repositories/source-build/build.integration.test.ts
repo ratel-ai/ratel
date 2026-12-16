@@ -131,7 +131,7 @@ function script({ build = "ok", output = "Step 1/2 : FROM node:22-slim\n" }: Scr
 }
 
 function deps(
-  over: { limits?: Partial<UsageLimitValues>; deadlineMs?: number; source?: boolean } = {},
+  over: { limits?: Partial<UsageLimitValues>; deadlineMs?: number } = {},
 ): SourceBuildDeps & { limits: ReturnType<typeof createInMemoryUsageLimits> } {
   const bundles = createLocalBundleStore(mkdtempSync(join(tmpdir(), "source-bundles-")));
   const limits = createInMemoryUsageLimits(over.limits);
@@ -183,7 +183,6 @@ function deps(
     queue: async (_projectId, buildId) => {
       t.queued.push(buildId);
     },
-    versionSource: async () => over.source ?? true,
     onEnd: async (build) => {
       t.ended.push(`${build.id}:${build.state}`);
     },
@@ -273,34 +272,6 @@ test("the version of a pull request build shows the branch, number and title its
     pullRequest: 12,
     pullRequestTitle: "Never refund an order twice",
   });
-});
-
-test("with the version source switch off, a pull request build stores and shows no source, as on main", async () => {
-  script();
-  const d = deps({ source: false });
-  const { build: started } = await startSourceBuild(
-    {
-      projectId: PROJECT_ID,
-      codeAgentId: t.codeAgentId,
-      commitSha: SHA,
-      trigger: "pull_request",
-      pullRequest: 12,
-      branch: "fix/refund-once",
-      pullRequestTitle: "Never refund an order twice",
-    },
-    d,
-  );
-  await runSourceBuild(PROJECT_ID, { buildId: started.id }, d);
-  const row = await d.builds.get(started.id);
-  assert.deepEqual([row?.pullRequest, row?.branch, row?.pullRequestTitle], [12, null, null]);
-  assert.ok(row?.sandboxVersionId);
-  const { rows } = await t.client.query(
-    "select git_branch, git_pull_request, git_pull_request_title from sandbox_versions where id = $1",
-    [row.sandboxVersionId],
-  );
-  assert.deepEqual(rows, [
-    { git_branch: null, git_pull_request: null, git_pull_request_title: null },
-  ]);
 });
 
 test("a source build started by hand names no branch it does not know", async () => {

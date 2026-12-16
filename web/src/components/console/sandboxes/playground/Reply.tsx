@@ -11,7 +11,6 @@ import { replyTextOf, replyViewOf } from "@/lib/views/sandboxes/playground-chat"
 import { expectedOutputOf } from "@/lib/views/sandboxes/run-form";
 import { SaveAsEvalCase } from "../../evals/SaveAsEvalCase";
 import { VersionName } from "../VersionName";
-import { shortCommit, useVersionSource } from "../version-source";
 import {
   Fact,
   formatSeconds,
@@ -60,7 +59,6 @@ export function Reply({
   canSave: boolean;
 }) {
   const { result } = run;
-  const source = useVersionSource();
   const usage = result?.usage;
   const failed = FAILED[run.status];
   const answered = replyTextOf(run) !== null;
@@ -70,12 +68,10 @@ export function Reply({
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center gap-2 text-xs text-fg-subtle">
         {showLane ? <LaneMark lane={lane} /> : null}
-        {version && source ? (
+        {version ? (
           <VersionName version={version} withId={withId} className="max-w-full" />
         ) : (
-          <span className="truncate font-mono">
-            {version ? shortCommit(version) : run.versionId.slice(0, 8)}
-          </span>
+          <span className="truncate font-mono">{run.versionId.slice(0, 8)}</span>
         )}
         {failed ? <Badge tone={failed.tone}>{failed.label}</Badge> : null}
       </div>

@@ -69,7 +69,6 @@ async function setup() {
     versions,
     runs,
     secrets,
-    versionSource: async () => true,
   };
   return { client, secrets, push, run, deps };
 }
@@ -172,17 +171,4 @@ test("each version row of a sandbox carries the branch and pull request its push
       [plain.id, null],
     ],
   );
-});
-
-test("with the version source switch off, no row carries an origin and the model says so", async () => {
-  const t = await setup();
-  const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
-  await t.push("support-bot", [], PROJECT_ID, origin);
-  const on = await loadSandboxDetail(PROJECT_ID, "support-bot", true, t.deps);
-  const off = await loadSandboxDetail(PROJECT_ID, "support-bot", true, {
-    ...t.deps,
-    versionSource: async () => false,
-  });
-  assert.deepEqual([on?.versionSource, on?.versions[0]?.origin], [true, origin]);
-  assert.deepEqual([off?.versionSource, off?.versions[0]?.origin], [false, null]);
 });

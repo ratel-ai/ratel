@@ -16,7 +16,6 @@ import {
   sandboxProvider,
   sandboxProviderConfigured,
 } from "@/lib/views/sandboxes/adapters/provider-from-env";
-import { versionSourceEnabled } from "@/lib/views/sandboxes/gate";
 import { pushVersionInProcess } from "@/lib/views/sandboxes/push-api";
 import { pushPipelineDeps } from "@/lib/views/sandboxes/push-api-deps";
 import { runDeps } from "@/lib/views/sandboxes/run-deps";
@@ -98,7 +97,6 @@ export function requestBuildDeps(): RequestBuildDeps {
     agentKeyOf: agentKeyOf(db),
     traces: spanTraceSource(),
     queue,
-    versionSource: (projectId) => versionSourceEnabled(projectId),
   };
 }
 

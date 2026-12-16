@@ -91,10 +91,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "isometricMap",
     note: "The console's Overview draws its map isometric: one plate per GitHub repository, and a card per system (agents, workflows, MCP servers, LLM providers, MCP clients) with its failures, cost, p95 time and evals. get_overview gives the same graph.",
   },
-  {
-    key: "sandboxVersionSource",
-    note: "Each sandbox version names its source: a push or a build keeps the branch and the pull request it names, the Playground names a version #123 Title or its branch before its short commit, and sandbox_list and sandbox_get_version add label and origin. Off: nothing new is stored or shown.",
-  },
 ];
 
 export interface AccountOperationDeps {

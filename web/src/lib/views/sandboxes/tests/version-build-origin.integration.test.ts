@@ -72,7 +72,7 @@ async function setup() {
       ],
     );
   };
-  const page = (versionSource: boolean) =>
+  const page = () =>
     loadSandboxDetail(PROJECT_ID, CONFIG.name, true, {
       configured: () => true,
       problems: () => [],
@@ -80,7 +80,6 @@ async function setup() {
       versions,
       runs: createDrizzleRunStore(db),
       secrets: createDrizzleSecretStore(db),
-      versionSource: async () => versionSource,
     });
   return { versions, push, build, page };
 }
@@ -133,14 +132,13 @@ test("a build of another project never names a version, even with the same commi
   assert.deepEqual((await t.versions.get(OTHER_PROJECT_ID, theirs))?.origin?.pullRequest, 8);
 });
 
-test("the build's origin shows only with the version source switch on", async () => {
+test("the console's version row shows the origin of the build that made the version", async () => {
   const t = await setup();
   const built = await t.push(PROJECT_ID);
   await t.build(PROJECT_ID, built, { branch: "fix/x", title: "Fix X" });
-  assert.deepEqual((await t.page(true))?.versions[0]?.origin, {
+  assert.deepEqual((await t.page())?.versions[0]?.origin, {
     branch: "fix/x",
     pullRequest: 12,
     pullRequestTitle: "Fix X",
   });
-  assert.equal((await t.page(false))?.versions[0]?.origin, null);
 });

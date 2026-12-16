@@ -104,7 +104,6 @@ const NOT_CONFIGURED = {
 const detail = (over: Partial<SandboxDetailModel> = {}): SandboxDetailModel => ({
   ...SERVER,
   name: "support-demo",
-  versionSource: false,
   versions: [version()],
   secrets: [],
   undeclared: [],
@@ -541,16 +540,12 @@ test("the rail shows Sandboxes with the flag on only, at the list address", asyn
   assert.equal(entry?.href, "/project/p1/sandboxes");
 });
 
-test("the version source switch names a version by its pull request; off, by its commit as before", () => {
+test("a version is named by its pull request, then its commit, in the Playground and Versions", () => {
   const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
   const versions = [version({ origin }), version({ id: "77777777-7777-4777-8777-777777777777" })];
   for (const section of ["playground", "versions"] as const) {
-    const on = visibleText(html({ versionSource: true, versions }, section));
-    const off = visibleText(html({ versionSource: false, versions }, section));
-    assert.ok(on.includes("#123 Fix refunds"), `${section}: on names the pull request`);
-    assert.ok(on.includes(COMMIT.slice(0, 7)), `${section}: on keeps the commit`);
-    assert.ok(!off.includes("Fix refunds"), `${section}: off shows no title`);
-    assert.ok(!off.includes("fix/refunds"), `${section}: off shows no branch`);
-    assert.ok(off.includes(COMMIT.slice(0, 7)), `${section}: off shows the commit`);
+    const text = visibleText(html({ versions }, section));
+    assert.ok(text.includes("#123 Fix refunds"), `${section}: names the pull request`);
+    assert.ok(text.includes(COMMIT.slice(0, 7)), `${section}: keeps the commit`);
   }
 });

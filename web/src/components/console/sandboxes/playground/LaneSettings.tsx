@@ -18,7 +18,6 @@ import { AddParams } from "../AddParams";
 import { ParamControl } from "../ParamControl";
 import { VersionList } from "../VersionList";
 import { VersionName } from "../VersionName";
-import { shortCommit, useVersionSource } from "../version-source";
 import { type LaneIndex, LaneMark } from "./chat";
 
 /**
@@ -61,14 +60,13 @@ export function LaneSettings({
   });
   const failing = Object.keys(errors).length > 0;
   const newest = version.id === ready[0]?.id;
-  const source = useVersionSource();
-  const withId = source && repeatedVersionIds(ready).has(version.id);
+  const withId = repeatedVersionIds(ready).has(version.id);
   const name = showLane ? `Lane ${lane === 0 ? "A" : "B"}` : "Version and params";
   return (
     <Popover>
       <PopoverTrigger
         disabled={disabled}
-        aria-label={`${name}: ${source ? versionLabel(version, { withId }).text : shortCommit(version)}`}
+        aria-label={`${name}: ${versionLabel(version, { withId }).text}`}
         className={cn(
           "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-app pr-2 pl-1.5 text-xs text-fg-muted outline-none transition-colors duration-120 hover:border-line-active hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 data-popup-open:border-line-active data-popup-open:text-fg",
           failing ? "border-danger/60" : "border-line",
@@ -76,12 +74,8 @@ export function LaneSettings({
         )}
       >
         {showLane ? <LaneMark lane={lane} /> : null}
-        {source ? (
-          <VersionName version={version} withId={withId} className="max-w-56" />
-        ) : (
-          <span className="font-mono text-fg">{shortCommit(version)}</span>
-        )}
-        {newest ? <span className={cn("text-fg-subtle", source && "shrink-0")}>newest</span> : null}
+        <VersionName version={version} withId={withId} className="max-w-56" />
+        {newest ? <span className="shrink-0 text-fg-subtle">newest</span> : null}
         {changed.length > 0 ? (
           <span className="min-w-0 truncate font-mono text-fg-subtle">
             {changed.map((param) => `${param.name}=${String(params[param.name])}`).join(" ")}
