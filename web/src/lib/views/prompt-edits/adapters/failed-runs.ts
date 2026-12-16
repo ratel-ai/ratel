@@ -6,22 +6,27 @@ import type { FailedRunsReader } from "../ports";
 
 /**
  * The failed runs of a project from the `spans` table (ADR-0025), for the prompt edits
- * (RTL-2303): each trace of the window with a failed span, its first agent, the prompt its spans
- * name (`ratel.prompt.name`, `ratel.prompt.version`, `ratel.prompt.source`, when the SDK set
- * them), the version ingest matched by its system text (`ratel.prompt.inferred_*`, ADR-0030) and
- * the first failed span's error. Newest first.
+ * (RTL-2303): each trace of the window with a failed span, its first agent, each prompt it read
+ * (one `ratel.prompt.read` span of the SDK per read, ratel-sdk #101: `ratel.prompt.name`,
+ * `ratel.prompt.version` and `ratel.prompt.source`, read together per span), each version ingest
+ * matched by a span's system text (`ratel.prompt.inferred_*`, ADR-0030, also per span) and the
+ * first failed span's error. Newest first.
  */
+
+/** A span's three prompt attributes, kept together: `[name, version, source or candidate]`. */
+type SpanTuple = [string, string, string];
 
 type Row = {
   trace_id: string;
   at: string;
   agent_key: string | null;
-  prompt_name: string;
-  prompt_version: string;
-  prompt_source: string;
-  inferred_name: string;
-  inferred_version: string;
-  inferred_candidate: string;
+  /**
+   * One tuple per `ratel.prompt.read` span (or any span with `ratel.prompt.name`), at most 20 (a
+   * literal in the query: an aggregate's parameter cannot be a query parameter).
+   */
+  prompt_reads: SpanTuple[];
+  /** One tuple per span that ingest matched by its system text. */
+  inferred_matches: SpanTuple[];
   error: string;
 };
 
@@ -35,21 +40,22 @@ export function clickHouseFailedRuns(
         ch`SELECT trace_id,
             toString(min(started_at)) AS at,
             argMinIf(agent_key, started_at, agent_key IS NOT NULL) AS agent_key,
-            anyIf(attributes['ratel.prompt.name'], mapContains(attributes, 'ratel.prompt.name')) AS prompt_name,
-            anyIf(attributes['ratel.prompt.version'], mapContains(attributes, 'ratel.prompt.version')) AS prompt_version,
-            anyIf(attributes['ratel.prompt.source'], mapContains(attributes, 'ratel.prompt.source')) AS prompt_source,
-            argMinIf(
+            groupUniqArrayIf(20)(
+              tuple(
+                attributes['ratel.prompt.name'],
+                attributes['ratel.prompt.version'],
+                attributes['ratel.prompt.source']
+              ),
+              mapContains(attributes, 'ratel.prompt.name')
+            ) AS prompt_reads,
+            groupUniqArrayIf(20)(
               tuple(
                 attributes['ratel.prompt.inferred_name'],
                 attributes['ratel.prompt.inferred_version'],
                 attributes['ratel.prompt.inferred_candidate']
               ),
-              started_at,
               mapContains(attributes, 'ratel.prompt.inferred_name')
-            ) AS inferred,
-            inferred.1 AS inferred_name,
-            inferred.2 AS inferred_version,
-            inferred.3 AS inferred_candidate,
+            ) AS inferred_matches,
             argMinIf(
               coalesce(
                 nullIf(attributes['error.message'], ''),
@@ -73,25 +79,24 @@ export function clickHouseFailedRuns(
 }
 
 export function toFailedRun(row: Row): FailedRun {
-  const version = Number.parseInt(row.prompt_version, 10);
   return {
     traceId: row.trace_id,
     at: fromChDateTime(row.at),
     agentKey: row.agent_key || null,
-    prompt: row.prompt_name
-      ? {
-          name: row.prompt_name,
-          version: Number.isInteger(version) && version > 0 ? version : null,
-          source: row.prompt_source || null,
-        }
-      : null,
-    matched: row.inferred_name
-      ? {
-          name: row.inferred_name,
-          version: positive(row.inferred_version),
-          candidateId: row.inferred_candidate || null,
-        }
-      : null,
+    prompts: (row.prompt_reads ?? [])
+      .filter(([name]) => name)
+      .map(([name, version, source]) => ({
+        name,
+        version: positive(version),
+        source: source || null,
+      })),
+    matched: (row.inferred_matches ?? [])
+      .filter(([name]) => name)
+      .map(([name, version, candidate]) => ({
+        name,
+        version: positive(version),
+        candidateId: candidate || null,
+      })),
     error: row.error ?? "",
   };
 }

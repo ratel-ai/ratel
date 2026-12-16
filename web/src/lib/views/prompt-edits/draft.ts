@@ -8,7 +8,7 @@ import { codeAgents } from "@/lib/views/repositories/code-agents/schema";
 import {
   type ActivePrompt,
   type ActivePromptCatalog,
-  activePromptOf,
+  activePromptsOf,
   type CatalogPromptTimeline,
 } from "./domain/active";
 import { applyEdits, type PromptEdit } from "./domain/edit";
@@ -93,7 +93,7 @@ export async function proposePromptEdits(
     new Date(now.getTime() - WINDOW_DAYS * 86_400_000),
     MAX_RUNS_READ,
   );
-  const groups = groupFailures(runs, (run) => activePromptOf(run, catalog), { minRuns: MIN_RUNS });
+  const groups = groupFailures(runs, (run) => activePromptsOf(run, catalog), { minRuns: MIN_RUNS });
   report.groups = groups.length;
   let drafts = 0;
   for (const group of groups) {

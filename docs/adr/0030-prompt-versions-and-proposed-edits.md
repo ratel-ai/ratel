@@ -38,9 +38,13 @@ fallback) but does not send it yet.
 - **The active prompt of a run** (`views/prompt-edits/domain/active.ts`). The version is resolved
   in this order, and the proposal records the source that gave it (`version_source`, the weakest
   source of its runs):
-  1. `sdk`: the run's spans carry `ratel.prompt.name` and `ratel.prompt.version`, which the SDK sets
-     on each agent-config read. A run with `ratel.prompt.source = fallback` read the code's fallback:
-     it has no active prompt.
+  1. `sdk`: the SDK emits one short child span `ratel.prompt.read` per prompt read
+     ([ratel-sdk #101](https://github.com/ratel-ai/ratel-sdk/pull/101)), with `ratel.prompt.name`,
+     `ratel.prompt.version` (absent for a fallback read) and `ratel.prompt.source` (`platform` or
+     `fallback`). It never writes them on the host span. A run that reads several prompts has several
+     read spans: the three attributes are read together per span, and each prompt of the run is
+     resolved on its own (the run counts in the group of each). A read with `source = fallback` ran
+     the code's fallback: it gives no active prompt.
   2. `text_match`: ingest found a stored version's text in the run's system text (below).
   3. `live_at_time`: else the version live at the run's time, of the Catalog prompt named as the
      run's agent, the one prompt of the run's code agent, or the one prompt live in the project.

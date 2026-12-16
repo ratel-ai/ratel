@@ -41,14 +41,21 @@ export const VERSION_SOURCE_WORDS: Record<VersionSource, { short: string; long: 
   },
 };
 
+export type PromptRead = { name: string; version: number | null; source: string | null };
+
+export type PromptMatchRef = { name: string; version: number | null; candidateId: string | null };
+
 export type FailedRun = {
   traceId: string;
   at: Date;
   agentKey: string | null;
-  /** The prompt the run's spans name (`ratel.prompt.*`), when the SDK set it. */
-  prompt: { name: string; version: number | null; source: string | null } | null;
-  /** The stored version that ingest found in the run's system text (`ratel.prompt.inferred_*`). */
-  matched: { name: string; version: number | null; candidateId: string | null } | null;
+  /**
+   * Each prompt the run read, as the SDK names it: one `ratel.prompt.read` span per read
+   * (ratel-sdk #101), its `ratel.prompt.*` attributes read together. Empty without the SDK's spans.
+   */
+  prompts: readonly PromptRead[];
+  /** Each stored version that ingest found in a span's system text (`ratel.prompt.inferred_*`). */
+  matched: readonly PromptMatchRef[];
   /** The run's first error, as its failed span said it. */
   error: string;
 };
@@ -98,23 +105,46 @@ export type ActivePrompt =
       source: "live_at_time";
     };
 
-export function activePromptOf(run: FailedRun, catalog: ActivePromptCatalog): ActivePrompt | null {
-  if (run.prompt?.source === "fallback") return null;
-  if (run.prompt && run.prompt.version !== null) {
-    const named = catalog.prompts.find((prompt) => prompt.name === run.prompt?.name);
-    const exact = named?.timeline.find((entry) => entry.version === run.prompt?.version);
-    return named && exact ? fromCatalog(named, exact, "sdk") : null;
+/**
+ * The active prompts of a run, each resolved on its own: a run that read two prompts ran both.
+ * The SDK's reads first, then the text matches of ingest, then the one prompt inferred from the
+ * run's time. Each prompt and version once.
+ */
+export function activePromptsOf(run: FailedRun, catalog: ActivePromptCatalog): ActivePrompt[] {
+  const named = (name: string) => catalog.prompts.find((prompt) => prompt.name === name);
+  if (run.prompts.length > 0) {
+    return unique(
+      run.prompts.flatMap((read) => {
+        if (read.source === "fallback") return [];
+        const prompt = named(read.name);
+        if (!prompt) return [];
+        if (read.version === null) {
+          const live = liveCatalog(prompt, run.at);
+          return live ? [live] : [];
+        }
+        const exact = prompt.timeline.find((entry) => entry.version === read.version);
+        return exact ? [fromCatalog(prompt, exact, "sdk")] : [];
+      }),
+    );
   }
-  if (run.matched) {
-    if (run.matched.version === null) return null;
-    const named = catalog.prompts.find((prompt) => prompt.name === run.matched?.name);
-    const exact = named?.timeline.find((entry) => entry.version === run.matched?.version);
-    if (named && exact) return fromCatalog(named, exact, "text_match");
+  if (run.matched.length > 0) {
+    const found = run.matched.flatMap((match) => {
+      if (match.version === null) return [];
+      const prompt = named(match.name);
+      const exact = prompt?.timeline.find((entry) => entry.version === match.version);
+      return prompt && exact ? [fromCatalog(prompt, exact, "text_match")] : [];
+    });
+    // A run of a candidate's text ran no live version: it has no active prompt.
+    if (found.length > 0 || run.matched.some((match) => match.version === null)) {
+      return unique(found);
+    }
   }
-  if (run.prompt) {
-    const named = catalog.prompts.find((prompt) => prompt.name === run.prompt?.name);
-    return named ? liveCatalog(named, run.at) : null;
-  }
+  const inferred = inferredPrompt(run, catalog);
+  return inferred ? [inferred] : [];
+}
+
+/** The one prompt of a run that names none, inferred from its agent and its time. */
+function inferredPrompt(run: FailedRun, catalog: ActivePromptCatalog): ActivePrompt | null {
   if (run.agentKey) {
     const named = catalog.prompts.find((prompt) => prompt.name === run.agentKey);
     if (named) return liveCatalog(named, run.at);
@@ -138,6 +168,17 @@ export function activePromptOf(run: FailedRun, catalog: ActivePromptCatalog): Ac
     return version ? [fromCatalog(prompt, version, "live_at_time")] : [];
   });
   return live.length === 1 ? live[0]! : null;
+}
+
+/** Each prompt and version once, in the order first read. */
+function unique(prompts: readonly ActivePrompt[]): ActivePrompt[] {
+  const seen = new Set<string>();
+  return prompts.filter((prompt) => {
+    const key = `${prompt.kind}:${prompt.kind === "catalog" ? prompt.promptId : prompt.codeAgentId}:${prompt.name}@${prompt.version}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** The weakest of the sources of a group of runs: what the whole group can claim. */
