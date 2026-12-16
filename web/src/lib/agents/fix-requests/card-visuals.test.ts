@@ -30,12 +30,16 @@ const craftFix = {
   detail: { source: "craft" },
 } as unknown as Fix;
 
-const run = (at: string, error: string, prompt: FailedRun["prompt"] = null): FailedRun => ({
+const run = (
+  at: string,
+  error: string,
+  prompt: FailedRun["prompts"][number] | null = null,
+): FailedRun => ({
   traceId: at,
   at: new Date(at),
   agentKey: null,
-  prompt,
-  matched: null,
+  prompts: prompt ? [prompt] : [],
+  matched: [],
   error,
 });
 

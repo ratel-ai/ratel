@@ -99,7 +99,8 @@ export function fixIdsOf(card: CardLike): string[] {
 
 /**
  * A prompt edit's live failures: the window's failed runs with its failure pattern, on its prompt
- * when the run named one. Null for every other fix: it has no live series.
+ * when the run named its prompts (one `ratel.prompt.read` span per read: the run counts when one of
+ * them is the fix's prompt). Null for every other fix: it has no live series.
  */
 export function failuresOf(fix: Fix, runs: readonly FailedRun[]): Date[] | null {
   const detail = fix.detail;
@@ -108,7 +109,8 @@ export function failuresOf(fix: Fix, runs: readonly FailedRun[]): Date[] | null 
     .filter(
       (run) =>
         failurePattern(run.error) === detail.pattern &&
-        (run.prompt === null || run.prompt.name === detail.promptName),
+        (run.prompts.length === 0 ||
+          run.prompts.some((prompt) => prompt.name === detail.promptName)),
     )
     .map((run) => run.at);
 }
