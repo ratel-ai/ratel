@@ -5843,7 +5843,7 @@
   {
     "name": "list_agent_cards",
     "title": "List the Needs you cards",
-    "description": "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply.",
+    "description": "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply. A card about a fix also has fix: its stage, live metric and eval results.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
