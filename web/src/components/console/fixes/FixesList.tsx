@@ -88,6 +88,7 @@ const VERDICT_TONE: Readonly<Record<FixVerdict, Exclude<Tone, "accent">>> = {
 /** What a row's one action says, per table: the same on every row of it. */
 const ROW_ACTION: Readonly<Record<FixGroup, string>> = {
   descriptions: "Update description",
+  prompts: "Review the change",
   tools: "Copy prompt",
   skills: "Copy prompt",
   ranking: "Copy prompt",

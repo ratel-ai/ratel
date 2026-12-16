@@ -10,7 +10,7 @@ import type { FixKind } from "@/lib/views/fixes/kinds";
  */
 
 /** In table order. */
-export const FIX_GROUPS = ["descriptions", "tools", "skills", "ranking"] as const;
+export const FIX_GROUPS = ["descriptions", "prompts", "tools", "skills", "ranking"] as const;
 
 export type FixGroup = (typeof FIX_GROUPS)[number];
 
@@ -43,11 +43,13 @@ export const FIX_KIND_GROUP: Readonly<Record<FixKind, FixGroup>> = {
   agent_fix: "tools",
   skill: "skills",
   "fewer-results": "ranking",
+  "prompt-edit": "prompts",
 };
 
 /** Each table's title: what you do there. */
 export const FIX_GROUP_TITLES: Readonly<Record<FixGroup, string>> = {
   descriptions: "Update descriptions",
+  prompts: "Edit prompts",
   tools: "Change your tools",
   skills: "Add skills",
   ranking: "Ranking settings",
@@ -56,6 +58,7 @@ export const FIX_GROUP_TITLES: Readonly<Record<FixGroup, string>> = {
 /** The one line under each title. */
 export const FIX_GROUP_LINES: Readonly<Record<FixGroup, string>> = {
   descriptions: "Words that get the right tool found. You apply them on Quality.",
+  prompts: "Small changes to a prompt, drafted from runs that failed with it. Nothing goes live until you publish it.",
   tools: "Changes in your tool server. Copy a prompt for your coding agent.",
   skills: "Steps your agent repeats, written down once as a skill.",
   ranking: "How many results each search returns.",

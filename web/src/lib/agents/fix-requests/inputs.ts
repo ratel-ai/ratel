@@ -5,6 +5,7 @@ import { isTimedOut, listSetsWithLatestRun } from "@/lib/views/eval-gate/store";
 import { fixDrafts } from "@/lib/views/fix-drafts/schema";
 import { listProjectShipments } from "@/lib/views/fixes/loop-queries";
 import type { Fix } from "@/lib/views/fixes/types";
+import { type PromptFixFacts, promptFixFacts } from "@/lib/views/prompt-edits/fixes";
 import { taskEvalRuns } from "@/lib/views/task-evals/schema";
 import { SCORER_VERSION } from "@/lib/views/task-scorers/engine";
 import { fixKey } from "./key";
@@ -26,6 +27,8 @@ export type FixFacts = {
   measuringFixIds: Set<string>;
   /** Each fix's requests, newest first. */
   requests: Map<string, FixRequestRow[]>;
+  /** Each prompt-edit fix's versions and state (RTL-2303), by fix id. */
+  prompts: Map<string, PromptFixFacts>;
 };
 
 export type FixState = StageResult & {
@@ -45,7 +48,7 @@ const DRAFT_STATUSES: readonly DraftStatus[] = ["drafting", "ready", "budget_ref
 /** The facts of every fix of the project. */
 export async function loadFixFacts(projectId: string, db: Db = getDb()): Promise<FixFacts> {
   const now = Date.now();
-  const [sets, tasks, drafts, shipments, requests] = await Promise.all([
+  const [sets, tasks, drafts, shipments, requests, prompts] = await Promise.all([
     listSetsWithLatestRun(projectId, db),
     db
       .selectDistinctOn([taskEvalRuns.fixId, taskEvalRuns.taskId])
@@ -67,6 +70,7 @@ export async function loadFixFacts(projectId: string, db: Db = getDb()): Promise
       .from(fixRequests)
       .where(eq(fixRequests.projectId, projectId))
       .orderBy(desc(fixRequests.createdAt)),
+    promptFixFacts(projectId, new Date(now), db),
   ]);
   const measuring = await db
     .selectDistinct({ fixId: taskEvalRuns.fixId })
@@ -121,6 +125,7 @@ export async function loadFixFacts(projectId: string, db: Db = getDb()): Promise
     shippedFixIds: new Set(shipments.map((row) => row.fixId)),
     measuringFixIds: new Set(measuring.map((row) => row.fixId)),
     requests: byFix,
+    prompts,
   };
 }
 
@@ -133,10 +138,12 @@ export function stateOf(
   const ids = [fix.id, ...fix.aliases];
   const evals = facts.evals.get(fix.id) ?? [];
   const draft = facts.drafts.get(fix.id) ?? null;
+  const prompt = facts.prompts.get(fix.id);
   const key = fixKey({
     fixId: fix.id,
     evalIds: evals.map((run) => run.id),
     draftId: draft?.id ?? null,
+    versionKey: prompt?.versionKey ?? null,
   });
   const history = facts.requests.get(fix.id) ?? [];
   const approved = history.some(
@@ -153,6 +160,16 @@ export function stateOf(
     approved,
     shipped: ids.some((id) => facts.shippedFixIds.has(id)),
     measuring: ids.some((id) => facts.measuringFixIds.has(id)),
+    ...(prompt
+      ? {
+          prompt: {
+            baseMoved: prompt.baseMoved,
+            pullRequestOpen: prompt.pullRequestOpen,
+            blockedReason: prompt.blockedReason,
+            budgetRefused: prompt.budgetRefused,
+          },
+        }
+      : {}),
   });
   return {
     ...result,

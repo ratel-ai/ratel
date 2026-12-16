@@ -37,6 +37,7 @@ const SOURCE_WORDS: Record<FixSource, string> = {
   issue: "issues from Agent health",
   intent: "skills for your intents",
   session: "session issues",
+  prompt: "prompt edits",
 };
 
 export function FixesPage({

@@ -161,7 +161,7 @@ export async function getProposal(
 export async function listShownProposals(
   projectId: string,
   now: Date,
-  db: Db = getDb(),
+  db: Pick<Db, "select"> = getDb(),
 ): Promise<
   (PromptEditProposalRow & {
     liveVersion: number | null;

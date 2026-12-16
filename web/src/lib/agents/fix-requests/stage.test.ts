@@ -158,3 +158,52 @@ function* allInputs(): Generator<StageInput> {
             for (const measuring of shipped ? [false, true] : [false])
               yield { archived, draft, evals, approved, shipped, measuring };
 }
+
+/* — Prompt edits (RTL-2303) ——————————————————————————————————————————————————— */
+
+const prompt = (over: Partial<NonNullable<StageInput["prompt"]>> = {}): StageInput["prompt"] => ({
+  baseMoved: false,
+  pullRequestOpen: false,
+  blockedReason: null,
+  budgetRefused: false,
+  ...over,
+});
+
+test("an open pull request with a prompt edit is applying, never shipped", () => {
+  assert.equal(stageOf({ prompt: prompt({ pullRequestOpen: true }) }), "applying");
+  assert.equal(stageOf({ prompt: prompt({ pullRequestOpen: true }), shipped: true }), "shipped");
+});
+
+test("a prompt edit that cannot be applied is blocked with its reason, and asks for input", () => {
+  const result = fixStage({
+    ...base,
+    prompt: prompt({ blockedReason: "Link the repository to open a pull request." }),
+  });
+  assert.equal(result.stage, "blocked");
+  assert.deepEqual(result.attention, [
+    { code: "apply_blocked", text: "Link the repository to open a pull request." },
+  ]);
+  assert.equal(requestNeed(result)?.decision, "input");
+});
+
+test("a prompt edit on a base that is no longer live is revising, even after good evals", () => {
+  const result = fixStage({
+    ...base,
+    evals: [done("better")],
+    prompt: prompt({ baseMoved: true }),
+  });
+  assert.equal(result.stage, "revising");
+  assert.deepEqual(
+    result.attention.map((item) => item.code),
+    ["prompt_base_moved"],
+  );
+  assert.match(result.attention[0]?.text ?? "", /live prompt changed since this draft/);
+});
+
+test("a prompt edit refused by the budget is blocked", () => {
+  assert.equal(stageOf({ prompt: prompt({ budgetRefused: true }) }), "blocked");
+});
+
+test("archive still wins over a prompt edit's state", () => {
+  assert.equal(stageOf({ archived: true, prompt: prompt({ pullRequestOpen: true }) }), "archived");
+});
