@@ -9289,7 +9289,7 @@
   {
     "name": "list_fix_requests",
     "title": "List fix requests",
-    "description": "List what fixes ask of a person: each request (approve a ready fix, or give input to a blocked one) with its question, evidence, status and decision. Pass fixId for one fix's open request and decision history. Call decide_fix_request to answer one.",
+    "description": "List what fixes ask of a person: each request (approve a ready fix that Ratel applies, hand a ready fix to your coding agent, or give input to a blocked one) with its question, evidence, status and decision. Pass fixId for one fix's open request and decision history. Call decide_fix_request to answer one.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -9337,7 +9337,7 @@
   {
     "name": "decide_fix_request",
     "title": "Decide a fix request",
-    "description": "Answer a fix's open request: approve or reject a ready fix, or give input to a blocked one (input_given with input, or rejected). The first decision wins; a fix that changed answers conflict. Resolves the request's card too. Approving does not ship the fix: mark_fix_shipped records the release.",
+    "description": "Answer a fix's open request: approve or reject (approve), handed_off once you gave the fix's prompt to a coding agent (handoff), or input_given with input or rejected (input). The first decision wins; a fix that changed answers conflict. Resolves the request's card too. Neither ships the fix: mark_fix_shipped records the release.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -9359,7 +9359,8 @@
           "enum": [
             "approved",
             "rejected",
-            "input_given"
+            "input_given",
+            "handed_off"
           ]
         },
         "input": {
