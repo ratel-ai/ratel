@@ -4,6 +4,7 @@ import { listClosedTurnsPage, TURN_PAGE_SIZE } from "@/lib/ledger/closed-turns";
 import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
 import {
   type AskDeps,
+  askQuestions,
   OUTCOME_MAX_ASK_TOKENS,
   OUTCOME_MAX_ASKS,
   outcomeReasoning,
@@ -22,6 +23,7 @@ import {
   noAnswerCompletionEnabled,
   sentimentQuestionsEnabled,
 } from "@/lib/readings/trace-signals/outcomes/questions-gate";
+import { loadQuietLastTurns } from "@/lib/readings/trace-signals/outcomes/quiet-sessions-queries";
 import {
   type OutcomeRunDeps,
   type OutcomeRunInput,
@@ -122,6 +124,8 @@ export function outcomeRunDeps(
           readModel: (projectId, turns, context) =>
             readModelLayer(projectId, turns, context, modelDeps(projectId)),
           writeTurnAnswers: (projectId, rows) => writeTurnAnswers(projectId, rows),
+          askQuestions: async (projectId, asks) =>
+            (await askQuestions(projectId, asks, modelDeps(projectId).ask)).verdicts,
           questionsSwitch,
         }
       : {
@@ -136,6 +140,9 @@ export function outcomeRunDeps(
     loadErrors: (projectId, eventIds) => loadErrorMessages(projectId, eventIds),
     loadRunEndings: (projectId, traceIds) => loadRunEndings(projectId, traceIds),
     endingsSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
+    loadQuietLastTurns: (projectId, turnIds, quietBefore) =>
+      loadQuietLastTurns(projectId, turnIds, quietBefore),
+    loadRunReplies: (projectId, traceIds) => loadReplies(projectId, traceIds),
     loadSearchQueries: (projectId, eventIds) => loadSearchQueries(projectId, eventIds),
     loadLastCalls: (projectId, sessionIds) => loadLastCalls(projectId, sessionIds),
     replaceTurnRows: (projectId, range, rows, at) =>

@@ -10,11 +10,12 @@ import type {
   EndingContext,
   EndingReader,
   EndingTurn,
+  EndingWords,
 } from "@/lib/readings/trace-signals/outcomes/endings/types";
 import { unansweredQuestion } from "@/lib/readings/trace-signals/outcomes/endings/unanswered-question";
 import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
 
-export type { EndingContext, EndingReader, EndingTurn };
+export type { EndingContext, EndingReader, EndingTurn, EndingWords };
 
 /**
  * Every silent-cause reader, in the order a turn takes its cause: when two
