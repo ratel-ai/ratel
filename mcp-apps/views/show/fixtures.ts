@@ -1,0 +1,256 @@
+/**
+ * PROTOTYPE: scenarios of the `show` card. Query blocks go through the server's own shaping
+ * (shapeResult) from results shaped as query_monitoring answers them, so the view reads what the
+ * server would send. Figures are made up, in the Site Copilot seed's style.
+ */
+import { type ShownBlock, shapeResult } from "@/lib/mcp/show/show";
+import { okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";
+
+const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
+const DAY = 86_400_000;
+const today = Date.UTC(2026, 11, 16);
+const days = (n: number) =>
+  Array.from({ length: n }, (_, i) => new Date(today - (n - 1 - i) * DAY).toISOString());
+const hours = (n: number) =>
+  Array.from({ length: n }, (_, i) =>
+    new Date(today + 14 * 3_600_000 - (n - 1 - i) * 3_600_000).toISOString(),
+  );
+const explore = `/project/${PROJECT}/explore?panels=…`;
+
+function metric(unit: string, buckets: string[], series: { groups?: string[]; values: number[] }[]) {
+  return {
+    kind: "metric",
+    unit,
+    bucket: "day",
+    buckets,
+    series: series.map(({ groups = [], values }) => ({
+      groups,
+      total: values.reduce((a, b) => a + b, 0),
+      samples: 100,
+      values,
+    })),
+  };
+}
+
+function shaped(
+  want: "number" | "chart" | "table",
+  title: string,
+  result: unknown,
+  extra: { chart?: "spark" | "line" | "bar"; source: string },
+): ShownBlock {
+  const block = shapeResult(want, title, result, { ...extra, href: explore });
+  if (!block) throw new Error(`fixture ${title} does not shape`);
+  return block;
+}
+
+function card(
+  blocks: ShownBlock[],
+  input: Record<string, unknown>,
+  lines: string[],
+  title: string | null = null,
+): ViewFixture {
+  const result = okResult(
+    { title, summary: lines },
+    { view: { kind: "show", projectId: PROJECT, title, blocks } },
+  );
+  result.content = [
+    {
+      type: "text",
+      text: [
+        `The person now sees a Ratel card with ${blocks.length} ${blocks.length === 1 ? "block" : "blocks"}, right above your next sentence. It shows these figures; explain what they mean, do not repeat them:`,
+        ...lines.map((line) => `- ${line}`),
+      ].join("\n"),
+    },
+  ];
+  return { tool: "show", input, result };
+}
+
+// ------------------------------------------------------------ combination 1: one figure
+
+const costQuery = { kind: "metric", measures: [{ measure: "cost", aggregation: "sum" }] };
+const cost = shaped("number", "Cost, last 7 days", metric("usd", days(7), [{ values: [52.1, 48.3, 61.4, 66.2, 59.8, 63.0, 61.5] }]), {
+  source: "Ratel · cost, sum",
+});
+if (cost.kind === "number") cost.items[0].previous = 368.13;
+
+const costCard = card(
+  [cost],
+  { blocks: [{ kind: "number", title: "Cost, last 7 days", query: costQuery, compare: "previous" }] },
+  ["Cost, last 7 days: $412.30. Change on the window before: +12%. Open in Ratel: …"],
+);
+
+// ------------------------------------------------------------ combination 2: three small cards
+
+const errorSpark = shaped(
+  "chart",
+  "Failed runs, last 7 days",
+  metric("ratio", days(7), [{ values: [0.021, 0.019, 0.024, 0.018, 0.022, 0.081, 0.092] }]),
+  { chart: "spark", source: "Ratel · error_rate, rate" },
+);
+
+const run: ShownBlock = {
+  kind: "run",
+  traceId: "0257d3a1c9e84b7f",
+  title: "orders.lookup · refund for order 48213",
+  status: "error",
+  startedAt: "2026-12-15T09:12:44Z",
+  error: "refund_payment: 502 Bad Gateway from payments-api",
+  totals: { durationMs: 18_240, tokens: 36_623, costUsd: 0.1104 },
+  steps: [
+    { kind: "llm", title: "Plan the reply", offsetMs: 0, durationMs: 2_900, failed: false },
+    { kind: "tool", title: "get_order", offsetMs: 2_950, durationMs: 640, failed: false },
+    { kind: "llm", title: "Decide the refund", offsetMs: 3_620, durationMs: 2_310, failed: false },
+    { kind: "search", title: "refund policy", offsetMs: 5_960, durationMs: 1_120, failed: false },
+    { kind: "llm", title: "Write the call", offsetMs: 7_110, durationMs: 1_980, failed: false },
+    { kind: "tool", title: "refund_payment", offsetMs: 9_120, durationMs: 6_020, failed: true },
+    { kind: "llm", title: "Apologize", offsetMs: 15_180, durationMs: 3_060, failed: false },
+  ],
+  hiddenSteps: 0,
+  href: `/project/${PROJECT}/traces/0257d3a1c9e84b7f`,
+  source: "Ratel · run 0257d3a1…",
+};
+
+const byTool = shaped(
+  "table",
+  "Failed runs by tool, yesterday",
+  {
+    kind: "sql",
+    columns: [
+      { name: "tool", type: "String" },
+      { name: "failed_runs", type: "UInt64" },
+      { name: "error_rate", type: "Float64" },
+    ],
+    rows: [
+      ["refund_payment", 13, 0.62],
+      ["get_order", 2, 0.01],
+      ["search_kb", 1, 0.004],
+    ],
+    truncated: false,
+  },
+  { source: "Ratel · RQL" },
+);
+
+const sparkCard = card(
+  [errorSpark],
+  { blocks: [{ kind: "chart", chart: "spark", title: "Failed runs, last 7 days", query: { kind: "metric", measures: [{ measure: "error_rate", aggregation: "rate" }], bucket: "day" } }] },
+  ["Failed runs, last 7 days: 9.2% on the last day, 2.1% a week ago."],
+);
+const runCard = card(
+  [run],
+  { blocks: [{ kind: "run", traceId: "0257d3a1c9e84b7f" }] },
+  ["Run orders.lookup (0257d3a1c9e84b7f): error, 7 steps, 1 failed, error: refund_payment: 502 Bad Gateway."],
+);
+const tableCard = card(
+  [byTool],
+  { blocks: [{ kind: "table", title: "Failed runs by tool, yesterday", query: { kind: "sql", text: "select …" } }] },
+  ["Failed runs by tool, yesterday: 3 rows of 3 columns: tool, failed_runs, error_rate."],
+);
+
+// ------------------------------------------------------------ combination 3: a big dashboard
+
+const agents = ["support-agent", "billing-agent", "triage-agent"];
+const d30 = days(30);
+const wave = (base: number, amp: number, phase: number) =>
+  d30.map((_, i) => Math.round((base + amp * Math.sin(i / 3 + phase) + i * base * 0.01) * 100) / 100);
+const perAgent = metric(
+  "usd",
+  d30,
+  agents.map((agent, i) => ({ groups: [agent], values: wave([40, 13, 4][i], [8, 3, 1][i], i) })),
+);
+const totalCost = perAgent.series.reduce((sum, s) => sum + (s.total ?? 0), 0);
+const num = (title: string, value: number, unit: string) =>
+  shaped("number", title, metric(unit, ["x"], [{ values: [value] }]), { source: "" });
+
+const dashboard: ShownBlock = {
+  kind: "dashboard",
+  name: "Cost per agent",
+  widgetCount: 6,
+  first: [
+    { label: "Cost", value: totalCost, unit: "usd" },
+    { label: "Runs", value: 18_204, unit: "count" },
+    { label: "Cost per run", value: totalCost / 18_204, unit: "usd" },
+    { label: "Tokens", value: 41_200_000, unit: "tokens" },
+  ],
+  widgets: [
+    { name: "Cost", layout: { x: 0, y: 0, w: 3, h: 3 }, block: num("Cost", totalCost, "usd") },
+    { name: "Runs", layout: { x: 3, y: 0, w: 3, h: 3 }, block: num("Runs", 18_204, "count") },
+    { name: "Cost per run", layout: { x: 6, y: 0, w: 3, h: 3 }, block: num("Cost per run", totalCost / 18_204, "usd") },
+    { name: "Tokens", layout: { x: 9, y: 0, w: 3, h: 3 }, block: num("Tokens", 41_200_000, "tokens") },
+    {
+      name: "Cost per day, per agent",
+      layout: { x: 0, y: 3, w: 8, h: 7 },
+      block: shaped("chart", "Cost per day, per agent", perAgent, { chart: "line", source: "" }),
+    },
+    {
+      name: "Cost by agent",
+      layout: { x: 8, y: 3, w: 4, h: 7 },
+      block: shaped("table", "Cost", perAgent, { source: "" }),
+    },
+  ],
+  href: `/project/${PROJECT}/dashboards/d77c1f`,
+  source: "Ratel · dashboard d77c1f0e…",
+};
+const dashboardCard = card(
+  [dashboard],
+  { blocks: [{ kind: "dashboard", dashboardId: "d77c1f0e-…" }] },
+  ["Dashboard Cost per agent, 6 widgets."],
+);
+
+// ------------------------------------------------------------ the tallest card the rules allow
+
+const health: ShownBlock = {
+  kind: "health",
+  windowDays: 30,
+  score: { value: 72, band: "fair", change: -4 },
+  line: "9 issues across 17 tools, most points first.",
+  issues: [
+    { title: "A tool fails often", about: "refund_payment", points: 6, tone: "danger" },
+    { title: "Slow tool", about: "search_kb", points: 3, tone: "warning" },
+    { title: "Tools called and never used", about: "18 tools", points: 2, tone: "warning" },
+  ],
+  more: 6,
+  href: `/project/${PROJECT}/health?days=30`,
+  source: "Ratel · agent health, 30 days",
+};
+const four = shaped(
+  "number",
+  "Runs",
+  metric("count", ["x"], [{ values: [18_204] }]),
+  { source: "Ratel · trace_count, count" },
+);
+const worst = card(
+  [
+    {
+      kind: "number",
+      title: "This week",
+      items: [
+        { label: "Runs", value: 18_204, unit: "count", previous: 16_990 },
+        { label: "Cost", value: 412.3, unit: "usd", previous: 368.13 },
+        { label: "Error rate", value: 0.092, unit: "ratio", previous: 0.021 },
+        { label: "p95 latency", value: 18_240, unit: "ms", previous: 12_100 },
+      ],
+      source: four.source,
+      href: explore,
+    },
+    byTool.kind === "table"
+      ? { ...byTool, rows: [...byTool.rows, ["lookup_user", 1, 0.003], ["send_email", 0, 0]], more: 7 }
+      : byTool,
+    health,
+  ],
+  { title: "Support agent, this week", blocks: [{ kind: "number" }, { kind: "table" }, { kind: "health" }] },
+  ["…"],
+  "Support agent, this week",
+);
+
+const fixtures: ViewFixtures = {
+  "1 · cost": costCard,
+  "2a · error spark": sparkCard,
+  "2b · run": runCard,
+  "2c · by tool": tableCard,
+  "3 · dashboard": dashboardCard,
+  "health": card([health], { blocks: [{ kind: "health" }] }, ["Agent health…"]),
+  "worst case": worst,
+  "loading (input only)": { tool: "show", input: { blocks: [{ kind: "number" }, { kind: "chart", chart: "spark" }] } },
+};
+
+export default fixtures;

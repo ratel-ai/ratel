@@ -16,6 +16,7 @@ import { build } from "esbuild";
 import type { ViewFixtures } from "../shell/types";
 import type { HarnessConfig } from "../harness/host";
 import { buildView, listViews } from "./build.mjs";
+import { COMBOS } from "../harness/combos";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.PORT ?? 4180);
@@ -74,6 +75,44 @@ async function viewPage(view: string, fixtureName: string | null, themes: Array<
 <script>${script}</script></body></html>`;
 }
 
+const CHAT_STYLE = `
+  body { background: #262624; color: #e8e6dc; font: 15px/1.6 ui-sans-serif, system-ui, sans-serif; }
+  body.light { background: #faf9f5; color: #141413; }
+  #frames { display: block; max-width: 720px; margin: 0 auto; padding: 24px 16px 80px; }
+  p.user { margin: 24px 0 16px auto; max-width: 80%; width: fit-content; background: #141413; padding: 8px 14px; border-radius: 14px; }
+  body.light p.user { background: #f0eee6; }
+  p.say { margin: 12px 0; }
+  .frame { border: 1px solid #3d3d3a; border-radius: 10px; overflow: hidden; margin: 8px 0; background: transparent; }
+  body.light .frame { border-color: #dedcd1; }
+  .frame .slot { padding: 0; } .frame iframe { height: 60px; border-radius: 0; }
+  .frame .measure { font: 11px ui-monospace, monospace; color: #888; padding: 2px 8px; text-align: right; border-top: 1px dashed #555; }
+  .frame-fullscreen { position: fixed; inset: 0; z-index: 10; margin: 0; border-radius: 0; background: #262624; }
+  .frame-fullscreen iframe { height: 100vh !important; }
+`;
+
+async function comboPage(name: string, theme: "light" | "dark", maxHeight: number | undefined, measure: boolean): Promise<string | null> {
+  const combo = COMBOS[name];
+  if (!combo) return null;
+  const [built, fixtures, script] = await Promise.all([buildView("show"), fixturesFor("show"), hostScript()]);
+  const config: HarnessConfig = {
+    view: "show",
+    html: built.html,
+    chat: true,
+    ...(maxHeight ? { maxHeight } : {}),
+    after: combo.after,
+    frames: combo.steps.map((step) => ({ theme, fixture: fixtures[step.fixture], before: step.before, user: step.user })),
+  };
+  const kb = (Buffer.byteLength(built.html) / 1024).toFixed(0);
+  const links = Object.entries(COMBOS)
+    .map(([key, entry]) => `<a class="${key === name ? "on" : ""}" href="/combo/${key}?theme=${theme}">${escape(entry.title)}</a>`)
+    .join("");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(combo.title)} · show</title><style>${PAGE_STYLE}${CHAT_STYLE}${measure ? "" : ".frame .measure{display:none}"}</style></head>
+<body class="${theme}"><nav><a href="/">views</a><strong>show</strong><span>${kb} KB</span>${links}</nav>
+<div id="frames"></div>
+<script type="application/json" id="harness-config">${JSON.stringify(config).replace(/</g, "\\u003c")}</script>
+<script>${script}</script></body></html>`;
+}
+
 async function indexPage(): Promise<string> {
   const views = await listViews();
   const items = await Promise.all(
@@ -93,7 +132,10 @@ const server = createServer(async (request, response) => {
     const match = url.pathname.match(/^\/view\/([a-z][a-z0-9-]*)$/);
     const theme = url.searchParams.get("theme");
     const themes: Array<"light" | "dark"> = theme === "light" || theme === "dark" ? [theme] : ["light", "dark"];
-    const html = match ? await viewPage(match[1], url.searchParams.get("fixture"), themes) : url.pathname === "/" ? await indexPage() : null;
+    const combo = url.pathname.match(/^\/combo\/([a-z]+)$/);
+    const html = combo
+      ? await comboPage(combo[1], theme === "light" ? "light" : "dark", Number(url.searchParams.get("max")) || undefined, url.searchParams.get("measure") !== "0")
+      : match ? await viewPage(match[1], url.searchParams.get("fixture"), themes) : url.pathname === "/" ? await indexPage() : null;
     if (html === null) {
       response.writeHead(404).end("not found");
       return;

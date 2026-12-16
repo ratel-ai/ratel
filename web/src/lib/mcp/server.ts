@@ -10,6 +10,15 @@ import {
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchDeps, dispatchOperation } from "@/lib/mcp/dispatch";
 import type { McpOperation, Registry } from "@/lib/mcp/registry";
+import {
+  type CallOperation,
+  resolveShow,
+  SHOW_DESCRIPTION,
+  SHOW_TITLE,
+  SHOW_TOOL,
+  ShowBlockError,
+  showParams,
+} from "@/lib/mcp/show/show";
 import { stageMeta, toolStage } from "@/lib/mcp/stages";
 import { productName, productSlug } from "@/lib/platform/product-name";
 
@@ -292,7 +301,87 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
     );
   }
 
+  // PROTOTYPE: `show`, listed only to a client that shows views, with its view built.
+  const showView = shownAsViews ? deps.apps?.boundTool(SHOW_TOOL) : undefined;
+  if (showView) registerShow(server, deps, showView.uri);
+
   if (deps.apps && deps.apps.views.length > 0) registerViews(server, deps.apps, deps.consoleOrigin);
 
   return server;
+}
+
+/** PROTOTYPE: the `show` tool (lib/mcp/show/show.ts): each block read through dispatch, as the caller. */
+function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void {
+  server.registerTool(
+    SHOW_TOOL,
+    {
+      title: SHOW_TITLE,
+      description: SHOW_DESCRIPTION,
+      inputSchema: showParams,
+      annotations: { title: SHOW_TITLE, readOnlyHint: true },
+      _meta: { ui: { resourceUri: uri } },
+    },
+    async (args: Record<string, unknown>) => {
+      const parsed = showParams.safeParse(args ?? {});
+      if (!parsed.success) {
+        const body = {
+          ok: false,
+          error: "invalid_params",
+          message: "One or more blocks are invalid.",
+          details: parsed.error.issues.map((issue) => ({
+            path: issue.path.join("."),
+            message: issue.message,
+          })),
+        };
+        return asToolResult(body, true);
+      }
+      const projectId =
+        parsed.data.projectId ?? (deps.auth as { projectId?: string }).projectId ?? "";
+      const call: CallOperation = (operationId, callArgs) =>
+        dispatchOperation(
+          operationId,
+          parsed.data.projectId ? { ...callArgs, projectId: parsed.data.projectId } : callArgs,
+          {
+            registry: deps.registry,
+            auth: deps.auth,
+            projectOwner: deps.projectOwner,
+            onOutcome: deps.onOutcome,
+            forView: true,
+          },
+        );
+      try {
+        const outcome = await resolveShow(parsed.data, call, projectId);
+        const body = {
+          ok: true,
+          data: { title: parsed.data.title ?? null, summary: outcome.lines },
+        };
+        return {
+          content: [{ type: "text" as const, text: outcome.text }],
+          structuredContent: body,
+          _meta: {
+            [BINDING_META_KEY]: { view: SHOW_TOOL, tool: SHOW_TOOL },
+            [VIEW_META_KEY]: {
+              kind: "show",
+              projectId,
+              title: parsed.data.title ?? null,
+              blocks: outcome.blocks,
+            },
+          },
+        };
+      } catch (error) {
+        if (error instanceof ShowBlockError) {
+          return asToolResult(
+            {
+              ok: false,
+              error: error.body.error,
+              message: `blocks[${error.index}]: ${error.body.message}`,
+              ...(error.body.details ? { details: error.body.details } : {}),
+            },
+            true,
+          );
+        }
+        throw error;
+      }
+    },
+  );
 }
