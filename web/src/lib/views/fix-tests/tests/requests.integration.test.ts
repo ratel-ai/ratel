@@ -17,7 +17,9 @@ import {
 import { type TestFixDeps, testFixNow } from "../actions";
 import { MIN_TEST_CASES } from "../domain/result";
 import type { FixTestView, TestableFixes } from "../facts";
+import { fixTests } from "../schema";
 import type { PromptTestSubject } from "../start";
+import { autoTestFixes } from "../wiring";
 
 /**
  * A prompt edit is tested before a person is asked (RTL-2304): the reconcile job starts its test,
@@ -223,4 +225,49 @@ test("test_fix's action starts the test of a testable fix once, and refuses anot
     experiments: { ...fake.experiments, sandboxes: evalsOff },
   });
   assert.deepEqual(off.ok ? null : off.error, "sandboxes_off");
+});
+
+test("an automatic test never replaces a person's test of the same version", async () => {
+  const { db, proposal } = await readyProposal();
+  const [fix] = await loadPromptEditFixes(PROJECT, NOW, db);
+  const facts = await loadFixFacts(PROJECT, db, { tests: async () => new Map() });
+  const subject = facts.testable.get(fix!.id);
+  assert.ok(subject);
+  await db.insert(fixTests).values({
+    projectId: PROJECT,
+    fixId: fix!.id,
+    testKey: "named-eval-key",
+    versionKey: subject.versionKey,
+    status: "running",
+    promptName: subject.promptName,
+    baselineVersionId: subject.baseline.versionId,
+    baselineLabel: "v1",
+    candidateVersionId: subject.candidate.versionId,
+    candidateLabel: "candidate on v1",
+    startedBy: "user_1",
+  });
+  const started: string[] = [];
+  const fake = {
+    db,
+    experiments: {
+      sandboxes: { enabled: async () => true },
+    } as unknown as TestFixDeps["experiments"],
+    limits: { check: async () => ({ ok: true as const }) },
+    runsToday: async () => 0,
+    configReads: async () => new Map(),
+    mayCopyContent: async () => true,
+  };
+  const result = await autoTestFixes(PROJECT, facts.testable, {
+    ...fake,
+    experiments: new Proxy(fake.experiments, {
+      get(target, key) {
+        if (key === "sandboxes") return target.sandboxes;
+        started.push(String(key));
+        return {};
+      },
+    }),
+  });
+  assert.deepEqual(result, { started: 0 });
+  assert.deepEqual(started, []);
+  assert.ok(proposal);
 });

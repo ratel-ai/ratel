@@ -10,7 +10,10 @@ import type { ComparedCase, CompareRefusal, Comparison } from "@/lib/views/evals
  *   run that read nothing used the code fallback, so the two sides may have run the same text.
  * - `inputs`: the test is of the fix and the eval as they are now (its test key).
  * - `coverage`: at least `MIN_TEST_CASES` cases were compared with a valid result on both sides.
- * - `regressions`: no case went from pass to fail.
+ * - `regressions`: no case went from pass to fail, and no case that passed on the baseline lost
+ *   every valid trial on the candidate (a candidate that breaks the agent is a regression).
+ * - `gain`: at least one case went from fail to pass. A read of the config does not prove that the
+ *   agent uses the prompt: with no changed case, the eval may not exercise it at all.
  *
  * A test result never publishes and never approves: the reviewer decides.
  */
@@ -59,7 +62,7 @@ export type SideRuns = {
   }[];
 };
 
-export type GateCode = "versions" | "inputs" | "coverage" | "regressions";
+export type GateCode = "versions" | "inputs" | "coverage" | "regressions" | "gain";
 export type Gate = { code: GateCode; ok: boolean; text: string };
 
 export type CaseRef = { caseId: string; name: string };
@@ -144,7 +147,7 @@ export function testResult(input: TestInput): FixTestResult {
   const comparison = input.comparison as Comparison | CompareRefusal;
   const compared = comparison.ok ? comparison.cases : [];
   const valid = compared.filter((one) => VALID.has(one.change));
-  const regressed = compared.filter((one) => one.change === "regressed").map(refOf);
+  const regressed = compared.filter(isRegression).map(refOf);
   const fixed = compared.filter((one) => one.change === "improved").map(refOf);
   const gates: Gate[] = [
     versionGate(test, input.baseline as SideRuns, input.candidate as SideRuns),
@@ -164,6 +167,14 @@ export function testResult(input: TestInput): FixTestResult {
         regressed.length === 0
           ? "No case regressed."
           : `${regressed.length} ${regressed.length === 1 ? "case" : "cases"} regressed: ${regressed.map((one) => one.name).join(", ")}.`,
+    },
+    {
+      code: "gain",
+      ok: fixed.length > 0,
+      text:
+        fixed.length > 0
+          ? `${fixed.length} ${fixed.length === 1 ? "case" : "cases"} went from fail to pass.`
+          : "No case went from fail to pass: the change shows no gain on this eval, or the eval does not use the prompt.",
     },
   ];
   const passed = gates.every((gate) => gate.ok);
@@ -272,7 +283,19 @@ function nextOf(gate: Gate): string {
       return `Add rows to the eval so that at least ${MIN_TEST_CASES} cases give a valid result, then test the fix again.`;
     case "regressions":
       return "Revise the change so that the regressed cases pass again.";
+    case "gain":
+      return "Revise the change, or test it on an eval whose failing cases use this prompt.";
   }
+}
+
+/** Pass to fail, or a pass on the baseline that has no valid trial on the candidate. */
+function isRegression(one: ComparedCase): boolean {
+  if (one.change === "regressed") return true;
+  return (
+    one.change === "inconclusive" &&
+    one.baseline?.status === "pass" &&
+    one.candidate?.status === "invalid"
+  );
 }
 
 function refOf(one: ComparedCase): CaseRef {

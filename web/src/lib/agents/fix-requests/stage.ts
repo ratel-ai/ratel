@@ -109,6 +109,7 @@ export type AttentionCode =
   | "test_versions"
   | "test_coverage"
   | "test_regressed"
+  | "test_no_gain"
   | "test_stale";
 
 /** One thing that stands between the fix and `ready`, in words for a person. */
@@ -142,6 +143,7 @@ const TEXT: Record<AttentionCode, string> = {
   test_versions: "The test runs did not read the expected prompt versions.",
   test_coverage: "The test compared too few cases.",
   test_regressed: "A case regressed in the test.",
+  test_no_gain: "No case went from fail to pass in the test.",
   test_stale: "The fix or its eval changed after the test. A new test starts.",
 };
 
@@ -150,6 +152,7 @@ const GATE_ATTENTION: Record<string, { code: AttentionCode; blocks: boolean }> =
   versions: { code: "test_versions", blocks: true },
   coverage: { code: "test_coverage", blocks: true },
   regressions: { code: "test_regressed", blocks: false },
+  gain: { code: "test_no_gain", blocks: false },
 };
 
 const NO_GAIN = new Set(["same", "worse", "unreliable"]);

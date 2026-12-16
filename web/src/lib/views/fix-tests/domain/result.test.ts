@@ -82,6 +82,7 @@ test("every gate passes: verified versions, current inputs, enough cases, no reg
       ["inputs", true],
       ["coverage", true],
       ["regressions", true],
+      ["gain", true],
     ],
   );
   assert.deepEqual(
@@ -206,7 +207,45 @@ test("property: over every mix of up to 6 cases, the test passes only when every
         if (changes.includes("regressed") || fallback || stale) assert.equal(result.passed, false);
         const valid = changes.filter((one) => one !== "inconclusive").length;
         if (valid < MIN_TEST_CASES) assert.equal(result.passed, false);
+        if (!changes.includes("improved")) assert.equal(result.passed, false);
       }
     }
   }
+});
+
+test("no fixed case fails the gain gate: the eval may not use the prompt, or the change does nothing", () => {
+  const result = testResult({
+    ...PASSING,
+    comparison: comparison(["unchanged", "unchanged", "unchanged", "unchanged", "unchanged"]),
+  });
+  const gate = result.gates.find((one) => one.code === "gain");
+  assert.equal(gate?.ok, false);
+  assert.equal(result.passed, false);
+});
+
+test("a case that passed on the baseline and has no valid trial on the candidate is a regression", () => {
+  const broke: ComparedCase = {
+    caseId: "case-x",
+    name: "case x",
+    change: "inconclusive",
+    baseline: {
+      versionId: "v",
+      number: 1,
+      status: "pass",
+      counts: { pass: 1, fail: 0, invalid: 0, open: 0 },
+    },
+    candidate: {
+      versionId: "v",
+      number: 1,
+      status: "invalid",
+      counts: { pass: 0, fail: 0, invalid: 1, open: 0 },
+    },
+  };
+  const base = comparison(["improved", "unchanged", "unchanged", "unchanged", "unchanged"]);
+  const result = testResult({ ...PASSING, comparison: { ...base, cases: [...base.cases, broke] } });
+  assert.deepEqual(
+    result.changed.regressed.map((one) => one.name),
+    ["case x"],
+  );
+  assert.equal(result.gates.find((one) => one.code === "regressions")?.ok, false);
 });

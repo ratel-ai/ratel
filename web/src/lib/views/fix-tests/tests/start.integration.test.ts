@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
 import { createDrizzleCaseStore } from "@/lib/views/evals/adapters/drizzle-case-store";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "@/lib/views/evals/adapters/drizzle-eval-store";
@@ -20,6 +21,7 @@ import type { RunConfigReads } from "@/lib/views/sandboxes";
 import { MIN_TEST_CASES } from "../domain/result";
 import { fixTestFacts } from "../facts";
 import { endFinishedTests } from "../register";
+import { fixTests } from "../schema";
 import { type FixTestDeps, type PromptTestSubject, startFixTest } from "../start";
 
 const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
@@ -266,7 +268,7 @@ test("a candidate that used the code fallback, or a regression, fails its gate",
   const view = await t.facts();
   assert.equal(view?.passed, false);
   const failed = view?.gates.filter((gate) => !gate.ok).map((gate) => gate.code);
-  assert.deepEqual(failed, ["versions", "regressions"]);
+  assert.deepEqual(failed, ["versions", "regressions", "gain"]);
 });
 
 test("too few rows fail the coverage gate", async () => {
@@ -330,4 +332,56 @@ test("the drain step ends a test when both runs ended, once, and queues the reco
   assert.deepEqual(await step(), { endedTests: 1 });
   assert.deepEqual(await step(), { endedTests: 0 });
   assert.deepEqual(queued, [PROJECT_ID]);
+});
+
+test("a person's retry starts a new test after one that ended, and after a start that never ended", async () => {
+  const t = await setup();
+  const ask = { subject: SUBJECT, fix: FIX, evalName: "Refunds", startedBy: "user_1" };
+  const first = await startFixTest(ask, t.deps);
+  assert.equal((await startFixTest({ ...ask, retry: true }, t.deps)).created, false, "it runs");
+  await t.finish(first.row.baselineExperimentId as string, () => false);
+  await t.finish(first.row.candidateExperimentId as string, () => false);
+  await t.db.update(fixTests).set({ status: "completed" }).where(eq(fixTests.id, first.row.id));
+  const again = await startFixTest({ ...ask, retry: true }, t.deps);
+  assert.equal(again.created, true);
+  assert.notEqual(again.row.id, first.row.id);
+  // A start that died before its runs: the drain step skips it, a retry after 10 minutes replaces it.
+  await t.db
+    .update(fixTests)
+    .set({
+      baselineExperimentId: null,
+      candidateExperimentId: null,
+      createdAt: new Date(Date.now() - 11 * 60_000),
+    })
+    .where(eq(fixTests.id, again.row.id));
+  const step = await endFinishedTests({
+    db: t.db,
+    experiments: t.experiments.experiments,
+    queue: async () => {},
+    now: () => new Date(),
+  });
+  assert.deepEqual(step, { endedTests: 0 });
+  assert.equal((await startFixTest({ ...ask, retry: true }, t.deps)).created, true);
+});
+
+test("a start that throws is kept as refused, never left running", async () => {
+  const t = await setup();
+  const broken: FixTestDeps = {
+    ...t.deps,
+    experiments: {
+      ...t.experiments,
+      experiments: {
+        ...t.experiments.experiments,
+        create: async () => {
+          throw new Error("database gone");
+        },
+      },
+    },
+  };
+  const { row } = await startFixTest(
+    { subject: SUBJECT, fix: FIX, evalName: "Refunds", startedBy: "auto" },
+    broken,
+  );
+  assert.equal(row.status, "refused");
+  assert.equal(row.refusalCode, "start_failed");
 });

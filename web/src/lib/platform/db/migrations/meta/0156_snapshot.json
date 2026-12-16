@@ -1,5 +1,5 @@
 {
-  "id": "a3baa386-f8f9-4ed3-98a0-035e3574b2b4",
+  "id": "c48f4dc2-3984-44a2-95c0-15e9aaadddc0",
   "prevId": "508c6c9c-a7dd-432f-9d69-b43c9d88b4a6",
   "version": "7",
   "dialect": "postgresql",
@@ -19173,6 +19173,12 @@
         },
         "test_key": {
           "name": "test_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version_key": {
+          "name": "version_key",
           "type": "text",
           "primaryKey": false,
           "notNull": true

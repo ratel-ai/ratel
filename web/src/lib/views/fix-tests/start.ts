@@ -3,7 +3,12 @@ import { and, eq } from "drizzle-orm";
 import type { UsageLimitsPort, UsageSubject } from "@/lib/contracts/usage-limits";
 import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
-import { currentVersion, datasetOf, type EvalDefinition } from "@/lib/views/evals/domain/eval";
+import {
+  combinationCount,
+  currentVersion,
+  datasetOf,
+  type EvalDefinition,
+} from "@/lib/views/evals/domain/eval";
 import { startEvalRun } from "@/lib/views/evals/eval-runs";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
 import type { RunConfigReads } from "@/lib/views/sandboxes";
@@ -50,9 +55,15 @@ export type StartFixTest = {
   /** The eval to run, by name or id. Absent: the eval that covers the prompt. */
   evalName?: string;
   startedBy: string;
-  /** Start again a test that was refused for the same key (a person asked). */
+  /**
+   * A person asked: start again a test of the same key that was refused or that ended, or whose
+   * start never finished. A test that runs is returned as it is.
+   */
   retry?: boolean;
 };
+
+/** A running test with no runs after this time did not finish its start: a retry replaces it. */
+const STUCK_START_MS = 10 * 60_000;
 
 export type StartFixTestResult = { row: FixTestRow; created: boolean };
 
@@ -82,7 +93,7 @@ export async function startFixTest(
   });
 
   const existing = await findTest(deps.db, projectId, fix.fixId, testKey);
-  if (existing && !(input.retry && existing.status === "refused")) {
+  if (existing && !(input.retry && replaceable(existing, new Date()))) {
     return { row: existing, created: false };
   }
   if (existing) await deps.db.delete(fixTests).where(eq(fixTests.id, existing.id));
@@ -91,6 +102,7 @@ export async function startFixTest(
     projectId,
     fixId: fix.fixId,
     testKey,
+    versionKey: fix.versionKey,
     promptName: fix.promptName,
     evalId: chosen?.id ?? null,
     evalName: chosen?.name ?? null,
@@ -115,7 +127,8 @@ export async function startFixTest(
 
   // Both sides run every row of the dataset with the eval's trials: refuse before either starts.
   const rows = await deps.experiments.datasets.rows(projectId, datasetOf(chosen));
-  const needed = rows.length * Math.max(1, version.trials) * 2;
+  const variants = Math.max(1, combinationCount(version.matrix));
+  const needed = rows.length * variants * Math.max(1, version.trials) * 2;
   const budget = await deps.limits.check(subject, "sandbox_runs_per_day", {
     current: await deps.runsToday(projectId),
     amount: needed,
@@ -131,7 +144,16 @@ export async function startFixTest(
 
   const claimed = await claim(deps.db, { ...base, status: "running" });
   if (!claimed.created) return claimed;
-  const started = await startBoth(input, chosen, deps);
+  const started = await startBoth(input, chosen, deps).catch((err: unknown) => {
+    // Never left running with no runs: the fix says why, and a person starts it again.
+    logger.error({ err, project_id: projectId, fix_id: fix.fixId }, "fix_test_start_failed");
+    return {
+      ok: false as const,
+      code: "start_failed",
+      message: "The test runs did not start. Start the test again.",
+      baseline: null,
+    };
+  });
   const [row] = await deps.db
     .update(fixTests)
     .set(
@@ -155,6 +177,13 @@ export async function startFixTest(
     "fix test started",
   );
   return { row: row ?? claimed.row, created: true };
+}
+
+/** Whether a person's retry replaces this test: it ended, was refused, or its start never ended. */
+function replaceable(row: FixTestRow, now: Date): boolean {
+  if (row.status !== "running") return true;
+  const stuck = row.baselineExperimentId === null || row.candidateExperimentId === null;
+  return stuck && now.getTime() - row.createdAt.getTime() > STUCK_START_MS;
 }
 
 /** The test key of a fix's versions and an eval, hashed. */

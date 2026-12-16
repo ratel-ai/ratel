@@ -33,6 +33,8 @@ export const fixTests = pgTable(
       .references(() => projects.id, { onDelete: "cascade" }),
     fixId: text("fix_id").notNull(),
     testKey: text("test_key").notNull(),
+    /** The fix's version key at the start: an automatic start skips a version a test has. */
+    versionKey: text("version_key").notNull(),
     // "running" | "refused" | "completed"
     status: text("status").notNull(),
     // "no_eval" | "limit_reached" | the refusal of the eval run; set when refused

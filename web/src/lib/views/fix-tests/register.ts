@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import type { Registration } from "@/lib/contracts/registry";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
@@ -29,7 +29,14 @@ export async function endFinishedTests(deps: EndTestsDeps): Promise<{ endedTests
   const running = await deps.db
     .select()
     .from(fixTests)
-    .where(eq(fixTests.status, "running"))
+    // A start that never ended has no runs: it waits for a retry, never for this step.
+    .where(
+      and(
+        eq(fixTests.status, "running"),
+        isNotNull(fixTests.baselineExperimentId),
+        isNotNull(fixTests.candidateExperimentId),
+      ),
+    )
     .orderBy(asc(fixTests.createdAt))
     .limit(LIMIT);
   let endedTests = 0;

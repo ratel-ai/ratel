@@ -3,6 +3,7 @@ CREATE TABLE "fix_tests" (
 	"project_id" uuid NOT NULL,
 	"fix_id" text NOT NULL,
 	"test_key" text NOT NULL,
+	"version_key" text NOT NULL,
 	"status" text NOT NULL,
 	"refusal_code" text,
 	"refusal_message" text,
