@@ -286,7 +286,8 @@ function isLive(prompt: ActivePrompt, catalog: ActivePromptCatalog): boolean {
   return last?.version === prompt.version && last.status === "published";
 }
 
-function draftPrompt(group: FailureGroup): { system: string; user: string } {
+/** The model's request for one group: the exact prompt version and the runs' errors. */
+export function draftPrompt(group: FailureGroup): { system: string; user: string } {
   const system = [
     "You improve an AI agent's prompt from runs that failed while it used that prompt.",
     "Propose the smallest change that would stop this failure: one to three edits.",
@@ -311,7 +312,8 @@ function draftPrompt(group: FailureGroup): { system: string; user: string } {
   return { system, user };
 }
 
-function parseReply(text: string): { rationale: string; edits: PromptEdit[] } | null {
+/** The model's answer: its rationale and its edits, or null when it is not the schema's JSON. */
+export function parseReply(text: string): { rationale: string; edits: PromptEdit[] } | null {
   try {
     const value = JSON.parse(text) as { rationale?: unknown; edits?: unknown };
     if (!Array.isArray(value.edits)) return null;
