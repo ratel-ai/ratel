@@ -61,7 +61,8 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const errors: Record<string, string> = {
     create_document: "validation_failed",
     filter_tasks: "validation_failed",
-    update_task: "Task not found",
+    // An OTel span's error type; its words are in `error_text` (below).
+    update_task: "404",
   };
   await seedLedger(client, db, fixtures(), (row) => {
     const tool = row.toolId ?? "";
@@ -71,6 +72,8 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
       payload: {
         ...(requested[tool] ? { requested_tool_id: requested[tool] } : {}),
         // A replayed dump keeps the message in the payload.
+        // Ingest keeps an error's words beside its type: the reading reads the words.
+        ...(failed && tool === "update_task" ? { error_text: "Task not found" } : {}),
         ...(failed && tool === "set_status"
           ? { error: "Invalid status. Available: To Do (a1), Done (b2)" }
           : {}),

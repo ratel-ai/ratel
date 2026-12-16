@@ -117,6 +117,24 @@ export function toolErrorType(span: DecodedSpan): string | null {
   return cutText(named ?? "error", MAX_ERROR_TYPE);
 }
 
+/** The most of a failed call's error words that are kept. */
+const MAX_ERROR_TEXT = 500;
+
+/**
+ * A failed call's error in words: the span's status message, else its exception's message, cut
+ * short; null when the span sent none. Kept beside the type (`error_text`) for the readings that
+ * read what an error says (hallucinations, `error-shapes.ts`). Ingest redacts both sources first
+ * when the project's PII policy is on (`pii/telemetry.ts`, `redactSpans`). A tool's result is not
+ * read here: its text is content, kept only where the project sends content.
+ */
+export function toolErrorText(span: DecodedSpan): string | null {
+  const exception = span.events.find((e) => e.name === "exception");
+  const text =
+    span.statusMessage?.trim() ||
+    (exception ? attrString(exception.attributes, "exception.message")?.trim() : undefined);
+  return text ? text.slice(0, MAX_ERROR_TEXT) : null;
+}
+
 /** A result cut short (an import keeps a few kilobytes) still opens like this when it failed. */
 const FAILED_PREFIX = /^\s*\{\s*"(?:ok|success)"\s*:\s*false\b|^\s*\{\s*"isError"\s*:\s*true\b/;
 /** The innermost error code a failed result names, as `"error":"tool_not_declared"`. */
@@ -441,6 +459,7 @@ function toolRow(
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
   const empty = errorType ? null : resultEmpty(span);
   const hiddenError = errorType ? null : resultError(span);
+  const errorText = errorType ? toolErrorText(span) : null;
   const argHash = argumentHash(span);
   const sentArgHash = sentArgumentHash(span);
   const ask = importedAsk(span, byId);
@@ -485,6 +504,7 @@ function toolRow(
       ...(rootTool ? { root_tool: true } : {}),
       ...(agent ? { agent } : {}),
       ...(errorType ? { error_type: errorType } : {}),
+      ...(errorText ? { error_text: errorText } : {}),
       ...(empty !== null ? { result_empty: empty } : {}),
       ...(!errorType && resultSaysNoSuchTool(span) ? { result_no_such_tool: true } : {}),
       ...(hiddenError ? { result_error: hiddenError } : {}),

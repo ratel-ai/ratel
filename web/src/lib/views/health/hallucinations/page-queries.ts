@@ -4,6 +4,7 @@ import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { type ChSql, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
+import { payloadFilled } from "@/lib/readings/trace-event-reads";
 import type { StoredAlias } from "@/lib/readings/trace-signals/hallucinations/run";
 import {
   traceHallucinations,
@@ -124,7 +125,12 @@ export async function loadCoverage(
   };
   const [requestedToolIds, errorText, replies, modelReads] = await Promise.all([
     chExists(ch`JSONHas(payload, 'requested_tool_id')`),
-    chExists(ch`match(ifNull(error_message, ''), '\\s')`),
+    // Words: a message with spaces, the words ingest kept (`error_text`), or a code made of words
+    // (`project_not_found`, which `error-shapes.ts` reads); not a bare type like `404` or `error`.
+    chExists(
+      ch`(match(ifNull(error_message, ''), '\\s') OR match(ifNull(error_message, ''), '[A-Za-z]_[A-Za-z]')
+        OR ${payloadFilled("error_text")})`,
+    ),
     exists(
       db
         .select({ one: sql`1` })

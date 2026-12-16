@@ -53,7 +53,7 @@ export async function loadFalseSuccessTurns(
 }
 
 export interface CallFacts {
-  /** Error text: the column ingest fills, else the payload's `error` (rows a replay loaded). */
+  /** Error text: the words ingest kept (`payload.error_text`), else the column's type, else the payload's `error` (rows a replay loaded). */
   errors: Map<string, string>;
   /** The tool id the agent asked for, where the SDK sent one (it does only when it differs from the tool that ran). */
   requested: Map<string, string>;
@@ -85,7 +85,8 @@ export async function loadCallFacts(
     await telemetryReadClient(),
     projectId,
     eventIds,
-    ch`id, coalesce(error_message, ${payloadText("error")}) AS error,
+    // The error's words where ingest kept them (`error_text`), else its type, else a replay's `error`.
+    ch`id, coalesce(nullIf(${payloadText("error_text")}, ''), error_message, ${payloadText("error")}) AS error,
       ${payloadText("requested_tool_id")} AS requested,
       ${payloadText("result_no_such_tool")} = 'true' AS noSuchTool`,
     ch`error_message IS NOT NULL OR ${payloadHas("error")} OR ${payloadHas("requested_tool_id")}
