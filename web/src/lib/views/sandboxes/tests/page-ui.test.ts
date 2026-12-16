@@ -322,7 +322,6 @@ test("Versions is one row a version: commit, state, configuration, age, and why 
   for (const words of [
     "Commit Status Configuration Pushed",
     COMMIT.slice(0, 7),
-    "newest",
     "Ready",
     "Failed",
     "install command 1 failed.",
@@ -403,8 +402,8 @@ test("a lane names the params that differ from the defaults of its version", () 
       ),
     );
   const defaults = { model: "small", temperature: "0.2", strict: true, persona: "" };
-  assert.match(lane(defaults), /^\s*B b1c2d3e newest\s*$/);
-  assert.match(lane({ ...defaults, model: "large" }), /B b1c2d3e newest model=large/);
+  assert.match(lane(defaults), /^\s*B b1c2d3e\s*$/);
+  assert.match(lane({ ...defaults, model: "large" }), /B b1c2d3e model=large/);
   assert.doesNotMatch(lane({ ...defaults, model: "large" }), /temperature=/);
 });
 
@@ -538,6 +537,21 @@ test("the rail shows Sandboxes with the flag on only, at the list address", asyn
   const entry = items.find((item) => item.id === "sandboxes");
   assert.equal(entry?.label, "Sandboxes");
   assert.equal(entry?.href, "/project/p1/sandboxes");
+});
+
+test("Versions names a branch once, on its newest push: an older push is named by its commit", () => {
+  const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
+  const older = `bbbbbbb${COMMIT.slice(7)}`;
+  const versions = [
+    version({ origin }),
+    version({ id: "77777777-7777-4777-8777-777777777777", commit: older, origin }),
+  ];
+  const page = html({ versions }, "versions");
+  const text = visibleText(page);
+  assert.equal(text.split("fix/refunds").length - 1, 1, "the branch shows once");
+  assert.ok(text.includes("bbbbbbb"), "the older push shows its commit");
+  assert.ok(!/\bnewest\b/.test(text), "no newest tag");
+  assert.ok(page.includes("bbbbbbb · version 77777777"), "its tooltip keeps the origin");
 });
 
 test("a version is named by its branch and pull request number, then its commit, in the Playground and Versions", () => {

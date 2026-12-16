@@ -20,6 +20,11 @@ export type VersionLabel = {
   kind: "pull_request" | "branch" | "commit" | "id";
   /** The number of the pull request of the branch that `primary` names, shown after it as `(#123)`. */
   pullRequest: number | null;
+  /**
+   * True when the version has an origin but its commit names it (`byCommit`): a newer version of
+   * the same origin carries the branch or pull request. `text` and `title` still name the origin.
+   */
+  byCommit: boolean;
   /** The short commit when `primary` names the origin: two builds of one branch differ by it. */
   secondary: string | null;
   /**
@@ -27,7 +32,10 @@ export type VersionLabel = {
    * one dirty HEAD, two CI runs of one pull request) differ only by it. Null when `primary` is it.
    */
   id: string | null;
-  /** `primary (#123 Title), secondary, version id`, for an accessible name and the MCP tools. */
+  /**
+   * `primary (#123 Title), secondary, version id`, for an accessible name and the MCP tools. With
+   * `byCommit`: `commit, branch (#123 Title), version id`.
+   */
   text: string;
   /** Each part in full, with the pull request title and the version id, for a tooltip. */
   title: string;
@@ -40,11 +48,12 @@ const SHORT_ID = 8;
  * The label of a version. A branch names it, with the number of its pull request after it; a pull
  * request with no known branch, its number; else the commit; else the version id. The pull request
  * title stays out of the visible name: `text` and `title` keep it. A star marks a commit with
- * uncommitted changes.
+ * uncommitted changes. `byCommit` (the console, for a version that `olderOfOriginIds` names) names
+ * a version with an origin and a commit by its commit: only the newest of an origin shows it.
  */
 export function versionLabel(
   version: VersionLabelInput,
-  options: { withId?: boolean } = {},
+  options: { withId?: boolean; byCommit?: boolean } = {},
 ): VersionLabel {
   const origin = version.origin ?? null;
   const commit = version.commit
@@ -56,13 +65,15 @@ export function versionLabel(
   const pullRequestName = pullRequest
     ? [`#${pullRequest}`, origin?.pullRequestTitle].filter(Boolean).join(" ")
     : null;
-  const source = branch ?? (pullRequest ? `#${pullRequest}` : null);
+  const originName =
+    branch && pullRequestName ? `${branch} (${pullRequestName})` : (pullRequestName ?? branch);
+  const byCommit = Boolean(options.byCommit && originName && commit);
+  const source = byCommit ? null : (branch ?? (pullRequest ? `#${pullRequest}` : null));
   const primary = source ?? commit ?? id;
-  const kind = branch ? "branch" : pullRequest ? "pull_request" : commit ? "commit" : "id";
+  const kind = source ? (branch ? "branch" : "pull_request") : commit ? "commit" : "id";
   const secondary = source ? commit : null;
   const shownId = options.withId && kind !== "id" ? id : null;
-  const name =
-    branch && pullRequestName ? `${branch} (${pullRequestName})` : (pullRequestName ?? primary);
+  const name = byCommit ? `${primary}, ${originName}` : source ? (originName ?? primary) : primary;
   const parts = [
     pullRequestName,
     branch,
@@ -72,7 +83,8 @@ export function versionLabel(
   return {
     primary,
     kind,
-    pullRequest: branch ? pullRequest : null,
+    pullRequest: source && branch ? pullRequest : null,
+    byCommit,
     secondary,
     id: shownId,
     text: [name, secondary, shownId ? `version ${shownId}` : null]
@@ -84,15 +96,43 @@ export function versionLabel(
 
 /**
  * The ids of the versions of a list whose visible name repeats there: show their id (`withId`) so that
- * each row, lane and accessible name stays distinct.
+ * each row, lane and accessible name stays distinct. The console passes `byCommit`
+ * (`olderOfOriginIds`); the MCP tools, which name each origin, do not.
  */
-export function repeatedVersionIds(versions: readonly VersionLabelInput[]): Set<string> {
+export function repeatedVersionIds(
+  versions: readonly VersionLabelInput[],
+  byCommit: ReadonlySet<string> = new Set(),
+): Set<string> {
   // The visible parts only: `text` has the pull request title, which the visible name leaves out.
   const byName = new Map<string, string[]>();
   for (const version of versions) {
-    const { primary, pullRequest, secondary } = versionLabel(version);
+    const { primary, pullRequest, secondary } = versionLabel(version, {
+      byCommit: byCommit.has(version.id),
+    });
     const name = JSON.stringify([primary, pullRequest, secondary]);
     byName.set(name, [...(byName.get(name) ?? []), version.id]);
   }
   return new Set([...byName.values()].filter((ids) => ids.length > 1).flat());
+}
+
+/**
+ * The ids of the versions of a list, newest first, that are not the newest of their origin (the
+ * same branch, else the same pull request): the console names them by their commit
+ * (`versionLabel` with `byCommit`), so that a branch shows once, on its newest push.
+ */
+export function olderOfOriginIds(versions: readonly VersionLabelInput[]): Set<string> {
+  const seen = new Set<string>();
+  const older = new Set<string>();
+  for (const version of versions) {
+    const key = originKey(version.origin ?? null);
+    if (!key) continue;
+    if (seen.has(key)) older.add(version.id);
+    seen.add(key);
+  }
+  return older;
+}
+
+function originKey(origin: VersionOrigin | null): string | null {
+  if (origin?.branch) return `branch:${origin.branch}`;
+  return origin?.pullRequest ? `pull_request:${origin.pullRequest}` : null;
 }

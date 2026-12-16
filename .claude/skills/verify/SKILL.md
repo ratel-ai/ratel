@@ -40,7 +40,8 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   Playground and takes `playground.png`, `playground-version-list.png`, `playground-reply.png`,
   `playground-lanes.png` (lane B on the branch version) and, at 390 px wide,
   `playground-lanes-narrow.png` and `playground-version-list-narrow.png`, then the version picker of
-  Configuration (`configuration-version-chip.png`, `configuration-version-picker.png`) and the
+  Configuration (`configuration-version-chip.png`, `configuration-version-picker.png`, and
+  `configuration-version-chip-older.png`: an older push of the pull request, named by its commit) and the
   Versions page (`versions.png`). No provider runs: a new
   message cannot start, and the reply is a seeded run.
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.

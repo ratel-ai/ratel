@@ -67,7 +67,10 @@ commit message) nor `github_events` (a commit lookup). The wire view of the push
 (`fix/refunds (#123)`), else `#123` (a pull request with no known branch), then the short commit;
 with no origin the short commit, else the version id. The console shows a GitHub icon before it
 (branch, pull request, commit) and the commit small and faint. The pull request title stays in the
-tooltip and the accessible name (`text`), which the MCP tools also read. A list shows the short
+tooltip and the accessible name (`text`), which the MCP tools also read. The console names a branch
+or pull request once, on its newest push (`olderOfOriginIds`): an older push of the same origin is
+named by its commit, and its `text` and tooltip still name the origin. The MCP tools name the origin
+of each version. A list shows the short
 version id too, and a chip or a reply shows it when another version has the same name
 (`repeatedVersionIds`): two pushes of one dirty HEAD, or two CI runs of one pull request.
 

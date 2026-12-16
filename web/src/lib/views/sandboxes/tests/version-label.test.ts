@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { repeatedVersionIds, type VersionLabelInput, versionLabel } from "../version-label";
+import {
+  olderOfOriginIds,
+  repeatedVersionIds,
+  type VersionLabelInput,
+  versionLabel,
+} from "../version-label";
 
 const ID = "7c720893-1111-4111-8111-111111111111";
 const SHA = "37c84fb0a1b2c3d4e5f60718293a4b5c6d7e8f90";
@@ -121,4 +126,73 @@ test("two versions that look the same are repeated, even when only one knows the
     },
   ];
   assert.deepEqual([...repeatedVersionIds(rows)].sort(), rows.map((row) => row.id).sort());
+});
+
+const row = (
+  id: string,
+  commit: string,
+  over: Partial<VersionLabelInput> = {},
+): VersionLabelInput => ({
+  id: `${id}${ID.slice(8)}`,
+  commit: commit.padEnd(40, "0"),
+  dirty: false,
+  origin: null,
+  ...over,
+});
+
+test("only the newest version of each origin keeps its branch or pull request: an older one is named by its commit", () => {
+  const refund = origin({
+    branch: "fix/refunds",
+    pullRequest: 123,
+    pullRequestTitle: "Fix refunds",
+  });
+  const fork = origin({ pullRequest: 118 });
+  // Newest first, as the console lists them.
+  const rows = [
+    row("11111111", "aaaaaaa", { origin: refund }),
+    row("22222222", "bbbbbbb", { origin: fork }),
+    row("33333333", "ccccccc", { origin: refund }),
+    row("44444444", "ddddddd", { origin: origin({ branch: "fix/refunds" }) }),
+    row("55555555", "eeeeeee", { origin: fork }),
+    row("66666666", "fffffff"),
+  ];
+  const older = olderOfOriginIds(rows);
+  assert.deepEqual([...older].sort(), [rows[2].id, rows[3].id, rows[4].id].sort());
+  const label = versionLabel(rows[2], { byCommit: older.has(rows[2].id) });
+  assert.deepEqual(
+    [label.primary, label.kind, label.pullRequest, label.secondary, label.byCommit],
+    ["ccccccc", "commit", null, null, true],
+  );
+  assert.equal(label.text, "ccccccc, fix/refunds (#123 Fix refunds)");
+  assert.equal(label.title, "#123 Fix refunds · fix/refunds · ccccccc · version 33333333");
+  assert.equal(versionLabel(rows[4], { byCommit: true }).text, "eeeeeee, #118");
+  assert.equal(versionLabel(rows[0]).byCommit, false, "the newest keeps its branch");
+  assert.equal(versionLabel(rows[5], { byCommit: true }).byCommit, false, "no origin to leave out");
+});
+
+test("a version with no commit keeps its origin, even when it is not the newest", () => {
+  const label = versionLabel(
+    { id: ID, commit: null, dirty: false, origin: origin({ branch: "main" }) },
+    { byCommit: true },
+  );
+  assert.deepEqual([label.primary, label.kind, label.byCommit], ["main", "branch", false]);
+});
+
+test("older versions named by their commit stay distinct: a repeated commit shows the version id", () => {
+  const main = origin({ branch: "main" });
+  const rows = [
+    row("11111111", "aaaaaaa", { origin: main }),
+    row("22222222", "aaaaaaa", { origin: main }),
+    row("33333333", "aaaaaaa", { origin: main }),
+    row("44444444", "bbbbbbb", { origin: main }),
+  ];
+  const older = olderOfOriginIds(rows);
+  const repeated = repeatedVersionIds(rows, older);
+  assert.deepEqual([...repeated].sort(), [rows[1].id, rows[2].id].sort());
+  const texts = rows.map(
+    (r) => versionLabel(r, { withId: repeated.has(r.id), byCommit: older.has(r.id) }).text,
+  );
+  assert.equal(new Set(texts).size, rows.length);
+  // Without the console rule (the MCP tools), each version keeps its branch.
+  assert.equal(repeatedVersionIds(rows).size, 3);
 });

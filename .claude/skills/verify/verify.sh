@@ -337,12 +337,18 @@ if [[ $SANDBOX == 1 ]]; then
   ab wait --text "feat/faster-order-lookup" >/dev/null || fail "the picker does not list the branch"
   ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
   ab screenshot "$OUT/configuration-version-picker.png" >/dev/null || fail "picker screenshot"
-  ab press Escape >/dev/null
+  # An older push of the pull request: the chip names it by its commit alone.
+  ab eval "document.querySelectorAll('button[aria-pressed]')[1].click()" >/dev/null || fail "choose the older push"
+  ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
+  ab wait '[aria-label^="Version: 85f18c3, fix/refund-once (#123"]' >/dev/null ||
+    fail "the chip of an older push does not name it by its commit"
+  ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
+  ab screenshot "$OUT/configuration-version-chip-older.png" >/dev/null || fail "older chip screenshot"
   ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME/versions" >/dev/null ||
     fail "open versions"
   ab wait --text "#118" >/dev/null || fail "the versions page does not name the pull request"
   ab screenshot "$OUT/versions.png" >/dev/null || fail "versions screenshot"
-  ok "Configuration and Versions: picker chip, picker list, version list -> $OUT/configuration-*.png, $OUT/versions.png"
+  ok "Configuration and Versions: picker chip, picker list, an older push, version list -> $OUT/configuration-*.png, $OUT/versions.png"
 fi
 else
   step 7/8 "Browser: skipped (--no-browser)"

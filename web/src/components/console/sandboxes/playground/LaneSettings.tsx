@@ -13,7 +13,11 @@ import Link from "next/link";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { sandboxHref } from "@/lib/views/sandboxes/paths";
 import type { ParamDraft } from "@/lib/views/sandboxes/run-form";
-import { repeatedVersionIds, versionLabel } from "@/lib/views/sandboxes/version-label";
+import {
+  olderOfOriginIds,
+  repeatedVersionIds,
+  versionLabel,
+} from "@/lib/views/sandboxes/version-label";
 import { AddParams } from "../AddParams";
 import { ParamControl } from "../ParamControl";
 import { VersionList } from "../VersionList";
@@ -59,14 +63,15 @@ export function LaneSettings({
     return value !== undefined && value !== fallback;
   });
   const failing = Object.keys(errors).length > 0;
-  const newest = version.id === ready[0]?.id;
-  const withId = repeatedVersionIds(ready).has(version.id);
+  const older = olderOfOriginIds(ready);
+  const byCommit = older.has(version.id);
+  const withId = repeatedVersionIds(ready, older).has(version.id);
   const name = showLane ? `Lane ${lane === 0 ? "A" : "B"}` : "Version and params";
   return (
     <Popover>
       <PopoverTrigger
         disabled={disabled}
-        aria-label={`${name}: ${versionLabel(version, { withId }).text}`}
+        aria-label={`${name}: ${versionLabel(version, { withId, byCommit }).text}`}
         className={cn(
           "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-app pr-2 pl-1.5 text-xs text-fg-muted outline-none transition-colors duration-120 hover:border-line-active hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 data-popup-open:border-line-active data-popup-open:text-fg",
           failing ? "border-danger/60" : "border-line",
@@ -74,8 +79,7 @@ export function LaneSettings({
         )}
       >
         {showLane ? <LaneMark lane={lane} /> : null}
-        <VersionName version={version} withId={withId} className="max-w-72" />
-        {newest ? <span className="shrink-0 text-fg-subtle">newest</span> : null}
+        <VersionName version={version} withId={withId} byCommit={byCommit} className="max-w-72" />
         {changed.length > 0 ? (
           <span className="min-w-0 truncate font-mono text-fg-subtle">
             {changed.map((param) => `${param.name}=${String(params[param.name])}`).join(" ")}
