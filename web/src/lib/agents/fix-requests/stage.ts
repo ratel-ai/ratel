@@ -66,6 +66,16 @@ export type StageInput = {
   shipped: boolean;
   /** A measure after the shipment waits or runs. */
   measuring: boolean;
+  /** A prompt edit's own state (RTL-2303); absent for every other fix. */
+  prompt?: {
+    /** The live Catalog prompt moved past the version the change was drafted on. */
+    baseMoved: boolean;
+    /** A pull request with the change is open. */
+    pullRequestOpen: boolean;
+    /** Why the change cannot be applied without a person (no repository link, no write access). */
+    blockedReason: string | null;
+    budgetRefused: boolean;
+  };
 };
 
 export type AttentionCode =
@@ -78,7 +88,9 @@ export type AttentionCode =
   | "draft_failed"
   | "draft_budget"
   | "eval_too_few"
-  | "eval_unsupported";
+  | "eval_unsupported"
+  | "prompt_base_moved"
+  | "apply_blocked";
 
 /** One thing that stands between the fix and `ready`, in words for a person. */
 export type Attention = { code: AttentionCode; text: string };
@@ -105,13 +117,17 @@ const TEXT: Record<AttentionCode, string> = {
   eval_too_few: "Too few past runs to test the fix. Add runs to its eval set.",
   eval_unsupported:
     "The eval cannot simulate this change. Test it another way and report the result.",
+  prompt_base_moved:
+    "The live prompt changed since this draft. Draft the change again on the live version.",
+  apply_blocked: "The change cannot be applied.",
 };
 
 /**
- * The sources of the fixes that Ratel applies itself once a person approves them. Ratel applies
- * none yet: each ready fix goes to the person's coding agent.
+ * The sources of the fixes that Ratel applies itself once a person approves them: a prompt edit
+ * (RTL-2303), published as a Catalog version or opened as a pull request on an explicit act. Every
+ * other ready fix goes to the person's coding agent.
  */
-const APPLIED_BY_RATEL: ReadonlySet<string> = new Set<string>();
+const APPLIED_BY_RATEL: ReadonlySet<string> = new Set<string>(["prompt"]);
 
 const NO_GAIN = new Set(["same", "worse", "unreliable"]);
 const NEEDS_RUNS = new Set(["too-few"]);
@@ -121,7 +137,15 @@ const UNSUPPORTED = new Set(["unsupported"]);
 export function fixStage(input: StageInput): StageResult {
   if (input.archived) return { stage: "archived", attention: [] };
   if (input.shipped) return { stage: input.measuring ? "measuring" : "shipped", attention: [] };
-  if (input.approved) return { stage: "applying", attention: [] };
+  if (input.approved || input.prompt?.pullRequestOpen) return { stage: "applying", attention: [] };
+  if (input.prompt?.blockedReason) {
+    return {
+      stage: "blocked",
+      attention: [{ code: "apply_blocked", text: input.prompt.blockedReason }],
+    };
+  }
+  if (input.prompt?.budgetRefused) return { stage: "blocked", attention: [say("draft_budget")] };
+  if (input.prompt?.baseMoved) return { stage: "revising", attention: [say("prompt_base_moved")] };
 
   const { evals, draft } = input;
   if (evals.some((run) => run.status === "queued" || run.status === "running")) {

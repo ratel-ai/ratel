@@ -184,6 +184,7 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_TOPICS_NAMES` | `modelVendor.features.topics_names` | unset | The model of `topics_names`: Names the topics people ask about |
 | `MODEL_FEATURE_MATCH_QUALITY_ANALYST` | `modelVendor.features.match_quality_analyst` | unset | The model of `match_quality_analyst`: Reads a match-quality run and proposes fixes |
 | `MODEL_FEATURE_EVAL_GATE_FIX_DRAFT` | `modelVendor.features.eval_gate_fix_draft` | unset | The model of `eval_gate_fix_draft`: Drafts a fix for one finding |
+| `MODEL_FEATURE_PROMPT_EDIT_DRAFT` | `modelVendor.features.prompt_edit_draft` | unset | The model of `prompt_edit_draft`: Drafts a minimal edit to a prompt from failed runs that used it |
 | `MODEL_FEATURE_EVAL_GATE_REPLAY` | `modelVendor.features.eval_gate_replay` | unset | The model of `eval_gate_replay`: Replays a recorded run with a fix applied |
 | `MODEL_FEATURE_EVAL_GATE_WHAT_IF` | `modelVendor.features.eval_gate_what_if` | unset | The model of `eval_gate_what_if`: Replays a session with a What-if change |
 | `MODEL_FEATURE_EVAL_GATE_STAND_IN` | `modelVendor.features.eval_gate_stand_in` | unset | The model of `eval_gate_stand_in`: Answers for a tool, and for the person, in a replay |

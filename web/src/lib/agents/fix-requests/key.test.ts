@@ -14,3 +14,22 @@ test("a new eval run, a new draft or another fix gives another key", () => {
   assert.notEqual(a, fixKey({ fixId: "craft:1", evalIds: ["r1"], draftId: "d2" }));
   assert.notEqual(a, fixKey({ fixId: "craft:2", evalIds: ["r1"], draftId: null }));
 });
+
+test("a prompt edit's version key is part of the key; a fix without one keeps its old key", () => {
+  const plain = fixKey({ fixId: "craft:1", evalIds: ["r1"], draftId: null });
+  assert.equal(
+    plain,
+    fixKey({ fixId: "craft:1", evalIds: ["r1"], draftId: null, versionKey: null }),
+  );
+  const v1 = fixKey({
+    fixId: "prompt:1",
+    evalIds: [],
+    draftId: null,
+    versionKey: "base1-cand1-live1",
+  });
+  assert.notEqual(
+    v1,
+    fixKey({ fixId: "prompt:1", evalIds: [], draftId: null, versionKey: "base1-cand1-live2" }),
+  );
+  assert.notEqual(v1, fixKey({ fixId: "prompt:1", evalIds: [], draftId: null }));
+});

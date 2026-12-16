@@ -397,6 +397,34 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
             }
           : {}),
       };
+    case "prompt":
+      // RTL-2303: the exact base version, the candidate, and the runs it stands on.
+      return {
+        type: "prompt_edit",
+        target: detail.target,
+        promptId: detail.promptId,
+        promptName: detail.promptName,
+        status: detail.status,
+        baseVersion: detail.baseLabel,
+        liveVersion: detail.liveVersion,
+        candidateId: detail.candidateId,
+        candidate: detail.candidateText ? tracker.text(detail.candidateText, 4_000) : null,
+        base: tracker.text(detail.baseText, 4_000),
+        rationale: tracker.text(detail.summary, 600),
+        failure: detail.pattern,
+        failedRuns: detail.evidence.failedRuns,
+        traceIds: detail.evidence.traces.map((trace) => trace.id),
+        versionSource: detail.evidence.versionSource,
+        baseMoved: detail.baseMoved,
+        blockedReason: detail.blockedReason,
+        pullRequest: detail.prUrl,
+        publishedVersion: detail.publishedVersion,
+        restoreVersion: detail.restoreVersion,
+        applyWith:
+          detail.target === "catalog"
+            ? "publish_prompt with promptId and candidateId (restore: publish_prompt with version)"
+            : "open_prompt_edit_pull_request",
+      };
   }
 }
 

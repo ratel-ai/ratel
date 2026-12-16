@@ -186,6 +186,9 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_fix: "improve",
   list_fix_requests: "improve",
   decide_fix_request: "improve",
+  // RTL-2303: proposed prompt edits.
+  propose_prompt_edits: "improve",
+  open_prompt_edit_pull_request: "ship",
   run_eval: "improve",
   get_eval: "improve",
   create_experiment: "improve",
@@ -207,6 +210,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   import_skills: "improve",
   // Prompts and models (ADR-0019): catalog items the agent reads, authored like skills.
   list_prompts: "improve",
+  list_prompt_versions: "improve",
   get_prompt: "improve",
   create_prompt: "improve",
   edit_prompt: "improve",

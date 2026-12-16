@@ -118,6 +118,8 @@ export const SERVER_EVENT_NAMES = [
   "fix_shipped",
   // RTL-2302 (`fixRequests`): a person decided a fix's request, on the panel, MCP or a card.
   "fix_request_decided",
+  // RTL-2303: a proposed prompt edit published, restored, or sent as a pull request.
+  "prompt_edit_applied",
   "agent_override_updated",
   "sandbox_version_pushed",
   "sandbox_run_started",
