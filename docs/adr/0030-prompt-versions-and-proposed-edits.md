@@ -48,6 +48,18 @@ fallback) but does not send it yet.
   the candidate and the live version, so an edit of the candidate or a new live version closes an
   open request as obsolete. A live version past the base makes the fix `revising` ("The live prompt
   changed since this draft").
+- **A run can pin prompt versions (RTL-2304).** A sandbox run's token reads `/v1/agent-config` of
+  its own project, read-only, while the run lives (#810). A run started with prompt pins (a prompt
+  name → a `prompt_versions` id, a version or a candidate) gets that version of the prompt; nobody
+  else does, so a candidate is still never served to live traffic. Each read is kept on the run
+  (`sandbox_run_config_reads`), so the version a run really used is known, and a run that read
+  nothing used its code fallback.
+- **A proposed edit is tested before a person is asked (RTL-2304, `views/fix-tests/`).** The
+  reconcile job runs the eval that read the prompt two times on the same cases: the base version
+  pinned (baseline) and the candidate pinned. The fix is ready only when each run read its pinned
+  version from Ratel, the test is of the fix and the eval as they are now, at least 5 cases were
+  compared and none regressed. Each failed gate says what needs attention. The test never publishes
+  and never approves.
 
 ## Consequences
 

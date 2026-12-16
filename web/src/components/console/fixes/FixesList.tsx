@@ -56,6 +56,7 @@ import { AffectsPins } from "./FixAffects";
 import { EvidenceBar, FixTitle, FixTitleCell, MeasuredEffectValue, ProblemValue } from "./FixCells";
 import { FixDetail } from "./FixDetail";
 import { FixRequestBlock, FixStageChip, MissingFixNotice } from "./FixRequestBlock";
+import { FixTestBlock } from "./FixTestBlock";
 import { FIX_KIND_ICONS } from "./kind-icons";
 import { MarkShippedButton } from "./MarkShippedButton";
 import { useFixFilters } from "./url";
@@ -790,6 +791,15 @@ export function FixesList({
             request={
               showingRequest ? (
                 <FixRequestBlock projectId={model.projectId} view={showingRequest} />
+              ) : null
+            }
+            test={
+              requests && showing.detail.source === "prompt" ? (
+                <FixTestBlock
+                  projectId={model.projectId}
+                  fixId={showing.id}
+                  test={showingRequest?.test ?? null}
+                />
               ) : null
             }
             actions={panelActions(showing)}
