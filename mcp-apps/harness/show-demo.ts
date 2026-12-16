@@ -363,7 +363,8 @@ export const operations: McpOperation[] = [
 export async function createShowDemoServer({ stage = false }: { stage?: boolean } = {}) {
   const built = await buildView("show");
   const catalog = buildMcpAppCatalog(
-    [{ view: "show", title: "Ratel card", html: built.html, bindings: [{ tool: "show" }] }],
+    // The stage demo's view has its own address, so a host never mixes it up with ratel-show-demo's ui://ratel/show.
+    [{ view: stage ? "show-stage" : "show", title: "Ratel card", html: built.html, bindings: [{ tool: "show" }] }],
     new Set(["whoami", "show", ...operations.map((op) => op.id)]),
   );
   return createRatelMcpServer({
