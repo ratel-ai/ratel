@@ -25,8 +25,8 @@ import {
  *   A request that a person already decided on this version is not asked again.
  * - an open request whose fix moved (another key) closes as `obsolete`; the new request's card
  *   supersedes its card under the same dedupe key.
- * - an open request whose fix no longer needs it (testing again, applying, shipped) or left the
- *   open list (archived, gone) closes as `fix_left_review` and its card expires.
+ * - an open request whose fix no longer needs it (testing again, applying, handed off, shipped) or
+ *   left the open list (archived, gone) closes as `fix_left_review` and its card expires.
  *
  * Before that, it starts the sandbox test of each prompt edit that can be tested (RTL-2304,
  * `autoTest`): the stage of a tested fix follows its test, so it asks a person only when the test

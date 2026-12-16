@@ -13,6 +13,7 @@ import type { FixesModel, FixSource } from "@/lib/views/fixes/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
 import { ArchivedFixes } from "./ArchivedFixes";
 import { FixesList } from "./FixesList";
+import type { FixReview } from "./FixReview";
 import { SavingsSummary } from "./SavingsSummary";
 
 /**
@@ -51,6 +52,7 @@ export function FixesPage({
   archived = null,
   releases = [],
   requests = null,
+  review = null,
 }: {
   projectId: string;
   model: FixesModel;
@@ -69,6 +71,8 @@ export function FixesPage({
   releases?: readonly ReleaseMark[];
   /** Each fix's stage and requests (`fixRequests`); null when the switch is off. */
   requests?: Readonly<Record<string, FixStageView>> | null;
+  /** The panel's example-first view (`fixRequests`, RTL-2306); null when the switch is off. */
+  review?: FixReview | null;
 }) {
   const root = `/project/${encodeURIComponent(projectId)}`;
   const empty = model.open.length === 0 && model.applied.length === 0;
@@ -123,6 +127,7 @@ export function FixesPage({
               archive={archived !== null}
               releases={releases}
               requests={requests}
+              review={review}
             />
             <SavingsSummary savings={model.stats.savings} />
           </>

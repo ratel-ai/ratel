@@ -20,8 +20,19 @@ export type FixTestView = FixTestResult & {
   links: { comparison: string | null; baseline: string | null; candidate: string | null };
   /** The candidate trial of each changed case, by case id. */
   trialLinks: Record<string, string>;
+  /**
+   * The trials of each compared case on both sides, and the case version they ran (RTL-2306): the
+   * panel's example reads the case's input and the two answers from them.
+   */
+  caseTrials: Record<string, CaseTrials>;
   /** The two eval runs; the fix key names them, so a new test moves it. */
   experimentIds: string[];
+};
+
+export type CaseTrials = {
+  versionId: string;
+  baseline: string | null;
+  candidate: string | null;
 };
 
 /** The fixes that can be tested now, with their version key, by fix id. */
@@ -123,11 +134,20 @@ async function viewOf(
   const evalId = row.evalId;
   const runLink = (id: string | null) => (evalId && id ? runHref(projectId, evalId, id) : null);
   const trialLinks: Record<string, string> = {};
+  const caseTrials: Record<string, CaseTrials> = {};
   if (evalId && candidate && comparison?.ok) {
     for (const one of comparison.cases) {
       const trial = candidate.trials.find((t) => t.caseVersionId === one.candidate?.versionId);
       if (trial)
         trialLinks[one.caseId] = trialHref(projectId, evalId, candidate.experiment.id, trial.id);
+      const before = baseline?.trials.find((t) => t.caseVersionId === one.baseline?.versionId);
+      const versionId = one.candidate?.versionId ?? one.baseline?.versionId;
+      if (versionId)
+        caseTrials[one.caseId] = {
+          versionId,
+          baseline: before?.id ?? null,
+          candidate: trial?.id ?? null,
+        };
     }
   }
   return {
@@ -142,6 +162,7 @@ async function viewOf(
       candidate: runLink(row.candidateExperimentId),
     },
     trialLinks,
+    caseTrials,
     experimentIds: [row.baselineExperimentId, row.candidateExperimentId].filter(
       (id): id is string => id !== null,
     ),

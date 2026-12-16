@@ -46,6 +46,7 @@ export function previewCard(
     updatedAt: createdAt,
     seen: "",
     effects: [],
+    fix: null,
   };
 }
 

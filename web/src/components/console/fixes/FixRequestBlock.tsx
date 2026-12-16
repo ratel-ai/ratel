@@ -16,7 +16,8 @@ import type { FixRequestView, FixStageView } from "@/lib/agents/fix-requests/vie
  * Provide input) with the past decisions. The same decision as the fix's card on Overview.
  *
  * A ready fix that Ratel does not apply asks for no approval: its one button copies the fix's prompt
- * for the person's coding agent and records the hand-off (who and when). Its card's Dismiss and
+ * for the person's coding agent and records the hand-off (who and when): the toast says "Sent to
+ * your coding agent" and the stage is "Handed off", never "Applying". Its card's Dismiss and
  * Not now stay the member's own list and leave the request as it is.
  */
 
@@ -29,6 +30,7 @@ const STAGE_WORDS: Record<FixStage, string | null> = {
   blocked: "Blocked",
   ready: "Ready",
   applying: "Applying",
+  handed_off: "Handed off",
   shipped: null,
   measuring: "Measuring",
   archived: null,
@@ -54,20 +56,28 @@ export function FixStageChip({ view }: { view: FixStageView | undefined }) {
   );
 }
 
-/** The top of the fix's panel: what the fix asks of a person now, and what was decided before. */
+/**
+ * The top of the fix's panel: what the fix asks of a person now, and what was decided before.
+ * The example-first panel (RTL-2306) splits it: `decision` (the request and its buttons, at the
+ * foot of the panel) and `history` (the past decisions, under Evidence and history). Its
+ * verification note says the attention items there.
+ */
 export function FixRequestBlock({
   projectId,
   view,
+  part = "all",
   handoff,
 }: {
   projectId: string;
   view: FixStageView;
+  part?: "all" | "decision" | "history";
   /** What a hand-off copies (`handoffOf`). */
   handoff: Handoff;
 }) {
-  const pending = view.pendingRequest;
-  const past = view.history.filter((row) => row.status !== "open");
-  if (!pending && past.length === 0 && view.attention.length === 0) return null;
+  const pending = part === "history" ? null : view.pendingRequest;
+  const past = part === "decision" ? [] : view.history.filter((row) => row.status !== "open");
+  const attention = part === "all" ? view.attention : [];
+  if (!pending && past.length === 0 && attention.length === 0) return null;
   return (
     <section className="flex flex-col gap-3" data-fix-request-block={view.stage}>
       {pending ? (
@@ -78,9 +88,9 @@ export function FixRequestBlock({
           handoff={handoff}
         />
       ) : null}
-      {!pending && view.attention.length > 0 ? (
+      {!pending && attention.length > 0 ? (
         <ul className="flex flex-col gap-1 text-ui text-fg-muted">
-          {view.attention.map((item) => (
+          {attention.map((item) => (
             <li key={item.code}>{item.text}</li>
           ))}
         </ul>
@@ -123,6 +133,14 @@ function PendingRequest({
         setError(result.error);
         if (result.reason) router.refresh();
         return;
+      }
+      // A hand-off applies nothing: the prompt went to the person's own coding agent.
+      if (outcome === "handed_off") {
+        toast({
+          title: "Sent to your coding agent",
+          description: "The prompt is on your clipboard. The fix is Handed off until it ships.",
+          tone: "success",
+        });
       }
       router.refresh();
     });
@@ -248,7 +266,7 @@ const OUTCOME_WORDS: Record<string, string> = {
   approved: "Approved",
   rejected: "Rejected",
   input_given: "Input given",
-  handed_off: "Handed to a coding agent",
+  handed_off: "Handed off",
 };
 
 const CLOSE_WORDS: Record<string, string> = {

@@ -6,6 +6,9 @@
  * - `archived` wins over everything.
  * - `shipped` and `measuring` come only from a recorded shipment. An approval, or an open pull
  *   request, is `applying`: it is never shipped.
+ * - `handed_off` once a person handed the fix to their own coding agent (they copied its prompt).
+ *   Ratel applies nothing then, so it is not `applying`. It stays `handed_off` until a shipment is
+ *   recorded (`mark_fix_shipped`); then it is `shipped` or `measuring`, as any other fix.
  * - `testing` while an eval waits or runs. `ready` only when every latest eval says `better` and
  *   none is stale. `revising` when an eval failed or did not show a gain: the agent can try again.
  * - `blocked` when a person must give something that the agent cannot get: the budget to draft
@@ -30,6 +33,7 @@ export type FixStage =
   | "blocked"
   | "ready"
   | "applying"
+  | "handed_off"
   | "shipped"
   | "measuring"
   | "archived";
@@ -41,6 +45,7 @@ export const FIX_STAGES: readonly FixStage[] = [
   "blocked",
   "ready",
   "applying",
+  "handed_off",
   "shipped",
   "measuring",
   "archived",
@@ -63,11 +68,13 @@ export type StageInput = {
   /** The fix's latest draft, when it has one. */
   draft: { id: string; status: DraftStatus } | null;
   evals: readonly EvalResult[];
+  /** A person approved the fix as it is now (a resolved `approve` request on the current key). */
+  approved: boolean;
   /**
-   * A person approved the fix, or handed it to their coding agent, as it is now (a resolved request
+   * A person handed the fix, as it is now, to their own coding agent (a resolved `handoff` request
    * on the current key).
    */
-  approved: boolean;
+  handedOff: boolean;
   /** A shipment of the fix is recorded. */
   shipped: boolean;
   /** A measure after the shipment waits or runs. */
@@ -178,6 +185,7 @@ const UNSUPPORTED = new Set(["unsupported"]);
 export function fixStage(input: StageInput): StageResult {
   if (input.archived) return { stage: "archived", attention: [] };
   if (input.shipped) return { stage: input.measuring ? "measuring" : "shipped", attention: [] };
+  if (input.handedOff) return { stage: "handed_off", attention: [] };
   if (input.approved || input.prompt?.pullRequestOpen) return { stage: "applying", attention: [] };
   if (input.prompt?.blockedReason) {
     return {

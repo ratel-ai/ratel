@@ -1,3 +1,4 @@
+import { failuresOf, MAX_FAILED_RUNS } from "@/lib/agents/fix-requests/card-visuals";
 import { type FixStageView, loadFixStages } from "@/lib/agents/fix-requests/view";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -6,7 +7,10 @@ import type { Organization } from "@/lib/platform/organizations";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
+import { experimentDeps } from "@/lib/views/evals/experiment-deps";
+import { type FixCardVisual, fixCardVisual, LIVE_DAYS } from "@/lib/views/fix-requests/card-visual";
 import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
+import { type FixExample, fixTestExample } from "@/lib/views/fix-tests/example";
 import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { listProjectShipments } from "@/lib/views/fixes/loop-queries";
@@ -17,6 +21,7 @@ import type { SectionProgress } from "@/lib/views/freshness/model";
 import { loadPageProgress } from "@/lib/views/freshness/page";
 import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
+import { clickHouseFailedRuns } from "@/lib/views/prompt-edits/adapters/failed-runs";
 import { releaseServiceDeps, releasesFor } from "@/lib/views/repositories";
 
 export type FixesPageData =
@@ -38,6 +43,12 @@ export type FixesPageData =
       releases: ReleaseMark[];
       /** Each open fix's stage and requests (`fixRequests`, RTL-2302); null when the switch is off. */
       requests: Record<string, FixStageView> | null;
+      /**
+       * The panel's example-first view (RTL-2306, `fixRequests`): each open fix's stage, live metric
+       * and eval results as its card shows them, and the example a tested fix changes. Null when
+       * the switch is off.
+       */
+      review: { faces: Record<string, FixCardVisual>; examples: Record<string, FixExample> } | null;
     };
 
 const logger = getLogger("fixes/data");
@@ -60,6 +71,9 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     loadReleases(project.id),
   ]);
   const requests = await loadRequests(project.id, organization.id, user.externalId, model);
+  const review = requests
+    ? await loadReview(project.id, user.externalId, model, requests, evalBadges, now)
+    : null;
   return {
     kind: "ready",
     projectId: project.id,
@@ -71,7 +85,72 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     archived,
     releases,
     requests,
+    review,
   };
+}
+
+/**
+ * The panel's faces and examples: one read of the window's failed runs when a prompt edit is open,
+ * and the example of each tested prompt edit. A failed read costs the faces, never the page.
+ */
+async function loadReview(
+  projectId: string,
+  externalId: string,
+  model: FixesModel,
+  stages: Record<string, FixStageView>,
+  badges: Record<string, EvalBadge>,
+  now: Date,
+): Promise<{ faces: Record<string, FixCardVisual>; examples: Record<string, FixExample> }> {
+  try {
+    const prompts = model.open.filter((fix) => fix.detail.source === "prompt");
+    const runs =
+      prompts.length > 0
+        ? await clickHouseFailedRuns()
+            .failedRuns(
+              projectId,
+              new Date(now.getTime() - LIVE_DAYS * 86_400_000),
+              MAX_FAILED_RUNS,
+            )
+            .catch((err) => {
+              logger.warn({ err, project_id: projectId }, "fix live failures read failed");
+              return null;
+            })
+        : null;
+    const faces: Record<string, FixCardVisual> = {};
+    for (const fix of model.open) {
+      faces[fix.id] = fixCardVisual({
+        fix,
+        stage: stages[fix.id] ?? null,
+        badge: badges[fix.id] ?? null,
+        // A failed read of the runs draws no trend: a zero would say that nothing failed.
+        failures: runs ? failuresOf(fix, runs) : null,
+        now,
+      });
+    }
+    const tested = prompts.filter((fix) => stages[fix.id]?.test?.state === "done");
+    const examples: Record<string, FixExample> = {};
+    if (tested.length > 0) {
+      const { experiments, traces } = experimentDeps();
+      const deps = {
+        caseVersion: (versionId: string) => experiments.caseVersion(versionId),
+        trialEvidence: (id: string, trialId: string) => experiments.trialEvidence(id, trialId),
+        trialFromTrace: (id: string, trialId: string) => experiments.trialFromTrace(id, trialId),
+        readContent: (id: string) => traces.readContent(id),
+      };
+      await Promise.all(
+        tested.map(async (fix) => {
+          const test = stages[fix.id]?.test;
+          const example = test ? await fixTestExample(projectId, test, deps) : null;
+          if (example) examples[fix.id] = example;
+        }),
+      );
+    }
+    return { faces, examples };
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "fix review read failed");
+    reportServerException(err, externalId, { project_id: projectId, operation: "fix_review" });
+    return { faces: {}, examples: {} };
+  }
 }
 
 /** Each open fix's stage and requests, behind `fixRequests`. A failed read costs the chips, never the page. */
