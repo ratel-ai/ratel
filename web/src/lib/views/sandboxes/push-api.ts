@@ -5,6 +5,7 @@ import type { UsageLimitsPort, UsageRefusal } from "@/lib/contracts/usage-limits
 import type { ResolvedApiKeyProject } from "@/lib/platform/api-key-bearer";
 import { getLogger } from "@/lib/platform/logger";
 import { createVersionSchema } from "./domain/config";
+import { versionOriginOf } from "./domain/origin";
 import { bundleKey, type SandboxVersion, versionView } from "./domain/version";
 import { sandboxHref } from "./paths";
 import type { NewVersion, VersionStore } from "./ports/version-store";
@@ -31,14 +32,19 @@ export type PushApiDeps = {
   publicOrigin: () => string | null;
   /**
    * The commit a version was built from, as `ratel push --ci` describes it in `git` (RTL-414):
-   * `lib/views/repositories/push.ts`. It gets the body's whole `git`,
-   * since the version keeps only `commit` and `dirty`. A failure is logged and never fails the push.
+   * `lib/views/repositories/push.ts`. It gets the body's whole `git`, since the version keeps only
+   * `commit`, `dirty` and its origin (`domain/origin.ts`). A failure is logged and never fails the push.
    */
   recordCommit: (commit: { projectId: string; versionId: string; git: unknown }) => Promise<void>;
+  /** The `sandboxVersionSource` switch (`gate.ts`): off, a push keeps no origin. */
+  versionSource: (projectId: string) => Promise<boolean>;
 };
 
 /** What the push takes besides the request: the routes add the key and the public origin. */
-export type PushPipelineDeps = Omit<PushApiDeps, "authenticate" | "publicOrigin" | "recordCommit">;
+export type PushPipelineDeps = Omit<
+  PushApiDeps,
+  "authenticate" | "publicOrigin" | "recordCommit" | "versionSource"
+>;
 
 /**
  * An in-process push that failed after its version was made: the caller takes `versionId` out of
@@ -77,10 +83,13 @@ export function handleCreateVersion(req: Request, deps: PushApiDeps): Promise<Re
     const body = await readJson(req);
     const input = createVersionSchema.safeParse(body);
     if (!input.success) return json(400, refusal("invalid", issueText(input.error.issues[0])));
-    const created = await createVersion(projectId, apiKeyId, input.data, deps);
+    const git = body && typeof body === "object" && "git" in body ? body.git : undefined;
+    // Only a push with a commit has an origin: the branch and pull request it names, as sent.
+    const origin =
+      input.data.git && (await deps.versionSource(projectId)) ? versionOriginOf(git) : null;
+    const created = await createVersion(projectId, apiKeyId, { ...input.data, origin }, deps);
     if (!created.ok) return json(created.status, created.body);
     const { version } = created;
-    const git = body && typeof body === "object" && "git" in body ? body.git : undefined;
     if (git !== undefined) {
       await deps
         .recordCommit({ projectId, versionId: version.id, git })

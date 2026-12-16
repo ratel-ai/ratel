@@ -50,10 +50,17 @@ function harness(changed: string[]) {
 
 test("a push to the default branch builds only the agent whose folder it touches", async () => {
   const { started, deps } = harness(["agents/support/server.js", "README.md"]);
-  const outcome = await sourceBuildOnChange(LINK, push(), deps);
+  const outcome = await sourceBuildOnChange(LINK, push({ title: "Bump deps" }), deps);
+  // A push has no pull request: its title is a commit message, not kept.
   assert.deepEqual(
-    started.map((input) => [input.codeAgentId, input.commitSha, input.trigger]),
-    [["support", HEAD, "push"]],
+    started.map((input) => [
+      input.codeAgentId,
+      input.commitSha,
+      input.trigger,
+      input.branch,
+      input.pullRequestTitle,
+    ]),
+    [["support", HEAD, "push", "main", null]],
   );
   assert.deepEqual(
     outcome.skipped.map((one) => one.codeAgentId),
@@ -74,12 +81,18 @@ test("a same-repository pull request builds its head commit; a fork pull request
   const same = harness(["agents/support/tools.ts"]);
   await sourceBuildOnChange(
     LINK,
-    push({ kind: "pull_request", pullRequest: 12, branch: "fix" }),
+    push({ kind: "pull_request", pullRequest: 12, branch: "fix", title: "Fix refunds" }),
     same.deps,
   );
+  // The build keeps the branch and the title of the pull request: its version shows them.
   assert.deepEqual(
-    same.started.map((input) => [input.codeAgentId, input.pullRequest]),
-    [["support", 12]],
+    same.started.map((input) => [
+      input.codeAgentId,
+      input.pullRequest,
+      input.branch,
+      input.pullRequestTitle,
+    ]),
+    [["support", 12, "fix", "Fix refunds"]],
   );
   const fork = harness(["agents/support/tools.ts"]);
   await sourceBuildOnChange(

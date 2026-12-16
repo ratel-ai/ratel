@@ -4,6 +4,7 @@ import { createDrizzleRunStore } from "../adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "../adapters/drizzle-sandbox-index";
 import { createDrizzleSecretStore } from "../adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "../adapters/drizzle-version-store";
+import type { VersionOrigin } from "../domain/origin";
 import { EVAL_TRIAL_PREFIX, type RunRequest } from "../domain/run";
 import { loadSandboxDetail, loadSandboxList } from "../page-model";
 import {
@@ -22,7 +23,12 @@ async function setup() {
   const versions = createDrizzleVersionStore(db);
   const runs = createDrizzleRunStore(db);
   const secrets = createDrizzleSecretStore(db);
-  const push = async (name: string, secretNames: string[], projectId = PROJECT_ID) => {
+  const push = async (
+    name: string,
+    secretNames: string[],
+    projectId = PROJECT_ID,
+    origin: VersionOrigin | null = null,
+  ) => {
     const created = await versions.create(
       {
         projectId,
@@ -30,6 +36,7 @@ async function setup() {
         config: { ...CONFIG, name, secrets: secretNames },
         image: IMAGE,
         git: { commit: "a".repeat(40), dirty: false },
+        origin,
         bundle: bundleInfo(Buffer.from(`${name}${secretNames.join()}${Math.random()}`)),
       },
       async () => ({ ok: true }),
@@ -62,6 +69,7 @@ async function setup() {
     versions,
     runs,
     secrets,
+    versionSource: async () => true,
   };
   return { client, secrets, push, run, deps };
 }
@@ -149,4 +157,32 @@ test("one sandbox has its own versions, its own runs and the source of each decl
   );
   assert.equal(await loadSandboxDetail(PROJECT_ID, "nope", true, t.deps), null);
   assert.equal(await loadSandboxDetail(OTHER_PROJECT_ID, "billing-bot", true, t.deps), null);
+});
+
+test("each version row of a sandbox carries the branch and pull request its push recorded", async () => {
+  const t = await setup();
+  const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
+  const plain = await t.push("support-bot", []);
+  const fromPr = await t.push("support-bot", [], PROJECT_ID, origin);
+  const model = await loadSandboxDetail(PROJECT_ID, "support-bot", true, t.deps);
+  assert.deepEqual(
+    model?.versions.map((version) => [version.id, version.origin]),
+    [
+      [fromPr.id, origin],
+      [plain.id, null],
+    ],
+  );
+});
+
+test("with the version source switch off, no row carries an origin and the model says so", async () => {
+  const t = await setup();
+  const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
+  await t.push("support-bot", [], PROJECT_ID, origin);
+  const on = await loadSandboxDetail(PROJECT_ID, "support-bot", true, t.deps);
+  const off = await loadSandboxDetail(PROJECT_ID, "support-bot", true, {
+    ...t.deps,
+    versionSource: async () => false,
+  });
+  assert.deepEqual([on?.versionSource, on?.versions[0]?.origin], [true, origin]);
+  assert.deepEqual([off?.versionSource, off?.versions[0]?.origin], [false, null]);
 });

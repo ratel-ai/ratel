@@ -231,6 +231,7 @@ async function push(key: string, config: Record<string, unknown> = CONFIG): Prom
     onUploaded: async () => {},
     publicOrigin: () => "https://ratel.example",
     recordCommit: async () => {},
+    versionSource: async () => false,
   } satisfies PushApiDeps;
   const post = (body: string | Buffer) =>
     new Request("http://x", { method: "POST", body: body as BodyInit });
@@ -355,7 +356,13 @@ function drainDeps(runner: ReplayRunner = replay()): BuildDrainDeps {
 const request = (deps = drainDeps()) =>
   requestBuild(
     { projectId: PROJECT_ID, codeAgentId: t.codeAgentId, commitSha: SHA, trigger: "push" },
-    { builds: deps.builds, agentKeyOf: deps.agentKeyOf, traces: deps.traces, queue: deps.queue },
+    {
+      builds: deps.builds,
+      agentKeyOf: deps.agentKeyOf,
+      traces: deps.traces,
+      queue: deps.queue,
+      versionSource: async () => false,
+    },
   );
 
 async function buildRow(id: string) {
@@ -515,7 +522,13 @@ test("a manual build of an agent whose build still waits reuses it and takes the
       trigger: "manual",
       notify: { kind: "dm", userId: "user_ana" },
     },
-    { builds: deps.builds, agentKeyOf: deps.agentKeyOf, traces: deps.traces, queue: deps.queue },
+    {
+      builds: deps.builds,
+      agentKeyOf: deps.agentKeyOf,
+      traces: deps.traces,
+      queue: deps.queue,
+      versionSource: async () => false,
+    },
   );
   assert.equal(second.id, first.id, "the wizard's build page opens the waiting build");
   assert.deepEqual((await buildRow(first.id)).notify, { kind: "dm", userId: "user_ana" });
@@ -894,7 +907,13 @@ test("a ready build keeps who hears of its end: the Slack step finds it, as befo
       trigger: "manual",
       notify: { kind: "dm", userId: "user_ana" },
     },
-    { builds: deps.builds, agentKeyOf: deps.agentKeyOf, traces: deps.traces, queue: deps.queue },
+    {
+      builds: deps.builds,
+      agentKeyOf: deps.agentKeyOf,
+      traces: deps.traces,
+      queue: deps.queue,
+      versionSource: async () => false,
+    },
   );
   await runSandboxBuild(PROJECT_ID, { buildId: build.id }, jobDeps(builder()));
   await prepare((await buildRow(build.id)).sandbox_version_id);

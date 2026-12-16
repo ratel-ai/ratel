@@ -15,7 +15,7 @@ import { recordPushedCommit } from "@/lib/views/repositories/store";
 import { bundleStore } from "./adapters/bundle-store-from-env";
 import { createDrizzleVersionStore } from "./adapters/drizzle-version-store";
 import { sandboxProviderConfigured } from "./adapters/provider-from-env";
-import { sandboxesEnabledForProject, sandboxesOffForAll } from "./gate";
+import { sandboxesEnabledForProject, sandboxesOffForAll, versionSourceEnabled } from "./gate";
 import type { PushApiDeps, PushPipelineDeps } from "./push-api";
 
 /** What a pushed version starts: its image job, the drain after the response and its event. */
@@ -38,6 +38,7 @@ export function pushApiDeps(req: Request, scope: ApiKeyScope): PushApiDeps {
     ...pushPipelineDeps({ drain: (projectId) => scheduleProjectDrain(projectId) }),
     authenticate: () => resolveProjectFromBearer(req, scope),
     publicOrigin: () => getConfig().app.publicUrl || null,
+    versionSource: (projectId) => versionSourceEnabled(projectId),
     recordCommit: async (commit) => {
       await recordPush(commit, {
         recordPushedCommit: (row) => recordPushedCommit(row),

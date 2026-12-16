@@ -734,6 +734,9 @@ export const detailBindings: DetailBinding[] = [
           labels: VERSION_STATUS_LABELS,
         },
         { key: "reason", label: "Why" },
+        // The console's name of the version (`version-label.ts`): its pull request or branch.
+        // Only with the `sandboxVersionSource` switch: left out when the version has no label.
+        { key: "label", label: "Version", optional: true },
         { key: "git.commit", label: "Commit", format: "id" },
         { key: "createdAt", label: "Pushed", format: "date" },
         { key: "timeoutSeconds", label: "Timeout (s)", format: "number" },

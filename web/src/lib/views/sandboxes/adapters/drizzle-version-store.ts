@@ -1,10 +1,25 @@
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
+import { buildOriginOf, type VersionOrigin } from "../domain/origin";
 import type { SandboxVersion, VersionStatus } from "../domain/version";
 import type { VersionStore } from "../ports/version-store";
 import { sandboxes, sandboxVersions } from "../schema";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "update" | "transaction">;
+
+/**
+ * The origin that the build which made a version recorded (`sandbox_builds`, by its foreign key
+ * `sandbox_version_id`, in the same project): the fallback for a version whose push recorded none,
+ * such as a version from before the origin columns or one a simulated build pushed. Never looked
+ * up from the commit. The table belongs to `repositories/builder`, so it is named here, not imported.
+ */
+const BUILD_ORIGIN = sql<VersionOrigin | null>`(
+  select json_build_object(
+    'branch', b.branch, 'pullRequest', b.pull_request, 'pullRequestTitle', b.pull_request_title)
+  from sandbox_builds b
+  where b.sandbox_version_id = ${sandboxVersions.id} and b.project_id = ${sandboxVersions.projectId}
+  order by b.created_at desc
+  limit 1)`;
 
 export function createDrizzleVersionStore(db: Db): VersionStore {
   return {
@@ -47,6 +62,9 @@ export function createDrizzleVersionStore(db: Db): VersionStore {
             source: input.source ?? "push",
             gitCommit: input.git?.commit ?? null,
             gitDirty: input.git?.dirty ?? null,
+            gitBranch: input.origin?.branch ?? null,
+            gitPullRequest: input.origin?.pullRequest ?? null,
+            gitPullRequestTitle: input.origin?.pullRequestTitle ?? null,
             bundleSha256: input.bundle.sha256,
             bundleBytes: input.bundle.bytes,
             apiKeyId: input.apiKeyId,
@@ -59,16 +77,16 @@ export function createDrizzleVersionStore(db: Db): VersionStore {
 
     async get(projectId, versionId) {
       const [row] = await db
-        .select({ version: sandboxVersions, name: sandboxes.name })
+        .select({ version: sandboxVersions, name: sandboxes.name, buildOrigin: BUILD_ORIGIN })
         .from(sandboxVersions)
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
         .where(and(eq(sandboxVersions.projectId, projectId), eq(sandboxVersions.id, versionId)));
-      return row ? toVersion(row.version, row.name) : null;
+      return row ? toVersion(row.version, row.name, row.buildOrigin) : null;
     },
 
     async list(projectId, limit, options = {}) {
       const rows = await db
-        .select({ version: sandboxVersions, name: sandboxes.name })
+        .select({ version: sandboxVersions, name: sandboxes.name, buildOrigin: BUILD_ORIGIN })
         .from(sandboxVersions)
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
         .where(
@@ -79,12 +97,12 @@ export function createDrizzleVersionStore(db: Db): VersionStore {
         )
         .orderBy(desc(sandboxVersions.createdAt))
         .limit(limit);
-      return rows.map((row) => toVersion(row.version, row.name));
+      return rows.map((row) => toVersion(row.version, row.name, row.buildOrigin));
     },
 
     async newestReady(projectId, name) {
       const [row] = await db
-        .select({ version: sandboxVersions, name: sandboxes.name })
+        .select({ version: sandboxVersions, name: sandboxes.name, buildOrigin: BUILD_ORIGIN })
         .from(sandboxVersions)
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
         .where(
@@ -96,7 +114,7 @@ export function createDrizzleVersionStore(db: Db): VersionStore {
         )
         .orderBy(desc(sandboxVersions.createdAt))
         .limit(1);
-      return row ? toVersion(row.version, row.name) : null;
+      return row ? toVersion(row.version, row.name, row.buildOrigin) : null;
     },
 
     async markUploaded(projectId, versionId) {
@@ -116,7 +134,11 @@ export function createDrizzleVersionStore(db: Db): VersionStore {
   };
 }
 
-export function toVersion(row: typeof sandboxVersions.$inferSelect, name: string): SandboxVersion {
+export function toVersion(
+  row: typeof sandboxVersions.$inferSelect,
+  name: string,
+  buildOrigin: VersionOrigin | null = null,
+): SandboxVersion {
   return {
     id: row.id,
     projectId: row.projectId,
@@ -125,6 +147,14 @@ export function toVersion(row: typeof sandboxVersions.$inferSelect, name: string
     config: row.config,
     image: row.imageDigest ? { digest: row.imageDigest, platform: row.imagePlatform } : null,
     git: row.gitCommit === null ? null : { commit: row.gitCommit, dirty: row.gitDirty ?? false },
+    origin:
+      row.gitBranch === null && row.gitPullRequest === null
+        ? buildOrigin && buildOriginOf(buildOrigin)
+        : {
+            branch: row.gitBranch,
+            pullRequest: row.gitPullRequest,
+            pullRequestTitle: row.gitPullRequestTitle,
+          },
     bundle: { sha256: row.bundleSha256, bytes: row.bundleBytes },
     source: row.source,
     status: row.status as VersionStatus,

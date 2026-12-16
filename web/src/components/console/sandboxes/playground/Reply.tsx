@@ -10,6 +10,8 @@ import type { RunRow, VersionRow } from "@/lib/views/sandboxes/page-model";
 import { replyTextOf, replyViewOf } from "@/lib/views/sandboxes/playground-chat";
 import { expectedOutputOf } from "@/lib/views/sandboxes/run-form";
 import { SaveAsEvalCase } from "../../evals/SaveAsEvalCase";
+import { VersionName } from "../VersionName";
+import { shortCommit, useVersionSource } from "../version-source";
 import {
   Fact,
   formatSeconds,
@@ -45,6 +47,7 @@ export function Reply({
   showLane,
   run,
   version,
+  withId = false,
   canSave,
 }: {
   projectId: string;
@@ -52,9 +55,12 @@ export function Reply({
   showLane: boolean;
   run: RunRow;
   version: VersionRow | undefined;
+  /** Show the short version id: another version of the list has the same name. */
+  withId?: boolean;
   canSave: boolean;
 }) {
   const { result } = run;
+  const source = useVersionSource();
   const usage = result?.usage;
   const failed = FAILED[run.status];
   const answered = replyTextOf(run) !== null;
@@ -64,7 +70,13 @@ export function Reply({
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center gap-2 text-xs text-fg-subtle">
         {showLane ? <LaneMark lane={lane} /> : null}
-        <span className="truncate font-mono">{versionLabel(version, run.versionId)}</span>
+        {version && source ? (
+          <VersionName version={version} withId={withId} className="max-w-full" />
+        ) : (
+          <span className="truncate font-mono">
+            {version ? shortCommit(version) : run.versionId.slice(0, 8)}
+          </span>
+        )}
         {failed ? <Badge tone={failed.tone}>{failed.label}</Badge> : null}
       </div>
       {result && result.toolCalls.length > 0 ? <ToolCalls calls={result.toolCalls} /> : null}
@@ -223,12 +235,6 @@ function ToolCalls({ calls }: { calls: ToolCall[] }) {
       ) : null}
     </div>
   );
-}
-
-/** A short name of a version: its commit, else its id. */
-export function versionLabel(version: VersionRow | undefined, versionId: string): string {
-  if (!version) return versionId.slice(0, 8);
-  return `${version.commit?.slice(0, 7) ?? version.id.slice(0, 8)}${version.dirty ? "*" : ""}`;
 }
 
 function caseNameOf(input: unknown): string {

@@ -21,6 +21,7 @@ import {
   getSandboxVersionDetail,
   listSandboxVersionDetails,
   newestReadySandboxVersion,
+  repeatedVersionIds,
   type SandboxRun,
   type SandboxSecretSource,
   type SandboxVersionDetail,
@@ -31,6 +32,8 @@ import {
   sandboxRunStatus,
   sandboxSecretSources,
   startRun,
+  versionLabel,
+  versionSourceEnabled,
 } from "@/lib/views/sandboxes";
 
 /**
@@ -64,6 +67,8 @@ export interface SandboxOperationDeps {
   ): Promise<Array<{ name: string; source: SandboxSecretSource }>>;
   /** An absolute console link for a path, or null with no public origin (`public-origin.ts`). */
   consoleUrl?(path: string): string | null;
+  /** The `sandboxVersionSource` switch: off, a version has no `label` and no `origin`, as before. */
+  versionSource(projectId: string): Promise<boolean>;
 }
 
 /** How long `sandbox_run` waits for the result. It stays far below the 60 second limit of a call. */
@@ -92,6 +97,7 @@ const defaultDeps: SandboxOperationDeps = {
   mayReadContent: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   secretSources: sandboxSecretSources,
   consoleUrl: defaultConsoleLink,
+  versionSource: (projectId) => versionSourceEnabled(projectId),
 };
 
 const versionIdParam = uuidParam().describe(
@@ -116,7 +122,7 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
         await requireSandboxes(deps, ctx.projectId);
         const versions = await deps.listVersions(ctx.projectId, VERSIONS_READ + 1);
         const read = capRows(versions, VERSIONS_READ);
-        const sandboxes = groupByName(read.rows);
+        const sandboxes = groupByName(read.rows, await deps.versionSource(ctx.projectId));
         return {
           data: { sandboxes },
           ...(read.truncated ? { truncated: true } : {}),
@@ -147,7 +153,8 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
           version.name,
           version.config.secrets ?? [],
         );
-        const view = { ...versionView(version), secrets };
+        const source = await deps.versionSource(ctx.projectId);
+        const view = { ...versionView(version, source), secrets };
         const missing = secrets
           .filter(({ source }) => source === "missing")
           .map(({ name }) => name);
@@ -248,7 +255,7 @@ async function requireSandboxes(deps: SandboxOperationDeps, projectId: string): 
   });
 }
 
-function groupByName(versions: readonly SandboxVersionDetail[]) {
+function groupByName(versions: readonly SandboxVersionDetail[], source: boolean) {
   const byName = new Map<string, SandboxVersionDetail[]>();
   for (const version of versions) {
     byName.set(version.name, [...(byName.get(version.name) ?? []), version]);
@@ -260,16 +267,26 @@ function groupByName(versions: readonly SandboxVersionDetail[]) {
     // sandbox whose versions all failed still opens, on the version that says why.
     versionId: (rows.find((row) => row.status === "ready") ?? rows[0])?.id ?? null,
     versionCount: rows.length,
-    versions: rows.slice(0, VERSIONS_PER_SANDBOX).map((row) => ({
-      versionId: row.id,
-      status: row.status,
-      commit: row.git?.commit.slice(0, 12) ?? null,
-      createdAt: row.createdAt.toISOString(),
-    })),
+    versions: listedVersions(rows.slice(0, VERSIONS_PER_SANDBOX), source),
   }));
 }
 
-function versionView(version: SandboxVersionDetail) {
+/**
+ * The versions of one sandbox. With the version source switch, each has its label and origin, and a
+ * label that repeats there gets the short version id.
+ */
+function listedVersions(rows: readonly SandboxVersionDetail[], source: boolean) {
+  const repeated = source ? repeatedVersionIds(rows.map(labelInput)) : new Set<string>();
+  return rows.map((row) => ({
+    versionId: row.id,
+    status: row.status,
+    commit: row.git?.commit.slice(0, 12) ?? null,
+    ...(source ? { label: labelOf(row, repeated.has(row.id)), origin: row.origin ?? null } : {}),
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
+function versionView(version: SandboxVersionDetail, source: boolean) {
   const { config, smoke } = version;
   return {
     versionId: version.id,
@@ -295,7 +312,22 @@ function versionView(version: SandboxVersionDetail) {
         }
       : null,
     git: version.git,
+    ...(source ? { label: labelOf(version), origin: version.origin ?? null } : {}),
     createdAt: version.createdAt.toISOString(),
+  };
+}
+
+/** The name the console shows for a version: its pull request or branch, then its commit. */
+function labelOf(version: SandboxVersionDetail, withId = false): string {
+  return versionLabel(labelInput(version), { withId }).text;
+}
+
+function labelInput(version: SandboxVersionDetail) {
+  return {
+    id: version.id,
+    commit: version.git?.commit ?? null,
+    dirty: version.git?.dirty ?? false,
+    origin: version.origin,
   };
 }
 

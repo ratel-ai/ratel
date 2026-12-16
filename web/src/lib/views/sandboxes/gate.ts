@@ -17,6 +17,19 @@ export function sandboxesEnabledForProject(
   return featureEnabled("evals", { projectId }, deps);
 }
 
+/**
+ * Whether a sandbox version names its source (the branch and the pull request of its push or build)
+ * for a project: the `sandboxVersionSource` switch, off by default. Off, nothing new is stored and
+ * the versions show the short commit and id. Owner: rstagi. Remove once it has been on in
+ * production with no issues, with the off path and its tests.
+ */
+export function versionSourceEnabled(
+  projectId: string,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  return featureEnabled("sandboxVersionSource", { projectId }, deps);
+}
+
 /** Whether the switch is off for every project, known with no project: a route can answer 404 first. */
 export function sandboxesOffForAll(deps: Partial<FeatureFlagDeps> = {}): boolean {
   return featureOffForAll("evals", deps);

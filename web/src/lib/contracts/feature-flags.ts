@@ -46,6 +46,12 @@ export const CORE_FLAGS = [
   // system with its failures, cost, p95 time and evals) in place of the flat agent flow map.
   // Remove once it is on for every organization.
   "isometricMap",
+  // Owner: rstagi. Each sandbox version names its source: the branch and the pull request that its
+  // push or its build recorded, in the Playground, the version picker and the MCP tools
+  // (`views/sandboxes/domain/origin.ts`, `version-label.ts`). Off: the versions show the short
+  // commit and id, as before, and nothing new is stored. Remove once it has been on in production
+  // with no issues: the cleanup PR removes the off path and its tests.
+  "sandboxVersionSource",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

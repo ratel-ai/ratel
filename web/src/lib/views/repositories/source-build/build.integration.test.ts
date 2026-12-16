@@ -131,7 +131,7 @@ function script({ build = "ok", output = "Step 1/2 : FROM node:22-slim\n" }: Scr
 }
 
 function deps(
-  over: { limits?: Partial<UsageLimitValues>; deadlineMs?: number } = {},
+  over: { limits?: Partial<UsageLimitValues>; deadlineMs?: number; source?: boolean } = {},
 ): SourceBuildDeps & { limits: ReturnType<typeof createInMemoryUsageLimits> } {
   const bundles = createLocalBundleStore(mkdtempSync(join(tmpdir(), "source-bundles-")));
   const limits = createInMemoryUsageLimits(over.limits);
@@ -183,6 +183,7 @@ function deps(
     queue: async (_projectId, buildId) => {
       t.queued.push(buildId);
     },
+    versionSource: async () => over.source ?? true,
     onEnd: async (build) => {
       t.ended.push(`${build.id}:${build.state}`);
     },
@@ -246,6 +247,68 @@ test("a source build makes a ready version from the commit through docker build,
   const usage = d.limits.records.find((record) => record.kind === "sandbox_source_build");
   assert.equal(usage?.reference, row.id);
   assert.equal(typeof usage?.seconds, "number");
+});
+
+test("the version of a pull request build shows the branch, number and title its event named", async () => {
+  script();
+  const d = deps();
+  const { build: started } = await startSourceBuild(
+    {
+      projectId: PROJECT_ID,
+      codeAgentId: t.codeAgentId,
+      commitSha: SHA,
+      trigger: "pull_request",
+      pullRequest: 12,
+      branch: "fix/refund-once",
+      pullRequestTitle: "Never refund an order twice",
+    },
+    d,
+  );
+  await runSourceBuild(PROJECT_ID, { buildId: started.id }, d);
+  const row = await d.builds.get(started.id);
+  assert.ok(row?.sandboxVersionId);
+  const version = await d.versions.get(PROJECT_ID, row.sandboxVersionId);
+  assert.deepEqual(version?.origin, {
+    branch: "fix/refund-once",
+    pullRequest: 12,
+    pullRequestTitle: "Never refund an order twice",
+  });
+});
+
+test("with the version source switch off, a pull request build stores and shows no source, as on main", async () => {
+  script();
+  const d = deps({ source: false });
+  const { build: started } = await startSourceBuild(
+    {
+      projectId: PROJECT_ID,
+      codeAgentId: t.codeAgentId,
+      commitSha: SHA,
+      trigger: "pull_request",
+      pullRequest: 12,
+      branch: "fix/refund-once",
+      pullRequestTitle: "Never refund an order twice",
+    },
+    d,
+  );
+  await runSourceBuild(PROJECT_ID, { buildId: started.id }, d);
+  const row = await d.builds.get(started.id);
+  assert.deepEqual([row?.pullRequest, row?.branch, row?.pullRequestTitle], [12, null, null]);
+  assert.ok(row?.sandboxVersionId);
+  const { rows } = await t.client.query(
+    "select git_branch, git_pull_request, git_pull_request_title from sandbox_versions where id = $1",
+    [row.sandboxVersionId],
+  );
+  assert.deepEqual(rows, [
+    { git_branch: null, git_pull_request: null, git_pull_request_title: null },
+  ]);
+});
+
+test("a source build started by hand names no branch it does not know", async () => {
+  script();
+  const d = deps();
+  const row = await build(d);
+  assert.ok(row.sandboxVersionId);
+  assert.equal((await d.versions.get(PROJECT_ID, row.sandboxVersionId))?.origin, null);
 });
 
 test("a second start at the same commit reuses the build", async () => {
