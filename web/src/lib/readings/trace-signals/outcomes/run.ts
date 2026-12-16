@@ -1,10 +1,16 @@
 import type { ClosedTurnPage, listClosedTurnsPage } from "@/lib/ledger/closed-turns";
+import { TURN_IDLE_CLOSE_MS } from "@/lib/ledger/constants";
 import { walkClosedTurnPages } from "@/lib/ledger/turn-pages";
 import type { StepDraft } from "@/lib/ledger/types";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
-import { type EndingTurn, readEndings } from "@/lib/readings/trace-signals/outcomes/endings";
+import type { OutcomeAsk, OutcomeVerdict } from "@/lib/readings/trace-signals/outcomes/ask";
+import {
+  type EndingTurn,
+  type EndingWords,
+  readEndings,
+} from "@/lib/readings/trace-signals/outcomes/endings";
 import { createCauseTally, readError } from "@/lib/readings/trace-signals/outcomes/error-cause";
 import { sessionOutcome, turnResult } from "@/lib/readings/trace-signals/outcomes/fusion";
 import {
@@ -249,6 +255,26 @@ export interface OutcomeRunDeps {
    * read is off. Absent: on.
    */
   endingsSwitch?: (projectId: string) => Promise<boolean>;
+  /**
+   * Of these turns, the ones that are their session's last, in a session with
+   * no event since `quietBefore` (`loadQuietLastTurns`). With `loadRunReplies`,
+   * what the `abandoned` reader needs; absent, it reads nothing.
+   */
+  loadQuietLastTurns?: (
+    projectId: string,
+    turnIds: readonly string[],
+    quietBefore: Date,
+  ) => Promise<ReadonlySet<string>>;
+  /** The agent's final reply of each of these runs (trace ids), where content is captured. */
+  loadRunReplies?: (
+    projectId: string,
+    traceIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, string>>;
+  /** The model's answers to these asks, by ask key: the model layer's own asking. Absent with it. */
+  askQuestions?: (
+    projectId: string,
+    asks: readonly OutcomeAsk[],
+  ) => Promise<ReadonlyMap<string, OutcomeVerdict>>;
   /** Writes the fused result on the turns' rows. Absent: results are counted, not stored. */
   writeTurnResults?: (projectId: string, rows: readonly TurnResultRow[]) => Promise<void>;
   /** Writes the model layer's answers on the turns' rows. */
@@ -426,7 +452,9 @@ export async function recordOutcomes(
   );
   const model = asked.model;
   if (asked.failed) questionsOff = "failed";
-  const endings = await turnEndings(projectId, endingTurns, deps);
+  // The word readers ask "did the person answer?": only where a session's turns are one person's, in order.
+  const words = trust.sessions ? endingWords(projectId, deps, readModel !== undefined) : undefined;
+  const endings = await turnEndings(projectId, endingTurns, deps, words);
   // The fusion, turn by turn: the rule facts just read and the answers, where there are any.
   const fused = rows.map((row) => ({
     turnId: row.turnId,
@@ -630,6 +658,7 @@ async function turnEndings(
   projectId: string,
   turns: readonly EndingTurn[],
   deps: Pick<OutcomeRunDeps, "loadRunEndings" | "endingsSwitch">,
+  words?: EndingWords,
 ): Promise<Awaited<ReturnType<typeof readEndings>> | null> {
   const runIds = turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId]));
   // No OpenTelemetry run in the window: nothing to read, and the switch is not asked.
@@ -638,7 +667,7 @@ async function turnEndings(
     if (deps.endingsSwitch && !(await deps.endingsSwitch(projectId))) return null;
     const runs = await deps.loadRunEndings(projectId, runIds);
     const endingsRead = endingsReadOf([...runs.values()].map((run) => run.calls));
-    const read = await readEndings(turns, { projectId, runs, endingsRead });
+    const read = await readEndings(turns, { projectId, runs, endingsRead, words });
     for (const { cause, err } of read.failed) {
       logger.error({ err, project_id: projectId, cause }, "silent-failure reader failed");
       reportServerException(err, `project:${projectId}`, {
@@ -653,6 +682,26 @@ async function turnEndings(
     });
     return null;
   }
+}
+
+/**
+ * The word readers' loaders, when the deps have them. A session counts as
+ * closed once it has been quiet for longer than the session idle time
+ * (`TURN_IDLE_CLOSE_MS`). The model is asked only where the model layer runs.
+ */
+function endingWords(
+  projectId: string,
+  deps: Pick<OutcomeRunDeps, "loadQuietLastTurns" | "loadRunReplies" | "askQuestions" | "now">,
+  modelOn: boolean,
+): EndingWords | undefined {
+  const { loadQuietLastTurns, loadRunReplies, askQuestions } = deps;
+  if (!loadQuietLastTurns || !loadRunReplies) return undefined;
+  const quietBefore = new Date(deps.now().getTime() - TURN_IDLE_CLOSE_MS);
+  return {
+    quietLastTurns: (turnIds) => loadQuietLastTurns(projectId, turnIds, quietBefore),
+    replies: (runIds) => loadRunReplies(projectId, runIds),
+    ...(modelOn && askQuestions ? { ask: (asks) => askQuestions(projectId, asks) } : {}),
+  };
 }
 
 /** The questions' switch, asked once. A switch that cannot be read is off: asking is never the fallback. */

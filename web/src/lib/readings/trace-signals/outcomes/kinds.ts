@@ -125,7 +125,7 @@ export type ModelCause = (typeof MODEL_CAUSES)[number];
  *   time_limit_cut          the run was stopped by a time limit before it answered
  *   empty_answer            the run ended on a final answer with no text
  *   abandoned               the task ended on the agent's question, which the person never answered
- * Only `no_answer` and `answer_cut` are produced yet; the others' readers read nothing.
+ * Produced so far: `no_answer`, `answer_cut` and `abandoned`; the others' readers read nothing.
  */
 export const FUSION_CAUSES = [
   "no_answer",
