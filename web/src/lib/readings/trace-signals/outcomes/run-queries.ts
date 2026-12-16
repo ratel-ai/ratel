@@ -541,12 +541,32 @@ export async function writeReplyReactions(
 export interface RunEndings {
   calls: RunModelCall[];
   failed: boolean;
+  /** When the run started, how long it took and when it last did something; absent without a run summary. */
+  span?: RunSpan;
 }
+
+/** A run's length, as the time-limit rule reads it (`timeLimitCuts`). */
+export interface RunSpan {
+  /** Epoch ms the run started. */
+  at: number;
+  durationMs: number;
+  /**
+   * The end of its last tool or model call, capped at the run's end; the run's end while a
+   * tool call is still open. Null when none of its calls is known.
+   */
+  lastActiveAt: number | null;
+}
+
+/** Tool-call event types: a start, and the ends that close it (`trace-problems/timeline.ts`). */
+const CALL_START = "invoke_start";
+const CALL_ENDS = ["invoke_end", "gateway_invoke", "skill_invoke", "invoke_error", "gateway_error"];
 
 /**
  * The model calls of these runs (OTel trace ids), by trace id, with whether each run's summary
- * holds an error, both from ClickHouse (ADR-0025). A run with no model call is absent. Counts and closed values only:
- * no message is read.
+ * holds an error, both from ClickHouse (ADR-0025). A run is absent when it has neither a model
+ * call nor a summary. With a summary comes its span: its length and when it last did something,
+ * each tool call read as the issue rules pair it (a start with its end, by invocation id). Counts
+ * and closed values only: no message is read.
  */
 export async function loadRunEndings(
   projectId: string,
@@ -584,14 +604,61 @@ export async function loadRunEndings(
       });
       out.set(row.trace_id, entry);
     }
-    const failed = await chRows<{ trace_id: string }>(
+    const activity = new Map<string, { lastMs: number; open: boolean }>();
+    const active = await chRows<{
+      trace_id: string;
+      last_ms: string | number;
+      open: boolean | number;
+    }>(
       client,
-      ch`SELECT trace_id FROM traces FINAL
-            WHERE project_id = ${projectId} AND has_error AND trace_id IN ${ids}`,
+      ch`SELECT trace_id, max(end_ms) AS last_ms, max(open) AS open
+            FROM (
+              SELECT trace_id,
+                if(countIf(type = ${CALL_START}) > 0, minIf(at_ms, type = ${CALL_START}), min(at_ms))
+                  + max(coalesce(took_ms, 0)) AS end_ms,
+                countIf(type = ${CALL_START}) > 0 AND countIf(type IN ${CALL_ENDS}) = 0 AS open
+              FROM (
+                SELECT trace_id, coalesce(invocation_id, id) AS call_key, type, took_ms,
+                  intDiv(toUnixTimestamp64Micro(occurred_at) + 500, 1000) AS at_ms
+                FROM ${TRACE_EVENTS}
+                WHERE project_id = ${projectId} AND trace_id IN ${ids} AND occurred_at IS NOT NULL
+                  AND (type = 'otlp_model_call' OR type = ${CALL_START} OR type IN ${CALL_ENDS})
+              )
+              GROUP BY trace_id, call_key
+            )
+            GROUP BY trace_id`,
     );
-    for (const row of failed) {
-      const entry = out.get(row.trace_id);
-      if (entry) entry.failed = true;
+    for (const row of active)
+      activity.set(row.trace_id, {
+        lastMs: Number(row.last_ms),
+        open: row.open === true || row.open === 1,
+      });
+    const summaries = await chRows<{
+      trace_id: string;
+      at_ms: string | number;
+      duration_ms: string | number;
+      has_error: boolean | number;
+    }>(
+      client,
+      ch`SELECT trace_id, intDiv(toUnixTimestamp64Micro(started_at) + 500, 1000) AS at_ms,
+              duration_ms, has_error
+            FROM traces FINAL
+            WHERE project_id = ${projectId} AND trace_id IN ${ids}`,
+    );
+    for (const row of summaries) {
+      const entry = out.get(row.trace_id) ?? { calls: [], failed: false };
+      const at = Number(row.at_ms);
+      const durationMs = Number(row.duration_ms);
+      const end = at + durationMs;
+      const seen = activity.get(row.trace_id);
+      entry.failed = row.has_error === true || row.has_error === 1;
+      entry.span = {
+        at,
+        durationMs,
+        lastActiveAt:
+          seen === undefined ? null : seen.open ? end : Math.min(end, Math.max(at, seen.lastMs)),
+      };
+      out.set(row.trace_id, entry);
     }
   }
   return out;
