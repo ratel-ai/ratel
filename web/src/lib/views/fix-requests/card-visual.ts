@@ -57,6 +57,11 @@ export type FixCardVisual = {
   attention: string[];
   live: FixLiveMetric | null;
   eval: FixEvalResult | null;
+  /**
+   * What the person hands to their coding agent, for a fix that Ratel does not apply (its card
+   * asks no approval): the label of the copy and the prompt. Null for a fix that Ratel applies.
+   */
+  handoff: { label: string; text: string } | null;
 };
 
 /** The test as the card reads it (`FixTestView` has more). */
@@ -76,6 +81,8 @@ export type FixCardInput = {
   stage: { stage: string; attention: readonly { text: string }[]; test: FixCardTest | null } | null;
   /** The fix's eval gate badge (a simulation on past runs); null when none. */
   badge: EvalBadge | null;
+  /** What a hand-off copies, for a fix that Ratel does not apply (`handoffOf`). */
+  handoff?: { label: string; text: string } | null;
   /** When each live failure like the fix's happened; null when the fix kind has no live series. */
   failures: readonly Date[] | null;
   now: Date;
@@ -107,6 +114,7 @@ export function fixCardVisual(input: FixCardInput): FixCardVisual {
     attention: stage?.attention.map((item) => item.text) ?? [],
     live: liveOf(input),
     eval: evalOf(stage?.test ?? null, input.badge),
+    handoff: input.handoff ?? null,
   };
 }
 

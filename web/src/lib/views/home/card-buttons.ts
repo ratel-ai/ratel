@@ -15,6 +15,11 @@ import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
 export type CardBadgeTone = "decide" | "quiet" | "progress" | "danger";
 
 export type CardFace = {
+  /**
+   * A fix's hand-off (`isFixHandoff`) that this member can do from the card: its copy is the
+   * primary button, and the copy accepts the card (`decide_fix_request` with `handed_off`).
+   */
+  handoff: { label: string; text: string } | null;
   /** The badge before the card's one sentence. */
   badge: { label: string; tone: CardBadgeTone };
   /** The one primary button. */
@@ -25,11 +30,15 @@ export type CardFace = {
 };
 
 export function cardFace(
-  card: Pick<NeedsYouCard, "kind" | "status" | "outcome" | "actions" | "resolution" | "action">,
+  card: Pick<
+    NeedsYouCard,
+    "kind" | "status" | "outcome" | "actions" | "resolution" | "action" | "fix"
+  >,
 ): CardFace {
   const has = (action: NeedsYouAction) => card.actions.includes(action);
   if (isFixHandoff(card) && card.status === "open") {
     return {
+      handoff: has("accept") ? (card.fix?.handoff ?? null) : null,
       badge: { label: "Hand it to your coding agent.", tone: "decide" },
       primary: null,
       dismiss: has("skip") ? { action: "skip" } : null,
@@ -37,6 +46,7 @@ export function cardFace(
     };
   }
   return {
+    handoff: null,
     badge: badgeOf(card),
     primary: has("accept")
       ? { label: "Accept", action: "accept" }

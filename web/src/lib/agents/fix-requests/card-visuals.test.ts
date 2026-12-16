@@ -9,6 +9,7 @@ const NOW = new Date("2026-12-16T12:00:00Z");
 
 const promptFix = {
   id: "prompt:p1",
+  source: "prompt",
   aliases: ["prompt-old:p1"],
   kindLabel: "Prompt edit",
   subject: { tools: [], tasks: [], topics: [] },
@@ -18,6 +19,10 @@ const promptFix = {
 
 const craftFix = {
   id: "craft:c1",
+  source: "craft",
+  title: "Merge lookup_order and get_order",
+  why: "Called together in 9 of 10 runs.",
+  actions: { copy: { label: "Copy prompt", text: "Merge the two tools." } },
   aliases: [],
   kindLabel: "Merge tools",
   subject: { tools: [], tasks: [{ label: "Orders" }], topics: [] },
@@ -106,6 +111,15 @@ test("a fix with no live series reads no failed run and draws no trend", async (
   assert.equal(out.get("craft:c1")?.live, null);
   assert.equal(out.get("craft:c1")?.task, "Orders");
   assert.equal(d.reads.includes("runs"), false);
+});
+
+test("a fix that Ratel does not apply hands its prompt to the coding agent; a prompt edit does not", async () => {
+  const out = await fixCardVisuals("p", [card("craft:c1"), card("prompt:p1")], deps());
+  assert.deepEqual(out.get("craft:c1")?.handoff, {
+    label: "Copy prompt",
+    text: "Merge the two tools.",
+  });
+  assert.equal(out.get("prompt:p1")?.handoff, null);
 });
 
 test("a linked fix that is no longer open has no face", async () => {
