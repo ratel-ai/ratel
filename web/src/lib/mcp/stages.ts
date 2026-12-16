@@ -184,6 +184,8 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   // Improve: the proposed changes, and checking them before they ship.
   list_fixes: "improve",
   get_fix: "improve",
+  list_fix_requests: "improve",
+  decide_fix_request: "improve",
   run_eval: "improve",
   get_eval: "improve",
   create_experiment: "improve",
