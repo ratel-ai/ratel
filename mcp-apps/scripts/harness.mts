@@ -90,7 +90,7 @@ const CHAT_STYLE = `
   .frame-fullscreen iframe { height: 100vh !important; }
 `;
 
-async function comboPage(name: string, theme: "light" | "dark", maxHeight: number | undefined, measure: boolean): Promise<string | null> {
+async function comboPage(name: string, theme: "light" | "dark", maxHeight: number | undefined, measure: boolean, width = 720): Promise<string | null> {
   const combo = COMBOS[name];
   if (!combo) return null;
   const [built, fixtures, script] = await Promise.all([buildView("show"), fixturesFor("show"), hostScript()]);
@@ -106,7 +106,7 @@ async function comboPage(name: string, theme: "light" | "dark", maxHeight: numbe
   const links = Object.entries(COMBOS)
     .map(([key, entry]) => `<a class="${key === name ? "on" : ""}" href="/combo/${key}?theme=${theme}">${escape(entry.title)}</a>`)
     .join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(combo.title)} · show</title><style>${PAGE_STYLE}${CHAT_STYLE}${measure ? "" : ".frame .measure{display:none}"}</style></head>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(combo.title)} · show</title><style>${PAGE_STYLE}${CHAT_STYLE}#frames{max-width:${width}px}${measure ? "" : ".frame .measure{display:none}"}</style></head>
 <body class="${theme}"><nav><a href="/">views</a><strong>show</strong><span>${kb} KB</span>${links}</nav>
 <div id="frames"></div>
 <script type="application/json" id="harness-config">${JSON.stringify(config).replace(/</g, "\\u003c")}</script>
@@ -134,7 +134,7 @@ const server = createServer(async (request, response) => {
     const themes: Array<"light" | "dark"> = theme === "light" || theme === "dark" ? [theme] : ["light", "dark"];
     const combo = url.pathname.match(/^\/combo\/([a-z]+)$/);
     const html = combo
-      ? await comboPage(combo[1], theme === "light" ? "light" : "dark", Number(url.searchParams.get("max")) || undefined, url.searchParams.get("measure") !== "0")
+      ? await comboPage(combo[1], theme === "light" ? "light" : "dark", Number(url.searchParams.get("max")) || undefined, url.searchParams.get("measure") !== "0", Number(url.searchParams.get("w")) || undefined)
       : match ? await viewPage(match[1], url.searchParams.get("fixture"), themes) : url.pathname === "/" ? await indexPage() : null;
     if (html === null) {
       response.writeHead(404).end("not found");

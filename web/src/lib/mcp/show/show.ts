@@ -13,6 +13,7 @@ import { z } from "zod";
 import type { DispatchResult } from "@/lib/mcp/dispatch";
 import { MAX_SQL_TEXT, QUERY_VERSION } from "@/lib/contracts/query";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import { formatMetric } from "@/lib/views/dashboards/chart-model";
 import { traceHref } from "@/lib/views/scorers/paths";
 
 export const SHOW_TOOL = "show";
@@ -365,6 +366,34 @@ function sourceOf(query: Record<string, unknown>): string {
   return first ? `Ratel · ${first.measure}, ${first.aggregation}` : `Ratel · ${String(query.kind)}`;
 }
 
+const fmt = (value: number | null, unit: Unit | "text") =>
+  unit === "text" ? String(value ?? "–") : formatMetric(value, unit);
+
+/** What a query block shows, in words: the figures of the card, formatted as the card formats them. */
+function describe(block: ShownBlock): string | null {
+  if (block.kind === "number")
+    return `${block.items.map((item) => fmt(item.value, item.unit)).join(", ")}.`;
+  if (block.kind === "chart") {
+    return block.series
+      .map((series) => {
+        const values = series.values.filter((value): value is number => value !== null);
+        if (values.length === 0) return `${series.name}: no data`;
+        const peak = Math.max(...values);
+        const name = block.series.length > 1 ? `${series.name}: ` : "";
+        return `${name}${fmt(values[0], block.unit)} on ${block.buckets[0]?.slice(0, 10)}, ${fmt(values[values.length - 1], block.unit)} on ${block.buckets[block.buckets.length - 1]?.slice(0, 10)}, peak ${fmt(peak, block.unit)}`;
+      })
+      .join("; ")
+      .concat(".");
+  }
+  if (block.kind === "table") {
+    const rows = block.rows.map((row) =>
+      row.map((cell, index) => (typeof cell === "number" ? fmt(cell, block.columns[index].unit) : String(cell ?? "–"))).join(" | "),
+    );
+    return `${block.columns.map((column) => column.name).join(" | ")}; ${rows.join("; ")}${block.more ? `; ${block.more} more rows` : ""}.`;
+  }
+  return null;
+}
+
 async function resolveQueryBlock(
   index: number,
   block: z.infer<typeof numberBlock> | z.infer<typeof chartBlock> | z.infer<typeof tableBlock>,
@@ -388,7 +417,7 @@ async function resolveQueryBlock(
       error: "invalid_params",
       message: `A ${block.kind} block draws a metric or an RQL query; this query is of kind ${String(query.kind)}. Use query_monitoring for it.`,
     });
-  let line = `${title}: ${String(data.summary ?? "").trim()}`;
+  let line = `${title}: ${describe(shown) ?? String(data.summary ?? "").trim()}`;
   if (block.kind === "number" && block.compare === "previous" && shown.kind === "number") {
     const span = window.until.getTime() - window.since.getTime();
     const before = await call("query_monitoring", {
@@ -402,7 +431,7 @@ async function resolveQueryBlock(
     const current = shown.items[0].value;
     if (current !== null && value) {
       const change = (current - value) / value;
-      line += ` Change on the window before: ${change >= 0 ? "+" : ""}${Math.round(change * 100)}%.`;
+      line += ` ${change >= 0 ? "+" : ""}${Math.round(change * 100)}% on the window before (${fmt(value, shown.items[0].unit)}).`;
     }
   }
   if (href) line += ` Open in Ratel: ${href}`;

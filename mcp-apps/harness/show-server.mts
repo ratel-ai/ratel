@@ -1,0 +1,250 @@
+/**
+ * PROTOTYPE (show): a stdio MCP server for trying `show` in Claude Desktop without a database.
+ *
+ * It is the real server (createRatelMcpServer) with the real `show` tool and view, for a client
+ * that shows views; the operations `show` reads (query_monitoring, get_run_summary,
+ * get_agent_health, get_dashboard, plus list_traces and list_dashboards to find ids) are fakes
+ * that answer with made-up figures in the shape the real ones answer.
+ *
+ *   cd mcp-apps && LOG_LEVEL=silent npx tsx harness/show-server.mts
+ */
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+// zod is a dependency of web, not of this package.
+import { z } from "../../web/node_modules/zod/index.js";
+import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
+import { buildRegistry, defineOperation, type McpOperation } from "@/lib/mcp/registry";
+import { createRatelMcpServer } from "@/lib/mcp/server";
+import { buildView } from "../scripts/build.mjs";
+
+const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
+const DAY = 86_400_000;
+const loose = z.object({ projectId: z.string().optional() }).passthrough();
+
+function days(since: Date, until: Date): string[] {
+  const out: string[] = [];
+  for (let t = Date.UTC(since.getUTCFullYear(), since.getUTCMonth(), since.getUTCDate()); t <= until.getTime(); t += DAY)
+    out.push(new Date(t).toISOString());
+  return out;
+}
+
+const UNITS: Record<string, string> = { cost: "usd", error_rate: "ratio", latency: "ms", trace_count: "count", tokens: "tokens" };
+const BASE: Record<string, number> = { cost: 58, error_rate: 0.021, latency: 4200, trace_count: 2600, tokens: 5_900_000 };
+
+/** A metric as query_monitoring answers it: one series, or one per agent with dimensions. */
+function metricAnswer(query: Record<string, unknown>, since: Date, until: Date) {
+  const measure = ((query.measures as { measure: string }[] | undefined)?.[0]?.measure ?? "trace_count") as string;
+  const unit = UNITS[measure] ?? "count";
+  const base = BASE[measure] ?? 100;
+  const buckets = days(since, until);
+  const spike = measure === "error_rate";
+  const values = (scale: number) =>
+    buckets.map((_, i) => {
+      const last = buckets.length - 1 - i;
+      if (spike && last < 2) return [0.092, 0.081][last];
+      return Math.round(base * scale * (1 + 0.12 * Math.sin(i / 2) + 0.01 * i) * 10_000) / 10_000;
+    });
+  const grouped = Array.isArray(query.dimensions) && query.dimensions.length > 0;
+  const series = grouped
+    ? ["support-agent", "billing-agent", "triage-agent"].map((agent, i) => ({ groups: [agent], scale: [0.7, 0.22, 0.08][i] }))
+    : [{ groups: [] as string[], scale: 1 }];
+  const ratio = unit === "ratio" || unit === "ms";
+  return {
+    kind: "metric",
+    unit,
+    bucket: "day",
+    buckets,
+    series: series.map(({ groups, scale }) => {
+      const v = values(scale);
+      const total = ratio ? v[v.length - 1] : v.reduce((a, b) => a + b, 0);
+      return { groups, total: Math.round(total * 100) / 100, samples: 1000, values: v };
+    }),
+  };
+}
+
+function sqlAnswer(text: string) {
+  if (/tool/i.test(text))
+    return {
+      kind: "sql",
+      columns: [
+        { name: "tool", type: "String" },
+        { name: "failed_runs", type: "UInt64" },
+        { name: "error_rate", type: "Float64" },
+      ],
+      rows: [
+        ["refund_payment", 13, 0.62],
+        ["get_order", 2, 0.01],
+        ["search_kb", 1, 0.004],
+      ],
+      truncated: false,
+    };
+  return { kind: "sql", columns: [{ name: "runs", type: "UInt64" }], rows: [[18204]], truncated: false };
+}
+
+const RUN_ID = "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e";
+
+const operations: McpOperation[] = [
+  defineOperation({
+    id: "query_monitoring",
+    domain: "observability",
+    title: "Query monitoring data",
+    description:
+      "Run one query object over a time range: a metric (measures cost, error_rate, latency, trace_count, tokens; dimensions like agent), or {kind:'sql',text} RQL. Example: {\"version\":1,\"kind\":\"metric\",\"measures\":[{\"measure\":\"cost\",\"aggregation\":\"sum\"}]}.",
+    scope: "project",
+    mutates: false,
+    params: loose,
+    async execute(_ctx, params) {
+      const p = params as Record<string, unknown>;
+      const query = (p.query ?? {}) as Record<string, unknown>;
+      const until = p.until ? new Date(String(p.until)) : new Date();
+      const since = p.since ? new Date(String(p.since)) : new Date(until.getTime() - 7 * DAY);
+      const result = query.kind === "sql" ? sqlAnswer(String(query.text ?? "")) : metricAnswer(query, since, until);
+      const measure = (query.measures as { measure: string }[] | undefined)?.[0]?.measure ?? "RQL query";
+      const first = (result as { series?: { total: number }[] }).series?.[0]?.total;
+      return {
+        data: {
+          name: query.kind === "sql" ? "RQL query" : measure.replace("_", " "),
+          summary: first !== undefined ? `${first} over the window.` : "3 rows of 3 columns: tool, failed_runs, error_rate.",
+          result,
+          href: `/project/${PROJECT}/explore`,
+        },
+        window: { since: since.toISOString(), until: until.toISOString() },
+      };
+    },
+  }),
+  defineOperation({
+    id: "list_traces",
+    domain: "observability",
+    title: "List traces",
+    description: "Recent runs of the project, newest first, with status. errorOnly: only failed runs.",
+    scope: "project",
+    mutates: false,
+    params: loose,
+    async execute() {
+      return {
+        data: {
+          traces: [
+            { traceId: RUN_ID, title: "orders.lookup · refund for order 48213", status: "error", error: "refund_payment: 502 Bad Gateway", startedAt: "2026-12-15T09:12:44Z" },
+            { traceId: "9b1e0c22d4f6487aa1c3e5f7091b2d4c", title: "orders.lookup · refund for order 48190", status: "error", error: "refund_payment: 502 Bad Gateway", startedAt: "2026-12-15T09:31:02Z" },
+          ],
+        },
+      };
+    },
+  }),
+  defineOperation({
+    id: "get_run_summary",
+    domain: "observability",
+    title: "Run as a conversation",
+    description: "One run: status, title, steps with timing, the run's error, totals.",
+    scope: "project",
+    mutates: false,
+    params: loose,
+    async execute() {
+      const steps = [
+        ["llm", "Plan the reply", 0, 2900, false],
+        ["tool", "get_order", 2950, 640, false],
+        ["llm", "Decide the refund", 3620, 2310, false],
+        ["search", "refund policy", 5960, 1120, false],
+        ["llm", "Write the call", 7110, 1980, false],
+        ["tool", "refund_payment", 9120, 6020, true],
+        ["llm", "Apologize", 15180, 3060, false],
+      ] as const;
+      return {
+        data: {
+          traceId: RUN_ID,
+          status: "error",
+          startedAt: "2026-12-15T09:12:44Z",
+          title: "orders.lookup · refund for order 48213",
+          runError: { type: "tool_error", message: "refund_payment: 502 Bad Gateway from payments-api" },
+          totals: { durationMs: 18240, inputTokens: 33100, outputTokens: 3523, costUsd: 0.1104 },
+          steps: steps.map(([kind, title, offsetMs, durationMs, failed]) => ({ kind, title, offsetMs, durationMs, failed })),
+          hiddenStepCount: 0,
+        },
+      };
+    },
+  }),
+  defineOperation({
+    id: "get_agent_health",
+    domain: "observability",
+    title: "Get agent health",
+    description: "Agent health over 7, 30 or 90 days: score and issues.",
+    scope: "project",
+    mutates: false,
+    params: loose,
+    async execute() {
+      return {
+        data: { windowDays: 30, issues: 9 },
+        view: {
+          kind: "health_score",
+          score: { value: 72, band: "fair", change: -4 },
+          line: "9 issues across 17 tools, most points first.",
+          rows: [
+            { title: "A tool fails often", about: "refund_payment", points: 6, tone: "danger" },
+            { title: "Slow tool", about: "search_kb", points: 3, tone: "warning" },
+            { title: "Tools called and never used", about: "18 tools", points: 2, tone: "warning" },
+            { title: "Long context", about: "support-agent", points: 1, tone: "warning" },
+          ],
+        },
+      };
+    },
+  }),
+  defineOperation({
+    id: "list_dashboards",
+    domain: "observability",
+    title: "List dashboards",
+    description: "The project's dashboards.",
+    scope: "project",
+    mutates: false,
+    params: loose,
+    async execute() {
+      return { data: { dashboards: [{ id: "d77c1f0e-5a2b-4c3d-9e8f-0a1b2c3d4e5f", name: "Cost per agent", widgetCount: 6 }] } };
+    },
+  }),
+  defineOperation({
+    id: "get_dashboard",
+    domain: "observability",
+    title: "Get a dashboard",
+    description: "One dashboard with its widgets and numbers.",
+    scope: "project",
+    mutates: false,
+    params: loose,
+    async execute() {
+      const until = new Date();
+      const since = new Date(until.getTime() - 30 * DAY);
+      const per = metricAnswer({ measures: [{ measure: "cost" }], dimensions: ["agent"] }, since, until);
+      const total = per.series.reduce((sum, s) => sum + s.total, 0);
+      const one = (unit: string, value: number) => ({ kind: "metric", unit, bucket: "day", buckets: ["x"], series: [{ groups: [], total: value, samples: 1, values: [value] }] });
+      const widget = (title: string, chart: string, layout: object, result: unknown) => ({ id: title, title, layout, widget: { title, chart, query: {} }, result });
+      return {
+        data: { summary: `Cost per agent: 6 widgets.\nCost: $${total.toFixed(2)}.\nRuns: 18,204.`, widgets: [] },
+        view: {
+          name: "Cost per agent",
+          href: `/project/${PROJECT}/dashboards/d77c1f0e`,
+          widgets: [
+            widget("Cost", "number", { x: 0, y: 0, w: 3, h: 3 }, one("usd", total)),
+            widget("Runs", "number", { x: 3, y: 0, w: 3, h: 3 }, one("count", 18204)),
+            widget("Cost per run", "number", { x: 6, y: 0, w: 3, h: 3 }, one("usd", total / 18204)),
+            widget("Tokens", "number", { x: 9, y: 0, w: 3, h: 3 }, one("tokens", 41_200_000)),
+            widget("Cost per day, per agent", "line", { x: 0, y: 3, w: 8, h: 7 }, per),
+            widget("Cost by agent", "table", { x: 8, y: 3, w: 4, h: 7 }, per),
+          ],
+        },
+      };
+    },
+  }),
+];
+
+const built = await buildView("show");
+const catalog = buildMcpAppCatalog(
+  [{ view: "show", title: "Ratel card", html: built.html, bindings: [{ tool: "show" }] }],
+  new Set(["whoami", "show", ...operations.map((op) => op.id)]),
+);
+const server = createRatelMcpServer({
+  auth: { kind: "project-agent", projectId: PROJECT, organization: null } as never,
+  registry: buildRegistry(operations),
+  describeCaller: async () => ({ project: { id: PROJECT, name: "Site Copilot (demo)" } }),
+  apps: catalog,
+  clientRendersViews: true,
+  consoleOrigin: "http://localhost:3000",
+});
+await server.connect(new StdioServerTransport());
+process.stderr.write("ratel show demo server on stdio\n");
