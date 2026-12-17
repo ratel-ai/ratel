@@ -1037,14 +1037,14 @@ test("Session issues off for the organization refuses as forbidden and reads not
   assert.equal(read, 0);
 });
 
-// RP-1800 (`healthFixedWindow`): the figures name the window they read.
+// RP-1800: the figures name the window they read.
 const BASIS = {
   window: { since: "2026-10-29T00:00:00.000Z", until: "2026-11-05T00:00:00.000Z" },
   turnsScanned: 155,
   computedAt: "2026-11-05T00:00:00.000Z",
 };
 
-test("get_agent_health with healthFixedWindow: the window, turnsScanned and computedAt with each figure", async () => {
+test("get_agent_health: the window, turnsScanned and computedAt with each figure", async () => {
   const loaded = { ...model([signal(1), signal(2)]), figureBasis: BASIS };
   const { run } = harness({ loadHealthModel: async () => loaded });
   const out = data<{
@@ -1063,7 +1063,6 @@ test("get_agent_health with healthFixedWindow: the window, turnsScanned and comp
 test("get_agent_health passes since and until to the reading, never wider than the plan", async () => {
   const ranges: unknown[] = [];
   const { run } = harness({
-    fixedWindowOn: async () => true,
     loadHealthModel: async (_p, _d, _l, _profile, range) => {
       ranges.push(range);
       return model([]);
@@ -1080,25 +1079,7 @@ test("get_agent_health passes since and until to the reading, never wider than t
   ]);
 });
 
-test("get_agent_health with healthFixedWindow off: since and until are ignored, as before", async () => {
-  const ranges: unknown[] = [];
-  const { run } = harness({
-    fixedWindowOn: async () => false,
-    loadHealthModel: async (_p, _d, _l, _profile, range) => {
-      ranges.push(range);
-      return model([]);
-    },
-  });
-  data(
-    await run("get_agent_health", {
-      since: "2026-10-27T00:00:00.000Z",
-      until: "2026-10-20T00:00:00.000Z",
-    }),
-  );
-  assert.deepEqual(ranges, [undefined]);
-});
-
-test("get_agent_health with healthFixedWindow off: no window, no basis, as before", async () => {
+test("get_agent_health of a model with no basis: no window, no basis", async () => {
   const { run } = harness();
   const out = data<Record<string, unknown> & { issues: object[]; tiles: object[] }>(
     await run("get_agent_health", {}),
@@ -1191,11 +1172,11 @@ async function goldenRun(over: Partial<HealthOperationDeps> = {}) {
   return JSON.parse(JSON.stringify(await run("get_agent_health", {})));
 }
 
-test("get_agent_health with healthFixedWindow off: the output from before RP-1800, plus the import issue (RP-1802)", async () => {
+test("get_agent_health of a model with no basis: the output from before RP-1800, plus the import issue (RP-1802)", async () => {
   const golden = JSON.parse(
-    readFileSync(new URL("../__fixtures__/agent-health-flag-off.json", import.meta.url), "utf8"),
+    readFileSync(new URL("../__fixtures__/agent-health-no-basis.json", import.meta.url), "utf8"),
   );
-  for (const out of [await goldenRun(), await goldenRun({ fixedWindowOn: async () => false })]) {
+  for (const out of [await goldenRun()]) {
     const { importIssues, ...rest } = out.data;
     assert.equal(importIssues.length, 1);
     const claim: string = importIssues[0].claim;

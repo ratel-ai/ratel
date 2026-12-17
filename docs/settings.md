@@ -145,7 +145,6 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_SESSION_ISSUES` | `flags.sessionIssues` | unset | Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. Values: `true`, `1`, `false` or `0`. |
 | `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
 | `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
-| `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
 | `FF_ISOMETRIC_MAP` | `flags.isometricMap` | unset | The isometric map of the Overview in place of the flat agent flow map. Values: `true`, `1`, `false` or `0`. |
 | `FF_FIX_REQUESTS` | `flags.fixRequests` | unset | A fix that needs a person opens one request, with one card linked to the fix. Values: `true`, `1`, `false` or `0`. |

@@ -112,8 +112,6 @@ const FLAG_ENV = {
   sessionIssueModel: "FF_SESSION_ISSUE_MODEL",
   /** One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. */
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
-  /** Agent health figures read the window they show. */
-  healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
   /** The isometric map of the Overview in place of the flat agent flow map. */
