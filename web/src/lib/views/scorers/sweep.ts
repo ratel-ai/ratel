@@ -163,8 +163,17 @@ export async function sweepScorers(
   const active = await activeScorers(db, new Date(startedAt));
   let pending: Scorer[] = [];
   for (const scorer of active) {
-    if (scorer.kind !== "judge" || (await judgeOf(scorer.projectId)).engine !== null) {
-      pending.push(scorer);
+    try {
+      if (scorer.kind !== "judge" || (await judgeOf(scorer.projectId)).engine !== null) {
+        pending.push(scorer);
+      }
+    } catch (err) {
+      // The routing port failed for this project: the next tick tries it again, the others go on.
+      result.failedScorers += 1;
+      logger.error(
+        { err, project_id: scorer.projectId, scorer_id: scorer.id },
+        "scorer judge routing failed",
+      );
     }
   }
   result.scorers = pending.length;

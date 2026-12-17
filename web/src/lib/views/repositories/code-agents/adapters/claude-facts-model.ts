@@ -28,12 +28,23 @@ export function claudeFactsModel(
   config: Pick<Config, "anthropic"> = getConfig(),
   providersOf: (projectId: string) => Promise<ProviderChoice> = providersForProject,
 ): FactsModel | null {
-  if (!anthropicClient({ maxRetries: 1 }, config)) return null;
+  const deploymentClient = anthropicClient({ maxRetries: 1 }, config);
+  if (!deploymentClient) return null;
+  // One client per backend for the model's life: a client looks its cloud login up again each
+  // time it is built. `undefined` is the deployment's own backend, as before the port.
+  const clients = new Map<ProviderChoice["claude"], ReturnType<typeof anthropicClient>>([
+    [undefined, deploymentClient],
+  ]);
+  const clientFor = (claude: ProviderChoice["claude"]) => {
+    if (!clients.has(claude))
+      clients.set(claude, anthropicClient({ maxRetries: 1 }, config, claude));
+    return clients.get(claude) ?? null;
+  };
   return {
     model: DETECT_MODEL,
     async extract({ projectId, candidate, files }) {
       const { claude } = await providersOf(projectId);
-      const client = anthropicClient({ maxRetries: 1 }, config, claude);
+      const client = clientFor(claude);
       if (!client) throw new Error("The organization of this project has no Claude backend.");
       const user = [
         `Agent folder: ${candidate.folder || "(repository root)"}`,
