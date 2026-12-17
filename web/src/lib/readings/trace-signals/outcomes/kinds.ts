@@ -280,8 +280,9 @@ export type FrictionReason = (typeof FRICTION_REASONS)[number];
 /**
  * The version of the task rules (segmentation and fusion): stored on every task row.
  *   5  a task's reason can be a silent cause (`FUSION_CAUSES`)
+ *   6  a task stores its cost, tokens and whether every call was priced
  */
-export const TASK_RULE_VERSION = 5;
+export const TASK_RULE_VERSION = 6;
 
 /**
  * What the agent's next reply shows about the message it answers, where the

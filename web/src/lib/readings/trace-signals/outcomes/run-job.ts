@@ -52,6 +52,7 @@ import {
   loadSessionMessages,
   loadTurnReplies,
 } from "@/lib/readings/trace-signals/outcomes/text-queries";
+import { loadTurnCosts } from "@/lib/readings/trace-signals/outcomes/turn-cost";
 import { loadRunBasisCounts } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { chooseRunBasis } from "@/lib/readings/trace-signals/workflows/run-basis";
 
@@ -154,6 +155,7 @@ export function outcomeRunDeps(
       replaceSessionOutcomes(projectId, sessionIds, rows, at),
     writeTurnResults: (projectId, rows) => writeTurnResults(projectId, rows),
     loadTaskVerdicts: (projectId, sessionIds) => loadTaskVerdicts(projectId, sessionIds),
+    loadTurnCosts: (projectId, turnIds) => loadTurnCosts(projectId, turnIds),
     replaceTaskRows: (projectId, sessionIds, rows, at) =>
       replaceTaskOutcomes(projectId, sessionIds, rows, at),
     loadReplyTexts: (projectId, turns) => loadTurnReplies(projectId, turns),
