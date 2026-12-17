@@ -320,8 +320,8 @@ export const MCP_CAPABILITY_GROUPS: ReadonlyArray<{
   },
   {
     title: "Answers",
-    blurb: "Joins across catalog and telemetry, and what-if runs",
-    examples: ["get_improvement_signals", "test_retrieval"],
+    blurb: "Joins across catalog and telemetry",
+    examples: ["get_improvement_signals", "list_tool_cousage"],
   },
   {
     title: "Repositories",

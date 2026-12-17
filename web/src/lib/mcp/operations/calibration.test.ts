@@ -220,7 +220,7 @@ test("calibration detail points at the next step rather than stopping at numbers
   assert.equal(data.armPairs[0].top1Rate, 0.5123, "rates are rounded, not carried to nine places");
   assert.match(
     result.ok ? (result.hint ?? "") : "",
-    /test_retrieval/,
+    /list_description_rewrites/,
     "a mismatch the agent cannot act on is just a statistic",
   );
 });

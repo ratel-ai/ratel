@@ -3,7 +3,6 @@
 import { cn } from "@ratel/design-system/cn";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { SelectionRankingDiff } from "@/components/console/calibration/SelectionRankingDiff";
 import type { RankingComparisonRowView } from "@/lib/synthesis/experiments/calibration-types";
 import type { MetricDelta } from "@/lib/synthesis/experiments/types";
@@ -31,7 +30,6 @@ export function ComparisonRow({
   row,
   index,
   href,
-  playgroundHref,
   animate,
   open,
   onToggle,
@@ -39,8 +37,6 @@ export function ComparisonRow({
   row: RankingComparisonRowView;
   index: number;
   href: string | null;
-  /** Null when the Playground is not enabled for this account. */
-  playgroundHref?: string | null;
   animate: boolean;
   open: boolean;
   onToggle: (open: boolean) => void;
@@ -69,25 +65,15 @@ export function ComparisonRow({
 
         <div className="min-w-0">
           <MobileLabel>Query</MobileLabel>
-          {playgroundHref && row.query ? (
-            <SummaryLink
-              href={playgroundHref}
-              title={`Test “${row.query}” in the Playground`}
-              className="line-clamp-2 text-left text-sm leading-snug text-cream decoration-violet/50 underline-offset-4 hover:text-violet hover:underline"
-            >
-              {row.query}
-            </SummaryLink>
-          ) : (
-            <p
-              className={cn(
-                "line-clamp-2 text-sm leading-snug",
-                row.query === null ? "italic text-warm-muted/60" : "text-cream",
-              )}
-              title={row.query ?? "Query unavailable"}
-            >
-              {row.query ?? "Query unavailable"}
-            </p>
-          )}
+          <p
+            className={cn(
+              "line-clamp-2 text-sm leading-snug",
+              row.query === null ? "italic text-warm-muted/60" : "text-cream",
+            )}
+            title={row.query ?? "Query unavailable"}
+          >
+            {row.query ?? "Query unavailable"}
+          </p>
         </div>
 
         <TopResult
@@ -153,17 +139,8 @@ export function ComparisonRow({
           shadowResultScores={row.shadowResultScores}
         />
 
-        {(href || playgroundHref) && (
+        {href && (
           <div className="mt-3 flex flex-wrap justify-end gap-4">
-            {playgroundHref && (
-              <Link
-                href={playgroundHref}
-                title="Test this query against the live catalog and try different descriptions"
-                className="font-mono text-xs text-warm-muted transition-colors hover:text-violet"
-              >
-                test in playground →
-              </Link>
-            )}
             {href && (
               <Link
                 href={href}
@@ -176,53 +153,6 @@ export function ComparisonRow({
         )}
       </div>
     </details>
-  );
-}
-
-/**
- * A link that lives inside a `<summary>`.
- *
- * Clicking anywhere in a summary toggles its `<details>`, which is the element's
- * default action, and it fires whether or not the click landed on a nested
- * link, so a plain `<Link>` here would both navigate and expand the row.
- * Cancelling the default kills the toggle AND the navigation, so the navigation
- * is done by hand. Modified clicks are left alone: those open a new tab
- * natively, and expanding the row behind it is harmless.
- */
-function SummaryLink({
-  href,
-  title,
-  className,
-  children,
-}: {
-  href: string;
-  title: string;
-  className: string;
-  children: React.ReactNode;
-}) {
-  const router = useRouter();
-  return (
-    <Link
-      href={href}
-      title={title}
-      className={className}
-      onClick={(event) => {
-        if (
-          event.defaultPrevented ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey ||
-          event.button !== 0
-        ) {
-          return;
-        }
-        event.preventDefault();
-        router.push(href);
-      }}
-    >
-      {children}
-    </Link>
   );
 }
 

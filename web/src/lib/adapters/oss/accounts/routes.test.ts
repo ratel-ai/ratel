@@ -81,7 +81,6 @@ describe("console routes", () => {
     "/api/projects/p1/traces/summary",
     "/api/skills-catalog",
     "/api/github/setup",
-    "/api/playground/rank",
   ]) {
     it(`${path} needs a session`, () => assert.equal(needsSession({ pathname: path }), true));
   }

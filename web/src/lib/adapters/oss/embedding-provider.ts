@@ -148,5 +148,3 @@ export function embeddingProviderFromConfig(
   const { apiKey, baseUrl, model } = endpoint;
   return createOpenAiEmbeddingProvider({ apiKey, baseUrl, model, fetch: fetchImpl });
 }
-
-export const ossEmbeddingProvider: EmbeddingProviderPort = embeddingProviderFromConfig();
