@@ -1,3 +1,4 @@
+import type { KafkaJS as Confluent } from "@confluentinc/kafka-javascript";
 import {
   type Consumer,
   type EachBatchPayload,
@@ -23,6 +24,7 @@ import {
   settle,
 } from "@/lib/ingest/queue/port/settle";
 import { getLogger } from "@/lib/platform/logger";
+import type { KafkaClient } from "./client";
 
 const logger = getLogger("ingest:kafka");
 
@@ -31,6 +33,10 @@ const MAX_MESSAGE_BYTES = 4_200_000;
 const HEARTBEAT_MS = 3_000;
 const SESSION_TIMEOUT_MS = 45_000;
 const RESTART_WAIT_MS = 5_000;
+/** The broker's wait for every in-sync replica, per send. */
+const SEND_TIMEOUT_MS = 8_000;
+/** A publish answers within 10 s (ADR-0010): librdkafka gives a record up before that. */
+const DELIVERY_TIMEOUT_MS = 9_000;
 
 export interface KafkaQueueOptions {
   /** Where `publish` writes; absent, this process only consumes. */
@@ -56,14 +62,14 @@ export interface KafkaQueue extends EnvelopeQueue {
 type Settings = Required<Omit<KafkaQueueOptions, "topic">> & Pick<KafkaQueueOptions, "topic">;
 
 /** The managed service's queue (ADR-0010). Loaded only with `INGEST_QUEUE=kafka`. */
-export function createKafkaQueue(kafka: Kafka, options: KafkaQueueOptions): KafkaQueue {
+export function createKafkaQueue(client: KafkaClient, options: KafkaQueueOptions): KafkaQueue {
   const settings: Settings = {
     ...options,
     policy: options.policy ?? RETRY_POLICY,
     concurrency: options.concurrency ?? 4,
     topicsRefreshMs: options.topicsRefreshMs ?? 30_000,
   };
-  const producer = lazyProducer(kafka);
+  const producer = lazyProducer(client);
   return {
     async publish(envelope) {
       const frame = encodeEnvelope(envelope);
@@ -72,7 +78,8 @@ export function createKafkaQueue(kafka: Kafka, options: KafkaQueueOptions): Kafk
       await producer.send(topic, { key: envelope.projectId, value: Buffer.from(frame) });
     },
     consume(handler, consumeOptions = {}) {
-      return new KafkaConsumer(kafka, producer, settings, handler, consumeOptions);
+      if (client.kind !== "kafkajs") throw new Error("the confluent consumer is not built yet");
+      return new KafkaConsumer(client.kafka, producer, settings, handler, consumeOptions);
     },
     close: () => producer.close(),
   };
@@ -85,8 +92,8 @@ export interface KafkaWriter {
   close(): Promise<void>;
 }
 
-export function createKafkaWriter(kafka: Kafka): KafkaWriter {
-  const producer = lazyProducer(kafka);
+export function createKafkaWriter(client: KafkaClient): KafkaWriter {
+  const producer = lazyProducer(client);
   return {
     publish: (topic, envelope) =>
       producer.send(topic, {
@@ -97,41 +104,80 @@ export function createKafkaWriter(kafka: Kafka): KafkaWriter {
   };
 }
 
+/** One record, as both clients take it. */
+interface OutgoingMessage {
+  key: string | Buffer | null;
+  value: Buffer;
+  headers?: Record<string, string>;
+}
+
 interface LazyProducer {
   /** Resolves after every in-sync replica has the record. */
-  send(topic: string, message: Parameters<Producer["send"]>[0]["messages"][number]): Promise<void>;
+  send(topic: string, message: OutgoingMessage): Promise<void>;
   close(): Promise<void>;
 }
 
+/** The part of a connected producer that `lazyProducer` uses, on either client. */
+interface ConnectedProducer {
+  send(topic: string, message: OutgoingMessage): Promise<unknown>;
+  disconnect(): Promise<void>;
+}
+
 /** Connects on the first send, and again after a connection that failed. */
-function lazyProducer(kafka: Kafka): LazyProducer {
-  let connected: Promise<Producer> | undefined;
-  const connect = async (): Promise<Producer> => {
-    const producer = kafka.producer({
-      allowAutoTopicCreation: false,
-      // The hash of the Java client, so that every writer of a topic puts a project in one partition.
-      createPartitioner: Partitioners.DefaultPartitioner,
-    });
-    await producer.connect();
-    return producer;
-  };
+function lazyProducer(client: KafkaClient): LazyProducer {
+  let connected: Promise<ConnectedProducer> | undefined;
+  const connect = () =>
+    client.kind === "kafkajs" ? kafkajsProducer(client.kafka) : confluentProducer(client.kafka);
   return {
     async send(topic, message) {
       connected ??= connect();
-      let producer: Producer;
+      let producer: ConnectedProducer;
       try {
         producer = await connected;
       } catch (error) {
         connected = undefined;
         throw error;
       }
-      await producer.send({ topic, acks: -1, timeout: 8_000, messages: [message] });
+      await producer.send(topic, message);
     },
     async close() {
       const open = connected;
       connected = undefined;
       await (await open?.catch(() => undefined))?.disconnect();
     },
+  };
+}
+
+async function kafkajsProducer(kafka: Kafka): Promise<ConnectedProducer> {
+  const producer: Producer = kafka.producer({
+    allowAutoTopicCreation: false,
+    // The hash of the Java client, so that every writer of a topic puts a project in one partition.
+    createPartitioner: Partitioners.DefaultPartitioner,
+  });
+  await producer.connect();
+  return {
+    send: (topic, message) =>
+      producer.send({ topic, acks: -1, timeout: SEND_TIMEOUT_MS, messages: [message] }),
+    disconnect: () => producer.disconnect(),
+  };
+}
+
+/**
+ * The new client takes acks and the timeout in its config, not per send. Its default partitioner,
+ * `murmur2_random`, puts a key where KafkaJS's `DefaultPartitioner` and the gateway's franz-go do
+ * (`partitioner.integration.test.ts`).
+ */
+async function confluentProducer(kafka: Confluent.Kafka): Promise<ConnectedProducer> {
+  const producer = kafka.producer({
+    kafkaJS: { acks: -1, timeout: SEND_TIMEOUT_MS, allowAutoTopicCreation: false },
+    "message.timeout.ms": DELIVERY_TIMEOUT_MS,
+    // librdkafka refuses a record over 1,000,000 bytes by default; an envelope can be 4,000,000.
+    "message.max.bytes": MAX_MESSAGE_BYTES,
+  });
+  await producer.connect();
+  return {
+    send: (topic, message) => producer.send({ topic, messages: [message] }),
+    disconnect: () => producer.disconnect(),
   };
 }
 

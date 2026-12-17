@@ -27,8 +27,8 @@ import {
   modelCallBody,
   SEED_SQL,
   type Sent,
+  testKafkaClients,
 } from "../test-support";
-import { createKafkaClient } from "./client";
 import { createKafkaQueue } from "./kafka-queue";
 
 /**
@@ -135,7 +135,7 @@ async function rowsOf(deployment: Deployment) {
 }
 
 async function broker(servers: string[]) {
-  const kafka = await createKafkaClient({ brokers: servers, security: "plaintext" });
+  const { client, kafka } = await testKafkaClients(servers);
   const admin = kafka.admin();
   await admin.connect();
   const topic = `both-${randomUUID()}`;
@@ -165,7 +165,7 @@ async function broker(servers: string[]) {
   return {
     admin,
     open: () =>
-      createKafkaQueue(kafka, {
+      createKafkaQueue(client, {
         topic,
         topics: async () => [topic],
         groupId,

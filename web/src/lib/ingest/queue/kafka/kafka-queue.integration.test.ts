@@ -10,6 +10,7 @@ import {
   type QueueHarness,
   runQueueConformance,
 } from "@/lib/ingest/queue/port/test-support/conformance";
+import { testKafkaClientKind, testKafkaClients } from "../test-support";
 import { createKafkaClient } from "./client";
 import { createKafkaQueue, type KafkaQueue } from "./kafka-queue";
 
@@ -129,8 +130,12 @@ if (!brokers) {
   });
 
   test("kafka: a broker that cannot be reached fails the publish within ten seconds", async () => {
-    const kafka = await createKafkaClient({ brokers: ["localhost:1"], security: "plaintext" });
-    const queue = createKafkaQueue(kafka, {
+    const client = await createKafkaClient({
+      brokers: ["localhost:1"],
+      security: "plaintext",
+      client: testKafkaClientKind(),
+    });
+    const queue = createKafkaQueue(client, {
       topic: "t",
       topics: async () => [],
       groupId: "g",
@@ -151,7 +156,7 @@ type KafkaHarness = QueueHarness & {
 };
 
 async function kafkaHarness(brokers: string[], policy: RetryPolicy): Promise<KafkaHarness> {
-  const kafka = await createKafkaClient({ brokers, security: "plaintext" });
+  const { client, kafka } = await testKafkaClients(brokers);
   const admin = kafka.admin();
   await admin.connect();
   const topic = `ingest-test-${randomUUID()}`;
@@ -169,7 +174,7 @@ async function kafkaHarness(brokers: string[], policy: RetryPolicy): Promise<Kaf
   });
   const queues: KafkaQueue[] = [];
   const openWith: KafkaHarness["openWith"] = (over) => {
-    const queue = createKafkaQueue(kafka, {
+    const queue = createKafkaQueue(client, {
       topic,
       topics: async () => [topic],
       groupId,
