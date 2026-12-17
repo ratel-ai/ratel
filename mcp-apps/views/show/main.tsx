@@ -22,7 +22,7 @@ import { cn } from "@ratel/design-system/cn";
 import { DotSpark } from "@ratel/design-system/dot-matrix";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState, Skeleton as Placeholder } from "@ratel/design-system/states";
-import { CircleSlash } from "lucide-react";
+import { CircleSlash, Pin, PinOff } from "lucide-react";
 import { type AnimationPlaybackControls, animate, type Transition } from "motion";
 import {
   createContext,
@@ -725,12 +725,10 @@ function Strip({ steps }: { steps: RunStep[] }) {
  */
 function Run({
   block,
-  onReplay,
   expanded = false,
   titled = true,
 }: {
   block: RunBlock;
-  onReplay?: () => void;
   expanded?: boolean;
   titled?: boolean;
 }) {
@@ -770,11 +768,6 @@ function Run({
               <StatusDot tone="danger" label="The run failed" className="shrink-0" />
               <code className="truncate font-mono text-xs text-fg-muted">{summary.runError}</code>
             </p>
-          ) : null}
-          {onReplay ? (
-            <Button size="sm" variant="secondary" className="self-start" onClick={onReplay}>
-              See the steps
-            </Button>
           ) : null}
         </>
       )}
@@ -817,15 +810,7 @@ function Health({ block }: { block: HealthBlock }) {
 
 type DashboardBlock = Extract<ShownBlock, { kind: "dashboard" }>;
 
-function DashboardInline({
-  block,
-  onOpen,
-  label = "Open the dashboard",
-}: {
-  block: DashboardBlock;
-  onOpen: () => void;
-  label?: string;
-}) {
+function DashboardInline({ block }: { block: DashboardBlock }) {
   return (
     <div>
       <div className="mb-2 flex items-baseline gap-2">
@@ -833,9 +818,6 @@ function DashboardInline({
         <span className="shrink-0 text-xs text-fg-subtle">{block.widgetCount} widgets</span>
       </div>
       {block.first.length ? <Numbers items={block.first} /> : null}
-      <Button size="sm" variant="secondary" className="mt-2" onClick={onOpen}>
-        {label}
-      </Button>
     </div>
   );
 }
@@ -908,7 +890,36 @@ function footerOf(block: ShownBlock): { source: string; href?: string; label: st
 const INLINE_BUDGET = 260;
 const FOOTER_PX = 32;
 
-type Full = number | "all" | "stage" | null;
+type Full = "all" | "stage" | null;
+
+/**
+ * The card's one button, the same on every card: it pins the card open beside the chat (the host's
+ * fullscreen, Claude's side panel), where it stays live. Its counterpart in the panel is Unpin.
+ */
+function PinButton({ onPin }: { onPin: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="shrink-0"
+      title="Keep this card open beside the chat. It stays up to date."
+      onClick={onPin}
+    >
+      <Pin aria-hidden />
+      Pin
+    </Button>
+  );
+}
+
+/** Back to the card in the chat. */
+function UnpinButton({ ratel }: { ratel: RatelView }) {
+  return (
+    <Button variant="ghost" size="sm" onClick={() => void ratel.requestDisplayMode("inline")}>
+      <PinOff aria-hidden />
+      Unpin
+    </Button>
+  );
+}
 
 /** A spark is a key number with its trend: the same stat as a number block. */
 function statsOf(block: ShownBlock): NumberItem[] | null {
@@ -955,9 +966,7 @@ function FullHeader({ title, href, ratel }: { title: ReactNode; href?: string; r
             Open in Ratel
           </Button>
         ) : null}
-        <Button variant="ghost" size="sm" onClick={() => void ratel.requestDisplayMode("inline")}>
-          Close
-        </Button>
+        <UnpinButton ratel={ratel} />
       </div>
     </header>
   );
@@ -1099,19 +1108,16 @@ function useCrossfade(grid: React.RefObject<HTMLDivElement | null>, keys: string
 function Blocks({
   blocks,
   ratel,
-  openFull,
   expanded,
   live = false,
 }: {
   blocks: ShownBlock[];
   ratel: RatelView;
-  openFull?: (index: number) => void;
   /** With room (a side panel): a run shows its steps. */
   expanded?: boolean;
   /** A live card: between versions, the card morphs. */
   live?: boolean;
 }) {
-  const canFull = openFull && ratel.displayModes.includes("fullscreen");
   const units = unitsOf(blocks);
   const unitKeys = useUnitKeys(units);
   const keys = unitKeys.keys;
@@ -1165,26 +1171,13 @@ function Blocks({
                   {unit.block.kind === "run" && expanded ? (
                     <Run block={unit.block} expanded />
                   ) : unit.block.kind === "run" ? (
-                    <Run
-                      block={unit.block}
-                      onReplay={canFull ? () => openFull(unit.index) : undefined}
-                    />
+                    <Run block={unit.block} />
                   ) : unit.block.kind === "health" ? (
                     <Health block={unit.block} />
                   ) : unit.block.kind === "cards" ? (
                     <Cards block={unit.block} ratel={ratel} />
                   ) : unit.block.kind === "dashboard" ? (
-                    canFull ? (
-                      <DashboardInline block={unit.block} onOpen={() => openFull(unit.index)} />
-                    ) : unit.block.href ? (
-                      <DashboardInline
-                        block={unit.block}
-                        label="Open in Ratel"
-                        onOpen={() => ratel.openInConsole((unit.block as DashboardBlock).href)}
-                      />
-                    ) : (
-                      <DashboardInline block={unit.block} onOpen={() => undefined} />
-                    )
+                    <DashboardInline block={unit.block} />
                   ) : (
                     <BlockBody block={unit.block} />
                   )}
@@ -1372,15 +1365,7 @@ function Stage({
               Open in Ratel
             </Button>
           ) : null}
-          {ratel.displayMode === "fullscreen" ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void ratel.requestDisplayMode("inline")}
-            >
-              Close
-            </Button>
-          ) : null}
+          {ratel.displayMode === "fullscreen" ? <UnpinButton ratel={ratel} /> : null}
         </div>
       </header>
       <Morph active>
@@ -1610,7 +1595,9 @@ function Card() {
     const mode = await ratel.requestDisplayMode("fullscreen");
     if (mode !== "fullscreen") {
       setFull(null);
-      setHint("Expand the card with ⤢ to see it all.");
+      // The host keeps cards in the chat: the card stays live there, and ⤢ makes it taller.
+      if (stage) setPinned(true);
+      setHint("This app keeps cards in the chat. Expand it with ⤢.");
       return;
     }
     if (which === "stage" && stage) {
@@ -1662,29 +1649,18 @@ function Card() {
     return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} change={change} />;
 
   if (fullscreen && model) {
-    const block = typeof full === "number" ? model.blocks[full] : null;
+    const only = model.blocks.length === 1 ? model.blocks[0] : null;
     return (
       <main className="@container min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
-        {block?.kind === "dashboard" ? (
+        {only?.kind === "dashboard" ? (
           <>
             <div className="-mt-1 mb-1 flex justify-end">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void ratel.requestDisplayMode("inline")}
-              >
-                Close
-              </Button>
+              <UnpinButton ratel={ratel} />
             </div>
             <Dashboard
-              result={{ view: block.console } as unknown as ToolSuccess}
+              result={{ view: only.console } as unknown as ToolSuccess}
               openInConsole={ratel.openInConsole}
             />
-          </>
-        ) : block?.kind === "run" ? (
-          <>
-            <FullHeader title={block.summary.title} href={block.href} ratel={ratel} />
-            <Run block={block} titled={false} expanded />
           </>
         ) : (
           <>
@@ -1693,16 +1669,16 @@ function Card() {
               href={footer.length === 1 ? footer[0].href : undefined}
               ratel={ratel}
             />
-            <Blocks blocks={model.blocks} ratel={ratel} />
+            <Blocks blocks={model.blocks} ratel={ratel} expanded />
           </>
         )}
       </main>
     );
   }
 
-  // Under the budget with its footer; under it without; else stopped at it.
-  const fits = natural + FOOTER_PX <= INLINE_BUDGET;
-  const clipped = model !== undefined && natural > INLINE_BUDGET;
+  // Under the budget with its footer, else stopped at it: the footer, and its Pin, always show.
+  const clipped = model !== undefined && natural + FOOTER_PX > INLINE_BUDGET;
+  const href = footer.length === 1 ? footer[0].href : undefined;
   const sources = sourcesOf(footer);
 
   return (
@@ -1737,12 +1713,7 @@ function Card() {
             {!model ? (
               <Skeleton blocks={inputBlocks.length ? inputBlocks : [{ kind: "number" }]} />
             ) : (
-              <Blocks
-                blocks={model.blocks}
-                ratel={ratel}
-                openFull={(index) => void openFull(index)}
-                live={isLive}
-              />
+              <Blocks blocks={model.blocks} ratel={ratel} live={isLive} />
             )}
           </div>
         </Morph>
@@ -1750,37 +1721,23 @@ function Card() {
           <div className="pointer-events-none sticky inset-x-0 bottom-0 -mt-10 h-10 bg-gradient-to-t from-app" />
         ) : null}
       </div>
-      {model && (fits || clipped) ? (
+      {model ? (
         <footer className="flex h-8 items-center justify-between gap-2 border-t border-line pr-1.5 pl-3.5 text-xs text-fg-subtle">
-          <span className="min-w-0 truncate">{hint ?? sources}</span>
-          {stage && ratel.displayModes.includes("fullscreen") ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="shrink-0"
-              onClick={() => void openFull("stage")}
+          {hint ? (
+            <span className="min-w-0 truncate">{hint}</span>
+          ) : href ? (
+            <button
+              type="button"
+              className="min-w-0 truncate text-left hover:text-fg hover:underline"
+              title={footer[0].label}
+              onClick={() => ratel.openInConsole(href)}
             >
-              {clipped ? "Show all" : "Expand"}
-            </Button>
-          ) : clipped && ratel.displayModes.includes("fullscreen") ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="shrink-0"
-              onClick={() => void openFull("all")}
-            >
-              Show all
-            </Button>
-          ) : footer.length === 1 && footer[0].href ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="shrink-0"
-              onClick={() => ratel.openInConsole(footer[0].href as string)}
-            >
-              {footer[0].label}
-            </Button>
-          ) : null}
+              {sources}
+            </button>
+          ) : (
+            <span className="min-w-0 truncate">{sources}</span>
+          )}
+          {hint ? null : <PinButton onPin={() => void openFull(stage ? "stage" : "all")} />}
         </footer>
       ) : null}
     </main>
