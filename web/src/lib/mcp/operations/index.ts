@@ -125,8 +125,6 @@ export interface AssembleOptions {
   sessionIssueAgent?: boolean;
   /** List `list_fix_requests` and `decide_fix_request` (`fixRequests` of the caller). Off, they do not exist. */
   fixRequests?: boolean;
-  /** List `get_root_causes` (`sentimentAnalysis` of the caller). Off, it does not exist. */
-  rootCauses?: boolean;
 }
 
 /** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -155,7 +153,8 @@ export function assembleOperations(
     ...agentConfigOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
-    ...(options.rootCauses ? rootCausesOperations() : []),
+    // Always listed; refused at call time while `sentimentAnalysis` is off.
+    ...rootCausesOperations(),
     ...mcpServersOperations(),
     ...agentsOperations(),
     ...healthOperations().filter(
@@ -248,7 +247,6 @@ const TOOL_SWITCHES = {
   sessionIssues: "sessionIssues",
   issueArchive: "sessionIssues",
   fixRequests: "fixRequests",
-  rootCauses: "sentimentAnalysis",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

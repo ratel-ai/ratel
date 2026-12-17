@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchSuccess, dispatchOperation } from "@/lib/mcp/dispatch";
+import { assembleOperations } from "@/lib/mcp/operations";
 import { buildRegistry } from "@/lib/mcp/registry";
 import type { Organization } from "@/lib/platform/organizations";
 import {
@@ -209,8 +210,10 @@ test("the panel's filters reach the loader as the console parses them", async ()
   );
 });
 
-test("behind sentimentAnalysis: off, the call is refused and names the flag", async () => {
+test("listed with every switch off; off, the call is refused with reason sentiment_analysis_off", async () => {
+  assert.ok(assembleOperations({}).some((operation) => operation.id === "get_root_causes"));
   const result = await run({}, { sentimentAnalysisEnabled: async () => false });
   assert.equal(result.ok, false);
   assert.match(JSON.stringify(result), /sentimentAnalysis/);
+  assert.match(JSON.stringify(result), /sentiment_analysis_off/);
 });

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
@@ -10,7 +9,6 @@ import {
 } from "@/lib/mcp/operations/content-access";
 import { windowDaysParam } from "@/lib/mcp/operations/health";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import { enabledForCaller } from "@/lib/mcp/operations/session-issue-tools";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
@@ -58,11 +56,6 @@ export const defaultRootCausesDeps: RootCausesOperationDeps = {
   loadRootCauses: (options) => loadRootCauses(options),
   contentOptIn: readContentOptIn,
 };
-
-/** Whether `get_root_causes` exists for this caller: `sentimentAnalysis` on for its organization. A failed decision hides it. */
-export function rootCausesForCaller(auth: McpAuthContext): Promise<boolean> {
-  return enabledForCaller("sentimentAnalysis", auth, {});
-}
 
 /** A request is returned up to here: the panel shows the same cut. */
 const REQUEST_CHARS = 240;
