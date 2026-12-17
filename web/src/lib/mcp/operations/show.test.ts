@@ -254,7 +254,7 @@ test("a number block reads query_monitoring as the caller; compare reads the win
   const body = JSON.parse(result.content[0].text);
   assert.equal(Object.keys(body.data)[0], "summary");
   assert.match(body.data.summary, /The person now sees a Ratel card "This week"/);
-  assert.match(body.data.summary, /Cost: \$50\.00\. \+25% on the window before \(\$40\.00\)/);
+  assert.match(body.data.summary, /Cost: \$50\.00\. \+25% vs previous 7 days \(\$40\.00\)/);
   assert.match(result.content[1].text, /Ratel card view/);
 
   const view = viewOf(result);
@@ -268,7 +268,7 @@ test("a number block reads query_monitoring as the caller; compare reads the win
       previous: 40,
       // A cost going up is neither good nor bad, as on the Overview.
       goodWhen: null,
-      versus: "vs the 7 days before",
+      versus: "vs previous 7 days",
     },
   ]);
   assert.deepEqual(result._meta?.[BINDING_META_KEY], { view: "show", tool: "show" });

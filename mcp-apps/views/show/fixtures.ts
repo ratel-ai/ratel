@@ -106,7 +106,7 @@ const cost = shaped(
   "Cost, last 7 days",
   metric("usd", days(7), [{ values: [52.1, 48.3, 61.4, 66.2, 59.8, 63.0, 61.5] }]),
   {
-    source: "Ratel · cost, sum",
+    source: "Ratel · cost",
   },
 );
 if (cost.kind === "number") cost.items[0].previous = 368.13;
@@ -116,7 +116,7 @@ const costCard = card(
   {
     blocks: [{ kind: "number", title: "Cost, last 7 days", query: costQuery, compare: "previous" }],
   },
-  ["Cost, last 7 days: $412.30. Change on the window before: +12%. Open in Ratel: …"],
+  ["Cost, last 7 days: $412.30. +12% vs previous 7 days. Open in Ratel: …"],
 );
 
 // ------------------------------------------------------------ small cards
@@ -127,7 +127,7 @@ const errorSpark = shaped(
   metric("ratio", days(7), [{ values: [0.021, 0.019, 0.024, 0.018, 0.022, 0.081, 0.092] }]),
   {
     chart: "spark",
-    source: "Ratel · error_rate, rate",
+    source: "Ratel · error rate",
     query: {
       version: 1,
       kind: "metric",
@@ -194,7 +194,7 @@ const run: ShownBlock = {
   },
   truncated: false,
   href: `/project/${PROJECT}/traces/0257d3a1c9e84b7f`,
-  source: "Ratel · run 0257d3a1…",
+  source: "Ratel · run",
 };
 
 const byTool = shaped(
@@ -355,7 +355,7 @@ const dashboard: ShownBlock = {
   widgetCount: dashboardView.widgets.length,
   first: dashboardFigures(dashboardView),
   href: dashboardView.href,
-  source: "Ratel · dashboard d77c1f0e…",
+  source: "Ratel · dashboard",
   console: dashboardView,
 };
 const dashboardCard = card(
@@ -400,10 +400,10 @@ const health: ShownBlock = {
   })),
   more: Math.max(0, reading.rows.length - 3),
   href: `/project/${PROJECT}/health?days=7`,
-  source: "Ratel · agent health, 7 days",
+  source: "Ratel · Agent health",
 };
 const four = shaped("number", "Runs", metric("count", ["x"], [{ values: [18_204] }]), {
-  source: "Ratel · trace_count, count",
+  source: "Ratel · traces",
 });
 const worst = card(
   [
@@ -438,7 +438,7 @@ const worst = card(
 
 const perAgentChart = shaped("chart", "Cost per day, per agent", perAgent, {
   chart: "line",
-  source: "Ratel · cost, sum",
+  source: "Ratel · cost",
   query: {
     version: 1,
     kind: "metric",
@@ -466,7 +466,7 @@ const fixtures: ViewFixtures = {
         "number",
         "p95 latency, last 7 days",
         metric("ms", days(7), [{ values: [2100, 2240, 2180, 2300, 2900, 4100, 3800] }]),
-        { source: "Ratel · latency, p95" },
+        { source: "Ratel · latency" },
       ),
     ],
     { blocks: [{ kind: "number" }, { kind: "chart", chart: "spark" }, { kind: "number" }] },
@@ -482,7 +482,7 @@ const fixtures: ViewFixtures = {
         "number",
         "p95 latency, last 7 days",
         metric("ms", days(7), [{ values: [2100, 2240, 2180, 2300, 2900, 4100, 3800] }]),
-        { source: "Ratel · latency, p95" },
+        { source: "Ratel · latency" },
       ),
     ],
     {

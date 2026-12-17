@@ -9,7 +9,7 @@
  * the agent.
  */
 import { z } from "zod";
-import { QUERY_VERSION, type Query } from "@/lib/contracts/query";
+import { MEASURES, QUERY_VERSION, type Query } from "@/lib/contracts/query";
 import { McpOperationError } from "@/lib/mcp/errors";
 import type { OperationCall } from "@/lib/mcp/registry";
 import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
@@ -28,6 +28,7 @@ import { formatMetric } from "@/lib/views/dashboards/chart-model";
 import { rangeWindow } from "@/lib/views/dashboards/links";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 import { metricOfForm } from "@/lib/views/dashboards/widget";
+import { percentChange, pointChange } from "@/lib/views/home/overview-model";
 import { traceHref } from "@/lib/views/scorers/paths";
 
 const timeParam = z.string().max(40).optional().describe("ISO 8601. Default: the query's window.");
@@ -42,7 +43,7 @@ const numberBlock = z.strictObject({
   kind: z.literal("number"),
   title: titleParam,
   query: queryParam,
-  compare: z.literal("previous").optional().describe("Also the change on the window before."),
+  compare: z.literal("previous").optional().describe("Also the change against the window before."),
   since: timeParam,
   until: timeParam,
 });
@@ -442,7 +443,8 @@ function sourceOf(query: Record<string, unknown>): string {
   const measures =
     (query.measures as { measure?: string; aggregation?: string }[] | undefined) ?? [];
   const first = measures[0];
-  return first ? `Ratel · ${first.measure}, ${first.aggregation}` : `Ratel · ${String(query.kind)}`;
+  const label = first?.measure ? MEASURES[first.measure as keyof typeof MEASURES]?.label : null;
+  return label ? `Ratel · ${label.toLowerCase()}` : `Ratel · ${String(query.kind)}`;
 }
 
 const fmt = (value: number | null, unit: Unit | "text") =>
@@ -514,7 +516,8 @@ async function resolveQueryBlock(
   if (block.kind === "number" && block.compare === "previous" && shown.kind === "number") {
     const span = window.until.getTime() - window.since.getTime();
     shown.items[0].goodWhen = goodWhen(query);
-    shown.items[0].versus = `vs the ${spanWords(span)} before`;
+    const versus = `vs previous ${spanWords(span)}`;
+    shown.items[0].versus = versus;
     const before = await call("query_monitoring", {
       query,
       since: iso(new Date(window.since.getTime() - span)),
@@ -524,10 +527,14 @@ async function resolveQueryBlock(
     const value = previous?.kind === "number" ? (previous.items[0].value ?? null) : null;
     shown.items[0].previous = value;
     const current = shown.items[0].value;
-    if (current !== null && value) {
-      const change = (current - value) / value;
-      line += ` ${change >= 0 ? "+" : ""}${Math.round(change * 100)}% on the window before (${fmt(value, shown.items[0].unit)}).`;
-    }
+    // The change as the card writes it: points for a share, else percent.
+    const change =
+      current === null || value === null
+        ? null
+        : shown.items[0].unit === "ratio"
+          ? pointChange(current, value)
+          : percentChange(current, value);
+    if (change) line += ` ${change.text} ${versus} (${fmt(value, shown.items[0].unit)}).`;
   }
   if (href) line += ` Open in Ratel: ${href}`;
   const widget = consoleWidget(answer, query, chart, title, data.result, window, projectId);
@@ -638,7 +645,7 @@ async function resolveRun(
     summary,
     truncated: data.spansTruncated === true,
     href: traceHref(projectId, traceId),
-    source: `Ratel · run ${traceId.slice(0, 8)}…`,
+    source: "Ratel · run",
   };
   const failed = steps.filter((step) => step.failed).length;
   return {
@@ -697,7 +704,7 @@ async function resolveHealth(
     })),
     more: Math.max(0, rows.length - 3),
     href: agentHealthHref(projectId, Number(data.windowDays ?? 30) as WindowDays),
-    source: `Ratel · agent health, ${String(data.windowDays ?? 30)} days`,
+    source: "Ratel · Agent health",
   };
   const score = shown.score ? `score ${shown.score.value} (${shown.score.band})` : "no score yet";
   return {
@@ -772,7 +779,7 @@ async function resolveDashboard(
     widgetCount: view.widgets.length,
     first,
     href: view.href,
-    source: `Ratel · dashboard ${block.dashboardId.slice(0, 8)}…`,
+    source: "Ratel · dashboard",
     console: view as unknown as Record<string, unknown>,
   };
   return {

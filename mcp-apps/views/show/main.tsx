@@ -372,7 +372,7 @@ function statOf(item: NumberItem): StatProps {
     label,
     value: <Roll value={item.value} unit={item.unit} intro />,
     ...(item.trend && hasTrend(item.trend)
-      ? { trend: <DotSpark values={item.trend} label={`${label} per bucket`} /> }
+      ? { trend: <DotSpark values={item.trend} label={`${label} over time`} /> }
       : {}),
     ...(change
       ? {
@@ -383,7 +383,7 @@ function statOf(item: NumberItem): StatProps {
               goodWhen === null || change.direction === "flat"
                 ? null
                 : change.direction === goodWhen,
-            label: item.versus ?? "vs the window before",
+            label: item.versus ?? "vs the previous window",
           },
         }
       : {}),
@@ -773,7 +773,7 @@ function Run({
           ) : null}
           {onReplay ? (
             <Button size="sm" variant="secondary" className="self-start" onClick={onReplay}>
-              Steps, side panel
+              See the steps
             </Button>
           ) : null}
         </>
@@ -892,7 +892,7 @@ function footerOf(block: ShownBlock): { source: string; href?: string; label: st
     case "dashboard":
       return { source: block.source, href: block.href, label: "Open in Ratel" };
     case "health":
-      return { source: block.source, href: block.href, label: "Agent health" };
+      return { source: block.source, href: block.href, label: "Open Agent health" };
     case "cards":
       return { source: block.source, href: block.href, label: "Open in Ratel" };
     default:
@@ -1229,7 +1229,7 @@ function Cards({ block, ratel }: { block: ShownCards; ratel: RatelView }) {
       projectId={projectId}
       cards={cards}
       onAct={act}
-      emptyDescription="The agent puts its proposals and findings here."
+      emptyDescription="Ratel's agent puts what it proposes and finds here."
       footer={
         block.more > 0 ? (
           <Button
@@ -1548,12 +1548,7 @@ function sourcesOf(footer: { source: string }[]): string {
   const names = [
     ...new Set(
       footer
-        .map((entry) =>
-          entry.source
-            .replace(/^Ratel · /, "")
-            .replace(/, (sum|avg|rate|p95|count)$/, "")
-            .replace(/_/g, " "),
-        )
+        .map((entry) => entry.source.replace(/^Ratel · /, "").replace(/_/g, " "))
         .filter(Boolean),
     ),
   ];
@@ -1765,7 +1760,7 @@ function Card() {
               className="shrink-0"
               onClick={() => void openFull("stage")}
             >
-              {clipped ? "Show all, side panel" : "Side panel"}
+              {clipped ? "Show all" : "Expand"}
             </Button>
           ) : clipped && ratel.displayModes.includes("fullscreen") ? (
             <Button

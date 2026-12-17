@@ -7,7 +7,7 @@ import type { ViewBindings } from "../../shell/types";
 const view: ViewBindings = {
   title: "Ratel card",
   description:
-    "A small card of Ratel figures: numbers, a chart, a table, a run, agent health, a dashboard or the agent's open cards.",
+    "A small card of Ratel figures: numbers, a chart, a table, a run, agent health, a dashboard or the open Needs you cards.",
   // A dashboard block opens full screen in the dashboard view's own Dashboard, and charts and
   // tables are the console's WidgetBody: the dashboard view's budget (795 KB) and the blocks.
   budgetKb: 800,
