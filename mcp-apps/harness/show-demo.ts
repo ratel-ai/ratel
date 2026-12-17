@@ -12,6 +12,7 @@
 
 import type { MetricQuery } from "@/lib/contracts/query";
 import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
+import { VIEW_META_KEY } from "@/lib/mcp/apps/types";
 import { mapShapesOperations } from "@/lib/mcp/operations/map-shapes";
 import { showOperations } from "@/lib/mcp/operations/show";
 import { buildRegistry, defineOperation, type McpOperation } from "@/lib/mcp/registry";
@@ -22,6 +23,7 @@ import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { z } from "../../web/node_modules/zod/index.js";
 import { buildView } from "../scripts/build.mjs";
 import { KINDS } from "../views/dashboard/fixtures";
+import healthFixtures from "../views/health/fixtures";
 
 export const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
 const DAY = 86_400_000;
@@ -404,20 +406,12 @@ export const operations: McpOperation[] = [
     mutates: false,
     params: loose,
     async execute() {
-      return {
-        data: { windowDays: 30, issues: 9 },
-        view: {
-          kind: "health_score",
-          score: { value: 72, band: "fair", change: -4 },
-          line: "9 issues across 17 tools, most points first.",
-          rows: [
-            { title: "A tool fails often", about: "refund_payment", points: 6, tone: "danger" },
-            { title: "Slow tool", about: "search_kb", points: 3, tone: "warning" },
-            { title: "Tools called and never used", about: "18 tools", points: 2, tone: "warning" },
-            { title: "Long context", about: "support-agent", points: 1, tone: "warning" },
-          ],
-        },
+      // The health view's fixture: a real reading, so the card draws as on the Agent health page.
+      const result = healthFixtures["many-issues"]!.result as {
+        structuredContent: { data: Record<string, unknown> };
+        _meta: Record<string, unknown>;
       };
+      return { data: result.structuredContent.data, view: result._meta[VIEW_META_KEY] as never };
     },
   }),
   defineOperation({

@@ -5,6 +5,7 @@
  */
 
 import type { MetricQuery } from "@/lib/contracts/query";
+import { VIEW_META_KEY } from "@/lib/mcp/apps/types";
 import {
   dashboardFigures,
   type ShownBlock,
@@ -14,6 +15,7 @@ import {
 import type { MetricChartKind } from "@/lib/views/dashboards/types";
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";
+import healthFixtures from "../health/fixtures";
 
 const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
 const DAY = 86_400_000;
@@ -319,19 +321,38 @@ const dashboardCard = card(
 
 // ------------------------------------------------------------ the tallest card the rules allow
 
+// The health view's own reading, so the card is the console's Health score card.
+const reading = (healthFixtures["many-issues"]!.result as { _meta: Record<string, unknown> })._meta[
+  VIEW_META_KEY
+] as {
+  score: NonNullable<Extract<ShownBlock, { kind: "health" }>["reading"]>;
+  line: string;
+  rows: {
+    title: string;
+    about: string | null;
+    points: number | null;
+    tone: string;
+    kind: never;
+    memberIds: string[];
+  }[];
+};
 const health: ShownBlock = {
   kind: "health",
-  windowDays: 30,
-  score: { value: 72, band: "fair", change: -4 },
-  line: "9 issues across 17 tools, most points first.",
-  issues: [
-    { title: "A tool fails often", about: "refund_payment", points: 6, tone: "danger" },
-    { title: "Slow tool", about: "search_kb", points: 3, tone: "warning" },
-    { title: "Tools called and never used", about: "18 tools", points: 2, tone: "warning" },
-  ],
-  more: 6,
-  href: `/project/${PROJECT}/health?days=30`,
-  source: "Ratel · agent health, 30 days",
+  windowDays: 7,
+  score: { value: reading.score.value, band: reading.score.band, change: reading.score.change },
+  reading: reading.score,
+  line: reading.line,
+  issues: reading.rows.slice(0, 3).map(({ title, about, points, tone, kind, memberIds }) => ({
+    title,
+    about,
+    points,
+    tone,
+    kind,
+    issueId: memberIds[0] ?? null,
+  })),
+  more: Math.max(0, reading.rows.length - 3),
+  href: `/project/${PROJECT}/health?days=7`,
+  source: "Ratel · agent health, 7 days",
 };
 const four = shaped("number", "Runs", metric("count", ["x"], [{ values: [18_204] }]), {
   source: "Ratel · trace_count, count",

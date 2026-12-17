@@ -37,6 +37,7 @@ import {
   type CardActResult,
 } from "@/components/console/agent/AgentCard";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
+import { HealthScore, type ScoreFix } from "@/components/console/health/v2/HealthScore";
 import { KIND_DOT } from "@/components/console/traces/kind";
 import type { ShownBlock, ShownCards } from "@/lib/mcp/show/blocks";
 import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
@@ -1076,43 +1077,39 @@ function Waterfall({ block }: { block: RunBlock }) {
 
 type HealthBlock = Extract<ShownBlock, { kind: "health" }>;
 
-function Health({ block, onAsk }: { block: HealthBlock; onAsk: (title: string) => void }) {
+/**
+ * The console's Health score card (ring, verdict, lost points, what to fix next), as on the Agent
+ * health page. A "Raise it next" row opens its issue in the console: the card's own link only
+ * changes the page's address, which in a view opens nothing.
+ */
+function Health({ block, onOpen }: { block: HealthBlock; onOpen: (href: string) => void }) {
+  const fixes = block.issues.filter((issue) => (issue.points ?? 0) >= 1 && issue.kind);
+  const next: ScoreFix[] = fixes.map((issue, at) => ({
+    peek: `issue:${issue.issueId ?? at}`,
+    title: issue.title,
+    kind: issue.kind!,
+    points: issue.points ?? 0,
+  }));
+  if (!block.reading)
+    return (
+      <p className="m-0 text-xs text-fg-muted">
+        <Swap text={block.line || "No health score yet."} wrap />
+      </p>
+    );
   return (
-    <div className="@min-[520px]:grid @min-[520px]:grid-cols-[11rem_minmax(0,1fr)] @min-[520px]:gap-4">
-      <div className="flex items-baseline gap-3">
-        <div className="numeral text-fg">
-          <Roll value={block.score ? block.score.value : null} unit="count" intro />
-        </div>
-        <div className="min-w-0 text-xs text-fg-subtle">
-          <Swap
-            text={`${block.score?.band ?? "No score yet"}${block.score?.change ? ` · ${block.score.change > 0 ? "+" : ""}${block.score.change} pts` : ""}`}
-            className="text-fg-muted first-letter:uppercase"
-          />
-          <div className="flex">
-            <Swap text={block.line} />
-          </div>
-        </div>
-      </div>
-      <ul className="mt-2 @min-[520px]:mt-0 @min-[520px]:[&>li:first-child]:border-t-0">
-        {block.issues.map((issue, index) => (
-          <li
-            key={index}
-            className="flex h-8 items-center justify-between gap-2 border-t border-line text-ui"
-          >
-            <span className="flex min-w-0 text-fg">
-              <Swap text={issue.about ? `${issue.title} · ${issue.about}` : issue.title} />
-            </span>
-            <span className="flex shrink-0 items-center gap-2">
-              {issue.points ? (
-                <span className="text-fg-subtle tabular-nums">+{issue.points}&nbsp;pts</span>
-              ) : null}
-              <Button variant="ghost" size="sm" onClick={() => onAsk(issue.title)}>
-                Ask to fix
-              </Button>
-            </span>
-          </li>
-        ))}
-      </ul>
+    <div
+      onClickCapture={(event) => {
+        const link = (event.target as HTMLElement).closest("a");
+        const at = link ? [...(link.closest("ol")?.querySelectorAll("a") ?? [])].indexOf(link) : -1;
+        const fix = fixes[at];
+        if (!link || !fix) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const peek = fix.issueId ? `peek=issue:${fix.issueId}` : "";
+        onOpen(peek ? `${block.href}${block.href.includes("?") ? "&" : "?"}${peek}` : block.href);
+      }}
+    >
+      <HealthScore score={{ ...block.reading, parts: {} }} next={next} />
     </div>
   );
 }
@@ -1427,10 +1424,8 @@ function Blocks({
   useLayoutEffect(unitKeys.commit);
   const grid = useRef<HTMLDivElement>(null);
   useCrossfade(grid, keys);
-  // A lone stat or a health block reads well at half the card's width: two of them share a row.
-  const narrow = (unit: Unit2) =>
-    (unit.kind === "stats" && unit.items.length === 1) ||
-    (unit.kind === "block" && unit.block.kind === "health");
+  // A lone stat reads well at half the card's width: two of them share a row.
+  const narrow = (unit: Unit2) => unit.kind === "stats" && unit.items.length === 1;
   const half = units.map(() => false);
   for (let at = 0; at + 1 < units.length; ) {
     if (narrow(units[at]) && narrow(units[at + 1])) {
@@ -1481,12 +1476,7 @@ function Blocks({
                       onReplay={canFull ? () => openFull(unit.index) : undefined}
                     />
                   ) : unit.block.kind === "health" ? (
-                    <Health
-                      block={unit.block}
-                      onAsk={(issue) =>
-                        void ratel.askAgent(`Fix the agent health issue "${issue}".`)
-                      }
-                    />
+                    <Health block={unit.block} onOpen={(href) => ratel.openInConsole(href)} />
                   ) : unit.block.kind === "cards" ? (
                     <Cards block={unit.block} ratel={ratel} />
                   ) : unit.block.kind === "dashboard" ? (

@@ -12,7 +12,12 @@ import { z } from "zod";
 import { QUERY_VERSION, type Query } from "@/lib/contracts/query";
 import { McpOperationError } from "@/lib/mcp/errors";
 import type { OperationCall } from "@/lib/mcp/registry";
-import { agentHealthHref, type WindowDays } from "@/lib/readings/trace-signals/view";
+import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
+import {
+  agentHealthHref,
+  type SignalKind,
+  type WindowDays,
+} from "@/lib/readings/trace-signals/view";
 import { getMetric, type MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import type { QueryResult } from "@/lib/synthesis/metrics/query";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
@@ -190,8 +195,18 @@ export type ShownBlock =
       kind: "health";
       windowDays: number;
       score: { value: number; band: string; change: number | null } | null;
+      /** The reading as the console's Health score card draws it; null without a score. */
+      reading: Omit<HealthScoreView, "parts"> | null;
       line: string;
-      issues: { title: string; about: string | null; points: number | null; tone: string }[];
+      issues: {
+        title: string;
+        about: string | null;
+        points: number | null;
+        tone: string;
+        kind: SignalKind | null;
+        /** The row's worst issue, which the console opens for it. */
+        issueId: string | null;
+      }[];
       more: number;
       href: string;
       source: string;
@@ -608,9 +623,16 @@ async function resolveHealth(
   const data = ok(index, result);
   const view = (result as { view?: Data }).view as
     | {
-        score: { value: number; band: string; change: number | null } | null;
+        score: Omit<HealthScoreView, "parts"> | null;
         line: string;
-        rows: { title: string; about: string | null; points: number | null; tone: string }[];
+        rows: {
+          title: string;
+          about: string | null;
+          points: number | null;
+          tone: string;
+          kind?: SignalKind;
+          memberIds?: string[];
+        }[];
       }
     | undefined;
   const rows = view?.rows ?? [];
@@ -620,10 +642,16 @@ async function resolveHealth(
     score: view?.score
       ? { value: view.score.value, band: view.score.band, change: view.score.change ?? null }
       : null,
+    reading: view?.score && Array.isArray(view.score.trend) ? view.score : null,
     line: view?.line ?? "",
-    issues: rows
-      .slice(0, 3)
-      .map(({ title, about, points, tone }) => ({ title, about, points, tone })),
+    issues: rows.slice(0, 3).map(({ title, about, points, tone, kind, memberIds }) => ({
+      title,
+      about,
+      points,
+      tone,
+      kind: kind ?? null,
+      issueId: memberIds?.[0] ?? null,
+    })),
     more: Math.max(0, rows.length - 3),
     href: agentHealthHref(projectId, Number(data.windowDays ?? 30) as WindowDays),
     source: `Ratel · agent health, ${String(data.windowDays ?? 30)} days`,
