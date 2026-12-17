@@ -292,12 +292,27 @@ export function stageOpenedText(stage: Stage): string {
   ].join("\n");
 }
 
+/** What the side panel draws of each block, with its room: more than the lines the model reads. */
+const PANEL_SHOWS: Record<ShownBlock["kind"], string> = {
+  number: "the figure with its trend and its change",
+  chart: "the chart over the window",
+  table: "the table",
+  run: "the run step by step, with each step's timing, tokens and error",
+  health: "the health score with its issues",
+  dashboard: "the whole dashboard",
+  cards: "the Needs you cards, with their actions",
+};
+
+export function panelShows(blocks: ShownBlock[]): string {
+  return [...new Set(blocks.map((block) => PANEL_SHOWS[block.kind]))].join("; ");
+}
+
 /** The text of a show call that went to the card the person pinned in the side panel. */
 export function stagePinnedText(stage: Stage): string {
   return [
-    `The person has a Ratel card pinned in the side panel (stage ${stage.id}), so this went there: it now shows${stage.title ? ` "${stage.title}"` : ""}, changed in place. The chat shows only a short line that points to it. It shows these figures; explain what they mean, do not repeat them:`,
+    `The person has a Ratel card pinned in the side panel (stage ${stage.id}), so this went there and the chat shows only a short line. The panel now shows${stage.title ? ` "${stage.title}"` : ""}: ${panelShows(stage.blocks)}. Explain what it means in a few lines; do not write out what the panel shows. In short:`,
     ...stage.lines.map((line) => `- ${line}`),
-    `While it stays pinned, each later show changes it the same way.`,
+    `While it stays pinned, change it with ${STAGE_SET_TOOL} and stageId "${stage.id}": it draws nothing in the chat. When a later question is about what the panel already shows, answer from it in a line.`,
   ].join("\n");
 }
 
@@ -306,7 +321,7 @@ export function stageSetText(stage: Stage, presence: StagePresence): string {
   const where = !presence.watched
     ? " No view of it has read it in the last minute, so the person may see the change only when they scroll back to the card or expand it."
     : presence.shownAs === "fullscreen"
-      ? " The person has it open in the side panel."
+      ? ` The person has it open in the side panel, which shows ${panelShows(stage.blocks)}; do not write that out.`
       : presence.shownAs === "inline"
         ? " It is inline in the chat, above your earlier messages; say that it changed."
         : "";

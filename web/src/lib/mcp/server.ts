@@ -71,6 +71,32 @@ two lines with the takeaway, and do not list its rows, spans or tables or repeat
 its numbers.`;
 
 /**
+ * Added after VIEW_INSTRUCTIONS where `show` is listed. Instructions reach the model even where a
+ * host loads tools on demand (Claude Code), so this is how it learns of `show` before it needs it.
+ */
+export const SHOW_INSTRUCTIONS = `To put Ratel figures in front of the person, call show: it draws a card
+in the chat. One card per reply at most, and only when the figures are the answer
+("how is my agent doing?" -> a health block; "show me that run" -> a run block).`;
+
+/** With stages (the prototype): where a card is pinned, later answers go to it. */
+export const STAGE_INSTRUCTIONS = `The person can pin a card in the side panel. While one is pinned, change
+it with stage_set, which draws nothing in the chat; when the panel already shows
+what they ask, say so in a line instead of writing it out.`;
+
+/** The readers show draws, by tool: a tool not bound to its own view points to show. */
+const SHOW_READERS: Record<string, string> = {
+  get_agent_health: "a health block",
+  get_run_summary: "a run block",
+  query_monitoring: "a number, chart or table block",
+  get_dashboard: "a dashboard block",
+  list_agent_cards: "a cards block",
+};
+
+export function showHint(block: string): string {
+  return `If the person should see this, call show with ${block} instead of writing the figures out; one card per reply.`;
+}
+
+/**
  * The one line a bound tool's success adds for a client that shows views, as a
  * second text block: the first block and structuredContent stay byte-identical
  * to the server without views.
@@ -251,13 +277,21 @@ function annotationsFor(operation: McpOperation) {
 export function createRatelMcpServer(deps: McpServerDeps): McpServer {
   const shownAsViews =
     deps.clientRendersViews === true && deps.apps !== undefined && deps.apps.views.length > 0;
-  const hintFor = (toolId: string) => (shownAsViews ? resultHint(toolId, deps.apps) : undefined);
+  const showListed = shownAsViews && deps.apps?.boundTool(SHOW_TOOL) !== undefined;
+  const hintFor = (toolId: string) =>
+    !shownAsViews
+      ? undefined
+      : (resultHint(toolId, deps.apps) ??
+        (showListed && SHOW_READERS[toolId] ? showHint(SHOW_READERS[toolId]) : undefined));
+  const viewInstructions = showListed
+    ? `${VIEW_INSTRUCTIONS}\n\n${SHOW_INSTRUCTIONS}${deps.stages ? `\n\n${STAGE_INSTRUCTIONS}` : ""}`
+    : VIEW_INSTRUCTIONS;
   const server = new McpServer(
     { name: productSlug(), version: MCP_SERVER_VERSION },
     {
       capabilities: { tools: {} },
       instructions: shownAsViews
-        ? `${productName()}: ${INSTRUCTIONS_BODY}\n\n${VIEW_INSTRUCTIONS}`
+        ? `${productName()}: ${INSTRUCTIONS_BODY}\n\n${viewInstructions}`
         : `${productName()}: ${INSTRUCTIONS_BODY}`,
     },
   );

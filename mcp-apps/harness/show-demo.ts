@@ -10,9 +10,11 @@
  */
 // zod is a dependency of web, not of this package.
 
+import { readFileSync } from "node:fs";
 import type { MetricQuery } from "@/lib/contracts/query";
 import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
 import { VIEW_META_KEY } from "@/lib/mcp/apps/types";
+import { McpOperationError } from "@/lib/mcp/errors";
 import { mapShapesOperations } from "@/lib/mcp/operations/map-shapes";
 import { showOperations } from "@/lib/mcp/operations/show";
 import { buildRegistry, defineOperation, type McpOperation } from "@/lib/mcp/registry";
@@ -261,7 +263,77 @@ const DASHBOARD_LAYOUTS: Record<string, { x: number; y: number; w: number; h: nu
   table: { x: 0, y: 9, w: 12, h: 6 },
 };
 
-const RUN_ID = "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e";
+/** Made-up runs of a support agent, in agreement with the health fixture's issues (demo-runs.json). */
+interface DemoStep {
+  kind: "model" | "tool" | "search";
+  title: string;
+  durationMs: number;
+  failed: boolean;
+  errorType?: string;
+  detail: string | null;
+  tokensIn?: number;
+  tokensOut?: number;
+}
+interface DemoRun {
+  traceId: string;
+  agent: string;
+  title: string;
+  startedAt: string;
+  ask: string;
+  answer: string | null;
+  status: "ok" | "failed";
+  runError: string | null;
+  steps: DemoStep[];
+}
+const DEMO_RUNS: DemoRun[] = JSON.parse(
+  readFileSync(new URL("./demo-runs.json", import.meta.url), "utf8"),
+);
+const STEP_LABEL = { model: "Model call", tool: "Tool call", search: "Search" } as const;
+
+/** A run as get_run_summary answers (operations/runs.ts): steps one after the other, totals summed. */
+function runSummary(run: DemoRun) {
+  let at = 0;
+  const steps = run.steps.map((step, index) => {
+    const offsetMs = at;
+    at += step.durationMs + 40;
+    const tokens = (step.tokensIn ?? 0) + (step.tokensOut ?? 0);
+    return {
+      spanId: `${run.traceId.slice(0, 8)}-${index + 1}`,
+      kind: step.kind,
+      label: STEP_LABEL[step.kind],
+      title: step.title,
+      detail: step.kind === "model" ? `${tokens.toLocaleString("en-US")} tokens` : step.detail,
+      offsetMs,
+      durationMs: step.durationMs,
+      failed: step.failed,
+      ...(step.errorType ? { errorType: step.errorType } : {}),
+    };
+  });
+  const inputTokens = run.steps.reduce((sum, step) => sum + (step.tokensIn ?? 0), 0);
+  const outputTokens = run.steps.reduce((sum, step) => sum + (step.tokensOut ?? 0), 0);
+  return {
+    traceId: run.traceId,
+    status: run.status === "failed" ? "failed" : "completed",
+    startedAt: run.startedAt,
+    title: run.title,
+    ask: run.ask,
+    answer: run.answer,
+    ...(run.answer === null ? { answerMissing: { reason: "aborted" } } : {}),
+    contentCaptured: true,
+    runError: run.runError,
+    totals: {
+      durationMs: at - 40,
+      spanCount: steps.length,
+      inputTokens,
+      outputTokens,
+      tokens: inputTokens + outputTokens,
+      costUsd: Math.round((inputTokens * 3e-6 + outputTokens * 15e-6) * 10_000) / 10_000,
+      failedSpans: steps.filter((step) => step.failed).length,
+    },
+    steps,
+    hiddenStepCount: 0,
+  };
+}
 
 export const operations: McpOperation[] = [
   // A view's map shapes, as the real server reads them.
@@ -278,7 +350,15 @@ export const operations: McpOperation[] = [
     params: loose,
     async execute(_ctx, params) {
       const p = params as Record<string, unknown>;
-      const query = (p.query ?? {}) as Record<string, unknown>;
+      // As the real one: the query object goes in `query`, and a query it cannot read is refused.
+      if (!p.query || typeof p.query !== "object")
+        throw new McpOperationError(
+          "invalid_params",
+          'query_monitoring takes {query: {...}}, e.g. {"query": {"version": 1, "kind": "sql", "text": "..."}}.',
+        );
+      const query = p.query as Record<string, unknown>;
+      if (query.kind === "sql" && !String(query.text ?? "").trim())
+        throw new McpOperationError("invalid_params", "A sql query needs its text.");
       const until = p.until ? new Date(String(p.until)) : new Date();
       const since = p.since ? new Date(String(p.since)) : new Date(until.getTime() - 7 * DAY);
       const result =
@@ -329,30 +409,32 @@ export const operations: McpOperation[] = [
     domain: "observability",
     title: "List traces",
     description:
-      "Recent runs of the project, newest first, with status. errorOnly: only failed runs.",
+      "Recent runs of the project, newest first, with status. errorOnly: only failed runs. limit: at most this many (default 10).",
     scope: "project",
     mutates: false,
     params: loose,
-    async execute() {
+    async execute(_ctx, params) {
+      const p = params as { errorOnly?: unknown; limit?: unknown; agent?: unknown };
+      const errorOnly = p.errorOnly === true || p.errorOnly === "true";
+      const limit = Math.min(50, Math.max(1, Number(p.limit ?? 10) || 10));
+      const matching = DEMO_RUNS.filter(
+        (run) =>
+          (!errorOnly || run.status === "failed") && (!p.agent || run.agent === String(p.agent)),
+      );
       return {
         data: {
-          traces: [
-            {
-              traceId: RUN_ID,
-              title: "orders.lookup · refund for order 48213",
-              status: "error",
-              error: "refund_payment: 502 Bad Gateway",
-              startedAt: "2026-12-15T09:12:44Z",
-            },
-            {
-              traceId: "9b1e0c22d4f6487aa1c3e5f7091b2d4c",
-              title: "orders.lookup · refund for order 48190",
-              status: "error",
-              error: "refund_payment: 502 Bad Gateway",
-              startedAt: "2026-12-15T09:31:02Z",
-            },
-          ],
+          total: matching.length,
+          traces: matching.slice(0, limit).map((run) => ({
+            traceId: run.traceId,
+            title: run.title,
+            agent: run.agent,
+            status: run.status === "failed" ? "error" : "ok",
+            ...(run.runError ? { error: run.runError } : {}),
+            startedAt: run.startedAt,
+            durationMs: runSummary(run).totals.durationMs,
+          })),
         },
+        truncated: matching.length > limit,
       };
     },
   }),
@@ -364,51 +446,11 @@ export const operations: McpOperation[] = [
     scope: "project",
     mutates: false,
     params: loose,
-    async execute() {
-      // As the real one answers (operations/runs.ts): the run panel's summary, step by step.
-      const steps = [
-        ["model", "Plan the reply", 0, 2900, false],
-        ["tool", "get_order", 2950, 640, false],
-        ["model", "Decide the refund", 3620, 2310, false],
-        ["search", "refund policy", 5960, 1120, false],
-        ["model", "Write the call", 7110, 1980, false],
-        ["tool", "refund_payment", 9120, 6020, true],
-        ["model", "Apologize", 15180, 3060, false],
-      ] as const;
-      const label = { model: "Model call", tool: "Tool call", search: "Search" };
-      return {
-        data: {
-          traceId: RUN_ID,
-          status: "failed",
-          startedAt: "2026-12-15T09:12:44Z",
-          title: "orders.lookup · refund for order 48213",
-          ask: "Refund order 48213: the customer was charged twice.",
-          answer: null,
-          contentCaptured: true,
-          runError: "refund_payment: 502 Bad Gateway from payments-api",
-          totals: {
-            durationMs: 18240,
-            spanCount: 9,
-            inputTokens: 33100,
-            outputTokens: 3523,
-            tokens: 36623,
-            costUsd: 0.1104,
-            failedSpans: 1,
-          },
-          steps: steps.map(([kind, title, offsetMs, durationMs, failed], at) => ({
-            spanId: `step-${at + 1}`,
-            kind,
-            label: label[kind],
-            title,
-            detail: kind === "model" ? "5,230 tokens" : null,
-            offsetMs,
-            durationMs,
-            failed,
-            ...(failed ? { errorType: "502 Bad Gateway" } : {}),
-          })),
-          hiddenStepCount: 0,
-        },
-      };
+    async execute(_ctx, params) {
+      const traceId = String((params as { traceId?: unknown }).traceId ?? "");
+      const run = DEMO_RUNS.find((one) => one.traceId === traceId);
+      if (!run) throw new McpOperationError("not_found", `No run ${traceId} in this project.`);
+      return { data: runSummary(run) };
     },
   }),
   defineOperation({

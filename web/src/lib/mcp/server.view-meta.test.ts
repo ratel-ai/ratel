@@ -8,7 +8,7 @@ import { BINDING_META_KEY, type McpAppView, VIEW_META_KEY } from "@/lib/mcp/apps
 import { buildRequestRegistry } from "@/lib/mcp/operations";
 import { buildRegistry, type McpOperation } from "@/lib/mcp/registry";
 import type { McpAuthContext } from "./auth";
-import { createRatelMcpServer, viewHint } from "./server";
+import { createRatelMcpServer, SHOW_INSTRUCTIONS, showHint, viewHint } from "./server";
 import { SingleMessageTransport } from "./transport";
 
 /**
@@ -176,4 +176,61 @@ test("the view hint is one host-neutral line naming the view", () => {
     assert.match(hint, new RegExp(`looking at this result as Ratel's ${view.title} view`));
     assert.doesNotMatch(hint, /Claude|ChatGPT|Desktop|where the client/i);
   }
+});
+
+test("where show is listed, the instructions name it and a reader show draws points to it", async () => {
+  const reader = stubbed(registry.get("get_agent_health") as McpOperation);
+  const show = { ...stubbed(registry.get("show") as McpOperation), viewsOnly: true };
+  const small = buildRegistry([reader, show]);
+  const withShow = buildMcpAppCatalog(
+    [
+      {
+        view: "show",
+        html: "<!doctype html><html><body>show</body></html>",
+        bindings: [{ tool: "show" }],
+      },
+    ],
+    new Set(["whoami", ...small.keys()]),
+  );
+  const ask = async (message: Record<string, unknown>, clientRendersViews = true) => {
+    const server = createRatelMcpServer({
+      auth,
+      registry: small,
+      describeCaller: async () => ({ projectId: PROJECT }),
+      apps: withShow,
+      clientRendersViews,
+    });
+    const transport = new SingleMessageTransport();
+    await server.connect(transport);
+    const [response] = (await transport.handle({
+      jsonrpc: "2.0",
+      id: 1,
+      ...message,
+    } as JSONRPCMessage)) as unknown as Array<{
+      result: { instructions?: string; content?: Array<{ text: string }> };
+    }>;
+    await server.close();
+    return response.result;
+  };
+  const initialize = {
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "t", version: "1" },
+    },
+  };
+  assert.ok((await ask(initialize)).instructions?.includes(SHOW_INSTRUCTIONS));
+  assert.ok(!(await ask(initialize, false)).instructions?.includes(SHOW_INSTRUCTIONS));
+
+  const health = await ask({
+    method: "tools/call",
+    params: { name: "get_agent_health", arguments: {} },
+  });
+  assert.equal(health.content?.at(-1)?.text, showHint("a health block"));
+  const plain = await ask(
+    { method: "tools/call", params: { name: "get_agent_health", arguments: {} } },
+    false,
+  );
+  assert.equal(plain.content?.length, 1, "a client without views gets no hint");
 });
