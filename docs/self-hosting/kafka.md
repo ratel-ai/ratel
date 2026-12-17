@@ -120,3 +120,65 @@ in **Settings › Developer**, not in the answer.
 
 To turn Kafka off again, remove `INGEST_KAFKA_WRITE` first and restart `web`. Let the worker read
 the topic to its end, then remove `INGEST_QUEUE=kafka`.
+
+## 6. Choose the Kafka client, and go back
+
+`INGEST_KAFKA_CLIENT` picks the Kafka client of the writer and the reader
+([ADR 0031](../adr/0031-kafka-client-confluent.md)):
+
+| Value | Client |
+| --- | --- |
+| `kafkajs` (default) | KafkaJS |
+| `confluent` | `@confluentinc/kafka-javascript` (librdkafka) |
+
+Both clients use the same consumer groups, the same committed offsets and the same partitioner, so
+a project's records go to the same partition with either client. A switch changes no data. It is
+this setting and a restart of `web` and `worker`.
+
+### Switch to the other client
+
+1. Set `INGEST_KAFKA_CLIENT` in `.env`, or in the `environment` of `web` and `worker`. To go back
+   to KafkaJS, set `INGEST_KAFKA_CLIENT=kafkajs` or remove the line.
+2. Restart the worker:
+
+   ```sh
+   docker compose up -d --no-deps --wait worker
+   ```
+
+   The worker that stops finishes the record in hand and commits it. The new worker joins the same
+   group and reads from the committed offset. At most the records in hand when the worker stopped
+   are stored again.
+3. Restart `web`:
+
+   ```sh
+   docker compose up -d --no-deps --wait web
+   ```
+
+   While `web` restarts, senders cannot connect for about a second. They send again, as they do for
+   a `503`.
+
+You can restart `web` and `worker` in either order. Each process uses its own client, and the
+broker sees no difference between them.
+
+### Check it after a switch
+
+1. Each process uses the client you set:
+
+   ```sh
+   docker compose exec worker printenv INGEST_KAFKA_CLIENT
+   docker compose exec web printenv INGEST_KAFKA_CLIENT
+   ```
+
+   The worker log also shows it. Only `confluent` writes lines with a `facility` field, such as
+   `"facility":"BINDING"` and `Received rebalance event ... 'Local: Assign partitions'`.
+2. Send a test trace (section 5). It answers `202` and shows in the console.
+3. The consumer lag goes back to 0. `LAG` is the records not stored yet, per partition:
+
+   ```sh
+   docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+     --bootstrap-server localhost:9092 --describe --group ratel-ingest
+   ```
+
+   With `{topic}` in `INGEST_KAFKA_GROUP_ID`, give the group of each topic.
+4. `docker compose logs --since 10m worker` has no `ingest_message_dead_lettered` or
+   `ingest_store_unavailable` lines, and the dead-letter topic does not grow (section 5).
