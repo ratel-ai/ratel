@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { ModelPricingIngestDeps } from "@/lib/ingest/otlp/batch-prices";
-import { persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
+import { type PersistSpansResult, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { handleLogsRequest } from "@/lib/ingest/otlp/logs-route-handler";
 import {
   insertEventsWithMetrics,
@@ -261,6 +261,87 @@ test("spans first, the price read fails at the restate: the call is restated and
   await client.close();
 });
 
+test("logs first, the first log lookup times out: the batch restates the call with the logs at its end", async () => {
+  const expected = await setup();
+  await sendLogs(expected.db, DETAILS);
+  await persistSpan(expected.db);
+
+  const { client, db } = await setup();
+  await sendLogs(db, DETAILS);
+  const store = createGenAiLogStore(() => db as never);
+  let lookups = 0;
+  const failures: string[] = [];
+  const result = await persistSpan(db, {
+    genAiLogs: {
+      ...store,
+      findLogs: async (projectId, keys) => {
+        lookups += 1;
+        if (lookups === 1) throw new Error("Timeout error.");
+        return store.findLogs(projectId, keys);
+      },
+    },
+    failures,
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(failures, ["gen_ai log lookup failed"]);
+  assert.deepEqual(await storedCall(client), await storedCall(expected.client));
+  await expected.client.close();
+  await client.close();
+});
+
+test("logs first, every log lookup times out: a redelivered batch fails so that it is sent again", async () => {
+  const { client, db } = await setup();
+  await sendLogs(db, DETAILS);
+  const failures: string[] = [];
+  const result = await persistSpan(db, {
+    genAiLogs: { ...createGenAiLogStore(() => db as never), findLogs: timesOut },
+    redelivers: true,
+    failures,
+  });
+
+  assert.deepEqual(result, { ok: false, stage: "derived" });
+  assert.deepEqual(failures, ["gen_ai log lookup failed", "gen_ai log rejoin failed"]);
+  await client.close();
+});
+
+test("logs first, every log lookup times out on a live request: the batch is stored without the logs (fail open)", async () => {
+  const { client, db } = await setup();
+  await sendLogs(db, DETAILS);
+  const result = await persistSpan(db, {
+    genAiLogs: { ...createGenAiLogStore(() => db as never), findLogs: timesOut },
+    failures: [],
+  });
+
+  assert.equal(result.ok, true);
+  await client.close();
+});
+
+test("logs first: the redelivery of a batch whose lookups timed out restates the stored call", async () => {
+  const expected = await setup();
+  await sendLogs(expected.db, DETAILS);
+  await persistSpan(expected.db);
+
+  const { client, db } = await setup();
+  await sendLogs(db, DETAILS);
+  const store = createGenAiLogStore(() => db as never);
+  await persistSpan(db, {
+    genAiLogs: { ...store, findLogs: timesOut },
+    redelivers: true,
+    failures: [],
+  });
+  const second = await persistSpan(db, { genAiLogs: store, redelivers: true });
+
+  assert.equal(second.ok, true);
+  assert.deepEqual(await storedCall(client), await storedCall(expected.client));
+  await client.close();
+  await expected.client.close();
+});
+
+async function timesOut(): Promise<never> {
+  throw new Error("Timeout error.");
+}
+
 async function setup(): Promise<{ client: PGlite; db: Db }> {
   // The spans and the logs are stored in ClickHouse: every test starts with empty tables.
   await clearTraceTables();
@@ -325,18 +406,26 @@ async function sendLogs(
   );
 }
 
+/**
+ * Stores one model call span. Without `failures`, a logged failure throws and the batch must be
+ * stored; with it, each logged failure's message is pushed and the result is returned as it is.
+ */
 async function persistSpan(
   db: Db,
   {
     attributes = {},
     genAiLogs = createGenAiLogStore(() => db as never),
     modelPricing,
+    redelivers,
+    failures,
   }: {
     attributes?: DecodedSpan["attributes"];
     genAiLogs?: GenAiLogStore;
     modelPricing?: ModelPricingIngestDeps;
+    redelivers?: boolean;
+    failures?: string[];
   } = {},
-): Promise<void> {
+): Promise<PersistSpansResult> {
   const span: DecodedSpan = {
     traceId: TRACE_ID,
     spanId: SPAN_ID,
@@ -363,7 +452,7 @@ async function persistSpan(
   };
   const result = await persistDecodedSpans(
     [span],
-    { projectId: PROJECT_ID, organization: null, endpoint: "/v1/traces" },
+    { projectId: PROJECT_ID, organization: null, endpoint: "/v1/traces", redelivers },
     {
       insertEventsWithMetrics: (projectId, rows) =>
         insertEventsWithMetrics(projectId, rows, db as never),
@@ -373,14 +462,16 @@ async function persistSpan(
       agentSpanDedupe: { findTracesWithModelCalls: async () => new Set() },
       ...(modelPricing ? { modelPricing } : {}),
       logError: (message, error) => {
-        throw error instanceof Error ? error : new Error(message);
+        if (!failures) throw error instanceof Error ? error : new Error(message);
+        failures.push(message);
       },
       captureFailure: (error) => {
-        throw error;
+        if (!failures) throw error;
       },
     },
   );
-  assert.equal(result.ok, true);
+  if (!failures) assert.equal(result.ok, true);
+  return result;
 }
 
 /** The stored call, less its generated ids and receipt time. */

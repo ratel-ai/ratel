@@ -352,7 +352,8 @@ async function storeDecodedSpans(
     skipAnalysis.size === 0 ? spans : spans.filter((span) => !skipAnalysis.has(span.traceId));
 
   // Logs before spans: content sent as `gen_ai` log records that are already
-  // stored joins its span as span events. Fail open: the call stays without them.
+  // stored joins its span as span events. Fail open: the call is stored without them, and
+  // `rejoinLateGenAiLogs` reads the logs again at the end of the batch. Null: no count is known.
   let genAiLogsRead: number | null = null;
   if (deps.genAiLogs) {
     try {
@@ -534,7 +535,12 @@ async function storeDecodedSpans(
 
   const rejoined = await rejoinLateGenAiLogs(
     spans,
-    genAiLogsRead,
+    {
+      logsRead: genAiLogsRead,
+      // A call stored before (a redelivery, or a resend) keeps its stored payload: the insert
+      // does not change it, so the logs this batch read must restate it.
+      callsStoredBefore: accepted < rows.length,
+    },
     projectId,
     organization,
     deps,
@@ -642,21 +648,26 @@ async function matchedPrompts(
  * `otel_spans` yet, and this batch read no logs. Both sides store first and
  * read after, so at least one of them sees the other: here, more log records
  * than the first read means the export missed the call, so restate it.
- * Fails open, like the first read: false when it failed.
+ *
+ * Every stored call of the logs is restated when the first read failed (`logsRead` null:
+ * the calls were stored without the logs), and when the first read found logs but some calls
+ * were stored before (the insert kept their payload). A failed read or restate returns false: a
+ * redelivered batch then fails and is sent again; a live request stays stored (fail open).
  */
 async function rejoinLateGenAiLogs(
   spans: DecodedSpan[],
-  logsRead: number | null,
+  { logsRead, callsStoredBefore }: { logsRead: number | null; callsStoredBefore: boolean },
   projectId: string,
   organization: Organization | null,
   deps: PersistSpansDeps,
   receivedAt: Date | undefined,
 ): Promise<boolean> {
   const { findLogs, findSpans, restateCalls } = deps.genAiLogs ?? {};
-  if (logsRead === null || !findLogs || !findSpans || !restateCalls) return true;
+  if (!findLogs || !findSpans || !restateCalls) return true;
+  const restateAll = logsRead === null || (logsRead > 0 && callsStoredBefore);
   try {
     const logs = await findLogs(projectId, distinctSpanKeys(spans));
-    if (logs.length <= logsRead) return true;
+    if (logs.length === 0 || (!restateAll && logs.length <= (logsRead ?? 0))) return true;
     await rejoinStoredModelCalls(projectId, organization, distinctSpanKeys(logs), {
       store: { findLogs, findSpans, restateCalls },
       ...(deps.modelPricing ? { modelPricing: deps.modelPricing } : {}),
