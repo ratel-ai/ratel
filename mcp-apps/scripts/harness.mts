@@ -192,6 +192,8 @@ async function indexPage(): Promise<string> {
 <body><nav><strong>show blocks</strong></nav><main>
 <h2>Every block, one card each (a scripted chat)</h2>
 <ul><li><a href="/stage?script=blocks&host=claude-code&auto">as Claude Code, inline</a></li><li><a href="/stage?script=blocks&auto">with MCP fullscreen</a></li></ul>
+<h2>Presets: compositions for common questions</h2>
+<ul><li><a href="/stage?script=presets&host=claude-code&auto">one card each, as Claude Code</a></li><li><a href="/stage?script=presets&auto">one card each, with MCP fullscreen</a></li><li><a href="/stage?script=presets&live">one live card, from one preset to the next</a></li><li><a href="/stage?script=presets&live&host=claude-code">one live card, as Claude Code (inline)</a></li></ul>
 <h2>A live card that changes in place</h2>
 <ul><li><a href="/stage?host=claude-code">as Claude Code, inline</a></li><li><a href="/stage">in the side panel</a></li></ul>
 <h2>Fixtures, light and dark</h2>

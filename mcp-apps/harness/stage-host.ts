@@ -481,6 +481,131 @@ const BLOCKS_SCRIPT: Request[] = [
 if (new URLSearchParams(location.search).get("script") === "blocks")
   SCRIPT.splice(0, SCRIPT.length, ...BLOCKS_SCRIPT);
 
+/**
+ * ?script=presets: compositions a model would pick for common questions, one card each.
+ * ?script=presets&live: the same compositions as one live card that changes from one to the next.
+ */
+const metric = (measure: string, aggregation = "sum", dimensions?: string[]) => ({
+  version: 1,
+  kind: "metric",
+  measures: [{ measure, aggregation }],
+  ...(dimensions ? { dimensions } : {}),
+});
+const latency = metric("latency", "p95");
+const traces = metric("trace_count", "count");
+const tokens = metric("tokens");
+const errorsByAgent = metric("error_rate", "avg", ["agent"]);
+const PRESETS: { name: string; ask: string; title?: string; blocks: unknown[] }[] = [
+  {
+    name: "Headline",
+    ask: "How much did we spend this week?",
+    title: "Cost this week",
+    blocks: [{ kind: "number", query: cost, compare: "previous" }],
+  },
+  {
+    name: "Figure and trend",
+    ask: "Is the cost going up?",
+    title: "Cost this week",
+    blocks: [
+      { kind: "number", query: cost, compare: "previous" },
+      { kind: "chart", title: "Cost per day", query: cost, chart: "spark" },
+    ],
+  },
+  {
+    name: "KPI row",
+    ask: "How is the agent doing, in numbers?",
+    title: "This week",
+    blocks: [
+      { kind: "number", query: traces, compare: "previous" },
+      { kind: "number", query: cost, compare: "previous" },
+      { kind: "number", query: errors, compare: "previous" },
+      { kind: "number", query: latency, compare: "previous" },
+    ],
+  },
+  {
+    name: "Trend",
+    ask: "Show me the cost day by day.",
+    title: "Cost per day",
+    blocks: [
+      { kind: "number", query: cost, compare: "previous" },
+      { kind: "chart", title: "Cost per day", query: cost, chart: "line" },
+    ],
+  },
+  {
+    name: "Breakdown",
+    ask: "Which agent costs the most?",
+    title: "Cost by agent",
+    blocks: [
+      { kind: "number", query: cost, compare: "previous" },
+      { kind: "chart", title: "Cost by agent", query: byAgent, chart: "line" },
+      { kind: "table", title: "Cost by agent", query: byAgent },
+    ],
+  },
+  {
+    name: "Top list",
+    ask: "Which tools fail?",
+    title: "Failing tools",
+    blocks: [
+      { kind: "number", query: errors, compare: "previous" },
+      { kind: "table", title: "Failing tools", query: failing },
+    ],
+  },
+  {
+    name: "Health check",
+    ask: "Is the agent healthy?",
+    title: "Agent health",
+    blocks: [
+      { kind: "number", query: errors, compare: "previous" },
+      { kind: "number", query: latency, compare: "previous" },
+      { kind: "health" },
+    ],
+  },
+  {
+    name: "Incident",
+    ask: "Why did errors spike? Show me a failing run.",
+    title: "Errors this week",
+    blocks: [
+      { kind: "number", query: errors, compare: "previous" },
+      { kind: "chart", title: "Error rate by agent", query: errorsByAgent, chart: "bar" },
+      { kind: "run", traceId: TRACE },
+    ],
+  },
+  {
+    name: "Usage",
+    ask: "How many tokens are we burning?",
+    title: "Tokens this week",
+    blocks: [
+      { kind: "number", query: tokens, compare: "previous" },
+      { kind: "number", query: traces, compare: "previous" },
+      { kind: "chart", title: "Tokens per day", query: tokens, chart: "bar" },
+    ],
+  },
+  {
+    name: "Needs you",
+    ask: "Is there anything I should decide?",
+    title: "Needs you",
+    blocks: [{ kind: "cards" }],
+  },
+  {
+    name: "Dashboard",
+    ask: "Open the weekly dashboard.",
+    blocks: [{ kind: "dashboard", dashboardId: DASHBOARD }],
+  },
+];
+const LIVE = new URLSearchParams(location.search).has("live");
+const PRESETS_SCRIPT: Request[] = PRESETS.map(({ name, ask, title, blocks }, at) => ({
+  user: `${name}: “${ask}”`,
+  tool: LIVE && at > 0 ? "stage_set" : "show",
+  args: {
+    ...(LIVE && at > 0 ? { stageId: "$stage", change: name } : {}),
+    ...(LIVE && at === 0 ? { stage: true } : {}),
+    ...(title ? { title } : {}),
+    blocks,
+  },
+}));
+if (new URLSearchParams(location.search).get("script") === "presets")
+  SCRIPT.splice(0, SCRIPT.length, ...PRESETS_SCRIPT);
+
 let next = 0;
 const button = document.getElementById("next") as HTMLButtonElement;
 
