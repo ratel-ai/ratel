@@ -146,6 +146,35 @@ limits of `ask.ts`, `question-content.ts` and `search-runs.ts` are `traceOutcome
 page files (`page-*`, `overview`, `example`, `completion-card`) are `lib/views/traces/sentiment`
 and `lib/views/health/root-causes`.
 
+**Silent causes (outcome rule version 4, task rule version 5, [ADR 0033](../../../../../docs/adr/0033-silent-causes-share-the-issue-rules.md)).**
+A run can fail silently: its spans end OK, but the person got no whole answer, or the work did
+not happen. With `sessionIssues` on (`endingsSwitch`, `outcomes/questions-gate.ts`), each reader
+in `outcomes/endings/` reads the window's turns after the walk. When two readers find a cause in
+one turn, the first in `ENDING_READERS` wins. A turn with a cause fails with that cause, and its
+task is `not_completed` with the cause as its `reason`. A reader reads only what the window
+holds. When the window lacks what a reader reads, the reader is not run, and the run summary
+lists its cause in `fusion.endingsUnread`, so a zero is never read as "none". Each cause uses
+the same rule as the Agent health issue or hallucination kind it matches, so both name the same
+runs. `trace-problems/bench/completion-agreement.test.ts` checks this on the bench, and
+`completion-measure.test.ts` checks that no clean control fails.
+
+| Cause | The run… | Rule | Shared with | The project must send |
+|---|---|---|---|---|
+| `time_limit_cut` | stopped at the same length as many other runs, far over the usual run, while still working | `timeLimitCuts` (`trace-problems/detect-run.ts`) | issue `time_limit_cut` | run spans with their start and duration, and enough runs in the window for a baseline |
+| `looped_out` | ended inside a repeated call or a circle of calls, with no answer after it | `endedInLoop` (`signals/loops.ts`) | issues `repeated_call`, `call_circle` | tool calls; model calls (optional: an answer after the loop clears it) |
+| `tool_pending` | ended after its last model call asked for a tool that never started | `runEndedOnPendingTool` (`signals/cut-off.ts`) | none yet | model calls with a finish reason, and tool calls (some run in the window must have one) |
+| `hidden_error` | ended on a tool call that reported OK, but its result opens with an error, and the agent did not call again | `runEndsOnHiddenError` (`signals/hidden-error.ts`) | issue `hidden_error` | tool calls with their result captured, and their trace ids |
+| `no_answer` | ended without an answer: its last model call was cut off | `runEndedWithoutAnswer` (`signals/cut-off.ts`) | issue `run_no_answer` | model calls with a finish reason, or with output tokens on most runs (`endingsReadOf`) |
+| `answer_cut` | ended with its last model call stopped at the output limit | `stoppedAtLimit` (`signals/cut-off.ts`) | issue `answer_truncated` | model calls with a finish reason |
+| `empty_answer` | ended its turn with no visible text: 0 output tokens, or only reasoning tokens | `runEndedEmpty` (`signals/cut-off.ts`) | none (a stop is not an aborted call) | model calls with output token usage, and reasoning tokens where the model uses them |
+| `claimed_without_action` | replied that an action was done ("Archived the project") when no call of that kind worked | `claimWithoutCall` (`hallucinations/claims.ts`) | hallucination kind `claimed_without_call` | the agent's replies (content capture) |
+| `abandoned` | ended on a question to the person, who sent nothing after it in a session that went quiet | `open-question.ts` (`outcomes/endings/`) | none | the agent's replies, sessions that are one person's, and the model layer for questions the rules leave open |
+
+The rules already read a run that failed (an error span), and most readers skip it.
+`time_limit_cut` names such a run too, but its result does not change. To add a cause, add its reader file in `outcomes/endings/`, put it in
+`ENDING_READERS`, add the value to `FUSION_CAUSES`, raise both rule versions, and use the
+issue's rule, never a copy of it.
+
 In `hallucinations/`: the switch (`gate.ts`) is the core's `hallucinationDetection`, read
 through `featureEnabled`; `switch.integration.test.ts` runs the job behind the real gate with
 `FF_HALLUCINATION_DETECTION` unset, `0` and `1`. The reading needs no core gate of its own:
