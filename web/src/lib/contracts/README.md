@@ -213,6 +213,12 @@ list both sides name. `provider-routing.contract.ts` is what every adapter must 
 `provider-routing.fake.ts` routes each organization from a table, for tests. The open-source
 adapter answers the configuration for every organization.
 
+`claude-bedrock.ts` is not a port: it is where Claude runs on Amazon Bedrock in the EU.
+`CLAUDE_BEDROCK_REGION` is the Region that signs the call, `CLAUDE_EU_PROFILES` maps each model id
+to its EU inference profile, and `claudeEuProfile` gives the profile of a model id (a dated snapshot
+included), or null when it has none. The core's Claude client (`readings/anthropic`) and the
+edition's model proxy read the same table, so a model never goes to a global or US profile.
+
 `closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file
 holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both

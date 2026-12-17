@@ -1,6 +1,11 @@
 import AnthropicBedrock from "@anthropic-ai/bedrock-sdk";
 import Anthropic from "@anthropic-ai/sdk";
 import { type Config, getConfig } from "@/config";
+import {
+  CLAUDE_BEDROCK_REGION,
+  CLAUDE_EU_PROFILES,
+  claudeEuProfile,
+} from "@/lib/contracts/claude-bedrock";
 import { type AnthropicBackend, anthropicBackend } from "@/lib/platform/anthropic-backend";
 import { asModelNotEnabled, modelsSeenNotEnabled } from "@/lib/platform/anthropic-errors";
 import { wellFormedJson } from "@/lib/readings/text/well-formed";
@@ -54,28 +59,6 @@ export type AnthropicClientOptions = {
 /** The fewest retries a Bedrock call gets for a 429, a 5xx or a timeout (the SDK's default). */
 export const BEDROCK_MIN_RETRIES = 2;
 
-/** The Region that signs the call. From here the `eu.` profiles stay in EU member states (London and Zurich excluded). */
-const BEDROCK_REGION = "eu-central-1";
-
-/**
- * The EU inference profile of each model that has one, from AWS's model cards.
- * Claude Fable has none: it is global only.
- */
-const EU_PROFILES: Readonly<Record<string, string>> = {
-  "claude-opus-5-5": "eu.anthropic.claude-opus-5-5",
-  "claude-opus-5": "eu.anthropic.claude-opus-5",
-  "claude-opus-4-8": "eu.anthropic.claude-opus-4-8",
-  "claude-opus-4-7": "eu.anthropic.claude-opus-4-7",
-  "claude-opus-4-6": "eu.anthropic.claude-opus-4-6-v1",
-  "claude-opus-4-5": "eu.anthropic.claude-opus-4-5-20251101-v1:0",
-  "claude-sonnet-5-5": "eu.anthropic.claude-sonnet-5-5",
-  "claude-sonnet-5": "eu.anthropic.claude-sonnet-5",
-  "claude-sonnet-4-6": "eu.anthropic.claude-sonnet-4-6",
-  "claude-sonnet-4-5": "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
-  "claude-haiku-5-5": "eu.anthropic.claude-haiku-5-5",
-  "claude-haiku-4-5": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
-};
-
 /**
  * A client for `backend` (the organization's, from the provider routing), else for this
  * deployment's backend, or null when it has none.
@@ -126,7 +109,7 @@ export function servedClaudeModels(
 }
 
 /** Every Claude model id Cloud can call on either backend. */
-export const CLAUDE_MODELS: readonly string[] = Object.keys(EU_PROFILES);
+export const CLAUDE_MODELS: readonly string[] = Object.keys(CLAUDE_EU_PROFILES);
 
 /**
  * RC-653, RC-589: the served models that Bedrock has not enabled for this AWS
@@ -162,8 +145,8 @@ function euBedrockClient(options: AnthropicClientOptions): AnthropicClient {
     ...options,
     maxRetries: Math.max(options.maxRetries ?? BEDROCK_MIN_RETRIES, BEDROCK_MIN_RETRIES),
     openTelemetry: false,
-    awsRegion: BEDROCK_REGION,
-    baseURL: `https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com`,
+    awsRegion: CLAUDE_BEDROCK_REGION,
+    baseURL: `https://bedrock-runtime.${CLAUDE_BEDROCK_REGION}.amazonaws.com`,
   });
   const create = async (
     params: Anthropic.MessageCreateParams,
@@ -200,7 +183,7 @@ export function euBedrockProfile(model: string): string {
  * is "not found": the answer call sites already handle for a retired model.
  */
 function euProfile(model: string): string {
-  const profile = EU_PROFILES[model.replace(/-\d{8}$/, "")];
+  const profile = claudeEuProfile(model);
   if (profile) return profile;
   throw new Anthropic.NotFoundError(
     404,
