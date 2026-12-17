@@ -25,11 +25,7 @@ import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import { drainIngestBatches, type IngestQueueStore } from "@/lib/ingest/queue/drain";
 import { ENVELOPE_VERSION, type Envelope } from "@/lib/ingest/queue/envelope";
-import {
-  createKafkaClient,
-  type KafkaClient,
-  type KafkaClientKind,
-} from "@/lib/ingest/queue/kafka/client";
+import type { KafkaClient, KafkaClientKind } from "@/lib/ingest/queue/kafka/client";
 import { type IngestPersistDeps, persistIngestBatch } from "@/lib/ingest/queue/persist";
 import type { EnvelopeHandler, EnvelopeQueue } from "@/lib/ingest/queue/port/envelope-queue";
 import type { RetryPolicy } from "@/lib/ingest/queue/port/settle";
@@ -886,6 +882,9 @@ export function testKafkaClientKind(): KafkaClientKind {
 export async function testKafkaClients(
   brokers: string[],
 ): Promise<{ client: KafkaClient; kafka: Kafka }> {
+  // Loaded here, not at the top: a test that imports this file and checks that no Kafka module
+  // loads (ingest-writer.test.ts) must not load one through it.
+  const { createKafkaClient } = await import("@/lib/ingest/queue/kafka/client");
   const harness = await createKafkaClient({ brokers, security: "plaintext", client: "kafkajs" });
   if (harness.kind !== "kafkajs") throw new Error("the harness is KafkaJS");
   const client = await createKafkaClient({
