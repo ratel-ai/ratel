@@ -343,6 +343,87 @@ test("a card's Approve & publish publishes in the accepting member's name; a fai
   assert.equal(fresh?.status, "open");
 });
 
+test("an approval from before Approve & publish is not left dangling: a new Approve & publish request opens", async () => {
+  const { client, request, reconcile, rows } = await tested();
+  // The old flow: the request was approved, and its publish was a second step.
+  await client.query(
+    "update fix_requests set status = 'resolved', outcome = 'approved', decided_by = 'user-alice', decided_at = now() where id = $1",
+    [request.id],
+  );
+  await client.query(
+    "update agent_cards set status = 'resolved', outcome = 'accepted' where id = $1",
+    [request.card_id],
+  );
+  await reconcile();
+  const open = (
+    await client.query<{ id: string; card_id: string; question: string }>(
+      "select id, card_id, question from fix_requests where status = 'open'",
+    )
+  ).rows;
+  assert.equal(open.length, 1);
+  assert.notEqual(open[0]?.id, request.id);
+  assert.match(String(open[0]?.question), /Approve & publish/);
+  assert.equal((await rows()).live?.version, 1);
+});
+
+test("an open card from before Approve & publish is refused as out of date, and gets a new card", async () => {
+  const { client, request, store, decideDeps, reconcile, rows } = await tested();
+  await client.query(
+    `update agent_cards set action = jsonb_set(action, '{params}', (action->'params') - 'publish') where id = $1`,
+    [request.card_id],
+  );
+  const accepted = await store.resolve(PROJECT, request.card_id, {
+    type: "accept",
+    by: ALICE.id,
+    name: ALICE.name,
+    via: "ui",
+    at: new Date(),
+  });
+  assert.ok(accepted.ok);
+  const result = await decideFixRequest(
+    {
+      projectId: PROJECT,
+      requestId: request.id,
+      outcome: "approved",
+      actor: { id: "project-agent", name: null, projectAgent: true },
+      via: "mcp",
+    },
+    decideDeps(),
+  );
+  assert.ok(!result.ok && result.error === "stale");
+  assert.doesNotMatch(result.message, /publish: true/);
+  await store.finishApply(request.card_id, { ok: false, failure: result.message });
+  assert.equal((await rows()).live?.version, 1);
+  await reconcile();
+  const [fresh] = (
+    await client.query<{ card_id: string; params: Record<string, unknown> }>(
+      "select r.card_id, c.action->'params' as params from fix_requests r join agent_cards c on c.id = r.card_id where r.id = $1",
+      [request.id],
+    )
+  ).rows;
+  assert.notEqual(fresh?.card_id, request.card_id);
+  assert.equal(fresh?.params.publish, true);
+});
+
+test("a fix that cannot be read refuses Approve & publish: nothing goes live unchecked", async () => {
+  const { request, decideDeps, rows } = await tested();
+  const result = await decideFixRequest(
+    {
+      projectId: PROJECT,
+      requestId: request.id,
+      outcome: "approved",
+      publish: true,
+      actor: ALICE,
+      via: "mcp",
+    },
+    { ...decideDeps(), currentKey: async () => null },
+  );
+  assert.ok(!result.ok);
+  const after = await rows();
+  assert.equal(after.live?.version, 1);
+  assert.equal(after.request?.status, "open");
+});
+
 test("a rejection publishes nothing", async () => {
   const { rows, request, decideDeps } = await tested();
   const result = await decideFixRequest(

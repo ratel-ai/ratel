@@ -197,7 +197,13 @@ async function publishCandidate(
 
 /** What approving this proposal publishes: its Catalog prompt's next version. */
 function targetOf(proposal: PromptEditProposalRow): PublishTarget | null {
-  if (proposal.target !== "catalog" || !proposal.promptId || !/^\d+$/.test(proposal.baseVersion)) {
+  // The same rule as `publishTargetOf` (`views/fix-requests/handoff.ts`), on the stored row.
+  if (
+    proposal.target !== "catalog" ||
+    !proposal.promptId ||
+    !proposal.candidateId ||
+    !/^\d+$/.test(proposal.baseVersion)
+  ) {
     return null;
   }
   return {

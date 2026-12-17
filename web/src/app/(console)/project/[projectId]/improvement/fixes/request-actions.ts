@@ -34,7 +34,11 @@ export async function decideFixRequestAction(input: {
         return scope ? { kind: "member", role: scope.role } : null;
       },
     });
-    if (result.ok) revalidatePath(`/project/${input.projectId}/improvement/fixes`);
+    if (result.ok) {
+      revalidatePath(`/project/${input.projectId}/improvement/fixes`);
+      // The request's card on the Overview shows the same decision.
+      revalidatePath(`/project/${input.projectId}`);
+    }
     return result;
   } catch (err) {
     logger.error(

@@ -188,7 +188,9 @@ export function stateOf(
     archived: options.archived ?? false,
     draft,
     evals,
-    approved: decided("approve", "approved"),
+    // A Catalog prompt edit is approved only with its publish: an approval from before Approve &
+    // publish whose candidate is still unpublished (testable) asks again.
+    approved: decided("approve", "approved") && !prompt?.testable,
     handedOff: decided("handoff", "handed_off"),
     shipped: ids.some((id) => facts.shippedFixIds.has(id)),
     measuring: ids.some((id) => facts.measuringFixIds.has(id)),

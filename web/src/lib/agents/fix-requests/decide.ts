@@ -75,7 +75,7 @@ export type DecideDeps = {
   /** Why this actor may not decide the request, or null (`cards/rights.ts`). Absent: allowed. */
   refusal?(request: FixRequestRow): Promise<string | null>;
   /** Publishes a Catalog prompt edit's candidate on its approval (`views/prompt-edits/apply.ts`). */
-  publisher?: CatalogPublisher;
+  publisher: CatalogPublisher;
   /** After the decision: the changed card reaches its Slack message. */
   afterCardChange?(card: Card): Promise<void>;
   now(): Date;
@@ -116,13 +116,15 @@ export async function decideFixRequest(
   const refused = deps.refusal ? await deps.refusal(found) : null;
   if (refused) return { ok: false, error: "forbidden", message: refused };
   const target =
-    input.outcome === "approved" && found.decision === "approve" && deps.publisher
+    input.outcome === "approved" && found.decision === "approve"
       ? await deps.publisher.target(input.projectId, found.fixId)
       : null;
   if (target && input.publish !== true) {
-    return invalid(
-      `Approving this fix publishes ${target.promptName} as v${target.nextVersion}. Approve & publish it (publish: true), or reject it.`,
-    );
+    const message = `Approving this fix publishes ${target.promptName} as v${target.nextVersion}. Use Approve & publish, or reject it.`;
+    // A card posted before Approve & publish: it is out of date, and the reconcile posts a new one.
+    return input.actor.projectAgent
+      ? { ok: false, error: "stale", message: `This card is out of date. ${message}` }
+      : invalid(message);
   }
   if (!target && input.publish === true) {
     return invalid(
@@ -132,6 +134,14 @@ export async function decideFixRequest(
   // A rejection stands on any version: only approve and input need the fix as it is now.
   const currentKey =
     input.outcome === "rejected" ? null : await deps.currentKey(input.projectId, found.fixId);
+  // A publish needs the fix as it is now: with no key read, nothing goes live unchecked.
+  if (target && currentKey === null) {
+    return {
+      ok: false,
+      error: "conflict",
+      message: "The fix could not be read now, so nothing was published. Try again.",
+    };
+  }
 
   const done = await deps.db.transaction(async (tx) => {
     const [row] = await tx
@@ -140,10 +150,7 @@ export async function decideFixRequest(
       .where(eq(fixRequests.id, found.id))
       .for("update");
     if (row?.status !== "open") {
-      const now =
-        target && deps.publisher
-          ? await deps.publisher.target(input.projectId, found.fixId, tx)
-          : null;
+      const now = target ? await deps.publisher.target(input.projectId, found.fixId, tx) : null;
       const published = now?.publishedVersion
         ? { promptId: now.promptId, promptName: now.promptName, version: now.publishedVersion }
         : null;
@@ -210,7 +217,7 @@ export async function decideFixRequest(
     // Approve & publish: the candidate goes live before anything is resolved. A refusal writes
     // nothing; an error rolls the whole decision back.
     let published: PublishedVersion | undefined;
-    if (target && deps.publisher) {
+    if (target) {
       const done = await deps.publisher.publish(tx, {
         projectId: input.projectId,
         fixId: row.fixId,

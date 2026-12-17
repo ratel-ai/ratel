@@ -139,7 +139,11 @@ async function ensureRequest(
   if (!current) {
     const decided = state.history.some(
       (row) =>
-        row.decision === need.decision && row.status === "resolved" && row.fixKey === state.key,
+        row.decision === need.decision &&
+        row.status === "resolved" &&
+        row.fixKey === state.key &&
+        // An approval from before Approve & publish published nothing: it is asked again.
+        !(need.publishes && row.outcome === "approved"),
     );
     if (decided) return false;
     const evidence = evidenceOf(fix, state);
@@ -159,9 +163,11 @@ async function ensureRequest(
     report.opened += 1;
     current = inserted;
   }
-  // A card whose accept failed (a publish refused as stale, say) leaves its request open: the
-  // request gets a new card, so it stays actionable where the person decides.
-  if (current.cardId && !(await cardFailed(deps.db, current.cardId))) return false;
+  // An Approve & publish request whose card failed (a publish refused as stale, say), or whose card
+  // is from before Approve & publish, gets a new card: it stays actionable where the person decides.
+  if (current.cardId && !(need.publishes && (await cardOutOfDate(deps.db, current.cardId)))) {
+    return false;
+  }
   const posted = await deps.cards.post(cardOf(projectId, fix, current, need));
   // Left without a card: the next run posts it. A member can still decide on the fix's panel.
   if (!posted.ok) return false;
@@ -173,12 +179,15 @@ async function ensureRequest(
   return true;
 }
 
-async function cardFailed(db: Db, cardId: string): Promise<boolean> {
+/** A failed card, or an open one whose call does not say that it publishes. */
+async function cardOutOfDate(db: Db, cardId: string): Promise<boolean> {
   const [row] = await db
-    .select({ status: agentCards.status })
+    .select({ status: agentCards.status, action: agentCards.action })
     .from(agentCards)
     .where(eq(agentCards.id, cardId));
-  return row?.status === "failed";
+  if (row?.status === "failed") return true;
+  const params = (row?.action as { params?: Record<string, unknown> } | null)?.params;
+  return row?.status === "open" && params?.publish !== true;
 }
 
 /** Close an open request; false when a person decided it first. Its card expires unless kept. */
