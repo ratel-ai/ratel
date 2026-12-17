@@ -466,7 +466,7 @@ class TopicsSession {
         this.onFailed();
       },
       revoked: (partitions) => {
-        for (const { topic, partition } of partitions) this.endHold(topic, partition);
+        for (const { topic, partition } of partitions) this.releaseHold(topic, partition);
       },
       stopping: () => this.stopping,
     });
@@ -613,7 +613,24 @@ class TopicsSession {
     this.holds.set(`${topic}:${partition}`, timer);
   }
 
-  /** A partition that leaves this consumer is not resumed here: its next owner reads it. */
+  /**
+   * A held partition that leaves this consumer in a rebalance: its pause would outlive the hold if
+   * the rebalance gives it back here, so it is resumed now. Whoever owns it next reads it from its
+   * commit, which is the held message.
+   */
+  private releaseHold(topic: string, partition: number): void {
+    if (!this.holds.has(`${topic}:${partition}`)) return;
+    this.endHold(topic, partition);
+    try {
+      this.consumer.resume([{ topic, partitions: [partition] }]);
+    } catch (error) {
+      logger.warn(
+        { reason: errorReason(error), topic, partition },
+        "resume ingest partition failed",
+      );
+    }
+  }
+
   private endHold(topic: string, partition: number): void {
     const key = `${topic}:${partition}`;
     clearTimeout(this.holds.get(key));
