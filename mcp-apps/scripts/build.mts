@@ -23,6 +23,7 @@ import { build, type Plugin } from "esbuild";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
 import subsetFont from "subset-font";
+import { MAP_ATLASES } from "@/lib/mcp/apps/map-atlases";
 import type { McpAppView } from "@/lib/mcp/apps/types";
 import type { ViewBindings } from "../shell/types";
 
@@ -94,6 +95,36 @@ const browserConfig: Plugin = {
   },
 };
 
+/**
+ * The console's map atlases (us-atlas, world-atlas, ~220 KB), which its GeographyChart loads with
+ * `await import(...)` in a chunk of their own: a view has no chunks, so each atlas becomes a module
+ * whose import waits for the shapes read through the app-only get_map_shapes (shell/map-shapes.ts),
+ * when a map is first drawn. The module exports `then`, so the namespace `import()` resolves to is a
+ * thenable and the import settles with `{ default: shapes }`, what the chart reads.
+ */
+const MAP_MODULES = new Map<string, string>(Object.entries(MAP_ATLASES).map(([map, atlas]) => [atlas.module, map]));
+
+const mapShapes: Plugin = {
+  name: "map-shapes",
+  setup(build) {
+    build.onResolve({ filter: /^(us-atlas|world-atlas)\// }, (args) => {
+      const map = MAP_MODULES.get(args.path);
+      if (!map) throw new Error(`${args.path}: a view reads map shapes through get_map_shapes; add it to MAP_ATLASES (web/src/lib/mcp/apps/map-atlases.ts)`);
+      return { path: map, namespace: "map-shapes" };
+    });
+    build.onLoad({ filter: /.*/, namespace: "map-shapes" }, (args) => ({
+      contents: [
+        `import { mapShapes } from ${JSON.stringify(path.join(SHELL, "map-shapes.ts"))};`,
+        "export function then(resolve, reject) {",
+        `  mapShapes(${JSON.stringify(args.path)}).then((shapes) => resolve({ default: shapes }), reject);`,
+        "}",
+      ].join("\n"),
+      loader: "js",
+      resolveDir: SHELL,
+    }));
+  },
+};
+
 const consoleOnly: Plugin = {
   name: "console-only-shims",
   setup(build) {
@@ -128,6 +159,9 @@ const staticSelection: Plugin = {
  * The script, as one minified IIFE, and the plain CSS its modules import
  * (a DS component may import a stylesheet, as the dot loader does).
  */
+/** PROTOTYPE: the views' React, Preact's compat layer unless RATEL_VIEW_RUNTIME=react. */
+const PREACT = process.env.RATEL_VIEW_RUNTIME !== "react";
+
 export async function bundleScript(entry: string): Promise<{ script: string; importedCss: string; sources: string[] }> {
   const result = await build({
     entryPoints: [entry],
@@ -148,12 +182,16 @@ export async function bundleScript(entry: string): Promise<{ script: string; imp
       "next/dynamic": path.join(SHELL, "shims", "next-dynamic.tsx"),
       // Owned (ADR-0004): a view parses nothing and hashes nothing.
       zod: path.join(SHELL, "shims", "zod.ts"),
+      // PROTOTYPE (RATEL_VIEW_RUNTIME=react to compare): a view runs on Preact through its React
+      // compat layer, ~15 KB instead of react-dom's ~210 KB. Aliases resolve from mcp-apps, so the
+      // console's components and motion import it too.
+      ...(PREACT ? { react: "preact/compat", "react-dom": "preact/compat" } : {}),
       "node:crypto": path.join(SHELL, "shims", "node-crypto.ts"),
     },
     // Owned (ADR-0004): a view's frame has no `process`; code that reads NODE_ENV (a framework
     // exception to web/src/config.ts) reads production, and any other read an empty object.
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
-    plugins: [browserConfig, consoleOnly, staticSelection, serverActions],
+    plugins: [browserConfig, consoleOnly, staticSelection, serverActions, mapShapes],
     metafile: true,
     logLevel: "silent",
   });

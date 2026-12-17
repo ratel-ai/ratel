@@ -312,8 +312,11 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
           auth: deps.auth,
           projectOwner: deps.projectOwner,
           onOutcome: deps.onOutcome,
-          // A view's own reads only for a client that shows views (lib/mcp/apps/client-views.ts).
-          forView: shownAsViews && deps.apps?.boundTool(operation.id) !== undefined,
+          // A view's own reads only for a client that shows views (lib/mcp/apps/client-views.ts); an
+          // app-only tool is only ever called by a view.
+          forView:
+            shownAsViews &&
+            (operation.appOnly === true || deps.apps?.boundTool(operation.id) !== undefined),
         });
         return asToolResult(
           result,
@@ -337,7 +340,9 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
 /** PROTOTYPE: the `show` tool (lib/mcp/show/show.ts): each block read through dispatch, as the caller. */
 function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void {
   const stages = deps.stages;
-  const params = stages ? showParams.extend({ stage: STAGE_SHOW_PARAM, stageId: STAGE_CONTINUE_PARAM }) : showParams;
+  const params = stages
+    ? showParams.extend({ stage: STAGE_SHOW_PARAM, stageId: STAGE_CONTINUE_PARAM })
+    : showParams;
   const projectOf = (given: string | undefined) =>
     given ?? (deps.auth as { projectId?: string }).projectId ?? "";
   const callerFor =
@@ -366,13 +371,21 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
       const projectId = projectOf(parsed.data.projectId);
       const continued = stages ? (parsed.data as { stageId?: string }).stageId : undefined;
       if (continued && !stages?.get(continued, projectId)) return noStage(continued);
-      const asStage = stages !== undefined && ((parsed.data as { stage?: boolean }).stage === true || continued !== undefined);
+      const asStage =
+        stages !== undefined &&
+        ((parsed.data as { stage?: boolean }).stage === true || continued !== undefined);
       return withBlockErrors(async () => {
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
-        const content = { title: parsed.data.title ?? null, blocks: outcome.blocks, lines: outcome.lines };
+        const content = {
+          title: parsed.data.title ?? null,
+          blocks: outcome.blocks,
+          lines: outcome.lines,
+        };
         // Each card is a stage (a fullscreen host can pin any card); only stage:true says so to the model.
         // With stageId, the new card continues that stage: its next version, drawn anew in the chat.
-        const stage = continued ? (stages?.redraw(continued, projectId, content) ?? undefined) : stages?.open(projectId, content);
+        const stage = continued
+          ? (stages?.redraw(continued, projectId, content) ?? undefined)
+          : stages?.open(projectId, content);
         const body = {
           ok: true,
           data: {
@@ -483,7 +496,9 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
       stages.seen(
         stage,
         parsed.data.shownAs,
-        parsed.data.viewId ? { viewId: parsed.data.viewId, inView: parsed.data.inView ?? true } : undefined,
+        parsed.data.viewId
+          ? { viewId: parsed.data.viewId, inView: parsed.data.inView ?? true }
+          : undefined,
       );
       const changed = stage.version > (parsed.data.since ?? 0);
       return {

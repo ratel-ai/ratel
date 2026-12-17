@@ -328,7 +328,15 @@ async function mountCard(request: Request, result: CallToolResult): Promise<void
   await bridge.connect(new PostMessageTransport(iframe.contentWindow!, iframe.contentWindow!));
   // ?slow=N: the view's morph timings N times longer, to look at its frames.
   const slow = Number(new URLSearchParams(location.search).get("slow") ?? "");
-  iframe.srcdoc = slow > 1 ? config.html.replace("<head>", `<head><script>window.__RATEL_SLOW=${slow}</script>`) : config.html;
+  // ?probe: the view logs where each unit is, every 50 ms when it changed (devtools console).
+  const probe = new URLSearchParams(location.search).has("probe")
+    ? `<script>let last="";const t0=performance.now();setInterval(()=>{const units=[...document.querySelectorAll("[data-unit]")].map(e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return e.dataset.unit+" y"+Math.round(r.top)+" h"+Math.round(r.height)+" o"+(+s.opacity).toFixed(2)+(s.position==="absolute"?" abs":"")+(s.transform==="none"?"":" "+s.transform.slice(0,44))}).join(" | ");if(units!==last){last=units;parent.postMessage({probe:Math.round(performance.now()-t0)+"ms | "+units},"*")}},50)</script>`
+    : "";
+  const head = `${slow > 1 ? `<script>window.__RATEL_SLOW=${slow}</script>` : ""}${probe}`;
+  iframe.srcdoc = head ? config.html.replace("<head>", `<head>${head}`) : config.html;
+  addEventListener("message", (event) => {
+    if (event.data?.probe) console.log("[probe]", event.data.probe);
+  });
 }
 
 /**

@@ -12,6 +12,7 @@
 import { z } from "../../web/node_modules/zod/index.js";
 import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
 import { buildRegistry, defineOperation, type McpOperation } from "@/lib/mcp/registry";
+import { mapShapesOperations } from "@/lib/mcp/operations/map-shapes";
 import { createRatelMcpServer } from "@/lib/mcp/server";
 import { StageStore } from "@/lib/mcp/show/stage";
 import type { MetricQuery } from "@/lib/contracts/query";
@@ -163,6 +164,8 @@ const DASHBOARD_LAYOUTS: Record<string, { x: number; y: number; w: number; h: nu
 const RUN_ID = "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e";
 
 export const operations: McpOperation[] = [
+  // A view's map shapes, as the real server reads them.
+  ...mapShapesOperations(),
   defineOperation({
     id: "query_monitoring",
     domain: "observability",

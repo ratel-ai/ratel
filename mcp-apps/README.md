@@ -17,6 +17,7 @@ mcp-apps/
 │   │                   unsupported tools/call, open-link, message
 │   ├── state.ts        the view's states as a reducer (connecting, partial, waiting,
 │   │                   ready, error, cancelled) over Ratel's result envelope
+│   ├── map-shapes.ts   a map's shapes, read through the app-only get_map_shapes when drawn
 │   ├── view-frame.tsx  skeleton, error and cancelled rendered the DS way
 │   ├── view.css        web/src/app/globals.css + the light set of the --ds-* tokens
 │   │                   (ee/src left out of its class scan)
@@ -123,11 +124,20 @@ that passes the text only gets a table of one line per widget. `query_monitoring
 shows two to four results side by side, and Open in Ratel opens the same in Explore. A widget with a
 group-by is a list of its values, each with its traces and its numbers in one line
 (`groups-table.tsx`): one small chart per value does not fit a cell of a view. Clusters are a table with a link to
-the console: the Intents map's drawings bring about 150 KB. The view is 733 KB:
-the map's shapes are about 210 KB of it.
+the console: the Intents map's drawings bring about 150 KB. The view is 395 KB.
 
 The overview view draws the dashboard widgets that are on an Overview with the same bodies, and the
-same table for clusters. It is 787 KB for that reason, now the largest one.
+same table for clusters (469 KB).
+
+A map's shapes (`us-atlas`, `world-atlas`, about 220 KB) are not in any view. The console's
+`GeographyChart` loads them with `import()`, in a chunk of their own; the build swaps each atlas for
+a module whose import waits for `get_map_shapes`, an app-only tool that returns the shapes in
+`_meta` (`scripts/build.mts`, `shell/map-shapes.ts`, `web/src/lib/mcp/apps/map-atlases.ts`). A view
+reads a map once, the first time it draws it.
+
+PROTOTYPE: the views run on Preact (`preact/compat`, about 15 KB) instead of react-dom (about
+210 KB): `scripts/build.mts` aliases `react` and `react-dom`. `RATEL_VIEW_RUNTIME=react` builds them
+on React, to compare.
 
 `shell/shims/zod.ts` and `node-crypto.ts` stand in for `zod` and `node:crypto` in every view: the
 console's modules declare schemas as they load, and a view parses nothing.

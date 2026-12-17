@@ -31,6 +31,7 @@ import {
   loopEvalSetWriteOperations,
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
+import { mapShapesOperations } from "@/lib/mcp/operations/map-shapes";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { memberOperations } from "@/lib/mcp/operations/members";
 import { agentDraftOperations } from "@/lib/mcp/operations/monitoring/agent-drafts";
@@ -202,6 +203,7 @@ export function assembleOperations(
     ...askOperations(),
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
+    ...mapShapesOperations(),
     ...propertyReadOperations(),
     ...attributeMappingReadOperations(),
     ...writeOperations(),

@@ -30,6 +30,10 @@ resources/list against `../__fixtures__/flag-off-protocol.json`.
 - **Clients** (`client-views.ts`): the server is stateless, so whether a client
   shows views travels in the session id issued at its `initialize`
   (`ratel-views-<uuid>`), or in the capabilities a request carries.
+- **Map shapes** (`map-atlases.ts`): the atlases a map draws are not in the views' HTML. A view reads
+  one through the app-only `get_map_shapes` (`../operations/map-shapes.ts`) when it first draws a
+  map; the shapes come in the result's `_meta`, as an app-only tool's result always does for a
+  client that shows views.
 
 ## How a view receives its binding config
 

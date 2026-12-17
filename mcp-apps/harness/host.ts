@@ -7,6 +7,9 @@
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { MAP_ATLASES, type MapName } from "@/lib/mcp/apps/map-atlases";
+import { VIEW_META_KEY } from "@/lib/mcp/apps/types";
+import { MAP_SHAPES_TOOL } from "../shell/map-shapes";
 import type { ViewFixture } from "../shell/types";
 
 export interface HarnessFrame {
@@ -101,6 +104,21 @@ async function mountFrame(
         structuredContent: { ok: false, error: "invalid_params", message },
       } as CallToolResult;
     }
+    // A map's shapes, as the server's get_map_shapes answers them (lib/mcp/operations/map-shapes.ts).
+    if (params.name === MAP_SHAPES_TOOL) {
+      const map = MAP_ATLASES[params.arguments?.map as MapName];
+      if (map)
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ ok: true, data: { map: params.arguments?.map } }),
+            },
+          ],
+          structuredContent: { ok: true, data: { map: params.arguments?.map } },
+          _meta: { [VIEW_META_KEY]: (await map.load()).default },
+        } as CallToolResult;
+    }
     const answer = fixture.calls?.[params.name];
     return (answer ?? {
       isError: true,
@@ -145,7 +163,9 @@ async function mountFrame(
       ...hostContext,
       displayMode: mode,
       containerDimensions:
-        mode === "fullscreen" ? { height: FULLSCREEN_HEIGHT } : { maxHeight: config.maxHeight ?? 4000 },
+        mode === "fullscreen"
+          ? { height: FULLSCREEN_HEIGHT }
+          : { maxHeight: config.maxHeight ?? 4000 },
     };
     bridge.setHostContext(hostContext);
     return { mode };

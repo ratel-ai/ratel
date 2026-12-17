@@ -28,6 +28,7 @@ import {
 } from "./host-adapt";
 import { type Channel, HostClient, windowChannel } from "./host-client";
 import { consoleUrl, openExternal, setLinkOpener, webUrl } from "./links";
+import { connectMapShapes } from "./map-shapes";
 import {
   initialViewState,
   inputProject,
@@ -185,6 +186,14 @@ export function RatelViewProvider({
         });
         setLinkOpener((url) => void openThroughHost(client, url));
         stopResize = client.autoResize();
+        // A map's shapes are read once a map is drawn (map-shapes.ts), through this connection.
+        connectMapShapes(async (tool, args) => {
+          try {
+            return readToolResult(await client.callServerTool({ name: tool, arguments: args }));
+          } catch (cause) {
+            return { ok: false, error: toolCallFailure(cause) };
+          }
+        });
         setApp(client);
       })
       .catch((cause: unknown) => {

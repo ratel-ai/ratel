@@ -20,7 +20,8 @@ import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { DataTable } from "@ratel/design-system/data-table";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, type AnimationPlaybackControls, animate, domMax, LayoutGroup, LazyMotion, MotionConfig, m, type Transition } from "motion/react";
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { matchUnits, type UnitId } from "./morph";
 import { KIND_DOT } from "@/components/console/traces/kind";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
@@ -77,19 +78,32 @@ function reducedMotion(): boolean {
 const EASE_OUT = "cubic-bezier(0.2, 0.7, 0.2, 1)";
 /** PROTOTYPE (harness ?slow=N): every timing of a change N times longer, to look at its frames. */
 const SLOW = typeof window === "undefined" ? 1 : Math.max(1, Number((window as { __RATEL_SLOW?: number }).__RATEL_SLOW ?? 1) || 1);
-/** One timing family for a change of a live card: units move, figures count, the card's height follows. */
-const TWEEN_MS = 260 * SLOW;
+/**
+ * One timing family for a change of a live card: units move and resize, rows slide, figures count
+ * and the card's height follows on the same critically damped spring, so a newer version picks
+ * each of them up with its speed.
+ */
+const MOVE: Transition = { type: "spring", visualDuration: 0.3 * SLOW, bounce: 0 };
+const TWEEN_MS = 300 * SLOW;
 /** A unit or a row that leaves fades out at once, out of the layout. */
+const EXIT: Transition = { duration: 0.14 * SLOW, ease: "easeOut" };
 const EXIT_MS = 140 * SLOW;
-/** A new unit or row fades in once the matched ones are mostly in place. */
-const ENTER_AT_MS = 110 * SLOW;
-const ENTER_MS = 180 * SLOW;
+/**
+ * A new unit or row fades in as the old ones finish leaving (two states never crossfade in one
+ * place), under the units that move: a moving unit carries the card's own background over it, so
+ * nothing shows through while it passes. Ends with the moves, ~300 ms.
+ */
+const ENTER_AT = 0.11 * SLOW;
+const ENTER: Transition = { duration: 0.18 * SLOW, ease: [0.2, 0.7, 0.2, 1] };
 /** The wash on a changed unit, with reduced motion. */
 const MARK_MS = 1200;
 
+/** True inside a live card: its blocks morph between versions. */
+const LiveCard = createContext(false);
+
 /**
- * Numbers that move to their new values over 200 ms instead of jumping; the first values are drawn
- * as they are. A change of length or of which values are missing swaps at once.
+ * Numbers that move to their new values on the card's spring instead of jumping; the first values
+ * are drawn as they are. A change of length or of which values are missing swaps at once.
  */
 function useTweened(target: (number | null)[]): (number | null)[] {
   const [shown, setShown] = useState(target);
@@ -103,18 +117,15 @@ function useTweened(target: (number | null)[]): (number | null)[] {
       setShown(target);
       return;
     }
-    const start = performance.now();
-    let frame = 0;
-    const step = (now: number) => {
-      const k = Math.min(1, (now - start) / TWEEN_MS);
-      const eased = 1 - (1 - k) ** 3;
-      const next = target.map((value, i) => (value === null ? null : (from[i] as number) + (value - (from[i] as number)) * eased));
-      current.current = next;
-      setShown(next);
-      if (k < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    const run = animate(0, 1, {
+      ...MOVE,
+      onUpdate: (k) => {
+        const next = target.map((value, i) => (value === null ? null : (from[i] as number) + (value - (from[i] as number)) * k));
+        current.current = next;
+        setShown(next);
+      },
+    });
+    return () => run.stop();
   }, [key]);
   return shown;
 }
@@ -127,8 +138,9 @@ function Tween({ value, unit }: { value: number | null; unit: Unit }) {
 }
 
 /**
- * Animates its own height when its content grows or shrinks (220 ms), so the card does not jump
- * between two versions. The content inside keeps its natural height, which the card measures.
+ * Animates its own height when its content grows or shrinks, on the card's spring, so the frame
+ * the host sizes from it follows the units instead of jumping. The content keeps its natural
+ * height, which the card measures.
  */
 function Morph({ children, active }: { children: ReactNode; active: boolean }) {
   const outer = useRef<HTMLDivElement>(null);
@@ -138,30 +150,35 @@ function Morph({ children, active }: { children: ReactNode; active: boolean }) {
     const content = inner.current;
     if (!active || !box || !content) return;
     let last = content.offsetHeight;
-    let running: Animation | null = null;
+    let running: AnimationPlaybackControls | null = null;
     const observer = new ResizeObserver(() => {
       const height = content.offsetHeight;
       if (Math.abs(height - last) < 2) return;
       // A change during an animation starts from where the box is now, not from the old height.
       const from = running ? box.getBoundingClientRect().height : last;
-      running?.cancel();
+      running?.stop();
       running = null;
       last = height;
-      if (reducedMotion()) return;
-      // Clipped only while it shrinks: growing content enters faded, so nothing shows outside.
+      if (reducedMotion()) {
+        box.style.height = "";
+        return;
+      }
+      // Clipped only while it shrinks: growing content is revealed by its own unit.
       box.style.overflow = height < from ? "clip" : "";
-      const run = box.animate([{ height: `${from}px` }, { height: `${height}px` }], { duration: TWEEN_MS, easing: EASE_OUT });
+      const run = animate(box, { height: [`${from}px`, `${height}px`] }, MOVE);
       running = run;
-      run.onfinish = () => {
+      void run.then(() => {
         if (running !== run) return;
         running = null;
+        box.style.height = "";
         box.style.overflow = "";
-      };
+      });
     });
     observer.observe(content);
     return () => {
       observer.disconnect();
-      running?.cancel();
+      running?.stop();
+      box.style.height = "";
       box.style.overflow = "";
     };
   }, [active]);
@@ -383,7 +400,113 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
 
 type TableBlock = Extract<ShownBlock, { kind: "table" }>;
 
+/** A table's rows by their first cell (DataTable keys them the same way), and where each one is. */
+function rowsOf(table: Element): Map<string, { row: HTMLTableRowElement; y: number }> {
+  const base = table.getBoundingClientRect();
+  const seen = new Map<string, number>();
+  const rows = new Map<string, { row: HTMLTableRowElement; y: number }>();
+  for (const row of table.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
+    const name = row.cells[0]?.textContent ?? "";
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    rows.set(n ? `${name}#${n}` : name, { row, y: row.getBoundingClientRect().top - base.top });
+  }
+  return rows;
+}
+
+/** The table as it was on screen just before a new version, and a copy of it for the rows that leave. */
+interface TableShot {
+  rows: Map<string, number>;
+  header: string;
+  copy: HTMLTableElement;
+  top: number;
+  left: number;
+}
+
+/**
+ * The rows of a live card's table between two versions (DataTable draws them, so motion's layout
+ * cannot reach them): a row that stays slides from where it was, a new one fades in once the rest
+ * has mostly moved, and a copy of the old table, with only the rows that left, fades out over it.
+ * A newer version stops them where they are and starts from there.
+ */
+function useRowMotion(box: React.RefObject<HTMLDivElement | null>, signature: string, live: boolean) {
+  const measured = useRef<string | null>(null);
+  const shot = useRef<TableShot | null>(null);
+  const running = useRef<AnimationPlaybackControls[]>([]);
+  const ghost = useRef<HTMLElement | null>(null);
+  const table = box.current?.querySelector("table");
+  if (live && table && measured.current !== null && measured.current !== signature) {
+    const base = box.current?.getBoundingClientRect();
+    const at = table.getBoundingClientRect();
+    shot.current = {
+      rows: new Map([...rowsOf(table)].map(([name, { y }]) => [name, y])),
+      header: table.tHead?.textContent ?? "",
+      copy: table.cloneNode(true) as HTMLTableElement,
+      top: at.top - (base?.top ?? 0),
+      left: at.left - (base?.left ?? 0),
+    };
+  }
+  useLayoutEffect(() => {
+    const before = shot.current;
+    shot.current = null;
+    const first = measured.current === null;
+    measured.current = signature;
+    const shown = box.current?.querySelector("table");
+    if (first || !before || !shown || !box.current) return;
+    for (const run of running.current) run.stop();
+    running.current = [];
+    ghost.current?.remove();
+    ghost.current = null;
+    if (reducedMotion()) return;
+    const rows = rowsOf(shown);
+    for (const { row } of rows.values()) row.style.transform = "";
+    const now = rowsOf(shown);
+    let fresh = 0;
+    for (const [name, { row, y }] of now) {
+      const was = before.rows.get(name);
+      if (was === undefined)
+        {
+        // Hidden until its turn: an animation's delay does not hold its first frame.
+        row.style.opacity = "0";
+        running.current.push(animate(row, { opacity: [0, 1] }, { ...ENTER, delay: ENTER_AT + Math.min(fresh++, 6) * 0.02 * SLOW }));
+      }
+      else if (Math.abs(was - y) > 0.5) running.current.push(animate(row, { y: [was - y, 0] }, MOVE));
+    }
+    const header = shown.tHead?.textContent ?? "";
+    if (header !== before.header && shown.tHead) {
+      shown.tHead.style.opacity = "0";
+      running.current.push(animate(shown.tHead, { opacity: [0, 1] }, { ...ENTER, delay: ENTER_AT }));
+    }
+    const gone = [...before.rows.keys()].some((name) => !now.has(name));
+    if (!gone && header === before.header) return;
+    // The copy keeps only what left: its rows that stay are hidden, as is a header that stays.
+    const copy = before.copy;
+    for (const [name, { row }] of rowsOf(copy)) if (now.has(name)) row.style.visibility = "hidden";
+    if (header === before.header && copy.tHead) copy.tHead.style.visibility = "hidden";
+    Object.assign(copy.style, { position: "absolute", top: `${before.top}px`, left: `${before.left}px`, width: `${shown.offsetWidth}px`, margin: "0", pointerEvents: "none", zIndex: "-1" });
+    copy.setAttribute("aria-hidden", "true");
+    copy.inert = true;
+    box.current.appendChild(copy);
+    ghost.current = copy;
+    const run = animate(copy, { opacity: [1, 0] }, EXIT);
+    running.current.push(run);
+    void run.then(() => {
+      copy.remove();
+      if (ghost.current === copy) ghost.current = null;
+    });
+  }, [signature, live]);
+  useEffect(
+    () => () => {
+      for (const run of running.current) run.stop();
+      ghost.current?.remove();
+    },
+    [],
+  );
+}
+
 function Table({ block, onMore }: { block: TableBlock; onMore?: () => void }) {
+  const live = useContext(LiveCard);
+  const box = useRef<HTMLDivElement>(null);
   const seen = new Map<string, number>();
   const rows = block.rows.map((cells, index) => {
     const name = String(cells[0] ?? index);
@@ -391,8 +514,9 @@ function Table({ block, onMore }: { block: TableBlock; onMore?: () => void }) {
     seen.set(name, n + 1);
     return { index, cells, key: n ? `${name}#${n}` : name };
   });
+  useRowMotion(box, `${block.columns.map((column) => column.name).join("|")}\u0000${rows.map((row) => row.key).join("|")}`, live);
   return (
-    <div>
+    <div ref={box} className="relative isolate">
       <DataTable
         caption={block.title}
         density="compact"
@@ -716,201 +840,58 @@ function useUnitKeys(units: Unit2[]): { keys: string[]; ids: UnitId[]; commit: (
   return { keys, ids, commit };
 }
 
-interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-function boxOf(node: Element, base: DOMRect): Box {
-  const rect = node.getBoundingClientRect();
-  return { x: rect.left - base.left, y: rect.top - base.top, w: rect.width, h: rect.height };
-}
-
-/** A table's rows by their first cell, where they are in the table. */
-function rowsOf(table: Element): Map<string, { row: HTMLTableRowElement; y: number }> {
-  const base = table.getBoundingClientRect();
-  const seen = new Map<string, number>();
-  const rows = new Map<string, { row: HTMLTableRowElement; y: number }>();
-  for (const row of table.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
-    const name = row.cells[0]?.textContent ?? "";
-    const n = seen.get(name) ?? 0;
-    seen.set(name, n + 1);
-    rows.set(n ? `${name}#${n}` : name, { row, y: row.getBoundingClientRect().top - base.top });
-  }
-  return rows;
-}
-
-/** The card as it looked just before a new version: where each unit was, and copies of what may leave. */
-interface Snapshot {
-  boxes: Map<string, Box>;
-  leaving: Map<string, { copy: HTMLElement; box: Box }>;
-  tables: Map<string, { copy: HTMLElement; box: Box; rows: Map<string, number>; header: string }>;
-  signatures: Map<string, string>;
-}
-
-function snapshotOf(root: HTMLElement, nodes: Map<string, HTMLElement>, next: Set<string>, signatures: Map<string, string>): Snapshot {
-  const base = root.getBoundingClientRect();
-  const snapshot: Snapshot = { boxes: new Map(), leaving: new Map(), tables: new Map(), signatures };
-  for (const [key, node] of nodes) {
-    const box = boxOf(node, base);
-    if (!next.has(key)) {
-      snapshot.leaving.set(key, { copy: node.cloneNode(true) as HTMLElement, box });
-      continue;
-    }
-    snapshot.boxes.set(key, box);
-    const table = node.querySelector("table");
-    if (table)
-      snapshot.tables.set(key, {
-        copy: table.cloneNode(true) as HTMLElement,
-        box: boxOf(table, node.getBoundingClientRect()),
-        rows: new Map([...rowsOf(table)].map(([name, { y }]) => [name, y])),
-        header: table.tHead?.textContent ?? "",
-      });
-  }
-  return snapshot;
-}
-
-/** A copy laid over the card where the original was, out of the layout, fading out. */
-function fadeCopy(copy: HTMLElement, box: Box, parent: HTMLElement, ghosts: Set<HTMLElement>, under = false): void {
-  Object.assign(copy.style, {
-    position: "absolute",
-    left: `${box.x}px`,
-    top: `${box.y}px`,
-    width: `${box.w}px`,
-    height: `${box.h}px`,
-    margin: "0",
-    pointerEvents: "none",
-    animation: "none",
-    transform: "none",
-    clipPath: "none",
-    // A unit that leaves fades under the units that move through its place.
-    zIndex: under ? "-1" : "",
-  });
-  copy.setAttribute("aria-hidden", "true");
-  copy.inert = true;
-  parent.appendChild(copy);
-  ghosts.add(copy);
-  const run = copy.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(0.98)" }], { duration: EXIT_MS, easing: "ease-out", fill: "forwards" });
-  run.onfinish = () => {
-    copy.remove();
-    ghosts.delete(copy);
-  };
+/**
+ * Between two versions of a live card, a shared-element morph on motion's layout animations: a
+ * unit that stays (matched by useUnitKeys) moves and resizes from where it was, its content held at
+ * its own size while the unit's clip reveals or hides the difference; its figures count and its
+ * table's rows slide (useRowMotion). A unit that leaves is taken out of the layout at once
+ * (popLayout) and fades while the rest closes the gap; a new one fades in as the rest lands. A newer
+ * version starts each of them from where it is. With reduced motion (MotionConfig "user"): no
+ * movement, the new version at once, and changed units get a short wash.
+ */
+function useWash(keys: string[], signatures: string[], live: boolean): Set<string> {
+  const before = useRef<Map<string, string> | null>(null);
+  const [washed, setWashed] = useState<Set<string>>(new Set());
+  const signature = keys.map((key, at) => `${key}\u0001${signatures[at]}`).join("\u0000");
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = new Map(keys.map((key, at) => [key, signatures[at]]));
+    if (!live || !was || !reducedMotion()) return;
+    const changed = new Set(keys.filter((key, at) => was.has(key) && was.get(key) !== signatures[at]));
+    if (changed.size === 0) return;
+    setWashed(changed);
+    const timer = setTimeout(() => setWashed(new Set()), MARK_MS);
+    return () => clearTimeout(timer);
+  }, [signature, live]);
+  return washed;
 }
 
 /**
- * Between two versions of a live card, a shared-element morph: a unit that stays (same kind) moves
- * and grows from where it was, its figures count and its lines move; its table's rows slide, new
- * rows fade in and old rows fade out. Units that leave fade out of the layout at once; new ones
- * fade in as the rest lands. All in ~300 ms, and a newer version starts from where things are.
- * With reduced motion: the new version at once, and changed units get a short wash.
+ * Keys that arrived in this version, in order: each new unit waits a little longer than the one
+ * before, and stays under the units that move until the morph is over (the card re-renders on every
+ * poll meanwhile, so this outlives the render that saw it arrive).
  */
-function useCardMorph(keys: string[], signatures: string[], live: boolean) {
-  const nodes = useRef(new Map<string, HTMLElement>());
-  const root = useRef<HTMLDivElement>(null);
-  const measured = useRef<string | null>(null);
-  const snapshot = useRef<Snapshot | null>(null);
-  const running = useRef(new Set<Animation>());
-  const ghosts = useRef(new Set<HTMLElement>());
-  const [washed, setWashed] = useState<Set<string>>(new Set());
-  const signature = keys.map((key, at) => `${key}\u0001${signatures[at]}`).join("\u0000");
-  // Read the card as it is on screen before React changes it (mid-animation too).
-  if (live && root.current && measured.current !== null && measured.current !== signature)
-    snapshot.current = snapshotOf(root.current, nodes.current, new Set(keys), new Map(keys.map((key, at) => [key, signatures[at]])));
+function useArrivals(keys: string[]): Map<string, number> {
+  const known = useRef<Set<string> | null>(null);
+  const held = useRef(new Map<string, number>());
+  const [, settle] = useState(0);
+  if (known.current) {
+    let n = 0;
+    for (const key of keys) if (!known.current.has(key) && !held.current.has(key)) held.current.set(key, n++);
+  }
   useLayoutEffect(() => {
-    const before = snapshot.current;
-    snapshot.current = null;
-    const first = measured.current === null;
-    measured.current = signature;
-    const card = root.current;
-    if (first || !before || !card) return;
-    // A newer version interrupts: the old moves stop where they are; they were measured there.
-    for (const run of running.current) run.cancel();
-    running.current.clear();
-    for (const ghost of ghosts.current) ghost.remove();
-    ghosts.current.clear();
-    if (reducedMotion()) {
-      const changed = new Set(keys.filter((key, at) => before.signatures.has(key) && before.signatures.get(key) !== signatures[at]));
-      setWashed(changed);
-      const timer = setTimeout(() => setWashed(new Set()), MARK_MS);
-      return () => clearTimeout(timer);
-    }
-    const play = (node: Element, frames: Keyframe[], options: KeyframeAnimationOptions) => {
-      const run = node.animate(frames, { easing: EASE_OUT, ...options });
-      running.current.add(run);
-      const done = () => running.current.delete(run);
-      run.onfinish = done;
-      run.oncancel = done;
-      return run;
-    };
-    const base = card.getBoundingClientRect();
-    let entering = 0;
-    keys.forEach((key) => {
-      const node = nodes.current.get(key);
-      if (!node) return;
-      const from = before.boxes.get(key);
-      if (!from) {
-        // A new unit: in after the matched ones are mostly in place.
-        play(node, [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], {
-          duration: ENTER_MS,
-          delay: ENTER_AT_MS + Math.min(entering++, 3) * 40 * SLOW,
-          fill: "backwards",
-        });
-        return;
-      }
-      // A unit that stays: from its old place, its new height revealed as the card grows (the
-      // clip does not move the layout, so the units below land with it).
-      const to = boxOf(node, base);
-      const grow = Math.max(0, to.h - from.h);
-      if (Math.abs(from.x - to.x) > 0.5 || Math.abs(from.y - to.y) > 0.5 || grow > 0.5)
-        play(
-          node,
-          [
-            { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)`, clipPath: `inset(0 0 ${grow}px 0)` },
-            { transform: "none", clipPath: "inset(0 0 0 0)" },
-          ],
-          { duration: TWEEN_MS },
-        );
-      const table = before.tables.get(key);
-      const shown = node.querySelector("table");
-      if (!table || !shown) return;
-      // Its rows: the ones that stay slide, new ones fade in, old ones fade out where they were.
-      const rows = rowsOf(shown);
-      let fresh = 0;
-      for (const [name, { row, y }] of rows) {
-        const was = table.rows.get(name);
-        if (was === undefined)
-          play(row, [{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_MS, delay: (60 + Math.min(fresh++, 6) * 20) * SLOW, fill: "backwards" });
-        else if (Math.abs(was - y) > 0.5) play(row, [{ transform: `translateY(${was - y}px)` }, { transform: "none" }], { duration: TWEEN_MS });
-      }
-      const header = shown.tHead?.textContent ?? "";
-      const gone = [...table.rows.keys()].some((name) => !rows.has(name));
-      if (!gone && header === table.header) return;
-      if (header !== table.header && shown.tHead) play(shown.tHead, [{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_MS, delay: 60 * SLOW, fill: "backwards" });
-      // The copy keeps only what left: its rows that stay are hidden, as is a header that stays.
-      const copied = rowsOf(table.copy);
-      for (const [name, { row }] of copied) if (rows.has(name)) row.style.visibility = "hidden";
-      if (header === table.header && table.copy instanceof HTMLTableElement && table.copy.tHead) table.copy.tHead.style.visibility = "hidden";
-      node.style.position = "relative";
-      fadeCopy(table.copy, table.box, node, ghosts.current);
-    });
-    // Units that left: out of the layout at once, so the rest closes the gap while they fade.
-    for (const { copy, box } of before.leaving.values()) fadeCopy(copy, box, card, ghosts.current, true);
-  }, [signature, live]);
-  useEffect(
-    () => () => {
-      for (const run of running.current) run.cancel();
-      for (const ghost of ghosts.current) ghost.remove();
-    },
-    [],
-  );
-  const ref = (key: string) => (node: HTMLElement | null) => {
-    if (node) nodes.current.set(key, node);
-    else nodes.current.delete(key);
-  };
-  const style = (key: string) => (washed.has(key) ? { animation: `ratel-unit-mark ${MARK_MS}ms ease-out` } : undefined);
-  return { root, ref, style };
+    known.current = new Set(keys);
+  });
+  const signature = keys.join("\u0000");
+  useEffect(() => {
+    if (held.current.size === 0) return;
+    const timer = setTimeout(() => {
+      held.current.clear();
+      settle((turn) => turn + 1);
+    }, 700 * SLOW);
+    return () => clearTimeout(timer);
+  }, [signature]);
+  return held.current;
 }
 
 function Blocks({
@@ -925,18 +906,19 @@ function Blocks({
   openFull?: (index: number) => void;
   /** With room (a side panel): a run shows its steps. */
   expanded?: boolean;
-  /** A live card: between versions, the card morphs (useCardMorph). */
+  /** A live card: between versions, the card morphs. */
   live?: boolean;
 }) {
   const canFull = openFull && ratel.displayModes.includes("fullscreen");
   const units = unitsOf(blocks);
   const unitKeys = useUnitKeys(units);
   const keys = unitKeys.keys;
-  const motion = useCardMorph(
+  const washed = useWash(
     keys,
     units.map((unit) => JSON.stringify(unit.kind === "stats" ? unit.items : unit.block)),
     live,
   );
+  const arrivals = useArrivals(keys);
   useLayoutEffect(unitKeys.commit);
   // A lone stat or a health block reads well at half the card's width: two of them share a row.
   const narrow = (unit: Unit2) =>
@@ -949,55 +931,94 @@ function Blocks({
     } else at += 1;
   }
   return (
-    <div ref={motion.root} className="relative isolate grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
-      {units.map((unit, at) => (
-        <div
-          key={keys[at]}
-          ref={motion.ref(keys[at])}
-          style={motion.style(keys[at])}
-          className={cn("@container min-w-0 rounded-[6px]", !half[at] && "@min-[600px]:col-span-2")}
-        >
-          {unit.kind === "stats" ? (
-            <>
-              {unit.title ? <BlockTitle>{unit.title}</BlockTitle> : null}
-              <Numbers items={unit.items} />
-            </>
-          ) : (
-            <>
-              {(unit.block.kind === "chart" && unit.block.chart !== "spark") || unit.block.kind === "table" ? (
-                <BlockTitle>{unit.block.title}</BlockTitle>
-              ) : null}
-              {unit.block.kind === "run" && expanded ? (
-                <>
-                  <Run block={unit.block} />
-                  <div className="mt-3">
-                    <Waterfall block={unit.block} />
-                  </div>
-                </>
-              ) : unit.block.kind === "run" ? (
-                <Run block={unit.block} onReplay={canFull ? () => openFull(unit.index) : undefined} />
-              ) : unit.block.kind === "health" ? (
-                <Health block={unit.block} onAsk={(issue) => void ratel.askAgent(`Fix the agent health issue "${issue}".`)} />
-              ) : unit.block.kind === "dashboard" ? (
-                canFull ? (
-                  <DashboardInline block={unit.block} onOpen={() => openFull(unit.index)} />
-                ) : unit.block.href ? (
-                  <DashboardInline
-                    block={unit.block}
-                    label="Open in Ratel"
-                    onOpen={() => ratel.openInConsole((unit.block as DashboardBlock).href)}
-                  />
-                ) : (
-                  <DashboardInline block={unit.block} onOpen={() => undefined} />
-                )
-              ) : (
-                <BlockBody block={unit.block} ratel={ratel} />
-              )}
-            </>
-          )}
-        </div>
-      ))}
-    </div>
+    <LazyMotion features={domMax} strict>
+      <MotionConfig reducedMotion="user" transition={MOVE}>
+        <LiveCard.Provider value={live}>
+          <LayoutGroup>
+          <div className="relative isolate grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
+            {/*
+              Measures the whole group before any unit changes the DOM. React calls every
+              getSnapshotBeforeUpdate before it commits; Preact calls each one as it reaches that
+              component, after it has already inserted the units before it, so a unit below a new
+              one would be measured where it lands and not move. This node comes first and is in
+              the units' LayoutGroup: its snapshot has all of them take theirs (nodeGroup).
+            */}
+            {live ? <m.div layout aria-hidden className="pointer-events-none absolute size-0" /> : null}
+            <AnimatePresence mode="popLayout" initial={false}>
+              {units.map((unit, at) => {
+                const arrival = arrivals.get(keys[at]);
+                return (
+                  <m.div
+                    key={keys[at]}
+                    data-unit={keys[at]}
+                    layout={live}
+                    // The unit's own box resizes; its content stays at its size (layout="position") and
+                    // the clip shows as much of it as the box has reached.
+                    // A unit that stays passes over the ones arriving (zIndex 1, the card's background).
+                    style={{ overflow: live ? "clip" : undefined, overflowClipMargin: live ? 8 : undefined, zIndex: arrival === undefined ? 1 : 0 }}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      transition: arrival === undefined ? MOVE : { ...ENTER, delay: ENTER_AT + Math.min(arrival, 3) * 0.03 * SLOW },
+                    }}
+                    // A unit that leaves fades under the units that move through its place.
+                    exit={{ opacity: 0, zIndex: -1, transition: { ...EXIT, zIndex: { duration: 0 } } }}
+                    className={cn("@container min-w-0 rounded-[6px]", live && "bg-app", !half[at] && "@min-[600px]:col-span-2")}
+                  >
+                    <m.div
+                      layout={live ? "position" : false}
+                      className="rounded-[6px]"
+                      style={washed.has(keys[at]) ? { animation: `ratel-unit-mark ${MARK_MS}ms ease-out` } : undefined}
+                    >
+                      {unit.kind === "stats" ? (
+                        <>
+                          {unit.title ? <BlockTitle>{unit.title}</BlockTitle> : null}
+                          <Numbers items={unit.items} />
+                        </>
+                      ) : (
+                        <>
+                          {(unit.block.kind === "chart" && unit.block.chart !== "spark") || unit.block.kind === "table" ? (
+                            <BlockTitle>{unit.block.title}</BlockTitle>
+                          ) : null}
+                          {unit.block.kind === "run" && expanded ? (
+                            <>
+                              <Run block={unit.block} />
+                              <div className="mt-3">
+                                <Waterfall block={unit.block} />
+                              </div>
+                            </>
+                          ) : unit.block.kind === "run" ? (
+                            <Run block={unit.block} onReplay={canFull ? () => openFull(unit.index) : undefined} />
+                          ) : unit.block.kind === "health" ? (
+                            <Health block={unit.block} onAsk={(issue) => void ratel.askAgent(`Fix the agent health issue "${issue}".`)} />
+                          ) : unit.block.kind === "dashboard" ? (
+                            canFull ? (
+                              <DashboardInline block={unit.block} onOpen={() => openFull(unit.index)} />
+                            ) : unit.block.href ? (
+                              <DashboardInline
+                                block={unit.block}
+                                label="Open in Ratel"
+                                onOpen={() => ratel.openInConsole((unit.block as DashboardBlock).href)}
+                              />
+                            ) : (
+                              <DashboardInline block={unit.block} onOpen={() => undefined} />
+                            )
+                          ) : (
+                            <BlockBody block={unit.block} ratel={ratel} />
+                          )}
+                        </>
+                      )}
+                    </m.div>
+                  </m.div>
+                );
+              })}
+            </AnimatePresence>
+          </div>
+          </LayoutGroup>
+        </LiveCard.Provider>
+      </MotionConfig>
+    </LazyMotion>
   );
 }
 
