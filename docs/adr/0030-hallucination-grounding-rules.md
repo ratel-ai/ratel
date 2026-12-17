@@ -16,7 +16,7 @@ reply. A benchmark on the local demo databases showed:
   project's id), or the reply contradicted the tool result (the 19th for the 21st).
 - 10 misses were errors sent as codes (`result:http_404:project_not_found`), which the sentence
   rules did not read.
-- OTLP ingest kept only `error.type`, so no customer error carried words.
+- OTLP ingest kept only `error.type`, so errors from OTLP senders carried no words.
 - Two rules gave wrong findings. `value_not_allowed` fired on state errors ("not valid: a closed
   ticket cannot be set to …"). `unknown_reference` fired on records the person typed wrong.
 
@@ -63,9 +63,9 @@ reply. A benchmark on the local demo databases showed:
 - At rule version 4, the benchmark finds 49 of 56 planted hallucinations. The 6 findings on unplanted
   turns are 4 real mistakes the seed did not label and 2 false `corrected_by_person`. In both
   false ones, the next turn's own failure apology reads as a concession.
-- The content rules run only for projects that send content. No customer sends tool content today,
-  so for them the new kinds show as not checked. Content capture or checks in the SDK is a product
+- The content rules run only for projects that send content. Projects that send no tool content
+  see the new kinds as not checked. Content capture or checks in the SDK is a product
   decision.
 - The precision of `corrected_by_person` on real traffic is not known: people also correct a
-  preference. Review it before the switch goes on for customers.
+  preference. Review it before the switch goes on by default.
 - The version bump makes the next reading rewrite each window.

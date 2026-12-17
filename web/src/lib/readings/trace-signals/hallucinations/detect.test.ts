@@ -144,7 +144,7 @@ test("an error sent as a code is read as its words: the code's last part, unders
   for (const text of [
     "validation_failed",
     "result:http_422:no_plan",
-    "result:http_403:not_vibiz_campaign",
+    "result:http_403:not_your_campaign",
     "result:http_402:insufficient_credits",
     "result:http_404",
     "TOOL_EXECUTION_DENIED",
