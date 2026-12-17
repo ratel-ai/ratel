@@ -197,6 +197,33 @@ test("a project without user text: task completion, its reasons and root causes,
   assert.equal(page.intentScores, null, "no answers, nothing to rank");
 });
 
+test("a run stopped at its step limit shows that silent cause by name, read by a rule", async () => {
+  const { client, db } = await seeded();
+  // Session 27 ran clean calls and stopped at its step cap: the rules read it as looped_out.
+  await client.exec(`
+    update trace_turn_outcomes set cause = 'looped_out', cause_source = 'rule', result = 'failed', result_source = 'rule' where session_id = 's-27';
+    update trace_task_outcomes set result = 'not_completed', reason = 'looped_out', cause = 'looped_out' where session_id = 's-27';
+  `);
+  const page = await load(db);
+  const looped = page.overview.groups.find((group) => group.reason === "looped_out");
+  assert.ok(looped, "the task is listed under its reason");
+  assert.deepEqual(
+    looped.rows.map((row) => [row.cause, row.tool, row.readBy, row.tasks]),
+    [["looped_out", null, "rule", 1]],
+  );
+  // A task with nothing named in its turns still reads No cause found (a null cause).
+  await client.exec(`
+    update trace_task_outcomes set result = 'not_completed', reason = 'gave_up' where session_id = 's-28';
+  `);
+  const after = await load(db);
+  assert.deepEqual(
+    after.overview.groups
+      .find((group) => group.reason === "gave_up")
+      ?.rows.map((row) => [row.cause, row.tasks]),
+    [[null, 1]],
+  );
+});
+
 test("a week, a session outcome and a shorter window narrow the tasks", async () => {
   const { db } = await seeded();
   const week = await load(db, {

@@ -3,6 +3,7 @@ import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { intentClusters } from "@/lib/readings/intent-engine/schema";
+import { FUSION_CAUSES } from "@/lib/readings/trace-signals/outcomes/kinds";
 import {
   traceSessionOutcomes,
   traceTaskOutcomes,
@@ -29,7 +30,7 @@ import { traceEventsFrom } from "@/lib/views/traces/trace-events-table";
 
 export type PageDb = Pick<ReturnType<typeof getDb>, "select" | "execute">;
 
-/** Turns with a failed call, an unmet search, an unsatisfied person or a cause a model chose, read at most. */
+/** Turns with a failed call, an unmet search, an unsatisfied person, a cause a model chose or a silent cause, read at most. */
 export const MAX_PAGE_TURNS = 5_000;
 export const MAX_PAGE_SESSIONS = 20_000;
 const ID_CHUNK = 500;
@@ -82,6 +83,11 @@ export async function loadPageTurns(
           eq(traceTurnOutcomes.satisfaction, "unsatisfied"),
           // A cause a model chose: a turn that went wrong with every call working.
           eq(traceTurnOutcomes.causeSource, "model"),
+          // A silent cause a rule read from the trace (`FUSION_CAUSES`): the run stopped without saying so.
+          and(
+            eq(traceTurnOutcomes.causeSource, "rule"),
+            inArray(traceTurnOutcomes.cause, [...FUSION_CAUSES]),
+          ),
         ),
       ),
     )

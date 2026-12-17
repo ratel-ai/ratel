@@ -1,5 +1,6 @@
 import { leadingStreak } from "@/lib/readings/trace-signals/outcomes/followed";
 import {
+  isFusionCause,
   REPLY_REACTIONS,
   type ReplyReaction,
   SATISFACTIONS,
@@ -258,14 +259,20 @@ export interface Occurrence {
  *     asked about);
  *   - a search no listed tool fits: no fitting tool, the same cause a
  *     model names when the agent says it cannot do something;
- *   - a cause a model chose for a turn in which no streak took it: a turn
- *     that went wrong with every call working;
+ *   - a cause a model chose, or a silent cause a rule read from the trace
+ *     (`FUSION_CAUSES`), for a turn in which no streak took it: a turn that
+ *     went wrong with every call working. Like a model's cause, a silent one
+ *     fills the leading streak the rules left open, so a turn is never
+ *     counted twice for it;
  *   - with none of these, a turn the person was not satisfied with.
  * A correct refusal is listed and never unresolved: the agent was right.
  */
 export function occurrencesOf(turn: PageTurn): Occurrence[] {
   const unsatisfied = turn.satisfaction === "unsatisfied";
-  const modelCause = turn.causeSource === "model" ? rootCauseOf(turn.cause) : null;
+  // The turn's own cause: one a model chose, or a silent one a rule read from the trace.
+  const silent = turn.causeSource === "rule" && isFusionCause(turn.cause);
+  const turnCause = turn.causeSource === "model" || silent ? rootCauseOf(turn.cause) : null;
+  const turnSource: ReadBy = silent ? "rule" : "model";
   const leading = leadingStreak(turn.failures);
   const out = new Map<string, Occurrence>();
   const add = (next: Omit<Occurrence, "turn">) => {
@@ -288,11 +295,11 @@ export function occurrencesOf(turn: PageTurn): Occurrence[] {
   let taken = false;
   for (const streak of turn.failures) {
     const open = streak.cause === null || streak.cause === "other";
-    const byModel = open && streak === leading && modelCause !== null;
-    if (byModel) taken = true;
+    const byTurn = open && streak === leading && turnCause !== null;
+    if (byTurn) taken = true;
     add({
-      cause: byModel ? modelCause : (streak.cause ?? "unread"),
-      source: byModel ? "model" : "rule",
+      cause: byTurn ? turnCause : (streak.cause ?? "unread"),
+      source: byTurn ? turnSource : "rule",
       tool: streak.tool,
       errors: streak.errors,
       unresolved: !streak.recovered || unsatisfied,
@@ -307,8 +314,8 @@ export function occurrencesOf(turn: PageTurn): Occurrence[] {
       unresolved: turn.satisfaction !== "satisfied",
     });
   }
-  if (modelCause !== null && !taken) {
-    add({ cause: modelCause, source: "model", tool: null, errors: 0, unresolved: true });
+  if (turnCause !== null && !taken) {
+    add({ cause: turnCause, source: turnSource, tool: null, errors: 0, unresolved: true });
   } else if (out.size === 0 && unsatisfied) {
     add({ cause: "no_failure", source: "model", tool: null, errors: 0, unresolved: true });
   }
