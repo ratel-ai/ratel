@@ -39,6 +39,9 @@ export interface TimeWindow {
  */
 export const JOIN_WINDOW_MARGIN_MS = 86_400_000;
 
+/** The last time a ClickHouse `DateTime64` holds (2299-12-31): a later one saturates or throws. */
+const LAST_CLICKHOUSE_TIME_MS = Date.UTC(2299, 11, 31, 23, 59, 59, 999);
+
 /**
  * Mutates `spans`: appends each span's stored log records as span events, in
  * time order. A span event the span already carries wins: a log record of the
@@ -76,20 +79,22 @@ export function distinctSpanKeys(
 
 /**
  * The window the join reads around `times` (Unix ms): from the first time less the margin to the
- * last one plus the margin. Undefined when no time is valid: the read then covers every day.
+ * last one plus the margin, never past what ClickHouse holds. A time out of that range (an
+ * exporter's bad timestamp) is skipped. Undefined when no time is valid: the read then covers
+ * every day.
  */
 export function windowAround(times: Iterable<number>): TimeWindow | undefined {
   let first = Number.POSITIVE_INFINITY;
   let last = Number.NEGATIVE_INFINITY;
   for (const time of times) {
-    if (!Number.isFinite(time) || time <= 0) continue;
+    if (!Number.isFinite(time) || time <= 0 || time > LAST_CLICKHOUSE_TIME_MS) continue;
     first = Math.min(first, time);
     last = Math.max(last, time);
   }
   if (first > last) return undefined;
   return {
     from: new Date(first - JOIN_WINDOW_MARGIN_MS),
-    to: new Date(last + JOIN_WINDOW_MARGIN_MS),
+    to: new Date(Math.min(last + JOIN_WINDOW_MARGIN_MS, LAST_CLICKHOUSE_TIME_MS)),
   };
 }
 
