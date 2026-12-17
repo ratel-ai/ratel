@@ -37,7 +37,7 @@ import {
   type CardActResult,
 } from "@/components/console/agent/AgentCard";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
-import { HealthScore, type ScoreFix } from "@/components/console/health/v2/HealthScore";
+import { ScoreLead } from "@/components/console/health/focused/FocusedScore";
 import { KIND_DOT } from "@/components/console/traces/kind";
 import type { ShownBlock, ShownCards } from "@/lib/mcp/show/blocks";
 import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
@@ -1077,19 +1077,8 @@ function Waterfall({ block }: { block: RunBlock }) {
 
 type HealthBlock = Extract<ShownBlock, { kind: "health" }>;
 
-/**
- * The console's Health score card (ring, verdict, lost points, what to fix next), as on the Agent
- * health page. A "Raise it next" row opens its issue in the console: the card's own link only
- * changes the page's address, which in a view opens nothing.
- */
-function Health({ block, onOpen }: { block: HealthBlock; onOpen: (href: string) => void }) {
-  const fixes = block.issues.filter((issue) => (issue.points ?? 0) >= 1 && issue.kind);
-  const next: ScoreFix[] = fixes.map((issue, at) => ({
-    peek: `issue:${issue.issueId ?? at}`,
-    title: issue.title,
-    kind: issue.kind!,
-    points: issue.points ?? 0,
-  }));
+/** The score's lead as Agent health draws it: the ring, the verdict, the goal and the trend. */
+function Health({ block }: { block: HealthBlock }) {
   if (!block.reading)
     return (
       <p className="m-0 text-xs text-fg-muted">
@@ -1097,19 +1086,8 @@ function Health({ block, onOpen }: { block: HealthBlock; onOpen: (href: string) 
       </p>
     );
   return (
-    <div
-      onClickCapture={(event) => {
-        const link = (event.target as HTMLElement).closest("a");
-        const at = link ? [...(link.closest("ol")?.querySelectorAll("a") ?? [])].indexOf(link) : -1;
-        const fix = fixes[at];
-        if (!link || !fix) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const peek = fix.issueId ? `peek=issue:${fix.issueId}` : "";
-        onOpen(peek ? `${block.href}${block.href.includes("?") ? "&" : "?"}${peek}` : block.href);
-      }}
-    >
-      <HealthScore score={{ ...block.reading, parts: {} }} next={next} />
+    <div data-health-score={block.reading.value}>
+      <ScoreLead score={{ ...block.reading, parts: {} }} early={false} progress={null} />
     </div>
   );
 }
@@ -1476,7 +1454,7 @@ function Blocks({
                       onReplay={canFull ? () => openFull(unit.index) : undefined}
                     />
                   ) : unit.block.kind === "health" ? (
-                    <Health block={unit.block} onOpen={(href) => ratel.openInConsole(href)} />
+                    <Health block={unit.block} />
                   ) : unit.block.kind === "cards" ? (
                     <Cards block={unit.block} ratel={ratel} />
                   ) : unit.block.kind === "dashboard" ? (
