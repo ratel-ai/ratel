@@ -12,7 +12,11 @@ test("a stage keeps where its view was last shown and when", () => {
 
   stages.seen(stage, "inline");
   now += 2_000;
-  assert.deepEqual(stages.presence(stage), { watched: true, shownAs: "inline", lastSeenAgoMs: 2_000 });
+  assert.deepEqual(stages.presence(stage), {
+    watched: true,
+    shownAs: "inline",
+    lastSeenAgoMs: 2_000,
+  });
 
   // A read without a mode keeps the last one.
   stages.seen(stage);

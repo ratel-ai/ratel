@@ -57,7 +57,11 @@ export function logStageTransport(
       const name = String(m.params?.name ?? "");
       const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
       if (m.id !== undefined) calls.set(m.id, name);
-      if (name === "stage_get" && typeof args.stageId === "string" && typeof args.shownAs === "string") {
+      if (
+        name === "stage_get" &&
+        typeof args.stageId === "string" &&
+        typeof args.shownAs === "string"
+      ) {
         const before = shownAs.get(args.stageId);
         if (before !== args.shownAs) {
           shownAs.set(args.stageId, args.shownAs);
@@ -106,7 +110,9 @@ export function logStageTransport(
             : "",
         data?.changed !== undefined ? `changed ${data.changed}` : "",
         data?.watched !== undefined ? `watched ${data.watched}` : "",
-        data?.applied !== undefined ? `applied ${data.applied} reason ${data.reason} views ${data.views}` : "",
+        data?.applied !== undefined
+          ? `applied ${data.applied} reason ${data.reason} views ${data.views}`
+          : "",
         name === "stage_set" && data ? `shownAs ${data.shownAs ?? "none"}` : "",
         name === "stage_set" && data ? `lastSeenAgoMs ${data.lastSeenAgoMs ?? "none"}` : "",
       ].filter(Boolean);

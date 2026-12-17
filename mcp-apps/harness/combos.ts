@@ -25,7 +25,8 @@ export const COMBOS: Record<string, Combo> = {
         fixture: "1 · cost",
       },
     ],
-    after: "About 70% of it comes from support-agent, which since Tuesday uses a larger model for long replies.",
+    after:
+      "About 70% of it comes from support-agent, which since Tuesday uses a larger model for long replies.",
   },
   three: {
     title: "2 · Three small cards between the text",
@@ -44,7 +45,8 @@ export const COMBOS: Record<string, Combo> = {
         fixture: "2c · by tool",
       },
     ],
-    after: "payments-api answers 502 since 9:12; a fix with a longer timeout and one retry is already proposed.",
+    after:
+      "payments-api answers 502 since 9:12; a fix with a longer timeout and one retry is already proposed.",
   },
   dashboard: {
     title: "3 · A big dashboard",
@@ -59,6 +61,12 @@ export const COMBOS: Record<string, Combo> = {
   },
   worst: {
     title: "Worst case: 4 numbers, a table and health",
-    steps: [{ user: "How is the support agent this week?", before: "Here is the week:", fixture: "worst case" }],
+    steps: [
+      {
+        user: "How is the support agent this week?",
+        before: "Here is the week:",
+        fixture: "worst case",
+      },
+    ],
   },
 };
