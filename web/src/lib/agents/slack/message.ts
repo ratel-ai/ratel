@@ -3,7 +3,7 @@ import { type CardSurface, type MemberAction, memberActions } from "@/lib/agents
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import type { Card } from "@/lib/agents/cards/types";
 import { agentHref } from "@/lib/agents/paths";
-import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
+import { isFixHandoff, isFixPublish, publishedOf } from "@/lib/views/fix-requests/handoff";
 
 /**
  * A card as one Slack message (spec 9.3): its words, its state and the buttons its kind and state
@@ -195,7 +195,13 @@ function buttons(card: Card, origin: string): BlockKit[] {
     elements.push({
       type: "button",
       action_id: CARD_ACTION_IDS[action],
-      text: { type: "plain_text", text: BUTTON_WORDS[action] },
+      text: {
+        type: "plain_text",
+        text:
+          action === "accept" && isFixPublish(card.action)
+            ? "Approve & publish"
+            : BUTTON_WORDS[action],
+      },
       value,
       ...(action === "accept" ? { style: "primary" } : {}),
       ...(action === "reject" ? { style: "danger" } : {}),
@@ -222,6 +228,19 @@ function stateLine(card: Card): string | null {
     }
     if (card.status === "failed") {
       return `:warning: ${who} tried to hand off the fix${where}${when}, but it failed: ${escapeMrkdwn(card.failure ?? "no reason")}`;
+    }
+  }
+  // Approve & publish of a tested prompt edit: the version it made live, or that nothing went live.
+  if (isFixPublish(card.action) && card.outcome === "accepted") {
+    const published = publishedOf(card.result);
+    if (card.status === "resolved" && published) {
+      return `:rocket: Approved & published by ${who}${where}${when} as ${escapeMrkdwn(published.promptName)} v${published.version}.`;
+    }
+    if (card.status === "applying") {
+      return `:hourglass_flowing_sand: Approved by ${who}${where}${when}: publishing now.`;
+    }
+    if (card.status === "failed") {
+      return `:warning: ${who} tried to approve & publish${where}${when}, but it failed: ${escapeMrkdwn((card.failure ?? "no reason").replace(/\.$/, ""))}. Nothing was published.`;
     }
   }
   switch (card.status) {

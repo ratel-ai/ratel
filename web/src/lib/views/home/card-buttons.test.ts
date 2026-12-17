@@ -5,7 +5,7 @@ import type { NeedsYouCard } from "./needs-you";
 
 type Shape = Pick<
   NeedsYouCard,
-  "kind" | "status" | "outcome" | "actions" | "resolution" | "action" | "fix"
+  "kind" | "status" | "outcome" | "actions" | "resolution" | "action" | "fix" | "published"
 >;
 
 const RESOLUTION = {
@@ -23,6 +23,7 @@ const card = (shape: Partial<Shape>): Shape => ({
   resolution: null,
   action: null,
   fix: null,
+  published: null,
   ...shape,
 });
 
@@ -34,6 +35,52 @@ test("an open proposal needs a decision: Accept is primary, Dismiss rejects at o
   assert.deepEqual(face.primary, { label: "Accept", action: "accept" });
   assert.deepEqual(face.dismiss, { action: "reject" });
   assert.equal(face.notNow, true);
+});
+
+test("a tested Catalog prompt edit's card says that its approval publishes, and says the version once done", () => {
+  const action = {
+    operationId: "decide_fix_request",
+    params: { requestId: "r1", outcome: "approved", publish: true },
+  };
+  const open = cardFace(
+    card({ status: "open", actions: ["accept", "reject", "skip", "defer"], action }),
+  );
+  assert.deepEqual(open.primary, { label: "Approve & publish", action: "accept" });
+  assert.deepEqual(open.dismiss, { action: "reject" });
+  assert.equal(callText(action).label, "Approve & publish the prompt edit");
+  assert.equal(
+    resolutionWord({
+      status: "resolved",
+      outcome: "accepted",
+      action,
+      published: { promptName: "support-agent", version: 2 },
+    }),
+    "Approved & published as v2",
+  );
+  assert.equal(
+    resolutionWord({ status: "failed", outcome: "accepted", action, published: null }),
+    "Tried to approve & publish, but it failed,",
+  );
+  assert.deepEqual(
+    cardFace(
+      card({
+        status: "resolved",
+        outcome: "accepted",
+        action,
+        published: { promptName: "support-agent", version: 2 },
+      }),
+    ).badge,
+    { label: "Published as v2.", tone: "quiet" },
+  );
+  // A plain approval keeps its words.
+  const plain = {
+    operationId: "decide_fix_request",
+    params: { requestId: "r1", outcome: "approved" },
+  };
+  assert.equal(
+    cardFace(card({ status: "open", actions: ["accept", "reject"], action: plain })).primary?.label,
+    "Accept",
+  );
 });
 
 test("a fix's hand-off asks no approval: no Accept, and Dismiss is the member's own skip", () => {

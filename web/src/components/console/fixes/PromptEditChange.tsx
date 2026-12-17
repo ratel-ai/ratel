@@ -8,7 +8,6 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
   openPromptEditPullRequestAction,
-  publishPromptEditAction,
   redraftPromptEditAction,
   restorePromptEditAction,
 } from "@/app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions";
@@ -19,9 +18,9 @@ import { diffLines } from "@/lib/views/prompt-edits/domain/edit";
 /**
  * A proposed prompt edit in its fix's panel (RTL-2303, `fixRequests`): the change as a line diff
  * from the exact base version to the candidate, the failed runs it stands on, and the explicit
- * actions: Publish (a Catalog prompt), Open pull request (a prompt in code), Restore after a
- * publish, and Draft again when the live prompt moved. Nothing goes live without a click here or
- * the same MCP call.
+ * actions: Open pull request (a prompt in code), Restore after a publish, and Draft again when the
+ * live prompt moved. A Catalog candidate goes live only by "Approve & publish" on the fix's request,
+ * once its test passed (`FixRequestBlock`): nothing here publishes it.
  */
 
 const TRACES_SHOWN = 5;
@@ -42,7 +41,7 @@ export function PromptEditChange({
   const [notice, setNotice] = useState<string | null>(null);
 
   const run = (
-    action: typeof publishPromptEditAction,
+    action: typeof restorePromptEditAction,
     done: (status: string, prUrl?: string | null) => string,
   ) =>
     startTransition(async () => {
@@ -59,9 +58,6 @@ export function PromptEditChange({
       router.refresh();
     });
 
-  const nextVersion =
-    detail.liveVersion !== null ? `v${detail.liveVersion + 1}` : "the next version";
-  const canPublish = detail.target === "catalog" && detail.status === "ready" && !detail.baseMoved;
   const canOpenPullRequest =
     detail.target === "code" && (detail.status === "ready" || detail.status === "blocked");
   const canRedraft =
@@ -106,23 +102,6 @@ export function PromptEditChange({
       <Evidence detail={detail} />
 
       <div className="flex flex-wrap items-center gap-2">
-        {canPublish ? (
-          <Button
-            size="sm"
-            variant="primary"
-            className="rounded-full"
-            loading={busy}
-            data-action="publish"
-            onClick={() =>
-              run(
-                publishPromptEditAction,
-                () => `Published as ${nextVersion}. The SDK reads it on its next check.`,
-              )
-            }
-          >
-            Publish as {nextVersion}
-          </Button>
-        ) : null}
         {canOpenPullRequest ? (
           <Button
             size="sm"
@@ -189,8 +168,8 @@ export function PromptEditChange({
       </div>
       {detail.target === "catalog" && detail.status === "ready" ? (
         <p className="text-xs text-fg-subtle">
-          The live prompt does not change until you publish. You can restore {detail.baseLabel}{" "}
-          after.
+          The live prompt does not change until its test passes and you Approve & publish it. You
+          can restore {detail.baseLabel} after.
         </p>
       ) : null}
       {notice ? <p className="text-xs text-fg-muted">{notice}</p> : null}

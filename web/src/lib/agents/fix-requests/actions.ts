@@ -3,13 +3,20 @@ import { type AgentAccessDeps, authorizeAgent } from "@/lib/agents/threads/actio
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
-import { DECIDE_OUTCOMES, type DecideDeps, type DecideOutcome, decideFixRequest } from "./decide";
+import {
+  DECIDE_OUTCOMES,
+  type DecideDeps,
+  type DecideOutcome,
+  decideFixRequest,
+  type PublishedVersion,
+} from "./decide";
 import { type FixRequestView, requestView } from "./view";
 import { liveDecideDeps } from "./wiring";
 
 /**
  * What a member does with a fix's request on Improvements (RTL-2302): approve, reject or give
- * input, on the fix's panel. The same decision as `decide_fix_request` and the card's accept
+ * input, on the fix's panel. A tested Catalog prompt edit is approved and published in one act
+ * ("Approve & publish", `publish: true`): the result names the version it made live. The same decision as `decide_fix_request` and the card's accept
  * (`decide.ts`). The member needs write access to the project (no support session) and the right
  * to make the call `decide_fix_request`, as a card's accept asks (`cards/rights.ts`).
  */
@@ -23,7 +30,7 @@ export interface FixRequestActionDeps extends AgentAccessDeps {
 }
 
 export type FixRequestActionResult =
-  | { ok: true; request: FixRequestView }
+  | { ok: true; request: FixRequestView; published?: PublishedVersion }
   | { ok: false; error: string; reason?: "conflict" | "stale" };
 
 const INVALID = { ok: false, error: "The request is invalid." } as const;
@@ -49,7 +56,11 @@ export async function decideFixRequestAsMember(
         organizationId: subject.organizationId,
         action: {
           operationId: "decide_fix_request",
-          params: { requestId: request.id, outcome },
+          params: {
+            requestId: request.id,
+            outcome,
+            ...(input.publish === true ? { publish: true } : {}),
+          },
         },
       },
       subject,
@@ -61,6 +72,7 @@ export async function decideFixRequestAsMember(
       outcome: outcome as DecideOutcome,
       ...(typeof input.input === "string" ? { input: input.input } : {}),
       ...(typeof input.expectedKey === "string" ? { expectedKey: input.expectedKey } : {}),
+      ...(typeof input.publish === "boolean" ? { publish: input.publish } : {}),
       actor: { id: subject.actor, name: subject.name },
       via: "ui",
     },
@@ -82,8 +94,13 @@ export async function decideFixRequestAsMember(
       object_action: "fix_request_decided",
       outcome: result.request.outcome,
       decision: result.request.decision,
+      published: result.published !== undefined,
       surface: "fixes",
     },
   );
-  return { ok: true, request: requestView(result.request) };
+  return {
+    ok: true,
+    request: requestView(result.request),
+    ...(result.published ? { published: result.published } : {}),
+  };
 }

@@ -5,7 +5,7 @@ import type { getDb } from "@/lib/platform/db/client";
 import { codeAgents } from "@/lib/views/repositories/code-agents/schema";
 import type { GitHubApp, RepositoryRef } from "@/lib/views/repositories/github/port";
 import type { SetupLink } from "@/lib/views/repositories/setup/service";
-import { fixIdOf } from "./fixes";
+import { fixIdOf, proposalIdOf } from "./fixes";
 import { type PromptEditProposalRow, promptEditProposals } from "./schema";
 import { getProposal, updateProposal } from "./store";
 
@@ -13,8 +13,10 @@ import { getProposal, updateProposal } from "./store";
  * What a person does with a proposed prompt edit (RTL-2303), the same from the fix's panel and
  * from MCP. Each is an explicit act; nothing here runs on its own.
  *
- * - `publish` (a Catalog prompt): the candidate becomes the next live version, only on the version
- *   it was drafted on (compare-and-swap on the live row). The shipment is recorded.
+ * - `publish` (a Catalog prompt): only as the approval of the fix's request, once its sandbox test
+ *   passed ("Approve & publish", `catalogPublisher`). The exact tested candidate becomes the next
+ *   live version, only on the version it was drafted on (compare-and-swap on the live row), and the
+ *   shipment is recorded, in the decision's transaction.
  * - `restore` (after a publish): the version the candidate replaced is published again, only
  *   while the published version is still the live one.
  * - `openPullRequest` (a prompt in code): a branch `ratel/prompt-edit-<id>` with the change and a
@@ -29,12 +31,6 @@ export type ApplyDeps = {
     app: GitHubApp | null;
     link(projectId: string, repositoryId: number): Promise<SetupLink | null>;
   };
-  recordShipment(input: {
-    projectId: string;
-    fixId: string;
-    version: string;
-    shippedBy: string;
-  }): Promise<void>;
   /** After a change of the proposal: its fix's requests are brought in line. */
   afterChange(projectId: string): Promise<void>;
 };
@@ -52,89 +48,174 @@ const MAX_FILES_READ = 60;
 const MAX_FILE_BYTES = 512 * 1024;
 const CODE_FILE = /\.(py|ts|tsx|js|jsx|mjs|cjs|md|txt|ya?ml|json|toml|jinja2?|j2|prompt)$/i;
 
-export async function publishPromptEdit(
-  input: { projectId: string; proposalId: string; actor: string },
-  deps: ApplyDeps,
-): Promise<ApplyResult> {
-  const proposal = await getProposal(input.projectId, input.proposalId, deps.db);
-  if (!proposal) return notFound();
-  if (proposal.target !== "catalog" || !proposal.promptId || !proposal.candidateId) {
-    return invalid(
-      "Only a Catalog prompt is published here. A prompt in code goes by a pull request.",
-    );
+/**
+ * The publish of a tested Catalog candidate, as the approval of its fix's request:
+ * "Approve & publish" is one act. The decision (`agents/fix-requests/decide.ts`) calls `publish`
+ * in its own transaction, after it locked the request, so the request, its card, the live prompt,
+ * the proposal and the shipment change together or not at all.
+ */
+export type CatalogPublisher = {
+  /**
+   * What approving the fix publishes: a Catalog prompt edit's candidate; null for any other fix.
+   * `db` reads in the caller's transaction.
+   */
+  target(projectId: string, fixId: string, db?: Tx): Promise<PublishTarget | null>;
+  /**
+   * In the caller's transaction: publish the fix's candidate on the version it was drafted and
+   * tested on. A candidate published already answers its version (`already`), so a retry never
+   * makes a second version. A refusal writes nothing.
+   */
+  publish(
+    tx: Tx,
+    input: { projectId: string; fixId: string; actor: string },
+  ): Promise<CandidatePublish>;
+};
+
+export type PublishTarget = {
+  promptId: string;
+  promptName: string;
+  nextVersion: number;
+  /** The version the candidate became, once it is published. */
+  publishedVersion: number | null;
+};
+
+export type CandidatePublish =
+  | { ok: true; promptId: string; promptName: string; version: number; already: boolean }
+  | { ok: false; error: "invalid" | "conflict" | "stale"; message: string };
+
+export type ShipmentInput = {
+  projectId: string;
+  fixId: string;
+  version: string;
+  shippedBy: string;
+};
+
+/** A transaction of the decision: the publish writes in it. */
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+const STALE_LIVE =
+  "The live prompt changed since this candidate was tested. Nothing was published: a new draft and test start on the live version.";
+const STALE_CANDIDATE =
+  "The candidate changed since its test. Nothing was published: it is tested again before a person is asked.";
+
+export function catalogPublisher(deps: {
+  db: Db;
+  /** Records the fix's shipment, in the same transaction. */
+  recordShipment(input: ShipmentInput, tx: Tx): Promise<void>;
+}): CatalogPublisher {
+  return {
+    async target(projectId, fixId, db) {
+      const proposalId = proposalIdOf(fixId);
+      if (!proposalId) return null;
+      const proposal = await getProposal(projectId, proposalId, (db ?? deps.db) as Db);
+      return proposal ? targetOf(proposal) : null;
+    },
+    publish: (tx, input) => publishCandidate(tx, input, deps),
+  };
+}
+
+async function publishCandidate(
+  tx: Tx,
+  input: { projectId: string; fixId: string; actor: string },
+  deps: { recordShipment(input: ShipmentInput, tx: Tx): Promise<void> },
+): Promise<CandidatePublish> {
+  const proposalId = proposalIdOf(input.fixId);
+  const [proposal] = proposalId
+    ? await tx
+        .select()
+        .from(promptEditProposals)
+        .where(
+          and(
+            eq(promptEditProposals.projectId, input.projectId),
+            eq(promptEditProposals.id, proposalId),
+          ),
+        )
+        .for("update")
+    : [];
+  const target = proposal ? targetOf(proposal) : null;
+  if (!proposal || !target || !proposal.candidateId) {
+    return refuse("invalid", "Only a tested Catalog prompt edit is published on approval.");
   }
-  if (proposal.status === "published") return conflict("This change is published already.");
-  if (proposal.status !== "ready") return invalid("This change is not ready to publish.");
-  const result = await publishPromptVersion(
+  if (proposal.status === "published" && proposal.publishedVersion) {
+    return {
+      ok: true,
+      promptId: target.promptId,
+      promptName: proposal.promptName,
+      version: Number(proposal.publishedVersion),
+      already: true,
+    };
+  }
+  if (proposal.status !== "ready")
+    return refuse("conflict", "This change is not ready to publish.");
+  // The exact candidate that was tested: its text is the proposal's, and it is not published yet.
+  const candidate = await getPromptVersion(input.projectId, proposal.candidateId, tx);
+  if (!candidate || candidate.version !== null || candidate.text !== proposal.candidateText) {
+    return refuse("stale", STALE_CANDIDATE);
+  }
+  const published = await publishPromptVersion(
     input.projectId,
-    proposal.promptId,
+    target.promptId,
     {
       candidateId: proposal.candidateId,
       expectedVersion: Number(proposal.baseVersion),
       actor: input.actor,
     },
-    deps.db,
+    tx,
   );
-  if (!result.ok) {
-    if (result.reason === "not_found") return notFound();
-    if (result.reason === "name_conflict") return conflict("Another live prompt has this name.");
-    // Another publish of the same candidate won the race: the candidate has its version now.
-    const candidate = await getPromptVersion(input.projectId, proposal.candidateId, deps.db);
-    if (candidate?.version != null) return conflict("This change is published already.");
-    return {
-      ok: false,
-      error: "stale",
-      message:
-        "The live prompt changed since this draft. Draft the change again on the live version.",
-    };
+  if (!published.ok) {
+    if (published.reason === "name_conflict") {
+      return refuse("conflict", "Another live prompt has this name. Nothing was published.");
+    }
+    return refuse("stale", STALE_LIVE);
   }
-  const updated = await markCandidatePublished(
-    {
-      projectId: input.projectId,
-      candidateId: proposal.candidateId,
-      version: result.row.version,
-      actor: input.actor,
-    },
-    deps,
-  );
-  return { ok: true, proposal: updated ?? proposal };
-}
-
-/**
- * After a candidate was published (here, or by `publish_prompt` with its `candidateId`): its
- * proposal is published and the shipment of its fix is recorded. A candidate of no proposal
- * changes nothing. Idempotent: a proposal published already is left as it is.
- */
-export async function markCandidatePublished(
-  input: { projectId: string; candidateId: string; version: number; actor: string },
-  deps: Pick<ApplyDeps, "db" | "recordShipment" | "afterChange">,
-): Promise<PromptEditProposalRow | null> {
-  const [proposal] = await deps.db
-    .select()
-    .from(promptEditProposals)
-    .where(
-      and(
-        eq(promptEditProposals.projectId, input.projectId),
-        eq(promptEditProposals.candidateId, input.candidateId),
-      ),
-    )
-    .limit(1);
-  if (!proposal) return null;
+  const version = published.row.version;
   const updated = await updateProposal(
     proposal.id,
-    { status: "published", publishedVersion: String(input.version) },
-    deps.db,
-    ["ready", "failed", "budget_refused", "blocked"],
+    { status: "published", publishedVersion: String(version) },
+    tx as unknown as Db,
+    ["ready"],
   );
-  if (!updated) return proposal;
-  await deps.recordShipment({
-    projectId: input.projectId,
-    fixId: fixIdOf(proposal.id),
-    version: `${proposal.promptName} v${input.version}`,
-    shippedBy: input.actor,
-  });
-  await deps.afterChange(input.projectId);
-  return updated;
+  // The proposal row is locked: a miss here is a bug, and it rolls the whole decision back.
+  if (!updated) throw new Error("The prompt edit changed while it was published.");
+  await deps.recordShipment(
+    {
+      projectId: input.projectId,
+      fixId: fixIdOf(proposal.id),
+      version: `${proposal.promptName} v${version}`,
+      shippedBy: input.actor,
+    },
+    tx,
+  );
+  return {
+    ok: true,
+    promptId: target.promptId,
+    promptName: proposal.promptName,
+    version,
+    already: false,
+  };
+}
+
+/** What approving this proposal publishes: its Catalog prompt's next version. */
+function targetOf(proposal: PromptEditProposalRow): PublishTarget | null {
+  if (proposal.target !== "catalog" || !proposal.promptId || !/^\d+$/.test(proposal.baseVersion)) {
+    return null;
+  }
+  return {
+    promptId: proposal.promptId,
+    promptName: proposal.promptName,
+    nextVersion: Number(proposal.baseVersion) + 1,
+    publishedVersion:
+      proposal.status === "published" && proposal.publishedVersion
+        ? Number(proposal.publishedVersion)
+        : null,
+  };
+}
+
+function refuse(
+  error: "invalid" | "conflict" | "stale",
+  message: string,
+): Extract<CandidatePublish, { ok: false }> {
+  return { ok: false, error, message };
 }
 
 export async function restorePromptEdit(

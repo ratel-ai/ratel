@@ -78,6 +78,8 @@ export type NeedsYouCard = {
    * metric and its eval results. Null for every other card, and when the fix could not be read.
    */
   fix: FixCardVisual | null;
+  /** The version that the card's "Approve & publish" made live; null for every other card. */
+  published: { promptName: string; version: number } | null;
 };
 
 export type NeedsYou = {

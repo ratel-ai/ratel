@@ -20,6 +20,8 @@ export async function decideFixRequestAction(input: {
   outcome: "approved" | "rejected" | "input_given" | "handed_off";
   input?: string;
   expectedKey?: string;
+  /** "Approve & publish" of a tested Catalog prompt edit. */
+  publish?: boolean;
 }): Promise<FixRequestActionResult> {
   try {
     const result = await decideFixRequestAsMember(input, {
