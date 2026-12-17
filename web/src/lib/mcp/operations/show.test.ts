@@ -260,7 +260,16 @@ test("a number block reads query_monitoring as the caller; compare reads the win
   const view = viewOf(result);
   assert.equal(view.kind, "show");
   assert.deepEqual(view.blocks[0].items, [
-    { label: "Cost", value: 50, unit: "usd", trend: [10, 15, 25], previous: 40 },
+    {
+      label: "Cost",
+      value: 50,
+      unit: "usd",
+      trend: [10, 15, 25],
+      previous: 40,
+      // A cost going up is neither good nor bad, as on the Overview.
+      goodWhen: null,
+      versus: "vs the 7 days before",
+    },
   ]);
   assert.deepEqual(result._meta?.[BINDING_META_KEY], { view: "show", tool: "show" });
   assert.equal(
@@ -305,18 +314,31 @@ test("a chart, a run and a health block, each from its own operation", async () 
       data: {
         traceId: TRACE,
         title: "Refund an order",
-        status: "error",
+        status: "failed",
         startedAt: "2026-12-15T09:12:00.000Z",
-        runError: { message: "payments-api answered 502" },
+        ask: "Refund order 48213",
+        answer: null,
+        contentCaptured: true,
+        runError: "payments-api answered 502",
         totals: { durationMs: 18_240, inputTokens: 30_000, outputTokens: 6_623, costUsd: 0.11 },
         steps: [
-          { kind: "llm", title: "plan", offsetMs: 0, durationMs: 2_000 },
           {
+            spanId: "a1",
+            kind: "model",
+            label: "Model call",
+            title: "plan",
+            offsetMs: 0,
+            durationMs: 2_000,
+          },
+          {
+            spanId: "a2",
             kind: "tool",
+            label: "Tool call",
             title: "refund_payment",
             offsetMs: 2_000,
             durationMs: 16_000,
             failed: true,
+            errorType: "502",
           },
         ],
         hiddenStepCount: 3,
@@ -357,15 +379,28 @@ test("a chart, a run and a health block, each from its own operation", async () 
   assert.equal(chart.kind, "chart");
   assert.equal(chart.chart, "spark");
   assert.equal(run.kind, "run");
-  assert.equal(run.status, "error");
-  assert.equal(run.error, "payments-api answered 502");
-  assert.deepEqual(run.totals, { durationMs: 18_240, tokens: 36_623, costUsd: 0.11 });
-  assert.equal(run.hiddenSteps, 3);
-  assert.equal((run.steps as Array<{ failed: boolean }>)[1].failed, true);
+  // The run as the console's run panel draws it (RunSummaryBody): get_run_summary's summary, whole.
+  const summary = run.summary as Record<string, unknown>;
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.runError, "payments-api answered 502");
+  assert.equal(summary.ask, "Refund order 48213");
+  assert.equal(summary.hiddenStepCount, 3);
+  assert.equal((summary.totals as { tokens: number }).tokens, 36_623);
+  assert.deepEqual((summary.steps as Record<string, unknown>[])[1], {
+    id: "a2",
+    kind: "tool",
+    label: "Tool call",
+    title: "refund_payment",
+    detail: null,
+    offsetMs: 2_000,
+    durationMs: 16_000,
+    failed: true,
+    errorType: "502",
+  });
   assert.match(String(run.href), new RegExp(`${PROJECT}.*${TRACE}`));
   assert.match(
     JSON.parse(result.content[0].text).data.summary,
-    /Run Refund an order .*error, 2 steps, 1 failed/,
+    /Run Refund an order .*failed, 5 steps, 1 failed/,
   );
 
   const health = await show(make, { blocks: [{ kind: "health", windowDays: 30 }] });

@@ -12,7 +12,9 @@ import { z } from "zod";
 import { QUERY_VERSION, type Query } from "@/lib/contracts/query";
 import { McpOperationError } from "@/lib/mcp/errors";
 import type { OperationCall } from "@/lib/mcp/registry";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
+import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import {
   agentHealthHref,
   type SignalKind,
@@ -21,6 +23,7 @@ import {
 import { getMetric, type MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import type { QueryResult } from "@/lib/synthesis/metrics/query";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import type { RunSummary } from "@/lib/synthesis/traces/v2/run-summary";
 import { formatMetric } from "@/lib/views/dashboards/chart-model";
 import { rangeWindow } from "@/lib/views/dashboards/links";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
@@ -127,6 +130,10 @@ export interface NumberItem {
   previous?: number | null;
   /** Its value per bucket over the window, drawn small under it. */
   trend?: (number | null)[];
+  /** Which way of its change is good, as the Overview colours a change; null for neither. */
+  goodWhen?: "up" | "down" | null;
+  /** What the change compares with: "vs the 7 days before". */
+  versus?: string;
 }
 export interface SeriesShape {
   name: string;
@@ -160,7 +167,8 @@ export type ShownBlock =
       series: SeriesShape[];
       href?: string;
       source: string;
-      console?: ConsoleWidget;
+      /** The console's widget for it, which the card draws. */
+      console: ConsoleWidget;
     }
   | {
       kind: "table";
@@ -170,24 +178,15 @@ export type ShownBlock =
       more: number;
       href?: string;
       source: string;
-      console?: ConsoleWidget;
+      console: ConsoleWidget;
     }
   | {
       kind: "run";
       traceId: string;
-      title: string;
-      status: string;
-      startedAt: string | null;
-      error: string | null;
-      totals: { durationMs: number | null; tokens: number | null; costUsd: number | null };
-      steps: {
-        kind: string;
-        title: string;
-        offsetMs: number;
-        durationMs: number;
-        failed: boolean;
-      }[];
-      hiddenSteps: number;
+      /** get_run_summary's run, as the console's run panel draws it (RunSummaryBody). */
+      summary: RunSummary;
+      /** The run is longer than the spans read. */
+      truncated: boolean;
       href: string;
       source: string;
     }
@@ -197,6 +196,11 @@ export type ShownBlock =
       score: { value: number; band: string; change: number | null } | null;
       /** The reading as the console's Health score card draws it; null without a score. */
       reading: Omit<HealthScoreView, "parts"> | null;
+      /** The reading is early: the score is provisional (ScoreLead's `early`). */
+      early: boolean;
+      progress: EarlyProgress | null;
+      /** How many of the window's runs the reading read. */
+      coverage: ReadingCoverage | null;
       line: string;
       issues: {
         title: string;
@@ -307,13 +311,19 @@ interface SqlShape {
   rows: unknown[][];
 }
 
+/** A query block before its console widget: what the model's text is written from. */
+export type QueryShape =
+  | Extract<ShownBlock, { kind: "number" }>
+  | Omit<Extract<ShownBlock, { kind: "chart" }>, "console">
+  | Omit<Extract<ShownBlock, { kind: "table" }>, "console">;
+
 /** A query's capped result as one block of a kind: what query_monitoring answered, reshaped. */
 export function shapeResult(
   want: "number" | "chart" | "table",
   title: string,
   result: unknown,
   extra: { chart?: "spark" | "line" | "bar"; href?: string; source: string; label?: string },
-): ShownBlock | null {
+): QueryShape | null {
   const r = result as MetricShape | SqlShape | { kind: string } | null;
   if (!r) return null;
   if (r.kind === "metric") {
@@ -439,7 +449,7 @@ const fmt = (value: number | null, unit: Unit | "text") =>
   unit === "text" ? String(value ?? "–") : formatMetric(value, unit);
 
 /** What a query block shows, in words: the figures of the card, formatted as the card formats them. */
-function describe(block: ShownBlock): string | null {
+function describe(block: QueryShape): string | null {
   if (block.kind === "number")
     return `${block.items.map((item) => fmt(item.value, item.unit)).join(", ")}.`;
   if (block.kind === "chart") {
@@ -500,11 +510,11 @@ async function resolveQueryBlock(
       index,
       `A ${block.kind} block draws a metric or an RQL query; this query is of kind ${String(query.kind)}. Use query_monitoring for it.`,
     );
-  const widget = consoleWidget(answer, query, chart, title, data.result, window, projectId);
-  if (widget) (shown as { console?: ConsoleWidget }).console = widget;
   let line = `${title}: ${describe(shown) ?? String(data.summary ?? "").trim()}`;
   if (block.kind === "number" && block.compare === "previous" && shown.kind === "number") {
     const span = window.until.getTime() - window.since.getTime();
+    shown.items[0].goodWhen = goodWhen(query);
+    shown.items[0].versus = `vs the ${spanWords(span)} before`;
     const before = await call("query_monitoring", {
       query,
       since: iso(new Date(window.since.getTime() - span)),
@@ -520,12 +530,29 @@ async function resolveQueryBlock(
     }
   }
   if (href) line += ` Open in Ratel: ${href}`;
-  return { block: shown, line };
+  const widget = consoleWidget(answer, query, chart, title, data.result, window, projectId);
+  return { block: { ...shown, console: widget } as ShownBlock, line };
+}
+
+/** Which way of a measure's change is good, as the Overview colours its stats: null for neither. */
+function goodWhen(query: Record<string, unknown>): "up" | "down" | null {
+  const measure = (query.measures as { measure?: string }[] | undefined)?.[0]?.measure;
+  if (measure === "error_rate" || measure === "latency" || measure === "ttft") return "down";
+  if (measure === "scorer_pass_rate" || measure === "scorer_average") return "up";
+  return null;
+}
+
+/** "7 days", "24 hours": the length of a window, in words. */
+function spanWords(ms: number): string {
+  const days = Math.round(ms / 86_400_000);
+  if (days >= 1) return days === 1 ? "day" : `${days} days`;
+  const hours = Math.max(1, Math.round(ms / 3_600_000));
+  return hours === 1 ? "hour" : `${hours} hours`;
 }
 
 /**
  * The widget the console would draw for this query: query_monitoring's own view when it gives one
- * (a metric query), else the RQL query and its table, as a dashboard keeps an RQL widget.
+ * (a metric query), else the query and its result, as a dashboard keeps a widget.
  */
 function consoleWidget(
   answer: unknown,
@@ -535,7 +562,7 @@ function consoleWidget(
   result: unknown,
   window: { since: Date; until: Date },
   projectId: string,
-): ConsoleWidget | undefined {
+): ConsoleWidget {
   const view = (answer as { view?: Data }).view as
     | {
         projectId: string;
@@ -553,7 +580,7 @@ function consoleWidget(
       widget: first.widget,
       result: first.result ?? null,
     };
-  if (query.kind !== "sql") return undefined;
+  // No view of its own: the query and its result, as a dashboard keeps the widget.
   return {
     projectId,
     range: { preset: "exact", from: window.since.toISOString(), to: window.until.toISOString() },
@@ -570,42 +597,53 @@ async function resolveRun(
   projectId: string,
 ): Promise<{ block: ShownBlock; line: string }> {
   const data = ok(index, await call("get_run_summary", { traceId: block.traceId, maxSteps: 60 }));
-  const totals = (data.totals ?? {}) as Record<string, number | null>;
-  const steps = ((data.steps as Data[] | undefined) ?? []).map((step) => ({
-    kind: String(step.kind ?? ""),
+  const totals = (data.totals ?? {}) as Partial<RunSummary["totals"]>;
+  const steps: RunSummary["steps"] = ((data.steps as Data[] | undefined) ?? []).map((step) => ({
+    id: String(step.spanId ?? ""),
+    kind: (step.kind ?? "step") as RunSummary["steps"][number]["kind"],
+    label: String(step.label ?? ""),
     title: String(step.title ?? ""),
+    detail: (step.detail as string | null | undefined) ?? null,
     offsetMs: Number(step.offsetMs ?? 0),
     durationMs: Number(step.durationMs ?? 0),
     failed: step.failed === true,
+    errorType: (step.errorType as string | undefined) ?? null,
   }));
-  const runError = data.runError as { message?: string; type?: string } | string | null;
-  const error =
-    typeof runError === "string" ? runError : (runError?.message ?? runError?.type ?? null);
-  const tokens =
-    totals.tokens ??
-    (totals.inputTokens ?? 0) + (totals.outputTokens ?? 0) + (totals.cacheReadTokens ?? 0);
-  const href = traceHref(projectId, String(data.traceId));
+  const traceId = String(data.traceId);
+  const summary: RunSummary = {
+    status: (data.status ?? "incomplete") as RunSummary["status"],
+    startedAt: String(data.startedAt ?? ""),
+    title: String(data.title ?? "Run"),
+    ask: (data.ask as string | null | undefined) ?? null,
+    answer: (data.answer as string | null | undefined) ?? null,
+    ...(data.answerMissing ? { answerMissing: data.answerMissing as { reason: "aborted" } } : {}),
+    contentCaptured: data.contentCaptured === true,
+    steps,
+    hiddenStepCount: Number(data.hiddenStepCount ?? 0),
+    runError: (data.runError as string | null | undefined) ?? null,
+    totals: {
+      durationMs: totals.durationMs ?? 0,
+      spanCount: totals.spanCount ?? 0,
+      inputTokens: totals.inputTokens ?? 0,
+      outputTokens: totals.outputTokens ?? 0,
+      tokens: totals.tokens ?? (totals.inputTokens ?? 0) + (totals.outputTokens ?? 0),
+      costUsd: totals.costUsd ?? 0,
+      failedSpans: totals.failedSpans ?? 0,
+      ...(totals.unpricedCalls ? { unpricedCalls: totals.unpricedCalls } : {}),
+    },
+  };
   const shown: ShownBlock = {
     kind: "run",
-    traceId: String(data.traceId),
-    title: String(data.title ?? "Run"),
-    status: String(data.status ?? "unknown"),
-    startedAt: (data.startedAt as string | null) ?? null,
-    error,
-    totals: {
-      durationMs: totals.durationMs ?? null,
-      tokens: tokens || null,
-      costUsd: totals.costUsd ?? null,
-    },
-    steps,
-    hiddenSteps: Number(data.hiddenStepCount ?? 0),
-    href,
-    source: `Ratel · run ${String(data.traceId).slice(0, 8)}…`,
+    traceId,
+    summary,
+    truncated: data.spansTruncated === true,
+    href: traceHref(projectId, traceId),
+    source: `Ratel · run ${traceId.slice(0, 8)}…`,
   };
   const failed = steps.filter((step) => step.failed).length;
   return {
     block: shown,
-    line: `Run ${shown.title} (${shown.traceId}): ${shown.status}, ${steps.length} steps${failed ? `, ${failed} failed` : ""}${error ? `, error: ${error}` : ""}.`,
+    line: `Run ${summary.title} (${traceId}): ${summary.status}, ${steps.length + summary.hiddenStepCount} steps${failed ? `, ${failed} failed` : ""}${summary.runError ? `, error: ${summary.runError}` : ""}.`,
   };
 }
 
@@ -625,6 +663,8 @@ async function resolveHealth(
     | {
         score: Omit<HealthScoreView, "parts"> | null;
         line: string;
+        early?: boolean;
+        progress?: EarlyProgress | null;
         rows: {
           title: string;
           about: string | null;
@@ -643,6 +683,9 @@ async function resolveHealth(
       ? { value: view.score.value, band: view.score.band, change: view.score.change ?? null }
       : null,
     reading: view?.score && Array.isArray(view.score.trend) ? view.score : null,
+    early: view?.early === true,
+    progress: view?.progress ?? null,
+    coverage: (data.coverage as ReadingCoverage | undefined) ?? null,
     line: view?.line ?? "",
     issues: rows.slice(0, 3).map(({ title, about, points, tone, kind, memberIds }) => ({
       title,

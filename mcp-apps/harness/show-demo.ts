@@ -365,32 +365,46 @@ export const operations: McpOperation[] = [
     mutates: false,
     params: loose,
     async execute() {
+      // As the real one answers (operations/runs.ts): the run panel's summary, step by step.
       const steps = [
-        ["llm", "Plan the reply", 0, 2900, false],
+        ["model", "Plan the reply", 0, 2900, false],
         ["tool", "get_order", 2950, 640, false],
-        ["llm", "Decide the refund", 3620, 2310, false],
+        ["model", "Decide the refund", 3620, 2310, false],
         ["search", "refund policy", 5960, 1120, false],
-        ["llm", "Write the call", 7110, 1980, false],
+        ["model", "Write the call", 7110, 1980, false],
         ["tool", "refund_payment", 9120, 6020, true],
-        ["llm", "Apologize", 15180, 3060, false],
+        ["model", "Apologize", 15180, 3060, false],
       ] as const;
+      const label = { model: "Model call", tool: "Tool call", search: "Search" };
       return {
         data: {
           traceId: RUN_ID,
-          status: "error",
+          status: "failed",
           startedAt: "2026-12-15T09:12:44Z",
           title: "orders.lookup · refund for order 48213",
-          runError: {
-            type: "tool_error",
-            message: "refund_payment: 502 Bad Gateway from payments-api",
+          ask: "Refund order 48213: the customer was charged twice.",
+          answer: null,
+          contentCaptured: true,
+          runError: "refund_payment: 502 Bad Gateway from payments-api",
+          totals: {
+            durationMs: 18240,
+            spanCount: 9,
+            inputTokens: 33100,
+            outputTokens: 3523,
+            tokens: 36623,
+            costUsd: 0.1104,
+            failedSpans: 1,
           },
-          totals: { durationMs: 18240, inputTokens: 33100, outputTokens: 3523, costUsd: 0.1104 },
-          steps: steps.map(([kind, title, offsetMs, durationMs, failed]) => ({
+          steps: steps.map(([kind, title, offsetMs, durationMs, failed], at) => ({
+            spanId: `step-${at + 1}`,
             kind,
+            label: label[kind],
             title,
+            detail: kind === "model" ? "5,230 tokens" : null,
             offsetMs,
             durationMs,
             failed,
+            ...(failed ? { errorType: "502 Bad Gateway" } : {}),
           })),
           hiddenStepCount: 0,
         },

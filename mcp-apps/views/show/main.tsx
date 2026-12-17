@@ -16,10 +16,13 @@
  * stage's id reaches the model in the result's text; ui/update-model-context repeats it where the
  * host takes it.
  */
+import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
-import { DataTable } from "@ratel/design-system/data-table";
+import { DotSpark } from "@ratel/design-system/dot-matrix";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
+import { Callout, EmptyState, Skeleton as Placeholder } from "@ratel/design-system/states";
+import { CircleSlash } from "lucide-react";
 import { type AnimationPlaybackControls, animate, type Transition } from "motion";
 import {
   createContext,
@@ -31,57 +34,37 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  AgentCard,
-  type CardActInput,
-  type CardActResult,
-} from "@/components/console/agent/AgentCard";
+import type { CardActInput, CardActResult } from "@/components/console/agent/AgentCard";
+import { NeedsYouCards } from "@/components/console/agent/NeedsYouCards";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import { ScoreLead } from "@/components/console/health/focused/FocusedScore";
+import { EmptyScoreRing } from "@/components/console/health/v2/HealthScore";
 import { KIND_DOT } from "@/components/console/traces/kind";
+import { RunSummaryBody } from "@/components/console/traces/RunPanel";
 import type { ShownBlock, ShownCards } from "@/lib/mcp/show/blocks";
 import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
-import {
-  formatCompact,
-  formatDay,
-  formatDuration,
-  formatInteger,
-  formatMoney,
-  formatPercent,
-} from "@/lib/synthesis/traces/v2/format";
+import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
+import { formatDuration, formatInteger } from "@/lib/synthesis/traces/v2/format";
+import { RUN_STATUS_LABEL, RUN_STATUS_TONE } from "@/lib/synthesis/traces/v2/runs";
+import { formatMetric } from "@/lib/views/dashboards/chart-model";
 import type { DashboardRange } from "@/lib/views/dashboards/links";
 import type { DashboardFilters, WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { type Change, hasTrend, percentChange, pointChange } from "@/lib/views/home/overview-model";
 import { type RatelView, useRatelView } from "../../shell/bridge";
 import { mountView } from "../../shell/mount";
 import type { ToolSuccess } from "../../shell/state";
+import { ERROR_TITLES } from "../../shell/view-frame";
 import { Dashboard } from "../dashboard/dashboard";
 import view from "./bindings";
 import { matchUnits, placesOf, type UnitId } from "./morph";
 
 type Unit = MetricUnit | "text";
 
+/** A figure as the console's stats and dashboards write it (formatMetric), so the card and the console agree. */
 function fmt(value: number | null | undefined, unit: Unit): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return "–";
-  switch (unit) {
-    case "usd":
-      return formatMoney(value);
-    case "ms":
-      return formatDuration(value);
-    case "ratio":
-      return formatPercent(value);
-    case "count":
-    case "tokens":
-      return Math.abs(value) < 100_000 ? formatInteger(value) : formatCompact(value);
-    default:
-      return Math.abs(value) < 10_000
-        ? value.toLocaleString("en-US", { maximumFractionDigits: 2 })
-        : formatCompact(value);
-  }
-}
-
-function bucketLabel(start: string): string {
-  return /^\d{4}-\d{2}-\d{2}/.test(start) ? formatDay(start.slice(0, 10)) : start;
+  if (unit === "text") return String(value ?? "–");
+  return formatMetric(value === undefined || Number.isNaN(value) ? null : value, unit);
 }
 
 // ------------------------------------------------------------------ motion
@@ -110,7 +93,6 @@ const SLOW =
  * them up with its speed.
  */
 const MOVE: Transition = { type: "spring", visualDuration: 0.5 * SLOW, bounce: 0 };
-const TWEEN_MS = 450 * SLOW;
 /** A unit or a row that leaves is out of the layout at once and fades, long enough to see what went. */
 const EXIT: Transition = { duration: 0.2 * SLOW, ease: [0.23, 1, 0.32, 1] };
 const EXIT_MS = 200 * SLOW;
@@ -137,39 +119,6 @@ const INTRO: Transition = { duration: 0.42 * SLOW, ease: [0.23, 1, 0.32, 1] };
 
 /** True inside a live card: its blocks morph between versions. */
 const LiveCard = createContext(false);
-
-/**
- * Numbers that move to their new values on the card's spring instead of jumping; the first values
- * are drawn as they are. A change of length or of which values are missing swaps at once.
- */
-function useTweened(target: (number | null)[]): (number | null)[] {
-  const [shown, setShown] = useState(target);
-  const current = useRef(target);
-  const key = target.join(",");
-  useEffect(() => {
-    const from = current.current;
-    const same =
-      from.length === target.length &&
-      from.every((value, i) => (value === null) === (target[i] === null));
-    if (!same || reducedMotion() || from.every((value, i) => value === target[i])) {
-      current.current = target;
-      setShown(target);
-      return;
-    }
-    const run = animate(0, 1, {
-      ...MOVE,
-      onUpdate: (k) => {
-        const next = target.map((value, i) =>
-          value === null ? null : (from[i] as number) + (value - (from[i] as number)) * k,
-        );
-        current.current = next;
-        setShown(next);
-      },
-    });
-    return () => run.stop();
-  }, [key]);
-  return shown;
-}
 
 /** How long a digit takes to roll to its new place. */
 const ROLL_MS = 800 * SLOW;
@@ -395,9 +344,10 @@ function Morph({ children, active }: { children: ReactNode; active: boolean }) {
 
 // ------------------------------------------------------------------ blocks
 
+/** A block's title, as a console card titles its widget (CardFrame). */
 function BlockTitle({ children }: { children: string }) {
   return (
-    <div className="mb-1.5 flex text-xs font-medium text-fg-subtle">
+    <div className="mb-2 flex text-sm font-semibold text-fg">
       <Swap text={children} />
     </div>
   );
@@ -405,31 +355,35 @@ function BlockTitle({ children }: { children: string }) {
 
 type NumberItem = Extract<ShownBlock, { kind: "number" }>["items"][number];
 
-function changeOf(item: NumberItem): number | null {
-  return item.previous !== undefined &&
-    item.previous !== null &&
-    item.value !== null &&
-    item.previous !== 0
-    ? ((item.value - item.previous) / Math.abs(item.previous)) * 100
-    : null;
+/** The change on the window before, as the Overview writes it: points for a share, else percent. */
+function changeOf(item: NumberItem): Change | null {
+  if (item.previous === undefined || item.previous === null || item.value === null) return null;
+  return item.unit === "ratio"
+    ? pointChange(item.value, item.previous)
+    : percentChange(item.value, item.previous);
 }
 
-function statOf(item: NumberItem, tweened?: number | null): StatProps {
-  const exact = changeOf(item);
-  const change = exact === null ? null : Math.round(tweened ?? exact);
+/** A key number as the Overview draws its stats: the figure, its change and a spark of its days. */
+function statOf(item: NumberItem): StatProps {
+  const change = changeOf(item);
+  const label = item.label.charAt(0).toUpperCase() + item.label.slice(1).replace(/_/g, " ");
+  const goodWhen = item.goodWhen ?? null;
   return {
-    label: item.label.charAt(0).toUpperCase() + item.label.slice(1).replace(/_/g, " "),
+    label,
     value: <Roll value={item.value} unit={item.unit} intro />,
-    ...(item.trend && item.trend.length > 2
-      ? { trend: <Line values={item.trend} height={28} color="var(--ds-chart-1)" /> }
+    ...(item.trend && hasTrend(item.trend)
+      ? { trend: <DotSpark values={item.trend} label={`${label} per bucket`} /> }
       : {}),
-    ...(change !== null
+    ...(change
       ? {
           delta: {
-            value: `${change > 0 ? "+" : change < 0 ? "−" : ""}${Math.abs(change)}%`,
-            direction: change > 0 ? "up" : change < 0 ? "down" : "flat",
-            good: null,
-            label: "vs the window before",
+            value: change.text,
+            direction: change.direction,
+            good:
+              goodWhen === null || change.direction === "flat"
+                ? null
+                : change.direction === goodWhen,
+            label: item.versus ?? "vs the window before",
           },
         }
       : {}),
@@ -548,8 +502,6 @@ function useStatMotion(
 function Numbers({ items }: { items: NumberItem[] }) {
   const live = useContext(LiveCard);
   const box = useRef<HTMLDivElement>(null);
-  // The change badge counts with its figure.
-  const changes = useTweened(items.map(changeOf));
   useStatMotion(box, items.map((item) => item.label).join("\u0000"), live);
   const wide =
     ["", "", "@min-[420px]:grid-cols-2", "@min-[480px]:grid-cols-3", "@min-[560px]:grid-cols-4"][
@@ -558,39 +510,15 @@ function Numbers({ items }: { items: NumberItem[] }) {
   return (
     <div ref={box} className="relative">
       <StatRow
-        stats={items.map((item, at) => statOf(item, changes[at]))}
+        stats={items.map(statOf)}
+        // The Overview's row: no frame of its own, inside the card.
         className={cn(
+          "rounded-none border-0",
           items.length === 1 && "grid-cols-1",
           wide,
           "@min-[420px]:[&>*:last-child:nth-child(odd)]:col-span-1",
         )}
       />
-    </div>
-  );
-}
-
-/** The DS categorical palette, in its fixed order (DESIGN.md, Data visualization). */
-const SERIES_COLORS = ["var(--ds-chart-1)", "var(--ds-chart-2)", "var(--ds-chart-3)"];
-
-type ChartBlock = Extract<ShownBlock, { kind: "chart" }>;
-
-/** A key number with its trend beside it: the label and value as the console's Stat, the line at full width. */
-function Spark({ block }: { block: ChartBlock }) {
-  const values = block.series[0]?.values ?? [];
-  const last = [...values].reverse().find((value) => value !== null) ?? null;
-  return (
-    <div className="flex items-center gap-4">
-      <div className="shrink-0">
-        <div className="flex text-xs font-medium text-fg-subtle">
-          <Swap text={block.title} />
-        </div>
-        <div className="numeral mt-1 text-fg">
-          <Roll value={last} unit={block.unit} intro />
-        </div>
-      </div>
-      <div className="min-w-0 flex-1">
-        <Line values={values} height={44} color="var(--ds-chart-1)" />
-      </div>
     </div>
   );
 }
@@ -617,159 +545,6 @@ function ConsoleBody({
         compact
       />
     </div>
-  );
-}
-
-function Line({
-  values: target,
-  height,
-  color,
-  max,
-}: {
-  values: (number | null)[];
-  height: number;
-  color: string;
-  max?: number;
-}) {
-  // The line and its scale move together to the new values.
-  const tweened = useTweened([...target, max ?? Math.max(0, ...target.map((value) => value ?? 0))]);
-  const values = tweened.slice(0, -1);
-  const top = tweened[tweened.length - 1] ?? 0;
-  const n = Math.max(1, values.length - 1);
-  const points = values
-    .map((value, index) =>
-      value === null
-        ? null
-        : `${(index / n) * 100},${height - (top > 0 ? (value / top) * (height - 2) : 0) - 1}`,
-    )
-    .filter(Boolean)
-    .join(" ");
-  // Values that cannot move to the new ones (another number of buckets): a crossfade of the lines.
-  const drawn = useRef<{ length: number; points: string; generation: number }>({
-    length: target.length,
-    points,
-    generation: 0,
-  });
-  const swap = drawn.current.length !== target.length;
-  const ghost = swap ? drawn.current.points : null;
-  const generation = drawn.current.generation + (swap ? 1 : 0);
-  useLayoutEffect(() => {
-    drawn.current = { length: target.length, points, generation };
-  });
-  const [fading, setFading] = useState<{ points: string; generation: number } | null>(null);
-  useLayoutEffect(() => {
-    if (ghost === null || reducedMotion()) return;
-    setFading({ points: ghost, generation });
-    const timer = setTimeout(() => setFading(null), TWEEN_MS);
-    return () => clearTimeout(timer);
-  }, [generation]);
-  return (
-    <svg
-      viewBox={`0 0 100 ${height}`}
-      preserveAspectRatio="none"
-      className="block w-full overflow-visible"
-      style={{ height }}
-      aria-hidden
-    >
-      {fading ? (
-        <polyline
-          key={`ghost-${fading.generation}`}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.5}
-          vectorEffect="non-scaling-stroke"
-          points={fading.points}
-          style={{ animation: `ratel-fade-out ${EXIT_MS}ms ease-out both` }}
-        />
-      ) : null}
-      <polyline
-        key={generation}
-        fill="none"
-        stroke={color}
-        strokeWidth={1.5}
-        vectorEffect="non-scaling-stroke"
-        points={points}
-        style={
-          generation > 0
-            ? { animation: `ratel-change-in ${TWEEN_MS}ms ${EASE_OUT} both` }
-            : undefined
-        }
-      />
-    </svg>
-  );
-}
-
-function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) {
-  if (block.chart === "spark") return <Spark block={block} />;
-  const all = block.series.flatMap((series) => series.values.map((value) => value ?? 0));
-  const max = Math.max(0, ...all);
-  const ticks = [0, Math.round(block.buckets.length / 2), block.buckets.length - 1].filter(
-    (value, index, list) => value >= 0 && list.indexOf(value) === index,
-  );
-  return (
-    <figure className="m-0">
-      {block.series.length > 1 ? (
-        <ul className="mb-1.5 flex flex-wrap gap-x-3 text-xs text-fg-muted">
-          {block.series.map((series, index) => (
-            <li key={index} className="inline-flex items-center gap-1">
-              <span className="size-2 rounded-[2px]" style={{ background: SERIES_COLORS[index] }} />
-              <Swap text={series.name} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="relative">
-        <span className="absolute top-0 left-0 text-xs text-fg-subtle tabular-nums">
-          <Roll value={max} unit={block.unit} />
-        </span>
-        {block.chart === "bar" ? (
-          <div className="flex items-end gap-px pt-4" style={{ height }}>
-            {(block.series[0]?.values ?? []).map((value, index) => (
-              <span
-                key={index}
-                className="block flex-1 rounded-t-[2px] bg-chart-1 transition-[height] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
-                style={{ height: `${max > 0 ? ((value ?? 0) / max) * 100 : 0}%` }}
-                title={`${bucketLabel(block.buckets[index] ?? "")}: ${fmt(value, block.unit)}`}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="pt-4">
-            <div className="relative" style={{ height: height - 16 }}>
-              {block.series.map((series, index) => (
-                <div key={index} className="absolute inset-0">
-                  <Line
-                    values={series.values}
-                    height={height - 16}
-                    color={SERIES_COLORS[index]}
-                    max={max}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="relative mt-1 h-4 text-xs text-fg-subtle">
-          {ticks.map((index) => (
-            <span
-              key={index}
-              className="absolute whitespace-nowrap"
-              style={{
-                left: `${(index / Math.max(1, block.buckets.length - 1)) * 100}%`,
-                transform:
-                  index === 0
-                    ? "none"
-                    : index === block.buckets.length - 1
-                      ? "translateX(-100%)"
-                      : "translateX(-50%)",
-              }}
-            >
-              <Swap text={bucketLabel(block.buckets[index] ?? "")} />
-            </span>
-          ))}
-        </div>
-      </div>
-    </figure>
   );
 }
 
@@ -894,74 +669,42 @@ function useRowMotion(
   );
 }
 
-function Table({ block, onMore }: { block: TableBlock; onMore?: () => void }) {
+/** A table block: the console's own table (WidgetBody), whose rows slide between versions of a live card. */
+function Table({ block }: { block: TableBlock }) {
   const live = useContext(LiveCard);
   const box = useRef<HTMLDivElement>(null);
   const seen = new Map<string, number>();
-  const rows = block.rows.map((cells, index) => {
+  const keys = block.rows.map((cells, index) => {
     const name = String(cells[0] ?? index);
     const n = seen.get(name) ?? 0;
     seen.set(name, n + 1);
-    return { index, cells, key: n ? `${name}#${n}` : name };
+    return n ? `${name}#${n}` : name;
   });
   useRowMotion(
     box,
-    `${block.columns.map((column) => column.name).join("|")}\u0000${rows.map((row) => row.key).join("|")}`,
+    `${block.columns.map((column) => column.name).join("|")}\u0000${keys.join("|")}`,
     live,
   );
   return (
     <div ref={box} className="relative isolate">
-      <DataTable
-        caption={block.title}
-        density="compact"
-        rows={rows}
-        rowKey={({ key }) => key}
-        columns={block.columns.map((column, at) => ({
-          id: String(at),
-          header: column.name,
-          align: column.unit === "text" ? ("left" as const) : ("right" as const),
-          cell: ({ cells }: { cells: (typeof block.rows)[number] }) => {
-            const cell = cells[at];
-            return column.unit === "text" ? (
-              <Swap text={String(cell ?? "–")} />
-            ) : (
-              <span className="tabular-nums">
-                <Roll value={cell === null ? null : Number(cell)} unit={column.unit} />
-              </span>
-            );
-          },
-        }))}
-      />
-      {block.more > 0 ? (
-        <Button variant="ghost" size="sm" className="mt-1" onClick={onMore}>
-          {block.more} more in Ratel
-        </Button>
-      ) : null}
+      <ConsoleBody block={block} />
     </div>
   );
 }
 
 type RunBlock = Extract<ShownBlock, { kind: "run" }>;
-
-/** get_run_summary's kinds, in the console's words (StepKind). */
-const STEP_KIND: Record<string, keyof typeof KIND_DOT> = {
-  llm: "model",
-  model: "model",
-  tool: "tool",
-  search: "search",
-  agent: "agent",
-  decision: "decision",
-};
+type RunStep = RunBlock["summary"]["steps"][number];
 
 /** The console's colour for a step (components/console/traces/kind.ts): one per kind, danger when it failed. */
-function stepClass(step: RunBlock["steps"][number]): string {
-  return step.failed ? "bg-danger" : KIND_DOT[STEP_KIND[step.kind] ?? "step"];
+function stepClass(step: RunStep): string {
+  return step.failed ? "bg-danger" : KIND_DOT[step.kind];
 }
 
-function Strip({ steps }: { steps: RunBlock["steps"] }) {
+/** The run's steps on one line, each where it ran and as long as it took, on the track of the whole run. */
+function Strip({ steps }: { steps: RunStep[] }) {
   const end = Math.max(1, ...steps.map((step) => step.offsetMs + step.durationMs));
   return (
-    <div className="relative h-1.5 overflow-hidden rounded-[2px] bg-hover" aria-hidden>
+    <div className="relative h-1.5 overflow-hidden rounded-[2px] bg-mark-track" aria-hidden>
       {steps.map((step, index) => (
         <span
           key={index}
@@ -976,101 +719,65 @@ function Strip({ steps }: { steps: RunBlock["steps"] }) {
   );
 }
 
-function statusTone(status: string): string {
-  if (/error|fail/i.test(status)) return "text-danger";
-  if (/ok|complet|success/i.test(status)) return "text-success";
-  return "text-fg";
-}
-
+/**
+ * A run inline: its title and status as the Runs list names them, the run panel's totals
+ * (RunSummaryBody's StatRow) and its steps on one line. With room, the run panel itself.
+ */
 function Run({
   block,
   onReplay,
+  expanded = false,
   titled = true,
 }: {
   block: RunBlock;
   onReplay?: () => void;
+  expanded?: boolean;
   titled?: boolean;
 }) {
+  const { summary } = block;
+  const steps = summary.steps.length + summary.hiddenStepCount;
   return (
-    <div>
-      <div className={cn("mb-1 flex items-baseline justify-between gap-2", !titled && "hidden")}>
-        <div className="min-w-0 truncate text-sm font-medium text-fg">{block.title}</div>
-        <div className="shrink-0 text-xs text-fg-subtle">
-          {block.startedAt
-            ? new Date(block.startedAt).toLocaleString("en-US", {
-                dateStyle: "medium",
-                timeStyle: "short",
-              })
-            : ""}
+    <div className="flex flex-col gap-3">
+      {titled ? (
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="min-w-0 truncate text-sm font-semibold text-fg">{summary.title}</div>
+          <StatusDot
+            tone={RUN_STATUS_TONE[summary.status]}
+            label={RUN_STATUS_LABEL[summary.status]}
+            className="shrink-0"
+          />
         </div>
-      </div>
-      <div className="grid grid-cols-4 gap-2">
-        <div className="text-xs text-fg-subtle">
-          Status
-          <div className={cn("text-sm font-medium capitalize", statusTone(block.status))}>
-            {block.status}
-          </div>
-        </div>
-        <div className="text-xs text-fg-subtle">
-          Duration
-          <div className="text-sm text-fg tabular-nums">{fmt(block.totals.durationMs, "ms")}</div>
-        </div>
-        <div className="text-xs text-fg-subtle">
-          Tokens
-          <div className="text-sm text-fg tabular-nums">{fmt(block.totals.tokens, "tokens")}</div>
-        </div>
-        <div className="text-xs text-fg-subtle">
-          Cost<div className="text-sm text-fg tabular-nums">{fmt(block.totals.costUsd, "usd")}</div>
-        </div>
-      </div>
-      <div className="mt-2">
-        <Strip steps={block.steps} />
-      </div>
-      {block.error ? <div className="mt-1 truncate text-xs text-danger">{block.error}</div> : null}
-      {onReplay ? (
-        <Button size="sm" className="mt-2" onClick={onReplay}>
-          Steps, side panel
-        </Button>
       ) : null}
-    </div>
-  );
-}
-
-function Waterfall({ block }: { block: RunBlock }) {
-  const end = Math.max(1, ...block.steps.map((step) => step.offsetMs + step.durationMs));
-  return (
-    <div className="flex flex-col gap-1">
-      {block.steps.map((step, index) => (
-        <div
-          key={index}
-          className="grid h-7 grid-cols-[minmax(0,40%)_minmax(0,1fr)_4rem] items-center gap-3 text-ui"
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <span className={cn("size-1.5 shrink-0 rounded-full", stepClass(step))} />
-            <span className="shrink-0 text-fg-subtle">{STEP_KIND[step.kind] ?? step.kind}</span>
-            <span className="truncate text-fg">{step.title}</span>
-            {step.failed ? <span className="shrink-0 text-xs text-danger">failed</span> : null}
-          </span>
-          <span className="relative h-full">
-            <span
-              className={cn(
-                "absolute top-1/2 h-1.5 -translate-y-1/2 rounded-[2px] opacity-80",
-                stepClass(step),
-              )}
-              style={{
-                left: `${(step.offsetMs / end) * 100}%`,
-                width: `max(2px, ${(step.durationMs / end) * 100}%)`,
-              }}
-            />
-          </span>
-          <span className="text-right text-fg-muted tabular-nums">
-            {fmt(step.durationMs, "ms")}
-          </span>
-        </div>
-      ))}
-      {block.hiddenSteps > 0 ? (
-        <div className="text-xs text-fg-subtle">{block.hiddenSteps} more steps in Ratel</div>
-      ) : null}
+      {expanded ? (
+        <RunSummaryBody summary={summary} truncated={block.truncated} fullTraceHref={block.href} />
+      ) : (
+        <>
+          <StatRow
+            className="rounded-none border-0"
+            stats={[
+              { label: "Duration", value: formatDuration(summary.totals.durationMs) },
+              { label: "Steps", value: formatInteger(steps) },
+              { label: "Tokens", value: formatInteger(summary.totals.tokens) },
+              {
+                label: "Cost",
+                value: costLabel(summary.totals.costUsd, summary.totals.unpricedCalls ?? 0),
+              },
+            ]}
+          />
+          <Strip steps={summary.steps} />
+          {summary.runError ? (
+            <p className="m-0 flex min-w-0 items-center gap-2 text-sm text-fg">
+              <StatusDot tone="danger" label="The run failed" className="shrink-0" />
+              <code className="truncate font-mono text-xs text-fg-muted">{summary.runError}</code>
+            </p>
+          ) : null}
+          {onReplay ? (
+            <Button size="sm" variant="secondary" className="self-start" onClick={onReplay}>
+              Steps, side panel
+            </Button>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
@@ -1081,13 +788,29 @@ type HealthBlock = Extract<ShownBlock, { kind: "health" }>;
 function Health({ block }: { block: HealthBlock }) {
   if (!block.reading)
     return (
-      <p className="m-0 text-xs text-fg-muted">
-        <Swap text={block.line || "No health score yet."} wrap />
-      </p>
+      <div className="flex items-center gap-4">
+        <span className="flex size-20 shrink-0">
+          <EmptyScoreRing />
+        </span>
+        <div className="min-w-0">
+          <p className="m-0 text-sm font-semibold text-fg">No health score yet</p>
+          <p className="m-0 mt-1 text-sm text-fg-muted">
+            <Swap
+              text={block.line || "Ratel scores the runs once it has read enough of them."}
+              wrap
+            />
+          </p>
+        </div>
+      </div>
     );
   return (
     <div data-health-score={block.reading.value}>
-      <ScoreLead score={{ ...block.reading, parts: {} }} early={false} progress={null} />
+      <ScoreLead
+        score={{ ...block.reading, parts: {} }}
+        early={block.early}
+        progress={block.progress}
+        coverage={block.coverage}
+      />
     </div>
   );
 }
@@ -1105,29 +828,26 @@ function DashboardInline({
 }) {
   return (
     <div>
-      <div className="mb-2 text-sm">
-        <Swap text={block.name} className="font-semibold text-fg" />
-        <span className="text-xs text-fg-subtle"> · {block.widgetCount} widgets</span>
+      <div className="mb-2 flex items-baseline gap-2">
+        <Swap text={block.name} className="text-sm font-semibold text-fg" />
+        <span className="shrink-0 text-xs text-fg-subtle">{block.widgetCount} widgets</span>
       </div>
       {block.first.length ? <Numbers items={block.first} /> : null}
-      <Button size="sm" className="mt-2" onClick={onOpen}>
+      <Button size="sm" variant="secondary" className="mt-2" onClick={onOpen}>
         {label}
       </Button>
     </div>
   );
 }
 
-function BlockBody({ block, ratel }: { block: ShownBlock; ratel: RatelView }) {
+function BlockBody({ block }: { block: ShownBlock }) {
   switch (block.kind) {
     case "number":
       return <Numbers items={block.items} />;
     case "chart":
-      if (block.chart !== "spark" && block.console)
-        return <ConsoleBody block={block} height={150} />;
-      return <Chart block={block} height={block.chart === "spark" ? 36 : 120} />;
+      return <ConsoleBody block={block} height={150} />;
     case "table":
-      if (block.console) return <ConsoleBody block={block} />;
-      return <Table block={block} onMore={() => block.href && ratel.openInConsole(block.href)} />;
+      return <Table block={block} />;
     default:
       return null;
   }
@@ -1147,18 +867,19 @@ const SKELETON: Record<string, number> = {
 
 function Skeleton({ blocks }: { blocks: { kind?: string; chart?: string }[] }) {
   return (
-    <div className="flex flex-col gap-3" aria-busy="true">
+    <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading">
       {blocks.map((block, index) => (
         <div
           key={index}
-          className="animate-pulse rounded-md bg-[var(--ds-hover)]"
           style={{
             height:
               block.kind === "chart" && block.chart === "spark"
-                ? 36
+                ? 52
                 : (SKELETON[block.kind ?? ""] ?? 60),
           }}
-        />
+        >
+          <Placeholder className="h-full w-full" />
+        </div>
       ))}
     </div>
   );
@@ -1442,12 +1163,7 @@ function Blocks({
                     <BlockTitle>{unit.block.title}</BlockTitle>
                   ) : null}
                   {unit.block.kind === "run" && expanded ? (
-                    <>
-                      <Run block={unit.block} />
-                      <div className="mt-3">
-                        <Waterfall block={unit.block} />
-                      </div>
-                    </>
+                    <Run block={unit.block} expanded />
                   ) : unit.block.kind === "run" ? (
                     <Run
                       block={unit.block}
@@ -1470,7 +1186,7 @@ function Blocks({
                       <DashboardInline block={unit.block} onOpen={() => undefined} />
                     )
                   ) : (
-                    <BlockBody block={unit.block} ratel={ratel} />
+                    <BlockBody block={unit.block} />
                   )}
                 </>
               )}
@@ -1507,28 +1223,26 @@ function Cards({ block, ratel }: { block: ShownCards; ratel: RatelView }) {
     setCards((current) => current.map((each) => (each.id === cardId ? next : each)));
     return { ok: true, card: next };
   }
-  if (cards.length === 0) return <p className="text-sm text-fg-muted">Nothing needs you now.</p>;
+  // The Overview's deck: the open card in front, the others behind it, its own empty state.
   return (
-    <div className="flex flex-col gap-2">
-      {cards.map((card) => (
-        <AgentCard
-          key={card.id}
-          projectId={projectId}
-          card={card}
-          size="compact"
-          onAct={card.status === "open" && card.actions.length > 0 ? act : undefined}
-        />
-      ))}
-      {block.more > 0 ? (
-        <button
-          type="button"
-          className="self-start text-xs font-medium text-fg-muted hover:text-fg"
-          onClick={() => ratel.openInConsole(block.href)}
-        >
-          {block.more} more in Ratel
-        </button>
-      ) : null}
-    </div>
+    <NeedsYouCards
+      projectId={projectId}
+      cards={cards}
+      onAct={act}
+      emptyDescription="The agent puts its proposals and findings here."
+      footer={
+        block.more > 0 ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            onClick={() => ratel.openInConsole(block.href)}
+          >
+            {block.more} more in Ratel
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -1826,12 +1540,7 @@ function useStagePoll(
 
 /** A live card says so, quietly: it changes on its own. */
 function LiveMark() {
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 px-1 text-xs text-fg-subtle">
-      <span className="size-1.5 rounded-full bg-success" aria-hidden />
-      Live
-    </span>
-  );
+  return <StatusDot tone="success" label="Live" className="shrink-0 px-1 text-xs" />;
 }
 
 /** The blocks' sources in one line, each named once: "Ratel · cost, error rate". */
@@ -1929,11 +1638,26 @@ function Card() {
 
   const footer = useMemo(() => (model?.blocks ?? []).map(footerOf), [model]);
 
+  // The states every view shows the same way (shell/view-frame.tsx), in the card's own padding.
   if (state.status === "error" && state.error) {
     return (
-      <p className="m-0 px-3.5 py-2 text-xs text-fg-subtle">
-        Ratel could not draw this card: {state.error.message}
-      </p>
+      <main className="bg-app p-3 text-sm text-fg antialiased">
+        <Callout tone="danger" title={ERROR_TITLES[state.error.code] ?? "Something went wrong"}>
+          {state.error.message}
+        </Callout>
+      </main>
+    );
+  }
+  if (state.status === "cancelled" && !model) {
+    return (
+      <main className="bg-app text-sm text-fg antialiased">
+        <EmptyState
+          icon={CircleSlash}
+          title="Cancelled"
+          description={state.reason ?? "The call was stopped before it finished."}
+          className="py-6"
+        />
+      </main>
     );
   }
 
@@ -1964,11 +1688,8 @@ function Card() {
           </>
         ) : block?.kind === "run" ? (
           <>
-            <FullHeader title={block.title} href={block.href} ratel={ratel} />
-            <Run block={block} titled={false} />
-            <div className="mt-4">
-              <Waterfall block={block} />
-            </div>
+            <FullHeader title={block.summary.title} href={block.href} ratel={ratel} />
+            <Run block={block} titled={false} expanded />
           </>
         ) : (
           <>

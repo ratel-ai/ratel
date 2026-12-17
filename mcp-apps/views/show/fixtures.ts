@@ -51,22 +51,30 @@ function shaped(
 ): ShownBlock {
   const block = shapeResult(want, title, result, { ...extra, href: explore });
   if (!block) throw new Error(`fixture ${title} does not shape`);
+  if (block.kind === "number") return block;
   // The console's own widget, as show_server builds it from query_monitoring's view.
-  if (extra.query && (block.kind === "chart" || block.kind === "table")) {
+  if (!extra.query) throw new Error(`fixture ${title} needs its query`);
+  {
     const chart = want === "table" ? "table" : extra.chart === "bar" ? "bar" : "line";
     const widget =
       extra.query.kind === "sql"
         ? { title, query: extra.query, chart }
         : formWidget(formOf(extra.query as unknown as MetricQuery), chart as MetricChartKind);
-    block.console = {
-      projectId: PROJECT,
-      range: { preset: "exact", from: "2026-12-09T00:00:00.000Z", to: "2026-12-16T00:00:00.000Z" },
-      filters: {},
-      widget: widget as { title: string; query: Record<string, unknown>; chart: string },
-      result,
-    };
+    return {
+      ...block,
+      console: {
+        projectId: PROJECT,
+        range: {
+          preset: "exact",
+          from: "2026-12-09T00:00:00.000Z",
+          to: "2026-12-16T00:00:00.000Z",
+        },
+        filters: {},
+        widget: widget as { title: string; query: Record<string, unknown>; chart: string },
+        result,
+      },
+    } as ShownBlock;
   }
-  return block;
 }
 
 /** The result as the operation answers it: the summary the agent reads, the blocks in _meta. */
@@ -130,24 +138,61 @@ const errorSpark = shaped(
   },
 );
 
+/** A step of the run fixture, as get_run_summary lists it. */
+function step(
+  id: number,
+  kind: "model" | "tool" | "search",
+  title: string,
+  offsetMs: number,
+  durationMs: number,
+  failed = false,
+) {
+  const label = { model: "Model call", tool: "Tool call", search: "Search" }[kind];
+  return {
+    id: `s${id}`,
+    kind,
+    label,
+    title,
+    detail: kind === "model" ? "5,230 tokens" : null,
+    offsetMs,
+    durationMs,
+    failed,
+    errorType: failed ? "502 Bad Gateway" : null,
+  };
+}
+
 const run: ShownBlock = {
   kind: "run",
   traceId: "0257d3a1c9e84b7f",
-  title: "orders.lookup · refund for order 48213",
-  status: "error",
-  startedAt: "2026-12-15T09:12:44Z",
-  error: "refund_payment: 502 Bad Gateway from payments-api",
-  totals: { durationMs: 18_240, tokens: 36_623, costUsd: 0.1104 },
-  steps: [
-    { kind: "llm", title: "Plan the reply", offsetMs: 0, durationMs: 2_900, failed: false },
-    { kind: "tool", title: "get_order", offsetMs: 2_950, durationMs: 640, failed: false },
-    { kind: "llm", title: "Decide the refund", offsetMs: 3_620, durationMs: 2_310, failed: false },
-    { kind: "search", title: "refund policy", offsetMs: 5_960, durationMs: 1_120, failed: false },
-    { kind: "llm", title: "Write the call", offsetMs: 7_110, durationMs: 1_980, failed: false },
-    { kind: "tool", title: "refund_payment", offsetMs: 9_120, durationMs: 6_020, failed: true },
-    { kind: "llm", title: "Apologize", offsetMs: 15_180, durationMs: 3_060, failed: false },
-  ],
-  hiddenSteps: 0,
+  summary: {
+    status: "failed",
+    startedAt: "2026-12-15T09:12:44Z",
+    title: "orders.lookup · refund for order 48213",
+    ask: "Refund order 48213, the customer was charged twice.",
+    answer: null,
+    contentCaptured: true,
+    steps: [
+      step(1, "model", "Plan the reply", 0, 2_900),
+      step(2, "tool", "get_order", 2_950, 640),
+      step(3, "model", "Decide the refund", 3_620, 2_310),
+      step(4, "search", "refund policy", 5_960, 1_120),
+      step(5, "model", "Write the call", 7_110, 1_980),
+      step(6, "tool", "refund_payment", 9_120, 6_020, true),
+      step(7, "model", "Apologize", 15_180, 3_060),
+    ],
+    hiddenStepCount: 0,
+    runError: "refund_payment: 502 Bad Gateway from payments-api",
+    totals: {
+      durationMs: 18_240,
+      spanCount: 9,
+      inputTokens: 31_400,
+      outputTokens: 5_223,
+      tokens: 36_623,
+      costUsd: 0.1104,
+      failedSpans: 1,
+    },
+  },
+  truncated: false,
   href: `/project/${PROJECT}/traces/0257d3a1c9e84b7f`,
   source: "Ratel · run 0257d3a1…",
 };
@@ -341,6 +386,9 @@ const health: ShownBlock = {
   windowDays: 7,
   score: { value: reading.score.value, band: reading.score.band, change: reading.score.change },
   reading: reading.score,
+  early: false,
+  progress: null,
+  coverage: null,
   line: reading.line,
   issues: reading.rows.slice(0, 3).map(({ title, about, points, tone, kind, memberIds }) => ({
     title,
