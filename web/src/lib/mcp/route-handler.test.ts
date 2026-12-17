@@ -53,6 +53,8 @@ function deps(overrides: Partial<McpRouteDeps> = {}): McpRouteDeps {
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,
     // The pinned surface is without the RQL tools: route-handler.rql.test.ts has them.
+    // And without get_root_causes (`sentimentAnalysis`, on by default in OSS): the pinned surface is every switch off.
+    rootCauses: async () => false,
     ...overrides,
   };
 }

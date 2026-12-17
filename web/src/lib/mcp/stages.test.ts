@@ -13,6 +13,7 @@ const published = [
       sessionIssues: true,
       issueArchive: true,
       fixRequests: true,
+      rootCauses: true,
       clickhouse: false,
     }).map((operation) => operation.id),
     ...assembleOperations({

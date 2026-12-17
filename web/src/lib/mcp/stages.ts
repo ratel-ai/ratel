@@ -172,6 +172,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   list_issue_examples: "insights",
   get_self_corrections: "insights",
   get_session_issues: "insights",
+  get_root_causes: "insights",
   list_intents: "insights",
   get_intent: "insights",
   get_quality: "insights",

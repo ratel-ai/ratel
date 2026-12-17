@@ -22,6 +22,7 @@ import {
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { fixRequestsForCaller } from "@/lib/mcp/operations/loop/fix-requests";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
+import { rootCausesForCaller } from "@/lib/mcp/operations/root-causes";
 import { describeCaller } from "@/lib/mcp/operations/scope";
 import {
   type SessionIssueTools,
@@ -140,6 +141,8 @@ export interface McpRouteDeps {
   sessionIssueTools?: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   /** Whether the fix request tools exist for this caller (`fixRequests`). */
   fixRequests?: (auth: McpAuthContext) => Promise<boolean>;
+  /** Whether `get_root_causes` exists for this caller (`sentimentAnalysis`). */
+  rootCauses?: (auth: McpAuthContext) => Promise<boolean>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
   now?: () => number;
@@ -496,16 +499,18 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [evals, sessionIssueTools, fixRequests] = await Promise.all([
+  const [evals, sessionIssueTools, fixRequests, rootCauses] = await Promise.all([
     (deps.evals ?? evalsForCaller)(auth),
     (deps.sessionIssueTools ?? sessionIssueToolsForCaller)(auth),
     (deps.fixRequests ?? fixRequestsForCaller)(auth),
+    (deps.rootCauses ?? rootCausesForCaller)(auth),
   ]);
   const registry = buildRequestRegistry({
     evals,
     sessionIssues: sessionIssueTools.sessionIssues,
     issueArchive: sessionIssueTools.issueArchive,
     fixRequests,
+    rootCauses,
   });
   const server = createRatelMcpServer({
     auth,
