@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import type { ViewFixtures } from "../shell/types";
 import type { HarnessConfig } from "../harness/host";
-import { buildView, listViews } from "./build.mjs";
+import { buildView } from "./build.mjs";
 import { COMBOS } from "../harness/combos";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -181,17 +181,22 @@ async function stagePage(theme: "light" | "dark", inlineOnly: boolean): Promise<
 <script>${script}</script></body></html>`;
 }
 
+/**
+ * PROTOTYPE (show): the start page lists only show's blocks. The other views stay reachable at
+ * /view/<name>, while their tools still bind them, but are not listed.
+ */
 async function indexPage(): Promise<string> {
-  const views = await listViews();
-  const items = await Promise.all(
-    views.map(async (view) => {
-      const fixtures = Object.keys(await fixturesFor(view));
-      const links = fixtures.map((name) => `<a href="/view/${view}?fixture=${encodeURIComponent(name)}">${escape(name)}</a>`).join(" · ");
-      return `<li><a href="/view/${view}"><strong>${escape(view)}</strong></a> ${links}${view === "show" ? ` · <a href="/stage">stage (live server)</a>` : ""}</li>`;
-    }),
-  );
-  return `<!doctype html><html><head><meta charset="utf-8"><title>MCP Apps harness</title><style>${PAGE_STYLE} ul{padding:16px 32px}</style></head>
-<body><nav><strong>MCP Apps harness</strong></nav><ul>${items.join("")}</ul></body></html>`;
+  const fixtures = Object.keys(await fixturesFor("show"));
+  const links = fixtures.map((name) => `<li><a href="/view/show?fixture=${encodeURIComponent(name)}">${escape(name)}</a></li>`).join("");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>show blocks</title><style>${PAGE_STYLE} main{padding:16px 32px} ul{padding-left:18px} li{margin:4px 0} h2{font-size:13px;margin:20px 0 6px}</style></head>
+<body><nav><strong>show blocks</strong></nav><main>
+<h2>Every block, one card each (a scripted chat)</h2>
+<ul><li><a href="/stage?script=blocks&host=claude-code&auto">as Claude Code, inline</a></li><li><a href="/stage?script=blocks&auto">with MCP fullscreen</a></li></ul>
+<h2>A live card that changes in place</h2>
+<ul><li><a href="/stage?host=claude-code">as Claude Code, inline</a></li><li><a href="/stage">in the side panel</a></li></ul>
+<h2>Fixtures, light and dark</h2>
+<ul>${links}</ul>
+</main></body></html>`;
 }
 
 const server = createServer(async (request, response) => {
