@@ -207,6 +207,12 @@ person who made a workspace for its name, prefilled from the edition's `proposal
 project renames it through `rename` (the edition's settings rules). The open-source edition has none:
 its organization is named by `RATEL_ORG_NAME`, and the step never asks.
 
+`providerRouting` (`provider-routing.ts`) is an optional port (ADR-0031): the decision vendor and
+the Claude backend of one organization, or `null` for none. `DECISION_VENDOR_NAMES` is the vendor
+list both sides name. `provider-routing.contract.ts` is what every adapter must do, and
+`provider-routing.fake.ts` routes each organization from a table, for tests. The open-source
+adapter answers the configuration for every organization.
+
 `closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file
 holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both

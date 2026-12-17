@@ -1,4 +1,5 @@
 import { type Config, getConfig } from "@/config";
+import type { ClaudeBackend } from "@/lib/contracts/provider-routing";
 
 /**
  * Which backend serves this deployment's Claude calls. A leaf module, so the
@@ -7,7 +8,7 @@ import { type Config, getConfig } from "@/config";
  * `@/lib/anthropic/client`.
  */
 
-export type AnthropicBackend = "api" | "bedrock";
+export type AnthropicBackend = ClaudeBackend;
 
 /** `bedrock` when `anthropic.backend` (ANTHROPIC_BACKEND) is `bedrock`, else `api`: the only backend a client can then have. */
 export function anthropicBackend(

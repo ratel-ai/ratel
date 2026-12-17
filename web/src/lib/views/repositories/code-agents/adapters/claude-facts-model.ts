@@ -2,7 +2,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { type Config, getConfig } from "@/config";
 import { anthropicUsage, trackModelCall } from "@/lib/platform/model-call";
 import { anthropicContent } from "@/lib/platform/model-call-content";
-import { anthropicClient } from "@/lib/readings/anthropic/client";
+import { type ProviderChoice, providersForProject } from "@/lib/platform/provider-routing";
+import { anthropicClient, servingBackend } from "@/lib/readings/anthropic/client";
 import { wellFormedJson } from "@/lib/readings/text/well-formed";
 import { FACTS_SCHEMA, parseFacts } from "../domain/facts";
 import type { FactsModel } from "../ports";
@@ -20,16 +21,31 @@ Report only what the files show. Never invent a value. Never copy a secret, a ke
 
 /**
  * The facts model on Claude: one call per candidate, recorded as a model call that the customer
- * pays for (`repositories_detect`). Null when the deployment has no Claude backend.
+ * pays for (`repositories_detect`). Null when the deployment has no Claude backend. Each call goes
+ * to the Claude backend of the project's organization (ADR-0031).
  */
 export function claudeFactsModel(
   config: Pick<Config, "anthropic"> = getConfig(),
+  providersOf: (projectId: string) => Promise<ProviderChoice> = providersForProject,
 ): FactsModel | null {
-  const client = anthropicClient({ maxRetries: 1 }, config);
-  if (!client) return null;
+  const deploymentClient = anthropicClient({ maxRetries: 1 }, config);
+  if (!deploymentClient) return null;
+  // One client per backend for the model's life: a client looks its cloud login up again each
+  // time it is built. `undefined` is the deployment's own backend, as before the port.
+  const clients = new Map<ProviderChoice["claude"], ReturnType<typeof anthropicClient>>([
+    [undefined, deploymentClient],
+  ]);
+  const clientFor = (claude: ProviderChoice["claude"]) => {
+    if (!clients.has(claude))
+      clients.set(claude, anthropicClient({ maxRetries: 1 }, config, claude));
+    return clients.get(claude) ?? null;
+  };
   return {
     model: DETECT_MODEL,
     async extract({ projectId, candidate, files }) {
+      const { claude } = await providersOf(projectId);
+      const client = clientFor(claude);
+      if (!client) throw new Error("The organization of this project has no Claude backend.");
       const user = [
         `Agent folder: ${candidate.folder || "(repository root)"}`,
         `Language: ${candidate.language}. Framework: ${candidate.framework}. Entry point: ${candidate.entryPoint}.`,
@@ -49,6 +65,7 @@ export function claudeFactsModel(
           feature: DETECT_FEATURE,
           payer: "customer",
           projectId,
+          backend: servingBackend(config, claude) ?? undefined,
           content: anthropicContent(request),
         },
         () => client.messages.create(wellFormedJson(request)),

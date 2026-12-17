@@ -1,3 +1,4 @@
+import { providersForProject } from "@/lib/platform/provider-routing";
 import {
   type ResolvedDecisionEngine,
   resolveDecisionEngine,
@@ -150,4 +151,10 @@ export function engineClassifier(
     ...(fetchImpl ? { fetchImpl } : {}),
   });
   return decisionClassifier((request) => client.ask(request));
+}
+
+/** `engineClassifier` over the decision vendor of the project's organization (ADR-0031). */
+export async function projectClassifier(projectId: string): Promise<ChangeClassifier | null> {
+  const { decisions } = await providersForProject(projectId);
+  return engineClassifier(() => resolveDecisionEngine(undefined, decisions));
 }

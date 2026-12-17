@@ -3,7 +3,7 @@ import { choiceClient } from "./choice";
 import { resolveDecisionEngine, usdPerInputToken } from "./engine";
 import type { JudgeEngine, JudgeFraming } from "./judge";
 import { judgeEngineOver, openaiJudgeEngine } from "./openai-judge";
-import { DECISION_VENDORS } from "./vendors";
+import { DECISION_VENDORS, type DecisionVendorName } from "./vendors";
 
 /**
  * The judge this deployment's decision vendor gives a surface (ADR-0018 §10): the match-quality
@@ -22,6 +22,11 @@ export interface JudgeOptions {
   framing?: JudgeFraming;
   /** The most input tokens one run may spend. Absent is the engine's own default. */
   maxInputTokens?: number;
+  /**
+   * The decision vendor of the organization the questions are about (`providersFor`, ADR-0031);
+   * null for none. Absent, the one the settings name.
+   */
+  vendor?: DecisionVendorName | null;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -30,7 +35,7 @@ export function judgeFromConfig(
   config: Config = getConfig(),
   options: JudgeOptions,
 ): JudgeEngine | null {
-  const resolved = resolveDecisionEngine(config);
+  const resolved = resolveDecisionEngine(config, options.vendor);
   if (!resolved) return null;
   const minConfidence = config.decisions.minConfidence;
   const shared = {

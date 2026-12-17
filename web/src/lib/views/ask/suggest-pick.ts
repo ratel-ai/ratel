@@ -1,8 +1,10 @@
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
 import { type DecisionOption, decisionClient } from "@/lib/readings/decisions/openai";
+import type { DecisionVendorName } from "@/lib/readings/decisions/vendors";
 import { type DashboardsDb, getDashboards } from "@/lib/views/dashboards/store";
 import { DASHBOARD_TEMPLATES, getTemplate } from "@/lib/views/dashboards/templates";
 import { loadDataProbes, templateData } from "@/lib/views/dashboards/templates/data";
@@ -110,7 +112,10 @@ export async function loadSuggestions(
     projectId,
   );
   const fixed: Suggestions = { prompts: fixedSuggestions(candidates), source: "fixed" };
-  const engine = deps.engine === undefined ? resolveSuggestEngine() : deps.engine;
+  const engine =
+    deps.engine === undefined
+      ? resolveSuggestEngine((await providersForProject(projectId)).decisions)
+      : deps.engine;
   if (!engine || candidates.length <= 1) return fixed;
 
   const key = [
@@ -173,9 +178,12 @@ export function suggestQuestion(
   };
 }
 
-/** The configured decision engine, as a ranker; null without one. */
-export function resolveSuggestEngine(): SuggestEngine | null {
-  const engine = resolveDecisionEngine();
+/**
+ * The configured decision engine, as a ranker; null without one. `vendor`: the decision vendor of
+ * the project's organization (ADR-0031); undefined, the configured one.
+ */
+export function resolveSuggestEngine(vendor?: DecisionVendorName | null): SuggestEngine | null {
+  const engine = resolveDecisionEngine(undefined, vendor);
   if (!engine) return null;
   const client = decisionClient({
     apiKey: engine.apiKey,

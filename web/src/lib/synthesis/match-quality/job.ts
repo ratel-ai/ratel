@@ -4,6 +4,7 @@ import {
   defaultBackgroundObservabilityDeps,
 } from "@/lib/jobs/observability";
 import { getLogger } from "@/lib/platform/logger";
+import { type ProviderChoice, providersForProject } from "@/lib/platform/provider-routing";
 import type { JudgeEngine } from "@/lib/readings/decisions/judge";
 import { models } from "@/lib/readings/models";
 import { JUDGE_BUDGET_USD } from "@/lib/synthesis/match-quality/judge";
@@ -116,13 +117,15 @@ export function parseMatchQualityPayload(raw: unknown): MatchQualityJobPayload |
 export function resolveJudge(
   enabled: boolean,
   budgetUsd: number = JUDGE_BUDGET_USD.manual,
+  providers: ProviderChoice = {},
 ): JudgeEngine | undefined {
   if (!enabled) return undefined;
   if (mockAnalystEnabled()) return mockJudgeEngine();
-  return resolveJudgeEngine(getConfig(), { budgetUsd });
+  return resolveJudgeEngine(getConfig(), { budgetUsd, vendor: providers.decisions });
 }
 
-export function resolveAnalystFactory(): {
+/** `providers`: the project's organization's (ADR-0031); `{}`, the configuration's. */
+export function resolveAnalystFactory(providers: ProviderChoice = {}): {
   analyst: ((context: AnalystContext) => AnalystDeps) | undefined;
   mocked: boolean;
 } {
@@ -131,7 +134,7 @@ export function resolveAnalystFactory(): {
   }
   // Owned (ADR-0018): the deployment's model for the analysis, whoever serves it. Upstream asks
   // whether Claude is configured and names a Claude model here.
-  const text = models.text("match_quality_analyst");
+  const text = models.text("match_quality_analyst", { claude: providers.claude });
   if (!text) return { analyst: undefined, mocked: false };
   return { analyst: () => analystDepsOver(text), mocked: false };
 }
@@ -204,7 +207,8 @@ export async function executeMatchQualityRun(
   payload: MatchQualityJobPayload,
 ): Promise<MatchQualityJobResult> {
   const { runId, projectId } = payload;
-  const { analyst, mocked } = resolveAnalystFactory();
+  const providers = await providersForProject(projectId);
+  const { analyst, mocked } = resolveAnalystFactory(providers);
   // A run is a background business mutation, so its outcome is a typed event on
   // `project:<id>`, per the observability contract in AGENTS.md. Declining is a
   // distinct outcome from failing and from completing: a dashboard that folded
@@ -233,6 +237,7 @@ export async function executeMatchQualityRun(
           typeof payload.judgeBudgetUsd === "number" && payload.judgeBudgetUsd >= 0
             ? payload.judgeBudgetUsd
             : JUDGE_BUDGET_USD.manual,
+          providers,
         ),
         payload.backtest === true,
       ),

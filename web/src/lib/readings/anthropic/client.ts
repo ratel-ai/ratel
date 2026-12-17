@@ -1,7 +1,7 @@
 import AnthropicBedrock from "@anthropic-ai/bedrock-sdk";
 import Anthropic from "@anthropic-ai/sdk";
 import { type Config, getConfig } from "@/config";
-import { anthropicBackend } from "@/lib/platform/anthropic-backend";
+import { type AnthropicBackend, anthropicBackend } from "@/lib/platform/anthropic-backend";
 import { asModelNotEnabled, modelsSeenNotEnabled } from "@/lib/platform/anthropic-errors";
 import { wellFormedJson } from "@/lib/readings/text/well-formed";
 
@@ -17,6 +17,11 @@ import { wellFormedJson } from "@/lib/readings/text/well-formed";
  * value gives no client, so a typo cannot send data to the wrong place. The host
  * is fixed, so `ANTHROPIC_BEDROCK_BASE_URL` cannot move it. `AWS_BEARER_TOKEN_BEDROCK`
  * gives no client, because it would replace the task role and its IAM policy.
+ *
+ * A call for an organization names its backend (`backend`, from the provider routing, ADR-0031),
+ * so one process can serve one organization from the API and another from Bedrock: `bedrock` and
+ * `api` are that backend under the same rules (Bedrock never reads `ANTHROPIC_API_KEY`), `null` is
+ * none, and undefined is the backend the settings name, as above.
  *
  * Call sites keep Anthropic's model ids: spend and pricing stay keyed on them,
  * and only the request carries the Bedrock id. The SDK's own OpenTelemetry spans
@@ -71,22 +76,41 @@ const EU_PROFILES: Readonly<Record<string, string>> = {
   "claude-haiku-4-5": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
 };
 
-/** A client for this deployment's backend, or null when it has none. */
+/**
+ * A client for `backend` (the organization's, from the provider routing), else for this
+ * deployment's backend, or null when it has none.
+ */
 export function anthropicClient(
   options: AnthropicClientOptions = {},
   config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
 ): AnthropicClient | null {
-  const { backend, apiKey, bedrockBearerToken } = config.anthropic;
-  if (backend === "bedrock") return bedrockBearerToken ? null : euBedrockClient(options);
-  if (backend !== undefined) return null;
+  const chosen = chosenBackend(config, backend);
+  const { apiKey, bedrockBearerToken } = config.anthropic;
+  if (chosen === "bedrock") return bedrockBearerToken ? null : euBedrockClient(options);
+  if (chosen === null) return null;
   return apiKey ? new Anthropic({ ...options, apiKey, openTelemetry: false }) : null;
 }
 
-/** Whether this deployment can call Claude at all. */
-export function anthropicConfigured(config: Pick<Config, "anthropic"> = getConfig()): boolean {
-  const { backend, apiKey, bedrockBearerToken } = config.anthropic;
-  if (backend !== undefined) return backend === "bedrock" && !bedrockBearerToken;
-  return apiKey !== undefined;
+/** Whether this deployment can call Claude at all: on `backend` when it is given. */
+export function anthropicConfigured(
+  config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
+): boolean {
+  const chosen = chosenBackend(config, backend);
+  if (chosen === "bedrock") return !config.anthropic.bedrockBearerToken;
+  return chosen === "api" && config.anthropic.apiKey !== undefined;
+}
+
+/**
+ * The backend a client of `anthropicClient(options, config, backend)` calls, for the spend line:
+ * `backend` when it is given, else the deployment's.
+ */
+export function servingBackend(
+  config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
+): AnthropicBackend | null {
+  return backend === undefined ? anthropicBackend(config) : backend;
 }
 
 /**
@@ -94,8 +118,11 @@ export function anthropicConfigured(config: Pick<Config, "anthropic"> = getConfi
  * model with an EU profile (on the API too, so a choice made locally also runs
  * in prod). Empty when the deployment has no client.
  */
-export function servedClaudeModels(config: Pick<Config, "anthropic"> = getConfig()): string[] {
-  return anthropicConfigured(config) ? [...CLAUDE_MODELS] : [];
+export function servedClaudeModels(
+  config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
+): string[] {
+  return anthropicConfigured(config, backend) ? [...CLAUDE_MODELS] : [];
 }
 
 /** Every Claude model id Cloud can call on either backend. */
@@ -106,13 +133,27 @@ export const CLAUDE_MODELS: readonly string[] = Object.keys(EU_PROFILES);
  * account: those named in `BEDROCK_MODELS_NOT_ENABLED` (comma-separated), and
  * those this process saw refused with `model_not_enabled`. Empty on the API.
  */
-export function modelsNotEnabled(config: Pick<Config, "anthropic"> = getConfig()): Set<string> {
-  if (anthropicBackend(config) !== "bedrock") return new Set();
+export function modelsNotEnabled(
+  config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
+): Set<string> {
+  if (servingBackend(config, backend) !== "bedrock") return new Set();
   const listed = (config.anthropic.bedrockModelsNotEnabled ?? "")
     .split(",")
     .map((model) => model.trim())
     .filter(Boolean);
   return new Set([...listed, ...modelsSeenNotEnabled()]);
+}
+
+/** The backend a call goes to: the one given, else the settings' (null for a value that is none). */
+function chosenBackend(
+  config: Pick<Config, "anthropic">,
+  backend: AnthropicBackend | null | undefined,
+): AnthropicBackend | null {
+  if (backend !== undefined) return backend;
+  const named = config.anthropic.backend;
+  if (named === undefined) return "api";
+  return named === "bedrock" ? "bedrock" : null;
 }
 
 /** Bedrock with each model id swapped for its EU profile, signed by the AWS credential chain. */

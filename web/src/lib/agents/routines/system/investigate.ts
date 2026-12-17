@@ -7,6 +7,7 @@ import type { AgentToolset } from "@/lib/agents/tools/toolset";
 import type { AgentBudgetAnswer, AgentBudgetRequest } from "@/lib/contracts/entitlements";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
+import { providersFor } from "@/lib/platform/provider-routing";
 import { finishSweep } from "@/lib/views/health/issue-judge/find";
 import {
   finishInvestigation,
@@ -40,8 +41,11 @@ export interface InvestigationAgentDeps {
 
 export function projectAgentInvestigations(deps: InvestigationAgentDeps = {}): InvestigationAgent {
   return {
-    async available() {
-      return (deps.modelConfigured ?? (() => agentModelConfig() !== null))();
+    async available(organization) {
+      if (deps.modelConfigured) return deps.modelConfigured();
+      // The Claude backend of the organization the investigation is for (ADR-0031).
+      const { claude } = await providersFor(organization.id);
+      return agentModelConfig(undefined, claude) !== null;
     },
     async allows(organizationId, reserveUsd) {
       const answer = await (deps.budget ?? checkAgentBudget)({
