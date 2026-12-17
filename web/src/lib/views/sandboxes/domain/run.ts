@@ -149,6 +149,8 @@ export type SandboxRun = {
   instanceRef: string | null;
   timeoutS: number;
   requestedBy: string;
+  /** The prompt version of each prompt name that the run's agent-config reads get (RTL-2304). */
+  promptPins?: Record<string, string> | null;
   createdAt: Date;
   startedAt: Date | null;
   finishedAt: Date | null;

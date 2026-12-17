@@ -20,7 +20,7 @@ import {
   paramDraftOf,
   paramsOfDraft,
 } from "@/lib/views/sandboxes/run-form";
-import { repeatedVersionIds } from "@/lib/views/sandboxes/version-label";
+import { olderOfOriginIds, repeatedVersionIds } from "@/lib/views/sandboxes/version-label";
 import { Composer } from "./playground/Composer";
 import { type LaneIndex, LaneMark, preview, UserMessage } from "./playground/chat";
 import { LaneSettings } from "./playground/LaneSettings";
@@ -69,6 +69,8 @@ export function SandboxPlayground({
   now: string;
 }) {
   const ready = versions.filter((version) => version.status === "ready");
+  // Over every push, not only the ready ones, so that a version has one name in each part here.
+  const older = olderOfOriginIds(versions);
   const presetVersion = ready.find((candidate) => candidate.id === preset?.versionId);
   const laneOf = (version: VersionRow | undefined, given?: Record<string, unknown>): Lane => ({
     versionId: version?.id ?? "",
@@ -317,6 +319,7 @@ export function SandboxPlayground({
                       lane={index as LaneIndex}
                       showLane={compare}
                       ready={ready}
+                      older={older}
                       version={version}
                       params={lane.params}
                       errors={lane.errors}
@@ -418,7 +421,8 @@ function CellView({
       showLane={compare}
       run={run}
       version={versions.find((version) => version.id === run.versionId)}
-      withId={repeatedVersionIds(versions).has(run.versionId)}
+      withId={repeatedVersionIds(versions, olderOfOriginIds(versions)).has(run.versionId)}
+      byCommit={olderOfOriginIds(versions).has(run.versionId)}
       canSave={canSave}
     />
   );
@@ -439,6 +443,7 @@ function EmptyChat({
   onContinue?: (run: RunRow) => void;
 }) {
   const byId = new Map(versions.map((version) => [version.id, version]));
+  const older = olderOfOriginIds(versions);
   return (
     <div className="flex flex-col gap-3">
       <p className="py-6 text-center text-ui text-fg-subtle">
@@ -467,6 +472,7 @@ function EmptyChat({
                     version={
                       byId.get(run.versionId) ?? { id: run.versionId, commit: null, dirty: false }
                     }
+                    byCommit={older.has(run.versionId)}
                     // A narrow screen keeps the input: the version is in the reply.
                     className="hidden max-w-[40%] shrink-0 text-xs sm:flex"
                   />

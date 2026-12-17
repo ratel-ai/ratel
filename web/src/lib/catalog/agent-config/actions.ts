@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import {
   AGENT_CONFIG_STATUSES,
   type AgentConfigKind,
@@ -12,7 +12,14 @@ import {
 import type { ListFilter, MutationFailure, MutationResult } from "./queries";
 import * as queries from "./queries";
 import type { ModelConfig, NewModelConfig, NewPrompt, Prompt } from "./schema";
-import { type ModelRecord, type PromptRecord, serializeModel, serializePrompt } from "./serialize";
+import {
+  type ModelRecord,
+  type PromptRecord,
+  type PromptVersionRecord,
+  serializeModel,
+  serializePrompt,
+  serializePromptVersion,
+} from "./serialize";
 
 /**
  * The agent-config actions: list, read, create, edit, publish and archive a prompt or a model.
@@ -21,7 +28,13 @@ import { type ModelRecord, type PromptRecord, serializeModel, serializePrompt } 
  * cap and word a refusal the same way. Who may call is the caller's check.
  */
 
-export type Refusal = "invalid" | "not_found" | "version_conflict" | "name_conflict" | "limit";
+export type Refusal =
+  | "invalid"
+  | "not_found"
+  | "version_conflict"
+  | "name_conflict"
+  | "limit"
+  | "stale_base";
 
 export type ActionResult<T> =
   | { ok: true; data: T }
@@ -253,3 +266,85 @@ export const modelActions: KindActions<ModelRecord> = kindActions<
   setStatus: (deps, projectId, id, status, expectedVersion) =>
     deps.setModelStatus(projectId, id, status, { expectedVersion }),
 });
+
+/* — Prompt versions (RTL-2303) ——————————————————————————————————————————————————— */
+
+export type PromptVersionDeps = Pick<typeof queries, "listPromptVersions" | "publishPromptVersion">;
+
+export const defaultPromptVersionDeps: PromptVersionDeps = queries;
+
+const publishVersionInput = z
+  .object({
+    version: z.number().int().min(1).optional(),
+    candidateId: z.string().regex(UUID, "candidateId is a version id").optional(),
+    expectedVersion: z.number().int().min(1).optional(),
+  })
+  .refine(
+    (v) => (v.version === undefined) !== (v.candidateId === undefined),
+    "pass exactly one of version (restore an older version) and candidateId (publish a candidate)",
+  );
+
+/**
+ * A prompt's history and the explicit publish of one version (RTL-2303): a candidate that Ratel
+ * proposed, or an older version again (a restore). The live prompt changes only here, and the
+ * caller names who published.
+ */
+export const promptVersionActions = {
+  async list(
+    projectId: string,
+    promptId: string,
+    deps: PromptVersionDeps = defaultPromptVersionDeps,
+  ): Promise<ActionResult<PromptVersionRecord[]>> {
+    if (!UUID.test(promptId)) return promptNotFound();
+    const rows = await deps.listPromptVersions(projectId, promptId);
+    return { ok: true, data: rows.map(serializePromptVersion) };
+  },
+
+  async publish(
+    projectId: string,
+    promptId: string,
+    body: unknown,
+    actor: string | null,
+    deps: PromptVersionDeps = defaultPromptVersionDeps,
+  ): Promise<ActionResult<PromptRecord>> {
+    if (!UUID.test(promptId)) return promptNotFound();
+    const parsed = publishVersionInput.safeParse(body ?? {});
+    if (!parsed.success) return invalid(parsed.error, "publish");
+    const result = await deps.publishPromptVersion(projectId, promptId, {
+      ...parsed.data,
+      actor,
+    });
+    if (result.ok) return { ok: true, data: serializePrompt(result.row) };
+    if (result.reason === "not_found") {
+      return {
+        ok: false,
+        refusal: "not_found",
+        message: "No such version of this prompt, or the candidate is published already.",
+      };
+    }
+    if (result.reason === "stale_base") {
+      return {
+        ok: false,
+        refusal: "stale_base",
+        message:
+          "The live prompt changed since this candidate was drafted. Draft it again on the live version.",
+      };
+    }
+    if (result.reason === "name_conflict") {
+      return {
+        ok: false,
+        refusal: "name_conflict",
+        message: "Another live prompt has this name. Archive it first.",
+      };
+    }
+    return {
+      ok: false,
+      refusal: "version_conflict",
+      message: "This prompt changed since you read it. Read it again and retry.",
+    };
+  },
+};
+
+function promptNotFound(): ActionResult<never> {
+  return { ok: false, refusal: "not_found", message: "No prompt with that ID in this project." };
+}

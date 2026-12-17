@@ -39,6 +39,20 @@ organization do not run the server.
    `createProvider`), add it to `SANDBOX_PROVIDER` in `web/src/config.ts` and `web/.env.example`,
    and add a test of the choice to `tests/provider-from-env.test.ts`.
 
+## The agent config of a run
+
+A run's token (`rtl_run_…`, the `RATEL_API_KEY` of its container) also reads
+`GET /v1/agent-config` (#810), and only that route besides trace ingest (`run-config.ts`). It reads
+the published prompts and models of the run's own project, read-only, while the run is queued or
+running. A run started with `promptPins` (a prompt name → a `prompt_versions` id: a version or a
+candidate) gets that version of the prompt instead of the live one; nobody else does. A pin that
+does not resolve to a version of the project with that name is refused (409).
+
+Each read is kept in `sandbox_run_config_reads`: the prompts it served with their versions, or why
+it refused. `sandbox_get_run` returns them as `agentConfig`, with a warning when a pinned run did
+not read its prompts (the agent used its code fallback) or a read was refused. A fix test
+(`views/fix-tests`) reads them to verify which prompt version each run used.
+
 ## The origin of a version
 
 A version keeps the branch and the pull request of its commit when its push or its build named them
@@ -63,8 +77,14 @@ of the build that made it: `sandbox_builds.sandbox_version_id`, in the same proj
 commit: its branch and title are the first ones seen, and a later pull request number can join a
 commit message) nor `github_events` (a commit lookup). The wire view of the push API (`versionView`) does not change; the console
 (`page-model`) and the MCP tools `sandbox_list` and `sandbox_get_version` show the origin, and
-`version-label.ts` gives the one name of a version: `#123 Title`, else the branch, else `#123`, then
-the short commit; with no origin the short commit, else the version id. A list shows the short
+`version-label.ts` gives the one name of a version: the branch with the number of its pull request
+(`fix/refunds (#123)`), else `#123` (a pull request with no known branch), then the short commit;
+with no origin the short commit, else the version id. The console shows a GitHub icon before it
+(branch, pull request, commit) and the commit small and faint. The pull request title stays in the
+tooltip and the accessible name (`text`), which the MCP tools also read. The console names a branch
+or pull request once, on its newest push (`olderOfOriginIds`): an older push of the same origin is
+named by its commit, and its `text` and tooltip still name the origin. The MCP tools name the origin
+of each version. A list shows the short
 version id too, and a chip or a reply shows it when another version has the same name
 (`repeatedVersionIds`): two pushes of one dirty HEAD, or two CI runs of one pull request.
 

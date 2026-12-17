@@ -29,6 +29,7 @@ export function LaneSettings({
   lane,
   showLane,
   ready,
+  older,
   version,
   params,
   errors,
@@ -42,6 +43,8 @@ export function LaneSettings({
   lane: LaneIndex;
   showLane: boolean;
   ready: VersionRow[];
+  /** `olderOfOriginIds` over every version of the sandbox, so the lane names it as the replies do. */
+  older: ReadonlySet<string>;
   version: VersionRow;
   params: ParamDraft;
   errors: Record<string, string>;
@@ -59,14 +62,14 @@ export function LaneSettings({
     return value !== undefined && value !== fallback;
   });
   const failing = Object.keys(errors).length > 0;
-  const newest = version.id === ready[0]?.id;
-  const withId = repeatedVersionIds(ready).has(version.id);
+  const byCommit = older.has(version.id);
+  const withId = repeatedVersionIds(ready, older).has(version.id);
   const name = showLane ? `Lane ${lane === 0 ? "A" : "B"}` : "Version and params";
   return (
     <Popover>
       <PopoverTrigger
         disabled={disabled}
-        aria-label={`${name}: ${versionLabel(version, { withId }).text}`}
+        aria-label={`${name}: ${versionLabel(version, { withId, byCommit }).text}`}
         className={cn(
           "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-app pr-2 pl-1.5 text-xs text-fg-muted outline-none transition-colors duration-120 hover:border-line-active hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 data-popup-open:border-line-active data-popup-open:text-fg",
           failing ? "border-danger/60" : "border-line",
@@ -74,8 +77,7 @@ export function LaneSettings({
         )}
       >
         {showLane ? <LaneMark lane={lane} /> : null}
-        <VersionName version={version} withId={withId} className="max-w-56" />
-        {newest ? <span className="shrink-0 text-fg-subtle">newest</span> : null}
+        <VersionName version={version} withId={withId} byCommit={byCommit} className="max-w-72" />
         {changed.length > 0 ? (
           <span className="min-w-0 truncate font-mono text-fg-subtle">
             {changed.map((param) => `${param.name}=${String(params[param.name])}`).join(" ")}
@@ -88,7 +90,7 @@ export function LaneSettings({
         side="top"
         align="start"
         collisionAvoidance={{ fallbackAxisSide: "none" }}
-        className="flex max-h-(--available-height) w-96 max-w-[90vw] flex-col p-0"
+        className="flex max-h-(--available-height) w-[28rem] max-w-[90vw] flex-col p-0"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
           {showLane ? <LaneMark lane={lane} /> : null}
@@ -105,7 +107,13 @@ export function LaneSettings({
         <div className="min-h-0 flex-1 overflow-y-auto">
           <fieldset className="flex flex-col px-1.5 py-1.5">
             <legend className="px-1.5 pt-1 pb-1.5 text-xs text-fg-subtle">Version</legend>
-            <VersionList versions={ready} chosenId={version.id} now={now} onChoose={onVersion} />
+            <VersionList
+              versions={ready}
+              older={older}
+              chosenId={version.id}
+              now={now}
+              onChoose={onVersion}
+            />
           </fieldset>
           <div className="flex flex-col gap-3 border-t border-line px-3 py-3">
             <h4 className="text-xs text-fg-subtle">Parameters</h4>

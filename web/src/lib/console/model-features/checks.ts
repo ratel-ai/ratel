@@ -46,6 +46,9 @@ import {
   JUDGE_SCHEMA,
   judgePrompt,
 } from "@/lib/views/health/issue-judge/judge";
+import { applyEdits } from "@/lib/views/prompt-edits/domain/edit";
+import { draftPrompt, parseReply } from "@/lib/views/prompt-edits/draft";
+import { PROMPT_EDIT_MAX_TOKENS, promptDraftModelFromEnv } from "@/lib/views/prompt-edits/model";
 import { parseScorerWords, scorerWordsRequest } from "@/lib/views/scorers/words";
 import { testProposalSchema } from "@/lib/views/task-evals/test-proposal";
 import * as F from "./fixtures";
@@ -205,6 +208,27 @@ const TEXT_CHECKS: Check[] = [
       return first
         ? { ok: true, answer: `${first.entryId}: ${short(first.searchableDescription, 45)}` }
         : { ok: false, answer: "no proposal" };
+    },
+  },
+  {
+    id: "prompt_edit_draft",
+    label: "Prompt edit draft",
+    feature: "prompt_edit_draft",
+    kind: "text",
+    async run(target) {
+      const model = promptDraftModelFromEnv(target.config, target.environment);
+      if (!model) throw new NoModel("prompt_edit_draft");
+      const group = F.PROMPT_EDIT_GROUP;
+      const reply = await model.complete({
+        ...draftPrompt(group),
+        maxTokens: PROMPT_EDIT_MAX_TOKENS,
+      });
+      const parsed = parseReply(reply.text);
+      if (!parsed) return { ok: false, answer: `not the schema's JSON: ${short(reply.text)}` };
+      const applied = applyEdits(group.prompt.text, parsed.edits);
+      return applied.ok
+        ? { ok: true, answer: short(parsed.rationale || "the edit applies", 60) }
+        : { ok: false, answer: applied.reason };
     },
   },
   ...(["eval_gate_replay", "eval_gate_what_if"] as const).map(
