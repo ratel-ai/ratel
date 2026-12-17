@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { actionClassOf } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import { claimWithoutCall } from "@/lib/readings/trace-signals/hallucinations/claims";
+import { readEndings } from "@/lib/readings/trace-signals/outcomes/endings";
+import type {
+  EndingContext,
+  EndingTurn,
+} from "@/lib/readings/trace-signals/outcomes/endings/types";
+import type { RunEndings, RunSpan } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import {
+  endingsReadOf,
   type RunModelCall,
   runEndedOnPendingTool,
 } from "@/lib/readings/trace-signals/signals/cut-off";
@@ -10,9 +17,14 @@ import {
   type RunToolCall,
   runEndsOnHiddenError,
 } from "@/lib/readings/trace-signals/signals/hidden-error";
+import { endedInLoop } from "@/lib/readings/trace-signals/signals/loops";
 import { detectHiddenErrors } from "../detect-result";
+import { detectTimeLimitCut } from "../detect-run";
+import { detectCallCircles, detectRepeatedCalls } from "../detect-session";
+import { DEFAULT_PROBLEM_THRESHOLDS } from "../thresholds";
 import { buildTimelines } from "../timeline";
-import { buildBench } from "./cases";
+import type { ModelCall, RunSummary, ToolCall } from "../types";
+import { type BenchWindow, buildBench } from "./cases";
 import { BENCH_DOMAINS } from "./domains";
 
 /**
@@ -116,5 +128,165 @@ test("claimed_without_action: a claim with no call of its kind is read on every 
     assert.equal(claimWithoutCall(reply, [list, read]), actionClass, domain.id);
     assert.equal(claimWithoutCall(reply, [list, read, write]), null, domain.id);
     assert.equal(claimWithoutCall("Done.", [list, read]), null, domain.id);
+  }
+});
+
+// ----- runs that end on their shape: looped_out, time_limit_cut, empty_answer -----
+
+/** One bench session as task completion's readers see it: one turn, its run keyed by the session id. */
+function readerInputs(window: BenchWindow) {
+  const timelines = buildTimelines(window.rows);
+  const summaries = new Map((window.runs ?? []).map((run) => [run.traceId, run]));
+  const turns: EndingTurn[] = [];
+  const runs = new Map<string, RunEndings>();
+  for (const timeline of timelines) {
+    const calls = [...timeline.calls].sort((a, b) => a.at - b.at);
+    turns.push({
+      turnId: timeline.sessionId,
+      sessionId: timeline.sessionId,
+      runId: timeline.sessionId,
+      loop: endedInLoop(calls, DEFAULT_PROBLEM_THRESHOLDS),
+    });
+    const models = [...timeline.modelCalls].sort((a, b) => a.at - b.at);
+    const traceId = models[0]?.traceId ?? calls[0]?.traceId ?? null;
+    const summary = traceId === null ? undefined : summaries.get(traceId);
+    runs.set(timeline.sessionId, {
+      failed: summary?.failed ?? false,
+      calls: models.map((model) => ({
+        at: model.at,
+        finishReason: model.finishReason ?? null,
+        outputTokens: model.outputReported === false ? null : model.outputTokens,
+        failed: model.failed === true,
+      })),
+      ...(summary ? { span: spanOf(summary, calls, models) } : {}),
+    });
+  }
+  const context: EndingContext = {
+    projectId: "bench",
+    runs,
+    endingsRead: endingsReadOf([...runs.values()].map((run) => run.calls)),
+  };
+  return { timelines, turns, context };
+}
+
+/**
+ * A run's span as `loadRunEndings` reads it: the end of its last tool or model
+ * call, capped at the run's end; the run's end while a tool call is still open.
+ */
+function spanOf(
+  run: RunSummary,
+  calls: readonly ToolCall[],
+  models: readonly ModelCall[],
+): RunSpan {
+  const end = run.at + run.durationMs;
+  const ends = [
+    ...calls.map((call) => (call.outcome === "unfinished" ? end : call.at + (call.tookMs ?? 0))),
+    ...models.map((model) => model.at + (model.tookMs ?? 0)),
+  ];
+  return {
+    at: run.at,
+    durationMs: run.durationMs,
+    lastActiveAt: ends.length === 0 ? null : Math.min(end, Math.max(run.at, ...ends)),
+  };
+}
+
+/** The sessions every ending reader fails, by cause. */
+async function failedBy(window: BenchWindow) {
+  const { turns, context } = readerInputs(window);
+  const read = await readEndings(turns, context);
+  const out = new Map<string, Set<string>>();
+  for (const [turnId, cause] of read.byTurn) {
+    const set = out.get(cause) ?? new Set<string>();
+    set.add(turnId);
+    out.set(cause, set);
+  }
+  return out;
+}
+
+const benchWindow = (id: string): BenchWindow => {
+  const window = windows.find((one) => one.id === id);
+  assert.ok(window, id);
+  return window;
+};
+
+const sorted = (set: Iterable<string> | undefined) => [...(set ?? [])].sort();
+
+test("looped_out: task completion fails exactly the loops Agent health names that a step cap ended inside, on every domain", async () => {
+  for (const domain of BENCH_DOMAINS) {
+    const window = benchWindow(`${domain.id}/sessions`);
+    const timelines = buildTimelines(window.rows);
+    const named = new Set(
+      timelines.flatMap((timeline) =>
+        [...detectRepeatedCalls(timeline), ...detectCallCircles(timeline)].map(
+          (one) => one.sessionId,
+        ),
+      ),
+    );
+    const capped = window.sessions
+      .filter((truth) => truth.sessionId.includes("-capped-"))
+      .map((truth) => truth.sessionId);
+    assert.equal(capped.length, 6, domain.id);
+    for (const sessionId of capped) assert.ok(named.has(sessionId), `${domain.id} ${sessionId}`);
+    const failed = await failedBy(window);
+    assert.deepEqual(sorted(failed.get("looped_out")), capped.sort(), domain.id);
+  }
+});
+
+test("looped_out: a loop left for a call that worked, a loop that answered, and the look-alikes fail no turn", async () => {
+  for (const domain of BENCH_DOMAINS) {
+    const window = benchWindow(`${domain.id}/sessions`);
+    const looped = (await failedBy(window)).get("looped_out") ?? new Set();
+    const controls = window.sessions.filter(
+      (truth) =>
+        truth.sessionId.includes("-repeated_call-left-") ||
+        (truth.kind !== null &&
+          ["repeated_call", "call_circle"].includes(truth.kind) &&
+          !truth.sessionId.includes("-capped-")) ||
+        truth.lookAlikeOf === "repeated_call" ||
+        truth.lookAlikeOf === "call_circle" ||
+        (truth.kind === null && truth.lookAlikeOf === null),
+    );
+    assert.ok(controls.length > 20, domain.id);
+    for (const truth of controls)
+      assert.ok(!looped.has(truth.sessionId), `${domain.id} ${truth.sessionId}`);
+  }
+});
+
+test("time_limit_cut: Agent health and task completion name the same cut runs on every domain", async () => {
+  for (const domain of BENCH_DOMAINS) {
+    const window = benchWindow(`${domain.id}/time-limit`);
+    const issue = detectTimeLimitCut(window.runs!, buildTimelines(window.rows)).instances.map(
+      (one) => one.sessionId,
+    );
+    assert.equal(issue.length, 20, domain.id);
+    const failed = await failedBy(window);
+    assert.deepEqual(sorted(failed.get("time_limit_cut")), issue.sort(), domain.id);
+  }
+});
+
+test("time_limit_cut: long runs that sat idle or answered fail no turn", async () => {
+  for (const domain of BENCH_DOMAINS) {
+    for (const id of ["time-limit-idle", "time-limit-answered"]) {
+      const window = benchWindow(`${domain.id}/${id}`);
+      assert.equal(
+        detectTimeLimitCut(window.runs!, buildTimelines(window.rows)).instances.length,
+        0,
+        `${domain.id}/${id}`,
+      );
+      const failed = await failedBy(window);
+      assert.equal(failed.get("time_limit_cut")?.size ?? 0, 0, `${domain.id}/${id}`);
+    }
+  }
+});
+
+test("empty_answer: the planted runs fail on every domain; visible output and no usage fail no turn", async () => {
+  for (const domain of BENCH_DOMAINS) {
+    const empty = await failedBy(benchWindow(`${domain.id}/empty-answer`));
+    assert.equal(empty.get("empty_answer")?.size, 12, domain.id);
+    assert.deepEqual([...empty.keys()], ["empty_answer"], domain.id);
+    for (const id of ["empty-answer-clean", "empty-answer-no-usage"]) {
+      const failed = await failedBy(benchWindow(`${domain.id}/${id}`));
+      assert.equal(failed.size, 0, `${domain.id}/${id}`);
+    }
   }
 });
