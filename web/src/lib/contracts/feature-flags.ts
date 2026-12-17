@@ -46,6 +46,10 @@ export const CORE_FLAGS = [
   // system with its failures, cost, p95 time and evals) in place of the flat agent flow map.
   // Remove once it is on for every organization.
   "isometricMap",
+  // Owner: rstagi (RTL-2302). Improvements ask a person to act through one card per fix: a fix
+  // that is ready or blocked opens one request, linked to the fix and to its card. Remove once it
+  // is on for every organization.
+  "fixRequests",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

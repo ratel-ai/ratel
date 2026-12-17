@@ -7,7 +7,7 @@ import {
   listAgentCards,
   readAgentCard,
 } from "@/lib/agents/cards/actions";
-import { type CardDto, cardDto } from "@/lib/agents/cards/dto";
+import { type CardDto, cardDtos, oneCardDto } from "@/lib/agents/cards/dto";
 import type { UserCardSettings } from "@/lib/agents/cards/store";
 import { cardActionDeps } from "@/lib/agents/cards/wiring";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
@@ -45,7 +45,11 @@ export async function listAgentCardsAction(input: {
 > {
   const listed = await listAgentCards(input, deps());
   return listed.ok
-    ? { ok: true, cards: listed.cards.map(cardDto), settings: listed.settings }
+    ? {
+        ok: true,
+        cards: await cardDtos(input.projectId, listed.cards),
+        settings: listed.settings,
+      }
     : listed;
 }
 
@@ -55,7 +59,7 @@ export async function readAgentCardAction(input: {
   cardId: string;
 }): Promise<CardActionResult> {
   const read = await readAgentCard(input, deps());
-  return read.ok ? { ok: true, card: cardDto(read.card) } : read;
+  return read.ok ? { ok: true, card: await oneCardDto(input.projectId, read.card) } : read;
 }
 
 /** Accept, reject with feedback, ack, skip or defer one card. */
@@ -64,7 +68,7 @@ export async function actOnAgentCardAction(
 ): Promise<CardActionResult> {
   try {
     const acted = await actOnAgentCard(input, deps());
-    return acted.ok ? { ok: true, card: cardDto(acted.card) } : acted;
+    return acted.ok ? { ok: true, card: await oneCardDto(input.projectId, acted.card) } : acted;
   } catch (error) {
     logger.error(
       { err: error, project_id: input.projectId, card_id: input.cardId },

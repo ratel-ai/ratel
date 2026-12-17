@@ -1,5 +1,5 @@
 import type { FixKind } from "@/lib/views/fixes/kinds";
-import type { EvidenceStrength } from "@/lib/views/fixes/types";
+import type { EvidenceStrength, Fix } from "@/lib/views/fixes/types";
 
 /**
  * The words a fix is told in: its title (verb first, plain), its evidence in
@@ -149,6 +149,8 @@ export function fixTitle(kind: FixKind, ctx: TitleContext): string {
       return "Run a task on a cheaper model";
     case "agent_fix":
       return "Make the change Ratel's agent found";
+    case "prompt-edit":
+      return `Edit the prompt ${a}`;
   }
 }
 
@@ -212,6 +214,8 @@ export function fixShortTitle(kind: FixKind, ctx: Omit<TitleContext, "sentence">
       return "Use a cheaper model";
     case "agent_fix":
       return "Make the change the agent found";
+    case "prompt-edit":
+      return "Edit a prompt";
   }
 }
 
@@ -340,4 +344,30 @@ export function agentInstructions(prompt: string, handoff: AgentHandoff): string
     "5. Once it ships, the user marks the fix applied in Ratel, and Ratel measures the effect.",
   ];
   return lines.join("\n");
+}
+
+/**
+ * What a person hands to their coding agent for a ready fix that Ratel does not apply (RTL-2300):
+ * the fix's own copy text when it has one, else its title, why and how to read it in Ratel.
+ * Deterministic: no model writes it.
+ */
+export function handoffOf(
+  fix: Pick<Fix, "id" | "title" | "why"> & { actions: Pick<Fix["actions"], "copy"> },
+  projectId: string,
+): { label: string; text: string } {
+  if (fix.actions.copy) return fix.actions.copy;
+  const text = [
+    `Ratel found a change that would make this agent better: ${fix.title}.`,
+    ...(fix.why ? ["", "## Problem", fix.why] : []),
+    "",
+    "## Read it in Ratel",
+    `If the Ratel MCP server is connected, call get_fix with projectId ${projectId} and fixId ${fix.id}: the change, its evidence and the issues it resolves.`,
+    "",
+    "## Steps",
+    "1. Find where the tools named above are defined and called in this codebase.",
+    "2. Make the change, and nothing else.",
+    "3. Tell the user what you changed, in which files, and how to check it.",
+    "4. Once it ships, the user marks the fix applied in Ratel, and Ratel measures the effect.",
+  ];
+  return { label: "Copy prompt", text: text.join("\n") };
 }

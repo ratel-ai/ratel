@@ -164,6 +164,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["edit_prompt", true],
   ["publish_prompt", true],
   ["archive_prompt", true],
+  ["list_prompt_versions", false],
   ["list_models", false],
   ["get_model", false],
   ["create_model", true],

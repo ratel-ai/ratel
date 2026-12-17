@@ -142,6 +142,11 @@ export interface OtelSpanRowOptions {
   properties?: ReadonlyMap<string, Readonly<Record<string, string>>>;
   /** The project's own session id keys (`sessionOfSpan`). Absent, none. */
   sessionKeys?: readonly string[];
+  /**
+   * The prompt version each model call ran, inferred from its system text at ingest
+   * (`lib/ingest/prompt-match`): content-free attributes, by span id. Absent, none.
+   */
+  promptMatches?: ReadonlyMap<string, AttrMap>;
 }
 
 export function toOtelSpanRows(
@@ -214,7 +219,7 @@ export function toOtelSpanRows(
     const custom = spanCustomAttributes(span);
     const retained = retainedAttributes(
       span.attributes,
-      environmentAttributes(span),
+      { ...environmentAttributes(span), ...options.promptMatches?.get(span.spanId) },
       keptContent(span),
       custom.attributes,
     );

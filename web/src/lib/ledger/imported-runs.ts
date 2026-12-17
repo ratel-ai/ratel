@@ -6,6 +6,7 @@ import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/quer
 import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import { piiIngest } from "@/lib/ingest/pii/ingest";
+import { promptMatchIngest } from "@/lib/ingest/prompt-match/ingest";
 import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { enqueueJob } from "@/lib/jobs/queries";
@@ -84,6 +85,8 @@ export function createImportedRuns(deps: ImportedRunsDeps = defaultDeps): Import
           properties: propertyIngest.capture,
           // The project's own attribute keys (ADR-0026), as live ingest reads them.
           attributeMappings: attributeMappingIngest.mappings,
+          // The prompt version of each model call, as live ingest infers it (ADR-0030).
+          promptMatch: promptMatchIngest.match,
           logError: report.logError,
           captureFailure: report.captureFailure,
         },

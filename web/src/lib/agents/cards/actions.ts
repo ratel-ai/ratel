@@ -6,6 +6,7 @@ import {
   authorizeAgent,
 } from "@/lib/agents/threads/actions";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
+import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
 import { DEFER_PRESETS, type DeferPreset, deferUntil } from "./defer";
 import {
   type CardResolution,
@@ -52,6 +53,8 @@ export interface CardActionDeps extends AgentAccessDeps {
   postToThread(card: Card, text: string): Promise<void>;
   /** Keep what the member's answer teaches (spec 7): reject, accept and skip become memory. */
   learn?(signal: CardSignal): Promise<void>;
+  /** A rejected card's own request, when it has one: a fix's request is rejected too (RTL-2302). */
+  onRejected?(card: Card): Promise<void>;
   surface: CardSurface;
   now(): Date;
 }
@@ -112,6 +115,14 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
     case "accept":
       return accept(subject, card, actor, deps, seenKey(input.seen));
     case "reject": {
+      // A fix's hand-off asks no approval: Dismiss is the member's own skip, on every surface.
+      if (card.status === "open" && !memberActions(card).includes("reject")) {
+        return {
+          ok: false,
+          error:
+            "A hand-off has nothing to reject. Dismiss it or defer it: it leaves only your list.",
+        };
+      }
       const feedback = typeof input.feedback === "string" ? input.feedback.trim() : "";
       if (feedback.length > MAX_FEEDBACK_LENGTH) {
         return { ok: false, error: `Feedback can have ${MAX_FEEDBACK_LENGTH} characters.` };
@@ -122,6 +133,7 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
         ...(feedback ? { feedback } : {}),
       });
       if (!rejected.ok) return refusal(rejected);
+      await deps.onRejected?.(rejected.card);
       await deps.learn?.({
         card: rejected.card,
         signal: "reject",
@@ -308,8 +320,12 @@ async function accept(
   await deps.postToThread(
     finished,
     applied.ok
-      ? `${subject.name} accepted this card. ${action.operationId} ran as the Project Agent.`
-      : `${subject.name} accepted this card, but ${action.operationId} failed: ${applied.message} Ask me to propose a fix and try again.`,
+      ? isFixHandoff(action)
+        ? `${subject.name} handed the fix off to their coding agent. Ratel applies nothing: the fix is Handed off until it is marked shipped.`
+        : `${subject.name} accepted this card. ${action.operationId} ran as the Project Agent.`
+      : isFixHandoff(action)
+        ? `${subject.name} tried to hand the fix off to their coding agent, but it failed: ${applied.message}`
+        : `${subject.name} accepted this card, but ${action.operationId} failed: ${applied.message} Ask me to propose a fix and try again.`,
   );
   return cardView(subject, card.id, deps);
 }

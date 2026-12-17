@@ -97,6 +97,8 @@ import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
 import { archiveOperations } from "./archive";
 import { issueFindingOperations } from "./issue-finding";
+import { fixRequestOperations } from "./loop/fix-requests";
+import { promptEditOperations } from "./loop/prompt-edits";
 
 const SANDBOX_BUILD_PREFIX = "sandbox_build_";
 
@@ -127,6 +129,8 @@ export interface AssembleOptions {
    * `projectAgentToolset`: only the Project Agent's own toolset may call them. Off, they do not exist.
    */
   sessionIssueAgent?: boolean;
+  /** List `list_fix_requests` and `decide_fix_request` (`fixRequests` of the caller). Off, they do not exist. */
+  fixRequests?: boolean;
 }
 
 /** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -219,6 +223,7 @@ export function assembleOperations(
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
     ...loopWriteOperations(),
+    ...(options.fixRequests ? [...fixRequestOperations(), ...promptEditOperations()] : []),
     ...loopTaskWriteOperations(),
     ...loopEvalSetWriteOperations(),
     ...scorerWriteOperations(),
@@ -248,6 +253,7 @@ const TOOL_SWITCHES = {
   evals: "evals",
   sessionIssues: "sessionIssues",
   issueArchive: "sessionIssues",
+  fixRequests: "fixRequests",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

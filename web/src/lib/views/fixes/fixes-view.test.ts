@@ -106,13 +106,10 @@ test("two tables by test: what past runs measured first, with its effect; the re
   const html = page();
   const text = visibleText(html);
   // The fixture's one replay measured a rewrite; nothing measured the other seven.
-  assert.match(text, /Tested on your past runs 1 /);
+  assert.match(text, /Tested 1 /);
   assert.match(text, /Not tested yet 7 /);
   assert.ok(html.indexOf('id="fixes-tested"') < html.indexOf('id="fixes-untested"'));
-  assert.match(
-    html,
-    /<caption class="sr-only">Fixes tested on your past runs, biggest effect first<\/caption>/,
-  );
+  assert.match(html, /<caption class="sr-only">Tested fixes, biggest effect first<\/caption>/);
   assert.match(
     html,
     /<caption class="sr-only">Fixes not tested yet, biggest effect first<\/caption>/,
@@ -205,7 +202,7 @@ test("filters from the URL: kind, task and tool as menus, intent as a chip", () 
   const rewrites = page({}, "?kind=rewrite");
   assert.match(visibleText(rewrites), /2 of 8 fixes to review/);
   // The filter moves the counts of both tables.
-  assert.match(visibleText(rewrites), /Tested on your past runs 1 .*Not tested yet 1 /);
+  assert.match(visibleText(rewrites), /Tested 1 .*Not tested yet 1 /);
   const tool = page({}, "?tool=lookup_order");
   assert.match(visibleText(tool), /1 of 8 fixes to review/);
   assert.doesNotMatch(tool, /id="fixes-untested"/, "a table with no match is left out");

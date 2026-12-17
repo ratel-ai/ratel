@@ -137,19 +137,21 @@ setting needs a comment there, unless it is a tuning threshold.
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
 `piiRedaction`, `evals`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `agentConnect`,
-`sessionIssues`, `sessionIssueModel`, `isometricMap`): in the file
+`sessionIssues`, `sessionIssueModel`, `isometricMap`, `fixRequests`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_PII_REDACTION`, `FF_EVALS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_AGENT_CONNECT`,
-`FF_SESSION_ISSUES`, `FF_SESSION_ISSUE_MODEL` and `FF_ISOMETRIC_MAP`.
+`FF_SESSION_ISSUES`, `FF_SESSION_ISSUE_MODEL`, `FF_ISOMETRIC_MAP` and `FF_FIX_REQUESTS`.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 RQL runs on ClickHouse and needs `CLICKHOUSE_RQL_PASSWORD` (the RQL README). The Overview map (agents and MCP servers), the Agents page and
 `list_agents` read ClickHouse when `CLICKHOUSE_URL` is set and the telemetry tables are migrated,
 and Postgres otherwise (`views/project-entities/store-choice.ts`). The Overview shows the agent's cards and no
 chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),
 Reply on a card makes a card that replaces it, and Accept applies the card as it was read. `evals` gates Ratel
-sandboxes and the evals on them together. Linked GitHub repositories have no flag: the commits
+sandboxes and the evals on them together. For local sandboxes in development, the verify skill's
+`--sandboxes` (`.claude/skills/verify/`) sets `SANDBOX_PROVIDER=local-docker` and the settings it
+needs; the local Docker provider never runs in production. Linked GitHub repositories have no flag: the commits
 `ratel push --ci` records, and the webhook once `GITHUB_WEBHOOK_SECRET` is set. The Project
 Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)) have no flag. A flag
 takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port

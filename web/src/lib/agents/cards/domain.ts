@@ -8,6 +8,11 @@
  * resolution wins: a second one answers `already_resolved` with who resolved it, how and when.
  */
 
+import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
+
+/** A proposal's call, as the member actions read it. */
+type CardCall = { operationId: string; params: Record<string, unknown> };
+
 export type CardKind = "proposal" | "notification";
 
 export type CardStatus =
@@ -136,12 +141,16 @@ export type MemberAction = "accept" | "reject" | "ack" | "skip" | "defer";
  * The actions that apply to a card in its state (8.3): an open proposal is accepted or rejected,
  * an open notification acked; a card that is resolved, failed or acknowledged is acked by the
  * members who still see it. Skip and defer apply to any card that does not wait for its result.
+ * A fix's hand-off (`isFixHandoff`) has nothing to reject: its accept is the hand-off.
  */
-export function memberActions(card: Pick<CardState, "kind" | "status">): MemberAction[] {
+export function memberActions(
+  card: Pick<CardState, "kind" | "status"> & { action?: CardCall | null },
+): MemberAction[] {
   if (card.status === "applying" || card.status === "superseded" || card.status === "expired") {
     return [];
   }
   if (card.status === "open") {
+    if (card.kind === "proposal" && isFixHandoff(card.action)) return ["accept", "skip", "defer"];
     return card.kind === "proposal"
       ? ["accept", "reject", "skip", "defer"]
       : ["ack", "skip", "defer"];
