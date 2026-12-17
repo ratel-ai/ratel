@@ -4,7 +4,6 @@ import {
   type GenAiLogJoinDeps,
   rejoinStoredModelCalls,
 } from "@/lib/ingest/otlp/semconv/gen-ai-log-join";
-import { distinctSpanKeys } from "@/lib/ingest/otlp/semconv/gen-ai-logs";
 import { captureOtlpRawExport, type OtlpRawCaptureDeps } from "@/lib/ingest/otlp-raw/capture";
 import type { LogError, LogWarn } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
@@ -128,9 +127,9 @@ export async function storeLogExport(
   // Fails open: the logs are stored, and a retry of the export joins again. A redelivered one is
   // delivered again for it.
   if (deps.genAiLogJoin && !appendOnly) {
-    const keys = distinctSpanKeys(rows.filter((row) => row.eventName.startsWith("gen_ai.")));
+    const logs = rows.filter((row) => row.eventName.startsWith("gen_ai."));
     try {
-      await rejoinStoredModelCalls(projectId, organization, keys, {
+      await rejoinStoredModelCalls(projectId, organization, logs, {
         ...deps.genAiLogJoin,
         captureFailure: observers.captureFailure,
         ...(receivedAt ? { receivedAt } : {}),

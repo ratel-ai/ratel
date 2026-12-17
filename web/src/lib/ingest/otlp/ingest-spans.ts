@@ -29,7 +29,12 @@ import { toRows } from "./reconstruct";
 import { normalizeSemconvAliases } from "./semconv/aliases";
 import { rejoinStoredModelCalls } from "./semconv/gen-ai-log-join";
 import type { GenAiLogStore } from "./semconv/gen-ai-log-store";
-import { attachGenAiLogEvents, distinctSpanKeys } from "./semconv/gen-ai-logs";
+import {
+  attachGenAiLogEvents,
+  distinctSpanKeys,
+  type TimeWindow,
+  windowAround,
+} from "./semconv/gen-ai-logs";
 import { type OtelSpanRow, otelSpanRowId, toOtelSpanRows } from "./span-rows";
 import type { AttrMap, DecodedSpan } from "./types";
 
@@ -355,9 +360,15 @@ async function storeDecodedSpans(
   // stored joins its span as span events. Fail open: the call is stored without them, and
   // `rejoinLateGenAiLogs` reads the logs again at the end of the batch. Null: no count is known.
   let genAiLogsRead: number | null = null;
+  // Both reads cover the days of the batch's spans only.
+  const genAiLogWindow = windowAround(spans.flatMap((span) => [span.startUnixMs, span.endUnixMs]));
   if (deps.genAiLogs) {
     try {
-      const logs = await deps.genAiLogs.findLogs(projectId, distinctSpanKeys(spans));
+      const logs = await deps.genAiLogs.findLogs(
+        projectId,
+        distinctSpanKeys(spans),
+        genAiLogWindow,
+      );
       genAiLogsRead = logs.length;
       attachGenAiLogEvents(spans, logs);
     } catch (err) {
@@ -537,6 +548,7 @@ async function storeDecodedSpans(
     spans,
     {
       logsRead: genAiLogsRead,
+      window: genAiLogWindow,
       // A call stored before (a redelivery, or a resend) keeps its stored payload: the insert
       // does not change it, so the logs this batch read must restate it.
       callsStoredBefore: accepted < rows.length,
@@ -656,7 +668,11 @@ async function matchedPrompts(
  */
 async function rejoinLateGenAiLogs(
   spans: DecodedSpan[],
-  { logsRead, callsStoredBefore }: { logsRead: number | null; callsStoredBefore: boolean },
+  {
+    logsRead,
+    window,
+    callsStoredBefore,
+  }: { logsRead: number | null; window: TimeWindow | undefined; callsStoredBefore: boolean },
   projectId: string,
   organization: Organization | null,
   deps: PersistSpansDeps,
@@ -666,9 +682,9 @@ async function rejoinLateGenAiLogs(
   if (!findLogs || !findSpans || !restateCalls) return true;
   const restateAll = logsRead === null || (logsRead > 0 && callsStoredBefore);
   try {
-    const logs = await findLogs(projectId, distinctSpanKeys(spans));
+    const logs = await findLogs(projectId, distinctSpanKeys(spans), window);
     if (logs.length === 0 || (!restateAll && logs.length <= (logsRead ?? 0))) return true;
-    await rejoinStoredModelCalls(projectId, organization, distinctSpanKeys(logs), {
+    await rejoinStoredModelCalls(projectId, organization, logs, {
       store: { findLogs, findSpans, restateCalls },
       ...(deps.modelPricing ? { modelPricing: deps.modelPricing } : {}),
       captureFailure: deps.captureFailure,

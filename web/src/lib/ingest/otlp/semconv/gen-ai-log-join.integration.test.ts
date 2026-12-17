@@ -338,6 +338,54 @@ test("logs first: the redelivery of a batch whose lookups timed out restates the
   await expected.client.close();
 });
 
+test("the span batch reads the logs of the days around its spans only", async () => {
+  const { client, db } = await setup();
+  // A record stamped two days before its span: outside the window the batch reads.
+  await sendLogs(db, [{ ...DETAILS[0], timeUnixNano: "1749827200000000000" }]);
+  const store = createGenAiLogStore(() => db as never);
+  const windows: unknown[] = [];
+  await persistSpan(db, {
+    genAiLogs: {
+      ...store,
+      findLogs: async (projectId, keys, window) => {
+        windows.push(window);
+        return store.findLogs(projectId, keys, window);
+      },
+    },
+  });
+
+  const day = 86_400_000;
+  const window = { from: new Date(1_750_000_000_000 - day), to: new Date(1_750_000_001_250 + day) };
+  assert.deepEqual(windows, [window, window]);
+  const { event } = await storedCall(client);
+  assert.ok(!JSON.stringify(event.payload).includes("Rome"), "the record is not read");
+  await client.close();
+});
+
+test("a log export reads the spans of the days around its records only", async () => {
+  const { client, db } = await setup();
+  await persistSpan(db);
+  const before = await storedCall(client);
+  const store = createGenAiLogStore(() => db as never);
+  const windows: unknown[] = [];
+  // A record stamped two days after its span: its span is outside the window the export reads.
+  const late = { ...DETAILS[0], timeUnixNano: "1750172801000000000" };
+  await sendLogs(db, [late], {
+    ...store,
+    findSpans: async (projectId, traceIds, window) => {
+      windows.push(window);
+      return store.findSpans(projectId, traceIds, window);
+    },
+  });
+
+  const day = 86_400_000;
+  assert.deepEqual(windows, [
+    { from: new Date(1_750_172_801_000 - day), to: new Date(1_750_172_801_000 + day) },
+  ]);
+  assert.deepEqual(await storedCall(client), before, "the span is not read: nothing is restated");
+  await client.close();
+});
+
 async function timesOut(): Promise<never> {
   throw new Error("Timeout error.");
 }
