@@ -113,8 +113,6 @@ export function logStageTransport(
         data?.applied !== undefined
           ? `applied ${data.applied} reason ${data.reason} views ${data.views}`
           : "",
-        name === "stage_set" && data ? `shownAs ${data.shownAs ?? "none"}` : "",
-        name === "stage_set" && data ? `lastSeenAgoMs ${data.lastSeenAgoMs ?? "none"}` : "",
       ].filter(Boolean);
       if (m.error)
         tagged(`out ${name} id ${m.id} JSON-RPC error ${m.error.code} ${m.error.message}`);

@@ -13,24 +13,13 @@ import { McpOperationError } from "@/lib/mcp/errors";
 import type { McpOperation, OperationCall, Registry } from "@/lib/mcp/registry";
 import { blocksParam, resolveShow } from "@/lib/mcp/show/blocks";
 import {
-  STAGE_CONTINUE_PARAM,
   STAGE_GET_DESCRIPTION,
   STAGE_GET_TITLE,
   STAGE_GET_TOOL,
-  STAGE_SET_DESCRIPTION,
-  STAGE_SET_TITLE,
-  STAGE_SET_TOOL,
-  STAGE_SHOW_DESCRIPTION,
-  STAGE_SHOW_PARAM,
   type StageStore,
   stageGetParams,
-  stageNotAppliedText,
-  stageOpenedText,
   stagePinnedText,
-  stageSetParams,
-  stageSetText,
   stageView,
-  viewsLine,
 } from "@/lib/mcp/show/stage";
 import { stageMeta, toolStage } from "@/lib/mcp/stages";
 import { productName, productSlug } from "@/lib/platform/product-name";
@@ -77,11 +66,6 @@ its numbers.`;
 export const SHOW_INSTRUCTIONS = `To put Ratel figures in front of the person, call show: it draws a card
 in the chat. One card per reply at most, and only when the figures are the answer
 ("how is my agent doing?" -> a health block; "show me that run" -> a run block).`;
-
-/** With stages (the prototype): where a card is pinned, later answers go to it. */
-export const STAGE_INSTRUCTIONS = `The person can pin a card in the side panel. While one is pinned, change
-it with stage_set, which draws nothing in the chat; when the panel already shows
-what they ask, say so in a line instead of writing it out.`;
 
 /** The readers show draws, by tool: a tool not bound to its own view points to show. */
 const SHOW_READERS: Record<string, string> = {
@@ -135,8 +119,8 @@ export interface McpServerDeps {
    */
   clientRendersViews?: boolean;
   /**
-   * PROTOTYPE (stage): where the live cards' stages live. Present, `show` takes `stage: true` and
-   * the server lists stage_set and the app-only stage_get (lib/mcp/show/stage.ts).
+   * PROTOTYPE (stage): where the cards live, so one pinned in the side panel can change. Present,
+   * `show` changes the pinned card and the server lists the app-only stage_get (lib/mcp/show/stage.ts).
    */
   stages?: StageStore;
 }
@@ -284,7 +268,7 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
       : (resultHint(toolId, deps.apps) ??
         (showListed && SHOW_READERS[toolId] ? showHint(SHOW_READERS[toolId]) : undefined));
   const viewInstructions = showListed
-    ? `${VIEW_INSTRUCTIONS}\n\n${SHOW_INSTRUCTIONS}${deps.stages ? `\n\n${STAGE_INSTRUCTIONS}` : ""}`
+    ? `${VIEW_INSTRUCTIONS}\n\n${SHOW_INSTRUCTIONS}`
     : VIEW_INSTRUCTIONS;
   const server = new McpServer(
     { name: productSlug(), version: MCP_SERVER_VERSION },
@@ -319,7 +303,7 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
 
   for (const operation of deps.registry.values()) {
     if (operation.appOnly && !deps.apps?.views.length) continue;
-    // PROTOTYPE (stage): with stages, registerShow lists show, with its stage params.
+    // PROTOTYPE (stage): with stages, registerShow lists show.
     if (operation.id === SHOW_TOOL && deps.stages) continue;
     // A tool for views alone (`show`): only where its view is drawn.
     if (operation.viewsOnly && !(shownAsViews && deps.apps?.boundTool(operation.id))) continue;
@@ -374,9 +358,11 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
 const SHOW_TOOL = "show";
 
 /**
- * PROTOTYPE (stage): the `show` operation (operations/show.ts) with stages: `stage: true` opens a
- * live card that stage_set changes and the view polls with the app-only stage_get
- * (lib/mcp/show/stage.ts). Each block is read through dispatch, as the caller (blocks.ts).
+ * PROTOTYPE (stage): the `show` operation (operations/show.ts) where the person can pin a card in
+ * the side panel. Each card is a stage (lib/mcp/show/stage.ts) that its view, once pinned, reads
+ * with the app-only stage_get. One rule, the server's: while a card is pinned, show changes it and
+ * the chat gets one line that points to it; otherwise show draws a new card. The model knows
+ * nothing of stages. Each block is read through dispatch, as the caller (blocks.ts).
  */
 function registerShow(
   server: McpServer,
@@ -385,14 +371,12 @@ function registerShow(
   show: McpOperation,
 ): void {
   const stages = deps.stages;
-  // One server per MCP session, so per chat: a show goes to the card this chat pinned, never another's.
+  // One server per MCP session: a show goes first to a card this session pinned.
   const owner = `o_${Math.random().toString(36).slice(2, 10)}`;
   const params = z.object({
     projectId: z.string().optional().describe("Default: the project of the credential."),
     title: z.string().max(80).optional().describe("One line above the blocks."),
     blocks: blocksParam,
-    stage: STAGE_SHOW_PARAM,
-    stageId: STAGE_CONTINUE_PARAM,
   });
   const projectOf = (given: string | undefined) =>
     given ?? (deps.auth as { projectId?: string }).projectId ?? "";
@@ -410,7 +394,7 @@ function registerShow(
     SHOW_TOOL,
     {
       title: show.title,
-      description: `${show.description}\n${STAGE_SHOW_DESCRIPTION}`,
+      description: show.description,
       inputSchema: params,
       annotations: { title: show.title, readOnlyHint: true },
       _meta: { ui: { resourceUri: uri } },
@@ -419,9 +403,6 @@ function registerShow(
       const parsed = params.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const projectId = projectOf(parsed.data.projectId);
-      const continued = parsed.data.stageId;
-      if (continued && !stages.get(continued, projectId)) return noStage(continued);
-      const asStage = parsed.data.stage === true || continued !== undefined;
       return withBlockErrors(async () => {
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
         const content = {
@@ -429,120 +410,26 @@ function registerShow(
           blocks: outcome.blocks,
           lines: outcome.lines,
         };
-        // The person pinned a card of this chat in the side panel: the answer goes there, and the
-        // chat gets a short line that points to it (the host draws a card for each show call).
-        const pinned = continued ? null : stages.pinnedFor(projectId, owner);
-        if (pinned) {
-          const stage = stages.set(pinned.id, projectId, { ...content, change: null });
-          if (stage)
-            return {
-              content: [{ type: "text" as const, text: stagePinnedText(stage) }],
-              structuredContent: {
-                ok: true,
-                data: {
-                  title: content.title,
-                  summary: outcome.summary,
-                  pinned: true,
-                  stageId: stage.id,
-                  version: stage.version,
-                },
-              },
-              _meta: {
-                [BINDING_META_KEY]: { view: SHOW_TOOL, tool: SHOW_TOOL },
-                [VIEW_META_KEY]: { ...stageView(stage), openStage: false, pinnedTo: true },
-              },
-            };
-        }
-        // Each card is a stage (a fullscreen host can pin any card); only stage:true says so to the model.
-        // With stageId, the new card continues that stage: its next version, drawn anew in the chat.
-        const stage = continued
-          ? (stages.redraw(continued, projectId, content) ?? undefined)
+        const pinned = stages.pinnedFor(projectId, owner);
+        const stage = pinned
+          ? (stages.set(pinned.id, projectId, content) ?? stages.open(projectId, content, owner))
           : stages.open(projectId, content, owner);
-        const body = {
-          ok: true,
-          data: {
-            title: parsed.data.title ?? null,
-            summary: outcome.summary,
-            ...(asStage && stage ? { stageId: stage.id, version: stage.version } : {}),
-          },
-        };
+        const toPanel = pinned !== null && stage.id === pinned.id;
         return {
           content: [
-            {
-              type: "text" as const,
-              text: asStage && stage ? stageOpenedText(stage) : outcome.summary,
-            },
+            { type: "text" as const, text: toPanel ? stagePinnedText(stage) : outcome.summary },
           ],
-          structuredContent: body,
+          structuredContent: {
+            ok: true,
+            data: {
+              title: content.title,
+              summary: outcome.summary,
+              ...(toPanel ? { pinned: true } : {}),
+            },
+          },
           _meta: {
             [BINDING_META_KEY]: { view: SHOW_TOOL, tool: SHOW_TOOL },
-            [VIEW_META_KEY]: stage
-              ? { ...stageView(stage), openStage: asStage }
-              : {
-                  kind: "show",
-                  projectId,
-                  title: parsed.data.title ?? null,
-                  blocks: outcome.blocks,
-                },
-          },
-        };
-      });
-    },
-  );
-
-  server.registerTool(
-    STAGE_SET_TOOL,
-    {
-      title: STAGE_SET_TITLE,
-      description: STAGE_SET_DESCRIPTION,
-      inputSchema: stageSetParams,
-      annotations: { title: STAGE_SET_TITLE, readOnlyHint: true },
-    },
-    async (args: Record<string, unknown>) => {
-      const parsed = stageSetParams.safeParse(args ?? {});
-      if (!parsed.success) return invalidBlocks(parsed.error);
-      const projectId = projectOf(parsed.data.projectId);
-      const current = stages.get(parsed.data.stageId, projectId);
-      if (!current) return noStage(parsed.data.stageId);
-      // One decision, the server's: change the card only where the person sees it.
-      const decision = stages.decide(current);
-      if (!decision.edit)
-        return {
-          content: [{ type: "text" as const, text: stageNotAppliedText(current, decision) }],
-          structuredContent: {
-            ok: true,
-            data: {
-              applied: false,
-              reason: decision.reason,
-              stageId: current.id,
-              version: current.version,
-              views: viewsLine(current, Date.now()),
-            },
-          },
-        };
-      return withBlockErrors(async () => {
-        const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
-        const stage = stages.set(parsed.data.stageId, projectId, {
-          title: parsed.data.title ?? null,
-          blocks: outcome.blocks,
-          lines: outcome.lines,
-          change: parsed.data.change ?? null,
-        });
-        if (!stage) return noStage(parsed.data.stageId);
-        const presence = stages.presence(stage);
-        return {
-          content: [{ type: "text" as const, text: stageSetText(stage, presence) }],
-          structuredContent: {
-            ok: true,
-            data: {
-              applied: true,
-              reason: decision.reason,
-              stageId: stage.id,
-              version: stage.version,
-              ...presence,
-              views: viewsLine(stage, Date.now()),
-              summary: outcome.lines,
-            },
+            [VIEW_META_KEY]: { ...stageView(stage), ...(toPanel ? { pinnedTo: true } : {}) },
           },
         };
       });
@@ -562,7 +449,11 @@ function registerShow(
       const parsed = stageGetParams.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const stage = stages.get(parsed.data.stageId, projectOf(parsed.data.projectId));
-      if (!stage) return noStage(parsed.data.stageId);
+      if (!stage)
+        return asToolResult(
+          { ok: false, error: "not_found", message: `No card ${parsed.data.stageId}.` },
+          true,
+        );
       stages.seen(
         stage,
         parsed.data.shownAs,
@@ -575,12 +466,12 @@ function registerShow(
         content: [
           {
             type: "text" as const,
-            text: `Stage ${stage.id}, version ${stage.version}${changed ? "" : ", unchanged"}.`,
+            text: `Card ${stage.id}, version ${stage.version}${changed ? "" : ", unchanged"}.`,
           },
         ],
         structuredContent: {
           ok: true,
-          data: { stageId: stage.id, version: stage.version, changed, shownAs: stage.shownAs },
+          data: { stageId: stage.id, version: stage.version, changed },
         },
         ...(changed ? { _meta: { [VIEW_META_KEY]: stageView(stage) } } : {}),
       };
@@ -598,17 +489,6 @@ function invalidBlocks(error: z.ZodError) {
         path: issue.path.join("."),
         message: issue.message,
       })),
-    },
-    true,
-  );
-}
-
-function noStage(stageId: string) {
-  return asToolResult(
-    {
-      ok: false,
-      error: "not_found",
-      message: `No stage ${stageId}. Open one with show and stage:true.`,
     },
     true,
   );

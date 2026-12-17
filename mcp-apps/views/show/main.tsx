@@ -8,13 +8,9 @@
  * (size-changed) and the host follows. The dashboard and the run open full
  * screen only on a click.
  *
- * PROTOTYPE (stage): `show({ stage: true })` draws a live card. It polls the app-only stage_get
- * while the document is visible, in any display mode, and morphs when stage_set moved its version:
- * inline in the chat, in the host's own expanded panel (Claude's ⤢, a tall frame that the host
- * still calls inline), and in MCP fullscreen where the host offers it (then on its own). A card
- * shown without stage becomes live when the person moves it to fullscreen ("Side panel"). The
- * stage's id reaches the model in the result's text; ui/update-model-context repeats it where the
- * host takes it.
+ * PROTOTYPE (stage): each card can be pinned in the side panel (Pin, MCP fullscreen). Pinned, it
+ * polls the app-only stage_get while the document is visible and morphs when a later show changed
+ * it. A show that went to the pinned card draws one line in the chat that points to it.
  */
 import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
@@ -1245,14 +1241,11 @@ interface StageRef {
   id: string;
   version: number;
   updatedAt: string;
-  /** The model's line on what changed in this version (stage_set's change), or null. */
-  change?: string | null;
 }
 interface ShowModel {
   title: string | null;
   blocks: ShownBlock[];
   stage?: StageRef;
-  openStage?: boolean;
   /** This call went to the card the person pinned in the side panel (the server's choice). */
   pinnedTo?: boolean;
 }
@@ -1264,45 +1257,14 @@ const SHOWN_AS = ["inline", "fullscreen", "pip"];
 const EXPANDED_PX = 420;
 
 /**
- * The keyframes of a live card: the wash on a changed unit (reduced motion only), and the fades
- * of a change line, a title and a line that swaps.
+ * The keyframes of a pinned card: the wash on a changed unit (reduced motion only), and the fades
+ * of a title and a line that swaps.
  */
 const STAGE_STYLE = `@keyframes ratel-unit-mark{from{background:color-mix(in oklab,var(--ds-fg) 9%,transparent);box-shadow:0 0 0 6px color-mix(in oklab,var(--ds-fg) 9%,transparent)}to{background:transparent;box-shadow:0 0 0 6px transparent}}
-@keyframes ratel-change-in{from{opacity:0}to{opacity:1}}
 @keyframes ratel-fade-out{from{opacity:1}to{opacity:0}}
 @keyframes ratel-swap-out{to{opacity:0;transform:translateY(-0.45em);filter:blur(2px)}}
 @keyframes ratel-swap-in{from{opacity:0;transform:translateY(0.45em);filter:blur(2px)}}
 @keyframes ratel-place-in{from{opacity:0;transform:translateY(0.5em)}}`;
-
-/**
- * One line on what changed from the version before, in the model's own words when stage_set gave
- * them. Without them the blocks show what changed by themselves.
- */
-function changeLine(now: ShowModel): string | null {
-  return now.stage && now.stage.version > 1 ? (now.stage.change ?? null) : null;
-}
-
-/** The change line under the card's title, faded in at each version. */
-function ChangeLine({ text, version }: { text: string | null; version: number }) {
-  if (!text) return null;
-  return (
-    <div
-      key={version}
-      className="mt-0.5 truncate text-xs text-fg-muted"
-      style={{ animation: `ratel-change-in 200ms ${EASE_OUT}` }}
-    >
-      <span
-        className="mr-1.5 inline-block size-1.5 rounded-full bg-chart-2 align-middle"
-        aria-hidden
-      />
-      {text}
-    </div>
-  );
-}
-
-function stageContext(stage: StageRef, title: string | null): string {
-  return `The live Ratel card, stage ${stage.id}${title ? `, shows "${title}"` : ""}. To change what it shows, call stage_set with stageId "${stage.id}"; do not call show for it.`;
-}
 
 /**
  * A frame taller than any inline card: the host's own expanded panel (Claude's ⤢), which still
@@ -1388,15 +1350,7 @@ function FollowUps({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView }
   );
 }
 
-function Stage({
-  model,
-  ratel,
-  change,
-}: {
-  model: ShowModel & { stage: StageRef };
-  ratel: RatelView;
-  change: string | null;
-}) {
+function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel: RatelView }) {
   const footer = model.blocks.map(footerOf);
   const href = footer.length === 1 ? footer[0].href : undefined;
   // A dashboard draws its own header, with its name and its way to Ratel.
@@ -1428,7 +1382,6 @@ function Stage({
           <h1 hidden={ownHeader} className="m-0 text-base font-semibold tracking-tight text-fg">
             <Swap text={model.title ?? "Ratel"} live />
           </h1>
-          <ChangeLine text={change} version={model.stage.version} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <LiveMark />
@@ -1636,21 +1589,16 @@ function Card() {
     if (ratel.displayMode !== "fullscreen") setFull(null);
   }, [ratel.displayMode]);
 
-  // A live card: opened with stage:true, or moved to fullscreen by the person. It polls in any mode.
+  // Pinned by the person: the card reads its stage and changes with each later show.
   const [pinned, setPinned] = useState(false);
-  const isLive = stage !== undefined && (result?.openStage === true || pinned);
+  const isLive = stage !== undefined && pinned;
   const tall = useTallFrame();
   const staged =
     stage !== undefined &&
     ((full === "stage" && ratel.displayMode === "fullscreen") || (isLive && tall));
   // Refused fullscreen: a quiet hint where the button was, never a link out.
   const [hint, setHint] = useState<string | null>(null);
-  useStagePoll(ratel, stage, isLive, (next) => {
-    setLive(next);
-    // The model's view of the panel follows it, so a later turn names what is on it now.
-    if (next.stage)
-      void ratel.setContext(stageContext(next.stage, next.title), { stageId: next.stage.id });
-  });
+  useStagePoll(ratel, stage, isLive, setLive);
 
   // The content's own height, which the budget below never changes.
   const body = useRef<HTMLDivElement>(null);
@@ -1677,23 +1625,8 @@ function Card() {
       setHint("This app keeps cards in the chat. Expand it with ⤢.");
       return;
     }
-    if (which === "stage" && stage) {
-      setPinned(true);
-      void ratel.setContext(stageContext(stage, model?.title ?? null), { stageId: stage.id });
-    }
+    if (which === "stage" && stage) setPinned(true);
   };
-
-  // show({ stage: true }): to fullscreen on its own, once, where the host offers it; else it stays a live card.
-  const opened = useRef(false);
-  useEffect(() => {
-    if (opened.current || !result?.openStage || !result.stage || !ratel.app) return;
-    opened.current = true;
-    if (ratel.displayModes.includes("fullscreen")) void openFull("stage");
-    else
-      void ratel.setContext(stageContext(result.stage, result.title ?? null), {
-        stageId: result.stage.id,
-      });
-  }, [result, ratel.app, ratel.displayModes]);
 
   const footer = useMemo(() => (model?.blocks ?? []).map(footerOf), [model]);
 
@@ -1734,10 +1667,8 @@ function Card() {
       </main>
     );
 
-  const change = model && isLive ? changeLine(model) : null;
-
   if (staged && model?.stage)
-    return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} change={change} />;
+    return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} />;
 
   if (fullscreen && model) {
     const only = model.blocks.length === 1 ? model.blocks[0] : null;
@@ -1798,7 +1729,6 @@ function Card() {
                   />
                   {isLive && stage ? <LiveMark /> : null}
                 </div>
-                {isLive && stage ? <ChangeLine text={change} version={stage.version} /> : null}
               </div>
             ) : null}
             {!model ? (

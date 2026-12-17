@@ -2,7 +2,8 @@
  * PROTOTYPE (stage): the harness's /stage page. A chat with a side panel, hosted by ext-apps'
  * AppBridge like host.ts, but every tools/call goes to the real demo server with the stage
  * (show-demo.ts, in the harness process, POST /stage/call). The "agent" is a script: each request
- * calls show or stage_set as a model would, and the page prints what the model would read.
+ * calls show as a model would, and the page prints what the model would read. Pin a card and the
+ * next requests change it in the side panel.
  * Bundled by scripts/harness.mts.
  */
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
@@ -22,7 +23,7 @@ export interface StagePageConfig {
 
 interface Request {
   user: string;
-  tool: "show" | "stage_set";
+  tool: "show";
   args: Record<string, unknown>;
 }
 
@@ -36,13 +37,12 @@ const byAgent = { ...cost, dimensions: ["agent"] };
 const byModel = { ...cost, dimensions: ["model"] };
 const MONTH_AGO = new Date(Date.now() - 30 * 86_400_000).toISOString();
 
-/** What the scripted agent does at each request; `$stage` is the id the first show answered. */
+/** What the scripted agent does at each request. */
 const SCRIPT: Request[] = [
   {
     user: "Keep this week's cost in the side panel while we talk.",
     tool: "show",
     args: {
-      stage: true,
       title: "Cost this week",
       blocks: [
         { kind: "number", query: cost, compare: "previous" },
@@ -52,9 +52,8 @@ const SCRIPT: Request[] = [
   },
   {
     user: "Split it by agent.",
-    tool: "stage_set",
+    tool: "show",
     args: {
-      stageId: "$stage",
       title: "Cost by agent",
       blocks: [
         { kind: "number", query: cost },
@@ -65,11 +64,9 @@ const SCRIPT: Request[] = [
   },
   {
     user: "Now by model.",
-    tool: "stage_set",
+    tool: "show",
     args: {
-      stageId: "$stage",
       title: "Cost by model",
-      change: "Now split by model",
       blocks: [
         { kind: "number", query: cost },
         { kind: "chart", query: byModel, chart: "line" },
@@ -79,11 +76,9 @@ const SCRIPT: Request[] = [
   },
   {
     user: "Over the last 30 days.",
-    tool: "stage_set",
+    tool: "show",
     args: {
-      stageId: "$stage",
       title: "Cost by model",
-      change: "Last 30 days",
       blocks: [
         { kind: "number", query: cost, since: MONTH_AGO },
         { kind: "chart", query: byModel, chart: "line", since: MONTH_AGO },
@@ -93,9 +88,8 @@ const SCRIPT: Request[] = [
   },
   {
     user: "And the errors?",
-    tool: "stage_set",
+    tool: "show",
     args: {
-      stageId: "$stage",
       title: "Error rate",
       blocks: [
         { kind: "number", query: errors, compare: "previous" },
@@ -105,9 +99,8 @@ const SCRIPT: Request[] = [
   },
   {
     user: "Which tools fail?",
-    tool: "stage_set",
+    tool: "show",
     args: {
-      stageId: "$stage",
       title: "Failing tools",
       blocks: [
         {
@@ -120,18 +113,16 @@ const SCRIPT: Request[] = [
   },
   {
     user: "Show me the run that failed this morning.",
-    tool: "stage_set",
+    tool: "show",
     args: {
-      stageId: "$stage",
       title: "The failed refund",
       blocks: [{ kind: "run", traceId: "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e" }],
     },
   },
   {
     user: "Open the cost dashboard.",
-    tool: "stage_set",
+    tool: "show",
     args: {
-      stageId: "$stage",
       title: "Cost per agent",
       blocks: [{ kind: "dashboard", dashboardId: "d77c1f0e-5a2b-4c3d-9e8f-0a1b2c3d4e5f" }],
     },
@@ -175,7 +166,6 @@ const chat = document.getElementById("chat")!;
 const panel = document.getElementById("panel")!;
 const contextBox = document.getElementById("context")!;
 const logBox = document.getElementById("log")!;
-let stageId = "";
 
 function log(line: string): void {
   const item = el("li", "", `${new Date().toLocaleTimeString("en-US", { hour12: false })} ${line}`);
@@ -353,12 +343,11 @@ const overview: Request["args"] = {
   ],
 };
 const MORPH_SCRIPT: Request[] = [
-  { user: "Give me an overview, live.", tool: "show", args: { stage: true, ...overview } },
+  { user: "Give me an overview, live.", tool: "show", args: overview },
   {
     user: "Which tools fail?",
-    tool: "stage_set",
+    tool: "show",
     args: {
-      stageId: "$stage",
       title: "Failing tools",
       blocks: [
         {
@@ -371,9 +360,8 @@ const MORPH_SCRIPT: Request[] = [
   },
   {
     user: "Now the cost by model.",
-    tool: "stage_set",
+    tool: "show",
     args: {
-      stageId: "$stage",
       title: "Cost by model",
       blocks: [
         { kind: "number", query: cost, compare: "previous" },
@@ -382,7 +370,7 @@ const MORPH_SCRIPT: Request[] = [
       ],
     },
   },
-  { user: "Back to the overview.", tool: "stage_set", args: { stageId: "$stage", ...overview } },
+  { user: "Back to the overview.", tool: "show", args: overview },
 ];
 if (new URLSearchParams(location.search).get("script") === "morph")
   SCRIPT.splice(0, SCRIPT.length, ...MORPH_SCRIPT);
@@ -592,16 +580,10 @@ const PRESETS: { name: string; ask: string; title?: string; blocks: unknown[] }[
     blocks: [{ kind: "dashboard", dashboardId: DASHBOARD }],
   },
 ];
-const LIVE = new URLSearchParams(location.search).has("live");
-const PRESETS_SCRIPT: Request[] = PRESETS.map(({ name, ask, title, blocks }, at) => ({
+const PRESETS_SCRIPT: Request[] = PRESETS.map(({ name, ask, title, blocks }) => ({
   user: `${name}: “${ask}”`,
-  tool: LIVE && at > 0 ? "stage_set" : "show",
-  args: {
-    ...(LIVE && at > 0 ? { stageId: "$stage", change: name } : {}),
-    ...(LIVE && at === 0 ? { stage: true } : {}),
-    ...(title ? { title } : {}),
-    blocks,
-  },
+  tool: "show",
+  args: { ...(title ? { title } : {}), blocks },
 }));
 if (new URLSearchParams(location.search).get("script") === "presets")
   SCRIPT.splice(0, SCRIPT.length, ...PRESETS_SCRIPT);
@@ -620,13 +602,8 @@ button.onclick = async () => {
   label();
   if (!request) return;
   chat.append(el("p", "user", request.user));
-  const args = JSON.parse(
-    JSON.stringify(request.args).replace(/"\$stage"/g, JSON.stringify(stageId)),
-  ) as Record<string, unknown>;
+  const args = request.args;
   const result = await callServer(request.tool, args);
-  const id = (result.structuredContent as { data?: { stageId?: string } } | undefined)?.data
-    ?.stageId;
-  if (request.tool === "show" && id) stageId = id;
   chat.append(
     el(
       "pre",
@@ -634,34 +611,7 @@ button.onclick = async () => {
       `${request.tool}(${JSON.stringify(args).slice(0, 140)}…)\n\n${textOf(result)}`,
     ),
   );
-  // Only a tool bound to a view draws a card: show is, stage_set is not.
-  if (request.tool === "show" && !result.isError) await mountCard(request, result);
-  const decided = (
-    result.structuredContent as
-      | { data?: { applied?: boolean; reason?: string; views?: string } }
-      | undefined
-  )?.data;
-  if (request.tool === "stage_set" && decided?.applied !== undefined)
-    chat.append(
-      el(
-        "p",
-        "decision",
-        `decision: ${decided.applied ? "edit" : "new card"} (${decided.reason}; views ${decided.views})`,
-      ),
-    );
-  // The server did not change a card the person cannot see: as a model would, continue the
-  // stage in a new card with show and the same stageId, title and blocks.
-  const applied = (result.structuredContent as { data?: { applied?: boolean } } | undefined)?.data
-    ?.applied;
-  if (request.tool === "stage_set" && applied === false) {
-    const { change: _change, ...rest } = args;
-    const again: Request = { user: request.user, tool: "show", args: rest };
-    const drawn = await callServer("show", rest);
-    chat.append(
-      el("pre", "tool", `show(${JSON.stringify(rest).slice(0, 140)}…)\n\n${textOf(drawn)}`),
-    );
-    if (!drawn.isError) await mountCard(again, drawn);
-  }
+  if (!result.isError) await mountCard(request, result);
   chat.scrollTop = chat.scrollHeight;
 };
 label();

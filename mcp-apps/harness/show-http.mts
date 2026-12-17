@@ -8,8 +8,8 @@
  *
  * MCP answers only at /mcp/<RATEL_STAGE_SECRET>; any other path is 404, because a tunnel makes
  * the port public. The server never prints the secret. It listens on 127.0.0.1 only.
- * Each MCP session has its own server; all of them share one stage store, so a stage that the
- * model opens in one session can be read by a view's stage_get in another.
+ * Each MCP session has its own server; all of them share one stage store, so a card that
+ * show opens in one session can be read by a view's stage_get in another.
  * Every message in and out is one line of RATEL_STAGE_LOG (stage-log.ts), tagged with the session.
  */
 import { randomUUID } from "node:crypto";
@@ -103,7 +103,23 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       await transport.handleRequest(req, res, body);
       return;
     }
-    rpcError(res, sessionId === undefined ? 400 : 404, sessionId === undefined ? "No session" : "Session not found");
+    if (sessionId === undefined) {
+      rpcError(res, 400, "No session");
+      return;
+    }
+    // A session this process does not know (it restarted): a host's view keeps its old id and never
+    // opens a new session, so the call is served without one. Stages live in the shared store.
+    log(`[${String(sessionId).slice(0, 8)}] unknown session, served without one`);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    const server = await createShowDemoServer({ stage: true, stages });
+    await server.connect(transport);
+    logStageTransport(transport, log, () => `${String(sessionId).slice(0, 8)}*`);
+    res.on("close", () => void server.close());
+    await transport.handleRequest(req, res, body);
+    return;
+  }
+  if (req.method === "DELETE" && !existing) {
+    res.writeHead(200).end();
     return;
   }
   if (req.method === "GET" || req.method === "DELETE") {
