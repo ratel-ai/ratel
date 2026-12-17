@@ -7,8 +7,15 @@ import { readGeneratedViews } from "@/lib/mcp/apps/load";
 import { BINDING_META_KEY, type McpAppView, VIEW_META_KEY } from "@/lib/mcp/apps/types";
 import { buildRequestRegistry } from "@/lib/mcp/operations";
 import { buildRegistry, type McpOperation } from "@/lib/mcp/registry";
+import { StageStore } from "@/lib/mcp/show/stage";
 import type { McpAuthContext } from "./auth";
-import { createRatelMcpServer, SHOW_INSTRUCTIONS, showHint, viewHint } from "./server";
+import {
+  createRatelMcpServer,
+  PIN_INSTRUCTIONS,
+  SHOW_INSTRUCTIONS,
+  showHint,
+  viewHint,
+} from "./server";
 import { SingleMessageTransport } from "./transport";
 
 /**
@@ -233,4 +240,83 @@ test("where show is listed, the instructions name it and a reader show draws poi
     false,
   );
   assert.equal(plain.content?.length, 1, "a client without views gets no hint");
+});
+
+test("with pinning, the instructions explain it; update_pinned_card changes the pinned card and draws nothing in the chat, and with none pinned points to show", async () => {
+  const reader = stubbed(registry.get("get_agent_health") as McpOperation);
+  const show = { ...stubbed(registry.get("show") as McpOperation), viewsOnly: true };
+  const small = buildRegistry([reader, show]);
+  const withShow = buildMcpAppCatalog(
+    [
+      {
+        view: "show",
+        html: "<!doctype html><html><body>show</body></html>",
+        bindings: [{ tool: "show" }],
+      },
+    ],
+    new Set(["whoami", ...small.keys()]),
+  );
+  const stages = new StageStore();
+  type Answer = {
+    result?: {
+      isError?: boolean;
+      content?: Array<{ text: string }>;
+      tools?: Array<{ name: string; _meta?: { ui?: unknown } }>;
+      _meta?: Record<string, { stage?: { id: string } }>;
+    };
+  };
+  const ask = async (message: Record<string, unknown>) => {
+    const server = createRatelMcpServer({
+      auth,
+      registry: small,
+      describeCaller: async () => ({ projectId: PROJECT }),
+      apps: withShow,
+      clientRendersViews: true,
+      stages,
+    });
+    const transport = new SingleMessageTransport();
+    await server.connect(transport);
+    const [response] = (await transport.handle({
+      jsonrpc: "2.0",
+      id: 1,
+      ...message,
+    } as JSONRPCMessage)) as unknown as Answer[];
+    await server.close();
+    return response.result ?? {};
+  };
+  const call = (name: string) =>
+    ask({
+      method: "tools/call",
+      params: { name, arguments: { title: "Health", blocks: [{ kind: "health" }] } },
+    });
+
+  const initialized = (await ask({
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "t", version: "1" },
+    },
+  })) as { instructions?: string };
+  assert.ok(initialized.instructions?.includes(PIN_INSTRUCTIONS));
+
+  const listed = (await ask({ method: "tools/list" })).tools ?? [];
+  const update = listed.find((tool) => tool.name === "update_pinned_card");
+  assert.ok(update, "listed next to show");
+  assert.equal(update._meta?.ui, undefined, "bound to no view, so the host draws nothing");
+
+  const unpinned = await call("update_pinned_card");
+  assert.equal(unpinned.isError, true);
+  assert.match(unpinned.content?.[0]?.text ?? "", /call show/i);
+
+  const drawn = await call("show");
+  const id = drawn._meta?.[VIEW_META_KEY]?.stage?.id ?? "";
+  const stage = stages.get(id, PROJECT);
+  assert.ok(stage);
+  stages.seen(stage, "fullscreen", { viewId: "v1", inView: true });
+
+  const changed = await call("update_pinned_card");
+  assert.notEqual(changed.isError, true);
+  assert.equal(stages.get(id, PROJECT)?.version, 2, "the pinned card took it");
+  assert.match(changed.content?.[0]?.text ?? "", /side panel/);
 });

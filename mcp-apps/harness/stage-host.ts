@@ -589,6 +589,7 @@ if (new URLSearchParams(location.search).get("script") === "presets")
   SCRIPT.splice(0, SCRIPT.length, ...PRESETS_SCRIPT);
 
 let next = 0;
+let pinnedSeen = false;
 const button = document.getElementById("next") as HTMLButtonElement;
 
 function label(): void {
@@ -603,6 +604,21 @@ button.onclick = async () => {
   if (!request) return;
   chat.append(el("p", "user", request.user));
   const args = request.args;
+  // As a model would: once a show went to the pinned card, update_pinned_card (no card in the
+  // chat); when it refuses, nothing is pinned any more, so show again.
+  if (pinnedSeen) {
+    const updated = await callServer("update_pinned_card", args);
+    chat.append(
+      el(
+        "pre",
+        "tool",
+        `update_pinned_card(${JSON.stringify(args).slice(0, 140)}…)\n\n${textOf(updated)}`,
+      ),
+    );
+    chat.scrollTop = chat.scrollHeight;
+    if (!updated.isError) return;
+    pinnedSeen = false;
+  }
   const result = await callServer(request.tool, args);
   chat.append(
     el(
@@ -611,6 +627,9 @@ button.onclick = async () => {
       `${request.tool}(${JSON.stringify(args).slice(0, 140)}…)\n\n${textOf(result)}`,
     ),
   );
+  pinnedSeen =
+    (result.structuredContent as { data?: { pinned?: boolean } } | undefined)?.data?.pinned ===
+    true;
   if (!result.isError) await mountCard(request, result);
   chat.scrollTop = chat.scrollHeight;
 };

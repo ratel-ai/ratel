@@ -20,6 +20,9 @@ import {
   stageGetParams,
   stagePinnedText,
   stageView,
+  UPDATE_PINNED_DESCRIPTION,
+  UPDATE_PINNED_TITLE,
+  UPDATE_PINNED_TOOL,
 } from "@/lib/mcp/show/stage";
 import { stageMeta, toolStage } from "@/lib/mcp/stages";
 import { productName, productSlug } from "@/lib/platform/product-name";
@@ -66,6 +69,13 @@ its numbers.`;
 export const SHOW_INSTRUCTIONS = `To put Ratel figures in front of the person, call show: it draws a card
 in the chat. One card per reply at most, and only when the figures are the answer
 ("how is my agent doing?" -> a health block; "show me that run" -> a run block).`;
+
+/** With stages (the prototype): how a pinned card works. */
+export const PIN_INSTRUCTIONS = `The person can pin a card in the side panel. While one is pinned, show
+changes it instead of drawing a new card, and its result says so; the chat then gets one line that
+points to it. From then on, call update_pinned_card instead: it takes the same blocks, changes the
+pinned card and draws nothing in the chat. When nothing is pinned it refuses: call show. Do not
+write out what the pinned card shows.`;
 
 /** The readers show draws, by tool: a tool not bound to its own view points to show. */
 const SHOW_READERS: Record<string, string> = {
@@ -268,7 +278,7 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
       : (resultHint(toolId, deps.apps) ??
         (showListed && SHOW_READERS[toolId] ? showHint(SHOW_READERS[toolId]) : undefined));
   const viewInstructions = showListed
-    ? `${VIEW_INSTRUCTIONS}\n\n${SHOW_INSTRUCTIONS}`
+    ? `${VIEW_INSTRUCTIONS}\n\n${SHOW_INSTRUCTIONS}${deps.stages ? `\n\n${PIN_INSTRUCTIONS}` : ""}`
     : VIEW_INSTRUCTIONS;
   const server = new McpServer(
     { name: productSlug(), version: MCP_SERVER_VERSION },
@@ -431,6 +441,45 @@ function registerShow(
             [BINDING_META_KEY]: { view: SHOW_TOOL, tool: SHOW_TOOL },
             [VIEW_META_KEY]: { ...stageView(stage), ...(toPanel ? { pinnedTo: true } : {}) },
           },
+        };
+      });
+    },
+  );
+
+  server.registerTool(
+    UPDATE_PINNED_TOOL,
+    {
+      title: UPDATE_PINNED_TITLE,
+      description: UPDATE_PINNED_DESCRIPTION,
+      inputSchema: params,
+      annotations: { title: UPDATE_PINNED_TITLE, readOnlyHint: true },
+    },
+    async (args: Record<string, unknown>) => {
+      const parsed = params.safeParse(args ?? {});
+      if (!parsed.success) return invalidBlocks(parsed.error);
+      const projectId = projectOf(parsed.data.projectId);
+      const pinned = stages.pinnedFor(projectId, owner);
+      if (!pinned)
+        return asToolResult(
+          {
+            ok: false,
+            error: "not_pinned",
+            message:
+              "No card is pinned in the side panel now. Call show: it draws a card in the chat.",
+          },
+          true,
+        );
+      return withBlockErrors(async () => {
+        const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
+        const stage =
+          stages.set(pinned.id, projectId, {
+            title: parsed.data.title ?? null,
+            blocks: outcome.blocks,
+            lines: outcome.lines,
+          }) ?? pinned;
+        return {
+          content: [{ type: "text" as const, text: stagePinnedText(stage) }],
+          structuredContent: { ok: true, data: { title: stage.title, summary: outcome.summary } },
         };
       });
     },

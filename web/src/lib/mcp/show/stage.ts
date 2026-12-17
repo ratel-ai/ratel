@@ -4,6 +4,8 @@
  *
  * - `show` opens a stage for each card. While a card is pinned (its view, in the panel, reported a
  *   moment ago), `show` changes that card instead (pinnedFor), and its result says so.
+ * - `update_pinned_card` takes show's blocks and changes the pinned card. It is bound to no view,
+ *   so the host draws nothing in the chat. With nothing pinned it refuses.
  * - `stage_get({ stageId, since })` is app-only: the pinned view polls it and morphs when the
  *   version moves.
  *
@@ -14,6 +16,9 @@ import { z } from "zod";
 import type { ShownBlock } from "@/lib/mcp/show/blocks";
 
 export const STAGE_GET_TOOL = "stage_get";
+export const UPDATE_PINNED_TOOL = "update_pinned_card";
+export const UPDATE_PINNED_TITLE = "Update the pinned card";
+export const UPDATE_PINNED_DESCRIPTION = `Changes the Ratel card the person pinned in the side panel, with the same blocks as show, and draws nothing in the chat. Use it while a card is pinned (show's result says so). With nothing pinned it refuses: call show.`;
 
 /** A view report older than this is gone. */
 export const STAGE_SEEN_MS = 60_000;
@@ -164,9 +169,9 @@ export function panelShows(blocks: ShownBlock[]): string {
 /** The text of a show call that went to the card the person pinned in the side panel. */
 export function stagePinnedText(stage: Stage): string {
   return [
-    `The person has a Ratel card pinned in the side panel, so this went there and the chat shows only a short line. The panel now shows${stage.title ? ` "${stage.title}"` : ""}: ${panelShows(stage.blocks)}. Explain what it means in a few lines; do not write out what the panel shows. In short:`,
+    `The person has a Ratel card pinned in the side panel, and this went there. The panel now shows${stage.title ? ` "${stage.title}"` : ""}: ${panelShows(stage.blocks)}. Explain what it means in a few lines; do not write out what the panel shows. In short:`,
     ...stage.lines.map((line) => `- ${line}`),
-    `While it stays pinned, each show changes it the same way. When a later question is about what the panel already shows, answer from it in a line.`,
+    `While it stays pinned, change it with update_pinned_card (same blocks), which draws nothing in the chat. When a later question is about what the panel already shows, answer from it in a line.`,
   ].join("\n");
 }
 
