@@ -3,7 +3,6 @@ import {
   type Consumer,
   type EachBatchPayload,
   type Kafka,
-  type KafkaMessage,
   Partitioners,
   type Producer,
 } from "kafkajs";
