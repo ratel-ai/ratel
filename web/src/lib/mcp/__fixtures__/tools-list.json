@@ -299,7 +299,8 @@
             "topology",
             "health",
             "attention",
-            "alerts"
+            "alerts",
+            "tasks"
           ],
           "description": "The widget to read. Without it, the result is the whole Overview.",
           "type": "string"
@@ -8959,7 +8960,8 @@
             "health",
             "attention",
             "alerts",
-            "agent"
+            "agent",
+            "tasks"
           ]
         },
         "dashboardId": {

@@ -53,8 +53,8 @@ export const defaultTaskEconomicsDeps: TaskEconomicsOperationDeps = {
   now: () => new Date(),
 };
 
-/** The numbers as an agent reads them: the same fields, nothing rounded away. */
-function numbersView(numbers: EconomicsNumbers) {
+/** The numbers as an agent reads them: the same fields, nothing rounded away. `get_overview`'s Successful tasks reads them too. */
+export function numbersView(numbers: EconomicsNumbers) {
   return {
     traffic: numbers.traffic,
     successful: numbers.successful,
