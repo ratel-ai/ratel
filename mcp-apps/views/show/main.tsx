@@ -22,7 +22,7 @@ import { DataTable } from "@ratel/design-system/data-table";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { AnimatePresence, type AnimationPlaybackControls, animate, domMax, LayoutGroup, LazyMotion, MotionConfig, m, type Transition } from "motion/react";
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { matchUnits, type UnitId } from "./morph";
+import { matchUnits, placesOf, type UnitId } from "./morph";
 import { KIND_DOT } from "@/components/console/traces/kind";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import type { DashboardRange } from "@/lib/views/dashboards/links";
@@ -97,6 +97,12 @@ const ENTER_AT = 0.11 * SLOW;
 const ENTER: Transition = { duration: 0.18 * SLOW, ease: [0.2, 0.7, 0.2, 1] };
 /** The wash on a changed unit, with reduced motion. */
 const MARK_MS = 1200;
+/** Text that changes: the new words start rising as the old ones are half gone. */
+const SWAP_GAP_MS = 60 * SLOW;
+const SWAP_IN_MS = 220 * SLOW;
+/** The first composition: each unit rises in a little after the one before it. */
+const INTRO: Transition = { duration: 0.32 * SLOW, ease: [0.2, 0.7, 0.2, 1] };
+const INTRO_STEP = 0.045 * SLOW;
 
 /** True inside a live card: its blocks morph between versions. */
 const LiveCard = createContext(false);
@@ -130,11 +136,125 @@ function useTweened(target: (number | null)[]): (number | null)[] {
   return shown;
 }
 
-/** A figure that counts to its new value. */
-function Tween({ value, unit }: { value: number | null; unit: Unit }) {
-  const [shown] = useTweened([value]);
-  const whole = unit === "count" || unit === "tokens";
-  return <>{fmt(shown === null || !whole ? shown : Math.round(shown), unit)}</>;
+/** How long a digit takes to roll to its new place. */
+const ROLL_MS = 560 * SLOW;
+const ROLL_EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+/** One digit as a column of 0–9 that slides to it; a new one rises in. */
+function Digit({ digit, arrives }: { digit: number; arrives: boolean }) {
+  return (
+    <span
+      className="relative inline-block"
+      // Clipped to its line, with room for the face's tight spacing on the sides; the digits going by
+      // fade at its edges instead of showing a sliver of the next one.
+      style={{
+        clipPath: "inset(0 -0.15em)",
+        maskImage: "linear-gradient(to bottom, transparent, #000 0.2em, #000 calc(100% - 0.2em), transparent)",
+        animation: arrives ? `ratel-place-in ${ROLL_MS * 0.6}ms ${EASE_OUT} both` : undefined,
+      }}
+    >
+      <span className="invisible">0</span>
+      <span
+        className="absolute inset-x-0 top-0 flex flex-col items-center motion-reduce:transition-none"
+        style={{ transform: `translateY(${-digit * 10}%)`, transition: `transform ${ROLL_MS}ms ${ROLL_EASE}` }}
+      >
+        {DIGITS.map((d) => (
+          <span key={d}>{d}</span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * A figure whose digits roll to their new values in a live card, like an odometer: a digit that
+ * stays in its place turns, a new place rises in, a place that goes leaves at once. `intro`: it
+ * also rolls up from zeros when it appears (the figure a block leads with). Elsewhere, plain text.
+ */
+function Roll({ value, unit, intro = false }: { value: number | null; unit: Unit; intro?: boolean }) {
+  const live = useContext(LiveCard);
+  const text = fmt(value, unit);
+  const places = placesOf(text);
+  const known = useRef<Set<string> | null>(null);
+  const [zeros, setZeros] = useState(intro);
+  useEffect(() => {
+    if (!zeros) return;
+    if (reducedMotion()) {
+      setZeros(false);
+      return;
+    }
+    // Drawn at zero first, so the digits have somewhere to roll from.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setZeros(false));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  useLayoutEffect(() => {
+    known.current = new Set(places.map((place) => place.key));
+  });
+  if (!live && !intro) return <>{text}</>;
+  return (
+    <span className="whitespace-nowrap">
+      <span className="sr-only">{text}</span>
+      <span aria-hidden className="select-none">
+        {places.map(({ key, char }) => {
+          const arrives = known.current !== null && !known.current.has(key);
+          return /\d/.test(char) ? (
+            <Digit key={key} digit={zeros ? 0 : Number(char)} arrives={arrives} />
+          ) : (
+            <span
+              key={key}
+              className="inline-block whitespace-pre"
+              style={arrives ? { animation: `ratel-place-in ${ROLL_MS * 0.6}ms ${EASE_OUT} both` } : undefined}
+            >
+              {char}
+            </span>
+          );
+        })}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Text that changes in a live card: the old words leave upward as the new ones rise into their
+ * place, both blurred a little in between, so the eye reads one change and not a flicker. `live`
+ * overrides the card's (the card's own title sits outside its blocks). `wrap`: several lines.
+ */
+function Swap({ text, className, live: forced, wrap = false }: { text: string; className?: string; live?: boolean; wrap?: boolean }) {
+  const inCard = useContext(LiveCard);
+  const live = forced ?? inCard;
+  const [old, setOld] = useState<{ text: string; at: number } | null>(null);
+  const last = useRef(text);
+  const turn = useRef(0);
+  useLayoutEffect(() => {
+    if (last.current === text) return;
+    const was = last.current;
+    last.current = text;
+    if (!live || reducedMotion()) return;
+    turn.current += 1;
+    setOld({ text: was, at: turn.current });
+    const timer = setTimeout(() => setOld(null), SWAP_IN_MS + SWAP_GAP_MS);
+    return () => clearTimeout(timer);
+  }, [text, live]);
+  const fit = wrap ? undefined : "truncate";
+  return (
+    <span className={cn(wrap ? "grid" : "inline-grid max-w-full", "min-w-0 [&>*]:col-start-1 [&>*]:row-start-1", className)}>
+      {old ? (
+        <span key={`old-${old.at}`} aria-hidden className={fit} style={{ animation: `ratel-swap-out ${EXIT_MS}ms ease-in both` }}>
+          {old.text}
+        </span>
+      ) : null}
+      <span
+        key={turn.current}
+        className={fit}
+        style={old ? { animation: `ratel-swap-in ${SWAP_IN_MS}ms ${EASE_OUT} ${SWAP_GAP_MS}ms both` } : undefined}
+      >
+        {text}
+      </span>
+    </span>
+  );
 }
 
 /**
@@ -191,8 +311,12 @@ function Morph({ children, active }: { children: ReactNode; active: boolean }) {
 
 // ------------------------------------------------------------------ blocks
 
-function BlockTitle({ children }: { children: ReactNode }) {
-  return <div className="mb-1.5 text-xs font-medium text-fg-subtle">{children}</div>;
+function BlockTitle({ children }: { children: string }) {
+  return (
+    <div className="mb-1.5 flex text-xs font-medium text-fg-subtle">
+      <Swap text={children} />
+    </div>
+  );
 }
 
 type NumberItem = Extract<ShownBlock, { kind: "number" }>["items"][number];
@@ -208,7 +332,7 @@ function statOf(item: NumberItem, bare?: boolean, tweened?: number | null): Stat
   const change = exact === null ? null : Math.round(tweened ?? exact);
   return {
     label: bare ? "" : item.label,
-    value: <Tween value={item.value} unit={item.unit} />,
+    value: <Roll value={item.value} unit={item.unit} intro />,
     ...(item.trend && item.trend.length > 2
       ? { trend: <Line values={item.trend} height={28} color="var(--ds-chart-1)" /> }
       : {}),
@@ -225,16 +349,111 @@ function statOf(item: NumberItem, bare?: boolean, tweened?: number | null): Stat
   };
 }
 
+/** A row's stats by their label (StatRow keys them the same way), and where each one is. */
+function cellsOf(box: Element): Map<string, HTMLElement> {
+  const cells = new Map<string, HTMLElement>();
+  for (const cell of box.querySelectorAll<HTMLElement>("dl > div")) cells.set(cell.querySelector("dt")?.textContent ?? "", cell);
+  return cells;
+}
+
+/**
+ * The stats of a live card between two versions (StatRow draws them): a stat that stays keeps its
+ * element, so its figure rolls, and slides to its new cell; a new one's label and figure rise in
+ * once the rest has mostly moved (its figure rolling up from zeros); a copy of one that left fades
+ * where it was. A newer version stops them where they are and starts from there.
+ */
+function useStatMotion(box: React.RefObject<HTMLDivElement | null>, signature: string, live: boolean) {
+  const measured = useRef<string | null>(null);
+  const shot = useRef<Map<string, { x: number; y: number; width: number; height: number; copy: HTMLElement }> | null>(null);
+  const running = useRef<AnimationPlaybackControls[]>([]);
+  const ghosts = useRef<HTMLElement[]>([]);
+  if (live && box.current && measured.current !== null && measured.current !== signature) {
+    const base = box.current.getBoundingClientRect();
+    shot.current = new Map(
+      [...cellsOf(box.current)].map(([label, cell]) => {
+        const at = cell.getBoundingClientRect();
+        const copy = cell.cloneNode(true) as HTMLElement;
+        return [label, { x: at.left - base.left, y: at.top - base.top, width: at.width, height: at.height, copy }];
+      }),
+    );
+  }
+  useLayoutEffect(() => {
+    const before = shot.current;
+    shot.current = null;
+    const first = measured.current === null;
+    measured.current = signature;
+    const root = box.current;
+    if (first || !before || !root) return;
+    for (const run of running.current) run.stop();
+    running.current = [];
+    for (const ghost of ghosts.current) ghost.remove();
+    ghosts.current = [];
+    if (reducedMotion()) return;
+    const now = cellsOf(root);
+    for (const cell of now.values()) cell.style.transform = "";
+    const base = root.getBoundingClientRect();
+    let fresh = 0;
+    for (const [label, cell] of now) {
+      const was = before.get(label);
+      if (!was) {
+        const delay = ENTER_AT + Math.min(fresh++, 3) * 0.03 * SLOW;
+        // Its content, not the cell: the row's hairlines are its background, seen through the cell.
+        for (const part of cell.children) {
+          (part as HTMLElement).style.opacity = "0";
+          running.current.push(animate(part, { opacity: [0, 1], y: [6, 0] }, { ...ENTER, delay }));
+        }
+        continue;
+      }
+      const at = cell.getBoundingClientRect();
+      const dx = was.x - (at.left - base.left);
+      const dy = was.y - (at.top - base.top);
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) running.current.push(animate(cell, { x: [dx, 0], y: [dy, 0] }, MOVE));
+    }
+    for (const [label, was] of before) {
+      if (now.has(label)) continue;
+      const copy = was.copy;
+      Object.assign(copy.style, {
+        position: "absolute",
+        left: `${was.x}px`,
+        top: `${was.y}px`,
+        width: `${was.width}px`,
+        height: `${was.height}px`,
+        margin: "0",
+        pointerEvents: "none",
+      });
+      copy.setAttribute("aria-hidden", "true");
+      copy.inert = true;
+      root.appendChild(copy);
+      ghosts.current.push(copy);
+      const run = animate(copy, { opacity: [1, 0] }, EXIT);
+      running.current.push(run);
+      void run.then(() => copy.remove());
+    }
+  }, [signature, live]);
+  useEffect(
+    () => () => {
+      for (const run of running.current) run.stop();
+      for (const ghost of ghosts.current) ghost.remove();
+    },
+    [],
+  );
+}
+
 /** The console's own key numbers (DESIGN.md, Numbers): one to four in a row. */
 function Numbers({ items, bare }: { items: NumberItem[]; bare?: boolean }) {
+  const live = useContext(LiveCard);
+  const box = useRef<HTMLDivElement>(null);
   // The change badge counts with its figure.
   const changes = useTweened(items.map(changeOf));
+  useStatMotion(box, items.map((item) => item.label).join("\u0000"), live);
   const wide = ["", "", "@min-[420px]:grid-cols-2", "@min-[480px]:grid-cols-3", "@min-[560px]:grid-cols-4"][items.length] ?? "";
   return (
-    <StatRow
-      stats={items.map((item, at) => statOf(item, bare && items.length === 1, changes[at]))}
-      className={cn(items.length === 1 && "grid-cols-1", wide, "@min-[420px]:[&>*:last-child:nth-child(odd)]:col-span-1")}
-    />
+    <div ref={box} className="relative">
+      <StatRow
+        stats={items.map((item, at) => statOf(item, bare && items.length === 1, changes[at]))}
+        className={cn(items.length === 1 && "grid-cols-1", wide, "@min-[420px]:[&>*:last-child:nth-child(odd)]:col-span-1")}
+      />
+    </div>
   );
 }
 
@@ -250,9 +469,11 @@ function Spark({ block }: { block: ChartBlock }) {
   return (
     <div className="flex items-center gap-4">
       <div className="shrink-0">
-        <div className="text-xs font-medium text-fg-subtle">{block.title}</div>
+        <div className="flex text-xs font-medium text-fg-subtle">
+          <Swap text={block.title} />
+        </div>
         <div className="numeral mt-1 text-fg">
-          <Tween value={last} unit={block.unit} />
+          <Roll value={last} unit={block.unit} intro />
         </div>
       </div>
       <div className="min-w-0 flex-1">
@@ -348,14 +569,14 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
           {block.series.map((series, index) => (
             <li key={index} className="inline-flex items-center gap-1">
               <span className="size-2 rounded-[2px]" style={{ background: SERIES_COLORS[index] }} />
-              {series.name}
+              <Swap text={series.name} />
             </li>
           ))}
         </ul>
       ) : null}
       <div className="relative">
         <span className="absolute top-0 left-0 text-xs text-fg-subtle tabular-nums">
-          <Tween value={max} unit={block.unit} />
+          <Roll value={max} unit={block.unit} />
         </span>
         {block.chart === "bar" ? (
           <div className="flex items-end gap-px pt-4" style={{ height }}>
@@ -389,7 +610,7 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
                 transform: index === 0 ? "none" : index === block.buckets.length - 1 ? "translateX(-100%)" : "translateX(-50%)",
               }}
             >
-              {bucketLabel(block.buckets[index] ?? "")}
+              <Swap text={bucketLabel(block.buckets[index] ?? "")} />
             </span>
           ))}
         </div>
@@ -529,8 +750,8 @@ function Table({ block, onMore }: { block: TableBlock; onMore?: () => void }) {
           cell: ({ cells }: { cells: (typeof block.rows)[number] }) => {
             const cell = cells[at];
             return column.unit === "text"
-              ? String(cell ?? "–")
-              : <span className="tabular-nums"><Tween value={cell === null ? null : Number(cell)} unit={column.unit} /></span>;
+              ? <Swap text={String(cell ?? "–")} />
+              : <span className="tabular-nums"><Roll value={cell === null ? null : Number(cell)} unit={column.unit} /></span>;
           },
         }))}
       />
@@ -648,19 +869,24 @@ function Health({ block, onAsk }: { block: HealthBlock; onAsk: (title: string) =
   return (
     <div className="@min-[520px]:grid @min-[520px]:grid-cols-[11rem_minmax(0,1fr)] @min-[520px]:gap-4">
       <div className="flex items-baseline gap-3">
-        <div className="numeral text-fg">{block.score ? block.score.value : "–"}</div>
+        <div className="numeral text-fg">
+          <Roll value={block.score ? block.score.value : null} unit="count" intro />
+        </div>
         <div className="min-w-0 text-xs text-fg-subtle">
-          <span className="text-fg-muted capitalize">{block.score?.band ?? "No score yet"}</span>
-          {block.score?.change ? ` · ${block.score.change > 0 ? "+" : ""}${block.score.change} pts` : ""}
-          <div className="truncate">{block.line}</div>
+          <Swap
+            text={`${block.score?.band ?? "No score yet"}${block.score?.change ? ` · ${block.score.change > 0 ? "+" : ""}${block.score.change} pts` : ""}`}
+            className="text-fg-muted first-letter:uppercase"
+          />
+          <div className="flex">
+            <Swap text={block.line} />
+          </div>
         </div>
       </div>
       <ul className="mt-2 @min-[520px]:mt-0 @min-[520px]:[&>li:first-child]:border-t-0">
         {block.issues.map((issue, index) => (
           <li key={index} className="flex h-8 items-center justify-between gap-2 border-t border-line text-ui">
-            <span className="min-w-0 truncate text-fg">
-              {issue.title}
-              {issue.about ? <span className="text-fg-subtle"> · {issue.about}</span> : null}
+            <span className="flex min-w-0 text-fg">
+              <Swap text={issue.about ? `${issue.title} · ${issue.about}` : issue.title} />
             </span>
             <span className="flex shrink-0 items-center gap-2">
               {issue.points ? <span className="text-fg-subtle tabular-nums">+{issue.points}&nbsp;pts</span> : null}
@@ -681,7 +907,7 @@ function DashboardInline({ block, onOpen, label = "Open the dashboard" }: { bloc
   return (
     <div>
       <div className="mb-2 text-sm">
-        <span className="font-semibold text-fg">{block.name}</span>
+        <Swap text={block.name} className="font-semibold text-fg" />
         <span className="text-xs text-fg-subtle"> · {block.widgetCount} widgets</span>
       </div>
       {block.first.length ? <Numbers items={block.first} /> : null}
@@ -723,7 +949,11 @@ function BlockBody({ block, inGrid, ratel, onFull }: { block: ShownBlock | { kin
       if (block.console) return <ConsoleBody block={block} />;
       return <Table block={block} onMore={() => block.href && ratel?.openInConsole(block.href)} />;
     case "text":
-      return <p className="m-0 text-xs text-fg-muted">{block.text}</p>;
+      return (
+        <p className="m-0 text-xs text-fg-muted">
+          <Swap text={block.text} wrap />
+        </p>
+      );
     default:
       return null;
   }
@@ -920,6 +1150,11 @@ function Blocks({
   );
   const arrivals = useArrivals(keys);
   useLayoutEffect(unitKeys.commit);
+  // The first composition: the units rise in one after the other instead of appearing at once.
+  const composed = useRef(false);
+  useEffect(() => {
+    composed.current = true;
+  }, []);
   // A lone stat or a health block reads well at half the card's width: two of them share a row.
   const narrow = (unit: Unit2) =>
     (unit.kind === "stats" && unit.items.length === 1) || (unit.kind === "block" && unit.block.kind === "health");
@@ -935,6 +1170,7 @@ function Blocks({
       <MotionConfig reducedMotion="user" transition={MOVE}>
         <LiveCard.Provider value={live}>
           <LayoutGroup>
+          <style>{STAGE_STYLE}</style>
           <div className="relative isolate grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
             {/*
               Measures the whole group before any unit changes the DOM. React calls every
@@ -944,7 +1180,7 @@ function Blocks({
               the units' LayoutGroup: its snapshot has all of them take theirs (nodeGroup).
             */}
             {live ? <m.div layout aria-hidden className="pointer-events-none absolute size-0" /> : null}
-            <AnimatePresence mode="popLayout" initial={false}>
+            <AnimatePresence mode="popLayout">
               {units.map((unit, at) => {
                 const arrival = arrivals.get(keys[at]);
                 return (
@@ -960,7 +1196,12 @@ function Blocks({
                     animate={{
                       opacity: 1,
                       y: 0,
-                      transition: arrival === undefined ? MOVE : { ...ENTER, delay: ENTER_AT + Math.min(arrival, 3) * 0.03 * SLOW },
+                      transition:
+                        arrival !== undefined
+                          ? { ...ENTER, delay: ENTER_AT + Math.min(arrival, 3) * 0.03 * SLOW }
+                          : composed.current
+                            ? MOVE
+                            : { ...INTRO, delay: Math.min(at, 5) * INTRO_STEP },
                     }}
                     // A unit that leaves fades under the units that move through its place.
                     exit={{ opacity: 0, zIndex: -1, transition: { ...EXIT, zIndex: { duration: 0 } } }}
@@ -1050,7 +1291,10 @@ const EXPANDED_PX = 420;
  */
 const STAGE_STYLE = `@keyframes ratel-unit-mark{from{background:color-mix(in oklab,var(--ds-fg) 9%,transparent);box-shadow:0 0 0 6px color-mix(in oklab,var(--ds-fg) 9%,transparent)}to{background:transparent;box-shadow:0 0 0 6px transparent}}
 @keyframes ratel-change-in{from{opacity:0}to{opacity:1}}
-@keyframes ratel-fade-out{from{opacity:1}to{opacity:0}}`;
+@keyframes ratel-fade-out{from{opacity:1}to{opacity:0}}
+@keyframes ratel-swap-out{to{opacity:0;transform:translateY(-0.45em);filter:blur(2px)}}
+@keyframes ratel-swap-in{from{opacity:0;transform:translateY(0.45em);filter:blur(2px)}}
+@keyframes ratel-place-in{from{opacity:0;transform:translateY(0.5em)}}`;
 
 /** Titles of a version's blocks, to say what came and went. */
 function blockNames(blocks: ShownBlock[]): string[] {
@@ -1075,38 +1319,6 @@ function changeLine(before: ShowModel | null, now: ShowModel): string | null {
   ].filter(Boolean);
   if (parts.length) return parts.join(" · ").replace(/^removed/, "Removed");
   return before.title !== now.title && now.title ? `Now "${now.title}"` : "New figures";
-}
-
-/**
- * A title that crossfades to a new one in place: the old one fades out over the new one as it
- * fades in. With reduced motion, the new one at once.
- */
-function Crossfade({ text, className, live }: { text: string; className?: string; live: boolean }) {
-  const [old, setOld] = useState<{ text: string; at: number } | null>(null);
-  const last = useRef(text);
-  const turn = useRef(0);
-  useLayoutEffect(() => {
-    if (last.current === text) return;
-    const was = last.current;
-    last.current = text;
-    if (!live || reducedMotion()) return;
-    turn.current += 1;
-    setOld({ text: was, at: turn.current });
-    const timer = setTimeout(() => setOld(null), TWEEN_MS);
-    return () => clearTimeout(timer);
-  }, [text, live]);
-  return (
-    <span className={cn("grid min-w-0 [&>*]:col-start-1 [&>*]:row-start-1", className)}>
-      {old ? (
-        <span key={`old-${old.at}`} aria-hidden className="truncate" style={{ animation: `ratel-fade-out ${EXIT_MS}ms ease-out both` }}>
-          {old.text}
-        </span>
-      ) : null}
-      <span key={turn.current} className="truncate" style={old ? { animation: `ratel-change-in ${TWEEN_MS}ms ${EASE_OUT} both` } : undefined}>
-        {text}
-      </span>
-    </span>
-  );
 }
 
 /** The change line under the card's title, faded in at each version. */
@@ -1173,7 +1385,7 @@ function Stage({
       <header className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 hidden={ownHeader} className="m-0 text-base font-semibold tracking-tight text-fg">
-            <Crossfade text={model.title ?? "Ratel"} live />
+            <Swap text={model.title ?? "Ratel"} live />
           </h1>
           <ChangeLine text={change} version={model.stage.version} />
           <div className="mt-0.5 text-xs text-fg-subtle tabular-nums">
@@ -1481,7 +1693,7 @@ function Card() {
             {title || isLive ? (
               <div className="mb-2">
                 <div className="flex items-baseline justify-between gap-2">
-                  <Crossfade text={title ?? ""} live={isLive} className="text-sm font-semibold text-fg" />
+                  <Swap text={title ?? ""} live={isLive} className="text-sm font-semibold text-fg" />
                   {isLive && stage ? <span className="shrink-0 text-xs text-fg-subtle tabular-nums">Live · {stage.id}</span> : null}
                 </div>
                 {isLive && stage ? <ChangeLine text={change} version={stage.version} /> : null}
