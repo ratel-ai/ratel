@@ -59,14 +59,6 @@ const cloudPorts: CompositionPorts = {
     async trackEvent() {},
     reportException() {},
   },
-  embeddingProvider: {
-    model: "hosted",
-    local: false,
-    isAvailable: () => true,
-    async embed(texts) {
-      return texts.map(() => [1]);
-    },
-  },
   registry: {
     registrations: () => [
       {
@@ -78,7 +70,7 @@ const cloudPorts: CompositionPorts = {
 };
 
 describe("createComposition", () => {
-  it("assembles the OSS edition with the five ports", async () => {
+  it("assembles the OSS edition with the four ports", async () => {
     const composition = createComposition("oss");
     assert.equal(composition.edition, "Ratel OSS");
     assert.deepEqual(
@@ -92,7 +84,6 @@ describe("createComposition", () => {
     assert.equal(await composition.session.actingAs(), null);
     assert.equal(composition.entitlements.planId({ id: "org" }), "oss");
     assert.deepEqual(await composition.entitlements.checkEventQuota({ id: "org" }), { ok: true });
-    assert.equal(composition.embeddingProvider.local, true);
     assert.deepEqual(composition.registry.registrations(), []);
   });
 

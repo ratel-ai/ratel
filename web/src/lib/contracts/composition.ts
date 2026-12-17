@@ -316,7 +316,11 @@ export type CompositionPorts = {
   session: SessionPort;
   entitlements: EntitlementsPort;
   telemetry: TelemetryPort;
-  embeddingProvider: EmbeddingProviderPort;
+  /**
+   * Deprecated: no core code calls it since "Test a search" was removed. Optional so an edition
+   * that still supplies it type-checks; the core ignores it. Remove once no edition supplies it.
+   */
+  embeddingProvider?: EmbeddingProviderPort;
   registry: RegistryPort;
   /**
    * Absent in the open-source edition. The core calls it once at startup, before the first
@@ -452,6 +456,5 @@ export const PORT_NAMES = [
   "session",
   "entitlements",
   "telemetry",
-  "embeddingProvider",
   "registry",
 ] as const satisfies readonly (keyof CompositionPorts)[];

@@ -172,7 +172,6 @@ test("rows carry names, both rankings and the links, capped for the list", () =>
   const [row] = toMissRows(group, {
     name: (id) => id.toUpperCase(),
     traceHref: () => "/trace",
-    test: () => ({ kind: "selection", selectionId: "s", experimentName: "cal" }),
     rewrite: (id) => (id === "vercel_promote" ? "pending" : null),
   });
   assert.equal(row!.expected.name, "VERCEL_PROMOTE");
@@ -181,7 +180,6 @@ test("rows carry names, both rankings and the links, capped for the list", () =>
   assert.equal(row!.ours.more, 2);
   assert.equal(row!.comparisonRank, 2);
   assert.equal(row!.traceHref, "/trace");
-  assert.deepEqual(row!.test, { kind: "selection", selectionId: "s", experimentName: "cal" });
   assert.equal(row!.rewrite, "pending", "the right tool's rewrite rides on the row");
   const many = groupMisses(
     Array.from({ length: MAX_LISTED_MISSES + 5 }, (_, index) => scored({ query: `q${index}` })),
@@ -190,7 +188,6 @@ test("rows carry names, both rankings and the links, capped for the list", () =>
     toMissRows(many, {
       name: (id) => id,
       traceHref: () => null,
-      test: () => null,
       rewrite: () => null,
     }).length,
     MAX_LISTED_MISSES,
