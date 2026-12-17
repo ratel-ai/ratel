@@ -1,7 +1,7 @@
 /**
  * Seeds one sandbox, `support-bot`, in the seeded project for the Playground flow of `verify.sh
- * --sandbox`: six ready versions, one for each kind of name (a pull request with its title, a
- * branch, a commit only, a commit with uncommitted changes) and two repeats that only their version
+ * --sandbox`: seven ready versions, one for each kind of name (a branch with its pull request, a
+ * pull request with no known branch, a branch, a commit only, a commit with uncommitted changes) and two repeats that only their version
  * id tells apart (a second CI run of the pull request, a second push of the dirty HEAD), and one
  * completed run of the pull request and of the branch, so the Playground has replies to show. The data is synthetic. Refuses a database that
  * is not on this machine. Prints the sandbox name.
@@ -41,6 +41,11 @@ const VERSIONS: Array<{ commit: string; dirty: boolean; origin: VersionOrigin | 
     dirty: false,
     origin: { branch: "feat/faster-order-lookup", pullRequest: null, pullRequestTitle: null },
   },
+  {
+    commit: sha("fork"),
+    dirty: false,
+    origin: { branch: null, pullRequest: 118, pullRequestTitle: "Retry the payment webhook" },
+  },
   { commit: sha("pull-request"), dirty: false, origin: PULL_REQUEST },
   { commit: sha("pull-request"), dirty: false, origin: PULL_REQUEST },
 ];
@@ -76,7 +81,7 @@ async function main(): Promise<void> {
     );
   }
   const replies = [
-    [ids[5], "Order 42 was refunded once. A second refund is refused."],
+    [ids[6], "Order 42 was refunded once. A second refund is refused."],
     [ids[3], "Order 42 shipped yesterday. It arrives on Friday."],
   ] as const;
   for (const [versionId, reply] of replies) {

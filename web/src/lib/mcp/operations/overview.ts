@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cardDto } from "@/lib/agents/cards/dto";
+import { cardDtos } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
@@ -422,7 +422,7 @@ function mcpNeedsYou(projectId: string, auth: McpAuthContext): NeedsYouLoader {
           userId: auth.kind === "oauth" ? actor : null,
         })
       : ({ allowed: true } as const);
-    return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
+    return { cards: await cardDtos(projectId, listed.cards), settings: listed.settings, limit };
   };
 }
 
@@ -798,7 +798,7 @@ function healthView({ windowDays, href, card }: FocusedHealth) {
   };
 }
 
-/** The caller's cards, as list_agent_cards gives them, without their evidence and visuals. */
+/** The caller's cards, as list_agent_cards gives them, without their evidence and visuals (a fix's face stays). */
 function needsYouView(needsYou: NeedsYou | "failed") {
   if (needsYou === "failed") return { failed: true };
   return {
@@ -812,6 +812,8 @@ function needsYouView(needsYou: NeedsYou | "failed") {
       summary: card.summary,
       ...(card.action ? { action: card.action } : {}),
       ...(card.resolution ? { resolution: card.resolution, outcome: card.outcome } : {}),
+      // RTL-2306: a card about a fix shows its stage, live metric and eval results, as on Overview.
+      ...(card.fix ? { fix: card.fix } : {}),
       actions: card.actions,
       threadHref: card.threadHref,
     })),

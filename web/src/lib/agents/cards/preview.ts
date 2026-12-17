@@ -46,6 +46,8 @@ export function previewCard(
     updatedAt: createdAt,
     seen: "",
     effects: [],
+    fix: null,
+    published: null,
   };
 }
 
@@ -68,6 +70,8 @@ function isVisual(item: unknown): item is NeedsYouVisual {
       );
     case "eval":
       return typeof value.evalId === "string" && value.evalId.length > 0;
+    case "fix":
+      return typeof value.fixId === "string" && value.fixId.length > 0;
     case "widget":
       return Boolean(value.definition) && typeof value.definition === "object";
     default:

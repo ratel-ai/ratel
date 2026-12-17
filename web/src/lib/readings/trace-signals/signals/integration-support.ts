@@ -47,6 +47,7 @@ import {
   loadSearchQueries,
   loadTurnReplies,
 } from "@/lib/readings/trace-signals/outcomes/text-queries";
+import { loadTurnCosts } from "@/lib/readings/trace-signals/outcomes/turn-cost";
 import { recordSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
 import { selfCorrectionRunDeps } from "@/lib/readings/trace-signals/self-corrections/run-job";
 import {
@@ -199,6 +200,7 @@ export function outcomeTestDeps(
     replaceSessionRows: (p, ids, rows, at) => replaceSessionOutcomes(p, ids, rows, at, db),
     loadTaskVerdicts: (p, ids) => loadTaskVerdicts(p, ids, db),
     replaceTaskRows: (p, ids, rows, at) => replaceTaskOutcomes(p, ids, rows, at, db),
+    loadTurnCosts: (p, ids) => loadTurnCosts(p, ids, db),
     loadReplyTexts: (p, turns) => loadTurnReplies(p, turns, db),
     loadNextScopeReplies: (p, turns) => loadNextScopeReplies(p, turns, db),
     writeReplyReactions: (p, rows) => writeReplyReactions(p, rows, db),

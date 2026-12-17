@@ -62,11 +62,13 @@ import {
   unmetSearches,
 } from "@/lib/readings/trace-signals/outcomes/search-fit";
 import { searchRuns } from "@/lib/readings/trace-signals/outcomes/search-runs";
+import { taskCostOf } from "@/lib/readings/trace-signals/outcomes/task-cost";
 import {
   segmentTasks,
   type TaskVerdict,
   taskOutcome,
 } from "@/lib/readings/trace-signals/outcomes/tasks";
+import type { TurnCost } from "@/lib/readings/trace-signals/outcomes/turn-cost";
 import {
   readsTurn,
   type SelfCorrectionTrust,
@@ -317,6 +319,14 @@ export interface OutcomeRunDeps {
   ) => Promise<ReadonlyMap<string, string>>;
   /** Writes each turn's reaction inferred from the next reply, or null. */
   writeReplyReactions?: (projectId: string, rows: readonly ReplyReactionRow[]) => Promise<void>;
+  /**
+   * What each of these turns' model calls cost (`turn-cost.ts`), by turn id. Read within what is
+   * left of the time budget; failing or out of time, the tasks are stored unpriced. Absent: unpriced.
+   */
+  loadTurnCosts?: (
+    projectId: string,
+    turnIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, TurnCost>>;
   /** Replaces these sessions' task rows. Absent: tasks are not stored. */
   replaceTaskRows?: (
     projectId: string,
@@ -561,6 +571,11 @@ export async function recordOutcomes(
       (turnsBySession.size > 0
         ? await deps.loadTaskVerdicts?.(projectId, [...turnsBySession.keys()])
         : undefined) ?? new Map<string, TaskVerdict>();
+    const costs = await turnCosts(
+      projectId,
+      [...turnsBySession.values()].flatMap((turns) => turns.map((turn) => turn.turnId)),
+      deps,
+    );
     const taskRows = [...turnsBySession].flatMap(([sessionId, turns]) =>
       segmentTasks(turns).map((task): TaskOutcomeRowDraft => {
         const verdict = model?.tasks.get(task.taskId) ?? stored.get(task.taskId) ?? null;
@@ -580,6 +595,7 @@ export async function recordOutcomes(
           resultSource: outcome.source,
           answer: verdict && verdict.answer !== "unknown" ? verdict.answer : null,
           answerProbability: verdict?.probability ?? null,
+          ...taskCostOf(task.turnIds, costs),
         };
       }),
     );
@@ -878,5 +894,42 @@ async function turnReplies(
     logger.error({ err, project_id: projectId }, "outcome replies failed");
     reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_replies" });
     return null;
+  }
+}
+
+/**
+ * The turns' costs, read within what is left of the reading's time budget;
+ * null when there is no reader, no time left, or the read fails or runs out of
+ * time (logged and reported): the tasks are then stored unpriced, and the
+ * reading goes on.
+ */
+async function turnCosts(
+  projectId: string,
+  turnIds: readonly string[],
+  deps: Pick<OutcomeRunDeps, "loadTurnCosts" | "now" | "startedAt" | "timeBudgetMs">,
+): Promise<ReadonlyMap<string, TurnCost> | null> {
+  if (!deps.loadTurnCosts || turnIds.length === 0) return null;
+  const left = deps.timeBudgetMs - (deps.now().getTime() - deps.startedAt);
+  if (left <= 0) {
+    logger.warn(
+      { project_id: projectId },
+      "no time left to read task costs; tasks stored unpriced",
+    );
+    return null;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      deps.loadTurnCosts(projectId, turnIds),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`task costs not read within ${left} ms`)), left);
+      }),
+    ]);
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "task costs unreadable; tasks stored unpriced");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_task_cost" });
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }

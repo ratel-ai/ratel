@@ -26,6 +26,7 @@ export interface IssueFixLink {
 /** What a row's link says, by what a person does with the fix. */
 export const ISSUE_FIX_ACTION: Readonly<Record<FixGroup, string>> = {
   descriptions: "Update description",
+  prompts: "Review the change",
   tools: "Fix",
   skills: "Add skill",
   ranking: "Fix",

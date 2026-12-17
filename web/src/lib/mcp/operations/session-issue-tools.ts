@@ -32,7 +32,7 @@ const SWITCHES = {
  * The switches are decided for the organization: a project-bound caller's own, or any of an OAuth
  * caller's (each tool still checks the project's). A failed decision hides the tool.
  */
-async function enabledFor(
+export async function enabledForCaller(
   flag: CoreFlag,
   auth: McpAuthContext,
   deps: Partial<FeatureFlagDeps>,
@@ -58,9 +58,9 @@ export async function sessionIssueToolsForCaller(
   deps: Partial<FeatureFlagDeps> = {},
 ): Promise<SessionIssueTools> {
   const [sessionIssues, issueArchive, sessionIssueAgent] = await Promise.all([
-    enabledFor(SWITCHES.sessionIssues, auth, deps),
-    enabledFor(SWITCHES.issueArchive, auth, deps),
-    enabledFor(SWITCHES.sessionIssueAgent, auth, deps),
+    enabledForCaller(SWITCHES.sessionIssues, auth, deps),
+    enabledForCaller(SWITCHES.issueArchive, auth, deps),
+    enabledForCaller(SWITCHES.sessionIssueAgent, auth, deps),
   ]);
   return { sessionIssues, issueArchive, sessionIssueAgent };
 }

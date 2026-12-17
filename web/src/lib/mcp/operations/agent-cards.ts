@@ -7,7 +7,7 @@ import {
   readAgentCard,
 } from "@/lib/agents/cards/actions";
 import { DEFER_PRESETS } from "@/lib/agents/cards/defer";
-import { cardDto } from "@/lib/agents/cards/dto";
+import { cardDtos, oneCardDto } from "@/lib/agents/cards/dto";
 import { CARD_CHANGED } from "@/lib/agents/cards/store";
 import { type ApproverLookup, cardActionDeps } from "@/lib/agents/cards/wiring";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
@@ -52,7 +52,7 @@ export function agentCardOperations(
       domain: "observability",
       title: "List the Needs you cards",
       description:
-        "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply.",
+        "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply. A card about a fix also has fix: its stage, live metric and eval results.",
       keywords: ["needs you", "agent cards", "agent proposals", "notifications", "inbox"],
       scope: "project",
       mutates: false,
@@ -66,7 +66,7 @@ export function agentCardOperations(
         return {
           data: {
             count: listed.cards.length,
-            cards: listed.cards.map(cardDto),
+            cards: await cardDtos(ctx.projectId, listed.cards),
             settings: listed.settings,
           },
           ...(listed.cards.length === 0 ? { hint: "Nothing needs you now." } : {}),
@@ -89,7 +89,7 @@ export function agentCardOperations(
           deps.cardDeps(mcpAgentAccess(ctx), mcpApprover(ctx)),
         );
         if (!read.ok) throw agentRefusal(read.error);
-        return { data: cardDto(read.card) };
+        return { data: await oneCardDto(ctx.projectId, read.card) };
       },
     }),
     defineOperation({
@@ -136,7 +136,7 @@ export function agentCardOperations(
           }
           throw agentRefusal(acted.error);
         }
-        return { data: cardDto(acted.card) };
+        return { data: await oneCardDto(ctx.projectId, acted.card) };
       },
     }),
     defineOperation({

@@ -53,6 +53,8 @@ export interface LinkedRunFact {
   outputTokens: number;
   /** Summed over the priced calls; null when no call's model has a price. */
   costUsd: number | null;
+  /** Calls with no price (no model price or no usage): `costUsd` leaves them out, so it is a partial sum when this is above 0. */
+  unpricedCalls: number;
   /** Summed model-call durations, ms. */
   modelMs: number;
   /** The first captured ask; null when content capture is off. */
@@ -194,6 +196,7 @@ export function linkedFactOf(calls: readonly LinkCandidate[], prices?: PriceBook
     inputTokens: ordered.reduce((sum, call) => sum + (call.inputTokens ?? 0), 0),
     outputTokens: ordered.reduce((sum, call) => sum + (call.outputTokens ?? 0), 0),
     costUsd: costs.length > 0 ? roundUsd(costs.reduce((sum, usd) => sum + usd, 0)) : null,
+    unpricedCalls: ordered.length - costs.length,
     modelMs: ordered.reduce((sum, call) => sum + Math.max(0, call.tookMs ?? 0), 0),
     prompt: ordered.find((call) => call.prompt)?.prompt ?? null,
     menus: new Set(menus.flat()),

@@ -47,6 +47,11 @@ export const visualRefSchema = z.discriminatedUnion("type", [
     evalId: z.string().min(1),
     runId: z.string().min(1).optional(),
   }),
+  z.object({
+    type: z.literal("fix"),
+    /** A fix of Improvements (`craft:<id>`, `issue:<id>`, …): "Review fix" opens its panel. */
+    fixId: z.string().min(1).max(300),
+  }),
 ]);
 
 export const visualSchema = z.array(visualRefSchema).min(1).max(MAX_VISUALS);

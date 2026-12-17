@@ -42,9 +42,9 @@ function read(db: Db, over: Partial<OutcomeRunDeps> = {}) {
   );
 }
 
-test("the silent causes are rule version 4 of the turn rows and 5 of the task rows", () => {
+test("the silent causes are rule version 4 of the turn rows; the task rows are 6, with their cost", () => {
   assert.equal(OUTCOME_RULE_VERSION, 4);
-  assert.equal(TASK_RULE_VERSION, 5);
+  assert.equal(TASK_RULE_VERSION, 6);
 });
 
 test("a turn row of rule version 3 is read again: the claim it called completed fails with its silent cause", async () => {
@@ -90,7 +90,7 @@ test("a turn row of rule version 3 is read again: the claim it called completed 
   );
   assert.deepEqual(
     tasks.rows.map((row) => [row.result, row.reason, row.rule_version]),
-    [["not_completed", "claimed_without_action", 5]],
+    [["not_completed", "claimed_without_action", TASK_RULE_VERSION]],
   );
   await client.close();
 });

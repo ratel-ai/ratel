@@ -1,4 +1,8 @@
+import { fixIdsOf } from "@/lib/agents/fix-requests/card-visuals";
+import { liveFixFaces } from "@/lib/agents/fix-requests/card-visuals-wiring";
 import { agentHref } from "@/lib/agents/paths";
+import type { FixCardVisual } from "@/lib/views/fix-requests/card-visual";
+import { publishedOf } from "@/lib/views/fix-requests/handoff";
 import { cardEffects } from "@/lib/views/home/effects";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { contentKey } from "./domain";
@@ -7,7 +11,36 @@ import type { CardView } from "./list";
 /** A card as the browser and an MCP client get it: the Overview's own shape (`NeedsYouCard`). */
 export type CardDto = NeedsYouCard;
 
-export function cardDto(card: CardView): CardDto {
+/** Reads the faces of the cards that link a fix, by fix id (`agents/fix-requests/card-visuals`). */
+export type FixFaces = (
+  projectId: string,
+  cards: readonly CardView[],
+) => Promise<Map<string, FixCardVisual>>;
+
+/**
+ * Cards as the browser and an MCP client get them, each with its fix's face when it links one.
+ * Every surface lists cards through this, so the console and MCP show the same facts.
+ */
+export async function cardDtos(
+  projectId: string,
+  cards: readonly CardView[],
+  faces: FixFaces = liveFixFaces,
+): Promise<CardDto[]> {
+  const found = await faces(projectId, cards);
+  return cards.map((card) => cardDto(card, faceOf(card, found)));
+}
+
+/** One card as `cardDtos` gives it. */
+export async function oneCardDto(
+  projectId: string,
+  card: CardView,
+  faces: FixFaces = liveFixFaces,
+): Promise<CardDto> {
+  const [dto] = await cardDtos(projectId, [card], faces);
+  return dto as CardDto;
+}
+
+export function cardDto(card: CardView, fix: FixCardVisual | null = null): CardDto {
   return {
     id: card.id,
     kind: card.kind,
@@ -47,5 +80,15 @@ export function cardDto(card: CardView): CardDto {
     updatedAt: card.updatedAt.toISOString(),
     seen: contentKey(card),
     effects: cardEffects(card),
+    fix,
+    published: card.status === "resolved" ? publishedOf(card.result) : null,
   };
+}
+
+function faceOf(card: CardView, faces: Map<string, FixCardVisual>): FixCardVisual | null {
+  for (const fixId of fixIdsOf(card)) {
+    const face = faces.get(fixId);
+    if (face) return face;
+  }
+  return null;
 }

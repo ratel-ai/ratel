@@ -4,6 +4,10 @@ import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import {
+  hasCostedModelCalls,
+  loadTurnCosts,
+} from "@/lib/readings/trace-signals/outcomes/turn-cost";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import {
   buildSentimentPage,
@@ -14,7 +18,6 @@ import {
 import type { SentimentQuery } from "@/lib/views/traces/sentiment/page-paths";
 import {
   countTextTurns,
-  hasCostedModelCalls,
   loadFailedCalls,
   loadPageSessions,
   loadPageTasks,
@@ -23,7 +26,6 @@ import {
   loadTurnIntents,
   loadTurnTimes,
   loadTurnTotals,
-  loadTurnUsage,
   type PageDb,
 } from "@/lib/views/traces/sentiment/page-queries";
 import { loadUnmetSearches, withUnmetSearches } from "@/lib/views/traces/sentiment/unmet-search";
@@ -96,7 +98,7 @@ export async function readSentimentPageInput(
       ],
       db,
     ),
-    loadTurnUsage(
+    loadTurnCosts(
       options.projectId,
       [...turnIds, ...explained.flatMap((task) => task.turnIds)],
       db,

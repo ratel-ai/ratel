@@ -31,7 +31,7 @@ import { rejoinStoredModelCalls } from "./semconv/gen-ai-log-join";
 import type { GenAiLogStore } from "./semconv/gen-ai-log-store";
 import { attachGenAiLogEvents, distinctSpanKeys } from "./semconv/gen-ai-logs";
 import { type OtelSpanRow, otelSpanRowId, toOtelSpanRows } from "./span-rows";
-import type { DecodedSpan } from "./types";
+import type { AttrMap, DecodedSpan } from "./types";
 
 /** Optional monthly-event counter; the entitlements port owns the real one. */
 type IncrementEventUsage = (organizationId: string, n: number) => Promise<void>;
@@ -145,6 +145,15 @@ export interface PersistSpansDeps extends TraceAnalysisDeps {
    * read before the standard ones. Absent, or when it throws (no mapping known), the standard keys only.
    */
   attributeMappings?: (projectId: string) => Promise<AttributeMappings>;
+  /**
+   * The prompt version of each model call, inferred from its system text (`lib/ingest/prompt-match`,
+   * ADR-0030), as attributes by span id. Absent, or when it throws, none: the spans are stored as
+   * they are.
+   */
+  promptMatch?: (
+    projectId: string,
+    spans: readonly DecodedSpan[],
+  ) => Promise<ReadonlyMap<string, AttrMap>>;
 }
 
 /**
@@ -367,6 +376,10 @@ async function storeDecodedSpans(
   // The project's own session id keys, the same for the redaction and for every row builder below.
   const sessionKeys = await mappedSessionKeys(projectId, deps);
 
+  // The prompt version of each model call, from its system text, before the redaction masks the
+  // text: only the version is stored. Fail open.
+  const promptMatches = await matchedPrompts(spans, projectId, deps);
+
   // Personal data out, before any row is built: every key is there now (the canonical ones and
   // the vendor ones they were copied from, and the content that arrived as log records). Fail
   // closed: a throw fails the batch, and the caller sends it again.
@@ -490,6 +503,7 @@ async function storeDecodedSpans(
       dimensions,
       properties,
       sessionKeys,
+      promptMatches,
     });
     if (spanRows.length > 0) {
       if (spanConflict === "update") {
@@ -602,6 +616,22 @@ async function spanProperties(
     return await deps.properties(projectId, spans);
   } catch (err) {
     deps.logError("trace property capture failed", err, { project_id: projectId });
+    deps.captureFailure(err);
+    return undefined;
+  }
+}
+
+/** The batch's inferred prompt versions. Fails open: a failure stores the spans without them. */
+async function matchedPrompts(
+  spans: DecodedSpan[],
+  projectId: string,
+  deps: PersistSpansDeps,
+): Promise<ReadonlyMap<string, AttrMap> | undefined> {
+  if (!deps.promptMatch) return undefined;
+  try {
+    return await deps.promptMatch(projectId, spans);
+  } catch (err) {
+    deps.logError("prompt match failed", err, { project_id: projectId });
     deps.captureFailure(err);
     return undefined;
   }

@@ -301,6 +301,8 @@ describe("registry root", () => {
       "judge_session_issues",
       "label_workflows",
       "match_quality_run",
+      "propose_prompt_edits",
+      "reconcile_fix_requests",
       "refresh_task_eval_set",
       "repository_before_after",
       "repository_detect",
@@ -352,6 +354,8 @@ describe("registry root", () => {
         "after:quality_snapshot_refresh",
         "after:match_quality_sweep",
         "after:agent_events_prune",
+        // RTL-2304: ends the sandbox tests of fixes whose two eval runs ended.
+        "after:fix_tests",
         "after:what_if_prune",
         "after:code_agent_links",
         "after:trace_commits",

@@ -5,6 +5,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   real,
@@ -440,6 +441,12 @@ export const traceTaskOutcomes = pgTable(
     resultSource: text("result_source").notNull(),
     answer: text("answer"),
     answerProbability: real("answer_probability"),
+    // What the task's model calls cost and used (`outcomes/turn-cost.ts`), as priced when the task was read.
+    // All null: the cost was not read (it failed or ran out of time). `priced` is true only when the
+    // task's calls were found and every one had a price; else `cost_usd` is a partial sum or null.
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6, mode: "number" }),
+    tokens: integer("tokens"),
+    priced: boolean("priced"),
     ruleVersion: integer("rule_version").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),

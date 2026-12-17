@@ -380,6 +380,7 @@ async function startTrial(
         requestedBy: `${EVAL_TRIAL_PREFIX}${trial.id}`,
         params: paramsOfTrial(experiment, trial),
         fixtures: version.toolFixtures,
+        ...(experiment.changes.prompts ? { promptPins: experiment.changes.prompts } : {}),
         // All trials of the version go to one VM: a trial that finds it full starts later.
         whenVmFull: "queue",
       },

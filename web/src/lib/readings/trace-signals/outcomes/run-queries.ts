@@ -444,6 +444,10 @@ export interface TaskOutcomeRowDraft {
   resultSource: string;
   answer: string | null;
   answerProbability: number | null;
+  /** The task's cost (`taskCostOf`); all null when the cost was not read. */
+  costUsd: number | null;
+  tokens: number | null;
+  priced: boolean | null;
 }
 
 /** The task question's stored answers of these sessions' tasks, by task id: a fold the question did not reach reuses them. */

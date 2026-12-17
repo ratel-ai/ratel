@@ -10,9 +10,11 @@
 #      Agent health page and of one trace page
 # Ends with PASS or FAIL and stops what it started. Never runs a test suite.
 #
-#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandbox]
+#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandboxes] [--sandbox]
 #
 #   --keep       leave the app and the database up at the end (prints how to stop them)
+#   --sandboxes  turn on local sandboxes: the local Docker provider, evals and a callback address
+#                that a sandbox reaches (development only; never a production setting)
 #   --turns N    turns to seed (default 200: enough for a 30-day health reading)
 #   --no-browser skip step 7 (CI has no agent-browser)
 #   --sandbox    also seed the sandbox `support-bot` (versions of a pull request, a branch, a commit
@@ -35,6 +37,8 @@ DB_CONTAINER="ratel-verify-$STAMP-$$"
 BROWSER_SESSION="ratel-verify-$$"
 CH_CONTAINER="ratel-verify-ch-$STAMP-$$"
 BROWSER=1
+SANDBOXES=0
+SANDBOX_DEPLOYMENT="verify-$$"
 SANDBOX=0
 DEV_PID=""
 STARTED_AT=$(date +%s)
@@ -45,6 +49,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --turns) TURNS="$2"; shift 2 ;;
     --no-browser) BROWSER=0; shift ;;
+    --sandboxes) SANDBOXES=1; shift ;;
     --sandbox) SANDBOX=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -89,11 +94,18 @@ cleanup() {
     echo
     echo "kept: app http://localhost:${WEB_PORT:-?}  database $DB_CONTAINER  clickhouse $CH_CONTAINER"
     echo "stop: kill $DEV_PID; docker rm -f $DB_CONTAINER $CH_CONTAINER; agent-browser --session $BROWSER_SESSION close"
+    if [[ $SANDBOXES == 1 ]]; then
+      echo "      docker rm -f \$(docker ps -aq --filter label=ratel-deployment=$SANDBOX_DEPLOYMENT)"
+    fi
   else
     if [[ $BROWSER == 1 ]]; then agent-browser --session "$BROWSER_SESSION" close >/dev/null 2>&1 || true; fi
     [[ -n $DEV_PID ]] && kill_tree "$DEV_PID"
     docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
     docker rm -f "$CH_CONTAINER" >/dev/null 2>&1 || true
+    # The sandbox VMs of this run (`--sandboxes`): only the ones with this run's deployment label.
+    if [[ $SANDBOXES == 1 ]]; then
+      docker ps -aq --filter "label=ratel-deployment=$SANDBOX_DEPLOYMENT" | xargs docker rm -f >/dev/null 2>&1 || true
+    fi
   fi
   echo
   if [[ $RESULT == PASS && $code == 0 ]]; then
@@ -206,6 +218,20 @@ fi
 
 step 5/8 "next dev"
 WEB_PORT=$(free_port)
+if [[ $SANDBOXES == 1 ]]; then
+  # Local sandboxes (the local Docker provider, `views/sandboxes`): for development only. The
+  # provider refuses to run when NODE_ENV is production. A sandbox reaches the app on the host
+  # through host.docker.internal. One bundle folder for the web and a worker, when one runs apart.
+  export SANDBOX_PROVIDER=local-docker
+  export SANDBOX_DEPLOYMENT_ID="$SANDBOX_DEPLOYMENT"
+  export SANDBOX_SECRETS_KEY="$(openssl rand -base64 32)"
+  export SANDBOX_CALLBACK_URL="http://host.docker.internal:$WEB_PORT"
+  export SANDBOX_BUNDLE_DIR="$OUT/sandbox-bundles"
+  export FF_EVALS=true
+  mkdir -p "$SANDBOX_BUNDLE_DIR"
+  docker info >/dev/null 2>&1 || fail "--sandboxes needs a running Docker daemon"
+  ok "local sandboxes: provider local-docker, deployment $SANDBOX_DEPLOYMENT, callback $SANDBOX_CALLBACK_URL, bundles $SANDBOX_BUNDLE_DIR"
+fi
 (cd "$REPO/web" && BASE_URL="http://localhost:$WEB_PORT" PORT="$WEB_PORT" exec pnpm dev --port "$WEB_PORT") \
   >"$OUT/dev.log" 2>&1 &
 DEV_PID=$!
@@ -244,7 +270,7 @@ if [[ $SANDBOX == 1 ]]; then
   echo "  sandbox_list {}"
   mcp_call sandbox_list '{}'
   jq -r '.data.sandboxes[].versions[] | "    \(.label)"' "$OUT/mcp-sandbox_list.json"
-  [[ $(jq -r '.data.sandboxes[0].versions[0].label' "$OUT/mcp-sandbox_list.json") == "#123 "* ]] ||
+  [[ $(jq -r '.data.sandboxes[0].versions[0].label' "$OUT/mcp-sandbox_list.json") == "fix/refund-once (#123 "* ]] ||
     fail "sandbox_list does not name the pull request of the newest version"
   # Two CI runs of one pull request head: only the version id tells them apart.
   [[ $(jq -r '.data.sandboxes[0].versions[0].label' "$OUT/mcp-sandbox_list.json") != \
@@ -269,11 +295,14 @@ ADMIN_EMAIL="verify@example.com"
 ADMIN_PASSWORD=$(openssl rand -base64 24)
 ab set viewport 1440 900 >/dev/null
 ab open "http://localhost:$WEB_PORT/setup?token=$SETUP_TOKEN" >/dev/null || fail "open setup"
+# next dev compiles the page's client code on the first visit and can reload the page once: a
+# form filled before that reload is gone. Fill it only after the network is idle.
+ab wait --load networkidle >/dev/null || fail "setup page did not settle"
 ab wait 'input[name="password"]' >/dev/null || fail "setup page shows no form"
-ab fill 'input[name="name"]' -- "Verify" >/dev/null
-ab fill 'input[name="email"]' -- "$ADMIN_EMAIL" >/dev/null
-ab fill 'input[name="password"]' -- "$ADMIN_PASSWORD" >/dev/null
-ab fill 'input[name="confirm"]' -- "$ADMIN_PASSWORD" >/dev/null
+ab fill 'input[name="name"]' -- "Verify" >/dev/null || fail "fill the setup form"
+ab fill 'input[name="email"]' -- "$ADMIN_EMAIL" >/dev/null || fail "fill the setup form"
+ab fill 'input[name="password"]' -- "$ADMIN_PASSWORD" >/dev/null || fail "fill the setup form"
+ab fill 'input[name="confirm"]' -- "$ADMIN_PASSWORD" >/dev/null || fail "fill the setup form"
 unset ADMIN_PASSWORD
 ab click 'button[type="submit"]' >/dev/null || fail "submit setup"
 ab wait --fn '!location.pathname.startsWith("/setup")' >/dev/null || fail "setup did not sign in"
@@ -293,13 +322,14 @@ ab screenshot "$OUT/trace.png" >/dev/null || fail "trace screenshot"
 ok "trace $TRACE_ID -> $OUT/trace.png"
 
 if [[ $SANDBOX == 1 ]]; then
-  # The Playground names each version by its pull request or branch, then its commit.
+  # The Playground names each version by its branch and pull request number, then its commit.
   ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME" >/dev/null ||
     fail "open playground"
-  ab wait --text "Never refund an order twice" >/dev/null || fail "the lane does not name the pull request"
+  ab wait '[aria-label^="Version and params: fix/refund-once (#123"]' >/dev/null || fail "the lane does not name the pull request"
   ab screenshot "$OUT/playground.png" >/dev/null || fail "playground screenshot"
   ab click '[aria-label^="Version and params"]' >/dev/null || fail "open the lane"
   ab wait --text "feat/faster-order-lookup" >/dev/null || fail "the version list does not name the branch"
+  ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
   ab screenshot "$OUT/playground-version-list.png" >/dev/null || fail "version list screenshot"
   ab press Escape >/dev/null
   ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
@@ -321,11 +351,33 @@ if [[ $SANDBOX == 1 ]]; then
   ab screenshot "$OUT/playground-lanes-narrow.png" >/dev/null || fail "narrow screenshot"
   ab click '[aria-label^="Lane A"]' >/dev/null || fail "open lane A on a narrow screen"
   ab wait --text "feat/faster-order-lookup" >/dev/null || fail "the narrow version list"
+  ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
   ab screenshot "$OUT/playground-version-list-narrow.png" >/dev/null || fail "narrow list screenshot"
   ab press Escape >/dev/null
   ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
   ab set viewport 1440 900 >/dev/null
   ok "Playground: version list, reply, lanes, narrow screen -> $OUT/playground-*.png"
+  # The version picker of Configuration (its chip, then its list) and the Versions page.
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME/configuration" >/dev/null ||
+    fail "open configuration"
+  ab wait '[aria-label^="Version: fix/refund-once (#123"]' >/dev/null || fail "the picker does not name the branch"
+  ab screenshot "$OUT/configuration-version-chip.png" >/dev/null || fail "chip screenshot"
+  ab click '[aria-label^="Version: "]' >/dev/null || fail "open the version picker"
+  ab wait --text "feat/faster-order-lookup" >/dev/null || fail "the picker does not list the branch"
+  ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
+  ab screenshot "$OUT/configuration-version-picker.png" >/dev/null || fail "picker screenshot"
+  # An older push of the pull request: the chip names it by its commit alone.
+  ab eval "document.querySelectorAll('button[aria-pressed]')[1].click()" >/dev/null || fail "choose the older push"
+  ab wait --fn '!document.querySelector("[data-popup-open]")' >/dev/null || fail "a popover stays open"
+  ab wait '[aria-label^="Version: 85f18c3, fix/refund-once (#123"]' >/dev/null ||
+    fail "the chip of an older push does not name it by its commit"
+  ab wait --fn 'document.getAnimations().every((a) => a.playState !== "running")' >/dev/null || fail "a popover does not settle"
+  ab screenshot "$OUT/configuration-version-chip-older.png" >/dev/null || fail "older chip screenshot"
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME/versions" >/dev/null ||
+    fail "open versions"
+  ab wait --text "#118" >/dev/null || fail "the versions page does not name the pull request"
+  ab screenshot "$OUT/versions.png" >/dev/null || fail "versions screenshot"
+  ok "Configuration and Versions: picker chip, picker list, an older push, version list -> $OUT/configuration-*.png, $OUT/versions.png"
 fi
 else
   step 7/8 "Browser: skipped (--no-browser)"

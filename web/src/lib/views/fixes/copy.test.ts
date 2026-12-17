@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fixShortTitle, fixTitle } from "@/lib/views/fixes/copy";
+import { fixShortTitle, fixTitle, handoffOf } from "@/lib/views/fixes/copy";
 import { compactEffect, effectDirection, effectLine } from "@/lib/views/fixes/effect";
 import { FIX_KINDS } from "@/lib/views/fixes/kinds";
 
@@ -75,4 +75,27 @@ test("the line a row shows, and which way the figure goes", () => {
   assert.equal(effectDirection("−1"), "down");
   assert.equal(effectDirection("+40 pts"), "up");
   assert.equal(effectDirection("No change"), null);
+});
+
+test("a hand-off copies the fix's own prompt, or else its title, why and how to read it in Ratel", () => {
+  const own = handoffOf(
+    {
+      id: "craft:1",
+      title: "Merge a and b",
+      why: "Called together.",
+      actions: { copy: { label: "Copy prompt", text: "Do it." } },
+    },
+    "p1",
+  );
+  assert.deepEqual(own, { label: "Copy prompt", text: "Do it." });
+  const built = handoffOf(
+    { id: "issue:9", title: "Make x fail clearly", why: "Fails on 12%.", actions: { copy: null } },
+    "p1",
+  );
+  assert.equal(built.label, "Copy prompt");
+  assert.match(built.text, /Make x fail clearly/);
+  assert.match(built.text, /Fails on 12%\./);
+  assert.match(built.text, /get_fix/);
+  assert.match(built.text, /issue:9/);
+  assert.match(built.text, /p1/);
 });

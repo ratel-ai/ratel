@@ -96,6 +96,22 @@ export const RATEL = {
 } as const;
 
 /**
+ * The prompt version a model call ran (RTL-2303, ADR-0030). The SDK sets `name`, `version` and
+ * `source` (`platform` or `fallback`) when it reads a prompt from Ratel. Without them, ingest
+ * infers the version from the call's system text (`lib/ingest/prompt-match`) and sets the
+ * `inferred_*` keys with `match = text`. None of them holds prompt text.
+ */
+export const RATEL_PROMPT = {
+  name: "ratel.prompt.name",
+  version: "ratel.prompt.version",
+  source: "ratel.prompt.source",
+  inferredName: "ratel.prompt.inferred_name",
+  inferredVersion: "ratel.prompt.inferred_version",
+  inferredCandidate: "ratel.prompt.inferred_candidate",
+  match: "ratel.prompt.match",
+} as const;
+
+/**
  * Coding-agent dimensions of a span (AOBS-5): which MCP server, shell command,
  * skill and agent it belongs to. `mcp.server.name` is an OpenTelemetry
  * proposal; the `ratel.*` keys are not published in the Ratel SDK yet.

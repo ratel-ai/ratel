@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type FixStageView, loadFixStages } from "@/lib/agents/fix-requests/view";
 import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
@@ -38,6 +39,7 @@ import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { FixDraftRow } from "@/lib/views/fix-drafts/schema";
 import { latestFixDraft } from "@/lib/views/fix-drafts/store";
+import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { FIX_KINDS } from "@/lib/views/fixes/kinds";
 import { loadFixes } from "@/lib/views/fixes/load";
@@ -132,6 +134,14 @@ export interface LoopOperationDeps {
   ) => Promise<SimulationOutcome | null>;
   /** Whether archiving is on for the project (`sessionIssues`); not asked when left out (off). */
   issueArchiveEnabled?: (projectId: string) => Promise<boolean>;
+  /**
+   * Each fix's stage, what keeps it from ready and its pending request (RTL-2302), by fix id;
+   * null with `fixRequests` off, and the fields are then left out.
+   */
+  fixStages?: (
+    projectId: string,
+    fixes: readonly Pick<Fix, "id" | "aliases">[],
+  ) => Promise<Record<string, FixStageView> | null>;
   /** The archived fixes of every kind, for list_fixes with includeArchived. */
   loadArchivedFixes?: (projectId: string) => Promise<ArchivedFix[]>;
   /** The fix's newest draft (`lib/views/fix-drafts`). */
@@ -173,6 +183,8 @@ export const defaultLoopDeps: LoopOperationDeps = {
   runTaskSimulation,
   latestTaskSimulations: (projectId, fixId) => latestTaskSimulations(projectId, fixId),
   latestEval: (projectId, fix) => latestEvalOutcome(projectId, fix),
+  fixStages: async (projectId, fixes) =>
+    (await fixRequestsEnabled({ projectId })) ? loadFixStages(projectId, fixes) : null,
   issueArchiveEnabled: async (projectId) => {
     const organization = await getOrganizationByProjectId(projectId);
     return organization ? issueArchiveEnabled(organization) : false;
@@ -210,6 +222,23 @@ const ARM = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const EXPERIMENT_NAME = /^[a-z0-9][a-z0-9._-]{1,79}$/;
 
 /** Who acted, as the stored rows and events name them. */
+/** A fix's stage fields (`fixRequests`); none when the switch is off. */
+function stageFields(
+  stages: Record<string, FixStageView> | null,
+  fixId: string,
+  options: { history?: boolean } = {},
+) {
+  const view = stages?.[fixId];
+  if (!view) return {};
+  return {
+    stage: view.stage,
+    attention: view.attention.map((item) => item.text),
+    fixKey: view.key,
+    pendingRequest: view.pendingRequest,
+    ...(options.history ? { requests: view.history, test: view.test } : {}),
+  };
+}
+
 function actorOf(auth: McpAuthContext, projectId: string): string {
   return isProjectBound(auth) ? `project:${projectId}` : auth.externalUserId;
 }
@@ -367,6 +396,34 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
               investigation: detail.agent.investigation,
             }
           : {}),
+      };
+    case "prompt":
+      // RTL-2303: the exact base version, the candidate, and the runs it stands on.
+      return {
+        type: "prompt_edit",
+        target: detail.target,
+        promptId: detail.promptId,
+        promptName: detail.promptName,
+        status: detail.status,
+        baseVersion: detail.baseLabel,
+        liveVersion: detail.liveVersion,
+        candidateId: detail.candidateId,
+        candidate: detail.candidateText ? tracker.text(detail.candidateText, 4_000) : null,
+        base: tracker.text(detail.baseText, 4_000),
+        rationale: tracker.text(detail.summary, 600),
+        failure: detail.pattern,
+        failedRuns: detail.evidence.failedRuns,
+        traceIds: detail.evidence.traces.map((trace) => trace.id),
+        versionSource: detail.evidence.versionSource,
+        baseMoved: detail.baseMoved,
+        blockedReason: detail.blockedReason,
+        pullRequest: detail.prUrl,
+        publishedVersion: detail.publishedVersion,
+        restoreVersion: detail.restoreVersion,
+        applyWith:
+          detail.target === "catalog"
+            ? "decide_fix_request with outcome approved and publish: true, once its test passed (Approve & publish; restore: publish_prompt with version)"
+            : "open_prompt_edit_pull_request",
       };
   }
 }
@@ -727,9 +784,13 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
           (fix) => !params.insightId || fix.issues.some((issue) => issue.id === params.insightId),
         );
         const page = tracker.take(capRows(matching, params.limit));
-        const badges = await readEvalBadges(deps, ctx.projectId);
+        const [badges, stages] = await Promise.all([
+          readEvalBadges(deps, ctx.projectId),
+          deps.fixStages ? deps.fixStages(ctx.projectId, page) : null,
+        ]);
         const fixes = await Promise.all(
           page.map(async (fix) => ({
+            ...stageFields(stages, fix.id),
             ...fixRow(
               ctx.projectId,
               fix,
@@ -791,11 +852,15 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
           // As list_fixes reads it, so a shipment under an id merged into the fix counts here too.
           readProjectShipments(deps, ctx.projectId),
         ]);
-        const draft = await deps.latestFixDraft(ctx.projectId, fix.id);
+        const [draft, stages] = await Promise.all([
+          deps.latestFixDraft(ctx.projectId, fix.id),
+          deps.fixStages ? deps.fixStages(ctx.projectId, [fix]) : null,
+        ]);
         const self = fixRef(ctx.projectId, fix);
         return {
           data: {
             fix: {
+              ...stageFields(stages, fix.id, { history: true }),
               ...fixRow(
                 ctx.projectId,
                 fix,

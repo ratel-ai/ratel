@@ -44,6 +44,8 @@ const GOOD: Record<string, string> = {
     '{"topics":[{"name":"Invoice payments","description":"Whether an invoice is paid.","groups":[1]},{"name":"Equipment rental","description":"Renting machines.","groups":[2]}]}',
   match_quality_analyst: ANALYST,
   eval_gate_fix_draft: ANALYST,
+  prompt_edit_draft:
+    '{"rationale":"It refunds twice.","edits":[{"find":"Be brief.","replace":"Be brief. Never refund twice."}]}',
   eval_gate_stand_in: '{"booking":"ABC123","seat":"14C"}',
   eval_gate_judge: '{"pass":true}',
   eval_gate_task_judge: '{"pass":true}',
@@ -64,6 +66,7 @@ const BAD: Record<string, string> = {
   topics_names: '{"topics":[]}',
   match_quality_analyst: '{"diagnosis":{"headline":"","points":[]},"proposals":[]}',
   eval_gate_fix_draft: '{"diagnosis":{"headline":"x","points":[]},"proposals":[]}',
+  prompt_edit_draft: '{"rationale":"x","edits":[{"find":"absent","replace":"y"}]}',
   eval_gate_stand_in: " ",
   eval_gate_judge: '{"pass":false}',
   eval_gate_task_judge: '{"pass":false}',

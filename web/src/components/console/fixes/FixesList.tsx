@@ -26,13 +26,16 @@ import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { EvalBadgeValue } from "@/components/console/eval-gate/EvalBadge";
 import { EvalGateSection } from "@/components/console/eval-gate/EvalGateSection";
+import type { FixStageView } from "@/lib/agents/fix-requests/view";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import { changeOf } from "@/lib/views/eval-gate/change";
 import { nothingToSimulate } from "@/lib/views/eval-gate/method";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { evalHref } from "@/lib/views/eval-gate/view";
+import { publishTargetOf } from "@/lib/views/fix-requests/handoff";
 import { type Acted, withActed } from "@/lib/views/fixes/acted";
 import type { FixRef } from "@/lib/views/fixes/archive";
+import { handoffOf } from "@/lib/views/fixes/copy";
 import { FIX_GROUP_TITLES, type FixGroup } from "@/lib/views/fixes/groups";
 import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
 import {
@@ -43,7 +46,14 @@ import {
   type ReleaseSide,
   releaseOptions,
 } from "@/lib/views/fixes/release";
-import { filterOptions, isTested, problemFigure, splitByTest } from "@/lib/views/fixes/review";
+import {
+  filterOptions,
+  isTested,
+  problemFigure,
+  splitByTest,
+  type TestMeasures,
+  testMeasures,
+} from "@/lib/views/fixes/review";
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
 import { type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import { type FixShipped, shippedFor, shippedLabel } from "@/lib/views/fixes/shipped";
@@ -54,6 +64,9 @@ import { CopyChangeButton } from "./CopyChangeButton";
 import { AffectsPins } from "./FixAffects";
 import { EvidenceBar, FixTitle, FixTitleCell, MeasuredEffectValue, ProblemValue } from "./FixCells";
 import { FixDetail } from "./FixDetail";
+import { FixRequestBlock, FixStageChip, MissingFixNotice } from "./FixRequestBlock";
+import type { FixReview } from "./FixReview";
+import { FixTestBlock } from "./FixTestBlock";
 import { FIX_KIND_ICONS } from "./kind-icons";
 import { MarkShippedButton } from "./MarkShippedButton";
 import { useFixFilters } from "./url";
@@ -86,6 +99,7 @@ const VERDICT_TONE: Readonly<Record<FixVerdict, Exclude<Tone, "accent">>> = {
 /** What a row's one action says, per table: the same on every row of it. */
 const ROW_ACTION: Readonly<Record<FixGroup, string>> = {
   descriptions: "Update description",
+  prompts: "Review the change",
   tools: "Copy prompt",
   skills: "Copy prompt",
   ranking: "Copy prompt",
@@ -108,6 +122,8 @@ export function FixesList({
   taskSimulations = false,
   archive = false,
   releases = [],
+  requests = null,
+  review = null,
 }: {
   model: FixesModel;
   now: string;
@@ -120,6 +136,10 @@ export function FixesList({
   archive?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
+  /** Each fix's stage and requests (`fixRequests`, RTL-2302); null when the switch is off. */
+  requests?: Readonly<Record<string, FixStageView>> | null;
+  /** The panel's example-first view (`fixRequests`, RTL-2306); null when the switch is off. */
+  review?: FixReview | null;
 }) {
   const router = useRouter();
   const peek = usePeek();
@@ -134,8 +154,19 @@ export function FixesList({
   const lists = useMemo(() => withActed(model, acted, new Date().toISOString()), [model, acted]);
   const open = filterFixes(lists.open, filters, releases);
   const applied = filterFixes(lists.applied, filters, releases);
+  // A finished sandbox test or eval of a fix measured it too (RTL-2304).
+  const measures = useMemo(
+    () =>
+      testMeasures({
+        tests: Object.fromEntries(
+          Object.entries(requests ?? {}).map(([id, view]) => [id, view.test]),
+        ),
+        evals: evalBadges ?? {},
+      }),
+    [requests, evalBadges],
+  );
   // What a test on past runs measured comes first: it is the quickest to say yes to.
-  const { tested, untested } = splitByTest(open);
+  const { tested, untested } = splitByTest(open, measures);
   // Session issues' fixes marked applied, each measured; one just reopened leaves until the list is read again.
   const measured = filterFixes(
     (model.measured ?? []).filter((fix) => !acted.has(fix.id)),
@@ -529,9 +560,10 @@ export function FixesList({
                 className="min-w-0 truncate font-medium text-fg max-lg:line-clamp-2 max-lg:whitespace-normal"
               />
               <ShippedMark shipped={shippedFor(shipped, fix)} />
+              {requests ? <FixStageChip view={requests[fix.id]} /> : null}
             </span>
             <span className="flex min-w-0">{pins(fix)}</span>
-            <NarrowReadings fix={fix} withEffect={withEffect} icons={proven} />
+            <NarrowReadings fix={fix} withEffect={withEffect} icons={proven} measures={measures} />
           </span>
         </span>
       ),
@@ -550,7 +582,7 @@ export function FixesList({
             header: "Measured effect",
             hiddenBelow: "md",
             className: "min-w-44 whitespace-nowrap",
-            cell: (fix) => <MeasuredEffectValue fix={fix} icons={proven} />,
+            cell: (fix) => <MeasuredEffectValue fix={fix} icons={proven} measures={measures} />,
           } satisfies Column<Fix>,
         ]
       : []),
@@ -676,8 +708,20 @@ export function FixesList({
       onRowOpen={(fix) => openRow(fix.id)}
     />
   );
+  const showingRequest = showing && requests ? requests[showing.id] : undefined;
+  // RTL-2306: with the switch on, the panel of an open fix is example first.
+  const showingReview =
+    showing && review && showing.status === "open"
+      ? {
+          face: review.faces[showing.id] ?? null,
+          example: review.examples[showing.id] ?? null,
+          stage: showingRequest ?? null,
+        }
+      : null;
   return (
     <>
+      {/* RTL-2302: a card's "Review fix" whose fix changed or left the list. */}
+      {requests && peek.id && !current ? <MissingFixNotice /> : null}
       <Filters
         model={model}
         lists={lists}
@@ -713,10 +757,10 @@ export function FixesList({
           {tested.length > 0 ? (
             <div id="fixes-tested" className="scroll-mt-6" data-fix-test="tested">
               <Section
-                title={<Counted label="Tested on your past runs" count={tested.length} />}
+                title={<Counted label="Tested" count={tested.length} />}
                 description={proven ? PROVEN_LINE : undefined}
               >
-                {table("Fixes tested on your past runs, biggest effect first", tested, true)}
+                {table("Tested fixes, biggest effect first", tested, true)}
               </Section>
             </div>
           ) : null}
@@ -777,6 +821,37 @@ export function FixesList({
           <FixDetail
             key={showing.id}
             fix={showing}
+            review={showingReview}
+            request={
+              showingRequest ? (
+                <FixRequestBlock
+                  projectId={model.projectId}
+                  view={showingRequest}
+                  part={showingReview ? "decision" : "all"}
+                  handoff={handoffOf(showing, model.projectId)}
+                  publish={publishTargetOf(showing)}
+                />
+              ) : null
+            }
+            history={
+              showingRequest && showingReview ? (
+                <FixRequestBlock
+                  projectId={model.projectId}
+                  view={showingRequest}
+                  part="history"
+                  handoff={handoffOf(showing, model.projectId)}
+                />
+              ) : null
+            }
+            test={
+              requests && showing.detail.source === "prompt" ? (
+                <FixTestBlock
+                  projectId={model.projectId}
+                  fixId={showing.id}
+                  test={showingRequest?.test ?? null}
+                />
+              ) : null
+            }
             actions={panelActions(showing)}
             projectId={model.projectId}
             proven={model.provenOnly}
@@ -841,13 +916,15 @@ function NarrowReadings({
   fix,
   withEffect,
   icons,
+  measures,
 }: {
   fix: Fix;
   withEffect: boolean;
   icons: boolean;
+  measures: TestMeasures;
 }) {
   const problem = problemFigure(fix);
-  const effect = withEffect && isTested(fix);
+  const effect = withEffect && isTested(fix, measures);
   if (!problem && !effect && !fix.evidence) return null;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 lg:hidden">
@@ -859,7 +936,7 @@ function NarrowReadings({
       ) : null}
       {effect ? (
         <span className="md:hidden">
-          <MeasuredEffectValue fix={fix} icons={icons} />
+          <MeasuredEffectValue fix={fix} icons={icons} measures={measures} />
         </span>
       ) : null}
       {/* Below sm the Evidence column is gone too. */}

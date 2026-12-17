@@ -175,6 +175,20 @@ The rules already read a run that failed (an error span), and most readers skip 
 `ENDING_READERS`, add the value to `FUSION_CAUSES`, raise both rule versions, and use the
 issue's rule, never a copy of it.
 
+**What a task cost (task rule version 6).** Each task row stores `cost_usd`, `tokens` (input
+and output) and `priced`, so pages sum stored rows in SQL. `outcomes/turn-cost.ts` reads each
+turn from one source, so no call counts twice. An SDK run that links OpenTelemetry model calls
+(`signals/linked-runs.ts`) takes those calls, priced with the project's price book: the cost its
+Traces page shows. Every other turn takes the Postgres `events` rows of its traces, with the cost
+they were stored with. A trace an SDK run linked is not read again, and a trace two turns share
+is split evenly between them. `outcomes/task-cost.ts` sums a task's turns. `priced` is true only
+when a call was found and every call had a price. A call with no price (an unknown model, no
+usage) or a linked-call read cut at `traceSignals.maxLinkRows` makes it false, and `cost_usd` is
+then the sum of the priced calls, or null. The costs are read within what is left of the run's
+time budget. A read that fails or runs out of time stores the tasks with all three null, and the
+reading still finishes. A stored cost uses the prices of the day the task was read: after a
+price change, it changes only when the task is read again.
+
 In `hallucinations/`: the switch (`gate.ts`) is the core's `hallucinationDetection`, read
 through `featureEnabled`; `switch.integration.test.ts` runs the job behind the real gate with
 `FF_HALLUCINATION_DETECTION` unset, `0` and `1`. The reading needs no core gate of its own:
