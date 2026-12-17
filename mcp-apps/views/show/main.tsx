@@ -1315,18 +1315,25 @@ function followUpsOf(blocks: ShownBlock[]): string[] {
   return [...new Set(all)].slice(0, 3);
 }
 
+/** A pinned card shorter than this leaves the panel mostly empty: the room goes to follow-ups. */
+const SHORT_CARD_PX = 480;
+
 /**
- * Under a short pinned card: what to ask next. A question goes into the chat as the person's
- * message (ui/message), and the answer comes back to this card.
+ * Under a short pinned card, centered in the room left, as an empty state: what to ask next. A
+ * question goes into the chat as the person's message (ui/message), and the answer comes back to
+ * this card.
  */
 function FollowUps({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView }) {
   const questions = followUpsOf(blocks);
   const [refused, setRefused] = useState(false);
   if (questions.length === 0) return null;
   return (
-    <section className="mt-8 mb-6" aria-label="Ask a follow-up">
+    <section
+      className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-8 text-center"
+      aria-label="Ask a follow-up"
+    >
       <h2 className="m-0 text-sm font-medium text-fg">Ask a follow-up</h2>
-      <p className="mt-1 mb-3 text-xs text-fg-subtle">
+      <p className="mt-1 mb-4 text-xs text-fg-subtle">
         {refused
           ? "Type it in the chat. The answer appears in this card."
           : "This card stays pinned and changes with each answer."}
@@ -1364,15 +1371,12 @@ function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel
   useLayoutEffect(() => {
     const node = content.current;
     if (!node) return;
-    const measure = () => setRoomy(node.offsetHeight < window.innerHeight * 0.5);
+    // The content's own height only: a host may size the frame to what the view reports.
+    const measure = () => setRoomy(node.offsetHeight < SHORT_CARD_PX);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
+    return () => observer.disconnect();
   }, []);
   return (
     <main className="@container flex min-h-[var(--host-height,100vh)] flex-col bg-app px-5 py-4 text-sm text-fg antialiased">
