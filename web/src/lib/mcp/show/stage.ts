@@ -14,7 +14,7 @@
  * per Claude session; a deployed server would keep stages per caller in a shared store.
  */
 import { z } from "zod";
-import { blockSchema, type ShownBlock } from "@/lib/mcp/show/show";
+import { blockSchema, type ShownBlock } from "@/lib/mcp/show/blocks";
 
 export const STAGE_SET_TOOL = "stage_set";
 export const STAGE_GET_TOOL = "stage_get";
@@ -38,7 +38,9 @@ export const STAGE_CONTINUE_PARAM = z
   .string()
   .max(32)
   .optional()
-  .describe("Continue this live card in a new card, after stage_set answered applied:false. The new card becomes the live one.");
+  .describe(
+    "Continue this live card in a new card, after stage_set answered applied:false. The new card becomes the live one.",
+  );
 
 export const STAGE_SET_TITLE = "Change the live card";
 export const STAGE_SET_DESCRIPTION = `Changes what a live Ratel card (opened by show with stage:true) shows: its title and its blocks, the same blocks as show, up to 6. The card changes in place, in the chat or in the side panel where the person expanded it, and no new card appears. Use it for each later request while the person follows that card. The server changes the card only where the person sees it (open in the side panel, or on screen in the chat); otherwise it answers applied:false and you call show with the same stageId, title and blocks, which draws a new card that continues it.`;
@@ -52,6 +54,7 @@ const TALL: ReadonlySet<ShownBlock["kind"]> = new Set([
   "run",
   "health",
   "dashboard",
+  "cards",
 ]);
 
 export const stageSetParams = z.object({
@@ -62,7 +65,9 @@ export const stageSetParams = z.object({
     .string()
     .max(80)
     .optional()
-    .describe('What changed since the last version, in a few words ("Now split by model"). Shown at the top of the card.'),
+    .describe(
+      'What changed since the last version, in a few words ("Now split by model"). Shown at the top of the card.',
+    ),
   blocks: z
     .array(blockSchema)
     .min(1)
@@ -89,11 +94,12 @@ export const stageGetParams = z.object({
     .max(80)
     .optional()
     .describe("Diagnostics only: where the view is (its display mode, frame height)."),
-  shownAs: z
-    .enum(SHOWN_AS)
+  shownAs: z.enum(SHOWN_AS).optional().describe("The view's display mode, from the host context."),
+  viewId: z
+    .string()
+    .max(40)
     .optional()
-    .describe("The view's display mode, from the host context."),
-  viewId: z.string().max(40).optional().describe("One card's own id: a stage can have several cards."),
+    .describe("One card's own id: a stage can have several cards."),
   inView: z
     .boolean()
     .optional()
@@ -194,14 +200,23 @@ export class StageStore {
     stage.seenAt = this.clock();
     if (shownAs) stage.shownAs = shownAs;
     if (report) {
-      stage.views.set(report.viewId, { at: this.clock(), shownAs: shownAs ?? null, inView: report.inView });
+      stage.views.set(report.viewId, {
+        at: this.clock(),
+        shownAs: shownAs ?? null,
+        inView: report.inView,
+      });
       // Cards that stopped reading long ago are gone.
-      for (const [id, view] of stage.views) if (this.clock() - view.at > STAGE_SEEN_MS) stage.views.delete(id);
+      for (const [id, view] of stage.views)
+        if (this.clock() - view.at > STAGE_SEEN_MS) stage.views.delete(id);
     }
   }
 
   /** The stage drawn again as a new card in the chat, with a new version. */
-  redraw(id: string, projectId: string, content: Pick<Stage, "title" | "blocks" | "lines"> & { change?: string | null }): Stage | null {
+  redraw(
+    id: string,
+    projectId: string,
+    content: Pick<Stage, "title" | "blocks" | "lines"> & { change?: string | null },
+  ): Stage | null {
     const stage = this.set(id, projectId, content);
     if (stage) stage.drawnAt = this.clock();
     return stage;
@@ -215,17 +230,25 @@ export class StageStore {
   decide(stage: Stage): StageDecision {
     const now = this.clock();
     const fresh = [...stage.views.values()].filter((view) => now - view.at <= STAGE_SEEN_MS);
-    if (fresh.some((view) => view.shownAs === "fullscreen" || view.shownAs === "pip")) return { edit: true, reason: "panel_open" };
+    if (fresh.some((view) => view.shownAs === "fullscreen" || view.shownAs === "pip"))
+      return { edit: true, reason: "panel_open" };
     if (fresh.some((view) => view.inView)) return { edit: true, reason: "on_screen" };
     const readSinceDrawn = fresh.some((view) => view.at >= stage.drawnAt);
-    if (!readSinceDrawn && now - stage.drawnAt <= STAGE_JUST_DRAWN_MS) return { edit: true, reason: "just_drawn" };
-    return fresh.length > 0 ? { edit: false, reason: "not_in_view" } : { edit: false, reason: "nobody_watching" };
+    if (!readSinceDrawn && now - stage.drawnAt <= STAGE_JUST_DRAWN_MS)
+      return { edit: true, reason: "just_drawn" };
+    return fresh.length > 0
+      ? { edit: false, reason: "not_in_view" }
+      : { edit: false, reason: "nobody_watching" };
   }
 
   /** Whether a view read the stage lately, where it was shown, and how long ago. */
   presence(stage: Stage): StagePresence {
     const ago = stage.seenAt === null ? null : this.clock() - stage.seenAt;
-    return { watched: ago !== null && ago <= STAGE_SEEN_MS, shownAs: stage.shownAs, lastSeenAgoMs: ago };
+    return {
+      watched: ago !== null && ago <= STAGE_SEEN_MS,
+      shownAs: stage.shownAs,
+      lastSeenAgoMs: ago,
+    };
   }
 }
 
@@ -264,7 +287,10 @@ export function stageNotAppliedText(stage: Stage, decision: StageDecision): stri
 export function viewsLine(stage: Stage, now: number): string {
   return (
     [...stage.views.entries()]
-      .map(([id, view]) => `${id.slice(0, 4)}:${view.shownAs ?? "?"}${view.inView ? "+" : "-"}${Math.round((now - view.at) / 1000)}s`)
+      .map(
+        ([id, view]) =>
+          `${id.slice(0, 4)}:${view.shownAs ?? "?"}${view.inView ? "+" : "-"}${Math.round((now - view.at) / 1000)}s`,
+      )
       .join(",") || "none"
   );
 }

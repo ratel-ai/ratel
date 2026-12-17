@@ -13,6 +13,7 @@
 import type { MetricQuery } from "@/lib/contracts/query";
 import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
 import { mapShapesOperations } from "@/lib/mcp/operations/map-shapes";
+import { showOperations } from "@/lib/mcp/operations/show";
 import { buildRegistry, defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { createRatelMcpServer } from "@/lib/mcp/server";
 import { StageStore } from "@/lib/mcp/show/stage";
@@ -263,6 +264,7 @@ const RUN_ID = "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e";
 export const operations: McpOperation[] = [
   // A view's map shapes, as the real server reads them.
   ...mapShapesOperations(),
+  ...showOperations(),
   defineOperation({
     id: "query_monitoring",
     domain: "observability",

@@ -9,17 +9,11 @@ import {
 } from "@/lib/mcp/apps/types";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchDeps, dispatchOperation } from "@/lib/mcp/dispatch";
-import type { McpOperation, Registry } from "@/lib/mcp/registry";
+import { McpOperationError } from "@/lib/mcp/errors";
+import type { McpOperation, OperationCall, Registry } from "@/lib/mcp/registry";
+import { blocksParam, resolveShow } from "@/lib/mcp/show/blocks";
 import {
-  type CallOperation,
-  resolveShow,
-  SHOW_DESCRIPTION,
-  SHOW_TITLE,
-  SHOW_TOOL,
-  ShowBlockError,
-  showParams,
-} from "@/lib/mcp/show/show";
-import {
+  STAGE_CONTINUE_PARAM,
   STAGE_GET_DESCRIPTION,
   STAGE_GET_TITLE,
   STAGE_GET_TOOL,
@@ -29,7 +23,6 @@ import {
   STAGE_SHOW_DESCRIPTION,
   STAGE_SHOW_PARAM,
   type StageStore,
-  STAGE_CONTINUE_PARAM,
   stageGetParams,
   stageNotAppliedText,
   stageOpenedText,
@@ -291,6 +284,10 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
 
   for (const operation of deps.registry.values()) {
     if (operation.appOnly && !deps.apps?.views.length) continue;
+    // PROTOTYPE (stage): with stages, registerShow lists show, with its stage params.
+    if (operation.id === SHOW_TOOL && deps.stages) continue;
+    // A tool for views alone (`show`): only where its view is drawn.
+    if (operation.viewsOnly && !(shownAsViews && deps.apps?.boundTool(operation.id))) continue;
     const meta = toolMeta(operation.id, deps.apps, operation.appOnly);
     server.registerTool(
       operation.id,
@@ -328,52 +325,66 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
     );
   }
 
-  // PROTOTYPE: `show`, listed only to a client that shows views, with its view built.
-  const showView = shownAsViews ? deps.apps?.boundTool(SHOW_TOOL) : undefined;
-  if (showView) registerShow(server, deps, showView.uri);
+  // PROTOTYPE (stage): `show` with stages, listed only to a client that shows views.
+  const showView = shownAsViews && deps.stages ? deps.apps?.boundTool(SHOW_TOOL) : undefined;
+  const showOperation = deps.registry.get(SHOW_TOOL);
+  if (showView && showOperation && deps.stages)
+    registerShow(server, { ...deps, stages: deps.stages }, showView.uri, showOperation);
 
   if (deps.apps && deps.apps.views.length > 0) registerViews(server, deps.apps, deps.consoleOrigin);
 
   return server;
 }
 
-/** PROTOTYPE: the `show` tool (lib/mcp/show/show.ts): each block read through dispatch, as the caller. */
-function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void {
+const SHOW_TOOL = "show";
+
+/**
+ * PROTOTYPE (stage): the `show` operation (operations/show.ts) with stages: `stage: true` opens a
+ * live card that stage_set changes and the view polls with the app-only stage_get
+ * (lib/mcp/show/stage.ts). Each block is read through dispatch, as the caller (blocks.ts).
+ */
+function registerShow(
+  server: McpServer,
+  deps: McpServerDeps & { stages: StageStore },
+  uri: string,
+  show: McpOperation,
+): void {
   const stages = deps.stages;
-  const params = stages
-    ? showParams.extend({ stage: STAGE_SHOW_PARAM, stageId: STAGE_CONTINUE_PARAM })
-    : showParams;
+  const params = z.object({
+    projectId: z.string().optional().describe("Default: the project of the credential."),
+    title: z.string().max(80).optional().describe("One line above the blocks."),
+    blocks: blocksParam,
+    stage: STAGE_SHOW_PARAM,
+    stageId: STAGE_CONTINUE_PARAM,
+  });
   const projectOf = (given: string | undefined) =>
     given ?? (deps.auth as { projectId?: string }).projectId ?? "";
   const callerFor =
-    (given: string | undefined): CallOperation =>
-    (operationId, callArgs) =>
+    (given: string | undefined): OperationCall =>
+    (operationId, callArgs, options = {}) =>
       dispatchOperation(operationId, given ? { ...callArgs, projectId: given } : callArgs, {
         registry: deps.registry,
         auth: deps.auth,
         projectOwner: deps.projectOwner,
-        onOutcome: deps.onOutcome,
-        forView: true,
+        ...(options.forView ? { forView: true } : {}),
       });
 
   server.registerTool(
     SHOW_TOOL,
     {
-      title: SHOW_TITLE,
-      description: stages ? `${SHOW_DESCRIPTION}\n${STAGE_SHOW_DESCRIPTION}` : SHOW_DESCRIPTION,
+      title: show.title,
+      description: `${show.description}\n${STAGE_SHOW_DESCRIPTION}`,
       inputSchema: params,
-      annotations: { title: SHOW_TITLE, readOnlyHint: true },
+      annotations: { title: show.title, readOnlyHint: true },
       _meta: { ui: { resourceUri: uri } },
     },
     async (args: Record<string, unknown>) => {
       const parsed = params.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const projectId = projectOf(parsed.data.projectId);
-      const continued = stages ? (parsed.data as { stageId?: string }).stageId : undefined;
-      if (continued && !stages?.get(continued, projectId)) return noStage(continued);
-      const asStage =
-        stages !== undefined &&
-        ((parsed.data as { stage?: boolean }).stage === true || continued !== undefined);
+      const continued = parsed.data.stageId;
+      if (continued && !stages.get(continued, projectId)) return noStage(continued);
+      const asStage = parsed.data.stage === true || continued !== undefined;
       return withBlockErrors(async () => {
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
         const content = {
@@ -384,13 +395,13 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
         // Each card is a stage (a fullscreen host can pin any card); only stage:true says so to the model.
         // With stageId, the new card continues that stage: its next version, drawn anew in the chat.
         const stage = continued
-          ? (stages?.redraw(continued, projectId, content) ?? undefined)
-          : stages?.open(projectId, content);
+          ? (stages.redraw(continued, projectId, content) ?? undefined)
+          : stages.open(projectId, content);
         const body = {
           ok: true,
           data: {
             title: parsed.data.title ?? null,
-            summary: outcome.lines,
+            summary: outcome.summary,
             ...(asStage && stage ? { stageId: stage.id, version: stage.version } : {}),
           },
         };
@@ -398,7 +409,7 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
           content: [
             {
               type: "text" as const,
-              text: asStage && stage ? stageOpenedText(stage) : outcome.text,
+              text: asStage && stage ? stageOpenedText(stage) : outcome.summary,
             },
           ],
           structuredContent: body,
@@ -417,8 +428,6 @@ function registerShow(server: McpServer, deps: McpServerDeps, uri: string): void
       });
     },
   );
-
-  if (!stages) return;
 
   server.registerTool(
     STAGE_SET_TOOL,
@@ -549,14 +558,10 @@ async function withBlockErrors<T>(run: () => Promise<T>) {
   try {
     return await run();
   } catch (error) {
-    if (error instanceof ShowBlockError) {
+    // A block's refusal names the block (blocks.ts), as the show operation answers it.
+    if (error instanceof McpOperationError) {
       return asToolResult(
-        {
-          ok: false,
-          error: error.body.error,
-          message: `blocks[${error.index}]: ${error.body.message}`,
-          ...(error.body.details ? { details: error.body.details } : {}),
-        },
+        { ok: false, error: error.code, message: error.message, ...error.detail },
         true,
       );
     }

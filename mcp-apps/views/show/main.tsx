@@ -2,7 +2,7 @@
 
 /**
  * PROTOTYPE: the `show` card. Each block draws only what the server resolved
- * (`_meta["sh.ratel/view"].blocks`, web/src/lib/mcp/show/show.ts); the
+ * (`_meta["sh.ratel/view"].blocks`, web/src/lib/mcp/show/blocks.ts); the
  * arguments arrive first (tool-input), so the skeleton already has each block's
  * height. The card never scrolls inside: the shell reports its height
  * (size-changed) and the host follows. The dashboard and the run open full
@@ -38,7 +38,7 @@ import {
 } from "@/components/console/agent/AgentCard";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import { KIND_DOT } from "@/components/console/traces/kind";
-import type { ShownBlock, ShownCards } from "@/lib/mcp/show/show";
+import type { ShownBlock, ShownCards } from "@/lib/mcp/show/blocks";
 import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import {
   formatCompact,
@@ -413,11 +413,11 @@ function changeOf(item: NumberItem): number | null {
     : null;
 }
 
-function statOf(item: NumberItem, bare?: boolean, tweened?: number | null): StatProps {
+function statOf(item: NumberItem, tweened?: number | null): StatProps {
   const exact = changeOf(item);
   const change = exact === null ? null : Math.round(tweened ?? exact);
   return {
-    label: bare ? "" : item.label.charAt(0).toUpperCase() + item.label.slice(1).replace(/_/g, " "),
+    label: item.label.charAt(0).toUpperCase() + item.label.slice(1).replace(/_/g, " "),
     value: <Roll value={item.value} unit={item.unit} intro />,
     ...(item.trend && item.trend.length > 2
       ? { trend: <Line values={item.trend} height={28} color="var(--ds-chart-1)" /> }
@@ -544,7 +544,7 @@ function useStatMotion(
 }
 
 /** The console's own key numbers (DESIGN.md, Numbers): one to four in a row. */
-function Numbers({ items, bare }: { items: NumberItem[]; bare?: boolean }) {
+function Numbers({ items }: { items: NumberItem[] }) {
   const live = useContext(LiveCard);
   const box = useRef<HTMLDivElement>(null);
   // The change badge counts with its figure.
@@ -557,7 +557,7 @@ function Numbers({ items, bare }: { items: NumberItem[]; bare?: boolean }) {
   return (
     <div ref={box} className="relative">
       <StatRow
-        stats={items.map((item, at) => statOf(item, bare && items.length === 1, changes[at]))}
+        stats={items.map((item, at) => statOf(item, changes[at]))}
         className={cn(
           items.length === 1 && "grid-cols-1",
           wide,
@@ -1142,53 +1142,17 @@ function DashboardInline({
   );
 }
 
-function DashboardGrid({ block }: { block: DashboardBlock }) {
-  return (
-    <div className="grid grid-cols-12 gap-3" style={{ gridAutoRows: "28px" }}>
-      {block.widgets.map((widget, index) => (
-        <section
-          key={index}
-          className="min-w-0 overflow-hidden rounded-lg border border-line bg-raised p-3"
-          style={{
-            gridColumn: `${widget.layout.x + 1} / span ${widget.layout.w}`,
-            gridRow: `${widget.layout.y + 1} / span ${widget.layout.h}`,
-          }}
-        >
-          <BlockTitle>{widget.name}</BlockTitle>
-          <BlockBody block={widget.block as ShownBlock} inGrid />
-        </section>
-      ))}
-    </div>
-  );
-}
-
-function BlockBody({
-  block,
-  inGrid,
-  ratel,
-  onFull,
-}: {
-  block: ShownBlock | { kind: "text"; title: string; text: string };
-  inGrid?: boolean;
-  ratel?: RatelView;
-  onFull?: (index: number) => void;
-}) {
+function BlockBody({ block, ratel }: { block: ShownBlock; ratel: RatelView }) {
   switch (block.kind) {
     case "number":
-      return <Numbers items={block.items} bare={inGrid} />;
+      return <Numbers items={block.items} />;
     case "chart":
       if (block.chart !== "spark" && block.console)
-        return <ConsoleBody block={block} height={inGrid ? undefined : 150} />;
-      return <Chart block={block} height={inGrid ? 140 : block.chart === "spark" ? 36 : 120} />;
+        return <ConsoleBody block={block} height={150} />;
+      return <Chart block={block} height={block.chart === "spark" ? 36 : 120} />;
     case "table":
       if (block.console) return <ConsoleBody block={block} />;
-      return <Table block={block} onMore={() => block.href && ratel?.openInConsole(block.href)} />;
-    case "text":
-      return (
-        <p className="m-0 text-xs text-fg-muted">
-          <Swap text={block.text} wrap />
-        </p>
-      );
+      return <Table block={block} onMore={() => block.href && ratel.openInConsole(block.href)} />;
     default:
       return null;
   }
@@ -1684,13 +1648,11 @@ function useTallFrame(): boolean {
 function StageBlocks({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView }) {
   const only = blocks.length === 1 ? blocks[0] : null;
   if (only?.kind === "dashboard")
-    return only.console ? (
+    return (
       <Dashboard
         result={{ view: only.console } as unknown as ToolSuccess}
         openInConsole={ratel.openInConsole}
       />
-    ) : (
-      <DashboardGrid block={only} />
     );
   return <Blocks blocks={blocks} ratel={ratel} expanded live />;
 }
@@ -2016,7 +1978,7 @@ function Card() {
     const block = typeof full === "number" ? model.blocks[full] : null;
     return (
       <main className="@container min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
-        {block?.kind === "dashboard" && block.console ? (
+        {block?.kind === "dashboard" ? (
           <>
             <div className="-mt-1 mb-1 flex justify-end">
               <Button
@@ -2031,11 +1993,6 @@ function Card() {
               result={{ view: block.console } as unknown as ToolSuccess}
               openInConsole={ratel.openInConsole}
             />
-          </>
-        ) : block?.kind === "dashboard" ? (
-          <>
-            <FullHeader title={block.name} href={block.href} ratel={ratel} />
-            <DashboardGrid block={block} />
           </>
         ) : block?.kind === "run" ? (
           <>

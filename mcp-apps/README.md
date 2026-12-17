@@ -73,6 +73,7 @@ One prompt per view, in a new chat with the server on:
 | eval-run | "Show my latest Ratel eval run." Click a trial: it opens in the panel. |
 | eval-compare | "Compare my latest Ratel eval run with the baseline." |
 | series (history) | "Show the score history of my Ratel eval Order status." |
+| show | "How did my Ratel agent do this week? Show me the key figures." The agent calls `show` with the blocks it picked. |
 
 ## Rules
 
@@ -235,3 +236,17 @@ A view shows what its console page shows. Three rules keep it so:
   Opening a step or a turn sends `ui/update-model-context`; fullscreen goes
   through `requestDisplayMode`. A `"use server"` module a console component
   imports reaches a view as a stub (`scripts/build.mts`).
+- `show`: the card of the `show` tool (`web/src/lib/mcp/operations/show.ts`), from the blocks the
+  server read (`web/src/lib/mcp/show/blocks.ts`) in the result's `view`, one under the other.
+  Consecutive numbers and sparks share one row of up to four stats; a lone stat and a health block
+  share a row when the card is 600 px wide or more. A chart or a table that carries the console's
+  widget draws with `WidgetBody`; a run is its status, totals and a strip of its steps; health is its
+  score and top issues, each with "Ask to fix"; a dashboard is its first numbers. Before the result
+  arrives, a skeleton sized from each block's kind in the arguments (`tool-input`).
+  The card reports its own height to the host (`size-changed`), at most 260 px (`INLINE_BUDGET` in
+  `main.tsx`). When the blocks and the footer fit, the footer shows the sources and one console
+  link; when only the blocks fit, there is no footer; a taller card stops at 260 px, scrolls inside,
+  and its footer's "Show all" opens it full screen. A run's steps and a dashboard's grid
+  (the dashboard view's own `Dashboard`) open full screen on a click; a host without fullscreen
+  keeps the card inline. Its fixtures in the harness: `number`, `spark`, `chart`, `table`, `run`,
+  `dashboard`, `health`, cards of several blocks, `tallest card` and `loading`.
