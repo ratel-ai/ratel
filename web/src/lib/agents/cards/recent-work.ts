@@ -1,11 +1,13 @@
 import type { Card } from "@/lib/agents/cards/types";
 import { agentHref } from "@/lib/agents/paths";
-import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
+import { isFixHandoff, isFixPublish, publishedOf } from "@/lib/views/fix-requests/handoff";
 
 /**
  * What the agent's cards came to lately, for the Overview's conversation: the cards finished in the
  * last seven days (accepted and applied, dismissed, read, or failed when applied), newest first,
- * each with who did it. A fix's hand-off says "Handed off": Ratel applied nothing. Open cards stay in the stack; a card being applied is not finished. Pure.
+ * each with who did it. A fix's hand-off says "Handed off": Ratel applied nothing. An "Approve &
+ * publish" names the version it made live, or says that nothing went live. Open cards stay in the
+ * stack; a card being applied is not finished. Pure.
  */
 
 export type FinishedCard = Pick<
@@ -23,6 +25,7 @@ export type FinishedCard = Pick<
   | "failure"
   | "updatedAt"
   | "action"
+  | "result"
 >;
 
 export interface RecentWorkRow {
@@ -81,6 +84,15 @@ function doneLine(card: FinishedCard, viewer: string): string {
   const by = who ? ` by ${who}` : "";
   const handoff = isFixHandoff(card.action);
   const why = card.failure ? `: ${card.failure}` : ".";
+  if (isFixPublish(card.action) && card.outcome === "accepted") {
+    if (card.status === "failed") {
+      return `Approve & publish${by} failed${why.replace(/\.?$/, ".")} Nothing was published.`;
+    }
+    const published = publishedOf(card.result);
+    if (card.status === "resolved" && published) {
+      return `Approved and published as ${published.promptName} v${published.version}${by}`;
+    }
+  }
   if (card.status === "failed") {
     return handoff ? `The hand-off${by} failed${why}` : `Accepted${by}, but it failed${why}`;
   }

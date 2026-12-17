@@ -13,9 +13,9 @@ import { liveApplyDeps } from "@/lib/views/prompt-edits/wiring";
 
 /**
  * Proposed prompt edits as tools (RTL-2303, `fixRequests`): ask Ratel to draft them, and open the
- * pull request of a prompt in code. A Catalog prompt's candidate is published with
- * `publish_prompt` and its `candidateId`, and restored with `publish_prompt` and a `version`:
- * always an explicit call, as on the fix's panel.
+ * pull request of a prompt in code. A Catalog prompt's candidate is published by the approval of
+ * its tested fix (`decide_fix_request` with `publish: true`, "Approve & publish"), and restored with
+ * `publish_prompt` and a `version`: always an explicit call, as on the fix's panel.
  */
 
 export type PromptEditOperationDeps = {

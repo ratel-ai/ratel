@@ -6,6 +6,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { autoTestFixes, liveFixTestDeps } from "@/lib/views/fix-tests/wiring";
 import { loadFixes } from "@/lib/views/fixes/load";
+import { liveCatalogPublisher } from "@/lib/views/prompt-edits/wiring";
 import type { DecideDeps } from "./decide";
 import { loadFixFacts, stateOf } from "./inputs";
 import type { ReconcileDeps } from "./reconcile";
@@ -48,6 +49,7 @@ export function liveDecideDeps(
       }
     },
     ...(refusal ? { refusal } : {}),
+    publisher: liveCatalogPublisher(db),
     // The card's Slack message shows the decision; a failed sync leaves the decision as it is.
     afterCardChange: async (card) => {
       try {

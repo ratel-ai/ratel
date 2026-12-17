@@ -32,6 +32,7 @@ import { changeOf } from "@/lib/views/eval-gate/change";
 import { nothingToSimulate } from "@/lib/views/eval-gate/method";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { evalHref } from "@/lib/views/eval-gate/view";
+import { publishTargetOf } from "@/lib/views/fix-requests/handoff";
 import { type Acted, withActed } from "@/lib/views/fixes/acted";
 import type { FixRef } from "@/lib/views/fixes/archive";
 import { handoffOf } from "@/lib/views/fixes/copy";
@@ -828,6 +829,7 @@ export function FixesList({
                   view={showingRequest}
                   part={showingReview ? "decision" : "all"}
                   handoff={handoffOf(showing, model.projectId)}
+                  publish={publishTargetOf(showing)}
                 />
               ) : null
             }

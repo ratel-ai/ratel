@@ -58,7 +58,6 @@ async function agentHealth(db: Db) {
       getOrganization: async () => organization,
       agentHealthEnabled: async () => true,
       loadProfile: async () => null,
-      fixedWindowOn: async () => false,
       loadHealthModel: () => loadModel(db),
       listImports: async () => [],
       loadPageState: (input) => pageState(db, input.model),
@@ -156,7 +155,9 @@ test("the customer's reported outcome comes before the span status", async () =>
 
 test("with unifiedRunStatus, the shared failed-run rule decides these runs too", async () => {
   const db = await project([...ok(50), reported("completed", { failed: true })], true);
-  assert.equal(completed(await loadModel(db)), "50 of 51 runs completed.");
+  // The page's own reading of the window uses the same rule as the signal run.
+  const model = await loadModel(db, { unifiedRunStatus: async () => true });
+  assert.equal(completed(model), "50 of 51 runs completed.");
 });
 
 test("a project with both kinds: Completed covers both, every other figure stays", async () => {
@@ -213,13 +214,18 @@ test("the public copy keeps the figure and drops the step names", async () => {
   assert.doesNotMatch(JSON.stringify(shared), /price_order|load_order/);
 });
 
-test("a reading stored before the counts still shows, as it did", async () => {
+test("a reading stored before the counts still shows, as it did, when the window cannot be read", async () => {
   const db = await project(ok(55));
   await db.execute(sql`
     update trace_signal_runs set summary = jsonb_set(summary, '{daily}', (
       select jsonb_agg(day - 'toolless') from jsonb_array_elements(summary -> 'daily') as day
     ))`);
-  const model = await loadModel(db);
+  // A failed window reading falls back to the stored run.
+  const model = await loadModel(db, {
+    computeWindow: async () => {
+      throw new Error("window unreadable");
+    },
+  });
   assert.equal(completed(model), "0 of 0 runs completed.");
   assert.deepEqual(keys(model), ["completed", "failed_calls", "wasted_calls"]);
   assert.equal(ended(model), undefined);
@@ -228,13 +234,7 @@ test("a reading stored before the counts still shows, as it did", async () => {
 
 test("the fixed window counts them too, with the steps of the signal run's window", async () => {
   const db = await project(ok(55));
-  const { computeSignals } = await import("@/lib/readings/trace-signals/signals/compute");
-  const { jobDeps } = await import("@/lib/readings/trace-signals/signals/integration-support");
-  const compute = jobDeps(db, READ_AT).compute ?? computeSignals;
-  const model = await loadModel(db, {
-    fixedWindowOn: async () => true,
-    computeWindow: (id, window, options) => compute(id, window, options),
-  });
+  const model = await loadModel(db);
   assert.equal(completed(model), "55 of 55 runs completed.");
   assert.equal(model.noToolCalls?.steps?.runs, 55);
 });

@@ -135,6 +135,33 @@ test("a decision answers the fix's stage as read after it, with a hint that matc
   assert.equal((none.data as { stage?: string }).stage, undefined);
 });
 
+test("Approve & publish passes the person's publish, and answers the version it made live", async () => {
+  const { run, calls } = harness({
+    decide: async (input) => {
+      calls.push(input);
+      return {
+        ok: true,
+        request: { ...row, fixId: "prompt:1" },
+        published: { promptId: "p1", promptName: "support-agent", version: 2 },
+      };
+    },
+    stageOf: async () => "shipped",
+  });
+  const result = await run("decide_fix_request", member, {
+    requestId: REQUEST,
+    outcome: "approved",
+    publish: true,
+  });
+  assert.equal(calls[0]?.publish, true);
+  assert.deepEqual((result.data as { published?: unknown }).published, {
+    promptId: "p1",
+    promptName: "support-agent",
+    version: 2,
+  });
+  assert.match(result.hint ?? "", /Published as support-agent v2/);
+  assert.match(result.hint ?? "", /restore/i);
+});
+
 test("a card's call runs as the Project Agent, which decides in the accepting member's name", async () => {
   const { run, calls } = harness();
   await run("decide_fix_request", agent, { requestId: REQUEST, outcome: "approved" });

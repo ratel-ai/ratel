@@ -45,6 +45,22 @@ test("a fix's hand-off says it was sent to the coding agent, never Applied", () 
   }
 });
 
+test("an Approve & publish names the version it made live", () => {
+  const action = {
+    operationId: "decide_fix_request",
+    params: { requestId: "r1", outcome: "approved", publish: true },
+  };
+  const note = doneNote(
+    card({ action, published: { promptName: "meridian-refunds", version: 2 } }) as never,
+  );
+  assert.equal(note?.kind, "applied");
+  assert.equal(note?.word, "Published as v2");
+  assert.equal(
+    doneNote(card({ status: "applying", action }) as never)?.word,
+    "Approved, publishing",
+  );
+});
+
 test("Ok on an answer or an update: read", () => {
   const note = doneNote(card({ status: "acknowledged", outcome: null }) as never);
   assert.equal(note?.kind, "read");

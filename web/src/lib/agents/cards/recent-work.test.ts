@@ -20,6 +20,7 @@ function card(overrides: Partial<FinishedCard> = {}): FinishedCard {
     failure: null,
     updatedAt: hoursAgo(2),
     action: { operationId: "change_scorer", params: {} },
+    result: null,
     ...overrides,
   };
 }
@@ -96,6 +97,41 @@ test("a fix's hand-off came to Handed off, never Accepted and applied", () => {
         came: "failed",
         done: "The hand-off by you failed: The fix changed.",
         tone: "danger",
+      },
+    ],
+  );
+});
+
+test("an Approve & publish came to the version it made live; a failed one says nothing went live", () => {
+  const action = {
+    operationId: "decide_fix_request",
+    params: { requestId: "r1", outcome: "approved", publish: true },
+  };
+  const rows = recentWork(
+    [
+      card({
+        id: "p",
+        action,
+        result: { published: { promptId: "x", promptName: "meridian-refunds", version: 2 } },
+      }),
+      card({
+        id: "f",
+        action,
+        status: "failed",
+        failure: "The live prompt changed.",
+        resolvedAt: hoursAgo(3),
+      }),
+    ],
+    { viewer: "u2", now: NOW },
+  );
+  assert.deepEqual(
+    rows.map(({ id, came, done }) => ({ id, came, done })),
+    [
+      { id: "p", came: "applied", done: "Approved and published as meridian-refunds v2 by you" },
+      {
+        id: "f",
+        came: "failed",
+        done: "Approve & publish by you failed: The live prompt changed. Nothing was published.",
       },
     ],
   );

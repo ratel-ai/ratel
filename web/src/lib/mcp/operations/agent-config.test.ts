@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PromptVersionDeps } from "@/lib/catalog/agent-config/actions";
 import type { Prompt } from "@/lib/catalog/agent-config/schema";
+import { McpOperationError } from "@/lib/mcp/errors";
 import { agentConfigOperations } from "./agent-config";
 
 /** `publish_prompt` with a version or a candidate, and `list_prompt_versions` (RTL-2303). */
@@ -59,34 +60,25 @@ test("publish_prompt with a version restores it, in the caller's name", async ()
   ]);
 });
 
-test("publish_prompt with a candidate publishes its proposed edit too", async () => {
-  const published: unknown[] = [];
-  const op = agentConfigOperations({
-    actions: () => {
-      throw new Error("not used");
-    },
-    versions: () => ({
-      listPromptVersions: async () => [],
-      publishPromptVersion: async () => ({ ok: true, row: live }),
-    }),
-    afterCandidatePublished: async (input) => {
-      published.push(input);
-    },
-  }).find((entry) => entry.id === "publish_prompt");
-  assert.ok(op);
-  const candidateId = "55555555-5555-4555-8555-555555555555";
-  await op.execute(ctx, op.params.parse({ promptId: PROMPT_ID, candidateId }));
-  assert.deepEqual(published, [{ projectId: PROJECT, candidateId, version: 3, actor: "user-1" }]);
-});
-
-test("publish_prompt with a stale candidate answers conflict", async () => {
+test("publish_prompt never publishes a candidate: only its request's Approve & publish does", async () => {
+  const calls: unknown[] = [];
   const op = operation("publish_prompt", {
     listPromptVersions: async () => [],
-    publishPromptVersion: async () => ({ ok: false, reason: "stale_base" }),
+    publishPromptVersion: async (...args) => {
+      calls.push(args);
+      return { ok: true, row: live };
+    },
   });
   const params = op.params.parse({
     promptId: PROMPT_ID,
     candidateId: "55555555-5555-4555-8555-555555555555",
   });
-  await assert.rejects(op.execute(ctx, params), /live prompt changed/);
+  await assert.rejects(op.execute(ctx, params), (error: unknown) => {
+    assert.ok(error instanceof McpOperationError);
+    assert.equal(error.code, "conflict");
+    assert.match(error.message, /decide_fix_request/);
+    assert.match(error.message, /publish: true/);
+    return true;
+  });
+  assert.deepEqual(calls, []);
 });

@@ -10,6 +10,7 @@ import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { afterOutsideSupportSession } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { applyPlanLimits, parseWindowDays } from "@/lib/readings/trace-signals/view";
+import { sharedFixedWindowCache } from "@/lib/views/health/fixed-window-cache";
 import { loadHealthPageModel } from "@/lib/views/health/page-model";
 import { publicHealthModel } from "@/lib/views/health/public-model";
 import { publicLoadOverrides } from "@/lib/views/health/shared-load";
@@ -46,7 +47,11 @@ export default async function HealthReportPage({
     { projectId: project.id, windowDays },
     process.env.NODE_ENV,
     // No example turns, model-written task names without their descriptions, no ask insights.
-    publicLoadOverrides(limits),
+    {
+      ...publicLoadOverrides(limits),
+      // A recent reading of the window is reused; a cold one is waited for.
+      fixedWindowCache: sharedFixedWindowCache(),
+    },
   );
   const model = publicHealthModel(
     applyPlanLimits(loaded, { ...limits, agentHealthEvidenceTurns: 0 }),

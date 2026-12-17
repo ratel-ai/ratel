@@ -5,7 +5,6 @@ import {
   openPromptEditPullRequestAsMember,
   type PromptEditActionDeps,
   type PromptEditActionResult,
-  publishPromptEditAsMember,
   redraftPromptEditAsMember,
   restorePromptEditAsMember,
   testPromptEditAsMember,
@@ -40,10 +39,6 @@ async function run(
     logger.error({ err, project_id: input.projectId, fix_id: input.fixId }, `${name}_failed`);
     return { ok: false, error: "Could not do that. Try again." };
   }
-}
-
-export async function publishPromptEditAction(input: Input): Promise<PromptEditActionResult> {
-  return run("prompt_edit_publish", input, publishPromptEditAsMember);
 }
 
 export async function restorePromptEditAction(input: Input): Promise<PromptEditActionResult> {

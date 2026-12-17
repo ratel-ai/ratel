@@ -9,6 +9,7 @@ import { useState, useTransition } from "react";
 import { decideFixRequestAction } from "@/app/(console)/project/[projectId]/improvement/fixes/request-actions";
 import type { FixStage } from "@/lib/agents/fix-requests/stage";
 import type { FixRequestView, FixStageView } from "@/lib/agents/fix-requests/view";
+import type { PublishTarget } from "@/lib/views/fix-requests/handoff";
 
 /**
  * A fix's requests on Improvements (RTL-2302, `fixRequests`): the stage chip of a row, and in the
@@ -19,6 +20,10 @@ import type { FixRequestView, FixStageView } from "@/lib/agents/fix-requests/vie
  * for the person's coding agent and records the hand-off (who and when): the toast says "Sent to
  * your coding agent" and the stage is "Handed off", never "Applying". Its card's Dismiss and
  * Not now stay the member's own list and leave the request as it is.
+ *
+ * A tested Catalog prompt edit is approved and published in one act: its button says "Approve &
+ * publish as vN", and its toast names the version that went live. A refused or failed publish
+ * shows its reason and leaves the request open.
  */
 
 type Handoff = { label: string; text: string };
@@ -67,12 +72,15 @@ export function FixRequestBlock({
   view,
   part = "all",
   handoff,
+  publish = null,
 }: {
   projectId: string;
   view: FixStageView;
   part?: "all" | "decision" | "history";
   /** What a hand-off copies (`handoffOf`). */
   handoff: Handoff;
+  /** What an approval publishes (`publishTargetOf`): a Catalog prompt edit's next version. */
+  publish?: PublishTarget | null;
 }) {
   const pending = part === "history" ? null : view.pendingRequest;
   const past = part === "decision" ? [] : view.history.filter((row) => row.status !== "open");
@@ -86,6 +94,7 @@ export function FixRequestBlock({
           request={pending}
           fixKey={view.key}
           handoff={handoff}
+          publish={publish}
         />
       ) : null}
       {!pending && attention.length > 0 ? (
@@ -105,12 +114,14 @@ function PendingRequest({
   request,
   fixKey,
   handoff,
+  publish,
 }: {
   projectId: string;
   request: FixRequestView;
   /** The fix as this page read it: a fix that moved since answers stale. */
   fixKey: string;
   handoff: Handoff;
+  publish: PublishTarget | null;
 }) {
   const router = useRouter();
   const [busy, startTransition] = useTransition();
@@ -128,11 +139,19 @@ function PendingRequest({
         outcome,
         expectedKey: fixKey,
         ...(outcome === "input_given" ? { input } : {}),
+        ...(outcome === "approved" && publish ? { publish: true } : {}),
       });
       if (!result.ok) {
         setError(result.error);
         if (result.reason) router.refresh();
         return;
+      }
+      if (result.published) {
+        toast({
+          title: `Published as v${result.published.version}`,
+          description: `${result.published.promptName} v${result.published.version} is live. Restore brings the old version back.`,
+          tone: "success",
+        });
       }
       // A hand-off applies nothing: the prompt went to the person's own coding agent.
       if (outcome === "handed_off") {
@@ -218,9 +237,10 @@ function PendingRequest({
             variant="primary"
             className="rounded-full"
             loading={busy}
+            data-action={publish ? "approve-publish" : "approve"}
             onClick={() => decide("approved")}
           >
-            Approve
+            {publish ? `Approve & publish as v${publish.nextVersion}` : "Approve"}
           </Button>
         ) : giving ? (
           <Button
