@@ -15,7 +15,7 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { fresh, times } from "@/lib/readings/trace-signals/signals/test-fixtures";
-import { loadSentimentPage } from "@/lib/views/traces/sentiment/page-load";
+import { loadRootCauses, loadSentimentPage } from "@/lib/views/traces/sentiment/page-load";
 import {
   DEFAULT_SENTIMENT_QUERY,
   NO_SENTIMENT_FILTERS,
@@ -398,4 +398,30 @@ test("the reading stores one task per turn without the person's words, and a rea
   );
   // The reason choices are counted before the filters, so picking one keeps the others.
   assert.equal(narrowed.overview.reasons.length, 3);
+});
+
+test("Root cause analysis lists each task with the person's first request, withheld from a reader who may not read it", async () => {
+  const { client, db } = await seeded();
+  await withText(client);
+  const options = {
+    projectId: PROJECT_ID,
+    windowDays: 30 as const,
+    query: DEFAULT_SENTIMENT_QUERY,
+    now: NOW,
+    db,
+    modelConfigured: false,
+    minSessions: 3,
+  };
+  const examplesOf = (page: Awaited<ReturnType<typeof loadRootCauses>>) =>
+    page.overview.groups.flatMap((group) => group.rows.flatMap((row) => row.examples));
+  const read = examplesOf(await loadRootCauses(options));
+  const declared = read.find((example) => example.sessionId === "s-07");
+  assert.ok(declared, "a task of a declared turn is listed");
+  assert.equal(declared.request, "x");
+  assert.equal(declared.requestWithheld, false);
+  assert.equal(declared.turns, declared.turnIds.length);
+
+  const withheld = examplesOf(await loadRootCauses({ ...options, mayReadContent: false }));
+  assert.ok(withheld.length > 0);
+  assert.ok(withheld.every((example) => example.request === null && example.requestWithheld));
 });

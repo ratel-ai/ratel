@@ -24,6 +24,8 @@ import type { LabelTool } from "@/lib/readings/trace-signals/workflows/label";
  */
 
 export type LabelDb = Pick<ReturnType<typeof getDb>, "select" | "insert">;
+/** What the ask readers use: they only select. */
+export type AskDb = Pick<ReturnType<typeof getDb>, "select">;
 
 export interface LabelableWorkflow {
   id: string;
@@ -217,7 +219,7 @@ export async function loadAsksByTurn(
 export async function loadAskSourcesByTurn(
   projectId: string,
   turnIds: readonly string[],
-  db: LabelDb = getDb(),
+  db: AskDb = getDb(),
 ): Promise<Map<string, TurnAsk>> {
   if (turnIds.length === 0) return new Map();
   const turns = await db
@@ -325,7 +327,7 @@ async function otlpAsks(
 async function runtimeAsks(
   projectId: string,
   turnIds: readonly string[],
-  db: LabelDb,
+  db: AskDb,
 ): Promise<Map<string, string>> {
   if (turnIds.length === 0) return new Map();
   // The search steps from Postgres, their queries from ClickHouse (ADR-0025).
