@@ -174,7 +174,7 @@ export function fakeDeps(
     versions: { get: async (_p, id) => world.versions.get(id) ?? null },
     evals: { targets: async () => world.evals },
     agents: async () => world.agents ?? [],
-    classify: null,
+    classify: async () => null,
     runs: fakeRuns(),
     now,
     ...(over as object),

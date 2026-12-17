@@ -10,6 +10,7 @@ import { hashEndUser, traceSignalsHashSalt } from "@/lib/ledger/hash";
 import { walkClosedTurnPages } from "@/lib/ledger/turn-pages";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
+import type { ProviderChoice } from "@/lib/platform/provider-routing";
 import { reportServerException } from "@/lib/platform/telemetry";
 import type {
   CorpusEntry,
@@ -18,6 +19,7 @@ import type {
   JudgeVerdict,
 } from "@/lib/readings/decisions/judge";
 import { judgeFromConfig } from "@/lib/readings/decisions/resolve";
+import type { DecisionVendorName } from "@/lib/readings/decisions/vendors";
 import { decideWithCarry, optionPrint } from "@/lib/readings/labelling/carry";
 import { DEFAULT_LABEL_MODEL } from "@/lib/readings/model-defaults";
 import { models } from "@/lib/readings/models";
@@ -218,8 +220,14 @@ export function topicJudgeFromEnv(
   framing: JudgeFraming,
   config: Config = getConfig(),
   feature = "topics_place",
+  vendor?: DecisionVendorName | null,
 ): JudgeEngine | null {
-  return judgeFromConfig(config, { framing, feature, maxInputTokens: TOPICS_MAX_JUDGE_TOKENS });
+  return judgeFromConfig(config, {
+    framing,
+    feature,
+    maxInputTokens: TOPICS_MAX_JUDGE_TOKENS,
+    vendor,
+  });
 }
 
 /** The topic namer over any text model (ADR-0018). A refusal and a cut-off throw; the call is already recorded. */
@@ -261,9 +269,13 @@ async function loadAsksInChunks(
 }
 
 /** The real collaborators; model clients only for what the caller did not supply. */
-function defaultDeps(overrides: Partial<AssignTopicsDeps>): AssignTopicsDeps {
+function defaultDeps(
+  overrides: Partial<AssignTopicsDeps>,
+  providers: ProviderChoice,
+): AssignTopicsDeps {
   // The deployment's model for topic names, whoever serves it; none leaves the topics unnamed.
-  const text = "name" in overrides ? null : models.text("topics_names");
+  const text =
+    "name" in overrides ? null : models.text("topics_names", { claude: providers.claude });
   const { topicsLabel, traceWorkflowLabel } = getConfig().models;
   const nameModel = text?.model ?? (topicsLabel || traceWorkflowLabel || DEFAULT_LABEL_MODEL);
   return {
@@ -292,11 +304,19 @@ function defaultDeps(overrides: Partial<AssignTopicsDeps>): AssignTopicsDeps {
     loadCarried: loadCarriedVerdictsFn,
     saveReading: saveTopicReadingFn,
     loadTaskLabels: (projectId) => loadWorkflowLabels(projectId),
-    judge: "judge" in overrides ? null : topicJudgeFromEnv(TOPIC_FRAMING),
+    judge:
+      "judge" in overrides
+        ? null
+        : topicJudgeFromEnv(TOPIC_FRAMING, getConfig(), "topics_place", providers.decisions),
     sentimentJudge:
       "sentimentJudge" in overrides
         ? null
-        : topicJudgeFromEnv(SENTIMENT_FRAMING, getConfig(), "topics_sentiment"),
+        : topicJudgeFromEnv(
+            SENTIMENT_FRAMING,
+            getConfig(),
+            "topics_sentiment",
+            providers.decisions,
+          ),
     name: text ? topicNamerOver(text) : null,
     nameModel,
     observability: createBackgroundObservability(),
@@ -547,11 +567,13 @@ function idMaker(projectId: string, taken: ReadonlySet<string>): (seed: string) 
   };
 }
 
+/** `providers`: the project's organization's (ADR-0031); `{}`, the configuration's. */
 export async function assignProjectTopics(
   projectId: string,
   overrides: Partial<AssignTopicsDeps> = {},
+  providers: ProviderChoice = {},
 ): Promise<AssignTopicsResult> {
-  const deps = { ...defaultDeps(overrides), ...overrides };
+  const deps = { ...defaultDeps(overrides, providers), ...overrides };
   const startedAt = deps.now();
   const window = topicWindow(startedAt);
   try {

@@ -4,6 +4,7 @@ import { CONFIG_DEFAULTS } from "@/config-defaults";
 import type { TextModel } from "@/lib/contracts/models";
 import { getLogger } from "@/lib/platform/logger";
 import { recordModelCall } from "@/lib/platform/model-call";
+import type { ProviderChoice } from "@/lib/platform/provider-routing";
 import { reportServerException } from "@/lib/platform/telemetry";
 import type { ActionKey } from "@/lib/readings/intent-engine/actions";
 import {
@@ -165,10 +166,16 @@ export function anthropicNamesComplete(
   return text ? namesCompleteOver(text) : null;
 }
 
-/** Read per run from the config, so a dropped key (`make pipeline MODELS=off`) applies to the next process. */
-export function defaultNameDeps(config: Config = getConfig()): NameJobDeps {
+/**
+ * Read per run from the config, so a dropped key (`make pipeline MODELS=off`) applies to the next
+ * process. `providers`: the project's organization's (ADR-0031); `{}`, the configuration's.
+ */
+export function defaultNameDeps(
+  config: Config = getConfig(),
+  providers: ProviderChoice = {},
+): NameJobDeps {
   // The deployment's model for names, whoever serves it; none leaves the clusters unnamed.
-  const text = models.text("intent_names", { config });
+  const text = models.text("intent_names", { config, claude: providers.claude });
   return {
     model: text?.model ?? nameModel(config),
     complete: text ? namesCompleteOver(text) : null,

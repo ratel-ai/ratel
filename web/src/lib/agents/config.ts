@@ -1,4 +1,5 @@
 import { type Config, getConfig } from "@/config";
+import type { ClaudeBackend } from "@/lib/contracts/provider-routing";
 
 /**
  * Which model provider the agents call, with which credential and models. It follows the same
@@ -26,19 +27,25 @@ export const AGENT_MODEL_DEFAULTS = {
   strong: "claude-sonnet-5-5",
 } as const;
 
-/** The agents' model configuration, or null when this deployment has no model for them. */
+/**
+ * The agents' model configuration, or null when this deployment has no model for them. `claude`:
+ * the Claude backend of the organization the run is for (provider routing, ADR-0031), under the
+ * same rules; null is none, and undefined is the backend the settings name.
+ */
 export function agentModelConfig(
   config: Pick<Config, "anthropic" | "models"> = getConfig(),
+  claude?: ClaudeBackend | null,
 ): AgentModelConfig | null {
   const { backend, apiKey, bedrockBearerToken } = config.anthropic;
   const models = {
     cheapModel: config.models.agentCheap || AGENT_MODEL_DEFAULTS.cheap,
     strongModel: config.models.agentStrong || AGENT_MODEL_DEFAULTS.strong,
   };
-  if (backend === "bedrock") {
+  const chosen = claude !== undefined ? claude : backend === undefined ? "api" : backend;
+  if (chosen === "bedrock") {
     return bedrockBearerToken ? null : { provider: "bedrock", apiKey: undefined, ...models };
   }
-  if (backend !== undefined || !apiKey) return null;
+  if (chosen !== "api" || !apiKey) return null;
   return { provider: "anthropic", apiKey, ...models };
 }
 

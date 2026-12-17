@@ -1,6 +1,7 @@
 import { type Config, getConfig } from "@/config";
 import { loadToolCorpus as loadToolCorpusFn } from "@/lib/ingest/runtime-catalog/inventory";
 import { getLogger } from "@/lib/platform/logger";
+import type { ProviderChoice } from "@/lib/platform/provider-routing";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { resolveDecisionEngine, usdPerInputToken } from "@/lib/readings/decisions/engine";
 import {
@@ -10,6 +11,7 @@ import {
   type JudgeVerdict,
 } from "@/lib/readings/decisions/judge";
 import { judgeFromConfig } from "@/lib/readings/decisions/resolve";
+import type { DecisionVendorName } from "@/lib/readings/decisions/vendors";
 import { type CarryOutcome, decideWithCarry, optionPrint } from "@/lib/readings/labelling/carry";
 import {
   type AskGroup,
@@ -92,26 +94,35 @@ const WORKFLOW_DECIDE_FEATURE = "workflow_decide";
 export function workflowJudgeFromEnv(
   config: Config = getConfig(),
   tools = false,
+  vendor?: DecisionVendorName | null,
 ): JudgeEngine | null {
   return judgeFromConfig(config, {
     ...(tools ? {} : { framing: WORKFLOW_FRAMING }),
     feature: WORKFLOW_DECIDE_FEATURE,
     maxInputTokens: DECIDE_MAX_INPUT_TOKENS,
+    vendor,
   });
 }
 
 /** The ceiling this job's token cap puts on spend at the engine's list price; undefined without an engine. */
-export function decideMaxUsd(config: Config = getConfig()): number | undefined {
-  const resolved = resolveDecisionEngine(config);
+export function decideMaxUsd(
+  config: Config = getConfig(),
+  vendor?: DecisionVendorName | null,
+): number | undefined {
+  const resolved = resolveDecisionEngine(config, vendor);
   if (!resolved) return undefined;
   return Number((DECIDE_MAX_INPUT_TOKENS * usdPerInputToken(resolved.name, config)).toFixed(2));
 }
 
-export function defaultDecideDeps(config: Config = getConfig()): DecideDeps {
+/** `providers`: the project's organization's (ADR-0031); `{}`, the configuration's. */
+export function defaultDecideDeps(
+  config: Config = getConfig(),
+  providers: ProviderChoice = {},
+): DecideDeps {
   return {
-    judge: workflowJudgeFromEnv(config),
-    toolJudge: workflowJudgeFromEnv(config, true),
-    maxUsd: decideMaxUsd(config),
+    judge: workflowJudgeFromEnv(config, false, providers.decisions),
+    toolJudge: workflowJudgeFromEnv(config, true, providers.decisions),
+    maxUsd: decideMaxUsd(config, providers.decisions),
     loadToolCorpus: (projectId) => loadToolCorpusFn(projectId),
     loadRecentAskGroups: loadRecentAskGroupsFn,
     loadVerdicts: loadVerdictsFn,

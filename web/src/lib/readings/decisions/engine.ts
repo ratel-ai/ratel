@@ -19,6 +19,11 @@ import { DECISION_VENDORS, type DecisionVendorName, decisionVendorNamed } from "
  * Unset is OpenAI's Decisions API with `openai.apiKey` (OPENAI_API_KEY) and `openai.baseUrl`, as
  * before. `openai.decisionEngine` (DECISION_ENGINE) is the private edition's setting for its own
  * calls: here it selects nothing, and any name but `openai` is warned about once.
+ *
+ * A call for an organization names its vendor (`vendor`, from the provider routing, ADR-0031):
+ * `null` is none, and undefined is the vendor the settings name. `decisions.apiKey`,
+ * `decisions.baseUrl` and `decisions.model` belong to the vendor the settings name, so another
+ * vendor named for an organization is reached with its own key, address and model only.
  */
 
 export type DecisionEngineName = DecisionVendorName;
@@ -54,17 +59,24 @@ export function preferredDecisionEngine(
   return DEFAULT_DECISION_ENGINE;
 }
 
-/** The vendor to ask and where it is, or null when none is usable. */
-export function resolveDecisionEngine(config: Config = getConfig()): ResolvedDecisionEngine | null {
-  const { decisions, openai } = config;
-  const name = preferredDecisionEngine(config);
+/**
+ * The vendor to ask and where it is, or null when none is usable. `vendor`: the one the
+ * organization's provider routing names (null for none); undefined, the one the settings name.
+ */
+export function resolveDecisionEngine(
+  config: Config = getConfig(),
+  vendor?: DecisionEngineName | null,
+): ResolvedDecisionEngine | null {
+  const { openai } = config;
+  const name = vendor === undefined ? preferredDecisionEngine(config) : vendor;
   if (!name) return null;
-  const vendor = DECISION_VENDORS[name];
-  const ownUrl = decisions.baseUrl;
-  const ownKey = decisions.apiKey;
+  const listed = DECISION_VENDORS[name];
+  const own = ownSettings(name, config);
+  const ownUrl = own.baseUrl;
+  const ownKey = own.apiKey;
   // A vendor's key is not sent to another address.
-  const apiKey = ownKey ?? (ownUrl ? undefined : vendor.key?.(config));
-  const ownModel = decisions.model;
+  const apiKey = ownKey ?? (ownUrl ? undefined : listed.key?.(config));
+  const ownModel = own.model;
 
   if (name === "openai") {
     if (!apiKey) return null;
@@ -77,17 +89,20 @@ export function resolveDecisionEngine(config: Config = getConfig()): ResolvedDec
       ...(model ? { model } : {}),
     };
   }
-  const baseUrl = ownUrl ?? vendor.baseUrl;
-  const model = ownModel ?? vendor.model;
+  const baseUrl = ownUrl ?? listed.baseUrl;
+  const model = ownModel ?? listed.model;
   if (!baseUrl || !model) return null;
   // Only a server the deployment runs may ask for no key.
   if (!apiKey && name !== "custom") return null;
   return { name, apiKey: apiKey ?? "", baseUrl, model };
 }
 
-/** True when a decision vendor can be asked. */
-export function decisionEngineConfigured(config: Config = getConfig()): boolean {
-  return resolveDecisionEngine(config) !== null;
+/** True when a decision vendor can be asked: `vendor` as `resolveDecisionEngine` takes it. */
+export function decisionEngineConfigured(
+  config: Config = getConfig(),
+  vendor?: DecisionEngineName | null,
+): boolean {
+  return resolveDecisionEngine(config, vendor) !== null;
 }
 
 /**
@@ -104,4 +119,9 @@ export function usdPerInputToken(name: DecisionEngineName, config: Config = getC
   // A vendor's price is its own model's; another model it serves may cost more.
   const listed = !named || named === vendor.model ? vendor.usdPerInputToken : undefined;
   return listed ?? RATEL_BUDGET_PRICES[FALLBACK_PRICE_MODEL].input / 1_000_000;
+}
+
+/** `decisions.*` for the vendor the settings name; nothing for another vendor. */
+function ownSettings(name: DecisionEngineName, config: Config): Partial<Config["decisions"]> {
+  return name === preferredDecisionEngine(config) ? config.decisions : {};
 }

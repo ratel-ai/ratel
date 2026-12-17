@@ -16,6 +16,7 @@ import type {
 } from "@/lib/contracts/imported-runs";
 import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
 import type { OnboardingPort } from "@/lib/contracts/onboarding";
+import type { ProviderRoutingPort } from "@/lib/contracts/provider-routing";
 import type { RegistryPort } from "@/lib/contracts/registry";
 import type { RemoteVmProvider } from "@/lib/contracts/remote-vms";
 import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
@@ -446,6 +447,12 @@ export type CompositionPorts = {
    * settings. With it, the edition supplies the app and the settings show no app fields.
    */
   slackApp?: SlackAppPort;
+  /**
+   * Which decision vendor and which Claude backend serve each organization (ADR-0031). Absent, the
+   * core's adapter (`lib/adapters/oss/provider-routing.ts`) gives every organization what the
+   * configuration names. Read through `providersFor` (`lib/platform/provider-routing.ts`).
+   */
+  providerRouting?: ProviderRoutingPort;
 };
 
 export const PORT_NAMES = [
