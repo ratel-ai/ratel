@@ -383,6 +383,58 @@ const MORPH_SCRIPT: Request[] = [
 ];
 if (new URLSearchParams(location.search).get("script") === "morph") SCRIPT.splice(0, SCRIPT.length, ...MORPH_SCRIPT);
 
+/**
+ * ?script=blocks: one card per block show can draw, then all of them in one card, to look at
+ * each one. ?auto presses through the whole script.
+ */
+const TRACE = "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e";
+const DASHBOARD = "d77c1f0e-5a2b-4c3d-9e8f-0a1b2c3d4e5f";
+const failing = { kind: "sql", text: "select tool, failed_runs, error_rate from tools" };
+const BLOCKS_SCRIPT: Request[] = [
+  { user: "number: one figure", tool: "show", args: { title: "Cost", blocks: [{ kind: "number", query: cost }] } },
+  {
+    user: "number × 2, with the change: a stat row",
+    tool: "show",
+    args: {
+      title: "Cost and errors",
+      blocks: [
+        { kind: "number", query: cost, compare: "previous" },
+        { kind: "number", query: errors, compare: "previous" },
+      ],
+    },
+  },
+  { user: "chart: spark", tool: "show", args: { blocks: [{ kind: "chart", title: "Cost", query: cost, chart: "spark" }] } },
+  { user: "chart: line", tool: "show", args: { blocks: [{ kind: "chart", title: "Cost per day", query: cost, chart: "line" }] } },
+  { user: "chart: bar", tool: "show", args: { blocks: [{ kind: "chart", title: "Cost per day", query: cost, chart: "bar" }] } },
+  { user: "table: a query by a dimension", tool: "show", args: { blocks: [{ kind: "table", title: "Cost by agent", query: byAgent }] } },
+  { user: "table: RQL", tool: "show", args: { blocks: [{ kind: "table", title: "Failing tools", query: failing }] } },
+  { user: "run: one trace", tool: "show", args: { blocks: [{ kind: "run", traceId: TRACE }] } },
+  { user: "health: the agent's score and issues", tool: "show", args: { blocks: [{ kind: "health" }] } },
+  { user: "dashboard: a saved one", tool: "show", args: { blocks: [{ kind: "dashboard", dashboardId: DASHBOARD }] } },
+  {
+    user: "four in one card (show takes at most four)",
+    tool: "show",
+    args: {
+      title: "Cost this week",
+      blocks: [
+        { kind: "number", query: cost, compare: "previous" },
+        { kind: "number", query: errors, compare: "previous" },
+        { kind: "chart", title: "Cost per day", query: cost, chart: "line" },
+        { kind: "table", title: "Cost by model", query: byModel },
+      ],
+    },
+  },
+  {
+    user: "a stat beside the health, and a run",
+    tool: "show",
+    args: {
+      title: "How the agent is doing",
+      blocks: [{ kind: "number", query: errors, compare: "previous" }, { kind: "health" }, { kind: "run", traceId: TRACE }],
+    },
+  },
+];
+if (new URLSearchParams(location.search).get("script") === "blocks") SCRIPT.splice(0, SCRIPT.length, ...BLOCKS_SCRIPT);
+
 let next = 0;
 const button = document.getElementById("next") as HTMLButtonElement;
 
@@ -429,3 +481,12 @@ button.onclick = async () => {
   chat.scrollTop = chat.scrollHeight;
 };
 label();
+
+// ?auto: press through the whole script, one request after the other.
+if (new URLSearchParams(location.search).has("auto"))
+  void (async () => {
+    while (next < SCRIPT.length) {
+      await (button.onclick as () => Promise<void>)();
+      await new Promise((done) => setTimeout(done, 300));
+    }
+  })();

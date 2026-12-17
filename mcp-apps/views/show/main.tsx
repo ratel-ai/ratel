@@ -75,34 +75,41 @@ function reducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 }
 
-const EASE_OUT = "cubic-bezier(0.2, 0.7, 0.2, 1)";
+const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 /** PROTOTYPE (harness ?slow=N): every timing of a change N times longer, to look at its frames. */
 const SLOW = typeof window === "undefined" ? 1 : Math.max(1, Number((window as { __RATEL_SLOW?: number }).__RATEL_SLOW ?? 1) || 1);
 /**
- * One timing family for a change of a live card: units move and resize, rows slide, figures count
- * and the card's height follows on the same critically damped spring, so a newer version picks
- * each of them up with its speed.
+ * A change of a live card is read, not acted on: it arrives on its own, up to a poll after the
+ * model's call, so it runs slower than a response to a click (~750 ms in all) and in an order the
+ * eye can follow: what leaves goes first, what stays moves, what is new arrives as the moves land.
+ *
+ * One timing family for what stays: units move and resize, rows slide, lines and counts move and
+ * the card's height follows on the same critically damped spring, so a newer version picks each of
+ * them up with its speed.
  */
-const MOVE: Transition = { type: "spring", visualDuration: 0.3 * SLOW, bounce: 0 };
-const TWEEN_MS = 300 * SLOW;
-/** A unit or a row that leaves fades out at once, out of the layout. */
-const EXIT: Transition = { duration: 0.14 * SLOW, ease: "easeOut" };
-const EXIT_MS = 140 * SLOW;
+const MOVE: Transition = { type: "spring", visualDuration: 0.5 * SLOW, bounce: 0 };
+const TWEEN_MS = 450 * SLOW;
+/** A unit or a row that leaves is out of the layout at once and fades, long enough to see what went. */
+const EXIT: Transition = { duration: 0.2 * SLOW, ease: [0.23, 1, 0.32, 1] };
+const EXIT_MS = 200 * SLOW;
 /**
- * A new unit or row fades in as the old ones finish leaving (two states never crossfade in one
- * place), under the units that move: a moving unit carries the card's own background over it, so
- * nothing shows through while it passes. Ends with the moves, ~300 ms.
+ * A new unit or row arrives as the moves land (two states never crossfade in one place), under the
+ * units that move: a moving unit carries the card's own background over it, so nothing shows
+ * through while it passes.
  */
-const ENTER_AT = 0.11 * SLOW;
-const ENTER: Transition = { duration: 0.18 * SLOW, ease: [0.2, 0.7, 0.2, 1] };
+const ENTER_AT = 0.3 * SLOW;
+const ENTER: Transition = { duration: 0.38 * SLOW, ease: [0.23, 1, 0.32, 1] };
+/** Each new unit, row or stat after the first waits a little longer, less each time (not a metronome). */
+function stagger(at: number): number {
+  return [0, 0.06, 0.11, 0.15, 0.18, 0.2][Math.min(at, 5)] * SLOW;
+}
 /** The wash on a changed unit, with reduced motion. */
 const MARK_MS = 1200;
 /** Text that changes: the new words start rising as the old ones are half gone. */
-const SWAP_GAP_MS = 60 * SLOW;
-const SWAP_IN_MS = 220 * SLOW;
+const SWAP_GAP_MS = 90 * SLOW;
+const SWAP_IN_MS = 320 * SLOW;
 /** The first composition: each unit rises in a little after the one before it. */
-const INTRO: Transition = { duration: 0.32 * SLOW, ease: [0.2, 0.7, 0.2, 1] };
-const INTRO_STEP = 0.045 * SLOW;
+const INTRO: Transition = { duration: 0.42 * SLOW, ease: [0.23, 1, 0.32, 1] };
 
 /** True inside a live card: its blocks morph between versions. */
 const LiveCard = createContext(false);
@@ -137,12 +144,15 @@ function useTweened(target: (number | null)[]): (number | null)[] {
 }
 
 /** How long a digit takes to roll to its new place. */
-const ROLL_MS = 560 * SLOW;
-const ROLL_EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+const ROLL_MS = 800 * SLOW;
+/** Moves through the digits it passes instead of jumping most of the way in the first frames. */
+const ROLL_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+/** The units turn first, each place to their left a little later, as an odometer's wheels do. */
+const ROLL_STEP_MS = 35 * SLOW;
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /** One digit as a column of 0–9 that slides to it; a new one rises in. */
-function Digit({ digit, arrives }: { digit: number; arrives: boolean }) {
+function Digit({ digit, arrives, place }: { digit: number; arrives: boolean; place: number }) {
   return (
     <span
       className="relative inline-block"
@@ -157,7 +167,10 @@ function Digit({ digit, arrives }: { digit: number; arrives: boolean }) {
       <span className="invisible">0</span>
       <span
         className="absolute inset-x-0 top-0 flex flex-col items-center motion-reduce:transition-none"
-        style={{ transform: `translateY(${-digit * 10}%)`, transition: `transform ${ROLL_MS}ms ${ROLL_EASE}` }}
+        style={{
+          transform: `translateY(${-digit * 10}%)`,
+          transition: `transform ${ROLL_MS}ms ${ROLL_EASE} ${Math.min(place, 4) * ROLL_STEP_MS}ms`,
+        }}
       >
         {DIGITS.map((d) => (
           <span key={d}>{d}</span>
@@ -198,10 +211,15 @@ function Roll({ value, unit, intro = false }: { value: number | null; unit: Unit
     <span className="whitespace-nowrap">
       <span className="sr-only">{text}</span>
       <span aria-hidden className="select-none">
-        {places.map(({ key, char }) => {
+        {places.map(({ key, char }, at) => {
           const arrives = known.current !== null && !known.current.has(key);
           return /\d/.test(char) ? (
-            <Digit key={key} digit={zeros ? 0 : Number(char)} arrives={arrives} />
+            <Digit
+              key={key}
+              digit={zeros ? 0 : Number(char)}
+              arrives={arrives}
+              place={places.slice(at + 1).filter((next) => /\d/.test(next.char)).length}
+            />
           ) : (
             <span
               key={key}
@@ -242,7 +260,7 @@ function Swap({ text, className, live: forced, wrap = false }: { text: string; c
   return (
     <span className={cn(wrap ? "grid" : "inline-grid max-w-full", "min-w-0 [&>*]:col-start-1 [&>*]:row-start-1", className)}>
       {old ? (
-        <span key={`old-${old.at}`} aria-hidden className={fit} style={{ animation: `ratel-swap-out ${EXIT_MS}ms ease-in both` }}>
+        <span key={`old-${old.at}`} aria-hidden className={fit} style={{ animation: `ratel-swap-out ${EXIT_MS}ms ${EASE_OUT} both` }}>
           {old.text}
         </span>
       ) : null}
@@ -396,7 +414,7 @@ function useStatMotion(box: React.RefObject<HTMLDivElement | null>, signature: s
     for (const [label, cell] of now) {
       const was = before.get(label);
       if (!was) {
-        const delay = ENTER_AT + Math.min(fresh++, 3) * 0.03 * SLOW;
+        const delay = ENTER_AT + stagger(fresh++);
         // Its content, not the cell: the row's hairlines are its background, seen through the cell.
         for (const part of cell.children) {
           (part as HTMLElement).style.opacity = "0";
@@ -583,7 +601,7 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
             {(block.series[0]?.values ?? []).map((value, index) => (
               <span
                 key={index}
-                className="block flex-1 rounded-t-[2px] bg-chart-1 transition-[height] duration-200 ease-out motion-reduce:transition-none"
+                className="block flex-1 rounded-t-[2px] bg-chart-1 transition-[height] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
                 style={{ height: `${max > 0 ? ((value ?? 0) / max) * 100 : 0}%` }}
                 title={`${bucketLabel(block.buckets[index] ?? "")}: ${fmt(value, block.unit)}`}
               />
@@ -689,7 +707,7 @@ function useRowMotion(box: React.RefObject<HTMLDivElement | null>, signature: st
         {
         // Hidden until its turn: an animation's delay does not hold its first frame.
         row.style.opacity = "0";
-        running.current.push(animate(row, { opacity: [0, 1] }, { ...ENTER, delay: ENTER_AT + Math.min(fresh++, 6) * 0.02 * SLOW }));
+        running.current.push(animate(row, { opacity: [0, 1] }, { ...ENTER, delay: ENTER_AT + stagger(fresh++) * 0.5 }));
       }
       else if (Math.abs(was - y) > 0.5) running.current.push(animate(row, { y: [was - y, 0] }, MOVE));
     }
@@ -1118,7 +1136,7 @@ function useArrivals(keys: string[]): Map<string, number> {
     const timer = setTimeout(() => {
       held.current.clear();
       settle((turn) => turn + 1);
-    }, 700 * SLOW);
+    }, 1100 * SLOW);
     return () => clearTimeout(timer);
   }, [signature]);
   return held.current;
@@ -1198,10 +1216,10 @@ function Blocks({
                       y: 0,
                       transition:
                         arrival !== undefined
-                          ? { ...ENTER, delay: ENTER_AT + Math.min(arrival, 3) * 0.03 * SLOW }
+                          ? { ...ENTER, delay: ENTER_AT + stagger(arrival) }
                           : composed.current
                             ? MOVE
-                            : { ...INTRO, delay: Math.min(at, 5) * INTRO_STEP },
+                            : { ...INTRO, delay: stagger(at) },
                     }}
                     // A unit that leaves fades under the units that move through its place.
                     exit={{ opacity: 0, zIndex: -1, transition: { ...EXIT, zIndex: { duration: 0 } } }}
