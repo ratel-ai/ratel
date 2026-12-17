@@ -2,7 +2,7 @@ import * as tls from "node:tls";
 import type { KafkaJS as Confluent } from "@confluentinc/kafka-javascript";
 import { Kafka, type KafkaConfig, logLevel } from "kafkajs";
 import { getLogger } from "@/lib/platform/logger";
-import { confluentLogLevel, kafkaLogLevel } from "./log-level";
+import { type ConfluentLogLine, confluentLogLevel, kafkaLogLevel } from "./log-level";
 
 const logger = getLogger("ingest:kafka");
 
@@ -123,11 +123,15 @@ export async function iamTokenProvider(
   };
 }
 
-/** librdkafka's log lines, at the level log-level.ts gives them. */
-function confluentLogger(): Confluent.Logger {
+/**
+ * librdkafka's log lines, at the level log-level.ts gives them. `watch` sees every line first: a
+ * consumer reads its own lines for a fatal error.
+ */
+export function confluentLogger(watch?: (line: ConfluentLogLine) => void): Confluent.Logger {
   const write =
-    (level: "error" | "warn" | "info" | "debug") =>
+    (level: ConfluentLogLine["level"]) =>
     (message: string, extra?: { fac?: string; name?: string }) => {
+      watch?.({ level, message });
       const mapped = confluentLogLevel({ level, message });
       if (mapped === "silent") return;
       logger[mapped]({ facility: extra?.fac, client: extra?.name }, message);
