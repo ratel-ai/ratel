@@ -7,11 +7,17 @@ import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { GROUP_COLOR, GROUP_SHORT, GROUP_STROKE } from "@/components/console/hallucinations/copy";
+import {
+  GROUP_COLOR,
+  GROUP_FILL,
+  GROUP_SHORT,
+  GROUP_STROKE,
+} from "@/components/console/hallucinations/copy";
 import { RING_SIZE, RingArc, RingTrack, ringArcs } from "@/components/console/health/v2/ring";
 import { percent, plural } from "@/components/console/sentiment/copy";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import type { HallucinationGroup } from "@/lib/readings/trace-signals/hallucinations/kinds";
+import { KIND_RIBBON_GEOMETRY, kindRibbons } from "@/lib/views/health/hallucinations/kind-ribbons";
 import type {
   GroupView,
   HallucinationsLinks,
@@ -259,47 +265,91 @@ function GroupCells({ group, open }: { group: GroupView; open: boolean }) {
 }
 
 /**
- * An open group's kinds, branching off its row: one arrow to each kind, with
- * its occurrences and its share of every hallucination. A kind narrows the
- * table to itself; the active one widens back to its group. Where the
- * section is too narrow for both side by side, the branch sits under the row.
+ * An open group's kinds, branching off its row: a ribbon to each kind, as
+ * thick as its share of the group (the ribbons of Intents › Flows), with the
+ * kind's occurrences and its share of every hallucination. Pointing at a kind
+ * lights its ribbon. A kind narrows the table to itself; the active one widens
+ * back to its group. Where the section is too narrow for both side by side,
+ * the branch sits under the row and its ribbons leave from the top.
  */
 function Kinds({ group }: { group: GroupView }) {
-  const several = group.kinds.length > 1;
+  const [pointed, setPointed] = useState<string | null>(null);
+  const lit = pointed ?? group.kinds.find((kind) => kind.active)?.kind ?? null;
+  const counts = group.kinds.map((kind) => kind.occurrences);
   return (
     <div
       className="flex min-w-0 items-center transition-[opacity,translate] duration-200 ease-out @max-5xl:max-w-md @max-5xl:pl-4 motion-reduce:transition-none starting:-translate-x-2 starting:opacity-0"
       data-hallucination-kinds={group.group}
     >
-      {/* From the row to the branch. */}
-      <span aria-hidden className="h-px w-4 shrink-0 bg-line-strong @max-5xl:hidden" />
+      <Ribbons
+        group={group}
+        lit={lit}
+        drawing={kindRibbons(counts, "side")}
+        className="@max-5xl:hidden"
+      />
+      <Ribbons
+        group={group}
+        lit={lit}
+        drawing={kindRibbons(counts, "under")}
+        className="@5xl:hidden"
+      />
       <ul
         aria-label={`Kinds of ${group.label}`}
         className={cn("flex min-w-0 flex-col @max-5xl:flex-1", SELECTION_SCOPE)}
       >
-        {group.kinds.map((kind, index) => (
-          <li key={kind.kind} className="relative flex min-w-0 items-center py-0.5">
-            {/* The branch's spine, from the first kind's arrow to the last one's. */}
-            {several ? (
-              <span
-                aria-hidden
-                className={cn(
-                  "absolute left-0 w-px bg-line-strong",
-                  index === 0
-                    ? "top-1/2 bottom-0"
-                    : index === group.kinds.length - 1
-                      ? "top-0 bottom-1/2"
-                      : "inset-y-0",
-                )}
-              />
-            ) : null}
-            <span aria-hidden className="h-px w-4 shrink-0 bg-line-strong" />
-            <ChevronRight aria-hidden className="-ml-2 size-3 shrink-0 text-fg-subtle" />
+        {group.kinds.map((kind) => (
+          <li
+            key={kind.kind}
+            className="flex min-w-0 items-center"
+            style={{ height: KIND_RIBBON_GEOMETRY.rowHeight }}
+            onMouseEnter={() => setPointed(kind.kind)}
+            onMouseLeave={() => setPointed(null)}
+            onFocus={() => setPointed(kind.kind)}
+            onBlur={() => setPointed(null)}
+          >
             <KindChoice kind={kind} />
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+function Ribbons({
+  group,
+  lit,
+  drawing,
+  className,
+}: {
+  group: GroupView;
+  lit: string | null;
+  drawing: ReturnType<typeof kindRibbons>;
+  className: string;
+}) {
+  return (
+    <svg
+      aria-hidden
+      width={drawing.width}
+      height={drawing.height}
+      className={cn("shrink-0 overflow-visible", className)}
+      data-hallucination-ribbons={group.group}
+    >
+      {drawing.ribbons.map((ribbon, index) => {
+        const kind = group.kinds[index]!.kind;
+        return (
+          <path
+            key={kind}
+            d={ribbon.path}
+            data-hallucination-ribbon={kind}
+            className={cn(
+              "transition-opacity duration-120 motion-reduce:transition-none",
+              GROUP_FILL[group.group],
+              lit === null ? "opacity-40" : lit === kind ? "opacity-80" : "opacity-15",
+            )}
+          />
+        );
+      })}
+    </svg>
   );
 }
 
@@ -311,7 +361,7 @@ function KindChoice({ kind }: { kind: KindView }) {
         scroll={false}
         aria-current={kind.active ? "true" : undefined}
         className={cn(
-          "ml-1 grid min-w-0 grid-cols-[minmax(0,1fr)_3rem_3rem] items-center gap-3 rounded-md px-2 py-1 text-ui transition-colors duration-120 @max-5xl:flex-1 @5xl:w-[22rem]",
+          "grid min-w-0 grid-cols-[minmax(0,1fr)_3rem_3rem] items-center gap-3 rounded-md px-2 py-1 text-ui transition-colors duration-120 @max-5xl:flex-1 @5xl:w-[22rem]",
           FOCUS,
           kind.active ? "bg-selected font-medium" : "hover:bg-hover",
           selectionLink(kind.active),
@@ -319,7 +369,7 @@ function KindChoice({ kind }: { kind: KindView }) {
         data-hallucination-kind-choice={kind.kind}
       >
         <LinkPending reach="region" />
-        <span className="text-fg">{kind.label}</span>
+        <span className="truncate text-fg">{kind.label}</span>
         <span className="text-right text-fg tabular-nums">{formatCount(kind.occurrences)}</span>
         <span className="text-right text-fg-muted tabular-nums">{percent(kind.share)}</span>
       </Link>
