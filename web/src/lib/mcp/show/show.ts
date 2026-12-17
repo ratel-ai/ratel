@@ -2,7 +2,8 @@
  * PROTOTYPE (branch claude/mcp-show-prototype): the `show` tool, one MCP Apps card made of blocks.
  *
  * Each block names data that Ratel reads itself, through the operation that already reads it
- * (query_monitoring for a metric or RQL, get_run_summary, get_agent_health, get_dashboard), called
+ * (query_monitoring for a metric or RQL, get_run_summary, get_agent_health, get_dashboard,
+ * list_agent_cards), called
  * through dispatch with the caller's own credential: the same scope, flag and access checks. No
  * block carries a value written by the agent.
  *
@@ -10,8 +11,8 @@
  * blocks, normalized to a few shapes, from `_meta["sh.ratel/view"]`.
  */
 import { z } from "zod";
-import type { DispatchResult } from "@/lib/mcp/dispatch";
 import { MAX_SQL_TEXT, QUERY_VERSION } from "@/lib/contracts/query";
+import type { DispatchResult } from "@/lib/mcp/dispatch";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import { formatMetric } from "@/lib/views/dashboards/chart-model";
 import { traceHref } from "@/lib/views/scorers/paths";
@@ -20,8 +21,8 @@ export const SHOW_TOOL = "show";
 export const SHOW_TITLE = "Show a card";
 
 export const SHOW_DESCRIPTION = `Shows the person a small Ratel card in the chat, made of 1 to 4 blocks. Call it once you have the answer, at the point of your reply where the person should see it; each call draws one card. Several small calls between your sentences are better than one big card, and most answers need no card. Never call it for a step of your own investigation.
-Each block names data that Ratel reads itself: a query (the same object query_monitoring takes, or {"kind":"sql","text":RQL} as run_rql), a run, an agent's health, a saved dashboard. The card shows only figures Ratel computed; a figure you derived goes in your sentence. The result lists the figures the card shows: explain them, do not repeat them.
-Blocks: number (one figure; compare:"previous" adds the change on the window before), chart (spark: a line and its last value; line or bar), table (5 rows at most), run (status, totals, its steps; Replay opens full screen), health (score and top issues), dashboard (alone in its card: its first figures; the grid opens full screen).`;
+Each block names data that Ratel reads itself: a query (the same object query_monitoring takes, or {"kind":"sql","text":RQL} as run_rql), a run, an agent's health, a saved dashboard, the agent's open cards. The card shows only figures Ratel computed; a figure you derived goes in your sentence. The result lists the figures the card shows: explain them, do not repeat them.
+Blocks: number (one figure; compare:"previous" adds the change on the window before), chart (spark: a line and its last value; line or bar), table (5 rows at most), run (status, totals, its steps; Replay opens full screen), health (score and top issues), dashboard (alone in its card: its first figures; the grid opens full screen), cards (the open Needs you cards, 3 at most: the person accepts, dismisses or defers each one in the card, as on the Overview).`;
 
 const timeParam = z.string().max(40).optional().describe("ISO 8601. Default: the query's window.");
 const titleParam = z.string().max(60).optional();
@@ -66,6 +67,16 @@ const dashboardBlock = z.strictObject({
   kind: z.literal("dashboard"),
   dashboardId: z.string().min(1).max(64).describe("A saved dashboard, from list_dashboards."),
 });
+const cardsBlock = z.strictObject({
+  kind: z.literal("cards"),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(3)
+    .optional()
+    .describe("How many open cards to show, the most urgent first. Default 3."),
+});
 
 export const blockSchema = z.discriminatedUnion("kind", [
   numberBlock,
@@ -74,10 +85,18 @@ export const blockSchema = z.discriminatedUnion("kind", [
   runBlock,
   healthBlock,
   dashboardBlock,
+  cardsBlock,
 ]);
 export type Block = z.infer<typeof blockSchema>;
 
-const TALL: ReadonlySet<Block["kind"]> = new Set(["chart", "table", "run", "health", "dashboard"]);
+const TALL: ReadonlySet<Block["kind"]> = new Set([
+  "chart",
+  "table",
+  "run",
+  "health",
+  "dashboard",
+  "cards",
+]);
 
 export const showParams = z.object({
   projectId: z.string().optional().describe("Default: the project of the credential."),
@@ -130,7 +149,14 @@ export interface ConsoleWidget {
 }
 
 export type ShownBlock =
-  | { kind: "number"; title: string; items: NumberItem[]; href?: string; source: string; console?: ConsoleWidget }
+  | {
+      kind: "number";
+      title: string;
+      items: NumberItem[];
+      href?: string;
+      source: string;
+      console?: ConsoleWidget;
+    }
   | {
       kind: "chart";
       title: string;
@@ -195,7 +221,20 @@ export type ShownBlock =
       source: string;
       /** get_dashboard's own view model, which the side panel draws as the console does. */
       console?: Record<string, unknown>;
-    };
+    }
+  | ShownCards;
+
+/**
+ * The open Needs you cards, as list_agent_cards gives them (cardDto): the view draws each with the
+ * console's AgentCard and acts on it through resolve_agent_card.
+ */
+export type ShownCards = {
+  kind: "cards";
+  cards: Record<string, unknown>[];
+  more: number;
+  href: string;
+  source: string;
+};
 
 export interface ShowOutcome {
   /** The text the model reads first. */
@@ -259,7 +298,11 @@ interface MetricShape {
   unit: Unit | null;
   bucket: string;
   buckets: string[];
-  series: { groups: ({ value: string; label?: string } | string)[]; total: number | null; values: (number | null)[] }[];
+  series: {
+    groups: ({ value: string; label?: string } | string)[];
+    total: number | null;
+    values: (number | null)[];
+  }[];
 }
 interface SqlShape {
   kind: "sql";
@@ -281,7 +324,9 @@ export function shapeResult(
     const unit = metric.unit ?? "number";
     const name = (series: MetricShape["series"][number]) =>
       series.groups.length
-        ? series.groups.map((group) => (typeof group === "string" ? group : (group.label ?? group.value))).join(" · ")
+        ? series.groups
+            .map((group) => (typeof group === "string" ? group : (group.label ?? group.value)))
+            .join(" · ")
         : title;
     if (want === "number")
       return {
@@ -292,7 +337,9 @@ export function shapeResult(
             label: extra.label ?? title,
             value: metric.series[0]?.total ?? null,
             unit,
-            ...(metric.buckets.length > 2 && metric.series[0] ? { trend: metric.series[0].values } : {}),
+            ...(metric.buckets.length > 2 && metric.series[0]
+              ? { trend: metric.series[0].values }
+              : {}),
           },
         ],
         href: extra.href,
@@ -385,7 +432,8 @@ function queryTitle(given: string | undefined, data: Data): string {
 
 function sourceOf(query: Record<string, unknown>): string {
   if (query.kind === "sql") return "Ratel · RQL";
-  const measures = (query.measures as { measure?: string; aggregation?: string }[] | undefined) ?? [];
+  const measures =
+    (query.measures as { measure?: string; aggregation?: string }[] | undefined) ?? [];
   const first = measures[0];
   return first ? `Ratel · ${first.measure}, ${first.aggregation}` : `Ratel · ${String(query.kind)}`;
 }
@@ -411,7 +459,11 @@ function describe(block: ShownBlock): string | null {
   }
   if (block.kind === "table") {
     const rows = block.rows.map((row) =>
-      row.map((cell, index) => (typeof cell === "number" ? fmt(cell, block.columns[index].unit) : String(cell ?? "–"))).join(" | "),
+      row
+        .map((cell, index) =>
+          typeof cell === "number" ? fmt(cell, block.columns[index].unit) : String(cell ?? "–"),
+        )
+        .join(" | "),
     );
     return `${block.columns.map((column) => column.name).join(" | ")}; ${rows.join("; ")}${block.more ? `; ${block.more} more rows` : ""}.`;
   }
@@ -429,7 +481,13 @@ async function resolveQueryBlock(
   const sql = query.kind === "sql";
   const window = windowOf(block, sql, now);
   const chart =
-    block.kind === "number" ? "number" : block.kind === "table" ? "table" : block.chart === "bar" ? "bar" : "line";
+    block.kind === "number"
+      ? "number"
+      : block.kind === "table"
+        ? "table"
+        : block.chart === "bar"
+          ? "bar"
+          : "line";
   const args = { query, chart, since: iso(window.since), until: iso(window.until) };
   const answer = await call("query_monitoring", args);
   const data = ok(index, answer);
@@ -577,7 +635,9 @@ async function resolveHealth(
       ? { value: view.score.value, band: view.score.band, change: view.score.change ?? null }
       : null,
     line: view?.line ?? "",
-    issues: rows.slice(0, 3).map(({ title, about, points, tone }) => ({ title, about, points, tone })),
+    issues: rows
+      .slice(0, 3)
+      .map(({ title, about, points, tone }) => ({ title, about, points, tone })),
     more: Math.max(0, rows.length - 3),
     href: `/project/${encodeURIComponent(projectId)}/health?days=${String(data.windowDays ?? 30)}`,
     source: `Ratel · agent health, ${String(data.windowDays ?? 30)} days`,
@@ -652,6 +712,33 @@ async function resolveDashboard(
   };
 }
 
+/** The cards that ask for the person: open, with an action left (list_agent_cards orders them). */
+async function resolveCards(
+  index: number,
+  block: z.infer<typeof cardsBlock>,
+  call: CallOperation,
+  projectId: string,
+): Promise<{ block: ShownBlock; line: string }> {
+  const data = ok(index, await call("list_agent_cards", {}));
+  const open = ((data.cards as Data[] | undefined) ?? []).filter(
+    (card) => card.status === "open" && Array.isArray(card.actions) && card.actions.length > 0,
+  );
+  const limit = block.limit ?? 3;
+  const shown: ShownCards = {
+    kind: "cards",
+    cards: open.slice(0, limit),
+    more: Math.max(0, open.length - limit),
+    href: `/project/${encodeURIComponent(projectId)}`,
+    source: "Ratel · Needs you",
+  };
+  const titles = shown.cards.map((card) => String(card.title ?? ""));
+  const line =
+    open.length === 0
+      ? "No card needs the person now."
+      : `${open.length} ${open.length === 1 ? "card needs" : "cards need"} the person: ${titles.join("; ")}${shown.more ? `; and ${shown.more} more` : ""}. They can accept, dismiss or defer each one in the card.`;
+  return { block: shown, line };
+}
+
 /** Resolve every block, in order; the first one that fails fails the whole call. */
 export async function resolveShow(
   params: ShowParams,
@@ -672,6 +759,8 @@ export async function resolveShow(
           return resolveHealth(index, block, call, projectId);
         case "dashboard":
           return resolveDashboard(index, block, call);
+        case "cards":
+          return resolveCards(index, block, call, projectId);
       }
     }),
   );

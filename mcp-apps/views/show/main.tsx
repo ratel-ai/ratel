@@ -20,13 +20,25 @@ import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { DataTable } from "@ratel/design-system/data-table";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
-import { AnimatePresence, type AnimationPlaybackControls, animate, domMax, LayoutGroup, LazyMotion, MotionConfig, m, type Transition } from "motion/react";
-import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { matchUnits, placesOf, type UnitId } from "./morph";
-import { KIND_DOT } from "@/components/console/traces/kind";
+import { type AnimationPlaybackControls, animate, type Transition } from "motion";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  AgentCard,
+  type CardActInput,
+  type CardActResult,
+} from "@/components/console/agent/AgentCard";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
-import type { DashboardRange } from "@/lib/views/dashboards/links";
-import type { DashboardFilters, WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
+import { KIND_DOT } from "@/components/console/traces/kind";
+import type { ShownBlock, ShownCards } from "@/lib/mcp/show/show";
 import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import {
   formatCompact,
@@ -36,12 +48,15 @@ import {
   formatMoney,
   formatPercent,
 } from "@/lib/synthesis/traces/v2/format";
-import type { ShownBlock } from "@/lib/mcp/show/show";
+import type { DashboardRange } from "@/lib/views/dashboards/links";
+import type { DashboardFilters, WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
+import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { type RatelView, useRatelView } from "../../shell/bridge";
 import { mountView } from "../../shell/mount";
-import { Dashboard } from "../dashboard/dashboard";
 import type { ToolSuccess } from "../../shell/state";
+import { Dashboard } from "../dashboard/dashboard";
 import view from "./bindings";
+import { matchUnits, placesOf, type UnitId } from "./morph";
 
 type Unit = MetricUnit | "text";
 
@@ -72,12 +87,18 @@ function bucketLabel(start: string): string {
 
 /** The person asked the system for less motion: values and blocks swap at once. */
 function reducedMotion(): boolean {
-  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
+  );
 }
 
 const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 /** PROTOTYPE (harness ?slow=N): every timing of a change N times longer, to look at its frames. */
-const SLOW = typeof window === "undefined" ? 1 : Math.max(1, Number((window as { __RATEL_SLOW?: number }).__RATEL_SLOW ?? 1) || 1);
+const SLOW =
+  typeof window === "undefined"
+    ? 1
+    : Math.max(1, Number((window as { __RATEL_SLOW?: number }).__RATEL_SLOW ?? 1) || 1);
 /**
  * A change of a live card is read, not acted on: it arrives on its own, up to a poll after the
  * model's call, so it runs slower than a response to a click (~750 ms in all) and in an order the
@@ -98,6 +119,8 @@ const EXIT_MS = 200 * SLOW;
  * through while it passes.
  */
 const ENTER_AT = 0.3 * SLOW;
+/** In a crossfade the new units start as the old ones are half gone, so the card is never empty. */
+const CROSS_AT = 0.04 * SLOW;
 const ENTER: Transition = { duration: 0.38 * SLOW, ease: [0.23, 1, 0.32, 1] };
 /** Each new unit, row or stat after the first waits a little longer, less each time (not a metronome). */
 function stagger(at: number): number {
@@ -124,7 +147,9 @@ function useTweened(target: (number | null)[]): (number | null)[] {
   const key = target.join(",");
   useEffect(() => {
     const from = current.current;
-    const same = from.length === target.length && from.every((value, i) => (value === null) === (target[i] === null));
+    const same =
+      from.length === target.length &&
+      from.every((value, i) => (value === null) === (target[i] === null));
     if (!same || reducedMotion() || from.every((value, i) => value === target[i])) {
       current.current = target;
       setShown(target);
@@ -133,7 +158,9 @@ function useTweened(target: (number | null)[]): (number | null)[] {
     const run = animate(0, 1, {
       ...MOVE,
       onUpdate: (k) => {
-        const next = target.map((value, i) => (value === null ? null : (from[i] as number) + (value - (from[i] as number)) * k));
+        const next = target.map((value, i) =>
+          value === null ? null : (from[i] as number) + (value - (from[i] as number)) * k,
+        );
         current.current = next;
         setShown(next);
       },
@@ -160,7 +187,8 @@ function Digit({ digit, arrives, place }: { digit: number; arrives: boolean; pla
       // fade at its edges instead of showing a sliver of the next one.
       style={{
         clipPath: "inset(0 -0.15em)",
-        maskImage: "linear-gradient(to bottom, transparent, #000 0.2em, #000 calc(100% - 0.2em), transparent)",
+        maskImage:
+          "linear-gradient(to bottom, transparent, #000 0.2em, #000 calc(100% - 0.2em), transparent)",
         animation: arrives ? `ratel-place-in ${ROLL_MS * 0.6}ms ${EASE_OUT} both` : undefined,
       }}
     >
@@ -185,7 +213,15 @@ function Digit({ digit, arrives, place }: { digit: number; arrives: boolean; pla
  * stays in its place turns, a new place rises in, a place that goes leaves at once. `intro`: it
  * also rolls up from zeros when it appears (the figure a block leads with). Elsewhere, plain text.
  */
-function Roll({ value, unit, intro = false }: { value: number | null; unit: Unit; intro?: boolean }) {
+function Roll({
+  value,
+  unit,
+  intro = false,
+}: {
+  value: number | null;
+  unit: Unit;
+  intro?: boolean;
+}) {
   const live = useContext(LiveCard);
   const text = fmt(value, unit);
   const places = placesOf(text);
@@ -224,7 +260,11 @@ function Roll({ value, unit, intro = false }: { value: number | null; unit: Unit
             <span
               key={key}
               className="inline-block whitespace-pre"
-              style={arrives ? { animation: `ratel-place-in ${ROLL_MS * 0.6}ms ${EASE_OUT} both` } : undefined}
+              style={
+                arrives
+                  ? { animation: `ratel-place-in ${ROLL_MS * 0.6}ms ${EASE_OUT} both` }
+                  : undefined
+              }
             >
               {char}
             </span>
@@ -240,7 +280,17 @@ function Roll({ value, unit, intro = false }: { value: number | null; unit: Unit
  * place, both blurred a little in between, so the eye reads one change and not a flicker. `live`
  * overrides the card's (the card's own title sits outside its blocks). `wrap`: several lines.
  */
-function Swap({ text, className, live: forced, wrap = false }: { text: string; className?: string; live?: boolean; wrap?: boolean }) {
+function Swap({
+  text,
+  className,
+  live: forced,
+  wrap = false,
+}: {
+  text: string;
+  className?: string;
+  live?: boolean;
+  wrap?: boolean;
+}) {
   const inCard = useContext(LiveCard);
   const live = forced ?? inCard;
   const [old, setOld] = useState<{ text: string; at: number } | null>(null);
@@ -258,16 +308,31 @@ function Swap({ text, className, live: forced, wrap = false }: { text: string; c
   }, [text, live]);
   const fit = wrap ? undefined : "truncate";
   return (
-    <span className={cn(wrap ? "grid" : "inline-grid max-w-full", "min-w-0 [&>*]:col-start-1 [&>*]:row-start-1", className)}>
+    <span
+      className={cn(
+        wrap ? "grid" : "inline-grid max-w-full",
+        "min-w-0 [&>*]:col-start-1 [&>*]:row-start-1",
+        className,
+      )}
+    >
       {old ? (
-        <span key={`old-${old.at}`} aria-hidden className={fit} style={{ animation: `ratel-swap-out ${EXIT_MS}ms ${EASE_OUT} both` }}>
+        <span
+          key={`old-${old.at}`}
+          aria-hidden
+          className={fit}
+          style={{ animation: `ratel-swap-out ${EXIT_MS}ms ${EASE_OUT} both` }}
+        >
           {old.text}
         </span>
       ) : null}
       <span
         key={turn.current}
         className={fit}
-        style={old ? { animation: `ratel-swap-in ${SWAP_IN_MS}ms ${EASE_OUT} ${SWAP_GAP_MS}ms both` } : undefined}
+        style={
+          old
+            ? { animation: `ratel-swap-in ${SWAP_IN_MS}ms ${EASE_OUT} ${SWAP_GAP_MS}ms both` }
+            : undefined
+        }
       >
         {text}
       </span>
@@ -340,7 +405,10 @@ function BlockTitle({ children }: { children: string }) {
 type NumberItem = Extract<ShownBlock, { kind: "number" }>["items"][number];
 
 function changeOf(item: NumberItem): number | null {
-  return item.previous !== undefined && item.previous !== null && item.value !== null && item.previous !== 0
+  return item.previous !== undefined &&
+    item.previous !== null &&
+    item.value !== null &&
+    item.previous !== 0
     ? ((item.value - item.previous) / Math.abs(item.previous)) * 100
     : null;
 }
@@ -349,7 +417,7 @@ function statOf(item: NumberItem, bare?: boolean, tweened?: number | null): Stat
   const exact = changeOf(item);
   const change = exact === null ? null : Math.round(tweened ?? exact);
   return {
-    label: bare ? "" : item.label,
+    label: bare ? "" : item.label.charAt(0).toUpperCase() + item.label.slice(1).replace(/_/g, " "),
     value: <Roll value={item.value} unit={item.unit} intro />,
     ...(item.trend && item.trend.length > 2
       ? { trend: <Line values={item.trend} height={28} color="var(--ds-chart-1)" /> }
@@ -370,7 +438,8 @@ function statOf(item: NumberItem, bare?: boolean, tweened?: number | null): Stat
 /** A row's stats by their label (StatRow keys them the same way), and where each one is. */
 function cellsOf(box: Element): Map<string, HTMLElement> {
   const cells = new Map<string, HTMLElement>();
-  for (const cell of box.querySelectorAll<HTMLElement>("dl > div")) cells.set(cell.querySelector("dt")?.textContent ?? "", cell);
+  for (const cell of box.querySelectorAll<HTMLElement>("dl > div"))
+    cells.set(cell.querySelector("dt")?.textContent ?? "", cell);
   return cells;
 }
 
@@ -380,9 +449,16 @@ function cellsOf(box: Element): Map<string, HTMLElement> {
  * once the rest has mostly moved (its figure rolling up from zeros); a copy of one that left fades
  * where it was. A newer version stops them where they are and starts from there.
  */
-function useStatMotion(box: React.RefObject<HTMLDivElement | null>, signature: string, live: boolean) {
+function useStatMotion(
+  box: React.RefObject<HTMLDivElement | null>,
+  signature: string,
+  live: boolean,
+) {
   const measured = useRef<string | null>(null);
-  const shot = useRef<Map<string, { x: number; y: number; width: number; height: number; copy: HTMLElement }> | null>(null);
+  const shot = useRef<Map<
+    string,
+    { x: number; y: number; width: number; height: number; copy: HTMLElement }
+  > | null>(null);
   const running = useRef<AnimationPlaybackControls[]>([]);
   const ghosts = useRef<HTMLElement[]>([]);
   if (live && box.current && measured.current !== null && measured.current !== signature) {
@@ -391,7 +467,16 @@ function useStatMotion(box: React.RefObject<HTMLDivElement | null>, signature: s
       [...cellsOf(box.current)].map(([label, cell]) => {
         const at = cell.getBoundingClientRect();
         const copy = cell.cloneNode(true) as HTMLElement;
-        return [label, { x: at.left - base.left, y: at.top - base.top, width: at.width, height: at.height, copy }];
+        return [
+          label,
+          {
+            x: at.left - base.left,
+            y: at.top - base.top,
+            width: at.width,
+            height: at.height,
+            copy,
+          },
+        ];
       }),
     );
   }
@@ -425,7 +510,8 @@ function useStatMotion(box: React.RefObject<HTMLDivElement | null>, signature: s
       const at = cell.getBoundingClientRect();
       const dx = was.x - (at.left - base.left);
       const dy = was.y - (at.top - base.top);
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) running.current.push(animate(cell, { x: [dx, 0], y: [dy, 0] }, MOVE));
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5)
+        running.current.push(animate(cell, { x: [dx, 0], y: [dy, 0] }, MOVE));
     }
     for (const [label, was] of before) {
       if (now.has(label)) continue;
@@ -464,12 +550,19 @@ function Numbers({ items, bare }: { items: NumberItem[]; bare?: boolean }) {
   // The change badge counts with its figure.
   const changes = useTweened(items.map(changeOf));
   useStatMotion(box, items.map((item) => item.label).join("\u0000"), live);
-  const wide = ["", "", "@min-[420px]:grid-cols-2", "@min-[480px]:grid-cols-3", "@min-[560px]:grid-cols-4"][items.length] ?? "";
+  const wide =
+    ["", "", "@min-[420px]:grid-cols-2", "@min-[480px]:grid-cols-3", "@min-[560px]:grid-cols-4"][
+      items.length
+    ] ?? "";
   return (
     <div ref={box} className="relative">
       <StatRow
         stats={items.map((item, at) => statOf(item, bare && items.length === 1, changes[at]))}
-        className={cn(items.length === 1 && "grid-cols-1", wide, "@min-[420px]:[&>*:last-child:nth-child(odd)]:col-span-1")}
+        className={cn(
+          items.length === 1 && "grid-cols-1",
+          wide,
+          "@min-[420px]:[&>*:last-child:nth-child(odd)]:col-span-1",
+        )}
       />
     </div>
   );
@@ -502,7 +595,13 @@ function Spark({ block }: { block: ChartBlock }) {
 }
 
 /** The console's own widget (WidgetBody, as a dashboard draws it), when the server sent one. */
-function ConsoleBody({ block, height }: { block: Extract<ShownBlock, { kind: "chart" | "table" }>; height?: number }) {
+function ConsoleBody({
+  block,
+  height,
+}: {
+  block: Extract<ShownBlock, { kind: "chart" | "table" }>;
+  height?: number;
+}) {
   const widget = block.console;
   if (!widget) return null;
   return (
@@ -520,7 +619,17 @@ function ConsoleBody({ block, height }: { block: Extract<ShownBlock, { kind: "ch
   );
 }
 
-function Line({ values: target, height, color, max }: { values: (number | null)[]; height: number; color: string; max?: number }) {
+function Line({
+  values: target,
+  height,
+  color,
+  max,
+}: {
+  values: (number | null)[];
+  height: number;
+  color: string;
+  max?: number;
+}) {
   // The line and its scale move together to the new values.
   const tweened = useTweened([...target, max ?? Math.max(0, ...target.map((value) => value ?? 0))]);
   const values = tweened.slice(0, -1);
@@ -528,12 +637,18 @@ function Line({ values: target, height, color, max }: { values: (number | null)[
   const n = Math.max(1, values.length - 1);
   const points = values
     .map((value, index) =>
-      value === null ? null : `${(index / n) * 100},${height - (top > 0 ? (value / top) * (height - 2) : 0) - 1}`,
+      value === null
+        ? null
+        : `${(index / n) * 100},${height - (top > 0 ? (value / top) * (height - 2) : 0) - 1}`,
     )
     .filter(Boolean)
     .join(" ");
   // Values that cannot move to the new ones (another number of buckets): a crossfade of the lines.
-  const drawn = useRef<{ length: number; points: string; generation: number }>({ length: target.length, points, generation: 0 });
+  const drawn = useRef<{ length: number; points: string; generation: number }>({
+    length: target.length,
+    points,
+    generation: 0,
+  });
   const swap = drawn.current.length !== target.length;
   const ghost = swap ? drawn.current.points : null;
   const generation = drawn.current.generation + (swap ? 1 : 0);
@@ -548,7 +663,13 @@ function Line({ values: target, height, color, max }: { values: (number | null)[
     return () => clearTimeout(timer);
   }, [generation]);
   return (
-    <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="block w-full overflow-visible" style={{ height }} aria-hidden>
+    <svg
+      viewBox={`0 0 100 ${height}`}
+      preserveAspectRatio="none"
+      className="block w-full overflow-visible"
+      style={{ height }}
+      aria-hidden
+    >
       {fading ? (
         <polyline
           key={`ghost-${fading.generation}`}
@@ -567,7 +688,11 @@ function Line({ values: target, height, color, max }: { values: (number | null)[
         strokeWidth={1.5}
         vectorEffect="non-scaling-stroke"
         points={points}
-        style={generation > 0 ? { animation: `ratel-change-in ${TWEEN_MS}ms ${EASE_OUT} both` } : undefined}
+        style={
+          generation > 0
+            ? { animation: `ratel-change-in ${TWEEN_MS}ms ${EASE_OUT} both` }
+            : undefined
+        }
       />
     </svg>
   );
@@ -612,7 +737,12 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
             <div className="relative" style={{ height: height - 16 }}>
               {block.series.map((series, index) => (
                 <div key={index} className="absolute inset-0">
-                  <Line values={series.values} height={height - 16} color={SERIES_COLORS[index]} max={max} />
+                  <Line
+                    values={series.values}
+                    height={height - 16}
+                    color={SERIES_COLORS[index]}
+                    max={max}
+                  />
                 </div>
               ))}
             </div>
@@ -625,7 +755,12 @@ function Chart({ block, height = 120 }: { block: ChartBlock; height?: number }) 
               className="absolute whitespace-nowrap"
               style={{
                 left: `${(index / Math.max(1, block.buckets.length - 1)) * 100}%`,
-                transform: index === 0 ? "none" : index === block.buckets.length - 1 ? "translateX(-100%)" : "translateX(-50%)",
+                transform:
+                  index === 0
+                    ? "none"
+                    : index === block.buckets.length - 1
+                      ? "translateX(-100%)"
+                      : "translateX(-50%)",
               }}
             >
               <Swap text={bucketLabel(block.buckets[index] ?? "")} />
@@ -668,7 +803,11 @@ interface TableShot {
  * has mostly moved, and a copy of the old table, with only the rows that left, fades out over it.
  * A newer version stops them where they are and starts from there.
  */
-function useRowMotion(box: React.RefObject<HTMLDivElement | null>, signature: string, live: boolean) {
+function useRowMotion(
+  box: React.RefObject<HTMLDivElement | null>,
+  signature: string,
+  live: boolean,
+) {
   const measured = useRef<string | null>(null);
   const shot = useRef<TableShot | null>(null);
   const running = useRef<AnimationPlaybackControls[]>([]);
@@ -703,18 +842,21 @@ function useRowMotion(box: React.RefObject<HTMLDivElement | null>, signature: st
     let fresh = 0;
     for (const [name, { row, y }] of now) {
       const was = before.rows.get(name);
-      if (was === undefined)
-        {
+      if (was === undefined) {
         // Hidden until its turn: an animation's delay does not hold its first frame.
         row.style.opacity = "0";
-        running.current.push(animate(row, { opacity: [0, 1] }, { ...ENTER, delay: ENTER_AT + stagger(fresh++) * 0.5 }));
-      }
-      else if (Math.abs(was - y) > 0.5) running.current.push(animate(row, { y: [was - y, 0] }, MOVE));
+        running.current.push(
+          animate(row, { opacity: [0, 1] }, { ...ENTER, delay: ENTER_AT + stagger(fresh++) * 0.5 }),
+        );
+      } else if (Math.abs(was - y) > 0.5)
+        running.current.push(animate(row, { y: [was - y, 0] }, MOVE));
     }
     const header = shown.tHead?.textContent ?? "";
     if (header !== before.header && shown.tHead) {
       shown.tHead.style.opacity = "0";
-      running.current.push(animate(shown.tHead, { opacity: [0, 1] }, { ...ENTER, delay: ENTER_AT }));
+      running.current.push(
+        animate(shown.tHead, { opacity: [0, 1] }, { ...ENTER, delay: ENTER_AT }),
+      );
     }
     const gone = [...before.rows.keys()].some((name) => !now.has(name));
     if (!gone && header === before.header) return;
@@ -722,7 +864,15 @@ function useRowMotion(box: React.RefObject<HTMLDivElement | null>, signature: st
     const copy = before.copy;
     for (const [name, { row }] of rowsOf(copy)) if (now.has(name)) row.style.visibility = "hidden";
     if (header === before.header && copy.tHead) copy.tHead.style.visibility = "hidden";
-    Object.assign(copy.style, { position: "absolute", top: `${before.top}px`, left: `${before.left}px`, width: `${shown.offsetWidth}px`, margin: "0", pointerEvents: "none", zIndex: "-1" });
+    Object.assign(copy.style, {
+      position: "absolute",
+      top: `${before.top}px`,
+      left: `${before.left}px`,
+      width: `${shown.offsetWidth}px`,
+      margin: "0",
+      pointerEvents: "none",
+      zIndex: "-1",
+    });
     copy.setAttribute("aria-hidden", "true");
     copy.inert = true;
     box.current.appendChild(copy);
@@ -753,7 +903,11 @@ function Table({ block, onMore }: { block: TableBlock; onMore?: () => void }) {
     seen.set(name, n + 1);
     return { index, cells, key: n ? `${name}#${n}` : name };
   });
-  useRowMotion(box, `${block.columns.map((column) => column.name).join("|")}\u0000${rows.map((row) => row.key).join("|")}`, live);
+  useRowMotion(
+    box,
+    `${block.columns.map((column) => column.name).join("|")}\u0000${rows.map((row) => row.key).join("|")}`,
+    live,
+  );
   return (
     <div ref={box} className="relative isolate">
       <DataTable
@@ -767,9 +921,13 @@ function Table({ block, onMore }: { block: TableBlock; onMore?: () => void }) {
           align: column.unit === "text" ? ("left" as const) : ("right" as const),
           cell: ({ cells }: { cells: (typeof block.rows)[number] }) => {
             const cell = cells[at];
-            return column.unit === "text"
-              ? <Swap text={String(cell ?? "–")} />
-              : <span className="tabular-nums"><Roll value={cell === null ? null : Number(cell)} unit={column.unit} /></span>;
+            return column.unit === "text" ? (
+              <Swap text={String(cell ?? "–")} />
+            ) : (
+              <span className="tabular-nums">
+                <Roll value={cell === null ? null : Number(cell)} unit={column.unit} />
+              </span>
+            );
           },
         }))}
       />
@@ -785,7 +943,14 @@ function Table({ block, onMore }: { block: TableBlock; onMore?: () => void }) {
 type RunBlock = Extract<ShownBlock, { kind: "run" }>;
 
 /** get_run_summary's kinds, in the console's words (StepKind). */
-const STEP_KIND: Record<string, keyof typeof KIND_DOT> = { llm: "model", model: "model", tool: "tool", search: "search", agent: "agent", decision: "decision" };
+const STEP_KIND: Record<string, keyof typeof KIND_DOT> = {
+  llm: "model",
+  model: "model",
+  tool: "tool",
+  search: "search",
+  agent: "agent",
+  decision: "decision",
+};
 
 /** The console's colour for a step (components/console/traces/kind.ts): one per kind, danger when it failed. */
 function stepClass(step: RunBlock["steps"][number]): string {
@@ -816,24 +981,42 @@ function statusTone(status: string): string {
   return "text-fg";
 }
 
-function Run({ block, onReplay, titled = true }: { block: RunBlock; onReplay?: () => void; titled?: boolean }) {
+function Run({
+  block,
+  onReplay,
+  titled = true,
+}: {
+  block: RunBlock;
+  onReplay?: () => void;
+  titled?: boolean;
+}) {
   return (
     <div>
       <div className={cn("mb-1 flex items-baseline justify-between gap-2", !titled && "hidden")}>
         <div className="min-w-0 truncate text-sm font-medium text-fg">{block.title}</div>
         <div className="shrink-0 text-xs text-fg-subtle">
-          {block.startedAt ? new Date(block.startedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : ""}
+          {block.startedAt
+            ? new Date(block.startedAt).toLocaleString("en-US", {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })
+            : ""}
         </div>
       </div>
       <div className="grid grid-cols-4 gap-2">
         <div className="text-xs text-fg-subtle">
-          Status<div className={cn("text-sm font-medium capitalize", statusTone(block.status))}>{block.status}</div>
+          Status
+          <div className={cn("text-sm font-medium capitalize", statusTone(block.status))}>
+            {block.status}
+          </div>
         </div>
         <div className="text-xs text-fg-subtle">
-          Duration<div className="text-sm text-fg tabular-nums">{fmt(block.totals.durationMs, "ms")}</div>
+          Duration
+          <div className="text-sm text-fg tabular-nums">{fmt(block.totals.durationMs, "ms")}</div>
         </div>
         <div className="text-xs text-fg-subtle">
-          Tokens<div className="text-sm text-fg tabular-nums">{fmt(block.totals.tokens, "tokens")}</div>
+          Tokens
+          <div className="text-sm text-fg tabular-nums">{fmt(block.totals.tokens, "tokens")}</div>
         </div>
         <div className="text-xs text-fg-subtle">
           Cost<div className="text-sm text-fg tabular-nums">{fmt(block.totals.costUsd, "usd")}</div>
@@ -857,7 +1040,10 @@ function Waterfall({ block }: { block: RunBlock }) {
   return (
     <div className="flex flex-col gap-1">
       {block.steps.map((step, index) => (
-        <div key={index} className="grid h-7 grid-cols-[minmax(0,40%)_minmax(0,1fr)_4rem] items-center gap-3 text-ui">
+        <div
+          key={index}
+          className="grid h-7 grid-cols-[minmax(0,40%)_minmax(0,1fr)_4rem] items-center gap-3 text-ui"
+        >
           <span className="flex min-w-0 items-center gap-2">
             <span className={cn("size-1.5 shrink-0 rounded-full", stepClass(step))} />
             <span className="shrink-0 text-fg-subtle">{STEP_KIND[step.kind] ?? step.kind}</span>
@@ -866,17 +1052,24 @@ function Waterfall({ block }: { block: RunBlock }) {
           </span>
           <span className="relative h-full">
             <span
-              className={cn("absolute top-1/2 h-1.5 -translate-y-1/2 rounded-[2px] opacity-80", stepClass(step))}
+              className={cn(
+                "absolute top-1/2 h-1.5 -translate-y-1/2 rounded-[2px] opacity-80",
+                stepClass(step),
+              )}
               style={{
                 left: `${(step.offsetMs / end) * 100}%`,
                 width: `max(2px, ${(step.durationMs / end) * 100}%)`,
               }}
             />
           </span>
-          <span className="text-right text-fg-muted tabular-nums">{fmt(step.durationMs, "ms")}</span>
+          <span className="text-right text-fg-muted tabular-nums">
+            {fmt(step.durationMs, "ms")}
+          </span>
         </div>
       ))}
-      {block.hiddenSteps > 0 ? <div className="text-xs text-fg-subtle">{block.hiddenSteps} more steps in Ratel</div> : null}
+      {block.hiddenSteps > 0 ? (
+        <div className="text-xs text-fg-subtle">{block.hiddenSteps} more steps in Ratel</div>
+      ) : null}
     </div>
   );
 }
@@ -902,12 +1095,17 @@ function Health({ block, onAsk }: { block: HealthBlock; onAsk: (title: string) =
       </div>
       <ul className="mt-2 @min-[520px]:mt-0 @min-[520px]:[&>li:first-child]:border-t-0">
         {block.issues.map((issue, index) => (
-          <li key={index} className="flex h-8 items-center justify-between gap-2 border-t border-line text-ui">
+          <li
+            key={index}
+            className="flex h-8 items-center justify-between gap-2 border-t border-line text-ui"
+          >
             <span className="flex min-w-0 text-fg">
               <Swap text={issue.about ? `${issue.title} · ${issue.about}` : issue.title} />
             </span>
             <span className="flex shrink-0 items-center gap-2">
-              {issue.points ? <span className="text-fg-subtle tabular-nums">+{issue.points}&nbsp;pts</span> : null}
+              {issue.points ? (
+                <span className="text-fg-subtle tabular-nums">+{issue.points}&nbsp;pts</span>
+              ) : null}
               <Button variant="ghost" size="sm" onClick={() => onAsk(issue.title)}>
                 Ask to fix
               </Button>
@@ -921,7 +1119,15 @@ function Health({ block, onAsk }: { block: HealthBlock; onAsk: (title: string) =
 
 type DashboardBlock = Extract<ShownBlock, { kind: "dashboard" }>;
 
-function DashboardInline({ block, onOpen, label = "Open the dashboard" }: { block: DashboardBlock; onOpen: () => void; label?: string }) {
+function DashboardInline({
+  block,
+  onOpen,
+  label = "Open the dashboard",
+}: {
+  block: DashboardBlock;
+  onOpen: () => void;
+  label?: string;
+}) {
   return (
     <div>
       <div className="mb-2 text-sm">
@@ -956,12 +1162,23 @@ function DashboardGrid({ block }: { block: DashboardBlock }) {
   );
 }
 
-function BlockBody({ block, inGrid, ratel, onFull }: { block: ShownBlock | { kind: "text"; title: string; text: string }; inGrid?: boolean; ratel?: RatelView; onFull?: (index: number) => void }) {
+function BlockBody({
+  block,
+  inGrid,
+  ratel,
+  onFull,
+}: {
+  block: ShownBlock | { kind: "text"; title: string; text: string };
+  inGrid?: boolean;
+  ratel?: RatelView;
+  onFull?: (index: number) => void;
+}) {
   switch (block.kind) {
     case "number":
       return <Numbers items={block.items} bare={inGrid} />;
     case "chart":
-      if (block.chart !== "spark" && block.console) return <ConsoleBody block={block} height={inGrid ? undefined : 150} />;
+      if (block.chart !== "spark" && block.console)
+        return <ConsoleBody block={block} height={inGrid ? undefined : 150} />;
       return <Chart block={block} height={inGrid ? 140 : block.chart === "spark" ? 36 : 120} />;
     case "table":
       if (block.console) return <ConsoleBody block={block} />;
@@ -980,7 +1197,14 @@ function BlockBody({ block, inGrid, ratel, onFull }: { block: ShownBlock | { kin
 // ------------------------------------------------------------------ card
 
 /** Inline height of each block's skeleton, from its kind alone (the arguments arrive before the data). */
-const SKELETON: Record<string, number> = { number: 52, chart: 140, table: 150, run: 104, health: 150, dashboard: 110 };
+const SKELETON: Record<string, number> = {
+  number: 52,
+  chart: 140,
+  table: 150,
+  run: 104,
+  health: 150,
+  dashboard: 110,
+};
 
 function Skeleton({ blocks }: { blocks: { kind?: string; chart?: string }[] }) {
   return (
@@ -989,7 +1213,12 @@ function Skeleton({ blocks }: { blocks: { kind?: string; chart?: string }[] }) {
         <div
           key={index}
           className="animate-pulse rounded-md bg-[var(--ds-hover)]"
-          style={{ height: block.kind === "chart" && block.chart === "spark" ? 36 : (SKELETON[block.kind ?? ""] ?? 60) }}
+          style={{
+            height:
+              block.kind === "chart" && block.chart === "spark"
+                ? 36
+                : (SKELETON[block.kind ?? ""] ?? 60),
+          }}
         />
       ))}
     </div>
@@ -1004,6 +1233,8 @@ function footerOf(block: ShownBlock): { source: string; href?: string; label: st
       return { source: block.source, href: block.href, label: "Open in Ratel" };
     case "health":
       return { source: block.source, href: block.href, label: "Agent health" };
+    case "cards":
+      return { source: block.source, href: block.href, label: "Open in Ratel" };
     default:
       return { source: block.source, href: block.href, label: "Open in Explore" };
   }
@@ -1030,7 +1261,9 @@ function statsOf(block: ShownBlock): NumberItem[] | null {
   return null;
 }
 
-type Unit2 = { kind: "stats"; items: NumberItem[]; title: string | null } | { kind: "block"; block: ShownBlock; index: number };
+type Unit2 =
+  | { kind: "stats"; items: NumberItem[]; title: string | null }
+  | { kind: "block"; block: ShownBlock; index: number };
 
 /** Consecutive key numbers become one row of up to four stats; every other block stays itself. */
 function unitsOf(blocks: ShownBlock[]): Unit2[] {
@@ -1042,7 +1275,11 @@ function unitsOf(blocks: ShownBlock[]): Unit2[] {
       last.items.push(...items);
       last.title = null;
     } else if (items)
-      units.push({ kind: "stats", items: [...items], title: block.kind === "number" && items.length > 1 ? block.title : null });
+      units.push({
+        kind: "stats",
+        items: [...items],
+        title: block.kind === "number" && items.length > 1 ? block.title : null,
+      });
     else units.push({ kind: "block", block, index });
   });
   return units;
@@ -1068,10 +1305,17 @@ function FullHeader({ title, href, ratel }: { title: ReactNode; href?: string; r
 
 /** What a unit is, to find it in the next version (morph.ts, matchUnits). */
 function unitIdOf(unit: Unit2): UnitId {
-  if (unit.kind === "stats") return { kind: "stats", exact: unit.title ?? unit.items.map((item) => item.label).join("|") };
+  if (unit.kind === "stats")
+    return { kind: "stats", exact: unit.title ?? unit.items.map((item) => item.label).join("|") };
   const block = unit.block;
   const exact =
-    block.kind === "dashboard" ? block.name : block.kind === "run" ? block.traceId : "title" in block ? String(block.title) : block.kind;
+    block.kind === "dashboard"
+      ? block.name
+      : block.kind === "run"
+        ? block.traceId
+        : "title" in block
+          ? String(block.title)
+          : block.kind;
   return { kind: block.kind, exact };
 }
 
@@ -1081,22 +1325,17 @@ function useUnitKeys(units: Unit2[]): { keys: string[]; ids: UnitId[]; commit: (
   const before = useRef<{ key: string; id: UnitId }[]>([]);
   const count = useRef(0);
   const signature = ids.map((id) => `${id.kind}\u0001${id.exact}`).join("\u0000");
-  const keys = useMemo(() => matchUnits(before.current, ids, (kind) => `${kind}@${count.current++}`), [signature]);
+  const keys = useMemo(
+    () => matchUnits(before.current, ids, (kind) => `${kind}@${count.current++}`),
+    [signature],
+  );
   const commit = () => {
     before.current = keys.map((key, at) => ({ key, id: ids[at] }));
   };
   return { keys, ids, commit };
 }
 
-/**
- * Between two versions of a live card, a shared-element morph on motion's layout animations: a
- * unit that stays (matched by useUnitKeys) moves and resizes from where it was, its content held at
- * its own size while the unit's clip reveals or hides the difference; its figures count and its
- * table's rows slide (useRowMotion). A unit that leaves is taken out of the layout at once
- * (popLayout) and fades while the rest closes the gap; a new one fades in as the rest lands. A newer
- * version starts each of them from where it is. With reduced motion (MotionConfig "user"): no
- * movement, the new version at once, and changed units get a short wash.
- */
+/** With reduced motion, a changed unit gets a short wash instead of moving. */
 function useWash(keys: string[], signatures: string[], live: boolean): Set<string> {
   const before = useRef<Map<string, string> | null>(null);
   const [washed, setWashed] = useState<Set<string>>(new Set());
@@ -1105,7 +1344,9 @@ function useWash(keys: string[], signatures: string[], live: boolean): Set<strin
     const was = before.current;
     before.current = new Map(keys.map((key, at) => [key, signatures[at]]));
     if (!live || !was || !reducedMotion()) return;
-    const changed = new Set(keys.filter((key, at) => was.has(key) && was.get(key) !== signatures[at]));
+    const changed = new Set(
+      keys.filter((key, at) => was.has(key) && was.get(key) !== signatures[at]),
+    );
     if (changed.size === 0) return;
     setWashed(changed);
     const timer = setTimeout(() => setWashed(new Set()), MARK_MS);
@@ -1115,31 +1356,84 @@ function useWash(keys: string[], signatures: string[], live: boolean): Set<strin
 }
 
 /**
- * Keys that arrived in this version, in order: each new unit waits a little longer than the one
- * before, and stays under the units that move until the morph is over (the card re-renders on every
- * poll meanwhile, so this outlives the render that saw it arrive).
+ * Between two versions of a live card. When the units are the same, in the same order, nothing
+ * moves: their content changes in place (figures roll, words swap, rows slide). When they differ,
+ * the card crossfades: a copy of the old units fades out over the new ones, softened by a slight
+ * blur, while the card's height eases to the new one (Morph), and the new units rise in one after
+ * the other. The units at the top that stay, in the same order, stay put and change in place. The
+ * first composition rises in the same way. A newer version stops all of it where it is. With reduced
+ * motion: the new version at once (and the wash, useWash).
  */
-function useArrivals(keys: string[]): Map<string, number> {
-  const known = useRef<Set<string> | null>(null);
-  const held = useRef(new Map<string, number>());
-  const [, settle] = useState(0);
-  if (known.current) {
-    let n = 0;
-    for (const key of keys) if (!known.current.has(key) && !held.current.has(key)) held.current.set(key, n++);
+function useCrossfade(grid: React.RefObject<HTMLDivElement | null>, keys: string[]) {
+  const before = useRef<string[] | null>(null);
+  const shot = useRef<{ copy: HTMLElement; stay: number } | null>(null);
+  const running = useRef<AnimationPlaybackControls[]>([]);
+  const ghost = useRef<HTMLElement | null>(null);
+  const signature = keys.join("\u0000");
+  const was = before.current;
+  if (was && was.join("\u0000") !== signature && grid.current && !reducedMotion()) {
+    let stay = 0;
+    while (stay < keys.length && stay < was.length && keys[stay] === was[stay]) stay += 1;
+    shot.current = { copy: grid.current.cloneNode(true) as HTMLElement, stay };
   }
   useLayoutEffect(() => {
-    known.current = new Set(keys);
-  });
-  const signature = keys.join("\u0000");
-  useEffect(() => {
-    if (held.current.size === 0) return;
-    const timer = setTimeout(() => {
-      held.current.clear();
-      settle((turn) => turn + 1);
-    }, 1100 * SLOW);
-    return () => clearTimeout(timer);
+    const first = before.current === null;
+    before.current = keys;
+    const root = grid.current;
+    const change = shot.current;
+    shot.current = null;
+    if (!root || (!first && !change)) return;
+    for (const run of running.current) run.stop();
+    running.current = [];
+    ghost.current?.remove();
+    ghost.current = null;
+    if (reducedMotion()) return;
+    const units = [...root.children].filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && child.dataset.unit !== undefined,
+    );
+    const stay = change?.stay ?? 0;
+    if (change) {
+      // The old units that leave or move, over the new ones; those that stay are the live ones.
+      const copy = change.copy;
+      [...copy.children].forEach((child, at) => {
+        if (at < stay) (child as HTMLElement).style.visibility = "hidden";
+      });
+      Object.assign(copy.style, {
+        position: "absolute",
+        inset: "0 0 auto 0",
+        pointerEvents: "none",
+        zIndex: "1",
+      });
+      copy.setAttribute("aria-hidden", "true");
+      copy.inert = true;
+      root.parentElement?.appendChild(copy);
+      ghost.current = copy;
+      const out = animate(copy, { opacity: [1, 0], filter: ["blur(0px)", "blur(3px)"] }, EXIT);
+      running.current.push(out);
+      void out.then(() => {
+        copy.remove();
+        if (ghost.current === copy) ghost.current = null;
+      });
+    }
+    units.slice(stay).forEach((unit, at) => {
+      unit.style.opacity = "0";
+      running.current.push(
+        animate(
+          unit,
+          { opacity: [0, 1], y: [8, 0] },
+          first ? { ...INTRO, delay: stagger(at) } : { ...ENTER, delay: CROSS_AT + stagger(at) },
+        ),
+      );
+    });
   }, [signature]);
-  return held.current;
+  useEffect(
+    () => () => {
+      for (const run of running.current) run.stop();
+      ghost.current?.remove();
+    },
+    [],
+  );
 }
 
 function Blocks({
@@ -1166,16 +1460,13 @@ function Blocks({
     units.map((unit) => JSON.stringify(unit.kind === "stats" ? unit.items : unit.block)),
     live,
   );
-  const arrivals = useArrivals(keys);
   useLayoutEffect(unitKeys.commit);
-  // The first composition: the units rise in one after the other instead of appearing at once.
-  const composed = useRef(false);
-  useEffect(() => {
-    composed.current = true;
-  }, []);
+  const grid = useRef<HTMLDivElement>(null);
+  useCrossfade(grid, keys);
   // A lone stat or a health block reads well at half the card's width: two of them share a row.
   const narrow = (unit: Unit2) =>
-    (unit.kind === "stats" && unit.items.length === 1) || (unit.kind === "block" && unit.block.kind === "health");
+    (unit.kind === "stats" && unit.items.length === 1) ||
+    (unit.kind === "block" && unit.block.kind === "health");
   const half = units.map(() => false);
   for (let at = 0; at + 1 < units.length; ) {
     if (narrow(units[at]) && narrow(units[at + 1])) {
@@ -1184,100 +1475,128 @@ function Blocks({
     } else at += 1;
   }
   return (
-    <LazyMotion features={domMax} strict>
-      <MotionConfig reducedMotion="user" transition={MOVE}>
-        <LiveCard.Provider value={live}>
-          <LayoutGroup>
-          <style>{STAGE_STYLE}</style>
-          <div className="relative isolate grid grid-cols-1 gap-x-6 gap-y-4 @min-[600px]:grid-cols-2">
-            {/*
-              Measures the whole group before any unit changes the DOM. React calls every
-              getSnapshotBeforeUpdate before it commits; Preact calls each one as it reaches that
-              component, after it has already inserted the units before it, so a unit below a new
-              one would be measured where it lands and not move. This node comes first and is in
-              the units' LayoutGroup: its snapshot has all of them take theirs (nodeGroup).
-            */}
-            {live ? <m.div layout aria-hidden className="pointer-events-none absolute size-0" /> : null}
-            <AnimatePresence mode="popLayout">
-              {units.map((unit, at) => {
-                const arrival = arrivals.get(keys[at]);
-                return (
-                  <m.div
-                    key={keys[at]}
-                    data-unit={keys[at]}
-                    layout={live}
-                    // The unit's own box resizes; its content stays at its size (layout="position") and
-                    // the clip shows as much of it as the box has reached.
-                    // A unit that stays passes over the ones arriving (zIndex 1, the card's background).
-                    style={{ overflow: live ? "clip" : undefined, overflowClipMargin: live ? 8 : undefined, zIndex: arrival === undefined ? 1 : 0 }}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{
-                      opacity: 1,
-                      y: 0,
-                      transition:
-                        arrival !== undefined
-                          ? { ...ENTER, delay: ENTER_AT + stagger(arrival) }
-                          : composed.current
-                            ? MOVE
-                            : { ...INTRO, delay: stagger(at) },
-                    }}
-                    // A unit that leaves fades under the units that move through its place.
-                    exit={{ opacity: 0, zIndex: -1, transition: { ...EXIT, zIndex: { duration: 0 } } }}
-                    className={cn("@container min-w-0 rounded-[6px]", live && "bg-app", !half[at] && "@min-[600px]:col-span-2")}
-                  >
-                    <m.div
-                      layout={live ? "position" : false}
-                      className="rounded-[6px]"
-                      style={washed.has(keys[at]) ? { animation: `ratel-unit-mark ${MARK_MS}ms ease-out` } : undefined}
-                    >
-                      {unit.kind === "stats" ? (
-                        <>
-                          {unit.title ? <BlockTitle>{unit.title}</BlockTitle> : null}
-                          <Numbers items={unit.items} />
-                        </>
-                      ) : (
-                        <>
-                          {(unit.block.kind === "chart" && unit.block.chart !== "spark") || unit.block.kind === "table" ? (
-                            <BlockTitle>{unit.block.title}</BlockTitle>
-                          ) : null}
-                          {unit.block.kind === "run" && expanded ? (
-                            <>
-                              <Run block={unit.block} />
-                              <div className="mt-3">
-                                <Waterfall block={unit.block} />
-                              </div>
-                            </>
-                          ) : unit.block.kind === "run" ? (
-                            <Run block={unit.block} onReplay={canFull ? () => openFull(unit.index) : undefined} />
-                          ) : unit.block.kind === "health" ? (
-                            <Health block={unit.block} onAsk={(issue) => void ratel.askAgent(`Fix the agent health issue "${issue}".`)} />
-                          ) : unit.block.kind === "dashboard" ? (
-                            canFull ? (
-                              <DashboardInline block={unit.block} onOpen={() => openFull(unit.index)} />
-                            ) : unit.block.href ? (
-                              <DashboardInline
-                                block={unit.block}
-                                label="Open in Ratel"
-                                onOpen={() => ratel.openInConsole((unit.block as DashboardBlock).href)}
-                              />
-                            ) : (
-                              <DashboardInline block={unit.block} onOpen={() => undefined} />
-                            )
-                          ) : (
-                            <BlockBody block={unit.block} ratel={ratel} />
-                          )}
-                        </>
-                      )}
-                    </m.div>
-                  </m.div>
-                );
-              })}
-            </AnimatePresence>
-          </div>
-          </LayoutGroup>
-        </LiveCard.Provider>
-      </MotionConfig>
-    </LazyMotion>
+    <LiveCard.Provider value={live}>
+      <style>{STAGE_STYLE}</style>
+      <div className="relative">
+        <div ref={grid} className="grid grid-cols-1 gap-x-6 gap-y-4 @min-[440px]:grid-cols-2">
+          {units.map((unit, at) => (
+            <div
+              key={keys[at]}
+              data-unit={keys[at]}
+              className={cn(
+                "@container min-w-0 rounded-[6px]",
+                !half[at] && "@min-[440px]:col-span-2",
+              )}
+              style={
+                washed.has(keys[at])
+                  ? { animation: `ratel-unit-mark ${MARK_MS}ms ease-out` }
+                  : undefined
+              }
+            >
+              {unit.kind === "stats" ? (
+                <>
+                  {unit.title ? <BlockTitle>{unit.title}</BlockTitle> : null}
+                  <Numbers items={unit.items} />
+                </>
+              ) : (
+                <>
+                  {(unit.block.kind === "chart" && unit.block.chart !== "spark") ||
+                  unit.block.kind === "table" ? (
+                    <BlockTitle>{unit.block.title}</BlockTitle>
+                  ) : null}
+                  {unit.block.kind === "run" && expanded ? (
+                    <>
+                      <Run block={unit.block} />
+                      <div className="mt-3">
+                        <Waterfall block={unit.block} />
+                      </div>
+                    </>
+                  ) : unit.block.kind === "run" ? (
+                    <Run
+                      block={unit.block}
+                      onReplay={canFull ? () => openFull(unit.index) : undefined}
+                    />
+                  ) : unit.block.kind === "health" ? (
+                    <Health
+                      block={unit.block}
+                      onAsk={(issue) =>
+                        void ratel.askAgent(`Fix the agent health issue "${issue}".`)
+                      }
+                    />
+                  ) : unit.block.kind === "cards" ? (
+                    <Cards block={unit.block} ratel={ratel} />
+                  ) : unit.block.kind === "dashboard" ? (
+                    canFull ? (
+                      <DashboardInline block={unit.block} onOpen={() => openFull(unit.index)} />
+                    ) : unit.block.href ? (
+                      <DashboardInline
+                        block={unit.block}
+                        label="Open in Ratel"
+                        onOpen={() => ratel.openInConsole((unit.block as DashboardBlock).href)}
+                      />
+                    ) : (
+                      <DashboardInline block={unit.block} onOpen={() => undefined} />
+                    )
+                  ) : (
+                    <BlockBody block={unit.block} ratel={ratel} />
+                  )}
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </LiveCard.Provider>
+  );
+}
+
+/**
+ * The open Needs you cards, each the console's own AgentCard: Accept, Dismiss and Not now act
+ * through resolve_agent_card, as the Overview does through its server action, and the card shows
+ * what it became.
+ */
+function Cards({ block, ratel }: { block: ShownCards; ratel: RatelView }) {
+  const [cards, setCards] = useState(() => block.cards as unknown as NeedsYouCard[]);
+  const shown = useRef(block.cards);
+  if (shown.current !== block.cards) {
+    shown.current = block.cards;
+    setCards(block.cards as unknown as NeedsYouCard[]);
+  }
+  const projectId = decodeURIComponent(block.href.split("/")[2] ?? "");
+  async function act(cardId: string, input: CardActInput): Promise<CardActResult> {
+    const card = cards.find((each) => each.id === cardId);
+    const answer = await ratel.callTool<NeedsYouCard>("resolve_agent_card", {
+      cardId,
+      ...input,
+      ...(input.action === "accept" && card ? { seen: card.seen } : {}),
+    });
+    if (!answer.ok) return { ok: false, error: answer.error.message };
+    const next = answer.value.data;
+    setCards((current) => current.map((each) => (each.id === cardId ? next : each)));
+    return { ok: true, card: next };
+  }
+  if (cards.length === 0) return <p className="text-sm text-fg-muted">Nothing needs you now.</p>;
+  return (
+    <div className="flex flex-col gap-2">
+      {cards.map((card) => (
+        <AgentCard
+          key={card.id}
+          projectId={projectId}
+          card={card}
+          size="compact"
+          onAct={card.status === "open" && card.actions.length > 0 ? act : undefined}
+        />
+      ))}
+      {block.more > 0 ? (
+        <button
+          type="button"
+          className="self-start text-xs font-medium text-fg-muted hover:text-fg"
+          onClick={() => ratel.openInConsole(block.href)}
+        >
+          {block.more} more in Ratel
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -1314,37 +1633,27 @@ const STAGE_STYLE = `@keyframes ratel-unit-mark{from{background:color-mix(in okl
 @keyframes ratel-swap-in{from{opacity:0;transform:translateY(0.45em);filter:blur(2px)}}
 @keyframes ratel-place-in{from{opacity:0;transform:translateY(0.5em)}}`;
 
-/** Titles of a version's blocks, to say what came and went. */
-function blockNames(blocks: ShownBlock[]): string[] {
-  return blocks.map((block) => (block.kind === "dashboard" ? block.name : "title" in block ? block.title : block.kind === "health" ? "Agent health" : ""));
-}
-
 /**
- * One line on what changed from the version before: the model's own words when stage_set gave
- * them, else what the card can tell (blocks added and removed, or new figures).
+ * One line on what changed from the version before, in the model's own words when stage_set gave
+ * them. Without them the blocks show what changed by themselves.
  */
-function changeLine(before: ShowModel | null, now: ShowModel): string | null {
-  if (!now.stage || now.stage.version <= 1) return null;
-  if (now.stage.change) return now.stage.change;
-  if (!before) return "Updated";
-  const was = blockNames(before.blocks);
-  const is = blockNames(now.blocks);
-  const added = [...new Set(is.filter((name) => name && !was.includes(name)))];
-  const removed = [...new Set(was.filter((name) => name && !is.includes(name)))];
-  const parts = [
-    added.length ? `Added ${added.map((name) => `"${name}"`).join(", ")}` : "",
-    removed.length ? `removed ${removed.map((name) => `"${name}"`).join(", ")}` : "",
-  ].filter(Boolean);
-  if (parts.length) return parts.join(" · ").replace(/^removed/, "Removed");
-  return before.title !== now.title && now.title ? `Now "${now.title}"` : "New figures";
+function changeLine(now: ShowModel): string | null {
+  return now.stage && now.stage.version > 1 ? (now.stage.change ?? null) : null;
 }
 
 /** The change line under the card's title, faded in at each version. */
 function ChangeLine({ text, version }: { text: string | null; version: number }) {
   if (!text) return null;
   return (
-    <div key={version} className="mt-0.5 truncate text-xs text-fg-muted" style={{ animation: `ratel-change-in 200ms ${EASE_OUT}` }}>
-      <span className="mr-1.5 inline-block size-1.5 rounded-full bg-chart-2 align-middle" aria-hidden />
+    <div
+      key={version}
+      className="mt-0.5 truncate text-xs text-fg-muted"
+      style={{ animation: `ratel-change-in 200ms ${EASE_OUT}` }}
+    >
+      <span
+        className="mr-1.5 inline-block size-1.5 rounded-full bg-chart-2 align-middle"
+        aria-hidden
+      />
       {text}
     </div>
   );
@@ -1359,7 +1668,9 @@ function stageContext(stage: StageRef, title: string | null): string {
  * says inline. An inline card reports at most the budget, so its frame never gets this tall.
  */
 function useTallFrame(): boolean {
-  const [tall, setTall] = useState(() => typeof window !== "undefined" && window.innerHeight > EXPANDED_PX);
+  const [tall, setTall] = useState(
+    () => typeof window !== "undefined" && window.innerHeight > EXPANDED_PX,
+  );
   useEffect(() => {
     const check = () => setTall(window.innerHeight > EXPANDED_PX);
     check();
@@ -1374,7 +1685,10 @@ function StageBlocks({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView
   const only = blocks.length === 1 ? blocks[0] : null;
   if (only?.kind === "dashboard")
     return only.console ? (
-      <Dashboard result={{ view: only.console } as unknown as ToolSuccess} openInConsole={ratel.openInConsole} />
+      <Dashboard
+        result={{ view: only.console } as unknown as ToolSuccess}
+        openInConsole={ratel.openInConsole}
+      />
     ) : (
       <DashboardGrid block={only} />
     );
@@ -1384,19 +1698,19 @@ function StageBlocks({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView
 function Stage({
   model,
   ratel,
-  status,
   change,
 }: {
   model: ShowModel & { stage: StageRef };
   ratel: RatelView;
-  status: PollStatus;
   change: string | null;
 }) {
   const footer = model.blocks.map(footerOf);
   const href = footer.length === 1 ? footer[0].href : undefined;
-  const at = new Date(model.stage.updatedAt);
   // A dashboard draws its own header, with its name and its way to Ratel.
-  const ownHeader = model.blocks.length === 1 && model.blocks[0].kind === "dashboard" && model.blocks[0].console !== undefined;
+  const ownHeader =
+    model.blocks.length === 1 &&
+    model.blocks[0].kind === "dashboard" &&
+    model.blocks[0].console !== undefined;
   return (
     <main className="@container min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
       <style>{STAGE_STYLE}</style>
@@ -1406,19 +1720,20 @@ function Stage({
             <Swap text={model.title ?? "Ratel"} live />
           </h1>
           <ChangeLine text={change} version={model.stage.version} />
-          <div className="mt-0.5 text-xs text-fg-subtle tabular-nums">
-            Live · {model.stage.id} · updated {Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-          </div>
-          <PollLine status={status} ratel={ratel} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          <LiveMark />
           {href && !ownHeader ? (
             <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(href)}>
               Open in Ratel
             </Button>
           ) : null}
           {ratel.displayMode === "fullscreen" ? (
-            <Button variant="ghost" size="sm" onClick={() => void ratel.requestDisplayMode("inline")}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void ratel.requestDisplayMode("inline")}
+            >
               Close
             </Button>
           ) : null}
@@ -1428,7 +1743,7 @@ function Stage({
         <StageBlocks blocks={model.blocks} ratel={ratel} />
       </Morph>
       <footer className="mt-4 border-t border-line pt-2 text-xs text-fg-subtle">
-        {footer.map((entry) => entry.source).filter(Boolean).join(" · ")}
+        {sourcesOf(footer)}
       </footer>
     </main>
   );
@@ -1457,7 +1772,11 @@ function useStagePoll(
   changed.current = onChange;
   const mode = useRef(ratel.displayMode);
   mode.current = ratel.displayMode;
-  const [status, setStatus] = useState<PollStatus>({ polling: false, calls: 0, last: "no stage_get yet" });
+  const [status, setStatus] = useState<PollStatus>({
+    polling: false,
+    calls: 0,
+    last: "no stage_get yet",
+  });
   // A change of display mode, or of being on screen, is reported at once, not at the next tick.
   const nudge = useRef<() => void>(() => undefined);
   useEffect(() => nudge.current(), [ratel.displayMode]);
@@ -1469,7 +1788,9 @@ function useStagePoll(
     if (typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        const now = entry.isIntersecting && (entry.intersectionRatio >= 0.25 || entry.intersectionRect.height >= 120);
+        const now =
+          entry.isIntersecting &&
+          (entry.intersectionRatio >= 0.25 || entry.intersectionRect.height >= 120);
         if (now === onScreen.current) return;
         onScreen.current = now;
         nudge.current();
@@ -1493,9 +1814,18 @@ function useStagePoll(
       timer = null;
       if (stopped) return;
       if (document.visibilityState !== "visible") {
-        setStatus((current) => ({ ...current, polling: false, last: `paused: document ${document.visibilityState}` }));
+        setStatus((current) => ({
+          ...current,
+          polling: false,
+          last: `paused: document ${document.visibilityState}`,
+        }));
         // One last report before the pause, so the server knows nobody sees this card.
-        void callTool("stage_get", { stageId: id, since: version.current, viewId: viewId.current, inView: false }).catch(() => undefined);
+        void callTool("stage_get", {
+          stageId: id,
+          since: version.current,
+          viewId: viewId.current,
+          inView: false,
+        }).catch(() => undefined);
         return;
       }
       setStatus((current) => ({ ...current, polling: true }));
@@ -1513,17 +1843,25 @@ function useStagePoll(
           ...(SHOWN_AS.includes(mode.current as never) ? { shownAs: mode.current } : {}),
         });
       } catch (cause) {
-        answer = { ok: false, error: { code: "threw", message: cause instanceof Error ? cause.message : String(cause) } };
+        answer = {
+          ok: false,
+          error: { code: "threw", message: cause instanceof Error ? cause.message : String(cause) },
+        };
       }
       if (stopped) return;
       const next = answer.ok ? (answer.value.view as ShowModel | undefined) : undefined;
-      const data = answer.ok ? (answer.value.data as { version?: number; changed?: boolean } | null) : null;
+      const data = answer.ok
+        ? (answer.value.data as { version?: number; changed?: boolean } | null)
+        : null;
       setStatus({
         polling: true,
         calls,
         last: answer.ok
           ? `stage_get #${calls} ok v${data?.version ?? "?"}${data?.changed ? " changed" : ""} at ${at}`
-          : `stage_get #${calls} failed at ${at}: ${answer.error.code} ${answer.error.message}`.slice(0, 160),
+          : `stage_get #${calls} failed at ${at}: ${answer.error.code} ${answer.error.message}`.slice(
+              0,
+              160,
+            ),
       });
       if (next?.stage && next.stage.version > version.current) {
         version.current = next.stage.version;
@@ -1556,14 +1894,31 @@ function useStagePoll(
   return status;
 }
 
-/** PROTOTYPE (diagnostics): one quiet line, display mode, frame size, poll and the last stage_get. */
-function PollLine({ status, ratel }: { status: PollStatus; ratel: RatelView }) {
+/** A live card says so, quietly: it changes on its own. */
+function LiveMark() {
   return (
-    <div className="mt-0.5 truncate font-mono text-[10.5px] text-fg-subtle" title={status.last}>
-      {ratel.displayMode} ({ratel.displayModes.join("/")}) · {typeof window === "undefined" ? "" : `${window.innerWidth}×${window.innerHeight}`} ·{" "}
-      {status.polling ? "polling" : "not polling"} · {status.last}
-    </div>
+    <span className="inline-flex shrink-0 items-center gap-1.5 px-1 text-xs text-fg-subtle">
+      <span className="size-1.5 rounded-full bg-success" aria-hidden />
+      Live
+    </span>
   );
+}
+
+/** The blocks' sources in one line, each named once: "Ratel · cost, error rate". */
+function sourcesOf(footer: { source: string }[]): string {
+  const names = [
+    ...new Set(
+      footer
+        .map((entry) =>
+          entry.source
+            .replace(/^Ratel · /, "")
+            .replace(/, (sum|avg|rate|p95|count)$/, "")
+            .replace(/_/g, " "),
+        )
+        .filter(Boolean),
+    ),
+  ];
+  return names.length ? `Ratel · ${names.join(", ")}` : "";
 }
 
 function Card() {
@@ -1574,12 +1929,9 @@ function Card() {
   // The stage's latest content, once stage_get moved it past the result.
   const [live, setLive] = useState<ShowModel | null>(null);
   const model = live ?? result;
-  // The version before the one shown, for the line on what changed.
-  const [previous, setPrevious] = useState<ShowModel | null>(null);
-  const shown = useRef(model);
-  shown.current = model;
   const stage = model?.stage;
-  const inputBlocks = (state.input?.blocks as { kind?: string; chart?: string }[] | undefined) ?? [];
+  const inputBlocks =
+    (state.input?.blocks as { kind?: string; chart?: string }[] | undefined) ?? [];
   const title = model?.title ?? (state.input?.title as string | undefined) ?? null;
   const fullscreen = ratel.displayMode === "fullscreen" && full !== null;
 
@@ -1592,14 +1944,16 @@ function Card() {
   const [pinned, setPinned] = useState(false);
   const isLive = stage !== undefined && (result?.openStage === true || pinned);
   const tall = useTallFrame();
-  const staged = stage !== undefined && ((full === "stage" && ratel.displayMode === "fullscreen") || (isLive && tall));
+  const staged =
+    stage !== undefined &&
+    ((full === "stage" && ratel.displayMode === "fullscreen") || (isLive && tall));
   // Refused fullscreen: a quiet hint where the button was, never a link out.
   const [hint, setHint] = useState<string | null>(null);
-  const poll = useStagePoll(ratel, stage, isLive, (next) => {
-    setPrevious(shown.current ?? null);
+  useStagePoll(ratel, stage, isLive, (next) => {
     setLive(next);
     // The model's view of the panel follows it, so a later turn names what is on it now.
-    if (next.stage) void ratel.setContext(stageContext(next.stage, next.title), { stageId: next.stage.id });
+    if (next.stage)
+      void ratel.setContext(stageContext(next.stage, next.title), { stageId: next.stage.id });
   });
 
   // The content's own height, which the budget below never changes.
@@ -1637,19 +1991,26 @@ function Card() {
     if (opened.current || !result?.openStage || !result.stage || !ratel.app) return;
     opened.current = true;
     if (ratel.displayModes.includes("fullscreen")) void openFull("stage");
-    else void ratel.setContext(stageContext(result.stage, result.title ?? null), { stageId: result.stage.id });
+    else
+      void ratel.setContext(stageContext(result.stage, result.title ?? null), {
+        stageId: result.stage.id,
+      });
   }, [result, ratel.app, ratel.displayModes]);
 
   const footer = useMemo(() => (model?.blocks ?? []).map(footerOf), [model]);
 
   if (state.status === "error" && state.error) {
-    return <p className="m-0 px-3.5 py-2 text-xs text-fg-subtle">Ratel could not draw this card: {state.error.message}</p>;
+    return (
+      <p className="m-0 px-3.5 py-2 text-xs text-fg-subtle">
+        Ratel could not draw this card: {state.error.message}
+      </p>
+    );
   }
 
-  const change = model && isLive ? changeLine(previous, model) : null;
+  const change = model && isLive ? changeLine(model) : null;
 
   if (staged && model?.stage)
-    return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} status={poll} change={change} />;
+    return <Stage model={model as ShowModel & { stage: StageRef }} ratel={ratel} change={change} />;
 
   if (fullscreen && model) {
     const block = typeof full === "number" ? model.blocks[full] : null;
@@ -1658,7 +2019,11 @@ function Card() {
         {block?.kind === "dashboard" && block.console ? (
           <>
             <div className="-mt-1 mb-1 flex justify-end">
-              <Button variant="ghost" size="sm" onClick={() => void ratel.requestDisplayMode("inline")}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void ratel.requestDisplayMode("inline")}
+              >
                 Close
               </Button>
             </div>
@@ -1682,7 +2047,11 @@ function Card() {
           </>
         ) : (
           <>
-            <FullHeader title={title ?? "Ratel"} href={footer.length === 1 ? footer[0].href : undefined} ratel={ratel} />
+            <FullHeader
+              title={title ?? "Ratel"}
+              href={footer.length === 1 ? footer[0].href : undefined}
+              ratel={ratel}
+            />
             <Blocks blocks={model.blocks} ratel={ratel} />
           </>
         )}
@@ -1693,12 +2062,15 @@ function Card() {
   // Under the budget with its footer; under it without; else stopped at it.
   const fits = natural + FOOTER_PX <= INLINE_BUDGET;
   const clipped = model !== undefined && natural > INLINE_BUDGET;
-  const sources = footer.map((entry) => entry.source).filter(Boolean).join(" · ");
+  const sources = sourcesOf(footer);
 
   return (
     <main className="@container bg-app text-sm text-fg antialiased">
       <div
-        className={cn("relative", clipped ? "overflow-y-auto overscroll-contain" : "overflow-hidden")}
+        className={cn(
+          "relative",
+          clipped ? "overflow-y-auto overscroll-contain" : "overflow-hidden",
+        )}
         style={clipped ? { maxHeight: INLINE_BUDGET - FOOTER_PX } : undefined}
         onScroll={(event) => {
           const node = event.currentTarget;
@@ -1711,35 +2083,60 @@ function Card() {
             {title || isLive ? (
               <div className="mb-2">
                 <div className="flex items-baseline justify-between gap-2">
-                  <Swap text={title ?? ""} live={isLive} className="text-sm font-semibold text-fg" />
-                  {isLive && stage ? <span className="shrink-0 text-xs text-fg-subtle tabular-nums">Live · {stage.id}</span> : null}
+                  <Swap
+                    text={title ?? ""}
+                    live={isLive}
+                    className="text-sm font-semibold text-fg"
+                  />
+                  {isLive && stage ? <LiveMark /> : null}
                 </div>
                 {isLive && stage ? <ChangeLine text={change} version={stage.version} /> : null}
-                {isLive ? <PollLine status={poll} ratel={ratel} /> : null}
               </div>
             ) : null}
             {!model ? (
               <Skeleton blocks={inputBlocks.length ? inputBlocks : [{ kind: "number" }]} />
             ) : (
-              <Blocks blocks={model.blocks} ratel={ratel} openFull={(index) => void openFull(index)} live={isLive} />
+              <Blocks
+                blocks={model.blocks}
+                ratel={ratel}
+                openFull={(index) => void openFull(index)}
+                live={isLive}
+              />
             )}
           </div>
         </Morph>
-        {clipped && !atEnd ? <div className="pointer-events-none sticky inset-x-0 bottom-0 -mt-10 h-10 bg-gradient-to-t from-app" /> : null}
+        {clipped && !atEnd ? (
+          <div className="pointer-events-none sticky inset-x-0 bottom-0 -mt-10 h-10 bg-gradient-to-t from-app" />
+        ) : null}
       </div>
       {model && (fits || clipped) ? (
         <footer className="flex h-8 items-center justify-between gap-2 border-t border-line pr-1.5 pl-3.5 text-xs text-fg-subtle">
           <span className="min-w-0 truncate">{hint ?? sources}</span>
           {stage && ratel.displayModes.includes("fullscreen") ? (
-            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => void openFull("stage")}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void openFull("stage")}
+            >
               {clipped ? "Show all, side panel" : "Side panel"}
             </Button>
           ) : clipped && ratel.displayModes.includes("fullscreen") ? (
-            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => void openFull("all")}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void openFull("all")}
+            >
               Show all
             </Button>
           ) : footer.length === 1 && footer[0].href ? (
-            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => ratel.openInConsole(footer[0].href as string)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              onClick={() => ratel.openInConsole(footer[0].href as string)}
+            >
               {footer[0].label}
             </Button>
           ) : null}

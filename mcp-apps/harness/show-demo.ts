@@ -9,15 +9,16 @@
  * (in memory).
  */
 // zod is a dependency of web, not of this package.
-import { z } from "../../web/node_modules/zod/index.js";
+
+import type { MetricQuery } from "@/lib/contracts/query";
 import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
-import { buildRegistry, defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { mapShapesOperations } from "@/lib/mcp/operations/map-shapes";
+import { buildRegistry, defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { createRatelMcpServer } from "@/lib/mcp/server";
 import { StageStore } from "@/lib/mcp/show/stage";
-import type { MetricQuery } from "@/lib/contracts/query";
 import type { MetricChartKind } from "@/lib/views/dashboards/types";
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
+import { z } from "../../web/node_modules/zod/index.js";
 import { buildView } from "../scripts/build.mjs";
 import { KINDS } from "../views/dashboard/fixtures";
 
@@ -54,18 +55,114 @@ const BASE: Record<string, number> = {
   tokens: 5_900_000,
 };
 
+/** The project agent's cards, in cardDto's shape; resolve_agent_card changes them in this process. */
+const DEMO_CARDS: Record<string, unknown>[] = [];
+{
+  const at = new Date(Date.now() - 40 * 60_000).toISOString();
+  const base = {
+    outcome: null,
+    why: null,
+    visual: null,
+    findings: 0,
+    resolution: null,
+    feedback: null,
+    failure: null,
+    myState: null,
+    links: [],
+    createdAt: at,
+    updatedAt: at,
+    effects: [],
+  };
+  DEMO_CARDS.push(
+    {
+      ...base,
+      id: "card-retry-refund",
+      kind: "proposal",
+      status: "open",
+      severity: "high",
+      title: "Retry refund_payment on a 502",
+      summary:
+        "refund_payment failed 13 times this week, each on a 502 from payments-api that a retry would have passed.",
+      why: "13 of 21 failed runs end on this error; the agent gives up instead of trying again.",
+      evidence: [
+        { label: "Failed runs", value: "13 this week" },
+        { label: "Error", value: "502 Bad Gateway from payments-api" },
+      ],
+      action: {
+        operationId: "change_alert",
+        params: { name: "refund_payment 502s", threshold: 5, window: "1h" },
+      },
+      threadId: "thread-1",
+      threadHref: `/project/${PROJECT}/agent?thread=thread-1`,
+      actions: ["accept", "reject", "defer"],
+      origin: { kind: "routine", name: "Daily health check", trigger: "schedule", event: null, at },
+      seen: "k1",
+    },
+    {
+      ...base,
+      id: "card-search-timeout",
+      kind: "proposal",
+      status: "open",
+      severity: "medium",
+      title: "Lower the search_kb timeout to 4 s",
+      summary:
+        "search_kb waits up to 30 s; its slowest 5% take 12 s and the agent answers without them anyway.",
+      evidence: [{ label: "p95", value: "12.1 s" }],
+      action: {
+        operationId: "change_trace_property",
+        params: { tool: "search_kb", timeoutMs: 4000 },
+      },
+      threadId: "thread-2",
+      threadHref: `/project/${PROJECT}/agent?thread=thread-2`,
+      actions: ["accept", "reject", "defer"],
+      origin: { kind: "request", text: "Why is search so slow?", by: "You", at },
+      seen: "k2",
+    },
+    {
+      ...base,
+      id: "card-cost-up",
+      kind: "notification",
+      status: "open",
+      severity: "info",
+      title: "Cost is up 18% this week",
+      summary: "claude-sonnet-5-5 calls from support-agent grew from 1.2K to 1.6K a day.",
+      evidence: [{ label: "Cost", value: "$505.41, +18%" }],
+      action: null,
+      threadId: "thread-3",
+      threadHref: `/project/${PROJECT}/agent?thread=thread-3`,
+      actions: ["ack", "skip", "defer"],
+      origin: { kind: "routine", name: "Weekly cost review", trigger: "schedule", event: null, at },
+      seen: "k3",
+    },
+  );
+}
+
 /** The aggregation query_monitoring fills in when a query leaves it out. */
-const AGGREGATION: Record<string, string> = { cost: "sum", error_rate: "rate", latency: "p95", trace_count: "count", tokens: "sum" };
+const AGGREGATION: Record<string, string> = {
+  cost: "sum",
+  error_rate: "rate",
+  latency: "p95",
+  trace_count: "count",
+  tokens: "sum",
+};
 
 /** The console's widget for a query, as query_monitoring's view gives it; null when it cannot be built. */
 function consoleWidget(query: Record<string, unknown>, chart: string) {
-  const measures = ((query.measures as { measure: string; aggregation?: string }[] | undefined) ?? []).map((m) => ({
+  const measures = (
+    (query.measures as { measure: string; aggregation?: string }[] | undefined) ?? []
+  ).map((m) => ({
     ...m,
     aggregation: m.aggregation ?? AGGREGATION[m.measure] ?? "count",
   }));
   try {
     return formWidget(
-      formOf({ version: 1, dimensions: [], filters: {}, ...query, measures } as unknown as MetricQuery),
+      formOf({
+        version: 1,
+        dimensions: [],
+        filters: {},
+        ...query,
+        measures,
+      } as unknown as MetricQuery),
       chart as MetricChartKind,
     );
   } catch {
@@ -198,7 +295,15 @@ export const operations: McpOperation[] = [
             href: `/project/${PROJECT}/explore`,
             range: { preset: "exact", from: since.toISOString(), to: until.toISOString() },
             filters: {},
-            widgets: [{ id: "query", name: measure.replace("_", " "), layout: { x: 0, y: 0, w: 12, h: 8 }, widget, result }],
+            widgets: [
+              {
+                id: "query",
+                name: measure.replace("_", " "),
+                layout: { x: 0, y: 0, w: 12, h: 8 },
+                widget,
+                result,
+              },
+            ],
           };
       return {
         ...(view ? { view } : {}),
@@ -314,6 +419,66 @@ export const operations: McpOperation[] = [
     },
   }),
   defineOperation({
+    id: "list_agent_cards",
+    domain: "observability",
+    title: "List the Needs you cards",
+    description: "The project agent's cards for the caller, open proposals first.",
+    scope: "project",
+    mutates: false,
+    params: loose,
+    async execute() {
+      return {
+        data: {
+          count: DEMO_CARDS.length,
+          cards: DEMO_CARDS,
+          settings: { showResolvedByOthers: true },
+        },
+      };
+    },
+  }),
+  defineOperation({
+    id: "resolve_agent_card",
+    domain: "writes",
+    title: "Act on a Needs you card",
+    description:
+      "Accept, reject, ack, skip or defer a card. The demo keeps the change in this process.",
+    scope: "project",
+    mutates: true,
+    params: loose,
+    async execute(_ctx, params) {
+      const p = params as { cardId?: string; action?: string; defer?: { preset?: string } };
+      const at = DEMO_CARDS.findIndex((card) => card.id === p.cardId);
+      if (at < 0) throw new Error(`No card ${String(p.cardId)}.`);
+      const card = DEMO_CARDS[at];
+      const now = new Date().toISOString();
+      const resolution = { by: "demo", name: "You", via: "mcp" as const, at: now };
+      const next =
+        p.action === "accept"
+          ? { ...card, status: "resolved", outcome: "accepted", resolution, actions: [] }
+          : p.action === "reject"
+            ? { ...card, status: "resolved", outcome: "rejected", resolution, actions: [] }
+            : p.action === "defer"
+              ? {
+                  ...card,
+                  myState: {
+                    status: "deferred",
+                    deferredUntil: new Date(Date.now() + 3_600_000).toISOString(),
+                  },
+                  actions: [],
+                }
+              : {
+                  ...card,
+                  myState: {
+                    status: p.action === "ack" ? "acknowledged" : "skipped",
+                    deferredUntil: null,
+                  },
+                  actions: [],
+                };
+      DEMO_CARDS[at] = { ...next, updatedAt: now };
+      return { data: DEMO_CARDS[at] };
+    },
+  }),
+  defineOperation({
     id: "list_dashboards",
     domain: "observability",
     title: "List dashboards",
@@ -325,7 +490,11 @@ export const operations: McpOperation[] = [
       return {
         data: {
           dashboards: [
-            { id: "d77c1f0e-5a2b-4c3d-9e8f-0a1b2c3d4e5f", name: "Cost per agent", widgetCount: Object.keys(DASHBOARD_LAYOUTS).length },
+            {
+              id: "d77c1f0e-5a2b-4c3d-9e8f-0a1b2c3d4e5f",
+              name: "Cost per agent",
+              widgetCount: Object.keys(DASHBOARD_LAYOUTS).length,
+            },
           ],
         },
       };
@@ -362,7 +531,10 @@ export const operations: McpOperation[] = [
         widget: { title, chart, query: {} },
         result,
       });
-      const widgets = Object.entries(DASHBOARD_LAYOUTS).map(([kind, layout]) => ({ ...KINDS[kind], layout }));
+      const widgets = Object.entries(DASHBOARD_LAYOUTS).map(([kind, layout]) => ({
+        ...KINDS[kind],
+        layout,
+      }));
       return {
         data: {
           summary: `Cost per agent: ${widgets.length} widgets.\nCost: $${total.toFixed(2)}.\nRuns: 18,204.`,
@@ -395,12 +567,22 @@ let builtShow: ReturnType<typeof buildView> | undefined;
 export async function createShowDemoServer({
   stage = false,
   stages,
-}: { stage?: boolean; stages?: StageStore } = {}) {
+}: {
+  stage?: boolean;
+  stages?: StageStore;
+} = {}) {
   builtShow ??= buildView("show");
   const built = await builtShow;
   const catalog = buildMcpAppCatalog(
     // The stage demo's view has its own address, so a host never mixes it up with ratel-show-demo's ui://ratel/show.
-    [{ view: stage ? "show-stage" : "show", title: "Ratel card", html: built.html, bindings: [{ tool: "show" }] }],
+    [
+      {
+        view: stage ? "show-stage" : "show",
+        title: "Ratel card",
+        html: built.html,
+        bindings: [{ tool: "show" }],
+      },
+    ],
     new Set(["whoami", "show", ...operations.map((op) => op.id)]),
   );
   return createRatelMcpServer({

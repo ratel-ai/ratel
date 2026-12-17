@@ -361,7 +361,10 @@ const MORPH_SCRIPT: Request[] = [
       stageId: "$stage",
       title: "Failing tools",
       blocks: [
-        { kind: "table", query: { kind: "sql", text: "select tool, failed_runs, error_rate from tools" } },
+        {
+          kind: "table",
+          query: { kind: "sql", text: "select tool, failed_runs, error_rate from tools" },
+        },
         { kind: "health" },
       ],
     },
@@ -381,7 +384,8 @@ const MORPH_SCRIPT: Request[] = [
   },
   { user: "Back to the overview.", tool: "stage_set", args: { stageId: "$stage", ...overview } },
 ];
-if (new URLSearchParams(location.search).get("script") === "morph") SCRIPT.splice(0, SCRIPT.length, ...MORPH_SCRIPT);
+if (new URLSearchParams(location.search).get("script") === "morph")
+  SCRIPT.splice(0, SCRIPT.length, ...MORPH_SCRIPT);
 
 /**
  * ?script=blocks: one card per block show can draw, then all of them in one card, to look at
@@ -391,7 +395,11 @@ const TRACE = "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e";
 const DASHBOARD = "d77c1f0e-5a2b-4c3d-9e8f-0a1b2c3d4e5f";
 const failing = { kind: "sql", text: "select tool, failed_runs, error_rate from tools" };
 const BLOCKS_SCRIPT: Request[] = [
-  { user: "number: one figure", tool: "show", args: { title: "Cost", blocks: [{ kind: "number", query: cost }] } },
+  {
+    user: "number: one figure",
+    tool: "show",
+    args: { title: "Cost", blocks: [{ kind: "number", query: cost }] },
+  },
   {
     user: "number × 2, with the change: a stat row",
     tool: "show",
@@ -403,14 +411,42 @@ const BLOCKS_SCRIPT: Request[] = [
       ],
     },
   },
-  { user: "chart: spark", tool: "show", args: { blocks: [{ kind: "chart", title: "Cost", query: cost, chart: "spark" }] } },
-  { user: "chart: line", tool: "show", args: { blocks: [{ kind: "chart", title: "Cost per day", query: cost, chart: "line" }] } },
-  { user: "chart: bar", tool: "show", args: { blocks: [{ kind: "chart", title: "Cost per day", query: cost, chart: "bar" }] } },
-  { user: "table: a query by a dimension", tool: "show", args: { blocks: [{ kind: "table", title: "Cost by agent", query: byAgent }] } },
-  { user: "table: RQL", tool: "show", args: { blocks: [{ kind: "table", title: "Failing tools", query: failing }] } },
+  {
+    user: "chart: spark",
+    tool: "show",
+    args: { blocks: [{ kind: "chart", title: "Cost", query: cost, chart: "spark" }] },
+  },
+  {
+    user: "chart: line",
+    tool: "show",
+    args: { blocks: [{ kind: "chart", title: "Cost per day", query: cost, chart: "line" }] },
+  },
+  {
+    user: "chart: bar",
+    tool: "show",
+    args: { blocks: [{ kind: "chart", title: "Cost per day", query: cost, chart: "bar" }] },
+  },
+  {
+    user: "table: a query by a dimension",
+    tool: "show",
+    args: { blocks: [{ kind: "table", title: "Cost by agent", query: byAgent }] },
+  },
+  {
+    user: "table: RQL",
+    tool: "show",
+    args: { blocks: [{ kind: "table", title: "Failing tools", query: failing }] },
+  },
   { user: "run: one trace", tool: "show", args: { blocks: [{ kind: "run", traceId: TRACE }] } },
-  { user: "health: the agent's score and issues", tool: "show", args: { blocks: [{ kind: "health" }] } },
-  { user: "dashboard: a saved one", tool: "show", args: { blocks: [{ kind: "dashboard", dashboardId: DASHBOARD }] } },
+  {
+    user: "health: the agent's score and issues",
+    tool: "show",
+    args: { blocks: [{ kind: "health" }] },
+  },
+  {
+    user: "dashboard: a saved one",
+    tool: "show",
+    args: { blocks: [{ kind: "dashboard", dashboardId: DASHBOARD }] },
+  },
   {
     user: "four in one card (show takes at most four)",
     tool: "show",
@@ -429,11 +465,21 @@ const BLOCKS_SCRIPT: Request[] = [
     tool: "show",
     args: {
       title: "How the agent is doing",
-      blocks: [{ kind: "number", query: errors, compare: "previous" }, { kind: "health" }, { kind: "run", traceId: TRACE }],
+      blocks: [
+        { kind: "number", query: errors, compare: "previous" },
+        { kind: "health" },
+        { kind: "run", traceId: TRACE },
+      ],
     },
   },
+  {
+    user: "cards: what the agent asks of me, to act on in the card",
+    tool: "show",
+    args: { title: "Needs you", blocks: [{ kind: "cards" }] },
+  },
 ];
-if (new URLSearchParams(location.search).get("script") === "blocks") SCRIPT.splice(0, SCRIPT.length, ...BLOCKS_SCRIPT);
+if (new URLSearchParams(location.search).get("script") === "blocks")
+  SCRIPT.splice(0, SCRIPT.length, ...BLOCKS_SCRIPT);
 
 let next = 0;
 const button = document.getElementById("next") as HTMLButtonElement;
@@ -465,17 +511,30 @@ button.onclick = async () => {
   );
   // Only a tool bound to a view draws a card: show is, stage_set is not.
   if (request.tool === "show" && !result.isError) await mountCard(request, result);
-  const decided = (result.structuredContent as { data?: { applied?: boolean; reason?: string; views?: string } } | undefined)?.data;
+  const decided = (
+    result.structuredContent as
+      | { data?: { applied?: boolean; reason?: string; views?: string } }
+      | undefined
+  )?.data;
   if (request.tool === "stage_set" && decided?.applied !== undefined)
-    chat.append(el("p", "decision", `decision: ${decided.applied ? "edit" : "new card"} (${decided.reason}; views ${decided.views})`));
+    chat.append(
+      el(
+        "p",
+        "decision",
+        `decision: ${decided.applied ? "edit" : "new card"} (${decided.reason}; views ${decided.views})`,
+      ),
+    );
   // The server did not change a card the person cannot see: as a model would, continue the
   // stage in a new card with show and the same stageId, title and blocks.
-  const applied = (result.structuredContent as { data?: { applied?: boolean } } | undefined)?.data?.applied;
+  const applied = (result.structuredContent as { data?: { applied?: boolean } } | undefined)?.data
+    ?.applied;
   if (request.tool === "stage_set" && applied === false) {
     const { change: _change, ...rest } = args;
     const again: Request = { user: request.user, tool: "show", args: rest };
     const drawn = await callServer("show", rest);
-    chat.append(el("pre", "tool", `show(${JSON.stringify(rest).slice(0, 140)}…)\n\n${textOf(drawn)}`));
+    chat.append(
+      el("pre", "tool", `show(${JSON.stringify(rest).slice(0, 140)}…)\n\n${textOf(drawn)}`),
+    );
     if (!drawn.isError) await mountCard(again, drawn);
   }
   chat.scrollTop = chat.scrollHeight;

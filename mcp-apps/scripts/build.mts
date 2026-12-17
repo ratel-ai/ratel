@@ -281,6 +281,9 @@ const GEIST_FAMILIES = [
   { family: "Geist Mono", file: "geist-mono/GeistMono-Variable.woff2" },
 ] as const;
 
+/** The characters of a formatted figure ("$1,204.50", "−3%", "12.4K", "850 ms"): the pixel face's subset. */
+export const PIXEL_TEXT = "0123456789$€£%.,:+-−–·→ KMBkmsh";
+
 let geistCss: Promise<string> | null = null;
 
 /**
@@ -301,6 +304,10 @@ export function geistFontFaces(): Promise<string> {
         return `@font-face{font-family:"${family}";font-style:normal;font-weight:${GEIST_WEIGHTS.min} ${GEIST_WEIGHTS.max};font-display:block;src:url(data:font/woff2;base64,${font.toString("base64")}) format("woff2");unicode-range:${unicodeRange}}`;
       }),
     );
+    // The console's figure face (numeral, DESIGN.md Numbers), cut to what a figure is made of; any
+    // other character falls back to Geist Mono through --font-pixel's chain.
+    const pixel = await subsetFont(await readFile(path.join(REPO, "packages/brand/assets/fonts/geist-pixel-square.woff2")), PIXEL_TEXT, { targetFormat: "woff2" });
+    rules.push(`@font-face{font-family:"Geist Pixel Square";font-style:normal;font-weight:400;font-display:block;src:url(data:font/woff2;base64,${pixel.toString("base64")}) format("woff2")}`);
     return rules.join("\n");
   })();
   return geistCss;
