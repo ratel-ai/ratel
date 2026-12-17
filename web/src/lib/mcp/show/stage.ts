@@ -205,21 +205,25 @@ export class StageStore {
   }
 
   /**
-   * The card this caller has pinned in the side panel: a view of it whose last report, a moment
-   * ago, said fullscreen or pip. The newest such card when there are several.
+   * The card pinned in the side panel (a view of it whose last report, a moment ago, said
+   * fullscreen or pip): this caller's own, the newest when there are several. Else the one card
+   * pinned in the project, since a host can open a new session for the same chat; with two or
+   * more of other callers', none.
    */
   pinnedFor(projectId: string, owner: string): Stage | null {
     const now = this.clock();
-    let pinned: Stage | null = null;
-    for (const stage of this.stages.values()) {
-      if (stage.projectId !== projectId || stage.owner !== owner) continue;
-      const open = [...stage.views.values()].some(
-        (view) =>
-          now - view.at <= STAGE_PINNED_MS && view.shownAs !== null && view.shownAs !== "inline",
-      );
-      if (open && (!pinned || stage.updatedAt >= pinned.updatedAt)) pinned = stage;
-    }
-    return pinned;
+    const pinned = [...this.stages.values()].filter(
+      (stage) =>
+        stage.projectId === projectId &&
+        [...stage.views.values()].some(
+          (view) =>
+            now - view.at <= STAGE_PINNED_MS && view.shownAs !== null && view.shownAs !== "inline",
+        ),
+    );
+    const own = pinned
+      .filter((stage) => stage.owner === owner)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    return own[0] ?? (pinned.length === 1 ? pinned[0] : null);
   }
 
   /** A read by an open view; a read without a mode keeps the last one. */

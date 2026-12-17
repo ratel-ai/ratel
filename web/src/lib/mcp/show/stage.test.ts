@@ -85,7 +85,7 @@ test("a card just drawn counts as seen before its view has read it", () => {
   assert.deepEqual(stages.decide(stage), { edit: true, reason: "just_drawn" });
 });
 
-test("show goes to the card the same caller has pinned in the panel, while its view still reads", () => {
+test("show goes to the card pinned in the panel: the caller's own, else the one pinned in the project", () => {
   let now = 0;
   const stages = new StageStore(() => now);
   const mine = stages.open("p", content, "chat-a");
@@ -100,7 +100,11 @@ test("show goes to the card the same caller has pinned in the panel, while its v
   stages.seen(other, "fullscreen", { viewId: "v2", inView: true });
   assert.equal(stages.pinnedFor("p", "chat-a")?.id, mine.id);
   assert.equal(stages.pinnedFor("q", "chat-a"), null, "another project's call");
-  assert.equal(stages.pinnedFor("p", "chat-c"), null, "another chat's call");
+  assert.equal(stages.pinnedFor("p", "chat-c"), null, "two cards pinned, neither this caller's");
+
+  // The host opened a new session for the same chat: the one card pinned in the project.
+  stages.seen(other, "inline", { viewId: "v2", inView: true });
+  assert.equal(stages.pinnedFor("p", "chat-c")?.id, mine.id);
 
   // Unpinned: the view's last report is inline again.
   now += 1_000;
