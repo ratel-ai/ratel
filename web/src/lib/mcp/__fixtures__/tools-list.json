@@ -872,7 +872,7 @@
   {
     "name": "publish_prompt",
     "title": "Publish prompt",
-    "description": "Publish a prompt: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version. Pass version to publish an older version again (a restore), or candidateId to publish a candidate from list_prompt_versions; each makes a new version.",
+    "description": "Publish a prompt: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version. Pass version to publish an older version again (a restore); it makes a new version. A candidate from list_prompt_versions is not published here: decide_fix_request with publish: true approves and publishes its tested fix.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -901,7 +901,7 @@
           "maximum": 9007199254740991
         },
         "candidateId": {
-          "description": "A candidate from list_prompt_versions to publish. Not with version.",
+          "description": "Refused: a candidate is published by decide_fix_request with publish: true, once its test passed.",
           "type": "string",
           "minLength": 36,
           "maxLength": 36
@@ -970,7 +970,7 @@
   {
     "name": "list_prompt_versions",
     "title": "List prompt versions",
-    "description": "A prompt's history, newest first: each version it had (its text, status, what made it and who) and each candidate that waits to be published (candidate: true, no version yet). publish_prompt with version restores an older one; with candidateId it publishes a candidate.",
+    "description": "A prompt's history, newest first: each version it had (its text, status, what made it and who) and each candidate that waits to be published (candidate: true, no version yet). publish_prompt with version restores an older one; a candidate is published by decide_fix_request with publish: true.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
