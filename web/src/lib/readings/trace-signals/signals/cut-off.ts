@@ -154,6 +154,45 @@ export function runEnding(
   return last !== undefined && !last.failed && stoppedAtLimit(last) ? "answer_cut" : null;
 }
 
+/** A run's model call with the reasoning tokens it reported (null or absent: none reported). */
+export interface ReasonedModelCall extends RunModelCall {
+  reasoningTokens?: number | null;
+}
+
+/**
+ * Finish reasons that say the model ended its turn by itself (lower case):
+ * OpenAI and OTel `stop`, Gemini `STOP`, Anthropic `end_turn` and
+ * `stop_sequence`.
+ */
+const STOP_FINISH_REASONS: ReadonlySet<string> = new Set(["stop", "end_turn", "stop_sequence"]);
+
+/** Whether a model call ended its turn by itself ({@link STOP_FINISH_REASONS}). */
+export function stoppedByItself(call: { finishReason?: string | null }): boolean {
+  return STOP_FINISH_REASONS.has(call.finishReason?.trim().toLowerCase() ?? "");
+}
+
+/** Whether any call of the run reports its reasoning tokens: only then is "all output was reasoning" read. */
+export function reportsReasoning(calls: readonly ReasonedModelCall[]): boolean {
+  return calls.some((call) => call.reasoningTokens !== null && call.reasoningTokens !== undefined);
+}
+
+/**
+ * Whether a run ended on an empty answer: its last model call ended its turn
+ * by itself ({@link stoppedByItself}) and gave no visible text. Either it
+ * returned 0 output tokens, or, where the run's calls report reasoning tokens
+ * ({@link reportsReasoning}), every output token went to reasoning. A call
+ * that reported no output count is never read: no usage proves nothing. A
+ * call that failed is a failure of its own.
+ */
+export function runEndedEmpty(calls: readonly ReasonedModelCall[]): boolean {
+  const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
+  if (last === undefined || last.failed || !stoppedByItself(last)) return false;
+  if (last.outputTokens === null) return false;
+  if (last.outputTokens === 0) return true;
+  const reasoning = last.reasoningTokens ?? null;
+  return reportsReasoning(calls) && reasoning !== null && reasoning >= last.outputTokens;
+}
+
 /**
  * Finish reasons that say the model asked for a tool (lower case): OTel and
  * Ratel's ingest `tool_call`, OpenAI `tool_calls` and the older

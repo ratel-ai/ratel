@@ -31,7 +31,8 @@ export interface BenchModelOptions {
   /** The model's name; the priced test model when left out. */
   model?: string;
   input?: number;
-  output?: number;
+  /** Output tokens; null: the call reported no usage. */
+  output?: number | null;
   finishReason?: string | null;
   gapMs?: number;
   /** The call's stored cost; priced on read from the model's name when left out. */
