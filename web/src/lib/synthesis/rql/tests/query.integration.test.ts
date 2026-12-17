@@ -119,6 +119,14 @@ describe("runQuery of kind sql", () => {
         [traces[1], 100],
       ],
       truncated: false,
+      shape: {
+        table: "traces",
+        entity: { kind: "trace", id: 0 },
+        columns: [
+          { link: { to: "trace" }, source: "trace_id" },
+          { unit: "duration", source: "duration_ms" },
+        ],
+      },
     });
   });
 

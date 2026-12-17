@@ -148,6 +148,21 @@ export async function listSessionList(
   return { items, nextCursor };
 }
 
+/**
+ * The rows of these sessions, as the list shows them, each session whole; in the order of the ids.
+ * An id that is no session of the project is left out. At most one page of ids.
+ */
+export async function listSessionsById(
+  projectId: string,
+  ids: readonly string[],
+  { now = new Date() }: { now?: Date } = {},
+  db: SessionsDb = getDb(),
+): Promise<SessionListRow[]> {
+  if (ids.length > MAX_PAGE_SIZE)
+    throw new Error(`one read takes ${MAX_PAGE_SIZE} sessions at most: got ${ids.length}`);
+  return loadRows(projectId, [...new Set(ids)], now, db, await telemetryReadClient());
+}
+
 /** `listSessionList` under the read statement timeout, on its own connection. */
 export function loadSessionListPage(
   projectId: string,
