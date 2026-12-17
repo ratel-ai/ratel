@@ -15,6 +15,10 @@ import {
 import { linkRunsPage } from "@/lib/readings/trace-signals/signals/linked-runs-query";
 import { fresh, times } from "@/lib/readings/trace-signals/signals/test-fixtures";
 import type { HealthPageModel } from "@/lib/readings/trace-signals/view";
+import {
+  createFixedWindowCache,
+  type FixedWindowCache,
+} from "@/lib/views/health/fixed-window-cache";
 import { loadHealthPageModel, type PageModelDeps } from "@/lib/views/health/page-model";
 
 /**
@@ -146,4 +150,77 @@ test("flag off: the issues read the signal run's window, as before, and no basis
   assert.equal(off.figureBasis, undefined);
   assert.ok((off.signalWindowDays ?? 0) > 7, "the run's own span, labelled on the page");
   assert.notDeepEqual(figures(off), figures(weekOnly), "the month's figures, not the week's");
+});
+
+/** The real detectors, counting how often they run. */
+function countingDeps(db: Db, cache: FixedWindowCache, waitForColdReading: boolean) {
+  const base = windowDeps(db, true);
+  let runs = 0;
+  const deps: Partial<PageModelDeps> = {
+    ...base,
+    fixedWindowCache: cache,
+    waitForColdReading,
+    computeWindow: (projectId, window, options) => {
+      runs += 1;
+      return base.computeWindow?.(projectId, window, options) ?? Promise.reject(new Error("none"));
+    },
+  };
+  return { deps, runs: () => runs };
+}
+
+const newCache = () => createFixedWindowCache({ freshMs: 60_000, staleMs: 600_000, max: 10 });
+
+test("with the cache: later loads reuse the window's reading, the detectors run once", async () => {
+  const { client, db } = await setupDb();
+  await seedLedger(client, db, [...weeksBefore(), ...thisWeek()]);
+  await fullReading(db);
+  const { deps, runs } = countingDeps(db, newCache(), true);
+  const load = () =>
+    loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", deps);
+  const first = await load();
+  const second = await load();
+  const third = await load();
+  assert.equal(runs(), 1);
+  assert.deepEqual(figures(second), figures(first));
+  assert.deepEqual(third.figureBasis, first.figureBasis);
+  assert.equal(first.figureBasis?.turnsScanned, 155, "the week's reading");
+});
+
+test("with the cache, not waiting: a cold load shows the stored issues now, the next one the week", async () => {
+  const { client, db } = await setupDb();
+  await seedLedger(client, db, [...weeksBefore(), ...thisWeek()]);
+  await fullReading(db);
+  const { deps, runs } = countingDeps(db, newCache(), false);
+  const cold = await loadHealthPageModel(
+    { projectId: PROJECT_ID, windowDays: 7 },
+    "production",
+    deps,
+  );
+  assert.ok((cold.signalWindowDays ?? 0) > 7, "the stored run's window, labelled as such");
+  assert.equal(runs(), 1, "the reading started in the background");
+  // A load that waits joins the reading already running instead of starting its own.
+  const warm = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
+    ...deps,
+    waitForColdReading: true,
+  });
+  assert.equal(warm.signalWindowDays, 7);
+  assert.equal(warm.figureBasis?.turnsScanned, 155);
+  assert.equal(runs(), 1);
+});
+
+test("with the cache: an explicit range is read as asked, never from the cache", async () => {
+  const { client, db } = await setupDb();
+  await seedLedger(client, db, [...weeksBefore(), ...thisWeek()]);
+  await fullReading(db);
+  const { deps, runs } = countingDeps(db, newCache(), true);
+  const since = new Date("2026-08-14T00:00:00Z");
+  const until = new Date("2026-08-21T00:00:00Z");
+  await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", deps);
+  const ranged = await loadHealthPageModel(
+    { projectId: PROJECT_ID, windowDays: 7, range: { since, until } },
+    "production",
+    deps,
+  );
+  assert.equal(runs(), 2);
+  assert.equal(ranged.figureBasis?.turnsScanned, 200);
 });

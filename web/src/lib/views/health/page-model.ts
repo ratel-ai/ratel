@@ -59,6 +59,11 @@ import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label
 import type { WorkflowLabels } from "@/lib/readings/trace-signals/workflows/name";
 import { type CoverageRun, loadReadingCoverage } from "@/lib/views/health/coverage-load";
 import { type EvidenceDb, loadEvidenceTurns } from "@/lib/views/health/evidence";
+import {
+  type FixedWindowCache,
+  type FixedWindowReading,
+  fixedWindowCacheKey,
+} from "@/lib/views/health/fixed-window-cache";
 import { MOCK_HEALTH_MODEL } from "@/lib/views/health/mock-fixture";
 import type { SignalRecord } from "@/lib/views/health/signals/claims-model";
 import {
@@ -127,6 +132,17 @@ export interface PageModelDeps {
     window: SignalWindow,
     options: Partial<ComputeDeps>,
   ) => Promise<ComputeOutcome>;
+  /**
+   * Recent fixed-window readings (`fixed-window-cache.ts`); absent, every load computes its own.
+   * Never used for an explicit `range`: that range is read as asked.
+   */
+  fixedWindowCache?: FixedWindowCache;
+  /**
+   * With the cache, whether a load with no reading kept waits for one. Off, it shows the stored
+   * issues now and the reading computes for the next load. A source is always waited for: its
+   * figures are never the whole project's. Default on.
+   */
+  waitForColdReading?: boolean;
 }
 
 /**
@@ -299,7 +315,7 @@ async function computeFixedWindow(
   range: { since: Date; until: Date },
   deps: PageModelDeps,
   source?: TurnSourceFilter,
-): Promise<{ outcome: ComputeOutcome; days: number; computedAt: Date } | null> {
+): Promise<FixedWindowReading | null> {
   const days = Math.max(1, Math.ceil((range.until.getTime() - range.since.getTime()) / DAY_MS));
   const window: SignalWindow = {
     start: range.since,
@@ -314,7 +330,7 @@ async function computeFixedWindow(
       fixedWindow: true,
       ...(source ? { source } : {}),
     });
-    return { outcome, days, computedAt: deps.now() };
+    return { outcome, days, computedAt: deps.now(), until: range.until };
   } catch (err) {
     logger.error(
       { err, project_id: projectId, window_days: days },
@@ -326,6 +342,28 @@ async function computeFixedWindow(
     });
     return null;
   }
+}
+
+/**
+ * The shown window's reading: from `deps.fixedWindowCache` when there is one and the window ends
+ * now, else computed for this load. An explicit range is always computed as asked.
+ */
+function fixedWindowReading(
+  projectId: string,
+  windowDays: number,
+  range: { since: Date; until: Date },
+  explicitRange: boolean,
+  deps: PageModelDeps,
+  source?: TurnSourceFilter,
+): Promise<FixedWindowReading | null> {
+  const compute = () => computeFixedWindow(projectId, range, deps, source);
+  if (!deps.fixedWindowCache || explicitRange) return compute();
+  return deps.fixedWindowCache.read(
+    fixedWindowCacheKey(projectId, windowDays, source),
+    deps.now().getTime(),
+    compute,
+    { waitWhenCold: source !== undefined || deps.waitForColdReading !== false },
+  );
 }
 
 async function limitsFor(projectId: string): Promise<AgentHealthLimits> {
@@ -418,13 +456,17 @@ export async function loadHealthPageModel(
   const until = range?.until ?? now;
   const fixed =
     fixedWindow || bySource
-      ? await computeFixedWindow(
+      ? await fixedWindowReading(
           projectId,
+          windowDays,
           { since: range?.since ?? new Date(until.getTime() - windowDays * DAY_MS), until },
+          range !== undefined,
           deps,
           bySource ? source : undefined,
         )
       : null;
+  // A kept reading names the window it read, which ended when it was computed.
+  const readUntil = fixed?.until ?? until;
   if (bySource && !fixed) throw new SourceReadingError();
   const [limits, rows, names, labels, insights, muted, scoreHistory] = await Promise.all([
     deps.getLimits(projectId),
@@ -468,8 +510,8 @@ export async function loadHealthPageModel(
   };
   const completed = fixed
     ? fixedWindowRun(stored, {
-        since: new Date(until.getTime() - fixed.days * DAY_MS),
-        until,
+        since: new Date(readUntil.getTime() - fixed.days * DAY_MS),
+        until: readUntil,
         days: fixed.days,
         summary: fixed.outcome.result.summary,
         turnsScanned: fixed.outcome.result.turnsScanned,
@@ -500,7 +542,13 @@ export async function loadHealthPageModel(
     model.earlyReading
       ? earlyProgressFor(projectId, run.turnsScanned, limits.agentHealthWindowDays, now, deps.db)
       : null,
-    coverageFor(projectId, completed, fixed ? until : now, deps.db, bySource ? source : undefined),
+    coverageFor(
+      projectId,
+      completed,
+      fixed ? readUntil : now,
+      deps.db,
+      bySource ? source : undefined,
+    ),
   ]);
   return {
     ...model,

@@ -62,6 +62,7 @@ import {
 import { issueHref } from "@/lib/views/fixes/href";
 import { agentHealthEnabled, toIngestFlagOrganization } from "@/lib/views/health/agent-health-flag";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
+import { sharedFixedWindowCache } from "@/lib/views/health/fixed-window-cache";
 import { importIssues } from "@/lib/views/health/import-issues";
 import type { ImportSummary } from "@/lib/views/health/imports-types";
 import {
@@ -243,7 +244,11 @@ export const defaultHealthDeps: HealthOperationDeps = {
         loadHealthPageModel(
           { projectId, windowDays, profile, range, ...(source ? { source } : {}) },
           process.env.NODE_ENV,
-          { getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }) },
+          {
+            getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
+            // A recent reading of the window is reused; a cold one is waited for.
+            fixedWindowCache: sharedFixedWindowCache(),
+          },
         ),
     }),
   listImports: (projectId) =>
