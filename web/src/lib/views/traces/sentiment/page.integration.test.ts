@@ -15,11 +15,12 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { fresh, times } from "@/lib/readings/trace-signals/signals/test-fixtures";
-import { loadSentimentPage } from "@/lib/views/traces/sentiment/page-load";
+import { loadRootCauses, loadSentimentPage } from "@/lib/views/traces/sentiment/page-load";
 import {
   DEFAULT_SENTIMENT_QUERY,
   NO_SENTIMENT_FILTERS,
 } from "@/lib/views/traces/sentiment/page-paths";
+import { loadTurnTaskOutcome } from "@/lib/views/traces/task-outcome";
 
 /**
  * The page over a migrated database: a signal run writes the outcome rows,
@@ -197,6 +198,33 @@ test("a project without user text: task completion, its reasons and root causes,
   assert.equal(page.intentScores, null, "no answers, nothing to rank");
 });
 
+test("a run stopped at its step limit shows that silent cause by name, read by a rule", async () => {
+  const { client, db } = await seeded();
+  // Session 27 ran clean calls and stopped at its step cap: the rules read it as looped_out.
+  await client.exec(`
+    update trace_turn_outcomes set cause = 'looped_out', cause_source = 'rule', result = 'failed', result_source = 'rule' where session_id = 's-27';
+    update trace_task_outcomes set result = 'not_completed', reason = 'looped_out', cause = 'looped_out' where session_id = 's-27';
+  `);
+  const page = await load(db);
+  const looped = page.overview.groups.find((group) => group.reason === "looped_out");
+  assert.ok(looped, "the task is listed under its reason");
+  assert.deepEqual(
+    looped.rows.map((row) => [row.cause, row.tool, row.readBy, row.tasks]),
+    [["looped_out", null, "rule", 1]],
+  );
+  // A task with nothing named in its turns still reads No cause found (a null cause).
+  await client.exec(`
+    update trace_task_outcomes set result = 'not_completed', reason = 'gave_up' where session_id = 's-28';
+  `);
+  const after = await load(db);
+  assert.deepEqual(
+    after.overview.groups
+      .find((group) => group.reason === "gave_up")
+      ?.rows.map((row) => [row.cause, row.tasks]),
+    [[null, 1]],
+  );
+});
+
 test("a week, a session outcome and a shorter window narrow the tasks", async () => {
   const { db } = await seeded();
   const week = await load(db, {
@@ -371,4 +399,48 @@ test("the reading stores one task per turn without the person's words, and a rea
   );
   // The reason choices are counted before the filters, so picking one keeps the others.
   assert.equal(narrowed.overview.reasons.length, 3);
+});
+
+test("Root cause analysis lists each task with the person's first request, withheld from a reader who may not read it", async () => {
+  const { client, db } = await seeded();
+  await withText(client);
+  const options = {
+    projectId: PROJECT_ID,
+    windowDays: 30 as const,
+    query: DEFAULT_SENTIMENT_QUERY,
+    now: NOW,
+    db,
+    modelConfigured: false,
+    minSessions: 3,
+  };
+  const examplesOf = (page: Awaited<ReturnType<typeof loadRootCauses>>) =>
+    page.overview.groups.flatMap((group) => group.rows.flatMap((row) => row.examples));
+  const read = examplesOf(await loadRootCauses(options));
+  const declared = read.find((example) => example.sessionId === "s-07");
+  assert.ok(declared, "a task of a declared turn is listed");
+  assert.equal(declared.request, "x");
+  assert.equal(declared.requestWithheld, false);
+  assert.equal(declared.turns, declared.turnIds.length);
+
+  const withheld = examplesOf(await loadRootCauses({ ...options, mayReadContent: false }));
+  assert.ok(withheld.length > 0);
+  assert.ok(withheld.every((example) => example.request === null && example.requestWithheld));
+});
+
+test("a turn's task outcome: a failed task names its cause on its failing turn; a completed one has none", async () => {
+  const { client, db } = await seeded();
+  const turnOf = async (session: string) =>
+    (
+      await client.query<{ turn_id: string }>(
+        `select turn_id from trace_turn_outcomes where session_id = '${session}' limit 1`,
+      )
+    ).rows[0]!.turn_id;
+  const failed = await loadTurnTaskOutcome(db, PROJECT_ID, await turnOf("s-18"), []);
+  assert.ok(failed);
+  assert.equal(failed.result, "not_completed");
+  assert.equal(failed.reason, "failed_call");
+  assert.equal(failed.cause, "tool_fault");
+  assert.equal(failed.failing, true);
+  assert.ok(failed.endMark);
+  assert.equal(await loadTurnTaskOutcome(db, PROJECT_ID, await turnOf("s-25"), []), null);
 });

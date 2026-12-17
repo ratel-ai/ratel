@@ -744,6 +744,63 @@ test("get_turn reads a turn call by call, capped, behind the turn page's gate", 
   );
 });
 
+test("get_turn says why its task was not completed, as the turn page does", async () => {
+  const result = ok<{
+    task?: {
+      result: string;
+      reason: string;
+      cause: string;
+      causeMeaning: string;
+      failing: boolean;
+      failingTurnId: string;
+      markedCalls: { ordinal: number; kind: string }[];
+    };
+  }>(
+    await run(
+      "get_turn",
+      { turnId: TURN.id },
+      {
+        loadTurnDetail: async () => TURN,
+        loadTurnTaskOutcome: async () => ({
+          taskId: TURN.id,
+          result: "not_completed",
+          reason: "looped_out",
+          reasonLabel: "Stopped at the step limit",
+          reasonMeaning: null,
+          cause: "looped_out",
+          causeLabel: "Stopped at the step limit",
+          causeMeaning: "The agent went round the same calls until the run hit its step limit.",
+          turns: 1,
+          ordinal: 1,
+          failing: true,
+          failingTurnId: TURN.id,
+          failingOrdinal: 1,
+          failingHref: "/x",
+          marks: [{ ordinal: 2, kind: "loop", label: "Loop" }],
+          endMark: null,
+        }),
+      },
+    ),
+  );
+  assert.equal(result.data.task?.result, "not_completed");
+  assert.equal(result.data.task?.reason, "looped_out");
+  assert.equal(result.data.task?.cause, "looped_out");
+  assert.equal(result.data.task?.failingTurnId, TURN.id);
+  assert.deepEqual(
+    result.data.task?.markedCalls.map((mark) => [mark.ordinal, mark.kind]),
+    [[2, "loop"]],
+  );
+  // A completed task, or Sentiment analysis off: no task field.
+  const plain = ok<{ task?: unknown }>(
+    await run(
+      "get_turn",
+      { turnId: TURN.id },
+      { loadTurnDetail: async () => TURN, loadTurnTaskOutcome: async () => null },
+    ),
+  );
+  assert.equal(plain.data.task, undefined);
+});
+
 test("get_run_stats applies the run filters and falls back to daily volume on a long window", async () => {
   let options: Parameters<RunsOperationDeps["getTraceAggregates"]>[1] | undefined;
   const result = ok<{ bucket: string; p50DurationMs: number; costUsd: number }>(

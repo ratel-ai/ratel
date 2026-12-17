@@ -2481,6 +2481,103 @@
     }
   },
   {
+    "name": "get_root_causes",
+    "title": "Get root causes",
+    "description": "Root cause analysis as the console panel shows it: why tasks were not completed or needed friction, by reason; each reason's root causes (cause, tool, meaning); each root cause's newest tasks with time, turns, cost, every turn id and the failing turn id for get_turn. Filters: status, reason, cause, tool, intent. A task's request is people's text, returned only where the caller may read content.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "windowDays": {
+          "default": 7,
+          "description": "Days to read: 7, 30 or 90. A window longer than the plan includes falls back to the longest it does.",
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 7
+            },
+            {
+              "type": "number",
+              "const": 30
+            },
+            {
+              "type": "number",
+              "const": 90
+            }
+          ]
+        },
+        "task": {
+          "description": "Only tasks with this result.",
+          "type": "string",
+          "enum": [
+            "not_completed",
+            "completed_after_friction"
+          ]
+        },
+        "reason": {
+          "description": "Only this reason (a reasons[].reason).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "cause": {
+          "description": "Only this cause (a causes[].cause).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "tool": {
+          "description": "Only this tool: a catalog id, or skill:<id>.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "intent": {
+          "description": "Only tasks whose first turn is in this intent id (list_intents), or none.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "sort": {
+          "default": "impact",
+          "description": "Order of reasons and causes: impact (tasks), sessions, share, cost, time or recent.",
+          "type": "string",
+          "enum": [
+            "impact",
+            "sessions",
+            "share",
+            "cost",
+            "time",
+            "recent"
+          ]
+        },
+        "tasksPerCause": {
+          "default": 5,
+          "description": "Tasks returned per root cause, newest first (max 30).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      }
+    },
+    "annotations": {
+      "title": "Get root causes",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "insights"
+    }
+  },
+  {
     "name": "list_mcp_servers",
     "title": "List MCP servers",
     "description": "The MCP servers this project's traces show, one row per server and side: provided (the server's own spans) or consumed (an agent's calls to it). Each has calls, error rate, p95 latency, sessions, first and last seen in the window. Call get_mcp_server for one server's tools and calling agents.",

@@ -55,6 +55,7 @@ test("a run whose calls end inside a repeated call ended in a loop", () => {
   assert.deepEqual(endedInLoop(callsOf("plan", "s", "s", "s", "s"), T), {
     kind: "repeated_call",
     toolIds: ["s"],
+    start: 1,
     lastAt: 4_000,
   });
 });
@@ -63,6 +64,7 @@ test("a run whose calls end going in a circle ended in a loop", () => {
   assert.deepEqual(endedInLoop(callsOf("a", "b", "a", "b", "a", "b", "a"), T), {
     kind: "call_circle",
     toolIds: ["a", "b"],
+    start: 0,
     lastAt: 6_000,
   });
 });

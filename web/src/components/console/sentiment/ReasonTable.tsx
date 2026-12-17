@@ -16,7 +16,11 @@ import {
   formatTimestamp,
 } from "@/lib/synthesis/traces/v2/format";
 import { CAUSE_LABEL, CAUSE_MEANING } from "@/lib/views/traces/sentiment/page-kinds";
-import type { ReasonGroupView, ReasonRowView } from "@/lib/views/traces/sentiment/page-links";
+import {
+  type ReasonGroupView,
+  type ReasonRowView,
+  soleRow,
+} from "@/lib/views/traces/sentiment/page-links";
 import { ROOT_CAUSE_PEEK, type SentimentSort } from "@/lib/views/traces/sentiment/page-paths";
 
 /**
@@ -25,8 +29,9 @@ import { ROOT_CAUSE_PEEK, type SentimentSort } from "@/lib/views/traces/sentimen
  * then its root causes (a cause and a tool), each counted once per task, with
  * what the trouble cost and took (a task not completed whole, a task completed
  * after friction only its friction). A column header orders the reasons and
- * their root causes alike. A heading row folds its reason; a root cause opens
- * in this same panel (`?rc_open=`), with its sessions and the way to them in Traces.
+ * their root causes alike. A heading row folds its reason, or, when the
+ * reason has one root cause, opens it; a root cause opens in this same panel
+ * (`?rc_open=`), with its tasks and the way to each of their turns.
  */
 
 const QUIET = "text-fg-subtle";
@@ -208,8 +213,11 @@ export function ReasonTable({
         )
       }
       onRowOpen={(line) => {
-        if (line.kind === "group") reasons.toggle(line.group.key);
-        else peek.open(rootCauseKey(line.group, line.row));
+        // A reason with one root cause opens straight on its tasks: there is nothing to pick.
+        const only = line.kind === "group" ? soleRow(line.group) : null;
+        if (line.kind === "row") peek.open(rootCauseKey(line.group, line.row));
+        else if (only) peek.open(rootCauseKey(line.group, only));
+        else reasons.toggle(line.group.key);
       }}
       sort={{ id: COLUMN[sort], direction: "desc" }}
       empty={empty}

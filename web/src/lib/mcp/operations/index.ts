@@ -72,6 +72,7 @@ import {
   ratelCloudSimulatedOperations,
 } from "@/lib/mcp/operations/ratel-cloud";
 import { repositoryOperations } from "@/lib/mcp/operations/repositories";
+import { rootCausesOperations } from "@/lib/mcp/operations/root-causes";
 import { runsOperations } from "@/lib/mcp/operations/runs";
 import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
@@ -153,6 +154,8 @@ export function assembleOperations(
     ...agentConfigOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
+    // Always listed; refused at call time while `sentimentAnalysis` is off.
+    ...rootCausesOperations(),
     ...mcpServersOperations(),
     ...agentsOperations(),
     ...healthOperations().filter(
