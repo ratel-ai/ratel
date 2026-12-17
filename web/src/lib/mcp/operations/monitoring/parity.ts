@@ -302,16 +302,13 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/agents/fix-requests/actions.ts#decideFixRequestAsMember": "decide_fix_request",
   "app/(console)/project/[projectId]/improvement/fixes/request-actions.ts#decideFixRequestAction":
     "decide_fix_request",
-  // RTL-2303: a proposed prompt edit's panel. Publish and restore are `publish_prompt` with
-  // `candidateId` or `version`.
-  "lib/agents/fix-requests/prompt-edit-actions.ts#publishPromptEditAsMember": "publish_prompt",
+  // RTL-2303: a proposed prompt edit's panel. Restore is `publish_prompt` with `version`; a
+  // candidate is published by its request's "Approve & publish" (`decide_fix_request`).
   "lib/agents/fix-requests/prompt-edit-actions.ts#restorePromptEditAsMember": "publish_prompt",
   "lib/agents/fix-requests/prompt-edit-actions.ts#openPromptEditPullRequestAsMember":
     "open_prompt_edit_pull_request",
   "lib/agents/fix-requests/prompt-edit-actions.ts#redraftPromptEditAsMember":
     "propose_prompt_edits",
-  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#publishPromptEditAction":
-    "publish_prompt",
   "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#restorePromptEditAction":
     "publish_prompt",
   "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#openPromptEditPullRequestAction":

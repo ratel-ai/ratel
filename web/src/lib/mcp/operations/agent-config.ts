@@ -16,8 +16,6 @@ import { authDistinctId } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
-import { markCandidatePublished } from "@/lib/views/prompt-edits/apply";
-import { liveApplyDeps } from "@/lib/views/prompt-edits/wiring";
 
 /**
  * Prompts and Models over MCP (ADR-0019): the same actions as the Catalog's Prompts and Models
@@ -28,22 +26,16 @@ export interface AgentConfigOperationDeps {
   actions(): AgentConfigActionDeps;
   /** A prompt's history and the publish of one version (RTL-2303). */
   versions?(): PromptVersionDeps;
-  /** After a candidate is published: its proposed prompt edit is published too (RTL-2303). */
-  afterCandidatePublished?(input: {
-    projectId: string;
-    candidateId: string;
-    version: number;
-    actor: string;
-  }): Promise<void>;
 }
 
 export const defaultAgentConfigOperationDeps: AgentConfigOperationDeps = {
   actions: () => defaultAgentConfigActionDeps,
   versions: () => defaultPromptVersionDeps,
-  afterCandidatePublished: async (input) => {
-    await markCandidatePublished(input, liveApplyDeps());
-  },
 };
+
+/** A candidate goes live only as the approval of its tested fix: never by a bare publish. */
+const CANDIDATE_REFUSAL =
+  "A candidate is published only by its fix's request, once its sandbox test passed: decide_fix_request with outcome approved and publish: true (Approve & publish). list_fix_requests shows the request; get_fix shows the test.";
 
 const PREVIEW = 160;
 
@@ -135,8 +127,10 @@ function promptMove(deps: AgentConfigOperationDeps, transition: Transition): Mcp
 }
 
 /**
- * `publish_prompt`: publish the prompt as it is, or one version of its history (RTL-2303): an older
- * version again (`version`, a restore) or a candidate (`candidateId`). Always an explicit call.
+ * `publish_prompt`: publish the prompt as it is, or an older version of its history again
+ * (`version`, a restore, RTL-2303). Always an explicit call. A candidate (`candidateId`) is
+ * refused: it goes live only by "Approve & publish" of its tested fix (`decide_fix_request`), so no
+ * path skips the test, the approval or the stale checks.
  */
 function publishPrompt(deps: AgentConfigOperationDeps): McpOperation {
   const move = MOVES.publish;
@@ -144,7 +138,7 @@ function publishPrompt(deps: AgentConfigOperationDeps): McpOperation {
     id: "publish_prompt",
     domain: "writes",
     title: "Publish prompt",
-    description: `${move.what("prompt")} Pass version to publish an older version again (a restore), or candidateId to publish a candidate from list_prompt_versions; each makes a new version.`,
+    description: `${move.what("prompt")} Pass version to publish an older version again (a restore); it makes a new version. A candidate from list_prompt_versions is not published here: decide_fix_request with publish: true approves and publishes its tested fix.`,
     keywords: ["publish prompt", "restore prompt", "publish prompt version"],
     scope: "project",
     mutates: true,
@@ -157,10 +151,17 @@ function publishPrompt(deps: AgentConfigOperationDeps): McpOperation {
         .describe("An older version to publish again (restore). Not with candidateId."),
       candidateId: uuidParam()
         .optional()
-        .describe("A candidate from list_prompt_versions to publish. Not with version."),
+        .describe(
+          "Refused: a candidate is published by decide_fix_request with publish: true, once its test passed.",
+        ),
     }),
     async execute(ctx, params) {
-      if (params.version === undefined && params.candidateId === undefined) {
+      if (params.candidateId !== undefined) {
+        throw new McpOperationError("conflict", CANDIDATE_REFUSAL, {
+          reason: "candidate_needs_approval",
+        });
+      }
+      if (params.version === undefined) {
         const prompt = unwrap(
           await promptActions.transition(
             ctx.projectId,
@@ -178,8 +179,7 @@ function publishPrompt(deps: AgentConfigOperationDeps): McpOperation {
           ctx.projectId,
           params.promptId,
           {
-            ...(params.version !== undefined ? { version: params.version } : {}),
-            ...(params.candidateId !== undefined ? { candidateId: params.candidateId } : {}),
+            version: params.version,
             ...(params.expectedVersion !== undefined
               ? { expectedVersion: params.expectedVersion }
               : {}),
@@ -188,14 +188,6 @@ function publishPrompt(deps: AgentConfigOperationDeps): McpOperation {
           (deps.versions ?? defaultAgentConfigOperationDeps.versions!)(),
         ),
       );
-      if (params.candidateId !== undefined) {
-        await deps.afterCandidatePublished?.({
-          projectId: ctx.projectId,
-          candidateId: params.candidateId,
-          version: prompt.version,
-          actor,
-        });
-      }
       return {
         data: { prompt },
         hint: `${move.hint("prompt")} list_prompt_versions shows the history; publish_prompt with an older version restores it.`,
@@ -328,7 +320,7 @@ export function agentConfigOperations(
       domain: "catalog",
       title: "List prompt versions",
       description:
-        "A prompt's history, newest first: each version it had (its text, status, what made it and who) and each candidate that waits to be published (candidate: true, no version yet). publish_prompt with version restores an older one; with candidateId it publishes a candidate.",
+        "A prompt's history, newest first: each version it had (its text, status, what made it and who) and each candidate that waits to be published (candidate: true, no version yet). publish_prompt with version restores an older one; a candidate is published by decide_fix_request with publish: true.",
       keywords: ["prompt history", "prompt versions", "restore prompt", "prompt candidate"],
       scope: "project",
       mutates: false,

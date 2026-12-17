@@ -135,6 +135,56 @@ test("a fix's hand-off that a person did says Handed off in Slack, never Accepte
   assert.doesNotMatch(failed, /Accepted/);
 });
 
+test("a tested Catalog prompt edit's card says Approve & publish in Slack, and the version once published", () => {
+  const action = {
+    operationId: "decide_fix_request",
+    params: { requestId: "r1", outcome: "approved", publish: true },
+  };
+  const open = cardMessage(card({ action }), ORIGIN);
+  const accept = open.blocks
+    .flatMap(
+      (block) =>
+        ((block as { elements?: unknown[] }).elements ?? []) as {
+          action_id?: string;
+          text?: { text: string };
+        }[],
+    )
+    .find((element) => element.action_id === CARD_ACTION_IDS.accept);
+  assert.equal(accept?.text?.text, "Approve & publish");
+  const who = { resolvedBy: "ext-ada", resolvedByName: "Ada", resolvedVia: "slack" as const };
+  const done = text(
+    cardMessage(
+      card({
+        action,
+        status: "resolved",
+        outcome: "accepted",
+        ...who,
+        resolvedAt: AT,
+        result: { published: { promptId: "p1", promptName: "support-agent", version: 2 } },
+      }),
+      ORIGIN,
+    ),
+  );
+  assert.match(done, /Approved & published by Ada in Slack <!date[^>]+> as support-agent v2\./);
+  const failed = text(
+    cardMessage(
+      card({
+        action,
+        status: "failed",
+        outcome: "accepted",
+        ...who,
+        resolvedAt: AT,
+        failure: "stale",
+      }),
+      ORIGIN,
+    ),
+  );
+  assert.match(
+    failed,
+    /Ada tried to approve & publish in Slack <!date[^>]+>, but it failed: stale\. Nothing was published\./,
+  );
+});
+
 test("an open notification has Ack, Skip, Defer and Open in Ratel", () => {
   const message = cardMessage(card({ kind: "notification", action: null }), ORIGIN);
   assert.deepEqual(buttons(message), [

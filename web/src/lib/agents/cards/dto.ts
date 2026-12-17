@@ -2,6 +2,7 @@ import { fixIdsOf } from "@/lib/agents/fix-requests/card-visuals";
 import { liveFixFaces } from "@/lib/agents/fix-requests/card-visuals-wiring";
 import { agentHref } from "@/lib/agents/paths";
 import type { FixCardVisual } from "@/lib/views/fix-requests/card-visual";
+import { publishedOf } from "@/lib/views/fix-requests/handoff";
 import { cardEffects } from "@/lib/views/home/effects";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { contentKey } from "./domain";
@@ -80,6 +81,7 @@ export function cardDto(card: CardView, fix: FixCardVisual | null = null): CardD
     seen: contentKey(card),
     effects: cardEffects(card),
     fix,
+    published: card.status === "resolved" ? publishedOf(card.result) : null,
   };
 }
 

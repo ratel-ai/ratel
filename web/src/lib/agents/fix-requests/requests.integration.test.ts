@@ -10,6 +10,7 @@ import { buildRegistry, type McpOperation } from "@/lib/mcp/registry";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { Fix } from "@/lib/views/fixes/types";
+import { catalogPublisher } from "@/lib/views/prompt-edits/apply";
 import { type DecideDeps, decideFixRequest, rejectRequestOfCard } from "./decide";
 import { loadFixFacts, stateOf } from "./inputs";
 import { type ReconcileDeps, reconcileFixRequests } from "./reconcile";
@@ -71,6 +72,7 @@ function decideDeps(over: Partial<DecideDeps> = {}): DecideDeps {
     db,
     currentKey: async (projectId, fixId) =>
       stateOf({ id: fixId, aliases: [] }, await loadFixFacts(projectId, db)).key,
+    publisher: catalogPublisher({ db, recordShipment: async () => {} }),
     now: () => new Date(),
     ...over,
   };

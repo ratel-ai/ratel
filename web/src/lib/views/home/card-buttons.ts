@@ -1,4 +1,4 @@
-import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
+import { isFixHandoff, isFixPublish } from "@/lib/views/fix-requests/handoff";
 import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
 
 /**
@@ -12,6 +12,9 @@ import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
  * it has no Accept (the hand-off copies the fix's prompt, on the card's fix face or on the fix's
  * panel), and its Dismiss is the member's own skip, so it never touches the fix's request. Once
  * done, it says "Handed off", never "Applying" or "Accepted": Ratel applies nothing.
+ *
+ * A card whose accept approves and publishes a tested Catalog prompt edit (`isFixPublish`) says so:
+ * its primary button is "Approve & publish", and once done it names the version it made live.
  */
 
 export type CardBadgeTone = "decide" | "quiet" | "progress" | "danger";
@@ -25,7 +28,10 @@ export type CardFace = {
   /** The badge before the card's one sentence. */
   badge: { label: string; tone: CardBadgeTone };
   /** The one primary button. */
-  primary: { label: "Accept" | "Ok"; action: Extract<NeedsYouAction, "accept" | "ack"> } | null;
+  primary: {
+    label: "Accept" | "Approve & publish" | "Ok";
+    action: Extract<NeedsYouAction, "accept" | "ack">;
+  } | null;
   dismiss: { action: Extract<NeedsYouAction, "reject" | "skip"> } | null;
   /** Not now: defer, with the presets. */
   notNow: boolean;
@@ -34,7 +40,7 @@ export type CardFace = {
 export function cardFace(
   card: Pick<
     NeedsYouCard,
-    "kind" | "status" | "outcome" | "actions" | "resolution" | "action" | "fix"
+    "kind" | "status" | "outcome" | "actions" | "resolution" | "action" | "fix" | "published"
   >,
 ): CardFace {
   const has = (action: NeedsYouAction) => card.actions.includes(action);
@@ -49,9 +55,13 @@ export function cardFace(
   }
   return {
     handoff: null,
-    badge: isHandedOff(card) ? handedOffBadge(card) : badgeOf(card),
+    badge: isHandedOff(card)
+      ? handedOffBadge(card)
+      : card.published && card.status === "resolved"
+        ? { label: `Published as v${card.published.version}.`, tone: "quiet" }
+        : badgeOf(card),
     primary: has("accept")
-      ? { label: "Accept", action: "accept" }
+      ? { label: isFixPublish(card.action) ? "Approve & publish" : "Accept", action: "accept" }
       : has("ack")
         ? { label: "Ok", action: "ack" }
         : null,
@@ -61,14 +71,19 @@ export function cardFace(
 }
 
 /** How the card was resolved, before "by <name>": "Handed off" for a fix's hand-off. */
-export function resolutionWord(card: Pick<NeedsYouCard, "status" | "outcome" | "action">): string {
+export function resolutionWord(
+  card: Pick<NeedsYouCard, "status" | "outcome" | "action"> &
+    Partial<Pick<NeedsYouCard, "published">>,
+): string {
   if (card.status === "acknowledged") return "Acked";
   if (card.status === "failed") {
+    if (isFixPublish(card.action)) return "Tried to approve & publish, but it failed,";
     return isFixHandoff(card.action)
       ? "Tried to hand off, but it failed,"
       : "Accepted, but it failed,";
   }
   if (card.outcome === "rejected") return "Rejected";
+  if (card.published) return `Approved & published as v${card.published.version}`;
   return isHandedOff(card) ? "Handed off" : "Accepted";
 }
 
@@ -122,6 +137,13 @@ export type CallText = {
 };
 
 export function callText(call: { operationId: string; params: Record<string, unknown> }): CallText {
+  if (isFixPublish(call)) {
+    return {
+      label: "Approve & publish the prompt edit",
+      effect:
+        "Its tested candidate becomes the next live version of the prompt, and the release is recorded. Restore brings the old version back.",
+    };
+  }
   if (call.operationId === "decide_fix_request" && call.params.outcome === "handed_off") {
     return {
       label: "Hand the fix to your coding agent",

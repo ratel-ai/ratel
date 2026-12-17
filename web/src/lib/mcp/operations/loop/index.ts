@@ -422,7 +422,7 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
         restoreVersion: detail.restoreVersion,
         applyWith:
           detail.target === "catalog"
-            ? "publish_prompt with promptId and candidateId (restore: publish_prompt with version)"
+            ? "decide_fix_request with outcome approved and publish: true, once its test passed (Approve & publish; restore: publish_prompt with version)"
             : "open_prompt_edit_pull_request",
       };
   }

@@ -22,10 +22,14 @@ fallback) but does not send it yet.
   prompt (`source = backfill`). The live `prompts` row stays the one the SDK reads; nothing in the
   pull changes.
 - **A candidate is a history row with no version.** `source = proposal`, `version` null, and the
-  `base_version` it was made from. It is never served. Publishing it is an explicit act
-  (`publish_prompt` with `candidateId`, or Publish on the fix's panel): the live row gets its text
-  and the next counter, only while the live version is still its base (`stale_base` otherwise), and
-  the candidate's row becomes that version.
+  `base_version` it was made from. It is never served. Publishing it is one explicit act,
+  **Approve & publish**: the approval of its fix's request once its sandbox test passed
+  (`decide_fix_request` with `publish: true`, the card's or the panel's "Approve & publish"). In
+  the decision's transaction, the live row gets its text and the next counter, only while the live
+  version is still its base and the candidate's text is the tested text (`stale` otherwise), the
+  candidate's row becomes that version and the shipment is recorded. A refusal or an error changes
+  nothing and leaves the request open; a retry answers the same version. A plain approval does not
+  publish, and `publish_prompt` refuses a `candidateId`.
 - **Restore is a publish of an older version** (`publish_prompt` with `version`): the live row gets
   that version's text as a new version. A restore never rewrites history.
 - **Proposed edits (`prompt_edit_proposals`, `views/prompt-edits/`).** The job
@@ -88,8 +92,8 @@ fallback) but does not send it yet.
 
 ## Consequences
 
-- A person can read the exact change from the exact text that failed, publish it with one explicit
-  act, and restore the earlier version.
+- A person can read the exact change from the exact text that failed, approve and publish it with
+  one explicit act, and restore the earlier version.
 - An inferred version can be wrong for a project with several agents or prompts; the panel and
   `get_fix` say so. The SDK's span attributes make it exact without a change here.
 - The history grows by one row per write. A prompt is written by people and by the proposals, not

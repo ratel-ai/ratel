@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
+import { agentCards } from "@/lib/agents/schema";
 import type { AgentCardInput, AgentCardsPort } from "@/lib/contracts/agent-cards";
 import type { getDb } from "@/lib/platform/db/client";
+import { type PublishTarget, publishTargetOf } from "@/lib/views/fix-requests/handoff";
 import type { PromptTestSubject } from "@/lib/views/fix-tests/start";
 import type { Fix } from "@/lib/views/fixes/types";
 import { type FixState, loadFixFacts, stateOf, type TestsLoader } from "./inputs";
@@ -33,7 +35,8 @@ import {
  * passes every gate (approve) or when a person must act (input).
  *
  * Idempotent: the partial unique index keeps one open request per fix and decision, each close is
- * conditional on `open`, and a request without a card gets one on the next run. Fixes of a source
+ * conditional on `open`, and a request without a card, or whose card failed, gets one on the next
+ * run. Fixes of a source
  * that could not be read are left as they are.
  */
 
@@ -57,6 +60,9 @@ export type ReconcileDeps = {
 export type ReconcileReport = { opened: number; closed: number; posted: number };
 
 type Db = ReturnType<typeof getDb>;
+
+/** What the fix asks of a person, and what its approval publishes. */
+type Need = RequestNeed & { publishes?: PublishTarget };
 
 const SEVERITY = { approve: "medium", input: "medium", handoff: "medium" } as const;
 
@@ -97,7 +103,7 @@ async function reconcileFix(
   report: ReconcileReport,
 ): Promise<void> {
   const ready = deps.readyDecision ? deps.readyDecision(fix) : readyDecisionOf(fix.source);
-  const need = requestNeed(state, ready);
+  const need = publishing(requestNeed(state, ready), fix);
   let current: FixRequestRow | null = null;
   // The cards of obsolete requests: the new request's card supersedes them, else they expire.
   const obsolete: FixRequestRow[] = [];
@@ -124,7 +130,7 @@ async function ensureRequest(
   projectId: string,
   fix: Fix,
   state: FixState,
-  need: RequestNeed,
+  need: Need,
   open: FixRequestRow | null,
   deps: ReconcileDeps,
   report: ReconcileReport,
@@ -133,7 +139,11 @@ async function ensureRequest(
   if (!current) {
     const decided = state.history.some(
       (row) =>
-        row.decision === need.decision && row.status === "resolved" && row.fixKey === state.key,
+        row.decision === need.decision &&
+        row.status === "resolved" &&
+        row.fixKey === state.key &&
+        // An approval from before Approve & publish published nothing: it is asked again.
+        !(need.publishes && row.outcome === "approved"),
     );
     if (decided) return false;
     const evidence = evidenceOf(fix, state);
@@ -153,8 +163,12 @@ async function ensureRequest(
     report.opened += 1;
     current = inserted;
   }
-  if (current.cardId) return false;
-  const posted = await deps.cards.post(cardOf(projectId, fix, current, need.decision));
+  // An Approve & publish request whose card failed (a publish refused as stale, say), or whose card
+  // is from before Approve & publish, gets a new card: it stays actionable where the person decides.
+  if (current.cardId && !(need.publishes && (await cardOutOfDate(deps.db, current.cardId)))) {
+    return false;
+  }
+  const posted = await deps.cards.post(cardOf(projectId, fix, current, need));
   // Left without a card: the next run posts it. A member can still decide on the fix's panel.
   if (!posted.ok) return false;
   report.posted += 1;
@@ -163,6 +177,17 @@ async function ensureRequest(
     .set({ cardId: posted.card.id })
     .where(and(eq(fixRequests.id, current.id), eq(fixRequests.status, "open")));
   return true;
+}
+
+/** A failed card, or an open one whose call does not say that it publishes. */
+async function cardOutOfDate(db: Db, cardId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ status: agentCards.status, action: agentCards.action })
+    .from(agentCards)
+    .where(eq(agentCards.id, cardId));
+  if (row?.status === "failed") return true;
+  const params = (row?.action as { params?: Record<string, unknown> } | null)?.params;
+  return row?.status === "open" && params?.publish !== true;
 }
 
 /** Close an open request; false when a person decided it first. Its card expires unless kept. */
@@ -212,14 +237,25 @@ function evidenceOf(
   return evidence.slice(0, 8);
 }
 
-function cardOf(
-  projectId: string,
-  fix: Fix,
-  request: FixRequestRow,
-  decision: RequestDecision,
-): AgentCardInput {
+/**
+ * The approval of a tested Catalog prompt edit publishes its candidate: the request asks for
+ * "Approve & publish" with the version it makes, and its card's call says `publish: true`.
+ */
+function publishing(need: RequestNeed | null, fix: Fix): Need | null {
+  if (need?.decision !== "approve") return need;
+  const target = publishTargetOf(fix);
+  if (!target) return need;
+  return {
+    ...need,
+    question: `The sandbox test says this prompt edit is better. Approve & publish it as ${target.promptName} v${target.nextVersion}, or reject it.`,
+    publishes: target,
+  };
+}
+
+function cardOf(projectId: string, fix: Fix, request: FixRequestRow, need: Need): AgentCardInput {
+  const { decision } = need;
   const name = fix.title || fix.short;
-  const words = CARD_WORDS[decision];
+  const words = need.publishes ? publishWords(need.publishes) : CARD_WORDS[decision];
   // Input is written on the fix's panel: its card says so and holds no call to accept.
   const call =
     decision === "input"
@@ -231,6 +267,7 @@ function cardOf(
             params: {
               requestId: request.id,
               outcome: decision === "approve" ? "approved" : "handed_off",
+              ...(need.publishes ? { publish: true } : {}),
             },
           },
         };
@@ -259,6 +296,14 @@ const CARD_WORDS: Record<RequestDecision, { title: string; next: string }> = {
   },
   input: { title: "Fix needs input", next: "Review the fix and give what is missing." },
 };
+
+/** The title and the next step of an "Approve & publish" card. */
+function publishWords(target: PublishTarget): { title: string; next: string } {
+  return {
+    title: "Approve & publish fix",
+    next: `Review the change and its test. Approve & publish makes it live as v${target.nextVersion}; Restore brings the old version back.`,
+  };
+}
 
 /** The source of a fix id: `craft`, `issue`, `rewrite`, `intent` or `session`. */
 function sourceOf(fixId: string): string {

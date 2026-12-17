@@ -7,7 +7,6 @@ import {
   type ApplyDeps,
   type ApplyResult,
   openPromptEditPullRequest,
-  publishPromptEdit,
   restorePromptEdit,
 } from "@/lib/views/prompt-edits/apply";
 import { proposalIdOf } from "@/lib/views/prompt-edits/fixes";
@@ -16,11 +15,13 @@ import { getProposal } from "@/lib/views/prompt-edits/store";
 import { liveApplyDeps } from "@/lib/views/prompt-edits/wiring";
 
 /**
- * What a member does with a proposed prompt edit on its fix's panel (RTL-2303): publish the
- * candidate, restore the version it replaced, open the pull request of a prompt in code, or ask
- * for a new draft, and test it in its sandbox eval (RTL-2304). Each is the call of an MCP operation
- * (`publish_prompt`, `open_prompt_edit_pull_request`, `propose_prompt_edits`, `test_fix`). The member needs write access to the
- * project (no support session) and `fixRequests` on.
+ * What a member does with a proposed prompt edit on its fix's panel (RTL-2303): restore the version
+ * that a publish replaced, open the pull request of a prompt in code, or ask for a new draft, and
+ * test it in its sandbox eval (RTL-2304). A Catalog candidate is published only by "Approve &
+ * publish", the approval of its fix's request (`actions.ts`, `decide_fix_request` with `publish`).
+ * Each is the call of an MCP operation (`publish_prompt`, `open_prompt_edit_pull_request`,
+ * `propose_prompt_edits`, `test_fix`). The member needs write access to the project (no support
+ * session) and `fixRequests` on.
  */
 
 export interface PromptEditActionDeps extends AgentAccessDeps {
@@ -34,17 +35,12 @@ export type PromptEditActionResult =
   | { ok: true; status: string; prUrl?: string | null }
   | { ok: false; error: string };
 
-type Act = "publish" | "restore" | "pull_request";
+type Act = "restore" | "pull_request";
 
-const RUN: Record<Act, typeof publishPromptEdit> = {
-  publish: publishPromptEdit,
+const RUN: Record<Act, typeof restorePromptEdit> = {
   restore: restorePromptEdit,
   pull_request: openPromptEditPullRequest,
 };
-
-export function publishPromptEditAsMember(raw: unknown, deps: PromptEditActionDeps) {
-  return act("publish", raw, deps);
-}
 
 export function restorePromptEditAsMember(raw: unknown, deps: PromptEditActionDeps) {
   return act("restore", raw, deps);
