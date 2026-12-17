@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { resolveConfig } from "@/config";
 import { listClosedTurnsPage } from "@/lib/ledger/closed-turns";
+import { loadTurnContents } from "@/lib/readings/trace-signals/hallucinations/content-queries";
 import { hallucinationReadingEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { recordHallucinations } from "@/lib/readings/trace-signals/hallucinations/run";
 import {
@@ -11,6 +12,7 @@ import {
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
 import {
   loadCallFacts,
+  loadCorrectedTurns,
   loadFalseSuccessTurns,
   replaceHallucinations,
 } from "@/lib/readings/trace-signals/hallucinations/run-queries";
@@ -90,6 +92,8 @@ function reading(
       loadCatalog: (p) => loadCatalogIdentities(p, (id) => loadCatalogNames(id, db)),
       loadReplyTexts: (p, turns) => loadTurnReplies(p, turns, db),
       loadFalseSuccessTurns: (p, range) => loadFalseSuccessTurns(p, range, db),
+      loadTurnContents: (p, turns) => loadTurnContents(p, turns, db),
+      loadCorrectedTurns: (p, range) => loadCorrectedTurns(p, range, db),
       replaceRows: (p, range, rows) => replaceHallucinations(p, range, rows, db),
     });
 }

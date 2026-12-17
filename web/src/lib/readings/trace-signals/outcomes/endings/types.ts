@@ -1,6 +1,7 @@
 import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
 import type { RunEndings } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import type { EndingsRead } from "@/lib/readings/trace-signals/signals/cut-off";
+import type { RunToolCall } from "@/lib/readings/trace-signals/signals/hidden-error";
 import type { LoopEnd } from "@/lib/readings/trace-signals/signals/loops";
 
 /**
@@ -18,6 +19,8 @@ export interface EndingTurn {
   runId: string | null;
   /** The streak its tool calls ended inside (`endedInLoop`), read from its ledger steps; null or absent when none. */
   loop?: LoopEnd | null;
+  /** The tool ids of the turn's calls that worked, in order. Absent: not known. */
+  okTools?: readonly string[];
 }
 
 /** What the window holds for every reader, loaded once per reading. */
@@ -27,10 +30,24 @@ export interface EndingContext {
   runs: ReadonlyMap<string, RunEndings>;
   /** How the window's runs report an ending (`endingsReadOf`); null when they cannot be read. */
   endingsRead: EndingsRead | null;
+  /**
+   * The tool calls of the window's runs, by trace id, each run's in order
+   * (`loadRunToolCalls`): loaded on the first ask, once for every reader.
+   * Absent: tool calls cannot be read, and the readers of them read nothing.
+   */
+  toolCalls?: () => Promise<ReadonlyMap<string, readonly RunToolCall[]>>;
+  /**
+   * The agent's reply in each turn, by turn id, where content is captured and
+   * sessions are one person's. PRIVACY: held in memory for the reading only;
+   * a reader keeps a cause, never words. Absent: replies cannot be read.
+   */
+  replies?: ReadonlyMap<string, string>;
 }
 
 export interface EndingReader {
   cause: FusionCause;
+  /** Whether the window holds what this reader reads; when it does not, the reader is not run and is listed as unread. Absent: always. */
+  readable?: (context: EndingContext) => boolean;
   /** The turns this cause was found in, each mapped to it. Throwing drops this reader alone. */
   read: (
     turns: readonly EndingTurn[],

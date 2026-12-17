@@ -5,7 +5,7 @@ import {
 } from "@/lib/readings/trace-problems/thresholds";
 import type { EndingReader } from "@/lib/readings/trace-signals/outcomes/endings/types";
 import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
-import type { RunModelCall } from "@/lib/readings/trace-signals/signals/cut-off";
+import { askedForTool, type RunModelCall } from "@/lib/readings/trace-signals/signals/cut-off";
 import { endedInLoop, type LoopEnd } from "@/lib/readings/trace-signals/signals/loops";
 
 /**
@@ -32,14 +32,6 @@ export function loopOfSteps(
   return endedInLoop(calls, t);
 }
 
-/** Finish reasons that say the model asked for a tool, not that it answered (lower case). */
-const TOOL_FINISH_REASONS: ReadonlySet<string> = new Set([
-  "tool_calls",
-  "tool-calls",
-  "tool_use",
-  "function_call",
-]);
-
 /**
  * Whether the run's model answered after its last tool call: its last model
  * call came later, did not fail, and gave an answer (a finish reason other
@@ -49,7 +41,7 @@ function answeredAfter(calls: readonly RunModelCall[], lastToolAt: number): bool
   const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
   if (last === undefined || last.at <= lastToolAt || last.failed) return false;
   const reason = last.finishReason?.trim().toLowerCase() ?? "";
-  return reason.length > 0 ? !TOOL_FINISH_REASONS.has(reason) : (last.outputTokens ?? 0) > 0;
+  return reason.length > 0 ? !askedForTool(last) : (last.outputTokens ?? 0) > 0;
 }
 
 /**

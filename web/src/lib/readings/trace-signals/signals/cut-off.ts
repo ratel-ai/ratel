@@ -192,3 +192,38 @@ export function runEndedEmpty(calls: readonly ReasonedModelCall[]): boolean {
   const reasoning = last.reasoningTokens ?? null;
   return reportsReasoning(calls) && reasoning !== null && reasoning >= last.outputTokens;
 }
+
+/**
+ * Finish reasons that say the model asked for a tool (lower case): OTel and
+ * Ratel's ingest `tool_call`, OpenAI `tool_calls` and the older
+ * `function_call`, the Vercel AI SDK `tool-calls`, Anthropic `tool_use`.
+ */
+const TOOL_FINISH_REASONS: ReadonlySet<string> = new Set([
+  "tool_call",
+  "tool_calls",
+  "tool-calls",
+  "function_call",
+  "tool_use",
+]);
+
+/** Whether a model call ended by asking for a tool. */
+export function askedForTool(call: { finishReason?: string | null }): boolean {
+  return TOOL_FINISH_REASONS.has(call.finishReason?.trim().toLowerCase() ?? "");
+}
+
+/**
+ * Whether a run stopped with a tool call pending: its last model call asked
+ * for a tool ({@link askedForTool}) and no tool call of the run started at or
+ * after that call started. A step cap, a crash or a restart ended the run
+ * before the tool ran, so no answer came. `toolStarts` are the epoch ms the
+ * run's tool calls started. A last call that failed is a failure of its own,
+ * and a run with no model call is never read.
+ */
+export function runEndedOnPendingTool(
+  calls: readonly RunModelCall[],
+  toolStarts: readonly number[],
+): boolean {
+  const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
+  if (last === undefined || last.failed || !askedForTool(last)) return false;
+  return !toolStarts.some((at) => at >= last.at);
+}

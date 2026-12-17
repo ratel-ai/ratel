@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  askedForTool,
   endingsReadOf,
   MIN_TOKEN_RUNS,
   type RunModelCall,
+  runEndedOnPendingTool,
   runEndedWithoutAnswer,
   runEnding,
 } from "./cut-off";
@@ -104,4 +106,43 @@ test("a run's ending: aborted is no_answer, a clean or failed end is nothing", (
   );
   // Read by tokens, a call with no output tokens is still no_answer.
   assert.equal(runEnding([call(0, { outputTokens: 0 })], "tokens"), "no_answer");
+});
+
+test("a last model call that asked for a tool reads so in every SDK's words", () => {
+  for (const reason of [
+    "tool_call",
+    "tool_calls",
+    "tool-calls",
+    "function_call",
+    "tool_use",
+    " TOOL_CALLS ",
+  ]) {
+    assert.equal(askedForTool({ finishReason: reason }), true, reason);
+    assert.equal(
+      runEndedOnPendingTool(
+        [call(0, { finishReason: "stop" }), call(9, { finishReason: reason })],
+        [5],
+      ),
+      true,
+      reason,
+    );
+  }
+  for (const reason of ["stop", "length", "end_turn", "", null])
+    assert.equal(askedForTool({ finishReason: reason }), false, String(reason));
+});
+
+test("a run whose asked-for tool started is not pending; a failed last call and no model call are never read", () => {
+  const asked = [call(0, { finishReason: "stop" }), call(9, { finishReason: "tool_calls" })];
+  assert.equal(runEndedOnPendingTool(asked, [12]), false);
+  assert.equal(runEndedOnPendingTool(asked, [9]), false);
+  assert.equal(runEndedOnPendingTool(asked, []), true);
+  // The order is the calls' time, not the list's.
+  assert.equal(runEndedOnPendingTool([...asked].reverse(), [3]), true);
+  assert.equal(
+    runEndedOnPendingTool([call(9, { finishReason: "tool_calls", failed: true })], []),
+    false,
+  );
+  assert.equal(runEndedOnPendingTool([], []), false);
+  // A run that answered after its tools is not pending.
+  assert.equal(runEndedOnPendingTool(answered, [5]), false);
 });
