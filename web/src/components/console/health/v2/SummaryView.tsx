@@ -55,6 +55,7 @@ import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-list";
 import type { SessionIssuesSummaryModel } from "@/lib/views/health/session-issues/summary-row";
+import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import type { TaskListModel } from "@/lib/views/tasks/model";
 import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
@@ -112,6 +113,8 @@ export interface SummaryViewProps {
   importIssues?: readonly ImportIssue[] | null;
   /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
   taskCompletion?: TaskCompletionCard | null;
+  /** `sentimentAnalysis`: task economics, read on their own so the score never waits; null or absent hides the numbers. */
+  taskEconomics?: Promise<TaskEconomicsReport | null> | null;
   /** `hallucinationDetection`: the hallucination rate beside task completion; null hides it. */
   hallucinationRate?: HallucinationRateCard | null;
   /** `sessionIssues`: the Session issues row under the issues; null or left out (off, or its read failed), there is none. */

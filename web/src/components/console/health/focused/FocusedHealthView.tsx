@@ -1,6 +1,11 @@
+import { Suspense } from "react";
 import { FocusedGap } from "@/components/console/health/focused/FocusedGap";
 import { FocusedScore } from "@/components/console/health/focused/FocusedScore";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
+import {
+  TaskEconomics,
+  TaskEconomicsSkeleton,
+} from "@/components/console/health/focused/TaskEconomics";
 import { SessionIssuesSummary } from "@/components/console/health/v2/SessionIssuesSummary";
 import { StepReadingSection } from "@/components/console/health/v2/StepReadingSection";
 import {
@@ -11,9 +16,12 @@ import {
   TrailingCallouts,
 } from "@/components/console/health/v2/SummaryView";
 import { TaskStrip } from "@/components/console/health/v2/TaskStrip";
+import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import { groupedIssues } from "@/lib/views/health/grouped-issues";
 import { issueCategories } from "@/lib/views/health/issue-categories";
 import { archivedCount } from "@/lib/views/health/session-issues/one-list";
+import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
+import { economicsDays, economicsIntentRows } from "@/lib/views/health/task-economics/view";
 import { stepReading } from "@/lib/views/run-steps/step-reading";
 
 /**
@@ -37,6 +45,7 @@ function FocusedReading(props: SummaryViewProps) {
     props.taskCompletion || props.hallucinationRate ? (
       <TaskStrip
         card={props.taskCompletion ?? null}
+        economics={props.taskEconomics ?? null}
         hallucinations={props.hallucinationRate ?? null}
         windowDays={model.windowDays}
       />
@@ -80,6 +89,17 @@ function FocusedReading(props: SummaryViewProps) {
         >
           {tasks}
         </section>
+      ) : null}
+      {/* Behind `sentimentAnalysis`: the days and the intents of task economics, in their own
+          Suspense, so the score above never waits for them. */}
+      {props.taskCompletion && props.taskEconomics ? (
+        <Suspense fallback={<TaskEconomicsSkeleton />}>
+          <TaskEconomicsSection
+            projectId={projectId}
+            windowDays={model.windowDays}
+            report={props.taskEconomics}
+          />
+        </Suspense>
       ) : null}
       {/* Runs with no tool call have no tool figure to show. */}
       {model.noToolCalls ? (
@@ -169,5 +189,26 @@ function FocusedReading(props: SummaryViewProps) {
         </>
       )}
     </>
+  );
+}
+
+/** Reads task economics when it arrives; a failed or empty read shows nothing. */
+async function TaskEconomicsSection({
+  projectId,
+  windowDays,
+  report,
+}: {
+  projectId: string;
+  windowDays: WindowDays;
+  report: Promise<TaskEconomicsReport | null>;
+}) {
+  const loaded = await report;
+  if (!loaded || loaded.totals.traffic + loaded.totals.unknown === 0) return null;
+  return (
+    <TaskEconomics
+      days={economicsDays(loaded)}
+      intents={economicsIntentRows(projectId, loaded, windowDays)}
+      capped={loaded.capped}
+    />
   );
 }

@@ -81,6 +81,8 @@ import {
   type SessionIssuesSummaryModel,
 } from "@/lib/views/health/session-issues/summary-row";
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
+import { loadTaskEconomics } from "@/lib/views/health/task-economics/load";
+import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
 import { loadPickerSources } from "@/lib/views/sources/load";
 import { parseSourceParam, SOURCE_PARAM, sourceParamOf } from "@/lib/views/sources/param";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
@@ -158,6 +160,17 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
             reads: await sessionIssueReadsEnabled(organization),
             agentWork: await sessionIssueAgentEnabled(organization),
           })
+        : null,
+  });
+  // Behind `sentimentAnalysis`: task economics, started now and never awaited here, so the score
+  // never waits for it; the task strip reads it in its own Suspense. A failed read hides the numbers.
+  const taskEconomics = loadOrFallback<TaskEconomicsReport | null>({
+    operation: "agent_health_task_economics",
+    distinctId,
+    fallback: null,
+    load: async () =>
+      (await sentimentAnalysisEnabled(organization))
+        ? timed("health.task_economics", () => loadTaskEconomics(project.id, windowDays))
         : null,
   });
   const [
@@ -374,6 +387,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
       inferredTools={inferredTools}
       hasApiKey={hasApiKey}
       taskCompletion={taskCompletion}
+      taskEconomics={taskEconomics}
       hallucinationRate={hallucinationRate}
       sessionIssues={sessionIssues}
       oneIssueList={

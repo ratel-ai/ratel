@@ -28,6 +28,8 @@ import { resolveTraceListView } from "@/lib/synthesis/traces/view";
 import type { AddedAlertRule, AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
 import { pageGap } from "@/lib/views/health/data-gaps-model";
 import { type IssueCategory, issueCategories } from "@/lib/views/health/issue-categories";
+import { loadTaskEconomics } from "@/lib/views/health/task-economics/load";
+import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
 import { alertsWidget, type FocusedAlerts } from "@/lib/views/home/alerting";
 import type { Attention } from "@/lib/views/home/attention";
 import {
@@ -148,6 +150,18 @@ export interface FocusedHealth {
   card: HealthCard;
 }
 
+/**
+ * Successful tasks: Agent health's four task numbers over its window, from the same loader, so
+ * the two never disagree (ADR 0034).
+ */
+export interface FocusedTasks {
+  href: string;
+  /** The Agent health window, which the plan may cap below the Overview's. */
+  windowDays: WindowDays;
+  totals: TaskEconomicsReport["totals"];
+  change: TaskEconomicsReport["change"];
+}
+
 /** What the stat row draws from (`focusedStats`). */
 export interface MetricsData {
   root: string;
@@ -214,6 +228,8 @@ export interface FocusedOverviewData {
   health: FocusedHealth | null;
   attention: FocusedAttention | null;
   alerts: FocusedAlerts | Failed | null;
+  /** Offered only while `sentimentAnalysis` is on. */
+  tasks: FocusedTasks | Failed | null;
   /** The agent's cards for the viewer, for the panel above the grid; null without a loader. */
   needs_you: NeedsYou | Failed | null;
   /** The dashboard widgets on the Overview, by entry. Null when there is none. */
@@ -237,6 +253,8 @@ export interface FocusedReads {
     limits: AgentHealthPlanLimits,
   ) => Promise<HealthPageModel>;
   topology: (at: OverviewReadScope) => Promise<Topology>;
+  /** Task economics over Agent health's window; left out, Successful tasks does not load. */
+  taskEconomics?: (at: OverviewReadScope, windowDays: WindowDays) => Promise<TaskEconomicsReport>;
   fixes: (at: OverviewReadScope) => Promise<FixesSlice>;
   pendingRewrites: (at: OverviewReadScope) => Promise<number>;
   /** Whether the map is the isometric one (`isometricMap`); left out, it is the flat one. */
@@ -410,19 +428,30 @@ export async function loadFocusedOverview({
   // A removed widget reads nothing.
   const ifVisible = <T>(id: OverviewLayout[number]["id"], load: () => Promise<T>) =>
     widgets.has(id) ? load() : null;
-  const [base, metrics, topology, health, attention, alerts, needs_you, dashboards, context] =
-    await Promise.all([
-      loadBase(at),
-      ifVisible("metrics", () => loadMetrics(at, shared)),
-      ifVisible("topology", () => loadTopology(at)),
-      ifVisible("health", () => loadHealth(at, shared)),
-      ifVisible("attention", () => loadAttention(at, shared)),
-      ifVisible("alerts", () => loadAlerts(at, { recentAlerts })),
-      // The cards are no widget: the panel above the grid shows them (plan decision overview-agent-panel).
-      needsYou ? readNeedsYou(at.project.id, needsYou) : null,
-      loadDashboards(at, layout),
-      contextOpen ? loadContext(at) : null,
-    ]);
+  const [
+    base,
+    metrics,
+    topology,
+    health,
+    attention,
+    alerts,
+    tasks,
+    needs_you,
+    dashboards,
+    context,
+  ] = await Promise.all([
+    loadBase(at),
+    ifVisible("metrics", () => loadMetrics(at, shared)),
+    ifVisible("topology", () => loadTopology(at)),
+    ifVisible("health", () => loadHealth(at, shared)),
+    ifVisible("attention", () => loadAttention(at, shared)),
+    ifVisible("alerts", () => loadAlerts(at, { recentAlerts })),
+    ifVisible("tasks", () => loadTasks(at)),
+    // The cards are no widget: the panel above the grid shows them (plan decision overview-agent-panel).
+    needsYou ? readNeedsYou(at.project.id, needsYou) : null,
+    loadDashboards(at, layout),
+    contextOpen ? loadContext(at) : null,
+  ]);
   return {
     ...base,
     layout,
@@ -431,6 +460,7 @@ export async function loadFocusedOverview({
     health,
     attention,
     alerts,
+    tasks,
     needs_you,
     dashboards,
     context,
@@ -516,6 +546,20 @@ export async function loadHealth(at: OverviewAt, shared: SharedReads): Promise<F
     href: agentHealthHref(at.project.id, at.windowDays),
     windowDays: at.windowDays,
     card: healthCard(orNull(await shared.health())),
+  };
+}
+
+/** Successful tasks over Agent health's window, as Agent health reads them. */
+export async function loadTasks(at: OverviewAt): Promise<FocusedTasks | Failed> {
+  const report = await read(at, "taskEconomics", (run) =>
+    run ? run(at.scope, at.windowDays) : Promise.reject(new Error("no task economics read")),
+  );
+  if (report === FAILED) return "failed";
+  return {
+    href: agentHealthHref(at.project.id, at.windowDays),
+    windowDays: at.windowDays,
+    totals: report.totals,
+    change: report.change,
   };
 }
 
@@ -694,6 +738,9 @@ export const FOCUSED_READS: FocusedReads = {
   // The same reading as Agent health's.
   health: readHealth,
   topology: readTopologyMap,
+  // The same loader as Agent health's task numbers.
+  taskEconomics: (at, windowDays) =>
+    loadTaskEconomics(at.projectId, windowDays, { now: at.now, ...(at.db ? { db: at.db } : {}) }),
   fixes: readFixes,
   pendingRewrites: readPendingRewrites,
   bursts: readBursts,
