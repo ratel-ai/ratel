@@ -10,6 +10,7 @@
  */
 // zod is a dependency of web, not of this package.
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { MetricQuery } from "@/lib/contracts/query";
 import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
@@ -626,10 +627,14 @@ export async function createShowDemoServer({
   builtShow ??= buildView("show");
   const built = await builtShow;
   const catalog = buildMcpAppCatalog(
-    // The stage demo's view has its own address, so a host never mixes it up with ratel-show-demo's ui://ratel/show.
+    // The stage demo's view has its own address, so a host never mixes it up with ratel-show-demo's
+    // ui://ratel/show. It carries a hash of the HTML: a host keeps a view it read once (Claude Code
+    // read ui://ratel/show-stage once and never again), so a new build needs a new address.
     [
       {
-        view: stage ? "show-stage" : "show",
+        view: stage
+          ? `show-stage-${createHash("sha256").update(built.html).digest("hex").slice(0, 8)}`
+          : "show",
         title: "Ratel card",
         html: built.html,
         bindings: [{ tool: "show" }],
