@@ -3,13 +3,7 @@ import { test } from "node:test";
 import { actionClassOf } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import { claimWithoutCall } from "@/lib/readings/trace-signals/hallucinations/claims";
 import { readEndings } from "@/lib/readings/trace-signals/outcomes/endings";
-import type {
-  EndingContext,
-  EndingTurn,
-} from "@/lib/readings/trace-signals/outcomes/endings/types";
-import type { RunEndings, RunSpan } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import {
-  endingsReadOf,
   type RunModelCall,
   runEndedOnPendingTool,
 } from "@/lib/readings/trace-signals/signals/cut-off";
@@ -17,14 +11,12 @@ import {
   type RunToolCall,
   runEndsOnHiddenError,
 } from "@/lib/readings/trace-signals/signals/hidden-error";
-import { endedInLoop } from "@/lib/readings/trace-signals/signals/loops";
 import { detectHiddenErrors } from "../detect-result";
 import { detectTimeLimitCut } from "../detect-run";
 import { detectCallCircles, detectRepeatedCalls } from "../detect-session";
-import { DEFAULT_PROBLEM_THRESHOLDS } from "../thresholds";
 import { buildTimelines } from "../timeline";
-import type { ModelCall, RunSummary, ToolCall } from "../types";
 import { type BenchWindow, buildBench } from "./cases";
+import { readerInputs } from "./completion-inputs";
 import { BENCH_DOMAINS } from "./domains";
 
 /**
@@ -132,63 +124,6 @@ test("claimed_without_action: a claim with no call of its kind is read on every 
 });
 
 // ----- runs that end on their shape: looped_out, time_limit_cut, empty_answer -----
-
-/** One bench session as task completion's readers see it: one turn, its run keyed by the session id. */
-function readerInputs(window: BenchWindow) {
-  const timelines = buildTimelines(window.rows);
-  const summaries = new Map((window.runs ?? []).map((run) => [run.traceId, run]));
-  const turns: EndingTurn[] = [];
-  const runs = new Map<string, RunEndings>();
-  for (const timeline of timelines) {
-    const calls = [...timeline.calls].sort((a, b) => a.at - b.at);
-    turns.push({
-      turnId: timeline.sessionId,
-      sessionId: timeline.sessionId,
-      runId: timeline.sessionId,
-      loop: endedInLoop(calls, DEFAULT_PROBLEM_THRESHOLDS),
-    });
-    const models = [...timeline.modelCalls].sort((a, b) => a.at - b.at);
-    const traceId = models[0]?.traceId ?? calls[0]?.traceId ?? null;
-    const summary = traceId === null ? undefined : summaries.get(traceId);
-    runs.set(timeline.sessionId, {
-      failed: summary?.failed ?? false,
-      calls: models.map((model) => ({
-        at: model.at,
-        finishReason: model.finishReason ?? null,
-        outputTokens: model.outputReported === false ? null : model.outputTokens,
-        failed: model.failed === true,
-      })),
-      ...(summary ? { span: spanOf(summary, calls, models) } : {}),
-    });
-  }
-  const context: EndingContext = {
-    projectId: "bench",
-    runs,
-    endingsRead: endingsReadOf([...runs.values()].map((run) => run.calls)),
-  };
-  return { timelines, turns, context };
-}
-
-/**
- * A run's span as `loadRunEndings` reads it: the end of its last tool or model
- * call, capped at the run's end; the run's end while a tool call is still open.
- */
-function spanOf(
-  run: RunSummary,
-  calls: readonly ToolCall[],
-  models: readonly ModelCall[],
-): RunSpan {
-  const end = run.at + run.durationMs;
-  const ends = [
-    ...calls.map((call) => (call.outcome === "unfinished" ? end : call.at + (call.tookMs ?? 0))),
-    ...models.map((model) => model.at + (model.tookMs ?? 0)),
-  ];
-  return {
-    at: run.at,
-    durationMs: run.durationMs,
-    lastActiveAt: ends.length === 0 ? null : Math.min(end, Math.max(run.at, ...ends)),
-  };
-}
 
 /** The sessions every ending reader fails, by cause. */
 async function failedBy(window: BenchWindow) {
