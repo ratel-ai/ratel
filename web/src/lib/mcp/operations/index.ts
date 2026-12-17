@@ -76,6 +76,7 @@ import { runsOperations } from "@/lib/mcp/operations/runs";
 import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
+import { taskEconomicsOperations } from "@/lib/mcp/operations/task-economics";
 import { toolCallOperations } from "@/lib/mcp/operations/tool-calls";
 import {
   toolCrafterOperations,
@@ -157,6 +158,7 @@ export function assembleOperations(
     ...healthOperations().filter(
       (operation) => options.sessionIssues || operation.id !== SESSION_ISSUES_OPERATION,
     ),
+    ...taskEconomicsOperations(),
     ...(options.issueArchive ? archiveOperations() : []),
     ...(options.projectAgentToolset && options.sessionIssueAgent ? issueFindingOperations() : []),
     ...intentsOperations(),

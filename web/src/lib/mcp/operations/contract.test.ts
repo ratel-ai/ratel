@@ -190,6 +190,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_issue_examples", false],
   ["get_self_corrections", false],
   ["get_session_issues", false],
+  ["get_task_economics", false],
   ["list_intents", false],
   ["get_intent", false],
   ["get_experiment", false],
