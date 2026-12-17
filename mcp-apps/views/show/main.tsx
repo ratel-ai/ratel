@@ -1588,13 +1588,17 @@ function Card() {
   const title = model?.title ?? (state.input?.title as string | undefined) ?? null;
   const fullscreen = ratel.displayMode === "fullscreen" && full !== null;
 
-  // Back inline when the host leaves fullscreen (its own close button).
-  useEffect(() => {
-    if (ratel.displayMode !== "fullscreen") setFull(null);
-  }, [ratel.displayMode]);
-
   // Pinned by the person: the card reads its stage and changes with each later show.
   const [pinned, setPinned] = useState(false);
+  // Back inline when the host leaves fullscreen (its own close button). In fullscreen by the
+  // host's own button, not Pin, the card is the pinned card all the same, a receipt line too.
+  useEffect(() => {
+    if (ratel.displayMode !== "fullscreen") setFull(null);
+    else if (stage) {
+      setFull((current) => current ?? "stage");
+      setPinned(true);
+    }
+  }, [ratel.displayMode]);
   const isLive = stage !== undefined && pinned;
   const tall = useTallFrame();
   const staged =
@@ -1657,8 +1661,9 @@ function Card() {
     );
   }
 
-  // This call went to the pinned card: the chat gets one line that points to it.
-  if (result?.pinnedTo)
+  // This call went to the pinned card: the chat gets one line that points to it. Opened in the
+  // panel, the line is the pinned card itself, below.
+  if (result?.pinnedTo && !staged)
     return (
       <main className="bg-app text-sm text-fg antialiased">
         <div className="flex h-9 items-center gap-2 px-3.5 text-xs text-fg-subtle">

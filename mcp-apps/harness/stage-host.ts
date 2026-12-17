@@ -287,6 +287,17 @@ async function mountCard(request: Request, result: CallToolResult): Promise<void
     };
     bridge.setHostContext(hostContext);
   };
+  // The host's own ⤢ where it offers fullscreen (Claude Code since 2026-12-17): the card moves to
+  // the side panel and hears fullscreen, without asking for it.
+  if (!config.inlineOnly) {
+    const expand = el("button", "expand", "⤢");
+    expand.title = "Open in the side panel (the host's own button)";
+    frame.before(expand);
+    expand.onclick = () => {
+      log("host ⤢ → fullscreen");
+      void bridge.onrequestdisplaymode?.({ mode: "fullscreen" }, {} as never);
+    };
+  }
   // The host's own ⤢: the same frame in the side panel, still inline for the view.
   if (config.inlineOnly) {
     const expand = el("button", "expand", "⤢");
