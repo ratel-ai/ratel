@@ -37,8 +37,10 @@ if (!brokers) {
     let sampling = true;
     const sampler = (async () => {
       while (sampling) {
-        const heldStored = acked.includes(held.id);
-        samples.push({ committed: await t.committed(), heldStored });
+        // The handler stores before the commit, so whether it stored is read after the commit:
+        // read before, a store and commit during the read would look like an early commit.
+        const committed = await t.committed();
+        samples.push({ committed, heldStored: acked.includes(held.id) });
         await wait(100);
       }
     })();
