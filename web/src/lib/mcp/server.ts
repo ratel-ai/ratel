@@ -26,6 +26,7 @@ import {
   stageGetParams,
   stageNotAppliedText,
   stageOpenedText,
+  stagePinnedText,
   stageSetParams,
   stageSetText,
   stageView,
@@ -350,6 +351,8 @@ function registerShow(
   show: McpOperation,
 ): void {
   const stages = deps.stages;
+  // One server per MCP session, so per chat: a show goes to the card this chat pinned, never another's.
+  const owner = `o_${Math.random().toString(36).slice(2, 10)}`;
   const params = z.object({
     projectId: z.string().optional().describe("Default: the project of the credential."),
     title: z.string().max(80).optional().describe("One line above the blocks."),
@@ -392,11 +395,35 @@ function registerShow(
           blocks: outcome.blocks,
           lines: outcome.lines,
         };
+        // The person pinned a card of this chat in the side panel: the answer goes there, and the
+        // chat gets a short line that points to it (the host draws a card for each show call).
+        const pinned = continued ? null : stages.pinnedFor(projectId, owner);
+        if (pinned) {
+          const stage = stages.set(pinned.id, projectId, { ...content, change: null });
+          if (stage)
+            return {
+              content: [{ type: "text" as const, text: stagePinnedText(stage) }],
+              structuredContent: {
+                ok: true,
+                data: {
+                  title: content.title,
+                  summary: outcome.summary,
+                  pinned: true,
+                  stageId: stage.id,
+                  version: stage.version,
+                },
+              },
+              _meta: {
+                [BINDING_META_KEY]: { view: SHOW_TOOL, tool: SHOW_TOOL },
+                [VIEW_META_KEY]: { ...stageView(stage), openStage: false, pinnedTo: true },
+              },
+            };
+        }
         // Each card is a stage (a fullscreen host can pin any card); only stage:true says so to the model.
         // With stageId, the new card continues that stage: its next version, drawn anew in the chat.
         const stage = continued
           ? (stages.redraw(continued, projectId, content) ?? undefined)
-          : stages.open(projectId, content);
+          : stages.open(projectId, content, owner);
         const body = {
           ok: true,
           data: {

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { STAGE_JUST_DRAWN_MS, STAGE_SEEN_MS, StageStore } from "@/lib/mcp/show/stage";
+import {
+  STAGE_JUST_DRAWN_MS,
+  STAGE_PINNED_MS,
+  STAGE_SEEN_MS,
+  StageStore,
+} from "@/lib/mcp/show/stage";
 
 const content = { title: null, blocks: [], lines: [] };
 
@@ -78,4 +83,32 @@ test("a card just drawn counts as seen before its view has read it", () => {
   const stage = stages.open("p", content);
   now = STAGE_JUST_DRAWN_MS;
   assert.deepEqual(stages.decide(stage), { edit: true, reason: "just_drawn" });
+});
+
+test("show goes to the card the same caller has pinned in the panel, while its view still reads", () => {
+  let now = 0;
+  const stages = new StageStore(() => now);
+  const mine = stages.open("p", content, "chat-a");
+  const other = stages.open("p", content, "chat-b");
+  assert.equal(stages.pinnedFor("p", "chat-a"), null, "nothing is pinned yet");
+
+  stages.seen(mine, "inline", { viewId: "v1", inView: true });
+  assert.equal(stages.pinnedFor("p", "chat-a"), null, "a card on screen in the chat is not pinned");
+
+  now += 1_000;
+  stages.seen(mine, "fullscreen", { viewId: "v1", inView: true });
+  stages.seen(other, "fullscreen", { viewId: "v2", inView: true });
+  assert.equal(stages.pinnedFor("p", "chat-a")?.id, mine.id);
+  assert.equal(stages.pinnedFor("q", "chat-a"), null, "another project's call");
+  assert.equal(stages.pinnedFor("p", "chat-c"), null, "another chat's call");
+
+  // Unpinned: the view's last report is inline again.
+  now += 1_000;
+  stages.seen(mine, "inline", { viewId: "v1", inView: true });
+  assert.equal(stages.pinnedFor("p", "chat-a"), null);
+
+  // A panel that stopped reading (closed, or the chat left) no longer counts.
+  stages.seen(mine, "fullscreen", { viewId: "v1", inView: true });
+  now += STAGE_PINNED_MS + 1;
+  assert.equal(stages.pinnedFor("p", "chat-a"), null);
 });

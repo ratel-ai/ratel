@@ -23,6 +23,8 @@ export const STAGE_GET_TOOL = "stage_get";
 export const STAGE_SEEN_MS = 60_000;
 /** A card drawn this recently counts as seen until its view first reads it. */
 export const STAGE_JUST_DRAWN_MS = 20_000;
+/** A card open in the panel reads about every 2 s: past this without a read, it is no longer pinned. */
+export const STAGE_PINNED_MS = 10_000;
 const MAX_STAGES = 50;
 
 export const STAGE_SHOW_PARAM = z
@@ -32,7 +34,7 @@ export const STAGE_SHOW_PARAM = z
     "Make the card live: it stays where it is and changes in place at each stage_set. Use it when the person asks to keep something in view or to follow figures while you talk.",
   );
 
-export const STAGE_SHOW_DESCRIPTION = `With stage:true the card is live: for each later request about it, change it with stage_set. When stage_set answers applied:false (the card is out of the person's sight), call show with that stageId instead: a new card in the chat continues the same live card. The person can expand it into the side panel; it changes there too.`;
+export const STAGE_SHOW_DESCRIPTION = `With stage:true the card is live: for each later request about it, change it with stage_set. When stage_set answers applied:false (the card is out of the person's sight), call show with that stageId instead: a new card in the chat continues the same live card. The person can pin any card in the side panel: while one is pinned, show changes that card instead of drawing a new one, and its result says so.`;
 
 export const STAGE_CONTINUE_PARAM = z
   .string()
@@ -129,6 +131,8 @@ export interface Stage {
   shownAs: ShownAs | null;
   /** When the stage was last drawn as a new card (show). */
   drawnAt: number;
+  /** The caller that opened it (one MCP session, one chat), or null. */
+  owner: string | null;
   /** Each card's last report, by its view id. */
   views: Map<string, { at: number; shownAs: ShownAs | null; inView: boolean }>;
 }
@@ -152,7 +156,11 @@ export class StageStore {
   constructor(private readonly clock: () => number = Date.now) {}
 
   /** A new stage, holding the blocks of the call that opened it. */
-  open(projectId: string, content: Pick<Stage, "title" | "blocks" | "lines">): Stage {
+  open(
+    projectId: string,
+    content: Pick<Stage, "title" | "blocks" | "lines">,
+    owner: string | null = null,
+  ): Stage {
     let id: string;
     do id = `s_${Math.floor(10 + Math.random() * 990)}`;
     while (this.stages.has(id));
@@ -166,6 +174,7 @@ export class StageStore {
       seenAt: null,
       shownAs: null,
       drawnAt: this.clock(),
+      owner,
       views: new Map(),
     };
     this.stages.set(id, stage);
@@ -193,6 +202,24 @@ export class StageStore {
       updatedAt: this.clock(),
     });
     return stage;
+  }
+
+  /**
+   * The card this caller has pinned in the side panel: a view of it whose last report, a moment
+   * ago, said fullscreen or pip. The newest such card when there are several.
+   */
+  pinnedFor(projectId: string, owner: string): Stage | null {
+    const now = this.clock();
+    let pinned: Stage | null = null;
+    for (const stage of this.stages.values()) {
+      if (stage.projectId !== projectId || stage.owner !== owner) continue;
+      const open = [...stage.views.values()].some(
+        (view) =>
+          now - view.at <= STAGE_PINNED_MS && view.shownAs !== null && view.shownAs !== "inline",
+      );
+      if (open && (!pinned || stage.updatedAt >= pinned.updatedAt)) pinned = stage;
+    }
+    return pinned;
   }
 
   /** A read by an open view; a read without a mode keeps the last one. */
@@ -258,6 +285,15 @@ export function stageOpenedText(stage: Stage): string {
     `The person now sees a live Ratel card, stage ${stage.id}${stage.version > 1 ? ` (continued in a new card, version ${stage.version})` : ""}${stage.title ? ` "${stage.title}"` : ""}, right above your next sentence. It shows these figures; explain what they mean, do not repeat them:`,
     ...stage.lines.map((line) => `- ${line}`),
     `The card stays live: for each later request about it, call ${STAGE_SET_TOOL} with stageId "${stage.id}" and it changes in place while the person sees it; when stage_set answers applied:false, call show with stageId "${stage.id}" to continue it in a new card.`,
+  ].join("\n");
+}
+
+/** The text of a show call that went to the card the person pinned in the side panel. */
+export function stagePinnedText(stage: Stage): string {
+  return [
+    `The person has a Ratel card pinned in the side panel (stage ${stage.id}), so this went there: it now shows${stage.title ? ` "${stage.title}"` : ""}, changed in place. The chat shows only a short line that points to it. It shows these figures; explain what they mean, do not repeat them:`,
+    ...stage.lines.map((line) => `- ${line}`),
+    `While it stays pinned, each later show changes it the same way.`,
   ].join("\n");
 }
 

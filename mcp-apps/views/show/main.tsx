@@ -22,7 +22,7 @@ import { cn } from "@ratel/design-system/cn";
 import { DotSpark } from "@ratel/design-system/dot-matrix";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState, Skeleton as Placeholder } from "@ratel/design-system/states";
-import { CircleSlash, Pin, PinOff } from "lucide-react";
+import { ArrowUpRight, CircleSlash, Pin, PinOff } from "lucide-react";
 import { type AnimationPlaybackControls, animate, type Transition } from "motion";
 import {
   createContext,
@@ -1253,6 +1253,8 @@ interface ShowModel {
   blocks: ShownBlock[];
   stage?: StageRef;
   openStage?: boolean;
+  /** This call went to the card the person pinned in the side panel (the server's choice). */
+  pinnedTo?: boolean;
 }
 
 const STAGE_POLL_MS = 1500;
@@ -1332,6 +1334,60 @@ function StageBlocks({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView
   return <Blocks blocks={blocks} ratel={ratel} expanded live />;
 }
 
+/** Questions that follow from what the card shows, first block first: at most three. */
+const FOLLOW_UPS: Partial<Record<ShownBlock["kind"], string[]>> = {
+  health: [
+    "What should we fix first?",
+    "Show the error rate over the last 7 days",
+    "Show me a run that failed",
+  ],
+  cards: ["Walk me through the first card", "Which of these matters most?"],
+  run: ["Why did this run fail?", "Show other runs that failed the same way"],
+  number: ["Break this down by agent", "Compare it with the week before"],
+  chart: ["Break this down by agent", "What changed on the worst day?"],
+  table: ["Show the top row over time", "Show me a run from the top row"],
+};
+
+function followUpsOf(blocks: ShownBlock[]): string[] {
+  const all = blocks.flatMap((block) => FOLLOW_UPS[block.kind] ?? []);
+  return [...new Set(all)].slice(0, 3);
+}
+
+/**
+ * Under a short pinned card: what to ask next. A question goes into the chat as the person's
+ * message (ui/message), and the answer comes back to this card.
+ */
+function FollowUps({ blocks, ratel }: { blocks: ShownBlock[]; ratel: RatelView }) {
+  const questions = followUpsOf(blocks);
+  const [refused, setRefused] = useState(false);
+  if (questions.length === 0) return null;
+  return (
+    <section className="mt-8 mb-6" aria-label="Ask a follow-up">
+      <h2 className="m-0 text-sm font-medium text-fg">Ask a follow-up</h2>
+      <p className="mt-1 mb-3 text-xs text-fg-subtle">
+        {refused
+          ? "Type it in the chat. The answer appears in this card."
+          : "This card stays pinned and changes with each answer."}
+      </p>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {questions.map((question) => (
+          <li key={question}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full justify-between text-left"
+              onClick={async () => setRefused(!(await ratel.askAgent(question)))}
+            >
+              <span className="truncate">{question}</span>
+              <ArrowUpRight aria-hidden />
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Stage({
   model,
   ratel,
@@ -1348,8 +1404,24 @@ function Stage({
     model.blocks.length === 1 &&
     model.blocks[0].kind === "dashboard" &&
     model.blocks[0].console !== undefined;
+  // A short card leaves most of the panel empty: the room goes to questions to ask next.
+  const content = useRef<HTMLDivElement>(null);
+  const [roomy, setRoomy] = useState(false);
+  useLayoutEffect(() => {
+    const node = content.current;
+    if (!node) return;
+    const measure = () => setRoomy(node.offsetHeight < window.innerHeight * 0.5);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
   return (
-    <main className="@container min-h-[var(--host-height,100vh)] bg-app px-5 py-4 text-sm text-fg antialiased">
+    <main className="@container flex min-h-[var(--host-height,100vh)] flex-col bg-app px-5 py-4 text-sm text-fg antialiased">
       <style>{STAGE_STYLE}</style>
       <header className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -1368,10 +1440,15 @@ function Stage({
           {ratel.displayMode === "fullscreen" ? <UnpinButton ratel={ratel} /> : null}
         </div>
       </header>
-      <Morph active>
-        <StageBlocks blocks={model.blocks} ratel={ratel} />
-      </Morph>
-      <footer className="mt-4 border-t border-line pt-2 text-xs text-fg-subtle">
+      <div ref={content}>
+        <Morph active>
+          <StageBlocks blocks={model.blocks} ratel={ratel} />
+        </Morph>
+      </div>
+      {roomy && ratel.displayMode === "fullscreen" ? (
+        <FollowUps blocks={model.blocks} ratel={ratel} />
+      ) : null}
+      <footer className="mt-auto border-t border-line pt-2 text-xs text-fg-subtle">
         {sourcesOf(footer)}
       </footer>
     </main>
@@ -1642,6 +1719,20 @@ function Card() {
       </main>
     );
   }
+
+  // This call went to the pinned card: the chat gets one line that points to it.
+  if (result?.pinnedTo)
+    return (
+      <main className="bg-app text-sm text-fg antialiased">
+        <div className="flex h-9 items-center gap-2 px-3.5 text-xs text-fg-subtle">
+          <Pin aria-hidden className="size-3.5 shrink-0" />
+          <span className="shrink-0">Shown in the pinned card</span>
+          {result.title ? (
+            <span className="min-w-0 truncate text-fg-muted">· {result.title}</span>
+          ) : null}
+        </div>
+      </main>
+    );
 
   const change = model && isLive ? changeLine(model) : null;
 
