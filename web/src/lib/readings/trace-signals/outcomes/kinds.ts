@@ -9,8 +9,9 @@
  * readings). Stored on every row; raise it when a rule changes what it would
  * write: the next reading rewrites its window and drops older rows elsewhere
  * (`run-queries.ts`), so no page shows an older meaning.
+ *   4  the silent causes (`endings/`): a turn whose spans end OK can fail
  */
-export const OUTCOME_RULE_VERSION = 3;
+export const OUTCOME_RULE_VERSION = 4;
 
 /** Why a call failed, sorted from its error message (`error-cause.ts`). */
 export const OUTCOME_CAUSES = [
@@ -276,8 +277,11 @@ export const FRICTION_REASONS = ["corrected", "repeated", "recovered_call"] as c
 
 export type FrictionReason = (typeof FRICTION_REASONS)[number];
 
-/** The version of the task rules (segmentation and fusion): stored on every task row. */
-export const TASK_RULE_VERSION = 4;
+/**
+ * The version of the task rules (segmentation and fusion): stored on every task row.
+ *   5  a task's reason can be a silent cause (`FUSION_CAUSES`)
+ */
+export const TASK_RULE_VERSION = 5;
 
 /**
  * What the agent's next reply shows about the message it answers, where the

@@ -7,6 +7,7 @@ import { reportServerException } from "@/lib/platform/telemetry";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
 import type { OutcomeAsk, OutcomeVerdict } from "@/lib/readings/trace-signals/outcomes/ask";
 import {
+  type EndingReader,
   type EndingTurn,
   type EndingWords,
   readEndings,
@@ -269,6 +270,8 @@ export interface OutcomeRunDeps {
    * read is off. Absent: on.
    */
   endingsSwitch?: (projectId: string) => Promise<boolean>;
+  /** The silent-cause readers to run, in order. Absent: all of them (`ENDING_READERS`). A measurement runs a subset to compare. */
+  endingReaders?: readonly EndingReader[];
   /**
    * Of these turns, the ones that are their session's last, in a session with
    * no event since `quietBefore` (`loadQuietLastTurns`). With `loadRunReplies`,
@@ -688,7 +691,10 @@ async function turnEndings(
   projectId: string,
   turns: readonly EndingTurn[],
   replies: ReadonlyMap<string, string> | undefined,
-  deps: Pick<OutcomeRunDeps, "loadRunEndings" | "loadRunToolCalls" | "endingsSwitch">,
+  deps: Pick<
+    OutcomeRunDeps,
+    "loadRunEndings" | "loadRunToolCalls" | "endingsSwitch" | "endingReaders"
+  >,
   words?: EndingWords,
 ): Promise<Awaited<ReturnType<typeof readEndings>> | null> {
   const runIds = turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId]));
@@ -710,14 +716,18 @@ async function turnEndings(
             return tools;
           }
         : undefined;
-    const read = await readEndings(turns, {
-      projectId,
-      runs,
-      endingsRead,
-      ...(toolCalls ? { toolCalls } : {}),
-      ...(replies ? { replies } : {}),
-      ...(words ? { words } : {}),
-    });
+    const read = await readEndings(
+      turns,
+      {
+        projectId,
+        runs,
+        endingsRead,
+        ...(toolCalls ? { toolCalls } : {}),
+        ...(replies ? { replies } : {}),
+        ...(words ? { words } : {}),
+      },
+      deps.endingReaders,
+    );
     for (const { cause, err } of read.failed) {
       logger.error({ err, project_id: projectId, cause }, "silent-failure reader failed");
       reportServerException(err, `project:${projectId}`, {
