@@ -111,6 +111,8 @@ export interface LoopEnd {
   kind: "repeated_call" | "call_circle";
   /** The streak's tools. */
   toolIds: string[];
+  /** Index of the streak's first call: the loop is the calls from here to the end. */
+  start: number;
   /** Epoch ms of the run's last tool call. */
   lastAt: number;
 }
@@ -142,7 +144,8 @@ export function endedInLoop(calls: readonly LoopCall[], rules: LoopRules): LoopE
     const leftIt = calls
       .slice(streak.start)
       .some((call) => !inside.has(call.toolId) && call.outcome !== "error");
-    if (!leftIt) return { kind: streak.kind, toolIds: streak.toolIds, lastAt: last.at };
+    if (!leftIt)
+      return { kind: streak.kind, toolIds: streak.toolIds, start: streak.start, lastAt: last.at };
   }
   return null;
 }

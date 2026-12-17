@@ -70,6 +70,18 @@ export function isHiddenError(call: Pick<RunToolCall, "ok" | "resultError">): bo
  * agent retried later, which the turn does not.
  */
 export function runEndsOnHiddenError(calls: readonly RunToolCall[]): HiddenErrorClass | null {
+  const index = hiddenErrorCallIndex(calls);
+  return index === null ? null : (calls[index]!.resultError as HiddenErrorClass);
+}
+
+/**
+ * The call {@link runEndsOnHiddenError} reads its error from: the latest
+ * tool's last call that holds a hidden error. Its index in `calls`, else null.
+ * The turn page marks this call.
+ */
+export function hiddenErrorCallIndex(
+  calls: readonly Pick<RunToolCall, "toolId" | "ok" | "resultError">[],
+): number | null {
   const lastOfTool = new Map<string, number>();
   calls.forEach((call, index) => {
     lastOfTool.set(call.toolId, index);
@@ -77,8 +89,7 @@ export function runEndsOnHiddenError(calls: readonly RunToolCall[]): HiddenError
   for (let index = calls.length - 1; index >= 0; index -= 1) {
     const call = calls[index];
     // A tool's last call is never retried at once: no later call of it exists.
-    if (call && lastOfTool.get(call.toolId) === index && isHiddenError(call))
-      return call.resultError as HiddenErrorClass;
+    if (call && lastOfTool.get(call.toolId) === index && isHiddenError(call)) return index;
   }
   return null;
 }

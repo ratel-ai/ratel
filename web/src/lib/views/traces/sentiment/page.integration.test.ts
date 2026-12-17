@@ -20,6 +20,7 @@ import {
   DEFAULT_SENTIMENT_QUERY,
   NO_SENTIMENT_FILTERS,
 } from "@/lib/views/traces/sentiment/page-paths";
+import { loadTurnTaskOutcome } from "@/lib/views/traces/task-outcome";
 
 /**
  * The page over a migrated database: a signal run writes the outcome rows,
@@ -424,4 +425,22 @@ test("Root cause analysis lists each task with the person's first request, withh
   const withheld = examplesOf(await loadRootCauses({ ...options, mayReadContent: false }));
   assert.ok(withheld.length > 0);
   assert.ok(withheld.every((example) => example.request === null && example.requestWithheld));
+});
+
+test("a turn's task outcome: a failed task names its cause on its failing turn; a completed one has none", async () => {
+  const { client, db } = await seeded();
+  const turnOf = async (session: string) =>
+    (
+      await client.query<{ turn_id: string }>(
+        `select turn_id from trace_turn_outcomes where session_id = '${session}' limit 1`,
+      )
+    ).rows[0]!.turn_id;
+  const failed = await loadTurnTaskOutcome(db, PROJECT_ID, await turnOf("s-18"), []);
+  assert.ok(failed);
+  assert.equal(failed.result, "not_completed");
+  assert.equal(failed.reason, "failed_call");
+  assert.equal(failed.cause, "tool_fault");
+  assert.equal(failed.failing, true);
+  assert.ok(failed.endMark);
+  assert.equal(await loadTurnTaskOutcome(db, PROJECT_ID, await turnOf("s-25"), []), null);
 });
