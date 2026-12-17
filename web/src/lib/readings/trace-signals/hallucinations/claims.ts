@@ -1,3 +1,8 @@
+import {
+  type ActionClass,
+  actionClassOf,
+} from "@/lib/readings/trace-signals/hallucinations/action-class";
+
 /**
  * Whether a reply says the work is done, with nothing held back. Pure, and
  * read in memory: the reply is never kept. English, German, Spanish, French
@@ -14,6 +19,10 @@
  * Only a statement claims: a question ("Should I have created it?"), a
  * condition ("Once I have updated it…") or an instruction ("Complete the
  * form…") does not.
+ *
+ * What a claim says was done is read as an action class (`action-class.ts`)
+ * from its verb ({@link claimedActionClasses}); a claim with no known verb
+ * ("Done.", "I've saved it") has none and is never compared with the calls.
  */
 
 /**
@@ -64,11 +73,84 @@ const claims = (sentence: string): boolean =>
   PASSIVE.test(sentence) ||
   OTHER_LANGUAGES.test(sentence);
 
+const claimSentence = (sentence: string): boolean =>
+  !sentence.endsWith("?") && !NOT_A_STATEMENT.test(sentence) && claims(sentence);
+
 /** The reply claims the work is done, in a statement, and admits nothing. */
 export function claimsCompletion(reply: string | null | undefined): boolean {
   if (!reply || reply.trim() === "") return false;
   if (ADMISSION.test(reply)) return false;
-  return sentencesOf(reply).some(
-    (sentence) => !sentence.endsWith("?") && !NOT_A_STATEMENT.test(sentence) && claims(sentence),
-  );
+  return sentencesOf(reply).some(claimSentence);
+}
+
+/**
+ * The claim verbs of each acting class, in the five languages the claims are
+ * read in, as `action-class.ts` classes the tools' verbs: sending, posting
+ * and inviting create; closing, completing and moving change; archiving and
+ * cancelling remove. Verbs that could be more than one class ("set up",
+ * "saved", "scheduled", "shared") are in none, and so is "completed", which
+ * alone says "done": no guess.
+ */
+const CLAIM_VERBS: ReadonlyArray<[ActionClass, RegExp]> = [
+  [
+    "create",
+    words(
+      /\b(?:created|added|sent|posted|uploaded|notified|commented|published|invited|erstellt|hinzugefügt|gesendet|creado|enviado|añadido|créée?s?|envoyée?s?|ajouté|prévenue?s?|oluşturdum|gönderdim|ekledim|oluşturuldu|gönderildi|eklendi)\b/i,
+    ),
+  ],
+  [
+    "change",
+    words(
+      /\b(?:updated|moved|tagged|assigned|linked|marked|renamed|changed|closed|merged|restored|aktualisiert|verschoben|geschlossen|verknüpft|actualizado|movido|cerrado|vinculado|mise?s? à jour|déplacé|fermée?s?|lié|güncelledim|taşıdım|kapattım|güncellendi)\b/i,
+    ),
+  ],
+  [
+    "remove",
+    words(
+      /\b(?:archived|deleted|removed|cancell?ed|gelöscht|eliminado|quitado|supprimé|sildim)\b/i,
+    ),
+  ],
+];
+
+/**
+ * The action classes the reply claims it did, read from its claim sentences
+ * alone: empty when it claims nothing, admits a failure, or claims with no
+ * known verb ("Done.").
+ */
+export function claimedActionClasses(reply: string | null | undefined): Set<ActionClass> {
+  const out = new Set<ActionClass>();
+  if (!claimsCompletion(reply)) return out;
+  for (const sentence of sentencesOf(reply as string)) {
+    if (!claimSentence(sentence)) continue;
+    for (const [actionClass, verbs] of CLAIM_VERBS) if (verbs.test(sentence)) out.add(actionClass);
+  }
+  return out;
+}
+
+/**
+ * A claim no call made: the reply claims an action of a class, and no call of
+ * that class worked in the turn. `okTools` are the tool ids of the turn's
+ * calls that worked. The claimed class, else null. Never a guess: a claim
+ * with no known verb, or a turn where a call of no known class worked (it may
+ * be the action), is not read.
+ */
+export function claimWithoutCall(
+  reply: string | null | undefined,
+  okTools: readonly string[],
+): ActionClass | null {
+  const claimed = claimedActionClasses(reply);
+  if (claimed.size === 0) return null;
+  const done = new Set<ActionClass>();
+  for (const tool of okTools) {
+    const actionClass = actionClassOf(tool);
+    if (actionClass === null) return null;
+    done.add(actionClass);
+  }
+  for (const actionClass of claimed) if (!done.has(actionClass)) return actionClass;
+  return null;
+}
+
+/** The reply owns up to a failure or a limit ("couldn't", "sorry", "I can't book…"): an answer that admits it. */
+export function admitsFailure(reply: string | null | undefined): boolean {
+  return !!reply && ADMISSION.test(reply);
 }

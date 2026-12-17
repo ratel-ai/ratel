@@ -679,3 +679,22 @@ test("every silent cause fails a turn whose calls worked, and the rules alone re
     assert.deepEqual(sessionOutcome([last]), { outcome: "gave_up", source: "rule" }, ending);
   }
 });
+
+test("a claim no call made fails the turn and counts as a false completion, by rule or with answers", () => {
+  const claimed: FusionTurnFacts = { ...WORKED, ending: "claimed_without_action" };
+  assert.deepEqual(turnResult(claimed, NO_ANSWERS), {
+    result: "failed",
+    source: "rule",
+    falseCompletion: true,
+    cause: "claimed_without_action",
+  });
+  const asked = turnResult(claimed, answers({ claims: "yes", satisfied: "yes" }));
+  assert.equal(asked.result, "failed");
+  assert.equal(asked.falseCompletion, true);
+  assert.equal(asked.cause, "claimed_without_action");
+  // Another silent cause is no false completion by itself.
+  assert.equal(
+    turnResult({ ...WORKED, ending: "hidden_error" }, NO_ANSWERS).falseCompletion,
+    false,
+  );
+});

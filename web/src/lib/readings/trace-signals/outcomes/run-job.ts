@@ -34,6 +34,7 @@ import {
   loadErrorMessages,
   loadLastCalls,
   loadRunEndings,
+  loadRunToolCalls,
   loadSessionTurns,
   loadTaskVerdicts,
   replaceSessionOutcomes,
@@ -139,6 +140,7 @@ export function outcomeRunDeps(
       chooseRunBasis(await loadRunBasisCounts(projectId, window)),
     loadErrors: (projectId, eventIds) => loadErrorMessages(projectId, eventIds),
     loadRunEndings: (projectId, traceIds) => loadRunEndings(projectId, traceIds),
+    loadRunToolCalls: (projectId, traceIds) => loadRunToolCalls(projectId, traceIds),
     endingsSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
     loadQuietLastTurns: (projectId, turnIds, quietBefore) =>
       loadQuietLastTurns(projectId, turnIds, quietBefore),

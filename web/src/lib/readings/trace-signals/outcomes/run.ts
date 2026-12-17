@@ -71,7 +71,9 @@ import {
   trustOf,
 } from "@/lib/readings/trace-signals/self-corrections/detect";
 import { endingsReadOf } from "@/lib/readings/trace-signals/signals/cut-off";
+import type { RunToolCall } from "@/lib/readings/trace-signals/signals/hidden-error";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
+import { stepCalls } from "@/lib/readings/trace-signals/step-calls";
 import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis";
 
 /**
@@ -184,6 +186,8 @@ export interface StoredFusion {
   sessions: Record<SessionOutcome, number>;
   /** Turns that failed silently, by their cause (`endings/`), a reader that failed left out; absent when that reading is off. */
   endingTurns?: Partial<Record<FusionCause, number>>;
+  /** The silent causes not read because the window lacks what they read (no captured replies for `claimed_without_action`). */
+  endingsUnread?: FusionCause[];
   /** Of those, the sessions decided from the trace alone: no answer about the person's text was part of it. */
   ruleOnlySessions: number;
 }
@@ -249,6 +253,15 @@ export interface OutcomeRunDeps {
     projectId: string,
     traceIds: readonly string[],
   ) => Promise<ReadonlyMap<string, RunEndings>>;
+  /**
+   * The tool calls of these runs, by OTel trace id (`loadRunToolCalls`), loaded
+   * at most once per reading and only when a reader asks. Absent: the readers
+   * that read tool calls read nothing.
+   */
+  loadRunToolCalls?: (
+    projectId: string,
+    traceIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, readonly RunToolCall[]>>;
   /**
    * The switch of the silent-failure reading: `sessionIssues` for the
    * project's organization, asked once per reading. A switch that cannot be
@@ -407,6 +420,9 @@ export async function recordOutcomes(
         runId: turn.turnKey?.startsWith(OTLP_TURN_PREFIX)
           ? turn.turnKey.slice(OTLP_TURN_PREFIX.length)
           : null,
+        okTools: stepCalls(turn.steps).flatMap(({ step, node }) =>
+          step.outcome === "ok" ? [node] : [],
+        ),
       });
       if (deps.loadReplyTexts)
         stepEvents.set(
@@ -438,10 +454,13 @@ export async function recordOutcomes(
 
   const at = deps.now();
   const replaced = await deps.replaceTurnRows(projectId, range, rows, at);
-  // The reply in the turn after each turn, in session order, where replies are captured and sessions are one person's.
+  // Each turn's own reply, where replies are captured and sessions are one person's: read in memory, never kept.
+  // Null when they could not be read.
+  const ownReplies = trust.sessions ? await turnReplies(projectId, stepEvents, deps) : undefined;
+  // The reply in the turn after each turn, in session order, on the same terms.
   // Null when they could not be read: the reactions read before stay.
   const readReplies = trust.sessions
-    ? await nextReplyByTurn(projectId, rows, stepEvents, deps)
+    ? await nextReplyByTurn(projectId, rows, stepEvents, ownReplies ?? null, deps)
     : new Map<string, string>();
   const nextReplies = readReplies ?? new Map<string, string>();
   const asked = await modelLayer(
@@ -454,7 +473,14 @@ export async function recordOutcomes(
   if (asked.failed) questionsOff = "failed";
   // The word readers ask "did the person answer?": only where a session's turns are one person's, in order.
   const words = trust.sessions ? endingWords(projectId, deps, readModel !== undefined) : undefined;
-  const endings = await turnEndings(projectId, endingTurns, deps, words);
+  // Replies that hold no text say nothing a claim could be read from: the claim reader is then unread.
+  const endings = await turnEndings(
+    projectId,
+    endingTurns,
+    ownReplies && ownReplies.size > 0 ? ownReplies : undefined,
+    deps,
+    words,
+  );
   // The fusion, turn by turn: the rule facts just read and the answers, where there are any.
   const fused = rows.map((row) => ({
     turnId: row.turnId,
@@ -602,6 +628,7 @@ export async function recordOutcomes(
         sessions: outcomes,
         ruleOnlySessions: sessionRows.filter((row) => row.outcomeSource === "rule").length,
         ...(endings ? { endingTurns: endings.turns } : {}),
+        ...(endings && endings.unread.length > 0 ? { endingsUnread: endings.unread } : {}),
       },
       ...(taskCounts ? { tasks: taskCounts } : {}),
       ...(model ? { questions: model.stored } : {}),
@@ -651,23 +678,44 @@ const OTLP_TURN_PREFIX = "otlp:";
 /**
  * The window's silent failures (`endings/`), read in one pass: the runs' model
  * calls loaded once, then every reader. Null when the reading is off (no
- * loader, the switch off or unreadable), has no OpenTelemetry run to read, or
- * the runs could not be loaded. Never throws: the rule rows stand without it.
+ * loader, the switch off or unreadable), has neither an OpenTelemetry run nor
+ * a captured reply to read, or the runs could not be loaded. Never throws:
+ * the rule rows stand without it.
  */
 async function turnEndings(
   projectId: string,
   turns: readonly EndingTurn[],
-  deps: Pick<OutcomeRunDeps, "loadRunEndings" | "endingsSwitch">,
+  replies: ReadonlyMap<string, string> | undefined,
+  deps: Pick<OutcomeRunDeps, "loadRunEndings" | "loadRunToolCalls" | "endingsSwitch">,
   words?: EndingWords,
 ): Promise<Awaited<ReturnType<typeof readEndings>> | null> {
   const runIds = turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId]));
-  // No OpenTelemetry run in the window: nothing to read, and the switch is not asked.
-  if (!deps.loadRunEndings || runIds.length === 0) return null;
+  // No OpenTelemetry run and no reply in the window: nothing to read, and the switch is not asked.
+  if (!deps.loadRunEndings || (runIds.length === 0 && !replies)) return null;
   try {
     if (deps.endingsSwitch && !(await deps.endingsSwitch(projectId))) return null;
-    const runs = await deps.loadRunEndings(projectId, runIds);
+    const runs =
+      runIds.length > 0
+        ? await deps.loadRunEndings(projectId, runIds)
+        : new Map<string, RunEndings>();
     const endingsRead = endingsReadOf([...runs.values()].map((run) => run.calls));
-    const read = await readEndings(turns, { projectId, runs, endingsRead, words });
+    const loadTools = deps.loadRunToolCalls;
+    let tools: ReturnType<NonNullable<typeof loadTools>> | undefined;
+    const toolCalls =
+      loadTools && runIds.length > 0
+        ? () => {
+            tools ??= loadTools(projectId, runIds);
+            return tools;
+          }
+        : undefined;
+    const read = await readEndings(turns, {
+      projectId,
+      runs,
+      endingsRead,
+      ...(toolCalls ? { toolCalls } : {}),
+      ...(replies ? { replies } : {}),
+      ...(words ? { words } : {}),
+    });
     for (const { cause, err } of read.failed) {
       logger.error({ err, project_id: projectId, cause }, "silent-failure reader failed");
       reportServerException(err, `project:${projectId}`, {
@@ -756,11 +804,14 @@ async function nextReplyByTurn(
   projectId: string,
   rows: readonly { turnId: string; sessionId: string; startedAt: Date }[],
   stepEvents: ReadonlyMap<string, string[]>,
+  /** Each turn's own reply (`turnReplies`); null when they could not be read. */
+  own: ReadonlyMap<string, string> | null,
   deps: Pick<OutcomeRunDeps, "loadReplyTexts" | "loadNextScopeReplies">,
 ): Promise<Map<string, string> | null> {
   const out = new Map<string, string>();
   if (!deps.loadReplyTexts || stepEvents.size === 0) return out;
-  let replies: ReadonlyMap<string, string>;
+  if (own === null) return null;
+  const replies = new Map<string, string>();
   let byScope: ReadonlyMap<string, string>;
   try {
     const sessionOf = new Map(rows.map((row) => [row.turnId, row.sessionId]));
@@ -773,10 +824,7 @@ async function nextReplyByTurn(
           ),
         )
       : new Map<string, string>();
-    replies = await deps.loadReplyTexts(
-      projectId,
-      [...stepEvents].filter(([turnId]) => !byScope.has(turnId)),
-    );
+    for (const [turnId, reply] of own) if (!byScope.has(turnId)) replies.set(turnId, reply);
   } catch (err) {
     logger.error({ err, project_id: projectId }, "outcome replies failed");
     reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_replies" });
@@ -799,4 +847,24 @@ async function nextReplyByTurn(
     }
   }
   return out;
+}
+
+/**
+ * The agent's reply in each turn of the window, by turn id (`loadReplyTexts`).
+ * Empty when replies are not read, null when they could not be read. Never
+ * throws. PRIVACY: the text is handed to the reading and dropped.
+ */
+async function turnReplies(
+  projectId: string,
+  stepEvents: ReadonlyMap<string, string[]>,
+  deps: Pick<OutcomeRunDeps, "loadReplyTexts">,
+): Promise<ReadonlyMap<string, string> | null> {
+  if (!deps.loadReplyTexts || stepEvents.size === 0) return new Map();
+  try {
+    return await deps.loadReplyTexts(projectId, [...stepEvents]);
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "outcome replies failed");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_replies" });
+    return null;
+  }
 }

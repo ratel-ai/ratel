@@ -74,7 +74,7 @@ export interface FusedTurn {
   /** Null when nothing is known: no call ended and nothing was answered. */
   result: TurnResult | null;
   source: FusionSource | null;
-  /** The reply says the work is done while the trace ended in an error. */
+  /** The reply says the work is done while the trace ended in an error, or claims an action no call made. */
   falseCompletion: boolean;
   /** A cause the fusion itself finds (`false_success`, or the turn's silent `ending`); written only where the rules left the cause open. */
   cause: ModelCause | FusionCause | null;
@@ -116,11 +116,13 @@ const readText = (answers: TurnAnswers): boolean =>
 export function turnResult(facts: FusionTurnFacts, answers: TurnAnswers): FusedTurn {
   const ending: FusionCause | null = facts.ending ?? null;
   const failedTrace = traceFailed(facts) || ending !== null;
-  const falseCompletion = failedTrace && answers.claims === "yes";
-  const cause = falseCompletion ? ("false_success" as const) : ending;
+  // A claim no call made is a false completion by rule: the reply's claim was read, not asked.
+  const claimedByRule = ending === "claimed_without_action";
+  const falseCompletion = claimedByRule || (failedTrace && answers.claims === "yes");
+  const cause = falseCompletion && !claimedByRule ? ("false_success" as const) : ending;
   if (!readText(answers)) {
     // A turn that failed silently failed, whatever its calls did.
-    if (ending) return { result: "failed", source: "rule", falseCompletion: false, cause };
+    if (ending) return { result: "failed", source: "rule", falseCompletion: claimedByRule, cause };
     const result = failedTrace ? "failed" : facts.okCalls > 0 ? "completed" : null;
     return { result, source: result ? "rule" : null, falseCompletion: false, cause: null };
   }

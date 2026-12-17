@@ -4,6 +4,7 @@ import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { type ChSql, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
+import { payloadFilled } from "@/lib/readings/trace-event-reads";
 import type { StoredAlias } from "@/lib/readings/trace-signals/hallucinations/run";
 import {
   traceHallucinations,
@@ -122,9 +123,14 @@ export async function loadCoverage(
       return false;
     }
   };
-  const [requestedToolIds, errorText, replies, modelReads] = await Promise.all([
+  const [requestedToolIds, errorText, replies, modelReads, toolContent] = await Promise.all([
     chExists(ch`JSONHas(payload, 'requested_tool_id')`),
-    chExists(ch`match(ifNull(error_message, ''), '\\s')`),
+    // Words: a message with spaces, the words ingest kept (`error_text`), or a code made of words
+    // (`project_not_found`, which `error-shapes.ts` reads); not a bare type like `404` or `error`.
+    chExists(
+      ch`(match(ifNull(error_message, ''), '\\s') OR match(ifNull(error_message, ''), '[A-Za-z]_[A-Za-z]')
+        OR ${payloadFilled("error_text")})`,
+    ),
     exists(
       db
         .select({ one: sql`1` })
@@ -153,8 +159,23 @@ export async function loadCoverage(
         )
         .limit(1),
     ),
+    // The conversation with a call's result: a captured model call that carries a tool message.
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(events)
+        .where(
+          and(
+            eq(events.projectId, projectId),
+            gte(events.occurredAt, window.from),
+            lt(events.occurredAt, window.to),
+            sql`${events.payload} -> 'messages' @> '[{"role":"tool"}]'::jsonb`,
+          ),
+        )
+        .limit(1),
+    ),
   ]);
-  return { requestedToolIds, errorText, replies, modelReads };
+  return { requestedToolIds, errorText, replies, modelReads, toolContent };
 }
 
 /**
