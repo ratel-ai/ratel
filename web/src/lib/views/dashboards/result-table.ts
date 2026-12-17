@@ -1,5 +1,7 @@
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
+import { RQL_LIMITS } from "@/lib/synthesis/rql/domain/limits";
 import type { RqlEntity, RqlLink } from "@/lib/synthesis/rql/domain/result-shape";
+import { formatDuration } from "@/lib/synthesis/traces/v2/format";
 import type { RecordsRequest } from "@/lib/views/traces/records";
 
 /**
@@ -24,12 +26,12 @@ type Columns = SqlResult["columns"];
 
 /**
  * The column of the Traces list that shows the same value, by the column of the RQL table, for
- * each record. A value that only looks like the list's (a session's `trace_count` is the traces of
- * the window, the list's turns are of the whole session) is not here: it shows beside.
+ * each record. A value that only looks like the list's is not here and shows beside: the totals of
+ * RQL's `sessions` are of the window, and the list's are of the whole session.
  */
 const SAME_VALUE: Readonly<Record<RqlEntity["kind"], Readonly<Record<string, string>>>> = {
   trace: { started_at: "started", duration_ms: "duration", tools: "tools", cost_usd: "cost" },
-  session: { cost_usd: "cost" },
+  session: {},
   span: { started_at: "started", duration_ms: "duration", cost_usd: "cost" },
 };
 
@@ -127,7 +129,8 @@ export function recordsRequest(
     if (key !== null) named.set(key, cells);
   }
   if (named.size === 0) return null;
-  const cells = [...named.values()];
+  // In one order, so that a sort of the same rows is the same read.
+  const cells = [...named.keys()].sort().map((key) => named.get(key) as readonly unknown[]);
   return entity.kind === "span"
     ? {
         kind: entity.kind,
@@ -151,9 +154,30 @@ export function spanRecordKey(span: { traceId: string; spanId: string }): string
   return JSON.stringify([span.traceId, span.spanId]);
 }
 
+/** A duration of a query: a difference can be below zero. */
+export function exactDuration(ms: number): string {
+  return ms < 0 ? `-${formatDuration(-ms)}` : formatDuration(ms);
+}
+
+/**
+ * A cost of a query in US dollars. The lists round to cents; a query compares the costs of single
+ * calls, so one under a dollar keeps four decimals, and a smaller one its first two digits.
+ */
+export function exactMoney(usd: number): string {
+  const value = Math.abs(usd);
+  const digits =
+    value > 0 && value < 0.0001
+      ? { maximumSignificantDigits: 2 }
+      : { minimumFractionDigits: 2, maximumFractionDigits: value < 1 ? 4 : 2 };
+  return `${usd < 0 ? "-" : ""}$${value.toLocaleString("en-US", digits)}`;
+}
+
 function idAt(cells: readonly unknown[], column: number): string | null {
   const value = cells[column];
-  return typeof value === "string" && value !== "" ? value : null;
+  // A cell at the cap of RQL is the start of a longer text, so no id.
+  return typeof value === "string" && value !== "" && value.length < RQL_LIMITS.maxCellChars
+    ? value
+    : null;
 }
 
 const TEXT = new Intl.Collator("en", { numeric: true });

@@ -7,16 +7,11 @@ import Link from "next/link";
 import { type ReactNode, useMemo, useState } from "react";
 import { ToolBadges, TruncatedText } from "@/components/console/traces/cells";
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
-import {
-  formatDuration,
-  formatInteger,
-  formatMoney,
-  formatTimestamp,
-  MISSING,
-  shortId,
-} from "@/lib/synthesis/traces/v2/format";
+import { formatInteger, formatTimestamp, MISSING, shortId } from "@/lib/synthesis/traces/v2/format";
 import {
   cellHref,
+  exactDuration,
+  exactMoney,
   nextSort,
   type ResultRow,
   type ResultSort,
@@ -159,8 +154,8 @@ export function ResultValue({
     );
   if (typeof value === "number") {
     // The exact value stays in the title: a list rounds it.
-    if (unit === "duration") return <span title={`${value} ms`}>{formatDuration(value)}</span>;
-    if (unit === "cost") return <span title={`$${value}`}>{formatMoney(value)}</span>;
+    if (unit === "duration") return <span title={`${value} ms`}>{exactDuration(value)}</span>;
+    if (unit === "cost") return <span title={`$${value}`}>{exactMoney(value)}</span>;
     return result.columns[index]?.type === "integer" ? formatInteger(value) : NUMBER.format(value);
   }
   if (typeof value === "boolean")

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
+import { RQL_LIMITS } from "@/lib/synthesis/rql/domain/limits";
 import {
   cellHref,
+  exactDuration,
+  exactMoney,
   nextSort,
   recordKey,
   recordLayout,
@@ -93,6 +96,10 @@ test("an id links to its page, a span inside its trace, and a missing id to noth
   assert.equal(cellHref("p", { to: "trace" }, [null], 0), null);
   assert.equal(cellHref("p", { to: "session" }, [""], 0), null);
   assert.equal(cellHref("p", undefined, cells, 0), null);
+  // RQL cuts a long cell: its start is no id, and can end in half a character.
+  const cut = `${"s".repeat(RQL_LIMITS.maxCellChars - 1)}\ud83d`;
+  assert.equal(cellHref("p", { to: "session" }, [cut], 0), null);
+  assert.equal(recordKey({ kind: "session", id: 0 }, [cut]), null);
 });
 
 test("a selected column takes its place in the record's table, and any other value is kept beside", () => {
@@ -155,6 +162,33 @@ test("each selected column of a record is shown exactly once", () => {
   }
 });
 
+test("the cost of a session in the window does not stand for the cost of the whole session", () => {
+  const layout = recordLayout({
+    ...column("text", []),
+    columns: ["session_id", "cost_usd"].map((name) => ({ name, type: "text" })),
+    shape: {
+      table: "sessions",
+      entity: { kind: "session", id: 0 },
+      columns: [{ source: "session_id" }, { source: "cost_usd", unit: "cost" }],
+    },
+  });
+  assert.deepEqual(layout, { id: 0, standard: {}, extra: [1] });
+});
+
+test("a computed duration keeps its sign, and a small cost its digits", () => {
+  assert.deepEqual([-1200, 0, 1200].map(exactDuration), ["-1.2\u00a0s", "0\u00a0ms", "1.2\u00a0s"]);
+  assert.deepEqual([0, 0.0012, 0.0045, 0.0124, 0.5, 12.345, -0.0012, 0.0000031].map(exactMoney), [
+    "$0.00",
+    "$0.0012",
+    "$0.0045",
+    "$0.0124",
+    "$0.50",
+    "$12.35",
+    "-$0.0012",
+    "$0.0000031",
+  ]);
+});
+
 test("one read names each record of the page once, and skips a row with no id", () => {
   const rows = [
     ["t1", "s1"],
@@ -175,6 +209,8 @@ test("one read names each record of the page once, and skips a row with no id", 
     kind: "trace",
     ids: ["t1", "t2"],
   });
+  // Another order of the rows is the same read.
+  assert.deepEqual(recordsRequest(span, rows.toReversed()), recordsRequest(span, rows));
   assert.equal(recordsRequest({ kind: "session", id: 0 }, [{ index: 0, cells: [null] }]), null);
   // Two spans of one id in two traces are two records.
   assert.notEqual(recordKey(span, rows[0].cells), recordKey(span, rows[4].cells));

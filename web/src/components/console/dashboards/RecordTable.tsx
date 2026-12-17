@@ -65,12 +65,23 @@ export function RecordTable(props: RecordTableProps) {
   const router = useRouter();
   const view = useResultRows(result);
   const { records, retry } = useRecords(projectId, result, entity, view.rows, load);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // A Panel belongs to the rows it opened from: other rows (a sort, a page, a run) close it.
+  const [open, setOpen] = useState<{ from: ResultView["rows"]; id: string } | null>(null);
+  const openId = open?.from === view.rows ? open.id : null;
+  const setOpenId = (id: string | null) => setOpen(id === null ? null : { from: view.rows, id });
   // Only the browser draws this table (`SqlBody`), so there is one clock.
   const [now] = useState(() => new Date().toISOString());
   const found = typeof records === "string" ? null : records;
   const problem = records === "failed" ? "all" : null;
-  const list = { ...props, view, now, openId, retry, loading: records === "loading" };
+  const list = {
+    ...props,
+    view,
+    now,
+    openId,
+    onClose: () => setOpenId(null),
+    retry,
+    loading: records === "loading",
+  };
 
   /** The full page of a row. */
   const visit = ({ cells }: ResultRow) => {
@@ -200,6 +211,7 @@ function RecordList<T>({
   problem,
   retry,
   onOpen,
+  onClose,
 }: RecordTableProps & {
   view: ResultView;
   now: string;
@@ -213,6 +225,7 @@ function RecordList<T>({
   problem: "all" | "details" | null;
   retry: () => void;
   onOpen: (row: RecordRow<T>) => void;
+  onClose: () => void;
 }) {
   const own = (index: number) => valueColumn({ projectId, result, index, view });
   const idName = result.columns[layout.id]?.name;
@@ -272,28 +285,39 @@ function RecordList<T>({
   const open = rows.find(({ cells }) => openId !== null && recordKey(entity, cells) === openId);
 
   return (
-    <ResultFrame view={view} fill={fill}>
-      {problem ? (
-        <p role="status" className="flex min-h-8 items-center gap-2 text-ui text-fg-muted">
-          {problem === "all"
-            ? `The columns of the ${NOUN[entity.kind]} list did not load. The values of the query are here.`
-            : `Tools and asks did not load for these ${NOUN[entity.kind]}.`}
-          <Button type="button" variant="ghost" size="sm" onClick={retry}>
-            Try again
-          </Button>
-        </p>
-      ) : null}
-      <DataTable
-        caption={label}
-        className="relative"
-        rows={rows}
-        rowKey={resultRowKey}
-        onRowOpen={onOpen}
-        selectedKey={open ? resultRowKey(open) : null}
-        sort={view.sort}
-        columns={columns}
-      />
-    </ResultFrame>
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape from a row, whatever control has the focus.
+    <div
+      className="contents"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || openId === null) return;
+        // The Panel alone closes, not also the widget around the table.
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <ResultFrame view={view} fill={fill}>
+        {problem ? (
+          <p role="status" className="flex min-h-8 items-center gap-2 text-ui text-fg-muted">
+            {problem === "all"
+              ? `The columns of the ${NOUN[entity.kind]} list did not load. The values of the query are here.`
+              : `Tools and asks did not load for these ${NOUN[entity.kind]}.`}
+            <Button type="button" variant="ghost" size="sm" onClick={retry}>
+              Try again
+            </Button>
+          </p>
+        ) : null}
+        <DataTable
+          caption={label}
+          className="relative"
+          rows={rows}
+          rowKey={resultRowKey}
+          onRowOpen={onOpen}
+          selectedKey={open ? resultRowKey(open) : null}
+          sort={view.sort}
+          columns={columns}
+        />
+      </ResultFrame>
+    </div>
   );
 }
 

@@ -22,7 +22,7 @@ export function useRecords(
   rows: readonly ResultRow[],
   load: LoadRecords,
 ): { records: RecordsRead; retry: () => void } {
-  // The same ids are the same read, whatever rows name them.
+  // The same ids are the same read, in whatever order the rows name them.
   const request = recordsRequest(entity, rows);
   const key = request && JSON.stringify(request);
   const [reads, setReads] = useState<{ of: SqlResult; pages: Reads }>({
