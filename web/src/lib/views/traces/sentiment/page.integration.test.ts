@@ -298,6 +298,36 @@ test("cost is the model calls of each turn's traces, a shared trace split betwee
   assert.ok(report && Math.abs((report.costUsd ?? 0) - 0.5) < 1e-9);
 });
 
+test("root causes cost the SDK runs' linked model calls when nothing was sent with a cost", async () => {
+  const { db } = await seeded();
+  // The agent also sends OpenTelemetry: one model call in session s-18, during its run.
+  const at = new Date(BASE + 18 * 60_000);
+  await seedTraceEvents([
+    {
+      id: randomUUID(),
+      projectId: PROJECT_ID,
+      type: "otlp_model_call",
+      sessionId: "s-18",
+      occurredAt: at,
+      receivedAt: at,
+      ingestSource: "otlp",
+      clientEventId: "otlp:model:s-18:0",
+      traceId: "tr-otel-18",
+      tookMs: 800,
+      inputTokens: 2000,
+      outputTokens: 200,
+      payload: { type: "otlp_model_call", derived_from: "otlp", model: "claude-sonnet-4-6" },
+    },
+  ]);
+  const page = await load(db);
+  assert.equal(page.costKnown, true);
+  const report = page.overview.groups
+    .flatMap((group) => group.rows)
+    .find((row) => row.tool === "send_report");
+  // 2,000 in at $3/M plus 200 out at $15/M.
+  assert.ok(report && Math.abs((report.costUsd ?? 0) - 0.009) < 1e-9, `${report?.costUsd}`);
+});
+
 test("an intent is read at level 2 when the engine built one, else at level 1, else the cluster", async () => {
   const { client, db } = await seeded();
   const AREA = "aaaaaaaa-0000-4000-8000-000000000004";
