@@ -582,8 +582,9 @@ jobs:
         run: for file in LICENSE NOTICE; do docker run --rm --entrypoint cat ratel-web "/app/$file" | cmp - "$file"; done
       - name: The image loads the native Kafka client
         # `@confluentinc/kafka-javascript` loads librdkafka from the prebuilt binary that its install
-        # script fetched for this platform (ADR-0031).
-        run: docker run --rm --entrypoint node --workdir /app/web ratel-web -e "require('@confluentinc/kafka-javascript')"
+        # script fetched for this platform (ADR-0031), through the server's own copy of the package.
+        # The image build runs the same check; this one proves it on the image that runs here.
+        run: docker run --rm --entrypoint node --volume "$PWD/web/scripts/check-kafka-client.mjs:/tmp/check-kafka-client.mjs:ro" ratel-web /tmp/check-kafka-client.mjs /app/web
       - name: Scan the image (fixable HIGH and CRITICAL in app dependencies)
         # Same build as above, no second one. Operating-system packages are listed but do not
         # gate: the base tag moves under us and a Debian fix lands before the Node image does.
@@ -711,8 +712,9 @@ jobs:
           test "$(counts)" = "0|1|1"
       - name: The image loads the native Kafka client
         # `@confluentinc/kafka-javascript` loads librdkafka from the prebuilt binary that its install
-        # script fetched for this platform (ADR-0031).
-        run: docker run --rm --entrypoint node --workdir /app/web ratel-web -e "require('@confluentinc/kafka-javascript')"
+        # script fetched for this platform (ADR-0031), through the server's own copy of the package.
+        # The image build runs the same check; this one proves it on the image that runs here.
+        run: docker run --rm --entrypoint node --volume "$PWD/web/scripts/check-kafka-client.mjs:/tmp/check-kafka-client.mjs:ro" ratel-web /tmp/check-kafka-client.mjs /app/web
       - name: Demo data
         run: |
           docker compose --profile demo run --rm demo
