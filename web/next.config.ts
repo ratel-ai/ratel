@@ -139,7 +139,8 @@ const nextConfig: NextConfig = {
   },
   // `@ratel-ai/sdk` loads a native addon through a platform-specific optional dependency, and the
   // OpenTelemetry instrumentations patch pg and pino through Node's module loader: neither can be
-  // bundled into the server chunks. The RQL compiler loads `pgsql-ast-parser` in a worker thread
+  // bundled into the server chunks. `@confluentinc/kafka-javascript` loads its librdkafka addon through
+  // `bindings` (ADR-0031). The RQL compiler loads `pgsql-ast-parser` in a worker thread
   // (synthesis/rql/adapters/parse-worker.ts), so the package stays a file of node_modules. The OTel API packages stay bundleable so their globals are
   // shared with Next's own spans.
   serverExternalPackages: [
@@ -152,6 +153,7 @@ const nextConfig: NextConfig = {
     "aws-msk-iam-sasl-signer-js",
     "pgsql-ast-parser",
     "kafkajs",
+    "@confluentinc/kafka-javascript",
     "@clickhouse/client",
     "@opentelemetry/context-async-hooks",
     "@opentelemetry/core",
