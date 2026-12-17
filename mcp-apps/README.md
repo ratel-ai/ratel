@@ -135,6 +135,8 @@ console's modules declare schemas as they load, and a view parses nothing.
 that moves on click (`scripts/build.mts`), and `shell/view.css` leaves `link-selection.ts` out of
 Tailwind's scan: a view's links never navigate its frame, so no link is ever pending. That keeps
 about 2 KB of classes and CSS out of every view.
+`shell/shims/rql-table.tsx` draws the rows of an RQL widget as plain cells, in place of the console's
+`RqlTable`, which links, sorts and reads the records of Traces.
 
 ## Generic views
 

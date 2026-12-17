@@ -80,6 +80,8 @@ const CONSOLE_ONLY: Readonly<Record<string, string>> = {
   [path.join(WEB_SRC, "components", "console", "session-replay", "WhatIfPanel")]: path.join(SHELL, "shims", "what-if-panel.tsx"),
   // Owned (ADR-0004): the dashboard view's clusters are a table.
   [path.join(WEB_SRC, "components", "console", "dashboards", "ClustersBody")]: path.join(SHELL, "shims", "clusters-body.tsx"),
+  // The console's table of RQL rows links, sorts and reads the records of Traces: a view draws the cells.
+  [path.join(WEB_SRC, "components", "console", "dashboards", "RqlTable")]: path.join(SHELL, "shims", "rql-table.tsx"),
 };
 
 /**
@@ -97,7 +99,7 @@ const browserConfig: Plugin = {
 const consoleOnly: Plugin = {
   name: "console-only-shims",
   setup(build) {
-    build.onResolve({ filter: /(WhatIfPanel|ClustersBody)$/ }, (args) => {
+    build.onResolve({ filter: /(WhatIfPanel|ClustersBody|RqlTable)$/ }, (args) => {
       const target = args.path.startsWith("@/") ? path.join(WEB_SRC, args.path.slice(2)) : path.resolve(args.resolveDir, args.path);
       const shim = CONSOLE_ONLY[target];
       return shim ? { path: shim } : undefined;
