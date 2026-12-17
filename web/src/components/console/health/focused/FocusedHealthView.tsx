@@ -37,6 +37,7 @@ function FocusedReading(props: SummaryViewProps) {
     props.taskCompletion || props.hallucinationRate ? (
       <TaskStrip
         card={props.taskCompletion ?? null}
+        economics={props.taskEconomics ?? null}
         hallucinations={props.hallucinationRate ?? null}
         windowDays={model.windowDays}
       />
