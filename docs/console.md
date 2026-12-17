@@ -48,7 +48,6 @@ Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools ar
 | Sandboxes and evals (`evals`) | `FF_EVALS` | opt-in | A VM service: `RATEL_CLOUD_API_KEY` or `BOAT_API_KEY` ([guide](self-hosting/integrations.md)) |
 | Catalog drift (`rankingCatalogDrift`) | `FF_RANKING_CATALOG_DRIFT` | experimental | Nothing |
 | One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
-| Health on the shown window (`healthFixedWindow`) | `FF_HEALTH_FIXED_WINDOW` | experimental | Nothing |
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
 | Isometric Overview map (`isometricMap`) | `FF_ISOMETRIC_MAP` | on | Nothing. A repository plate needs a linked GitHub repository, and eval chips need eval runs |

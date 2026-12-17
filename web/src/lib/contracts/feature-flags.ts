@@ -34,10 +34,6 @@ export const CORE_FLAGS = [
   // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
   // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
   "unifiedRunStatus",
-  // Owner: rstagi (RP-1800). Agent health figures read the window they show: issues recomputed on
-  // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
-  // failures. Remove once on for every organization.
-  "healthFixedWindow",
   // Owner: marcelloghiozzi. `ratel connect`: a coding agent gets a project's ingest key into `.env`
   // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
   // once on for every organization.

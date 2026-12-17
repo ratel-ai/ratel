@@ -2,7 +2,7 @@ import type { TurnSourceFilter } from "@/lib/ledger/types";
 import type { ComputeOutcome } from "@/lib/readings/trace-signals/signals/compute";
 
 /**
- * Recent fixed-window readings (`healthFixedWindow`, RP-1800), so Agent health does not run the
+ * Recent fixed-window readings (RP-1800), so Agent health does not run the
  * detectors over the whole window on every load. One reading reads every turn of the window and
  * can take up to its 20 s budget; it holds the process while it does, and other requests on it
  * (ingest among them) wait.

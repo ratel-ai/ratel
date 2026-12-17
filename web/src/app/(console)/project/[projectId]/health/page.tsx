@@ -28,7 +28,6 @@ import {
 } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
-import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import {
   type InferredToolShare,
   loadInferredToolShare,
@@ -139,11 +138,6 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const importsSlot = editionUi?.HealthImports;
   // What content the traces hold (ADR-0020); null with an unreadable profile, and the page reads as a chat.
   const profile = await projectProfileFor(project.id);
-  // healthFixedWindow (RP-1800): a failed or held import shows as an issue (RP-1802).
-  const fixedWindow = await healthFixedWindowOn({
-    organizationId: organization.id,
-    projectId: project.id,
-  });
   // Behind `sessionIssues`: its own issues and the session issues in one
   // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
   const oneListRead = loadOrFallback<OneIssueListModel | null>({
@@ -197,7 +191,6 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
             process.env.NODE_ENV,
             {
               getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
-              fixedWindowOn: async () => fixedWindow,
               // A recent reading of the window is reused; a cold one shows the stored issues
               // now and computes for the next load, so the page never waits on the detectors.
               fixedWindowCache: sharedFixedWindowCache(),
