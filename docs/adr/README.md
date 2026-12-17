@@ -37,6 +37,7 @@ history holds the earlier records and how they changed.
 | [0030](0030-hallucination-grounding-rules.md) | Hallucination detection reads what the tools returned, with rules and no model: error words kept at ingest, codes read as words, wrong records, replies that contradict a result and answers the person corrected |
 | [0030](0030-prompt-versions-and-proposed-edits.md) | Prompts keep their versions; Ratel proposes prompt edits from failed runs that a person publishes or restores (changes 0019's "no history") |
 | [0033](0033-silent-causes-share-the-issue-rules.md) | Task completion reads silent failures (spans end OK, the work did not happen) with the same rule as the Agent health issue or hallucination kind each matches; one reader per cause, behind `sessionIssues` |
+| [0034](0034-task-economics.md) | Traffic, successful tasks (friction counts), success rate and the cost per successful task (spend of all priced tasks, failed ones included, ÷ priced successes; null, never $0) live in one pure function and one loader, behind `sentimentAnalysis` |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here
