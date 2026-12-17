@@ -149,7 +149,8 @@ async function broker(servers: string[]) {
   });
   const high = async (name: string) => Number((await admin.fetchTopicOffsets(name))[0]?.high ?? 0);
   // On a broker that just started, the group's coordinator is still being placed: the first fetch can
-  // be answered NOT_COORDINATOR or COORDINATOR_NOT_AVAILABLE, which kafkajs marks retriable.
+  // be answered NOT_COORDINATOR or COORDINATOR_NOT_AVAILABLE, which kafkajs marks retriable. The
+  // admin is the KafkaJS harness for both clients under test, so `retriable` is always there.
   const committed = async () => {
     for (let attempt = 1; ; attempt += 1) {
       try {
