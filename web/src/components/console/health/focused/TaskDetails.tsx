@@ -17,7 +17,7 @@ import { economicsDays, economicsIntentRows } from "@/lib/views/health/task-econ
  * What a business owner optimizes, and only that: how often a task succeeds, what a success costs,
  * and how many there were. The task count stays in the status rows below.
  */
-const STAT_ORDER: readonly EconomicsStat["key"][] = ["successRate", "costPerSuccess", "successful"];
+const STAT_ORDER: readonly EconomicsStat["key"][] = ["successRate", "successful", "costPerSuccess"];
 
 /** The three numbers in the panel's order (pure). */
 export function panelStats(stats: readonly EconomicsStat[]): EconomicsStat[] {
