@@ -105,9 +105,9 @@ export function TaskStatusRows({ card }: { card: TaskCompletionCard }) {
                 className={cn("size-2 shrink-0 rounded-[2px]", swatch(status.filter))}
               />
               <span className="min-w-0 flex-1 truncate">{TASK_FILTER_LABEL[status.filter]}</span>
-              <span className="font-medium text-fg tabular-nums">{formatCount(status.tasks)}</span>
-              <span className="w-10 text-right text-fg-subtle tabular-nums">
-                {percent(status.share)}
+              <span className="font-medium text-fg tabular-nums">{percent(status.share)}</span>
+              <span className="w-12 text-right text-xs text-fg-subtle tabular-nums">
+                {formatCount(status.tasks)}
               </span>
             </>
           );

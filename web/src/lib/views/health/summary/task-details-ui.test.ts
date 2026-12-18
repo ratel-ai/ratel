@@ -167,7 +167,7 @@ test("the page's task card keeps the tasks line, the status rows and See more de
   const text = visibleText(html);
   assert.match(
     text,
-    /329 tasks this week\s*See more details[^]*Completed\s*287\s*87%[^]*Not completed\s*22\s*7%/,
+    /329 tasks this week\s*See more details[^]*Completed\s*87%\s*287[^]*Not completed\s*7%\s*22/,
   );
   assert.doesNotMatch(text, /See root causes|Success rate|Cost per successful task/);
   assert.doesNotMatch(html, /data-health-task-economics|data-economics-stat/);
