@@ -16,6 +16,7 @@ import type {
   TraceSummary,
 } from "./queries";
 import { isRelativeExpression, parseTimeExpression } from "./time-expression";
+import { type SpanErrorDetail, spanErrorDetail } from "./v2/error-detail";
 
 export type TraceSearchParamValue = string | readonly string[] | undefined;
 
@@ -186,6 +187,8 @@ export type TraceSpanView = Omit<
 > & {
   startedAt: string;
   endedAt: string;
+  /** A failed span's derived error type/message/stack trace; null on spans that did not fail. */
+  errorDetail: SpanErrorDetail | null;
 };
 
 /** Window every telemetry surface falls back to when `?range=` is absent or invalid. */
@@ -601,11 +604,15 @@ export function toSpanSummaryView(summary: SpanSummary): SpanSummaryView {
 }
 
 export function toTraceSpanView(span: OtelSpan): TraceSpanView {
+  // Derived before the events are stripped: the client reads the inspector's error detail from
+  // here, without the span's whole event list on the wire.
+  const errorDetail = spanErrorDetail(span);
   const view: TraceSpanView &
     Partial<Pick<OtelSpan, "id" | "projectId" | "traceId" | "events" | "links">> = {
     ...span,
     startedAt: span.startedAt.toISOString(),
     endedAt: span.endedAt.toISOString(),
+    errorDetail,
   };
   delete view.id;
   delete view.projectId;

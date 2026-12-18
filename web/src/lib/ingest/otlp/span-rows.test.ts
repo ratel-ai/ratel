@@ -47,6 +47,21 @@ test("maps span identity, hierarchy, timing, and status", () => {
   assert.equal(row.scopeName, "agent");
 });
 
+test("maps a failed span's status message, bounded", () => {
+  const [row] = toOtelSpanRows("project-1", [
+    span({ statusCode: 2, statusMessage: "provider returned 503" }),
+  ]);
+  assert.equal(row.statusCode, 2);
+  assert.equal(row.statusMessage, "provider returned 503");
+  assert.equal(row.attrsTruncated, false);
+
+  const [long] = toOtelSpanRows("project-1", [
+    span({ statusCode: 2, statusMessage: "x".repeat(2_000) }),
+  ]);
+  assert.equal(long.statusMessage?.length, 1_024);
+  assert.equal(long.attrsTruncated, true);
+});
+
 test("normalizes an all-zero parent span id to a root", () => {
   const rows = toOtelSpanRows("project-1", [span({ parentSpanId: "0000000000000000" })]);
 

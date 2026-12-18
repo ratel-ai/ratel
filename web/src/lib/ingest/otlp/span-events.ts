@@ -40,6 +40,12 @@ const MAX_LINKS = 64;
 const MAX_EVENT_BYTES = 32 * 1024;
 const MAX_LINK_BYTES = 8 * 1024;
 const MAX_EVENT_NAME = 256;
+/** Exception event keys kept on a span's `exception` event: the error's type, message and stack. */
+const EXCEPTION_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
+  "exception.type",
+  "exception.message",
+  "exception.stacktrace",
+]);
 const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/;
 const SPAN_ID_PATTERN = /^[0-9a-f]{16}$/;
 
@@ -47,7 +53,7 @@ const SPAN_ID_PATTERN = /^[0-9a-f]{16}$/;
 export function storedSpanEvents(span: DecodedSpan): Stored<StoredSpanEvent> {
   const kept: StoredSpanEvent[] = [];
   for (const event of span.events) {
-    const attributes = contentFree(event.attributes);
+    const attributes = eventAttributes(event);
     // An event whose every attribute was content is content itself.
     if (Object.keys(event.attributes).length > 0 && Object.keys(attributes).length === 0) continue;
     if (!Number.isFinite(event.timeUnixMs)) continue;
@@ -70,6 +76,15 @@ export function storedSpanLinks(span: DecodedSpan): Stored<StoredSpanLink> {
     kept.push({ traceId, spanId, attributes: contentFree(link.attributes) });
   }
   return bounded(kept, MAX_LINKS, MAX_LINK_BYTES);
+}
+
+function eventAttributes(event: DecodedSpan["events"][number]): AttrMap {
+  const attributes = contentFree(event.attributes);
+  if (event.name !== "exception") return attributes;
+  for (const [key, value] of Object.entries(event.attributes)) {
+    if (EXCEPTION_ATTRIBUTE_KEYS.has(key)) attributes[key] = value;
+  }
+  return attributes;
 }
 
 function contentFree(attributes: AttrMap): AttrMap {

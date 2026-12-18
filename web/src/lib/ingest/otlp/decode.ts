@@ -154,9 +154,14 @@ function normalizeSpan(
     events: (span.events ?? []).map(normalizeEvent),
     links: (span.links ?? []).map(normalizeLink),
     statusCode: span.status?.code ?? 0,
+    statusMessage: statusMessageOf(span.status?.message),
     resourceAttributes,
     scopeName,
   };
+}
+
+function statusMessageOf(message: string | undefined): string | null {
+  return typeof message === "string" && message.trim() !== "" ? message : null;
 }
 
 function normalizeEvent(ev: RawSpanEvent): DecodedEvent {

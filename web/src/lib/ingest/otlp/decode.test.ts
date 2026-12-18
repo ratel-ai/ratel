@@ -264,6 +264,45 @@ test("decodes span links with hex ids and attribute maps, in both wire formats",
   assert.deepEqual(decodeJson(Buffer.from(JSON.stringify(json)))[0].links, expected);
 });
 
+test("span status message decodes in both wire formats, and an empty one is null", () => {
+  const request = (status: { code?: number; message?: string } | undefined, idBytes = false) => ({
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            spans: [
+              {
+                traceId: idBytes ? Buffer.from(TRACE_ID, "hex") : TRACE_ID,
+                spanId: idBytes ? Buffer.from(ANCHOR_SPAN_ID, "hex") : ANCHOR_SPAN_ID,
+                name: "chat gpt-5.5",
+                status,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  const withMessage = { code: 2, message: "upstream timeout" };
+  const fromJson = decodeJson(Buffer.from(JSON.stringify(request(withMessage)), "utf8"));
+  const fromProto = decodeProtobuf(
+    RequestType.encode(RequestType.fromObject(request(withMessage, true))).finish(),
+  );
+  assert.equal(fromJson[0].statusCode, 2);
+  assert.equal(fromJson[0].statusMessage, "upstream timeout");
+  assert.deepEqual(fromProto, fromJson);
+
+  for (const status of [
+    { code: 2, message: "" },
+    { code: 2, message: "  " },
+    { code: 2 },
+    undefined,
+  ]) {
+    const [span] = decodeJson(Buffer.from(JSON.stringify(request(status)), "utf8"));
+    assert.equal(span.statusMessage, null);
+  }
+});
+
 test("a span without links decodes with no links", () => {
   const spans = decodeJson(
     Buffer.from(
