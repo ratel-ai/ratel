@@ -81,8 +81,10 @@ with no data change.
     code, so the signal is librdkafka's text of `ERR__FATAL` (-150), `Local: Fatal error`. A unit
     test (`fatal.test.ts`) pins that text to the code in the installed client;
   - a stall check: the consumer holds partitions with records past their committed offset, has no
-    message in hand, and has stored nothing for 2 minutes. A check that cannot reach the broker
-    decides nothing, so an outage is not a stall.
+    message in hand, and has stored nothing for 2 minutes. The offsets come from librdkafka's own
+    statistics (`statistics.interval.ms`, every 30 s), not from requests to the broker. A first
+    version asked the broker through an admin client: on staging (MSK, IAM) each of those requests
+    timed out, and each one was a new IAM login. Without statistics yet, the check decides nothing.
 - **The session timeout is 10 s, not 45 s.** The 45 s exists for KafkaJS, whose heartbeats stop when the
   event loop stalls. librdkafka heartbeats on its own thread. A slow handler is covered by
   `max.poll.interval.ms` (5 min), not by the session. After a broker outage longer than the session,

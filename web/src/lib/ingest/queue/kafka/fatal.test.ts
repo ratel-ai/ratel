@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import type { KafkaJS as Confluent } from "@confluentinc/kafka-javascript";
 import { envelope } from "@/lib/ingest/queue/port/test-support/conformance";
-import { createKafkaQueue, FATAL } from "./kafka-queue";
+import { createKafkaQueue, FATAL, readPartitionOffsets } from "./kafka-queue";
 
 /**
  * How the queue notices that a consumer of the new client cannot go on (ADR-0031), without a
@@ -40,11 +40,18 @@ test("a consumer with records waiting and no progress for the stall time is repl
   await consumer.stop();
 });
 
-test("a consumer with nothing waiting, or a progress check that fails, is kept", async () => {
+test("a consumer with no commit yet reads from the start: records there are waiting", async () => {
+  const fake = fakeConfluent({ high: 3, committed: -1001 });
+  const consumer = queueOf(fake, { stallMs: 1_000 }).consume(async () => ({ outcome: "ack" }));
+  await until(() => fake.consumers.length === 2, 10_000);
+  await consumer.stop();
+});
+
+test("a consumer with nothing waiting, or with no statistics yet, is kept", async () => {
   for (const ends of [
     { high: 2, committed: 2 },
-    { high: 0, committed: -1 },
-    "unreachable",
+    { high: 0, committed: -1001 },
+    "no statistics",
   ] as const) {
     const fake = fakeConfluent(ends);
     const consumer = queueOf(fake, { stallMs: 1_000 }).consume(async () => ({ outcome: "ack" }));
@@ -73,7 +80,26 @@ test("a consumer whose records are delivered is not stalled", async () => {
   await consumer.stop();
 });
 
-type Ends = { high: number; committed: number } | "unreachable";
+test("the statistics give each partition's offsets, without librdkafka's partition -1", () => {
+  const into = new Map();
+  readPartitionOffsets(
+    JSON.stringify({
+      topics: {
+        t: {
+          partitions: {
+            "0": { hi_offset: 7, lo_offset: 2, committed_offset: 5 },
+            "-1": { hi_offset: -1, lo_offset: -1, committed_offset: -1001 },
+          },
+        },
+      },
+    }),
+    into,
+  );
+  assert.deepEqual([...into], [["t:0", { high: 7, low: 2, committed: 5 }]]);
+});
+
+/** librdkafka's last figures for partition t/0; -1001 is "no commit". */
+type Ends = { high: number; committed: number } | "no statistics";
 
 interface FakeConsumer {
   logger: Confluent.Logger;
@@ -82,12 +108,15 @@ interface FakeConsumer {
   deliver(message: ReturnType<typeof envelope>): Promise<void>;
 }
 
-/** The new client's consumer and admin, as far as the queue uses them, over one partition. */
-function fakeConfluent(ends: Ends = { high: 0, committed: -1 }) {
+/** The new client's consumer, as far as the queue uses it, over one partition. */
+function fakeConfluent(ends: Ends = { high: 0, committed: -1001 }) {
   const consumers: FakeConsumer[] = [];
   let offset = 0;
   const kafka = {
-    consumer(config: { kafkaJS: { logger: Confluent.Logger } }) {
+    consumer(config: {
+      kafkaJS: { logger: Confluent.Logger };
+      stats_cb: (stats: { message: string }) => void;
+    }) {
       let eachBatch: ((payload: unknown) => Promise<void>) | undefined;
       const fake: FakeConsumer = {
         logger: config.kafkaJS.logger,
@@ -122,12 +151,17 @@ function fakeConfluent(ends: Ends = { high: 0, committed: -1 }) {
         run: async (options: { eachBatch: (payload: unknown) => Promise<void> }) => {
           eachBatch = options.eachBatch;
           fake.running = true;
+          if (ends === "no statistics") return;
+          const partition = {
+            hi_offset: ends.high,
+            lo_offset: 0,
+            committed_offset: ends.committed,
+          };
+          config.stats_cb({
+            message: JSON.stringify({ topics: { t: { partitions: { 0: partition } } } }),
+          });
         },
         assignment: () => [{ topic: "t", partition: 0 }],
-        committed: async () => {
-          if (ends === "unreachable") throw new Error("Local: Broker transport failure");
-          return [{ topic: "t", partition: 0, offset: String(ends.committed) }];
-        },
         commitOffsets: async () => undefined,
         pause: () => undefined,
         seek: () => undefined,
@@ -137,14 +171,6 @@ function fakeConfluent(ends: Ends = { high: 0, committed: -1 }) {
         },
       };
     },
-    admin: () => ({
-      connect: async () => undefined,
-      disconnect: async () => undefined,
-      fetchTopicOffsets: async () =>
-        ends === "unreachable"
-          ? []
-          : [{ partition: 0, high: String(ends.high), low: "0", offset: String(ends.high) }],
-    }),
     producer: () => ({ connect: async () => undefined, disconnect: async () => undefined }),
   } as unknown as Confluent.Kafka;
   return { kafka, consumers };

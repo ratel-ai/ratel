@@ -413,6 +413,46 @@ function kafkajsConsumer(kafka: Kafka, settings: Settings, events: SessionEvents
 }
 
 const TOPIC_REFRESH_MS = 10_000;
+/**
+ * How often librdkafka reports its statistics, which the stall check reads: 30 s, or a quarter of
+ * a shorter stall time (tests).
+ */
+const statsMs = (stallMs: number) => Math.min(30_000, Math.max(1_000, Math.floor(stallMs / 4)));
+
+/** A partition's offsets as librdkafka last saw them: -1001 is "none". */
+interface PartitionOffsets {
+  high: number;
+  low: number;
+  committed: number;
+}
+
+/** Reads `hi_offset`, `lo_offset` and `committed_offset` of every partition from a statistics JSON. */
+export function readPartitionOffsets(json: string, into: Map<string, PartitionOffsets>): void {
+  const stats = JSON.parse(json) as {
+    topics?: Record<
+      string,
+      {
+        partitions?: Record<
+          string,
+          { hi_offset?: number; lo_offset?: number; committed_offset?: number }
+        >;
+      }
+    >;
+  };
+  into.clear();
+  for (const [topic, { partitions = {} } = {}] of Object.entries(stats.topics ?? {})) {
+    for (const [id, offsets] of Object.entries(partitions)) {
+      // -1 is librdkafka's internal "unassigned" partition.
+      if (id === "-1") continue;
+      into.set(`${topic}:${id}`, {
+        high: offsets.hi_offset ?? -1,
+        low: offsets.lo_offset ?? -1,
+        committed: offsets.committed_offset ?? -1001,
+      });
+    }
+  }
+}
+
 /** librdkafka's code of a revoke in `rebalance_cb` (`CODES.ERRORS.ERR__REVOKE_PARTITIONS`). */
 const REVOKE_PARTITIONS = -174;
 /**
@@ -433,6 +473,8 @@ function confluentConsumer(
   settings: Settings,
   events: SessionEvents,
 ): SessionConsumer {
+  /** Each partition's offsets in librdkafka's last statistics (`statistics.interval.ms`). */
+  const partitions = new Map<string, PartitionOffsets>();
   const logger = confluentLogger(({ level, message }) => {
     if (level === "error" && message.includes(FATAL)) events.failed();
   });
@@ -452,6 +494,15 @@ function confluentConsumer(
     // librdkafka sees a subscribed topic that is created later at its next metadata refresh, every
     // 5 min by default; KafkaJS's session tries the list again every 5 s.
     "topic.metadata.refresh.interval.ms": TOPIC_REFRESH_MS,
+    // The stall check reads each partition's offsets from these.
+    "statistics.interval.ms": statsMs(settings.stallMs),
+    stats_cb: (stats: { message: string }) => {
+      try {
+        readPartitionOffsets(stats.message, partitions);
+      } catch (error) {
+        logger.warn(`read Kafka client statistics failed: ${errorReason(error)}`);
+      }
+    },
     // The partitions go only after every batch in hand has ended (the client runs a revoke once
     // its workers stop), so a message in hand still commits; its hold ends here.
     rebalance_cb: (error: { code: number }, assignment: { topic: string; partition: number }[]) => {
@@ -475,30 +526,16 @@ function confluentConsumer(
     commit: (at) => consumer.commitOffsets([at]),
     disconnect: () => consumer.disconnect(),
     async waiting(held) {
-      const assigned = consumer
-        .assignment()
-        .filter(({ topic, partition }) => !held.has(`${topic}:${partition}`));
-      if (assigned.length === 0) return false;
-      const committed = await consumer.committed(assigned);
-      const admin = kafka.admin();
-      await admin.connect();
-      try {
-        const ends = new Map<string, { high: bigint; low: bigint }>();
-        for (const topic of new Set(assigned.map(({ topic }) => topic))) {
-          for (const { partition, high, low } of await admin.fetchTopicOffsets(topic)) {
-            ends.set(`${topic}:${partition}`, { high: BigInt(high), low: BigInt(low) });
-          }
-        }
-        return committed.some(({ topic, partition, offset }) => {
-          const end = ends.get(`${topic}:${partition}`);
-          if (!end) return false;
-          // No commit yet (-1): the group reads from the start.
-          const next = BigInt(offset) < end.low ? end.low : BigInt(offset);
-          return end.high > next;
-        });
-      } finally {
-        await admin.disconnect().catch(() => undefined);
-      }
+      // From librdkafka's own statistics: no request to the broker, so no extra IAM login, and a
+      // broker that does not answer leaves the last figures, which decide nothing new.
+      return consumer.assignment().some(({ topic, partition }) => {
+        if (held.has(`${topic}:${partition}`)) return false;
+        const offsets = partitions.get(`${topic}:${partition}`);
+        if (!offsets || offsets.high < 0) return false;
+        // No commit yet: the group reads from the start of what the topic still holds.
+        const next = offsets.committed < 0 ? Math.max(offsets.low, 0) : offsets.committed;
+        return offsets.high > next;
+      });
     },
   };
 }
