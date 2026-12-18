@@ -43,6 +43,13 @@ loss, because the test has no `TopicsSession` recovery.
 The limits of the test: one local broker, no TLS or IAM, no production load. The rollout below covers
 these.
 
+**A long outage (2026-12-18).** The broker was paused for 90 s under a group of two `confluent`
+members (`faults.integration.test.ts`, with `TEST_KAFKA_CONTAINER`). With a 45 s session, new messages
+were stored 45.1 s after the broker came back. The broker dropped the old members and waited out
+their sessions before the group rebalanced. With the 10 s session of the decision below, they were
+stored after 11.0 s, with nothing lost or delivered twice. KafkaJS reads on 0.1 s after the broker
+comes back, after crashing and restarting each consumer during the outage.
+
 **Partitions.** The client's KafkaJS-compatible API defaults to the `murmur2_random` partitioner. In the
 test, 200 of 200 keys landed in the same partition as with KafkaJS `DefaultPartitioner`. The gateway's
 franz-go `StickyKeyPartitioner` uses murmur2 too. So a project's messages stay in one partition, and
@@ -68,8 +75,28 @@ with no data change.
 - `heartbeat()` is not needed: librdkafka sends heartbeats on its own thread. The heartbeat timer during
   a handler goes for this client.
 - `consumer.events` (the `CRASH` event) and `retry.restartOnFailure` do not exist. A consumer that cannot
-  recover is found by another signal (a failed connect or run, a fatal error in the logger, or a
-  watchdog) and replaced, as `TopicsSession` does today after a crash.
+  recover is found by another signal and replaced, as `TopicsSession` does today after a crash:
+  - a failed connect or run;
+  - a fatal error in its logger. The client passes the logger the text only, not the error and its
+    code, so the signal is librdkafka's text of `ERR__FATAL` (-150), `Local: Fatal error`. A unit
+    test (`fatal.test.ts`) pins that text to the code in the installed client;
+  - a stall check: the consumer holds partitions with records past their committed offset, has no
+    message in hand, and has stored nothing for 2 minutes. A check that cannot reach the broker
+    decides nothing, so an outage is not a stall.
+- **The session timeout is 10 s, not 45 s.** The 45 s exists for KafkaJS, whose heartbeats stop when the
+  event loop stalls. librdkafka heartbeats on its own thread. A slow handler is covered by
+  `max.poll.interval.ms` (5 min), not by the session. After a broker outage longer than the session,
+  the group drops its old members and rebalances. A shorter session ends that wait sooner (below).
+- **Both clients can share a group.** A group runs one assignment protocol that all members support.
+  KafkaJS names its round robin `RoundRobinAssigner`, the new client `roundrobin`, so the broker
+  refused the second client with `Inconsistent group protocol` while the first had a member. That
+  breaks a rolling switch or revert. The KafkaJS consumer now offers both names: a copy of KafkaJS's
+  round robin named `roundrobin` first, then `RoundRobinAssigner`. Both encode the standard consumer
+  protocol. The broker picks the first name that every member offers. So a new KafkaJS member shares a
+  group with an older KafkaJS member (`RoundRobinAssigner`) and with a `confluent` member
+  (`roundrobin`). `mixed-group.integration.test.ts` runs these groups in both start orders. A
+  `confluent` member and an older KafkaJS member still cannot share a group. So the KafkaJS
+  assigner change ships, and runs on every worker, before the first switch.
 - MSK IAM: the OAUTHBEARER callback returns the token value, its lifetime and a principal.
 - The logger maps broker-down and connection errors to `warn` or `error`, as `log-level.ts` does for
   KafkaJS.
@@ -79,7 +106,8 @@ with no data change.
 1. Build the new client behind `INGEST_KAFKA_CLIENT`. The Kafka integration tests run against a real
    broker once per client, in CI (`kafka-ingest`). The images load the native binary on linux x64 and
    arm64.
-2. Run it locally, then on staging with `INGEST_KAFKA_CLIENT=confluent`.
+2. Deploy the release with the shared KafkaJS assigner, still on `kafkajs`, and let every worker
+   restart. Then run the new client locally, then on staging with `INGEST_KAFKA_CLIENT=confluent`.
 3. Production only after both pass.
 4. KafkaJS is removed after a week in production with no rollback.
 

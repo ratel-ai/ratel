@@ -3,6 +3,8 @@ import {
   type Consumer,
   type EachBatchPayload,
   type Kafka,
+  type PartitionAssigner,
+  PartitionAssigners,
   Partitioners,
   type Producer,
 } from "kafkajs";
@@ -30,7 +32,16 @@ const logger = getLogger("ingest:kafka");
 /** A 4,000,000-byte body, its header and the record's own bytes (ADR-0010). */
 const MAX_MESSAGE_BYTES = 4_200_000;
 const HEARTBEAT_MS = 3_000;
+/** KafkaJS heartbeats from the event loop, so a blocked loop must not end its session. */
 const SESSION_TIMEOUT_MS = 45_000;
+/**
+ * librdkafka heartbeats on its own thread, so the new client's session can be short: after a broker
+ * outage the group drops a member that is gone within 10 s, not 45 s (ADR-0031). A slow handler is
+ * covered by `max.poll.interval.ms` (5 min), not by the session.
+ */
+const CONFLUENT_SESSION_TIMEOUT_MS = 10_000;
+/** A consumer that holds partitions with records waiting and has stored nothing for this long. */
+const STALL_MS = 120_000;
 const RESTART_WAIT_MS = 5_000;
 /** The broker's wait for every in-sync replica, per send. */
 const SEND_TIMEOUT_MS = 8_000;
@@ -51,6 +62,8 @@ export interface KafkaQueueOptions {
   /** Partitions that one consumer processes at the same time. */
   concurrency?: number;
   topicsRefreshMs?: number;
+  /** How long a stalled consumer of the new client may make no progress (`STALL_MS`). */
+  stallMs?: number;
 }
 
 export interface KafkaQueue extends EnvelopeQueue {
@@ -67,6 +80,7 @@ export function createKafkaQueue(client: KafkaClient, options: KafkaQueueOptions
     policy: options.policy ?? RETRY_POLICY,
     concurrency: options.concurrency ?? 4,
     topicsRefreshMs: options.topicsRefreshMs ?? 30_000,
+    stallMs: options.stallMs ?? STALL_MS,
   };
   const producer = lazyProducer(client);
   return {
@@ -324,6 +338,11 @@ interface SessionConsumer {
   resume(partitions: TopicPartitions): void;
   commit(at: { topic: string; partition: number; offset: string }): Promise<void>;
   disconnect(): Promise<void>;
+  /**
+   * Whether a partition of this consumer, other than the held ones (`topic:partition`), has records
+   * past its committed offset. Absent: the client signals every failure itself (KafkaJS's CRASH).
+   */
+  waiting?(held: ReadonlySet<string>): Promise<boolean>;
 }
 
 /** What a session hears from its consumer. */
@@ -345,9 +364,23 @@ function sessionConsumer(
     : confluentConsumer(client.kafka, settings, events);
 }
 
+/**
+ * KafkaJS's round robin under librdkafka's name for it. A group runs one protocol that every member
+ * supports: KafkaJS names its assigner `RoundRobinAssigner` and the new client `roundrobin`, so the
+ * broker refuses the second client with `Inconsistent group protocol` while the first one has a
+ * member. A KafkaJS member that offers both joins a group of either (ADR-0031); both encode the
+ * standard consumer protocol.
+ */
+const librdkafkaRoundRobin: PartitionAssigner = (config) => ({
+  ...PartitionAssigners.roundRobin(config),
+  name: "roundrobin",
+});
+
 function kafkajsConsumer(kafka: Kafka, settings: Settings, events: SessionEvents): SessionConsumer {
   const consumer: Consumer = kafka.consumer({
     groupId: settings.groupId,
+    // The first protocol that every member offers wins: `roundrobin` once no older member is left.
+    partitionAssigners: [librdkafkaRoundRobin, PartitionAssigners.roundRobin],
     allowAutoTopicCreation: false,
     sessionTimeout: SESSION_TIMEOUT_MS,
     heartbeatInterval: HEARTBEAT_MS,
@@ -382,13 +415,18 @@ function kafkajsConsumer(kafka: Kafka, settings: Settings, events: SessionEvents
 const TOPIC_REFRESH_MS = 10_000;
 /** librdkafka's code of a revoke in `rebalance_cb` (`CODES.ERRORS.ERR__REVOKE_PARTITIONS`). */
 const REVOKE_PARTITIONS = -174;
-/** What the client logs, without end, once its consumer has a fatal error (a fenced member). */
-const FATAL = "Local: Fatal error";
+/**
+ * What the client logs, without end, once its consumer has a fatal error (a fenced member):
+ * librdkafka's text of `ERR__FATAL` (-150). The client passes its logger the text only, not the
+ * error and its code, so the text is the signal; `fatal.test.ts` pins it to the code.
+ */
+export const FATAL = "Local: Fatal error";
 
 /**
  * The new client (ADR-0031): heartbeats run on librdkafka's thread, `fromBeginning` and
  * `autoCommit` are config, and it has no `CRASH` event and always restarts by itself. A consumer
- * that cannot recover keeps logging a fatal error, so its own logger is the signal.
+ * that cannot recover keeps logging a fatal error, so its own logger is the signal. A consumer
+ * that stops without that line is caught by the session's stall check (`waiting`).
  */
 function confluentConsumer(
   kafka: Confluent.Kafka,
@@ -402,7 +440,7 @@ function confluentConsumer(
     kafkaJS: {
       groupId: settings.groupId,
       allowAutoTopicCreation: false,
-      sessionTimeout: SESSION_TIMEOUT_MS,
+      sessionTimeout: CONFLUENT_SESSION_TIMEOUT_MS,
       heartbeatInterval: HEARTBEAT_MS,
       maxBytesPerPartition: MAX_MESSAGE_BYTES,
       maxWaitTimeInMs: 500,
@@ -436,6 +474,32 @@ function confluentConsumer(
     resume: (partitions) => consumer.resume(partitions),
     commit: (at) => consumer.commitOffsets([at]),
     disconnect: () => consumer.disconnect(),
+    async waiting(held) {
+      const assigned = consumer
+        .assignment()
+        .filter(({ topic, partition }) => !held.has(`${topic}:${partition}`));
+      if (assigned.length === 0) return false;
+      const committed = await consumer.committed(assigned);
+      const admin = kafka.admin();
+      await admin.connect();
+      try {
+        const ends = new Map<string, { high: bigint; low: bigint }>();
+        for (const topic of new Set(assigned.map(({ topic }) => topic))) {
+          for (const { partition, high, low } of await admin.fetchTopicOffsets(topic)) {
+            ends.set(`${topic}:${partition}`, { high: BigInt(high), low: BigInt(low) });
+          }
+        }
+        return committed.some(({ topic, partition, offset }) => {
+          const end = ends.get(`${topic}:${partition}`);
+          if (!end) return false;
+          // No commit yet (-1): the group reads from the start.
+          const next = BigInt(offset) < end.low ? end.low : BigInt(offset);
+          return end.high > next;
+        });
+      } finally {
+        await admin.disconnect().catch(() => undefined);
+      }
+    },
   };
 }
 
@@ -451,6 +515,9 @@ class TopicsSession {
   private readonly holds = new Map<string, NodeJS.Timeout>();
   /** The failed message of each partition, in memory only: a rebalance starts its count again. */
   private readonly failures = new Map<string, FailedMessage>();
+  /** The last batch or commit of this consumer. */
+  private progressAt = Date.now();
+  private watchdog: NodeJS.Timeout | undefined;
 
   constructor(
     client: KafkaClient,
@@ -474,11 +541,46 @@ class TopicsSession {
 
   async start(topics: readonly string[], onFailed: () => void): Promise<void> {
     this.onFailed = onFailed;
-    await this.consumer.start(topics, (batch) => this.track(this.consumeBatch(batch)));
+    await this.consumer.start(topics, (batch) => {
+      this.progressAt = Date.now();
+      return this.track(this.consumeBatch(batch));
+    });
+    this.progressAt = Date.now();
+    if (this.consumer.waiting) {
+      const every = Math.max(1_000, Math.floor(this.settings.stallMs / 4));
+      this.watchdog = setInterval(() => void this.checkStalled(), every);
+      this.watchdog.unref();
+    }
+  }
+
+  /**
+   * A consumer that holds partitions with records waiting, has nothing in hand and has stored
+   * nothing for `stallMs` has stopped without saying so: the session needs a new one. A check that
+   * cannot reach the broker decides nothing (an outage is not a stall).
+   */
+  private async checkStalled(): Promise<void> {
+    if (this.failed || this.stopping || this.inHand.size > 0) return;
+    if (Date.now() - this.progressAt < this.settings.stallMs) return;
+    let waiting: boolean;
+    try {
+      waiting = (await this.consumer.waiting?.(new Set(this.holds.keys()))) ?? false;
+    } catch (error) {
+      logger.warn({ reason: errorReason(error) }, "check ingest consumer progress failed");
+      return;
+    }
+    if (!waiting || this.failed || this.stopping || this.inHand.size > 0) return;
+    if (Date.now() - this.progressAt < this.settings.stallMs) return;
+    logger.error(
+      { groupId: this.settings.groupId, idleMs: Date.now() - this.progressAt },
+      "ingest consumer stalled",
+    );
+    this.failed = true;
+    this.onFailed();
   }
 
   async stop(): Promise<void> {
     this.stopping = true;
+    clearInterval(this.watchdog);
     for (const timer of this.holds.values()) clearTimeout(timer);
     this.holds.clear();
     // The message in hand and its commit, before the consumer leaves the group.
@@ -643,6 +745,7 @@ class TopicsSession {
       partition,
       offset: (BigInt(offset) + BigInt(1)).toString(),
     });
+    this.progressAt = Date.now();
   }
 }
 
