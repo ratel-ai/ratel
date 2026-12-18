@@ -40,6 +40,10 @@ import { FIX_STAGE_TONE, FixCardFace } from "./FixCardFace";
  * it opens the fix's panel, where the person decides. A card that hands a fix to the person's
  * coding agent asks no approval: its primary button copies the fix's prompt and records the
  * hand-off (the card's accept); Review fix is then secondary, and Dismiss is the member's own skip.
+ *
+ * Ratel's own card (`card.setup`) is an offer to set something up: its primary button is a link to
+ * the page that does it, and a quiet Dismiss stands apart from it. No agent made it, so it has no
+ * Copy prompt, no Reply and no time.
  */
 
 export type StackSize = "large" | "compact";
@@ -214,7 +218,7 @@ export function AgentCard({
       <header className="flex min-w-0 items-center gap-2">
         <TopicTag topic={topic} />
         {fixFace ? <FixLine kind={fixFace.kindLabel} task={fixFace.task} /> : null}
-        <OriginLine card={card} />
+        {card.setup ? null : <OriginLine card={card} />}
         <div className="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
           {revision?.revising ? (
             <p className="agent-shimmer shrink-0 text-xs font-medium" role="status">
@@ -351,6 +355,31 @@ export function AgentCard({
             </>
           )}
         </fieldset>
+      ) : card.setup ? (
+        <footer key="setup" className="mt-auto flex flex-wrap items-center justify-between gap-2">
+          {face.dismiss ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="-ml-2.5 rounded-full font-normal text-fg-subtle"
+              aria-label={`Dismiss: ${card.title}`}
+              disabled={still}
+              onClick={() => face.dismiss && dismiss(face.dismiss.action)}
+            >
+              Dismiss
+            </Button>
+          ) : null}
+          <Link
+            href={card.setup.href}
+            className={cn(
+              buttonVariants({ size: "sm", variant: "primary" }),
+              "ml-auto rounded-full",
+            )}
+            data-card-setup={card.setup.id}
+          >
+            {card.setup.label}
+          </Link>
+        </footer>
       ) : (
         // At the bottom, also in a card made taller than its words (the floating agent's pile).
         <footer
@@ -405,14 +434,14 @@ export function AgentCard({
             >
               Reply
             </Button>
-          ) : (
+          ) : card.threadHref ? (
             <Link
               href={card.threadHref}
               className={cn(buttonVariants({ size: "sm" }), "rounded-full")}
             >
               Open thread
             </Link>
-          )}
+          ) : null}
           {face.handoff ? (
             <HandoffButton
               handoff={face.handoff}

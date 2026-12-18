@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { z } from "zod";
 import { type AuditStore, createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import { connectGitHubCard } from "@/lib/agents/cards/connect-github";
 import { approverRefusal } from "@/lib/agents/cards/rights";
 import { type CardStore, createDrizzleCardStore } from "@/lib/agents/cards/store";
 import type { McpAuthContext } from "@/lib/mcp/auth";
@@ -48,7 +49,7 @@ before(async () => {
   client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
-    insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'Agent', 'agent');
+    insert into projects (id, organization_id, name, slug, trace_turns_built_through) values ('${PROJECT}', '${ORG}', 'Agent', 'agent', now());
     insert into agent_threads (id, project_id, organization_id, title) values ('${THREAD}', '${PROJECT}', '${ORG}', 'Scorers');
   `);
   const db = drizzle(client) as unknown as ReturnType<typeof getDb>;
@@ -80,11 +81,20 @@ const agentRegistry = buildRegistry(
   ),
 );
 
-function operations() {
+function operations(withSetup = false) {
   const list = agentCardOperations({
     cardDeps: (access, approver) => ({
       ...access,
       store,
+      ...(withSetup
+        ? {
+            setup: connectGitHubCard(drizzle(client) as unknown as ReturnType<typeof getDb>, {
+              rights: approver,
+              restricted: access.isRestricted,
+              appReady: async () => true,
+            }),
+          }
+        : {}),
       audit,
       checkApprover: async (card, subject) =>
         approverRefusal(card, await approver(subject), {
@@ -368,4 +378,23 @@ test("resolve_agent_card: a project key without the scope of the card's operatio
   ).data as { status: string };
   assert.equal(accepted.status, "resolved", "a key with the scope accepts it");
   assert.deepEqual(ran, ["run_eval"]);
+});
+
+test("an admin gets Ratel's own card, out of the count; a member does not", async () => {
+  const setupIds = async (as: McpAuthContext) => {
+    const list = operations(true).get("list_agent_cards");
+    assert.ok(list);
+    const { data } = await list.execute(
+      { ...ctx, auth: as },
+      list.params.parse({ projectId: PROJECT }),
+    );
+    const { count, cards } = data as { count: number; cards: Array<{ setup: unknown }> };
+    const own = cards.filter((card) => card.setup);
+    assert.equal(count, cards.length - own.length);
+    return own.length;
+  };
+  assert.ok(auth.kind === "oauth");
+  const admin = { ...auth, memberships: auth.memberships.map((m) => ({ ...m, role: "admin" })) };
+  assert.equal(await setupIds(admin), 1);
+  assert.equal(await setupIds(auth), 0);
 });

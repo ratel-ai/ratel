@@ -48,6 +48,7 @@ export function previewCard(
     effects: [],
     fix: null,
     published: null,
+    setup: null,
   };
 }
 

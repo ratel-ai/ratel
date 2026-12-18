@@ -1,5 +1,5 @@
 import { Skeleton } from "@ratel/design-system/states";
-import { type ReactNode, Suspense } from "react";
+import { cache, type ReactNode, Suspense } from "react";
 import {
   loadOverviewDashboardWidgets,
   loadOverviewHistory,
@@ -30,6 +30,7 @@ import { cardDtos } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { type RecentWorkRow, recentWork } from "@/lib/agents/cards/recent-work";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { memberSetupCard } from "@/lib/agents/cards/wiring";
 import { agentModelConfig } from "@/lib/agents/config";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
@@ -42,6 +43,7 @@ import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { hasModelCall } from "@/lib/views/home/first-data";
 import {
@@ -242,15 +244,44 @@ async function OnboardingSection({
   organizationId: string;
   canDismiss: boolean;
 }) {
-  const flow = await loadOrFallback({
+  const read = await loadOrFallback({
     operation: "overview_onboarding_checklist",
     distinctId: `project:${project.id}`,
     fallback: null,
-    load: () => readOnboardingFlow({ id: project.id, organizationId }),
+    load: () =>
+      Promise.all([
+        readOnboardingFlow({ id: project.id, organizationId }),
+        readSetupCard(project.id),
+      ]),
   });
-  if (!flow) return null;
-  return <OnboardingChecklist projectId={project.id} flow={flow} canDismiss={canDismiss} />;
+  if (!read) return null;
+  const [flow, setupCard] = read;
+  return (
+    <OnboardingChecklist
+      projectId={project.id}
+      flow={flow}
+      canDismiss={canDismiss}
+      // The agent's cards on this page ask this member to connect GitHub: one ask, not two. Also
+      // once they dismissed that card: they said no here already.
+      askedElsewhere={setupCard ? "github" : null}
+    />
+  );
 }
+
+/** Ratel's own card for this member, also one they dismissed: one read for the page's sections. */
+const readSetupCard = cache(async (projectId: string) => {
+  const scope = await findProjectScope(projectId);
+  if (!scope) return null;
+  const { project, organization, user, role } = scope;
+  return memberSetupCard(async () => ({ kind: "member", role }), isRestrictedBySupportSession).read(
+    {
+      projectId: project.id,
+      organizationId: organization.id,
+      actor: user.externalId,
+      name: user.name ?? user.externalId,
+    },
+  );
+});
 
 async function AgentPanelSection({
   agent,
@@ -435,7 +466,9 @@ async function agentOnOverview(
         { viewer: actor, now },
       ),
     load: async () => {
-      const listed = await memberCards(store, projectId, actor, now);
+      const listed = await memberCards(store, projectId, actor, now, () =>
+        readSetupCard(projectId),
+      );
       return { cards: await cardDtos(projectId, listed.cards), settings: listed.settings, limit };
     },
   };
