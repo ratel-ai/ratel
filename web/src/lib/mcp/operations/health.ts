@@ -596,41 +596,6 @@ function healthScoreViewData(
   };
 }
 
-/** The page's Issues rows on their own, for a list of the same issues (list_insights' view). */
-export interface HealthIssueRowsViewData {
-  kind: "health_issue_rows";
-  rows: HealthScoreViewData["rows"];
-  /** The page's line over them; null when the rows are a part of the page's (one kind). */
-  line: string | null;
-}
-
-/**
- * The Issues rows of a project's Agent health page, at the page's default
- * window and on the project's plan: what `get_agent_health` sends its view,
- * for another tool about the same issues. Null when Agent health is off for
- * the project or its model cannot be read: that tool's view then lists what
- * the tool returned.
- */
-export async function loadHealthIssueRows(
-  projectId: string,
-  deps: Pick<
-    HealthOperationDeps,
-    "getOrganization" | "agentHealthEnabled" | "loadHealthModel"
-  > = defaultHealthDeps,
-): Promise<HealthIssueRowsViewData | null> {
-  const organization = await deps.getOrganization(projectId);
-  if (!organization || !(await deps.agentHealthEnabled(projectId, organization))) return null;
-  const limits = getAgentHealthLimits(organization);
-  const loaded = await deps.loadHealthModel(
-    projectId,
-    parseWindowDays(undefined, limits.agentHealthWindowDays),
-    limits,
-  );
-  if (!loaded) return null;
-  const { rows, line } = healthScoreViewData(projectId, applyPlanLimits(loaded, limits));
-  return { kind: "health_issue_rows", rows, line };
-}
-
 function signalRow(projectId: string, signal: SignalView, tracker: TruncationTracker) {
   return {
     id: signal.id,

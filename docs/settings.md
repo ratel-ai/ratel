@@ -137,7 +137,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `FF_RANKING_CATALOG_DRIFT` | `flags.rankingCatalogDrift` | unset | Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. Values: `true`, `1`, `false` or `0`. |
-| `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. Values: `true`, `1`, `false` or `0`. |
+| `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server lists `show`, which draws Ratel figures as an interactive `ui://` card, for hosts that show views. Values: `true`, `1`, `false` or `0`. |
 | `FF_PII_REDACTION` | `flags.piiRedaction` | unset | PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. Values: `true`, `1`, `false` or `0`. |
 | `FF_SENTIMENT_ANALYSIS` | `flags.sentimentAnalysis` | unset | Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. Values: `true`, `1`, `false` or `0`. |
 | `FF_EVALS` | `flags.evals` | unset | Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). Values: `true`, `1`, `false` or `0`. |

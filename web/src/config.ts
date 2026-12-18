@@ -96,7 +96,7 @@ const headerKey = configured.refine(
 const FLAG_ENV = {
   /** Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. */
   rankingCatalogDrift: "FF_RANKING_CATALOG_DRIFT",
-  /** MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. */
+  /** MCP Apps: the MCP server lists `show`, which draws Ratel figures as an interactive `ui://` card, for hosts that show views. */
   mcpApps: "FF_MCP_APPS",
   /** PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. */
   piiRedaction: "FF_PII_REDACTION",

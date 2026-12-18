@@ -124,7 +124,7 @@ In a file that also has other cases, only the cases that check the rule in the t
 | `web/src/lib/console/no-cloud-docs-links.test.ts` | The open-source console does not link to the Cloud docs. |
 | `web/scripts/check-ds-tokens.test.mjs` | The console uses only design system tokens for color and text size. |
 | `packages/design-system/test/ratel-css.test.ts` | The stylesheet defines the classes that an edition uses. |
-| `mcp-apps/build.test.ts` | The MCP App views do not import `next/*` and do not copy the design system. |
+| `mcp-apps/build.test.ts` | The MCP App view does not import `next/*` and does not copy the design system. |
 | `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates. |
 | `scripts/ci-filters.test.mjs` | The path filter agrees with the CI workflow and the workspace packages. |
 | `scripts/passed-legs.test.mjs` | Each leg of CI deletes the files that its hash leaves out, and no image copies one. Only the jobs of the markers can get the AWS role. |
@@ -184,8 +184,8 @@ A person uses the console. An agent uses MCP. Both must be able to do the same w
 2. Make an operation call the same action that the console's server action calls. Do not write the logic again.
 3. Put the operation behind the same flag and the same access check as the console.
 4. Never return a secret from an operation. Name a parameter that holds a secret in `secretParams`.
-5. Give each main view of the feature an MCP App view in `mcp-apps/views/`, or bind its tool to a generic view.
-6. Start each bound tool's result with a text summary. A host without MCP Apps shows only this text.
+5. Give each main view of the feature a block of the `show` card: its reader in `web/src/lib/mcp/show/blocks.ts`, its drawing in `mcp-apps/views/show/`. `show` is the only MCP App view.
+6. Start each operation's result with a text summary. A host without MCP Apps shows only this text.
 7. Add the feature's action files to `ACTION_FILES` in `web/src/lib/mcp/operations/monitoring/parity.ts`.
 8. Add each action to `PARITY` in the same file. If only a browser can do an action, write the reason there.
 9. Run the parity test: `web/src/lib/mcp/operations/monitoring/parity.test.ts`. It fails for an action without an operation.
@@ -196,13 +196,13 @@ A person uses the console. An agent uses MCP. Both must be able to do the same w
 
 1. Show the MCP path next to the web path in the proof of the PR.
 2. For the MCP path, attach a recording or a transcript of an agent that uses the operations.
-3. Attach a screenshot of each new or changed MCP App view.
+3. Attach a screenshot of each new or changed block of `show`.
 
 **Review**
 
 1. Compare the console actions of the PR with its MCP operations.
 2. Report each missing operation as a finding.
-3. Report each missing MCP App view as a finding.
+3. Report each main view without a block of `show` as a finding.
 4. Report a feature module that the parity test does not cover as a finding.
 5. Report a proof without the MCP path as a finding.
 

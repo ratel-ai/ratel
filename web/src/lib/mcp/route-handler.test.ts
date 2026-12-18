@@ -6,6 +6,7 @@ import { composition } from "@/lib/composition/ports";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { assembleOperations } from "@/lib/mcp/operations";
+import { listedWithoutViews } from "@/lib/mcp/registry";
 import {
   createMcpRouteHandler,
   type McpRouteDeps,
@@ -137,10 +138,11 @@ test("tools/list exposes every operation as its own tool, plus whoami", async ()
   const { body } = await call("tools/list");
   const names: string[] = body.result.tools.map((tool: { name: string }) => tool.name);
 
-  // App-only operations (a view's own reads) are listed only with mcpApps on.
+  // App-only operations (a view's own reads) are listed only with mcpApps on, and `show` only to a
+  // client that shows views.
   assert.equal(
     names.length,
-    assembleOperations().filter((operation) => !operation.appOnly).length + 1,
+    assembleOperations().filter(listedWithoutViews).length + 1,
     "one tool per operation, plus whoami",
   );
   assert.ok(names.includes("whoami"));
