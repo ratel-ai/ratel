@@ -51,7 +51,7 @@ export interface ModelOptions {
   /** A model to run on in place of the feature's own (a replay of the model a run recorded). */
   model?: string;
   /**
-   * The Claude backend of the organization the call is for (`providersFor`, ADR-0031); null for
+   * The Claude backend of the organization the call is for (`providersFor`, ADR-0032); null for
    * none. Undefined, the deployment's. Only the `claude` vendor reads it.
    */
   claude?: AnthropicBackend | null;

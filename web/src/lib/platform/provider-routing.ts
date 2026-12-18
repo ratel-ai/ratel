@@ -3,7 +3,7 @@ import type { OrganizationProviders, ProviderRoutingPort } from "@/lib/contracts
 import { getProjectById, type ProjectLookupDb } from "@/lib/platform/projects/queries";
 
 /**
- * Where the core asks which providers serve an organization (ADR-0031). A call site that has the
+ * Where the core asks which providers serve an organization (ADR-0032). A call site that has the
  * organization, or a project of it, asks here once and hands each field to the model it builds:
  * `decisions` to the decision engine (`resolveDecisionEngine`, `judgeFromConfig`,
  * `decisionClosedQuestions`), `claude` to the Claude client (`anthropicClient`, `models.text`,

@@ -1,5 +1,5 @@
 /**
- * Which third party serves an organization's model calls (ADR-0031). The core asks this port at
+ * Which third party serves an organization's model calls (ADR-0032). The core asks this port at
  * each call that carries customer content to a decision model or to Claude, with the organization
  * the content belongs to, and calls the provider it names. Absent in the open-source edition, where
  * the core's adapter (`lib/adapters/oss/provider-routing.ts`) answers what the deployment's

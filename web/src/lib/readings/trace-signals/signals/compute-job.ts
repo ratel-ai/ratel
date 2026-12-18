@@ -26,7 +26,6 @@ import {
   type HallucinationBudget,
   recordHallucinationsForRun,
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
-import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import {
   outcomePillars,
   type PillarReading,
@@ -163,7 +162,7 @@ export interface ComputeJobDeps {
   enqueueLabels: (projectId: string) => Promise<unknown>;
   /**
    * Whether a model is configured to name workflows or place asks in them, for the project's
-   * organization (its providers, ADR-0031); null when the project has none.
+   * organization (its providers, ADR-0032); null when the project has none.
    */
   canLabel: (organizationId: string | null) => boolean | Promise<boolean>;
   /** Turn events received after `since` (the build cursor) and not yet built, up to a cap. */
@@ -245,8 +244,6 @@ export interface ComputeJobDeps {
     pillars: readonly PillarReading[],
     basis?: ScoreBasis,
   ) => Promise<unknown>;
-  /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
-  fixedWindow?: (projectId: string) => Promise<boolean>;
   /** The window's spans folded into step sequences (ADR-0020), stored as `summary.runSteps`. */
   readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
@@ -334,7 +331,6 @@ function defaultDeps(config: Config): ComputeJobDeps {
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     unifiedRunStatus: readUnifiedRunStatus,
-    fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
     readRunSteps: (projectId, window) => readRunSteps(projectId, window),
     storeHealthScore: async (projectId, runId, turnsRead, pillars, basis = {}) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
@@ -482,12 +478,12 @@ export async function computeProjectTraceSignals(
     const unified =
       (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
       false;
-    const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(unified ? { unifiedRunStatus: true } : {}),
-      ...(fixedWindow ? { fixedWindow: true } : {}),
+      // RP-1800: a slow task against the other tasks, calls work as the span tools count.
+      fixedWindow: true,
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -614,7 +610,7 @@ export async function computeProjectTraceSignals(
           workflows: result.summary.workflows,
         },
         scoreWindow,
-        { failedCallsOnly: fixedWindow },
+        { failedCallsOnly: true },
       );
       const basis = scoreBasisOf({ daily }, scoreWindow);
       await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, basis, deps);

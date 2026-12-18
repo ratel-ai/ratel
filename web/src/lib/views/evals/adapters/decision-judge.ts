@@ -10,7 +10,7 @@ import type { DecisionVendorName } from "@/lib/readings/decisions/vendors";
 
 /**
  * The core's judge: the configured decision engine, the vendor of the subject's organization
- * (ADR-0031). With none, there is no judge and no call. It asks the engine directly, not through
+ * (ADR-0032). With none, there is no judge and no call. It asks the engine directly, not through
  * the `JudgeEngine` of the readings: that one frames its case as a search query and returns no
  * usage, which the budget needs.
  */

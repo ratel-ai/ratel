@@ -8,14 +8,14 @@ import { createFixShipment } from "@/lib/views/fixes/loop-queries";
 import { configuredGitHubApp } from "@/lib/views/repositories/github/app";
 import { setupLink } from "@/lib/views/repositories/setup/store";
 import { clickHouseFailedRuns } from "./adapters/failed-runs";
-import type { ApplyDeps } from "./apply";
+import { type ApplyDeps, type CatalogPublisher, catalogPublisher } from "./apply";
 import type { ProposeDeps } from "./draft";
 import { promptDraftModelFromEnv } from "./model";
 import type { ProposePayload } from "./queue";
 
 /** The prompt edits wired to the database, ClickHouse, the model kit and GitHub (RTL-2303). */
 
-/** `providers`: the project's organization's (ADR-0031). */
+/** `providers`: the project's organization's (ADR-0032). */
 export function liveProposeDeps(
   payload: ProposePayload,
   providers: ProviderChoice = {},
@@ -37,7 +37,15 @@ export function liveApplyDeps(): ApplyDeps {
   return {
     db,
     github: { app: configuredGitHubApp(), link: (projectId, id) => setupLink(projectId, id, db) },
-    recordShipment: async ({ projectId, fixId, version, shippedBy }) => {
+    afterChange: (projectId) => queueFixRequestsReconcile(projectId),
+  };
+}
+
+/** "Approve & publish" of a tested Catalog prompt edit: its shipment is recorded in the decision. */
+export function liveCatalogPublisher(db = getDb()): CatalogPublisher {
+  return catalogPublisher({
+    db,
+    recordShipment: async ({ projectId, fixId, version, shippedBy }, tx) => {
       await createFixShipment(
         {
           projectId,
@@ -45,12 +53,11 @@ export function liveApplyDeps(): ApplyDeps {
           insightId: null,
           experimentId: null,
           version,
-          notes: "Published from the proposed prompt edit.",
+          notes: "Published from the proposed prompt edit (Approve & publish).",
           shippedBy,
         },
-        db,
+        tx,
       );
     },
-    afterChange: (projectId) => queueFixRequestsReconcile(projectId),
-  };
+  });
 }

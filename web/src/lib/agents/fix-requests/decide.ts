@@ -4,6 +4,7 @@ import { toCard } from "@/lib/agents/cards/store";
 import type { Card } from "@/lib/agents/cards/types";
 import { agentCards, agentCardUserStates } from "@/lib/agents/schema";
 import type { getDb } from "@/lib/platform/db/client";
+import type { CatalogPublisher } from "@/lib/views/prompt-edits/apply";
 import { type FixRequestRow, fixRequests } from "./schema";
 
 /**
@@ -14,7 +15,13 @@ import { type FixRequestRow, fixRequests } from "./schema";
  * a rejection always stands.
  *
  * In the same transaction it resolves the linked card when the card is still open, so the card
- * shows who decided and where. A card that a member is accepting now (`applying`) is the card's
+ * shows who decided and where.
+ *
+ * The approval of a tested Catalog prompt edit publishes its candidate ("Approve & publish"): the
+ * caller must say so (`publish: true`), so a plain approval never publishes and a publish never
+ * happens without that act. The publish runs in the same transaction, after the request's lock and
+ * the stale checks: on a refusal or an error nothing changes, and the request and its card stay
+ * open. A retry of the same person after the publish answers the same version. A card that a member is accepting now (`applying`) is the card's
  * own path: its call ran this decision as the Project Agent, the card's accept names the person,
  * and the card ends `resolved` or `failed` by itself. Dismiss and "Not now" on a card are a
  * member's own list and never reach the request.
@@ -40,14 +47,22 @@ export type DecideInput = {
   input?: string;
   /** The fix key the person read; another key now answers `stale`. */
   expectedKey?: string;
+  /**
+   * The person's explicit "Approve & publish": an approval of a Catalog prompt edit publishes its
+   * tested candidate, and it needs this. Any other request refuses it.
+   */
+  publish?: boolean;
   actor: { id: string; name: string | null; projectAgent?: boolean };
   via: DecideSurface;
 };
 
 export type DecideError = "not_found" | "invalid" | "conflict" | "stale" | "forbidden";
 
+/** The version that an "Approve & publish" made live. */
+export type PublishedVersion = { promptId: string; promptName: string; version: number };
+
 export type DecideResult =
-  | { ok: true; request: FixRequestRow }
+  | { ok: true; request: FixRequestRow; published?: PublishedVersion }
   | { ok: false; error: DecideError; message: string };
 
 type Db = ReturnType<typeof getDb>;
@@ -59,6 +74,8 @@ export type DecideDeps = {
   currentKey(projectId: string, fixId: string): Promise<string | null>;
   /** Why this actor may not decide the request, or null (`cards/rights.ts`). Absent: allowed. */
   refusal?(request: FixRequestRow): Promise<string | null>;
+  /** Publishes a Catalog prompt edit's candidate on its approval (`views/prompt-edits/apply.ts`). */
+  publisher: CatalogPublisher;
   /** After the decision: the changed card reaches its Slack message. */
   afterCardChange?(card: Card): Promise<void>;
   now(): Date;
@@ -98,9 +115,33 @@ export async function decideFixRequest(
   }
   const refused = deps.refusal ? await deps.refusal(found) : null;
   if (refused) return { ok: false, error: "forbidden", message: refused };
+  const target =
+    input.outcome === "approved" && found.decision === "approve"
+      ? await deps.publisher.target(input.projectId, found.fixId)
+      : null;
+  if (target && input.publish !== true) {
+    const message = `Approving this fix publishes ${target.promptName} as v${target.nextVersion}. Use Approve & publish, or reject it.`;
+    // A card posted before Approve & publish: it is out of date, and the reconcile posts a new one.
+    return input.actor.projectAgent
+      ? { ok: false, error: "stale", message: `This card is out of date. ${message}` }
+      : invalid(message);
+  }
+  if (!target && input.publish === true) {
+    return invalid(
+      "Only the approval of a tested Catalog prompt edit publishes. Leave out publish.",
+    );
+  }
   // A rejection stands on any version: only approve and input need the fix as it is now.
   const currentKey =
     input.outcome === "rejected" ? null : await deps.currentKey(input.projectId, found.fixId);
+  // A publish needs the fix as it is now: with no key read, nothing goes live unchecked.
+  if (target && currentKey === null) {
+    return {
+      ok: false,
+      error: "conflict",
+      message: "The fix could not be read now, so nothing was published. Try again.",
+    };
+  }
 
   const done = await deps.db.transaction(async (tx) => {
     const [row] = await tx
@@ -108,7 +149,23 @@ export async function decideFixRequest(
       .from(fixRequests)
       .where(eq(fixRequests.id, found.id))
       .for("update");
-    if (row?.status !== "open") return { result: conflict(row ?? found), card: null };
+    if (row?.status !== "open") {
+      const now = target ? await deps.publisher.target(input.projectId, found.fixId, tx) : null;
+      const published = now?.publishedVersion
+        ? { promptId: now.promptId, promptName: now.promptName, version: now.publishedVersion }
+        : null;
+      // A retry of the same person's Approve & publish: the same version, never a second one.
+      if (
+        published &&
+        row?.status === "resolved" &&
+        row.outcome === "approved" &&
+        row.decidedBy === input.actor.id &&
+        !input.actor.projectAgent
+      ) {
+        return { result: { ok: true as const, request: row, published }, card: null };
+      }
+      return { result: conflict(row ?? found, published), card: null };
+    }
     const stale =
       input.outcome !== "rejected" &&
       ((input.expectedKey !== undefined && input.expectedKey !== row.fixKey) ||
@@ -156,8 +213,26 @@ export async function decideFixRequest(
         },
         card: null,
       };
-    } else if (linked?.status === "open") {
-      card = await resolveCard(tx, linked, input.outcome, { ...decider, at }, row.id);
+    }
+    // Approve & publish: the candidate goes live before anything is resolved. A refusal writes
+    // nothing; an error rolls the whole decision back.
+    let published: PublishedVersion | undefined;
+    if (target) {
+      const done = await deps.publisher.publish(tx, {
+        projectId: input.projectId,
+        fixId: row.fixId,
+        actor: decider.id,
+      });
+      if (!done.ok) {
+        return {
+          result: { ok: false as const, error: done.error, message: done.message },
+          card: null,
+        };
+      }
+      published = { promptId: done.promptId, promptName: done.promptName, version: done.version };
+    }
+    if (linked?.status === "open") {
+      card = await resolveCard(tx, linked, input.outcome, { ...decider, at }, row.id, published);
     }
     const [updated] = await tx
       .update(fixRequests)
@@ -172,7 +247,14 @@ export async function decideFixRequest(
       })
       .where(and(eq(fixRequests.id, row.id), eq(fixRequests.status, "open")))
       .returning();
-    return { result: { ok: true as const, request: updated as FixRequestRow }, card };
+    return {
+      result: {
+        ok: true as const,
+        request: updated as FixRequestRow,
+        ...(published ? { published } : {}),
+      },
+      card,
+    };
   });
   if (done.card) await deps.afterCardChange?.(done.card);
   return done.result;
@@ -223,6 +305,7 @@ async function resolveCard(
   outcome: DecideOutcome,
   actor: { id: string; name: string | null; via: DecideSurface; at: Date },
   requestId: string,
+  published?: PublishedVersion,
 ): Promise<Card | null> {
   const state: CardState = {
     kind: row.kind as CardState["kind"],
@@ -242,7 +325,9 @@ async function resolveCard(
       resolvedByName: actor.name,
       resolvedVia: actor.via,
       resolvedAt: actor.at,
-      ...(outcome === "rejected" ? {} : { result: { fixRequestId: requestId, outcome } }),
+      ...(outcome === "rejected"
+        ? {}
+        : { result: { fixRequestId: requestId, outcome, ...(published ? { published } : {}) } }),
       updatedAt: actor.at,
     })
     .where(and(eq(agentCards.id, row.id), eq(agentCards.status, "open")))
@@ -275,7 +360,7 @@ function settle(
   return applied.ok ? applied.state : null;
 }
 
-function conflict(row: FixRequestRow): DecideResult {
+function conflict(row: FixRequestRow, published?: PublishedVersion | null): DecideResult {
   if (row.status === "resolved") {
     const who = row.decidedByName ?? row.decidedBy ?? "someone";
     const where =
@@ -287,7 +372,7 @@ function conflict(row: FixRequestRow): DecideResult {
     return {
       ok: false,
       error: "conflict",
-      message: `Already decided by ${who}: ${row.outcome?.replace("_", " ")} ${where} at ${row.decidedAt?.toISOString() ?? "an earlier time"}.`,
+      message: `Already decided by ${who}: ${row.outcome?.replace("_", " ")} ${where} at ${row.decidedAt?.toISOString() ?? "an earlier time"}.${published ? ` Published as v${published.version}.` : ""}`,
     };
   }
   return {

@@ -216,7 +216,7 @@ export interface IntentEngineJobResult {
   waitingEvents: number;
 }
 
-/** `providers`: the project's organization's (ADR-0031); `{}`, the configuration's. */
+/** `providers`: the project's organization's (ADR-0032); `{}`, the configuration's. */
 export async function runIntentEngine(
   projectId: string,
   overrides: Partial<IntentEngineJobDeps> = {},

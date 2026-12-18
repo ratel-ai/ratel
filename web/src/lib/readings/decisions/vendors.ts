@@ -8,7 +8,7 @@ import type { DecisionVendorName } from "@/lib/contracts/provider-routing";
  * format, so they share one client (`choice.ts`) and differ by a row here.
  */
 
-/** The names are the contract's, so an edition's provider routing names the same vendors (ADR-0031). */
+/** The names are the contract's, so an edition's provider routing names the same vendors (ADR-0032). */
 export type { DecisionVendorName } from "@/lib/contracts/provider-routing";
 
 export interface DecisionVendor {

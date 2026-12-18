@@ -144,7 +144,7 @@ export async function sweepScorers(
     lockContended: false,
   };
 
-  // Each project's judge asks its organization's decision vendor (ADR-0031): read once per sweep.
+  // Each project's judge asks its organization's decision vendor (ADR-0032): read once per sweep.
   const judges = new Map<string, JudgeDeps>();
   const judgeOf = async (projectId: string): Promise<JudgeDeps> => {
     const known = judges.get(projectId);

@@ -76,10 +76,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "one failed-run rule (the root span failed, or the last model call failed) for list_traces, get_run_stats, the Runs page and Agent health; get_run_stats adds runsWithFailedSpan",
   },
   {
-    key: "healthFixedWindow",
-    note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
-  },
-  {
     key: "agentConnect",
     note: "ratel connect: single-use connect codes minted in the console, the device flow approved on /connect, and GET /init.sh, which write a project's ingest key into .env. No tool mints a code: it is a credential shown only to a person.",
   },

@@ -17,7 +17,6 @@ import { checkAgentBudget } from "@/lib/platform/entitlements";
 import type { Organization } from "@/lib/platform/organizations";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
-import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { healthUnlockLine } from "@/lib/views/health/unlock";
 import type { AttentionItem } from "@/lib/views/home/attention";
@@ -52,7 +51,6 @@ import {
   isDashboardItem,
   type OfferedWidgets,
   OVERVIEW_WIDGETS,
-  type OverviewItemId,
   type OverviewLayout,
   type OverviewPlacement,
   type OverviewWidget,
@@ -71,8 +69,7 @@ import type { Topology } from "@/lib/views/project-entities/topology";
  * The Overview over MCP: `get_overview` reads what the person sees on the
  * web, through the page's own loader and layout, or one widget of it through the same loader, and
  * `change_overview_layout` arranges it through the web's own action. `list_overview_changes`,
- * `undo_overview_change` and `restore_overview_layout` are the web's History, Undo and Restore. All
- * draw the overview view.
+ * `undo_overview_change` and `restore_overview_layout` are the web's History, Undo and Restore.
  * A later widget needs an entry in `WIDGET_DATA`, and no operation.
  */
 
@@ -182,7 +179,6 @@ export function overviewOperations(
           : await savedLayout(project.id, layoutDeps(deps, ctx.auth));
         const { layout } = saved;
         const data = await load(deps, { project, organization }, layout, params.range, ctx.auth);
-        const view = ctx.forView ? { view: overviewView(data, alone?.[0].id) } : {};
         const tracker = new TruncationTracker();
         if (alone) {
           const [{ id }] = alone;
@@ -195,7 +191,6 @@ export function overviewOperations(
                 : { [id]: deps.widgetData[id](data) }),
             },
             truncated: tracker.value,
-            ...view,
           };
         }
         const removed = layout.filter((placed) => placed.removed).map(({ id }) => id);
@@ -222,7 +217,6 @@ export function overviewOperations(
                 hint: `These widgets are removed and have no data: ${removed.join(", ")}. Call get_overview with widget to read one. Call change_overview_layout with change "add" to add one again.`,
               }
             : {}),
-          ...view,
         };
       },
     }),
@@ -249,24 +243,6 @@ export function overviewOperations(
             layout: snapshotView(snapshot),
             changes: entries.map(changeView),
           },
-          ...(ctx.forView
-            ? {
-                view: {
-                  kind: "overview-history",
-                  project: { id: project.id, name: project.name },
-                  root: projectRoot(project.id),
-                  now: deps.now().toISOString(),
-                  entries: entries.map(({ id, source, summary, current, readable, at }) => ({
-                    id,
-                    source,
-                    summary,
-                    current,
-                    readable,
-                    at: at.toISOString(),
-                  })),
-                },
-              }
-            : {}),
         };
       },
     }),
@@ -327,7 +303,7 @@ export function overviewWriteOperations(
           layoutDeps(deps, ctx.auth),
           params.revision ?? null,
         );
-        return changedResult(deps, overview, changed, ctx.forView, ctx.auth);
+        return changedResult(changed);
       },
     }),
     defineOperation({
@@ -348,7 +324,7 @@ export function overviewWriteOperations(
           layoutDeps(deps, ctx.auth),
           params.revision,
         );
-        return changedResult(deps, overview, changed, ctx.forView, ctx.auth);
+        return changedResult(changed);
       },
     }),
     defineOperation({
@@ -378,7 +354,7 @@ export function overviewWriteOperations(
           layoutDeps(deps, ctx.auth),
           params.revision,
         );
-        return changedResult(deps, overview, changed, ctx.forView, ctx.auth);
+        return changedResult(changed);
       },
     }),
   ];
@@ -493,21 +469,6 @@ async function load(
   });
 }
 
-/** What the overview view draws (mcp-apps/views/overview). `widget`: that one alone. */
-function overviewView(
-  overview: FocusedOverviewData,
-  /** The entry that was asked for alone. */
-  widget: OverviewItemId | null = null,
-) {
-  return {
-    kind: "overview",
-    overview,
-    // The Agents and MCP servers pages always exist: the map links to them.
-    linked: true,
-    ...(widget ? { widget } : {}),
-  };
-}
-
 /** The layout of the one widget that was asked for; null for the whole Overview. */
 async function onlyLayout(
   deps: OverviewOperationDeps,
@@ -573,38 +534,13 @@ function refused({ reason }: LayoutRefused): McpOperationError {
 }
 
 /** What a change, an undo and a restore answer. */
-async function changedResult(
-  deps: OverviewOperationDeps,
-  overview: Awaited<ReturnType<typeof requireOverview>>,
-  changed: LayoutChangeResult,
-  forView: boolean | undefined,
-  auth: McpAuthContext,
-) {
+function changedResult(changed: LayoutChangeResult) {
   if (!changed.ok) throw refused(changed);
-  // The layout is saved: a drawing that fails never makes the change look refused.
-  const view = forView
-    ? await loadOrFallback({
-        operation: "overview_mcp_changed_view",
-        distinctId: `project:${overview.project.id}`,
-        fallback: null,
-        load: async () =>
-          overviewView(
-            await load(
-              deps,
-              overview,
-              changed.layout,
-              overviewRangeParam(DEFAULT_OVERVIEW_WINDOW),
-              auth,
-            ),
-          ),
-      })
-    : null;
   return {
     data: { changed: changed.changed, layout: snapshotView(changed) },
     hint: changed.changed
       ? "The web page shows this layout when the person loads the Overview again."
       : "The layout was that one already. Nothing changed.",
-    ...(view ? { view } : {}),
   };
 }
 

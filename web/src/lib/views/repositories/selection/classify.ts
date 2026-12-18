@@ -153,7 +153,7 @@ export function engineClassifier(
   return decisionClassifier((request) => client.ask(request));
 }
 
-/** `engineClassifier` over the decision vendor of the project's organization (ADR-0031). */
+/** `engineClassifier` over the decision vendor of the project's organization (ADR-0032). */
 export async function projectClassifier(projectId: string): Promise<ChangeClassifier | null> {
   const { decisions } = await providersForProject(projectId);
   return engineClassifier(() => resolveDecisionEngine(undefined, decisions));

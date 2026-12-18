@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import type { Kafka } from "kafkajs";
 import type { SettledDelivery } from "@/lib/contracts/ingest-queue";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import { handleLogsRequest, type LogsHandlerDeps } from "@/lib/ingest/otlp/logs-route-handler";
@@ -24,6 +25,7 @@ import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import { drainIngestBatches, type IngestQueueStore } from "@/lib/ingest/queue/drain";
 import { ENVELOPE_VERSION, type Envelope } from "@/lib/ingest/queue/envelope";
+import type { KafkaClient, KafkaClientKind } from "@/lib/ingest/queue/kafka/client";
 import { type IngestPersistDeps, persistIngestBatch } from "@/lib/ingest/queue/persist";
 import type { EnvelopeHandler, EnvelopeQueue } from "@/lib/ingest/queue/port/envelope-queue";
 import type { RetryPolicy } from "@/lib/ingest/queue/port/settle";
@@ -862,4 +864,33 @@ export function killableClient(
       },
     });
   return { client: wrap(client), dead: () => dead, statements: () => statements };
+}
+
+/** The client that the Kafka suites test: `TEST_KAFKA_CLIENT`, `kafkajs` by default, or `confluent`. */
+export function testKafkaClientKind(): KafkaClientKind {
+  const named = process.env.TEST_KAFKA_CLIENT?.trim().toLowerCase() || "kafkajs";
+  if (named !== "kafkajs" && named !== "confluent") {
+    throw new Error(`TEST_KAFKA_CLIENT is kafkajs or confluent, not ${named}`);
+  }
+  return named;
+}
+
+/**
+ * The client under test (`client`, for the queue and the writer), and a KafkaJS client (`kafka`) for
+ * the suites' own admin, producer and reader, which stay the same whichever client is tested.
+ */
+export async function testKafkaClients(
+  brokers: string[],
+): Promise<{ client: KafkaClient; kafka: Kafka }> {
+  // Loaded here, not at the top: a test that imports this file and checks that no Kafka module
+  // loads (ingest-writer.test.ts) must not load one through it.
+  const { createKafkaClient } = await import("@/lib/ingest/queue/kafka/client");
+  const harness = await createKafkaClient({ brokers, security: "plaintext", client: "kafkajs" });
+  if (harness.kind !== "kafkajs") throw new Error("the harness is KafkaJS");
+  const client = await createKafkaClient({
+    brokers,
+    security: "plaintext",
+    client: testKafkaClientKind(),
+  });
+  return { client, kafka: harness.kafka };
 }

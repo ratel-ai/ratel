@@ -137,7 +137,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `FF_RANKING_CATALOG_DRIFT` | `flags.rankingCatalogDrift` | unset | Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. Values: `true`, `1`, `false` or `0`. |
-| `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. Values: `true`, `1`, `false` or `0`. |
+| `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server lists `show`, which draws Ratel figures as an interactive `ui://` card, for hosts that show views. Values: `true`, `1`, `false` or `0`. |
 | `FF_PII_REDACTION` | `flags.piiRedaction` | unset | PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. Values: `true`, `1`, `false` or `0`. |
 | `FF_SENTIMENT_ANALYSIS` | `flags.sentimentAnalysis` | unset | Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. Values: `true`, `1`, `false` or `0`. |
 | `FF_EVALS` | `flags.evals` | unset | Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). Values: `true`, `1`, `false` or `0`. |
@@ -145,7 +145,6 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_SESSION_ISSUES` | `flags.sessionIssues` | unset | Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. Values: `true`, `1`, `false` or `0`. |
 | `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
 | `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
-| `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
 | `FF_ISOMETRIC_MAP` | `flags.isometricMap` | unset | The isometric map of the Overview in place of the flat agent flow map. Values: `true`, `1`, `false` or `0`. |
 | `FF_FIX_REQUESTS` | `flags.fixRequests` | unset | A fix that needs a person opens one request, with one card linked to the fix. Values: `true`, `1`, `false` or `0`. |
@@ -333,6 +332,7 @@ Model overrides; unset, each job uses its own default.
 | `INGEST_KAFKA_BROKERS` | `ingest.kafka.brokers` | unset | Comma-separated `host:port`. |
 | `INGEST_KAFKA_SECURITY` | `ingest.kafka.security` | `plaintext` | `iam`: Amazon MSK's IAM login over TLS, with the AWS credential chain. Values: `plaintext`, `tls`, `iam`. |
 | `INGEST_KAFKA_REGION` | `ingest.kafka.region` | unset | The AWS region of Amazon MSK, for `security` = `iam`. |
+| `INGEST_KAFKA_CLIENT` | `ingest.kafka.client` | `kafkajs` | The Kafka client of the reader and the writer (ADR-0031). `kafkajs` (the default) or `confluent` (`@confluentinc/kafka-javascript`). Both use the same groups and offsets, so a switch is this setting and a restart. Values: `kafkajs`, `confluent`. |
 | `INGEST_KAFKA_TOPICS` | `ingest.kafka.topics` | unset | The topics that the worker consumes, comma-separated: a list, never a pattern. |
 | `INGEST_KAFKA_GROUP_ID` | `ingest.kafka.groupId` | `ratel-ingest` | With `{topic}` here and in `deadLetterTopic`, each topic has a group of its own. |
 | `INGEST_KAFKA_DEAD_LETTER_TOPIC` | `ingest.kafka.deadLetterTopic` | `ratel-ingest-dead-letters` | Where a record that cannot be stored goes. |

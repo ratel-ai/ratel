@@ -6,7 +6,7 @@ import {
   authorizeAgent,
 } from "@/lib/agents/threads/actions";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
-import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
+import { isFixHandoff, isFixPublish, publishedOf } from "@/lib/views/fix-requests/handoff";
 import { DEFER_PRESETS, type DeferPreset, deferUntil } from "./defer";
 import {
   type CardResolution,
@@ -317,17 +317,29 @@ async function accept(
       now: actor.at,
     });
   }
-  await deps.postToThread(
-    finished,
-    applied.ok
-      ? isFixHandoff(action)
-        ? `${subject.name} handed the fix off to their coding agent. Ratel applies nothing: the fix is Handed off until it is marked shipped.`
-        : `${subject.name} accepted this card. ${action.operationId} ran as the Project Agent.`
-      : isFixHandoff(action)
-        ? `${subject.name} tried to hand the fix off to their coding agent, but it failed: ${applied.message}`
-        : `${subject.name} accepted this card, but ${action.operationId} failed: ${applied.message} Ask me to propose a fix and try again.`,
-  );
+  await deps.postToThread(finished, threadLine(subject.name, action, applied));
   return cardView(subject, card.id, deps);
+}
+
+/** What the card's thread says after an accept: who, what ran, and how it went. */
+function threadLine(
+  name: string,
+  action: NonNullable<Card["action"]>,
+  applied: ApplyResult,
+): string {
+  if (isFixPublish(action)) {
+    const published = applied.ok ? publishedOf(applied.data) : null;
+    return applied.ok
+      ? `${name} approved and published this prompt edit${published ? ` as ${published.promptName} v${published.version}` : ""}. Restore brings the old version back.`
+      : `${name} tried to approve & publish this prompt edit, but it failed: ${applied.message} Nothing was published; the request is still open on the fix's panel.`;
+  }
+  return applied.ok
+    ? isFixHandoff(action)
+      ? `${name} handed the fix off to their coding agent. Ratel applies nothing: the fix is Handed off until it is marked shipped.`
+      : `${name} accepted this card. ${action.operationId} ran as the Project Agent.`
+    : isFixHandoff(action)
+      ? `${name} tried to hand the fix off to their coding agent, but it failed: ${applied.message}`
+      : `${name} accepted this card, but ${action.operationId} failed: ${applied.message} Ask me to propose a fix and try again.`;
 }
 
 async function cardView(

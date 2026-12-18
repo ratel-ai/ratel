@@ -10,7 +10,7 @@ import {
 type RoutingConfig = Pick<Config, "anthropic" | "decisions">;
 
 /**
- * The open-source provider routing (ADR-0031): every organization gets what the deployment's
+ * The open-source provider routing (ADR-0032): every organization gets what the deployment's
  * configuration names, read at each ask so a changed setting counts. It is the resolution the
  * core had before the port, and its test holds it to that resolution for each setting:
  *

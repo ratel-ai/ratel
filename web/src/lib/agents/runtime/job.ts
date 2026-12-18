@@ -84,7 +84,7 @@ export async function agentRunJob(
   job: JobRecord,
   store: ThreadStore = createDrizzleThreadStore(getDb()),
 ): Promise<RunSummary> {
-  // The Claude backend of the project's organization (ADR-0031).
+  // The Claude backend of the project's organization (ADR-0032).
   const config = agentModelConfig(undefined, (await providersForProject(job.projectId)).claude);
   if (!config) return stopWithoutModel(job, store);
   const settings = getConfig().agents;

@@ -108,7 +108,7 @@ export interface JudgeDeps {
   agent?: InvestigationAgent | null;
   /** Only check the causes that wait (a finding the agent just recorded): no read, judge or investigation. */
   checksOnly?: boolean;
-  /** The providers of the project's organization (ADR-0031). Unset: asked for the organization. */
+  /** The providers of the project's organization (ADR-0032). Unset: asked for the organization. */
   providers?: ProviderChoice;
 }
 
@@ -121,7 +121,7 @@ const READ_WINDOW_DAYS = 7;
 /** Findings checked at most in one run. */
 const CHECKS_PER_RUN = 10;
 
-/** `vendor`: the organization's decision vendor (ADR-0031); undefined, the deployment's. */
+/** `vendor`: the organization's decision vendor (ADR-0032); undefined, the deployment's. */
 function questionClient(
   projectId: string,
   feature: string = CHECK_FEATURE,

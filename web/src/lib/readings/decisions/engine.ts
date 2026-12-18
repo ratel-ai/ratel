@@ -20,7 +20,7 @@ import { DECISION_VENDORS, type DecisionVendorName, decisionVendorNamed } from "
  * before. `openai.decisionEngine` (DECISION_ENGINE) is the private edition's setting for its own
  * calls: here it selects nothing, and any name but `openai` is warned about once.
  *
- * A call for an organization names its vendor (`vendor`, from the provider routing, ADR-0031):
+ * A call for an organization names its vendor (`vendor`, from the provider routing, ADR-0032):
  * `null` is none, and undefined is the vendor the settings name. `decisions.apiKey`,
  * `decisions.baseUrl` and `decisions.model` belong to the vendor the settings name, so another
  * vendor named for an organization is reached with its own key, address and model only.

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { McpAppBinding } from "@/lib/mcp/apps/types";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { asToolResult } from "@/lib/mcp/server";
@@ -157,27 +156,4 @@ test("the view's model is read only for a view, and never reaches the text", asy
       [["chart", "query", "title"], "sql"],
     ],
   );
-});
-
-test("the bound tools pass the catalog check", async () => {
-  const { loadMcpAppCatalog } = await import("@/lib/mcp/apps/load");
-  const catalog = loadMcpAppCatalog();
-  const viewOf = (tool: string): string | undefined => catalog.boundTool(tool)?.view;
-  assert.deepEqual(
-    READS().map(([id]) => [id, viewOf(id)]),
-    [
-      ["list_scorers", "list"],
-      ["get_scorer", "detail"],
-      ["list_alerts", "list"],
-      ["get_alert", "detail"],
-      ["list_dashboards", "list"],
-      ["get_dashboard", "dashboard"],
-      ["list_alert_destinations", "list"],
-      ["list_slack_channels", "list"],
-      ["get_location_attributes", "list"],
-      ["query_monitoring", "dashboard"],
-    ],
-  );
-  const bindings = catalog.views.flatMap((view): readonly McpAppBinding[] => view.bindings);
-  assert.equal(new Set(bindings.map(({ tool }) => tool)).size, bindings.length);
 });

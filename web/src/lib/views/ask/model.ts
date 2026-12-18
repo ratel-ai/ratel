@@ -35,7 +35,7 @@ export interface AskModel {
 
 /**
  * The model this deployment has for a draft, or null. `claude`: the Claude backend of the
- * project's organization (ADR-0031); undefined, the deployment's.
+ * project's organization (ADR-0032); undefined, the deployment's.
  */
 export function askModelFromEnv(
   config: Pick<Config, "anthropic" | "evalGate"> = getConfig(),

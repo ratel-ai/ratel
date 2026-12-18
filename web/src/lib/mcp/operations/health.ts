@@ -39,7 +39,6 @@ import { PROBLEM_GROUP_LABELS, PROBLEM_GROUPS } from "@/lib/readings/trace-probl
 import { signalsTitle } from "@/lib/readings/trace-signals/claims";
 import { coverageRuns } from "@/lib/readings/trace-signals/coverage";
 import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/dismiss";
-import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
@@ -62,6 +61,7 @@ import {
 import { issueHref } from "@/lib/views/fixes/href";
 import { agentHealthEnabled, toIngestFlagOrganization } from "@/lib/views/health/agent-health-flag";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
+import { sharedFixedWindowCache } from "@/lib/views/health/fixed-window-cache";
 import { importIssues } from "@/lib/views/health/import-issues";
 import type { ImportSummary } from "@/lib/views/health/imports-types";
 import {
@@ -155,7 +155,7 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     windowDays: WindowDays,
     limits: AgentHealthLimits,
     profile?: ReadProfile | null,
-    /** `since`/`until` of the call; the reading uses them only with `healthFixedWindow` on. */
+    /** `since`/`until` of the call: the window the reading reads. */
     range?: { since: Date; until: Date },
     /** One source of the project (FCI-83); absent, the whole project. */
     source?: TurnSourceFilter,
@@ -172,11 +172,6 @@ export interface HealthOperationDeps extends ContentAccessDeps {
    */
   importSourceLabels?: () => Promise<Readonly<Record<string, string>>>;
   loadPageState: (input: PageStateInput) => Promise<HealthPageState | null>;
-  /**
-   * `healthFixedWindow` for the project (RP-1800). On, the result adds the import issues
-   * (RP-1802). Optional: absent, off.
-   */
-  fixedWindowOn?: (projectId: string) => Promise<boolean>;
   readIssueExamples: (
     projectId: string,
     ids: readonly string[],
@@ -228,7 +223,6 @@ export interface HealthOperationDeps extends ContentAccessDeps {
 }
 
 export const defaultHealthDeps: HealthOperationDeps = {
-  fixedWindowOn: (projectId) => healthFixedWindowOn({ projectId }),
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   agentHealthEnabled: (projectId, organization) =>
     agentHealthEnabled(projectId, toIngestFlagOrganization(organization)),
@@ -243,7 +237,11 @@ export const defaultHealthDeps: HealthOperationDeps = {
         loadHealthPageModel(
           { projectId, windowDays, profile, range, ...(source ? { source } : {}) },
           process.env.NODE_ENV,
-          { getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }) },
+          {
+            getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
+            // A recent reading of the window is reused; a cold one is waited for.
+            fixedWindowCache: sharedFixedWindowCache(),
+          },
         ),
     }),
   listImports: (projectId) =>
@@ -596,41 +594,6 @@ function healthScoreViewData(
     early: model.earlyReading === true,
     progress: model.earlyProgress ?? null,
   };
-}
-
-/** The page's Issues rows on their own, for a list of the same issues (list_insights' view). */
-export interface HealthIssueRowsViewData {
-  kind: "health_issue_rows";
-  rows: HealthScoreViewData["rows"];
-  /** The page's line over them; null when the rows are a part of the page's (one kind). */
-  line: string | null;
-}
-
-/**
- * The Issues rows of a project's Agent health page, at the page's default
- * window and on the project's plan: what `get_agent_health` sends its view,
- * for another tool about the same issues. Null when Agent health is off for
- * the project or its model cannot be read: that tool's view then lists what
- * the tool returned.
- */
-export async function loadHealthIssueRows(
-  projectId: string,
-  deps: Pick<
-    HealthOperationDeps,
-    "getOrganization" | "agentHealthEnabled" | "loadHealthModel"
-  > = defaultHealthDeps,
-): Promise<HealthIssueRowsViewData | null> {
-  const organization = await deps.getOrganization(projectId);
-  if (!organization || !(await deps.agentHealthEnabled(projectId, organization))) return null;
-  const limits = getAgentHealthLimits(organization);
-  const loaded = await deps.loadHealthModel(
-    projectId,
-    parseWindowDays(undefined, limits.agentHealthWindowDays),
-    limits,
-  );
-  if (!loaded) return null;
-  const { rows, line } = healthScoreViewData(projectId, applyPlanLimits(loaded, limits));
-  return { kind: "health_issue_rows", rows, line };
 }
 
 function signalRow(projectId: string, signal: SignalView, tracker: TruncationTracker) {
@@ -994,12 +957,10 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const source = sourceOf(params);
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
-        // `healthFixedWindow`: every figure names what it stands on, and a failed or held import is
-        // an issue. Off, the output is as before: since and until are not read.
-        const fixedWindow = (await deps.fixedWindowOn?.(ctx.projectId)) ?? false;
+        // RP-1800: every figure names what it stands on, and a failed or held import is an issue.
         // Never wider than the plan's longest window.
         const range =
-          fixedWindow && (params.since || params.until)
+          params.since || params.until
             ? resolveWindow(
                 params,
                 { defaultDays: windowDays, maxDays: limits.agentHealthWindowDays },
@@ -1037,7 +998,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         // The Health score and the page's rows go to the view alone.
         const view = ctx.forView ? healthScoreViewData(ctx.projectId, model) : null;
         const issues = tracker.take(capRows(model.signals, params.limit));
-        // `healthFixedWindow`: every figure names what it stands on. Absent, the output is as before.
+        // Every figure names what it stands on (RP-1800).
         const basis = model.figureBasis ?? null;
         const importOpen = importIssues(imports, sourceLabel);
         const withBasis = <T extends object>(row: T) => (basis ? { ...row, basis } : row);

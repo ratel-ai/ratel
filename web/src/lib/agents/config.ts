@@ -29,7 +29,7 @@ export const AGENT_MODEL_DEFAULTS = {
 
 /**
  * The agents' model configuration, or null when this deployment has no model for them. `claude`:
- * the Claude backend of the organization the run is for (provider routing, ADR-0031), under the
+ * the Claude backend of the organization the run is for (provider routing, ADR-0032), under the
  * same rules; null is none, and undefined is the backend the settings name.
  */
 export function agentModelConfig(

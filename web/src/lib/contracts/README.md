@@ -50,7 +50,7 @@ shows it on its signed-out landing.
 
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
-`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
+`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`,
 `agentConnect`, `sessionIssues`, `sessionIssueModel`, `isometricMap`, `fixRequests`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
@@ -207,7 +207,7 @@ person who made a workspace for its name, prefilled from the edition's `proposal
 project renames it through `rename` (the edition's settings rules). The open-source edition has none:
 its organization is named by `RATEL_ORG_NAME`, and the step never asks.
 
-`providerRouting` (`provider-routing.ts`) is an optional port (ADR-0031): the decision vendor and
+`providerRouting` (`provider-routing.ts`) is an optional port (ADR-0032): the decision vendor and
 the Claude backend of one organization, or `null` for none. `DECISION_VENDOR_NAMES` is the vendor
 list both sides name. `provider-routing.contract.ts` is what every adapter must do, and
 `provider-routing.fake.ts` routes each organization from a table, for tests. The open-source

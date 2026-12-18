@@ -23,7 +23,7 @@ import { wellFormedJson } from "@/lib/readings/text/well-formed";
  * is fixed, so `ANTHROPIC_BEDROCK_BASE_URL` cannot move it. `AWS_BEARER_TOKEN_BEDROCK`
  * gives no client, because it would replace the task role and its IAM policy.
  *
- * A call for an organization names its backend (`backend`, from the provider routing, ADR-0031),
+ * A call for an organization names its backend (`backend`, from the provider routing, ADR-0032),
  * so one process can serve one organization from the API and another from Bedrock: `bedrock` and
  * `api` are that backend under the same rules (Bedrock never reads `ANTHROPIC_API_KEY`), `null` is
  * none, and undefined is the backend the settings name, as above.

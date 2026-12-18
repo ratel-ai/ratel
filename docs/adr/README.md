@@ -35,7 +35,8 @@ history holds the earlier records and how they changed.
 | [0028](0028-one-project-per-repository.md) | A project is one repository in one environment; its agents and its MCP server are sources inside it (changes 0017's "Projects stay separate") |
 | [0029](0029-agent-run-rollup.md) | The agents activity reads a run rollup in ClickHouse, built from the deduplicated spans; the views only mark the trace-days a write changed |
 | [0030](0030-prompt-versions-and-proposed-edits.md) | Prompts keep their versions; Ratel proposes prompt edits from failed runs that a person publishes or restores (changes 0019's "no history") |
-| [0031](0031-per-organization-provider-routing.md) | Each model call asks one port, with its organization, which decision vendor and which Claude backend serve it; the open-source adapter answers the configuration |
+| [0031](0031-kafka-client-confluent.md) | The Kafka client moves from KafkaJS to `@confluentinc/kafka-javascript`, chosen by `INGEST_KAFKA_CLIENT` until KafkaJS is removed (changes 0010's client) |
+| [0032](0032-per-organization-provider-routing.md) | Each model call asks one port, with its organization, which decision vendor and which Claude backend serve it; the open-source adapter answers the configuration |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

@@ -8,7 +8,7 @@ import {
   toOtelSpan,
 } from "@/lib/synthesis/traces/clickhouse/queries";
 import { GEN_AI_LOG_EVENT_NAMES } from "./log-rows";
-import type { SpanKey, StoredGenAiLog } from "./semconv/gen-ai-logs";
+import type { SpanKey, StoredGenAiLog, TimeWindow } from "./semconv/gen-ai-logs";
 
 /**
  * The reads of stored spans and logs that the ingest makes, on ClickHouse, their only store
@@ -48,26 +48,37 @@ export async function tracesWithModelCalls(
   return new Set(rows.map((row) => row.trace_id));
 }
 
-/** Every stored span of these traces, as `otel_spans` rows. */
+/**
+ * Every stored span of these traces, as `otel_spans` rows. With `window`, only the spans that
+ * start in it: the table sorts by project and day before the trace, so without it the read covers
+ * every day of the project.
+ */
 export async function spansOfTraces(
   client: ClickHouseClient,
   projectId: string,
   traceIds: readonly string[],
+  window?: TimeWindow,
 ): Promise<OtelSpan[]> {
   if (traceIds.length === 0) return [];
   const rows = await chRows<FullSpanRow>(
     client,
     ch`SELECT ${FULL_SPAN_COLUMNS} FROM spans FINAL
-      WHERE project_id = ${projectId} AND trace_id IN ${[...new Set(traceIds)]}`,
+      WHERE project_id = ${projectId} AND trace_id IN ${[...new Set(traceIds)]}
+        ${window ? ch`AND started_at BETWEEN ${window.from} AND ${window.to}` : raw("")}`,
   );
   return rows.map(toOtelSpan);
 }
 
-/** The stored `gen_ai` log records of these spans, as `otel_logs` holds them. */
+/**
+ * The stored `gen_ai` log records of these spans, as `otel_logs` holds them. With `window`, only
+ * the records that occurred in it: the table sorts by project and day before the trace, so without
+ * it the read covers every day of the project.
+ */
 export async function genAiLogsOf(
   client: ClickHouseClient,
   projectId: string,
   keys: readonly SpanKey[],
+  window?: TimeWindow,
 ): Promise<StoredGenAiLog[]> {
   if (keys.length === 0) return [];
   const wanted = new Set(keys.map((key) => `${key.traceId}:${key.spanId}`));
@@ -87,7 +98,8 @@ export async function genAiLogsOf(
       WHERE project_id = ${projectId}
         AND trace_id IN ${[...new Set(keys.map((key) => key.traceId))]}
         AND span_id IN ${[...new Set(keys.map((key) => key.spanId))]}
-        AND event_name IN ${[...GEN_AI_LOG_EVENT_NAMES]}`,
+        AND event_name IN ${[...GEN_AI_LOG_EVENT_NAMES]}
+        ${window ? ch`AND occurred_at BETWEEN ${window.from} AND ${window.to}` : raw("")}`,
   );
   return rows.flatMap((row) =>
     row.traceId && row.spanId && wanted.has(`${row.traceId}:${row.spanId}`)

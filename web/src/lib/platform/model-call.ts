@@ -35,7 +35,7 @@ import { reportServerException } from "@/lib/platform/telemetry";
  *
  * `backend` says which endpoint served the call: `bedrock` for a Claude call on Bedrock, else `api`
  * (the provider's own API). A Claude call for an organization names the backend its client called
- * (`servingBackend`, from the provider routing, ADR-0031), because two organizations in one process
+ * (`servingBackend`, from the provider routing, ADR-0032), because two organizations in one process
  * can be served by different ones. A call that names none was served by the deployment's
  * `ANTHROPIC_BACKEND`, read here. An edition that prices the line adds the EU premium for a
  * Bedrock call.

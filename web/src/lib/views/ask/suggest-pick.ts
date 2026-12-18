@@ -180,7 +180,7 @@ export function suggestQuestion(
 
 /**
  * The configured decision engine, as a ranker; null without one. `vendor`: the decision vendor of
- * the project's organization (ADR-0031); undefined, the configured one.
+ * the project's organization (ADR-0032); undefined, the configured one.
  */
 export function resolveSuggestEngine(vendor?: DecisionVendorName | null): SuggestEngine | null {
   const engine = resolveDecisionEngine(undefined, vendor);

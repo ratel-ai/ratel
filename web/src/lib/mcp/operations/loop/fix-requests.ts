@@ -129,7 +129,7 @@ export function fixRequestOperations(
       domain: "writes",
       title: "Decide a fix request",
       description:
-        "Answer a fix's open request: approve or reject (approve), handed_off once you gave the fix's prompt to a coding agent (handoff), or input_given with input or rejected (input). The first decision wins; a fix that changed answers conflict. Resolves the request's card too. Neither ships the fix: mark_fix_shipped records the release.",
+        "Answer a fix's open request: approve or reject (approve), handed_off once you gave the fix's prompt to a coding agent (handoff), or input_given with input or rejected (input). The first decision wins; a fix that changed answers conflict. Resolves the request's card too. A tested Catalog prompt edit is approved and published in one act (Approve & publish): pass publish: true, and its tested candidate becomes the next live version and the release is recorded; without it the approval is refused, and a publish that fails decides nothing. Any other approval ships nothing: mark_fix_shipped records the release.",
       keywords: ["approve fix", "reject fix", "decide fix request", "give input"],
       scope: "project",
       mutates: true,
@@ -148,6 +148,12 @@ export function fixRequestOperations(
           .max(64)
           .optional()
           .describe("The fixKey you read; another key now answers conflict."),
+        publish: z
+          .boolean()
+          .optional()
+          .describe(
+            "true: Approve & publish a tested Catalog prompt edit (its candidate goes live). Refused on any other request.",
+          ),
       }),
       async execute(ctx, params) {
         await requireEnabled(deps, ctx);
@@ -157,6 +163,7 @@ export function fixRequestOperations(
           outcome: params.outcome as DecideInput["outcome"],
           ...(params.input !== undefined ? { input: params.input } : {}),
           ...(params.expectedKey ? { expectedKey: params.expectedKey } : {}),
+          ...(params.publish !== undefined ? { publish: params.publish } : {}),
           actor: actorOf(ctx.auth, ctx.projectId),
           via: "mcp",
         });
@@ -175,9 +182,16 @@ export function fixRequestOperations(
         // The stage as it reads now: a hand-off is handed_off (Ratel applies nothing), an approval
         // applying. A failed read costs the stage only: the decision is made.
         const stage = await deps.stageOf(ctx.projectId, result.request.fixId).catch(() => null);
+        const { published } = result;
         return {
-          data: { request: requestView(result.request), ...(stage ? { stage } : {}) },
-          hint: (stage ? HINT_AFTER[stage] : undefined) ?? HINT_OTHER,
+          data: {
+            request: requestView(result.request),
+            ...(stage ? { stage } : {}),
+            ...(published ? { published } : {}),
+          },
+          hint: published
+            ? `Published as ${published.promptName} v${published.version}; the release is recorded. publish_prompt with the version it replaced restores it.`
+            : ((stage ? HINT_AFTER[stage] : undefined) ?? HINT_OTHER),
         };
       },
     }),

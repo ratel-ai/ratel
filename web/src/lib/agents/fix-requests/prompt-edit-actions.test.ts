@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   openPromptEditPullRequestAsMember,
   type PromptEditActionDeps,
-  publishPromptEditAsMember,
+  restorePromptEditAsMember,
   testPromptEditAsMember,
 } from "./prompt-edit-actions";
 
@@ -25,14 +25,14 @@ function deps(over: Partial<PromptEditActionDeps> = {}): PromptEditActionDeps {
 
 test("a support session, the switch off or another fix kind is refused before any write", async () => {
   assert.deepEqual(
-    await publishPromptEditAsMember(
+    await restorePromptEditAsMember(
       { projectId: PROJECT, fixId: FIX },
       deps({ isRestricted: async () => true }),
     ),
     { ok: false, error: "A support session cannot write to the agent." },
   );
   assert.deepEqual(
-    await publishPromptEditAsMember(
+    await restorePromptEditAsMember(
       { projectId: PROJECT, fixId: FIX },
       deps({ enabled: async () => false }),
     ),

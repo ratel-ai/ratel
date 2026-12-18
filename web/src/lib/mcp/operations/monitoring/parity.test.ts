@@ -39,6 +39,7 @@ test("each operation without a console action exists, says why, and is no action
     "get_clickhouse_sync_status",
     "github_commit_get",
     "run_rql",
+    "show",
   ]);
   const covering = new Set(Object.values(PARITY).filter((covered) => typeof covered === "string"));
   for (const [id, why] of Object.entries(MCP_ONLY)) {
@@ -115,7 +116,9 @@ test("a dashboard widget on the Overview is covered, and fails without its mappi
 test("F452-2: a reason in place of an operation names no operation", () => {
   for (const [action, covered] of Object.entries(PARITY))
     if (typeof covered === "object" && !covered.none.includes("Slack's consent"))
-      for (const id of operations.keys()) assert.ok(!covered.none.includes(id), `${action}: ${id}`);
+      // As a whole word: `show` is an operation, "shown" is prose.
+      for (const id of operations.keys())
+        assert.ok(!new RegExp(`\\b${id}\\b`).test(covered.none), `${action}: ${id}`);
 });
 
 test("an action left without an operation fails", () => {

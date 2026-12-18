@@ -23,7 +23,7 @@ export interface JudgeOptions {
   /** The most input tokens one run may spend. Absent is the engine's own default. */
   maxInputTokens?: number;
   /**
-   * The decision vendor of the organization the questions are about (`providersFor`, ADR-0031);
+   * The decision vendor of the organization the questions are about (`providersFor`, ADR-0032);
    * null for none. Absent, the one the settings name.
    */
   vendor?: DecisionVendorName | null;

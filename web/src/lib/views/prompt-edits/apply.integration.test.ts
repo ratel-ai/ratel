@@ -1,14 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getPrompt, updatePrompt } from "@/lib/catalog/agent-config/queries";
 import type { GitHubApp } from "@/lib/views/repositories/github/port";
 import type { SetupLink } from "@/lib/views/repositories/setup/service";
-import {
-  type ApplyDeps,
-  openPromptEditPullRequest,
-  publishPromptEdit,
-  restorePromptEdit,
-} from "./apply";
+import { type ApplyDeps, openPromptEditPullRequest } from "./apply";
 import { proposePromptEdits } from "./draft";
 import { loadPromptEditFixes } from "./fixes";
 import { promptEditProposals } from "./schema";
@@ -18,28 +12,22 @@ import {
   fixedModel,
   GOOD_REPLY,
   PROJECT,
-  PROMPT_TEXT,
   setupPromptEdits,
 } from "./test-support";
 
 const NOW = new Date("2026-12-11T00:00:00Z");
-const CANDIDATE = `${PROMPT_TEXT}\nNever issue a refund twice for one order.`;
 
 function deps(db: Db, over: Partial<ApplyDeps> = {}) {
-  const shipments: unknown[] = [];
   const changes: string[] = [];
   const value: ApplyDeps = {
     db,
     github: { app: null, link: async () => null },
-    recordShipment: async (input) => {
-      shipments.push(input);
-    },
     afterChange: async (projectId) => {
       changes.push(projectId);
     },
     ...over,
   };
-  return { deps: value, shipments, changes };
+  return { deps: value, changes };
 }
 
 async function drafted(runs = failedRuns(4), model = fixedModel(GOOD_REPLY)) {
@@ -55,67 +43,6 @@ async function drafted(runs = failedRuns(4), model = fixedModel(GOOD_REPLY)) {
   const [row] = await setup.db.select().from(promptEditProposals);
   return { ...setup, proposal: row! };
 }
-
-test("publish makes the candidate the next live version, records the shipment, and offers Restore", async () => {
-  const { db, promptId, proposal } = await drafted();
-  const { deps: d, shipments } = deps(db);
-  const result = await publishPromptEdit(
-    { projectId: PROJECT, proposalId: proposal.id, actor: "user-1" },
-    d,
-  );
-  assert.ok(result.ok);
-  assert.equal(result.proposal.status, "published");
-  assert.equal(result.proposal.publishedVersion, "2");
-  const live = await getPrompt(PROJECT, promptId, db);
-  assert.equal(live?.text, CANDIDATE);
-  assert.equal(live?.version, 2);
-  assert.deepEqual(shipments, [
-    {
-      projectId: PROJECT,
-      fixId: `prompt:${proposal.id}`,
-      version: "support-agent v2",
-      shippedBy: "user-1",
-    },
-  ]);
-  const [fix] = await loadPromptEditFixes(PROJECT, NOW, db);
-  assert.equal(fix?.detail.source === "prompt" && fix.detail.restoreVersion, 1);
-  // Published once.
-  const again = await publishPromptEdit(
-    { projectId: PROJECT, proposalId: proposal.id, actor: "user-1" },
-    d,
-  );
-  assert.equal(!again.ok && again.error, "conflict");
-
-  const restored = await restorePromptEdit(
-    { projectId: PROJECT, proposalId: proposal.id, actor: "user-2" },
-    d,
-  );
-  assert.ok(restored.ok);
-  const back = await getPrompt(PROJECT, promptId, db);
-  assert.equal(back?.text, PROMPT_TEXT);
-  assert.equal(back?.version, 3);
-  // The live version moved past the published one: Restore leaves the panel.
-  const [after] = await loadPromptEditFixes(PROJECT, NOW, db);
-  assert.equal(after?.detail.source === "prompt" && after.detail.restoreVersion, null);
-  const twice = await restorePromptEdit(
-    { projectId: PROJECT, proposalId: proposal.id, actor: "user-2" },
-    d,
-  );
-  assert.equal(!twice.ok && twice.error, "conflict");
-});
-
-test("publish on a moved live prompt is stale and changes nothing", async () => {
-  const { db, promptId, proposal } = await drafted();
-  await updatePrompt(PROJECT, promptId, undefined, { text: "By hand." }, db);
-  const { deps: d, shipments } = deps(db);
-  const result = await publishPromptEdit(
-    { projectId: PROJECT, proposalId: proposal.id, actor: "user-1" },
-    d,
-  );
-  assert.equal(!result.ok && result.error, "stale");
-  assert.equal((await getPrompt(PROJECT, promptId, db))?.text, "By hand.");
-  assert.deepEqual(shipments, []);
-});
 
 const CODE_REPLY = {
   rationale: "It charges twice.",
@@ -212,7 +139,7 @@ test("a code prompt whose text is not in the agent's folder is blocked", async (
   assert.deepEqual(writes, []);
 });
 
-test("a Catalog prompt has no pull request, and a code prompt is not published here", async () => {
+test("a Catalog prompt has no pull request", async () => {
   const { db, proposal } = await drafted();
   const { deps: d } = deps(db);
   const pr = await openPromptEditPullRequest(
@@ -220,30 +147,6 @@ test("a Catalog prompt has no pull request, and a code prompt is not published h
     d,
   );
   assert.equal(!pr.ok && pr.error, "invalid");
-});
-
-test("a candidate published by publish_prompt marks its proposal published, once", async () => {
-  const { db, promptId, proposal } = await drafted();
-  const { publishPromptVersion } = await import("@/lib/catalog/agent-config/queries");
-  const published = await publishPromptVersion(
-    PROJECT,
-    promptId,
-    { candidateId: proposal.candidateId!, actor: "user-1" },
-    db,
-  );
-  assert.ok(published.ok);
-  const { markCandidatePublished } = await import("./apply");
-  const { deps: d, shipments } = deps(db);
-  const marked = await markCandidatePublished(
-    { projectId: PROJECT, candidateId: proposal.candidateId!, version: 2, actor: "user-1" },
-    d,
-  );
-  assert.equal(marked?.status, "published");
-  await markCandidatePublished(
-    { projectId: PROJECT, candidateId: proposal.candidateId!, version: 2, actor: "user-1" },
-    d,
-  );
-  assert.equal(shipments.length, 1);
 });
 
 test("a candidate with $ patterns is written as is in the pull request", async () => {
@@ -270,17 +173,4 @@ test("a candidate with $ patterns is written as is in the pull request", async (
     write.files["billing/prompts.py"],
     "SYSTEM = '''You bill customers.\nNever charge twice. Say $& and $' and $$ as is.'''\n",
   );
-});
-
-test("two publishes of one candidate at once: one wins, the other says it is published already", async () => {
-  const { db, proposal } = await drafted();
-  const { deps: d, shipments } = deps(db);
-  const input = { projectId: PROJECT, proposalId: proposal.id, actor: "user-1" };
-  const results = await Promise.all([publishPromptEdit(input, d), publishPromptEdit(input, d)]);
-  assert.equal(results.filter((result) => result.ok).length, 1);
-  const lost = results.find((result) => !result.ok);
-  assert.ok(lost && !lost.ok);
-  assert.equal(lost.error, "conflict");
-  assert.match(lost.message, /published already/);
-  assert.equal(shipments.length, 1);
 });

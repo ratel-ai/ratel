@@ -108,7 +108,7 @@ export interface SummaryViewProps {
   reportHref: string | null;
   /** Null when the importer is off (no edition importer, or its read failed). */
   imports: SummaryImports | null;
-  /** `healthFixedWindow` (RP-1802): failed or held imports as issues above the score; null or absent hides them. */
+  /** RP-1802: failed or held imports as issues above the score; null or absent hides them. */
   importIssues?: readonly ImportIssue[] | null;
   /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
   taskCompletion?: TaskCompletionCard | null;
@@ -319,7 +319,7 @@ export function LeadingCallouts({
   return (
     <>
       {state?.kind === "ready" && state.updating ? <RefreshWhileBuilding /> : null}
-      {/* `healthFixedWindow`: a failed or stopped import, the reading is missing its days (RP-1802). */}
+      {/* RP-1802: a failed or stopped import, the reading is missing its days (RP-1802). */}
       {importIssues ? (
         <ImportIssuesCallout
           issues={importIssues}

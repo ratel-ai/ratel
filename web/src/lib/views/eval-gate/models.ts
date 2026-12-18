@@ -292,7 +292,7 @@ export function mockModelsEnabled(
  * of the judge, `agentFeature` the one of the agent (a fix replay, or a What-if
  * sample, RC-176). RC-76: locally, `evalGate.replayModelOverride` replays
  * every run with that model instead of the run's own (a cheaper model while
- * iterating on fidelity). `claude`: the Claude backend of the project's organization (ADR-0031);
+ * iterating on fidelity). `claude`: the Claude backend of the project's organization (ADR-0032);
  * undefined, the deployment's.
  */
 export function resolveEvalModels(

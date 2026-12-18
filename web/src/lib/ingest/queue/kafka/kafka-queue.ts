@@ -1,8 +1,10 @@
+import type { KafkaJS as Confluent } from "@confluentinc/kafka-javascript";
 import {
   type Consumer,
   type EachBatchPayload,
   type Kafka,
-  type KafkaMessage,
+  type PartitionAssigner,
+  PartitionAssigners,
   Partitioners,
   type Producer,
 } from "kafkajs";
@@ -23,14 +25,28 @@ import {
   settle,
 } from "@/lib/ingest/queue/port/settle";
 import { getLogger } from "@/lib/platform/logger";
+import { confluentLogger, type KafkaClient } from "./client";
 
 const logger = getLogger("ingest:kafka");
 
 /** A 4,000,000-byte body, its header and the record's own bytes (ADR-0010). */
 const MAX_MESSAGE_BYTES = 4_200_000;
 const HEARTBEAT_MS = 3_000;
+/** KafkaJS heartbeats from the event loop, so a blocked loop must not end its session. */
 const SESSION_TIMEOUT_MS = 45_000;
+/**
+ * librdkafka heartbeats on its own thread, so the new client's session can be short: after a broker
+ * outage the group drops a member that is gone within 10 s, not 45 s (ADR-0031). A slow handler is
+ * covered by `max.poll.interval.ms` (5 min), not by the session.
+ */
+const CONFLUENT_SESSION_TIMEOUT_MS = 10_000;
+/** A consumer that holds partitions with records waiting and has stored nothing for this long. */
+const STALL_MS = 120_000;
 const RESTART_WAIT_MS = 5_000;
+/** The broker's wait for every in-sync replica, per send. */
+const SEND_TIMEOUT_MS = 8_000;
+/** A publish answers within 10 s (ADR-0010): librdkafka gives a record up before that. */
+const DELIVERY_TIMEOUT_MS = 9_000;
 
 export interface KafkaQueueOptions {
   /** Where `publish` writes; absent, this process only consumes. */
@@ -46,6 +62,8 @@ export interface KafkaQueueOptions {
   /** Partitions that one consumer processes at the same time. */
   concurrency?: number;
   topicsRefreshMs?: number;
+  /** How long a stalled consumer of the new client may make no progress (`STALL_MS`). */
+  stallMs?: number;
 }
 
 export interface KafkaQueue extends EnvelopeQueue {
@@ -56,14 +74,15 @@ export interface KafkaQueue extends EnvelopeQueue {
 type Settings = Required<Omit<KafkaQueueOptions, "topic">> & Pick<KafkaQueueOptions, "topic">;
 
 /** The managed service's queue (ADR-0010). Loaded only with `INGEST_QUEUE=kafka`. */
-export function createKafkaQueue(kafka: Kafka, options: KafkaQueueOptions): KafkaQueue {
+export function createKafkaQueue(client: KafkaClient, options: KafkaQueueOptions): KafkaQueue {
   const settings: Settings = {
     ...options,
     policy: options.policy ?? RETRY_POLICY,
     concurrency: options.concurrency ?? 4,
     topicsRefreshMs: options.topicsRefreshMs ?? 30_000,
+    stallMs: options.stallMs ?? STALL_MS,
   };
-  const producer = lazyProducer(kafka);
+  const producer = lazyProducer(client);
   return {
     async publish(envelope) {
       const frame = encodeEnvelope(envelope);
@@ -72,7 +91,7 @@ export function createKafkaQueue(kafka: Kafka, options: KafkaQueueOptions): Kafk
       await producer.send(topic, { key: envelope.projectId, value: Buffer.from(frame) });
     },
     consume(handler, consumeOptions = {}) {
-      return new KafkaConsumer(kafka, producer, settings, handler, consumeOptions);
+      return new KafkaConsumer(client, producer, settings, handler, consumeOptions);
     },
     close: () => producer.close(),
   };
@@ -85,8 +104,8 @@ export interface KafkaWriter {
   close(): Promise<void>;
 }
 
-export function createKafkaWriter(kafka: Kafka): KafkaWriter {
-  const producer = lazyProducer(kafka);
+export function createKafkaWriter(client: KafkaClient): KafkaWriter {
+  const producer = lazyProducer(client);
   return {
     publish: (topic, envelope) =>
       producer.send(topic, {
@@ -97,35 +116,41 @@ export function createKafkaWriter(kafka: Kafka): KafkaWriter {
   };
 }
 
+/** One record, as both clients take it. */
+interface OutgoingMessage {
+  key: string | Buffer | null;
+  value: Buffer;
+  headers?: Record<string, string>;
+}
+
 interface LazyProducer {
   /** Resolves after every in-sync replica has the record. */
-  send(topic: string, message: Parameters<Producer["send"]>[0]["messages"][number]): Promise<void>;
+  send(topic: string, message: OutgoingMessage): Promise<void>;
   close(): Promise<void>;
 }
 
+/** The part of a connected producer that `lazyProducer` uses, on either client. */
+interface ConnectedProducer {
+  send(topic: string, message: OutgoingMessage): Promise<unknown>;
+  disconnect(): Promise<void>;
+}
+
 /** Connects on the first send, and again after a connection that failed. */
-function lazyProducer(kafka: Kafka): LazyProducer {
-  let connected: Promise<Producer> | undefined;
-  const connect = async (): Promise<Producer> => {
-    const producer = kafka.producer({
-      allowAutoTopicCreation: false,
-      // The hash of the Java client, so that every writer of a topic puts a project in one partition.
-      createPartitioner: Partitioners.DefaultPartitioner,
-    });
-    await producer.connect();
-    return producer;
-  };
+function lazyProducer(client: KafkaClient): LazyProducer {
+  let connected: Promise<ConnectedProducer> | undefined;
+  const connect = () =>
+    client.kind === "kafkajs" ? kafkajsProducer(client.kafka) : confluentProducer(client.kafka);
   return {
     async send(topic, message) {
       connected ??= connect();
-      let producer: Producer;
+      let producer: ConnectedProducer;
       try {
         producer = await connected;
       } catch (error) {
         connected = undefined;
         throw error;
       }
-      await producer.send({ topic, acks: -1, timeout: 8_000, messages: [message] });
+      await producer.send(topic, message);
     },
     async close() {
       const open = connected;
@@ -133,6 +158,60 @@ function lazyProducer(kafka: Kafka): LazyProducer {
       await (await open?.catch(() => undefined))?.disconnect();
     },
   };
+}
+
+async function kafkajsProducer(kafka: Kafka): Promise<ConnectedProducer> {
+  const producer: Producer = kafka.producer({
+    allowAutoTopicCreation: false,
+    // The hash of the Java client, so that every writer of a topic puts a project in one partition.
+    createPartitioner: Partitioners.DefaultPartitioner,
+  });
+  await producer.connect();
+  return {
+    send: (topic, message) =>
+      producer.send({ topic, acks: -1, timeout: SEND_TIMEOUT_MS, messages: [message] }),
+    disconnect: () => producer.disconnect(),
+  };
+}
+
+/**
+ * The new client takes acks and the timeout in its config, not per send. Its default partitioner,
+ * `murmur2_random`, puts a key where KafkaJS's `DefaultPartitioner` and the gateway's franz-go do
+ * (`partitioner.integration.test.ts`).
+ */
+async function confluentProducer(kafka: Confluent.Kafka): Promise<ConnectedProducer> {
+  const producer = kafka.producer({
+    kafkaJS: { acks: -1, timeout: SEND_TIMEOUT_MS, allowAutoTopicCreation: false },
+    "message.timeout.ms": DELIVERY_TIMEOUT_MS,
+    // librdkafka refuses a record over 1,000,000 bytes by default; an envelope can be 4,000,000.
+    "message.max.bytes": MAX_MESSAGE_BYTES,
+  });
+  await withinDeadline(producer.connect(), DELIVERY_TIMEOUT_MS).catch((error) => {
+    // Ends the attempt in flight; the publish does not wait for it.
+    producer.disconnect().catch(() => undefined);
+    throw error;
+  });
+  return {
+    send: (topic, message) => producer.send({ topic, messages: [message] }),
+    disconnect: () => producer.disconnect(),
+  };
+}
+
+/**
+ * The new client retries a connect up to 5 times of about 16 s each, and its knob is also the
+ * retries of a send, which must stay: so the connect gets a deadline of its own.
+ */
+async function withinDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Kafka did not connect within ${ms} ms`)), ms);
+  });
+  work.catch(() => undefined);
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** A message that failed and is the next one of its partition. */
@@ -150,7 +229,7 @@ class KafkaConsumer implements EnvelopeConsumer {
   private readonly finished: Promise<void>;
 
   constructor(
-    private readonly kafka: Kafka,
+    private readonly client: KafkaClient,
     private readonly producer: LazyProducer,
     private readonly settings: Settings,
     private readonly handler: EnvelopeHandler,
@@ -194,7 +273,7 @@ class KafkaConsumer implements EnvelopeConsumer {
 
   private async start(topics: readonly string[]): Promise<TopicsSession | undefined> {
     const session = new TopicsSession(
-      this.kafka,
+      this.client,
       this.producer,
       this.settings,
       this.handler,
@@ -227,55 +306,283 @@ class KafkaConsumer implements EnvelopeConsumer {
   }
 }
 
+/** A message of a batch, as both clients give it. */
+interface BatchMessage {
+  key: Buffer | null;
+  value: Buffer | null;
+  offset: string;
+}
+
+/** The part of an `eachBatch` payload that a session uses, on either client. */
+interface BatchPayload {
+  batch: { topic: string; partition: number; messages: BatchMessage[] };
+  heartbeat(): Promise<void>;
+  isRunning(): boolean;
+  isStale(): boolean;
+  resolveOffset(offset: string): void;
+}
+
+type TopicPartitions = { topic: string; partitions: number[] }[];
+
+/** One client's consumer, as a session drives it. */
+interface SessionConsumer {
+  /** Connects, subscribes from the start of each topic, and runs without auto-commit. */
+  start(
+    topics: readonly string[],
+    eachBatch: (payload: BatchPayload) => Promise<void>,
+  ): Promise<void>;
+  /** KafkaJS sends heartbeats from the event loop, so a long handler must renew them. */
+  readonly renewsHeartbeats: boolean;
+  pause(partitions: TopicPartitions): void;
+  seek(at: { topic: string; partition: number; offset: string }): void;
+  resume(partitions: TopicPartitions): void;
+  commit(at: { topic: string; partition: number; offset: string }): Promise<void>;
+  disconnect(): Promise<void>;
+  /**
+   * Whether a partition of this consumer, other than the held ones (`topic:partition`), has records
+   * past its committed offset. Absent: the client signals every failure itself (KafkaJS's CRASH).
+   */
+  waiting?(held: ReadonlySet<string>): Promise<boolean>;
+}
+
+/** What a session hears from its consumer. */
+interface SessionEvents {
+  /** The consumer cannot recover: the session needs a new one. */
+  failed(): void;
+  /** These partitions left this consumer in a rebalance. */
+  revoked(partitions: { topic: string; partition: number }[]): void;
+  stopping(): boolean;
+}
+
+function sessionConsumer(
+  client: KafkaClient,
+  settings: Settings,
+  events: SessionEvents,
+): SessionConsumer {
+  return client.kind === "kafkajs"
+    ? kafkajsConsumer(client.kafka, settings, events)
+    : confluentConsumer(client.kafka, settings, events);
+}
+
+/**
+ * KafkaJS's round robin under librdkafka's name for it. A group runs one protocol that every member
+ * supports: KafkaJS names its assigner `RoundRobinAssigner` and the new client `roundrobin`, so the
+ * broker refuses the second client with `Inconsistent group protocol` while the first one has a
+ * member. A KafkaJS member that offers both joins a group of either (ADR-0031); both encode the
+ * standard consumer protocol.
+ */
+const librdkafkaRoundRobin: PartitionAssigner = (config) => ({
+  ...PartitionAssigners.roundRobin(config),
+  name: "roundrobin",
+});
+
+function kafkajsConsumer(kafka: Kafka, settings: Settings, events: SessionEvents): SessionConsumer {
+  const consumer: Consumer = kafka.consumer({
+    groupId: settings.groupId,
+    // The first protocol that every member offers wins: `roundrobin` once no older member is left.
+    partitionAssigners: [librdkafkaRoundRobin, PartitionAssigners.roundRobin],
+    allowAutoTopicCreation: false,
+    sessionTimeout: SESSION_TIMEOUT_MS,
+    heartbeatInterval: HEARTBEAT_MS,
+    maxBytesPerPartition: MAX_MESSAGE_BYTES,
+    maxWaitTimeInMs: 500,
+    retry: { restartOnFailure: async () => !events.stopping() },
+  });
+  return {
+    renewsHeartbeats: true,
+    async start(topics, eachBatch) {
+      consumer.on(consumer.events.CRASH, ({ payload }) => {
+        if (!payload.restart) events.failed();
+      });
+      await consumer.connect();
+      // Without a committed offset, from the start: a moved topic holds what nobody has read.
+      await consumer.subscribe({ topics: [...topics], fromBeginning: true });
+      await consumer.run({
+        autoCommit: false,
+        eachBatchAutoResolve: false,
+        partitionsConsumedConcurrently: settings.concurrency,
+        eachBatch: (payload: EachBatchPayload) => eachBatch(payload),
+      });
+    },
+    pause: (partitions) => consumer.pause(partitions),
+    seek: (at) => consumer.seek(at),
+    resume: (partitions) => consumer.resume(partitions),
+    commit: (at) => consumer.commitOffsets([at]),
+    disconnect: () => consumer.disconnect(),
+  };
+}
+
+const TOPIC_REFRESH_MS = 10_000;
+/** librdkafka's code of a revoke in `rebalance_cb` (`CODES.ERRORS.ERR__REVOKE_PARTITIONS`). */
+const REVOKE_PARTITIONS = -174;
+/**
+ * What the client logs, without end, once its consumer has a fatal error (a fenced member):
+ * librdkafka's text of `ERR__FATAL` (-150). The client passes its logger the text only, not the
+ * error and its code, so the text is the signal; `fatal.test.ts` pins it to the code.
+ */
+export const FATAL = "Local: Fatal error";
+
+/**
+ * The new client (ADR-0031): heartbeats run on librdkafka's thread, `fromBeginning` and
+ * `autoCommit` are config, and it has no `CRASH` event and always restarts by itself. A consumer
+ * that cannot recover keeps logging a fatal error, so its own logger is the signal. A consumer
+ * that stops without that line is caught by the session's stall check (`waiting`).
+ */
+function confluentConsumer(
+  kafka: Confluent.Kafka,
+  settings: Settings,
+  events: SessionEvents,
+): SessionConsumer {
+  const logger = confluentLogger(({ level, message }) => {
+    if (level === "error" && message.includes(FATAL)) events.failed();
+  });
+  const consumer = kafka.consumer({
+    kafkaJS: {
+      groupId: settings.groupId,
+      allowAutoTopicCreation: false,
+      sessionTimeout: CONFLUENT_SESSION_TIMEOUT_MS,
+      heartbeatInterval: HEARTBEAT_MS,
+      maxBytesPerPartition: MAX_MESSAGE_BYTES,
+      maxWaitTimeInMs: 500,
+      // Without a committed offset, from the start: a moved topic holds what nobody has read.
+      fromBeginning: true,
+      autoCommit: false,
+      logger,
+    },
+    // librdkafka sees a subscribed topic that is created later at its next metadata refresh, every
+    // 5 min by default; KafkaJS's session tries the list again every 5 s.
+    "topic.metadata.refresh.interval.ms": TOPIC_REFRESH_MS,
+    // The partitions go only after every batch in hand has ended (the client runs a revoke once
+    // its workers stop), so a message in hand still commits; its hold ends here.
+    rebalance_cb: (error: { code: number }, assignment: { topic: string; partition: number }[]) => {
+      if (error.code === REVOKE_PARTITIONS) events.revoked(assignment);
+    },
+  });
+  return {
+    renewsHeartbeats: false,
+    async start(topics, eachBatch) {
+      await consumer.connect();
+      await consumer.subscribe({ topics: [...topics] });
+      await consumer.run({
+        eachBatchAutoResolve: false,
+        partitionsConsumedConcurrently: settings.concurrency,
+        eachBatch: (payload) => eachBatch(payload),
+      });
+    },
+    pause: (partitions) => consumer.pause(partitions),
+    seek: (at) => consumer.seek(at),
+    resume: (partitions) => consumer.resume(partitions),
+    commit: (at) => consumer.commitOffsets([at]),
+    disconnect: () => consumer.disconnect(),
+    async waiting(held) {
+      const assigned = consumer
+        .assignment()
+        .filter(({ topic, partition }) => !held.has(`${topic}:${partition}`));
+      if (assigned.length === 0) return false;
+      const committed = await consumer.committed(assigned);
+      const admin = kafka.admin();
+      await admin.connect();
+      try {
+        const ends = new Map<string, { high: bigint; low: bigint }>();
+        for (const topic of new Set(assigned.map(({ topic }) => topic))) {
+          for (const { partition, high, low } of await admin.fetchTopicOffsets(topic)) {
+            ends.set(`${topic}:${partition}`, { high: BigInt(high), low: BigInt(low) });
+          }
+        }
+        return committed.some(({ topic, partition, offset }) => {
+          const end = ends.get(`${topic}:${partition}`);
+          if (!end) return false;
+          // No commit yet (-1): the group reads from the start.
+          const next = BigInt(offset) < end.low ? end.low : BigInt(offset);
+          return end.high > next;
+        });
+      } finally {
+        await admin.disconnect().catch(() => undefined);
+      }
+    },
+  };
+}
+
 /** One Kafka consumer over a fixed list of topics. */
 class TopicsSession {
   /** The client gave up: the consumer needs a new one. */
   failed = false;
   private stopping = false;
-  private readonly consumer: Consumer;
+  private onFailed: () => void = () => undefined;
+  private readonly consumer: SessionConsumer;
   private readonly inHand = new Set<Promise<void>>();
-  private readonly timers = new Set<NodeJS.Timeout>();
+  /** The end of the hold of each held partition. */
+  private readonly holds = new Map<string, NodeJS.Timeout>();
   /** The failed message of each partition, in memory only: a rebalance starts its count again. */
   private readonly failures = new Map<string, FailedMessage>();
+  /** The last batch or commit of this consumer. */
+  private progressAt = Date.now();
+  private watchdog: NodeJS.Timeout | undefined;
 
   constructor(
-    kafka: Kafka,
+    client: KafkaClient,
     private readonly producer: LazyProducer,
     private readonly settings: Settings,
     private readonly handler: EnvelopeHandler,
     private readonly options: ConsumeOptions,
   ) {
-    this.consumer = kafka.consumer({
-      groupId: settings.groupId,
-      allowAutoTopicCreation: false,
-      sessionTimeout: SESSION_TIMEOUT_MS,
-      heartbeatInterval: HEARTBEAT_MS,
-      maxBytesPerPartition: MAX_MESSAGE_BYTES,
-      maxWaitTimeInMs: 500,
-      retry: { restartOnFailure: async () => !this.stopping },
+    this.consumer = sessionConsumer(client, settings, {
+      failed: () => {
+        if (this.failed || this.stopping) return;
+        this.failed = true;
+        this.onFailed();
+      },
+      revoked: (partitions) => {
+        for (const { topic, partition } of partitions) this.releaseHold(topic, partition);
+      },
+      stopping: () => this.stopping,
     });
   }
 
   async start(topics: readonly string[], onFailed: () => void): Promise<void> {
-    this.consumer.on(this.consumer.events.CRASH, ({ payload }) => {
-      if (payload.restart) return;
-      this.failed = true;
-      onFailed();
+    this.onFailed = onFailed;
+    await this.consumer.start(topics, (batch) => {
+      this.progressAt = Date.now();
+      return this.track(this.consumeBatch(batch));
     });
-    await this.consumer.connect();
-    // Without a committed offset, from the start: a moved topic holds what nobody has read.
-    await this.consumer.subscribe({ topics: [...topics], fromBeginning: true });
-    await this.consumer.run({
-      autoCommit: false,
-      eachBatchAutoResolve: false,
-      partitionsConsumedConcurrently: this.settings.concurrency,
-      eachBatch: (batch) => this.track(this.consumeBatch(batch)),
-    });
+    this.progressAt = Date.now();
+    if (this.consumer.waiting) {
+      const every = Math.max(1_000, Math.floor(this.settings.stallMs / 4));
+      this.watchdog = setInterval(() => void this.checkStalled(), every);
+      this.watchdog.unref();
+    }
+  }
+
+  /**
+   * A consumer that holds partitions with records waiting, has nothing in hand and has stored
+   * nothing for `stallMs` has stopped without saying so: the session needs a new one. A check that
+   * cannot reach the broker decides nothing (an outage is not a stall).
+   */
+  private async checkStalled(): Promise<void> {
+    if (this.failed || this.stopping || this.inHand.size > 0) return;
+    if (Date.now() - this.progressAt < this.settings.stallMs) return;
+    let waiting: boolean;
+    try {
+      waiting = (await this.consumer.waiting?.(new Set(this.holds.keys()))) ?? false;
+    } catch (error) {
+      logger.warn({ reason: errorReason(error) }, "check ingest consumer progress failed");
+      return;
+    }
+    if (!waiting || this.failed || this.stopping || this.inHand.size > 0) return;
+    if (Date.now() - this.progressAt < this.settings.stallMs) return;
+    logger.error(
+      { groupId: this.settings.groupId, idleMs: Date.now() - this.progressAt },
+      "ingest consumer stalled",
+    );
+    this.failed = true;
+    this.onFailed();
   }
 
   async stop(): Promise<void> {
     this.stopping = true;
-    for (const timer of this.timers) clearTimeout(timer);
+    clearInterval(this.watchdog);
+    for (const timer of this.holds.values()) clearTimeout(timer);
+    this.holds.clear();
     // The message in hand and its commit, before the consumer leaves the group.
     await Promise.allSettled(this.inHand);
     await this.consumer.disconnect();
@@ -286,7 +593,7 @@ class TopicsSession {
     return work.finally(() => this.inHand.delete(work));
   }
 
-  private async consumeBatch(payload: EachBatchPayload): Promise<void> {
+  private async consumeBatch(payload: BatchPayload): Promise<void> {
     const { batch, heartbeat, isRunning, isStale, resolveOffset } = payload;
     for (const message of batch.messages) {
       if (this.stopping || !isRunning() || isStale()) return;
@@ -298,14 +605,16 @@ class TopicsSession {
   }
 
   /** False when the message stays the next one of its partition. */
-  private async deliver(payload: EachBatchPayload, message: KafkaMessage): Promise<boolean> {
+  private async deliver(payload: BatchPayload, message: BatchMessage): Promise<boolean> {
     const { topic, partition } = payload.batch;
     const failure = this.failureOf(topic, partition, message.offset);
     const attempt = failure.attempts + 1;
-    const renewal = setInterval(() => {
-      // A rebalance shows at the next heartbeat of the loop.
-      payload.heartbeat().catch(() => undefined);
-    }, HEARTBEAT_MS);
+    const renewal = this.consumer.renewsHeartbeats
+      ? setInterval(() => {
+          // A rebalance shows at the next heartbeat of the loop.
+          payload.heartbeat().catch(() => undefined);
+        }, HEARTBEAT_MS)
+      : undefined;
     try {
       const frame = message.value ?? Buffer.alloc(0);
       const read = readFrame(frame);
@@ -351,7 +660,7 @@ class TopicsSession {
 
   /** A dead letter that cannot be written is not lost: the message is delivered again. */
   private async deadLetter(
-    message: KafkaMessage,
+    message: BatchMessage,
     frame: Buffer,
     settlement: Extract<Settlement, { action: "dead-letter" }>,
     failure: FailedMessage,
@@ -389,17 +698,54 @@ class TopicsSession {
     const partitions = [{ topic, partitions: [partition] }];
     this.consumer.pause(partitions);
     this.consumer.seek({ topic, partition, offset });
+    this.endHold(topic, partition);
     const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      if (!this.stopping) this.consumer.resume(partitions);
+      this.holds.delete(`${topic}:${partition}`);
+      if (this.stopping) return;
+      try {
+        this.consumer.resume(partitions);
+      } catch (error) {
+        // Not connected any more: the next consumer reads the partition from its commit.
+        logger.warn(
+          { reason: errorReason(error), topic, partition },
+          "resume ingest partition failed",
+        );
+      }
     }, waitMs);
-    this.timers.add(timer);
+    this.holds.set(`${topic}:${partition}`, timer);
+  }
+
+  /**
+   * A held partition that leaves this consumer in a rebalance: its pause would outlive the hold if
+   * the rebalance gives it back here, so it is resumed now. Whoever owns it next reads it from its
+   * commit, which is the held message.
+   */
+  private releaseHold(topic: string, partition: number): void {
+    if (!this.holds.has(`${topic}:${partition}`)) return;
+    this.endHold(topic, partition);
+    try {
+      this.consumer.resume([{ topic, partitions: [partition] }]);
+    } catch (error) {
+      logger.warn(
+        { reason: errorReason(error), topic, partition },
+        "resume ingest partition failed",
+      );
+    }
+  }
+
+  private endHold(topic: string, partition: number): void {
+    const key = `${topic}:${partition}`;
+    clearTimeout(this.holds.get(key));
+    this.holds.delete(key);
   }
 
   private async commitPast(topic: string, partition: number, offset: string): Promise<void> {
-    await this.consumer.commitOffsets([
-      { topic, partition, offset: (BigInt(offset) + BigInt(1)).toString() },
-    ]);
+    await this.consumer.commit({
+      topic,
+      partition,
+      offset: (BigInt(offset) + BigInt(1)).toString(),
+    });
+    this.progressAt = Date.now();
   }
 }
 

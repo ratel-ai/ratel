@@ -124,7 +124,7 @@ export function resolveJudge(
   return resolveJudgeEngine(getConfig(), { budgetUsd, vendor: providers.decisions });
 }
 
-/** `providers`: the project's organization's (ADR-0031); `{}`, the configuration's. */
+/** `providers`: the project's organization's (ADR-0032); `{}`, the configuration's. */
 export function resolveAnalystFactory(providers: ProviderChoice = {}): {
   analyst: ((context: AnalystContext) => AnalystDeps) | undefined;
   mocked: boolean;

@@ -22,7 +22,7 @@ Report only what the files show. Never invent a value. Never copy a secret, a ke
 /**
  * The facts model on Claude: one call per candidate, recorded as a model call that the customer
  * pays for (`repositories_detect`). Null when the deployment has no Claude backend. Each call goes
- * to the Claude backend of the project's organization (ADR-0031).
+ * to the Claude backend of the project's organization (ADR-0032).
  */
 export function claudeFactsModel(
   config: Pick<Config, "anthropic"> = getConfig(),

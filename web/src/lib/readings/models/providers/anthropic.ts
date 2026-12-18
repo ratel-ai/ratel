@@ -37,7 +37,7 @@ export interface AnthropicTextContext {
   payer: ModelCallPayer;
   config?: Pick<Config, "anthropic">;
   /**
-   * The organization's Claude backend (provider routing, ADR-0031), for the default client; null
+   * The organization's Claude backend (provider routing, ADR-0032), for the default client; null
    * for none. Undefined, the deployment's.
    */
   claudeBackend?: AnthropicBackend | null;

@@ -15,6 +15,7 @@ import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { timed } from "@/lib/contracts/timing-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { supplementaryReadTimeoutMs } from "@/lib/platform/db/statement-timeout";
 import {
   billingSelfServe,
   fullAgentHealthPlanName,
@@ -27,7 +28,6 @@ import {
 } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
-import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import {
   type InferredToolShare,
   loadInferredToolShare,
@@ -46,6 +46,7 @@ import {
 } from "@/lib/readings/trace-signals/view";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { FixesModel } from "@/lib/views/fixes/types";
+import { sharedFixedWindowCache } from "@/lib/views/health/fixed-window-cache";
 import {
   type HallucinationRateCard,
   loadHallucinationRateCard,
@@ -128,6 +129,8 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   // Root cause analysis, opened over this page (from task completion): read only then.
   const rootCauseQuery = parseRootCauseQuery(search);
   const distinctId = `project:${project.id}`;
+  // The extra reads (tasks, fixes, tiles, issue rows): a slow one hides its block, never the page.
+  const extraReadTimeoutMs = supplementaryReadTimeoutMs() ?? undefined;
   // Kept by identity: a model that is this fallback is a failed read, not an empty project.
   const fallbackModel = pendingHealthModel(windowDays);
   const billingEnabled = billingSelfServe(organization);
@@ -135,15 +138,11 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const importsSlot = editionUi?.HealthImports;
   // What content the traces hold (ADR-0020); null with an unreadable profile, and the page reads as a chat.
   const profile = await projectProfileFor(project.id);
-  // healthFixedWindow (RP-1800): a failed or held import shows as an issue (RP-1802).
-  const fixedWindow = await healthFixedWindowOn({
-    organizationId: organization.id,
-    projectId: project.id,
-  });
   // Behind `sessionIssues`: its own issues and the session issues in one
   // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
   const oneListRead = loadOrFallback<OneIssueListModel | null>({
     operation: "agent_health_one_issue_list",
+    timeoutMs: extraReadTimeoutMs,
     distinctId,
     fallback: null,
     load: async () =>
@@ -192,7 +191,10 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
             process.env.NODE_ENV,
             {
               getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
-              fixedWindowOn: async () => fixedWindow,
+              // A recent reading of the window is reused; a cold one shows the stored issues
+              // now and computes for the next load, so the page never waits on the detectors.
+              fixedWindowCache: sharedFixedWindowCache(),
+              waitForColdReading: false,
             },
           ),
         ),
@@ -202,6 +204,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
     isRestrictedBySupportSession(),
     loadOrFallback<TaskListModel | null>({
       operation: "agent_health_tasks",
+      timeoutMs: extraReadTimeoutMs,
       distinctId,
       fallback: null,
       load: () =>
@@ -211,6 +214,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
     }),
     loadOrFallback<Pick<FixesModel, "open" | "applied"> | null>({
       operation: "agent_health_fixes",
+      timeoutMs: extraReadTimeoutMs,
       distinctId,
       fallback: null,
       load: () =>
@@ -221,6 +225,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
     // Behind `sentimentAnalysis`, with the Root cause analysis it leads to. A failed read hides the row.
     loadOrFallback<TaskCompletionCard | null>({
       operation: "agent_health_task_completion",
+      timeoutMs: extraReadTimeoutMs,
       distinctId,
       fallback: null,
       load: async () =>
@@ -231,6 +236,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
     // Behind `hallucinationDetection`, beside task completion. A failed read hides the tile.
     loadOrFallback<HallucinationRateCard | null>({
       operation: "agent_health_hallucination_rate",
+      timeoutMs: extraReadTimeoutMs,
       distinctId,
       fallback: null,
       load: async () =>
@@ -242,6 +248,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
     // The one list shown in its place reads the same events: then this row is not read.
     loadOrFallback<SessionIssuesSummaryModel | null>({
       operation: "agent_health_session_issues_row",
+      timeoutMs: extraReadTimeoutMs,
       distinctId,
       fallback: null,
       load: async () =>
@@ -400,6 +407,7 @@ async function loadShareState(
   if (!slot) return null;
   return loadOrFallback<SummaryShare | null>({
     operation: "agent_health_share_state",
+    timeoutMs: supplementaryReadTimeoutMs() ?? undefined,
     distinctId: `project:${projectId}`,
     fallback: null,
     load: async () => {
@@ -423,6 +431,7 @@ async function loadImportState(
   if (!slot) return null;
   return loadOrFallback<SummaryImports | null>({
     operation: "agent_health_import_state",
+    timeoutMs: supplementaryReadTimeoutMs() ?? undefined,
     distinctId: `project:${projectId}`,
     fallback: null,
     load: async () => ({
