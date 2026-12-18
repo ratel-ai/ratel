@@ -173,6 +173,14 @@ function DayChart({
                   <stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
                 ))}
               </linearGradient>
+              {/* Under the line the color fades out, top to bottom. */}
+              <linearGradient id={`${gradient}-fade`} x1={0} x2={0} y1={0} y2={1}>
+                <stop offset={0} stopColor="white" stopOpacity={0.45} />
+                <stop offset={1} stopColor="white" stopOpacity={0} />
+              </linearGradient>
+              <mask id={`${gradient}-mask`} maskUnits="userSpaceOnUse">
+                <rect x={0} y={0} width={WIDTH} height={HEIGHT} fill={`url(#${gradient}-fade)`} />
+              </mask>
             </defs>
             <line
               x1={PAD}
@@ -199,7 +207,11 @@ function DayChart({
                 />
               ) : (
                 <g key={segment[0]}>
-                  <path d={areaPath(run, HEIGHT - PAD)} fill={`url(#${gradient})`} opacity={0.28} />
+                  <path
+                    d={areaPath(run, HEIGHT - PAD)}
+                    fill={`url(#${gradient})`}
+                    mask={`url(#${gradient}-mask)`}
+                  />
                   <path
                     d={smoothPath(run)}
                     fill="none"
