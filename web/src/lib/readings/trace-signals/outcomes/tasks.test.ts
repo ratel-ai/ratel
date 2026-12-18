@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { FUSION_CAUSES, TASK_REASONS } from "@/lib/readings/trace-signals/outcomes/kinds";
 import {
   foldCalls,
   TASK_QUESTION,
@@ -309,6 +310,18 @@ function pick(outcome: ReturnType<typeof taskOutcome>): [string, string | null, 
   return [outcome.result, outcome.reason, outcome.cause];
 }
 
+test("a task whose last answer was cut at the output limit was not completed, for that reason", () => {
+  const outcome = taskOutcome(
+    { goalSource: "none" },
+    [turn({ okCalls: 3, result: "failed", resultSource: "rule", cause: "answer_cut" })],
+    null,
+  );
+  assert.deepEqual(
+    [outcome.result, outcome.reason, outcome.cause, outcome.source],
+    ["not_completed", "answer_cut", "answer_cut", "rule"],
+  );
+});
+
 test("a task whose last run ended without an answer was not completed, for that reason, though its calls worked", () => {
   const outcome = taskOutcome(
     { goalSource: "none" },
@@ -324,4 +337,16 @@ test("a task whose last run ended without an answer was not completed, for that 
     taskOutcome({ goalSource: "none" }, [turn({ okCalls: 3 })], null).result,
     "completed",
   );
+});
+
+test("every silent cause is a task reason of its own name, and a turn that failed on one gives that reason", () => {
+  for (const cause of FUSION_CAUSES) {
+    assert.ok((TASK_REASONS as readonly string[]).includes(cause), `${cause} is a task reason`);
+    const outcome = taskOutcome(
+      { goalSource: "none" },
+      [turn({ okCalls: 3, result: "failed", resultSource: "rule", cause })],
+      null,
+    );
+    assert.deepEqual(pick(outcome), ["not_completed", cause, cause]);
+  }
 });

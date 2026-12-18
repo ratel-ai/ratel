@@ -9,6 +9,7 @@ import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { mcpActor } from "@/lib/mcp/operations/health";
 import { cappedResult, headline } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped } from "@/lib/mcp/operations/params";
+import { numbersView } from "@/lib/mcp/operations/task-economics";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { mcpClientName, UNKNOWN_CLIENT } from "@/lib/mcp/telemetry/session";
@@ -18,6 +19,7 @@ import type { Organization } from "@/lib/platform/organizations";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { healthUnlockLine } from "@/lib/views/health/unlock";
 import type { AttentionItem } from "@/lib/views/home/attention";
 import {
@@ -25,6 +27,7 @@ import {
   type FocusedAttention,
   type FocusedHealth,
   type FocusedOverviewData,
+  type FocusedTasks,
   loadFocusedOverview,
   type MetricsData,
 } from "@/lib/views/home/focused-load";
@@ -47,6 +50,7 @@ import {
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import {
+  ALL_WIDGETS,
   dashboardItemId,
   isDashboardItem,
   type OfferedWidgets,
@@ -60,7 +64,6 @@ import {
   parseDashboardItem,
   placementTitle,
   visibleWidgets,
-  WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
 import type { Topology } from "@/lib/views/project-entities/topology";
@@ -106,6 +109,8 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
   alerts: ({ alerts }) => alerts && alertsView(alerts),
   // The agent's block holds the caller's cards.
   agent: ({ needs_you }) => needs_you && needsYouView(needs_you),
+  // The same numbers as Agent health and get_task_economics, over Agent health's window.
+  tasks: ({ tasks }) => tasks && tasksView(tasks),
 };
 
 export const defaultOverviewDeps: OverviewOperationDeps = {
@@ -113,8 +118,11 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   getOrganization: getOrganizationByProjectId,
   loadOverview: loadFocusedOverview,
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
-  widgets: WIDGET_CATALOG,
-  offeredWidgets: async (projectId, auth) => offeredWidgets(await setupForCaller(projectId, auth)),
+  widgets: ALL_WIDGETS,
+  offeredWidgets: async (projectId, auth) =>
+    offeredWidgets(await setupForCaller(projectId, auth), {
+      tasks: await tasksOfferedTo(projectId),
+    }),
   needsYou: async (project, auth) =>
     needsYouFor(auth) ? mcpNeedsYou(project.id, auth) : undefined,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
@@ -780,6 +788,16 @@ function attentionView(attention: FocusedAttention, root: string) {
   };
 }
 
+function tasksView(tasks: FocusedTasks | "failed") {
+  if (tasks === "failed") return { failed: true };
+  return {
+    windowDays: tasks.windowDays,
+    href: tasks.href,
+    totals: { ...numbersView(tasks.totals), unknown: tasks.totals.unknown },
+    change: tasks.change,
+  };
+}
+
 function alertsView(alerts: FocusedAlerts | "failed") {
   if (alerts === "failed") return { failed: true };
   return {
@@ -810,6 +828,12 @@ function attentionRow(item: AttentionItem, root: string) {
 }
 
 /** A person (not a project key) has the agent's block in their layout. */
+/** Successful tasks is offered while the project's organization has `sentimentAnalysis` on; a failed decision is off. */
+async function tasksOfferedTo(projectId: string): Promise<boolean> {
+  const organization = await getOrganizationByProjectId(projectId).catch(() => null);
+  return organization !== null && (await sentimentAnalysisEnabled(organization).catch(() => false));
+}
+
 async function setupForCaller(_projectId: string, auth: McpAuthContext): Promise<boolean> {
   return !isProjectBound(auth);
 }

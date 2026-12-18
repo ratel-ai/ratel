@@ -41,6 +41,7 @@ export function RootCauses({
   otherParam,
   now,
   turn,
+  details = null,
   children,
 }: {
   projectId: string;
@@ -53,14 +54,39 @@ export function RootCauses({
   /** The request's time, so relative times match between server and client. */
   now: string;
   turn: PanelTurn | null;
+  /**
+   * Task details (Agent health): what goes above the analysis, the panel's name and its line.
+   * The panel then closes on a click outside it. Absent, the panel is Root cause analysis alone.
+   */
+  details?: { lead: ReactNode; title: string; subtitle?: string } | null;
   children: ReactNode;
 }) {
   const links = model ? sentimentLinks(model, "root-causes", host) : null;
   return (
     <RootCausesHost
-      content={model && links ? <Body model={model} links={links} now={now} /> : null}
+      content={
+        model && links ? (
+          details ? (
+            <div className="flex flex-col gap-8">
+              {details.lead}
+              <Section title={<NounTitle icon={TriangleAlert}>Root cause analysis</NounTitle>}>
+                <div data-task-details-part="root-causes">
+                  <Body model={model} links={links} now={now} bare />
+                </div>
+              </Section>
+            </div>
+          ) : (
+            <Body model={model} links={links} now={now} />
+          )
+        ) : null
+      }
       groups={links?.reasonGroups ?? []}
-      subtitle={`Why tasks were not completed, or only after friction, ${windowPhrase(windowDays)}`}
+      subtitle={
+        details
+          ? (details.subtitle ?? "")
+          : `Why tasks were not completed, or only after friction, ${windowPhrase(windowDays)}`
+      }
+      {...(details ? { title: details.title, closeOnOutsideClick: true } : {})}
       now={now}
       turn={turn}
       otherParam={otherParam}
@@ -81,10 +107,13 @@ function Body({
   model,
   links,
   now,
+  bare = false,
 }: {
   model: SentimentPageModel;
   links: SentimentLinks;
   now: string;
+  /** Inside Details of tasks: no headline numbers and no footnotes, the panel above says it. */
+  bare?: boolean;
 }) {
   const span = windowPhrase(model.windowDays);
   if (model.state === "unavailable") {
@@ -107,7 +136,7 @@ function Body({
   // One region: a filter, a reason or a sort picked anywhere in it reloads all of it.
   return (
     <div className={`flex flex-col gap-8 ${DIMMING_REGION}`}>
-      <StatRow stats={headline(model, links)} className="lg:grid-cols-2" />
+      {bare ? null : <StatRow stats={headline(model, links)} className="lg:grid-cols-2" />}
       <Section title={<NounTitle icon={ChartBarBig}>Reasons</NounTitle>}>
         {overview.failure.tasks + overview.friction.tasks === 0 ? (
           <EmptyState
@@ -135,7 +164,7 @@ function Body({
             now={now}
             empty={<NoMatch links={links} span={span} />}
           />
-          <Footnotes model={model} />
+          {bare ? null : <Footnotes model={model} />}
         </Section>
       ) : null}
     </div>

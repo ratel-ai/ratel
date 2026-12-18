@@ -1,10 +1,11 @@
-import type {
-  FrictionReason,
-  GoalSource,
-  TaskReason,
-  TaskResult,
-  TaskTier,
-  TurnCause,
+import {
+  type FrictionReason,
+  type GoalSource,
+  isFusionCause,
+  type TaskReason,
+  type TaskResult,
+  type TaskTier,
+  type TurnCause,
 } from "@/lib/readings/trace-signals/outcomes/kinds";
 import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/read";
 
@@ -35,6 +36,8 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *   4. not completed: the last turn failed or did the wrong thing by the
  *      fusion of its answers (`trace_turn_outcomes.result`), or the person's
  *      next message objected to it (wrong_action, failed_call, unsatisfied);
+ *      a turn that failed silently (`FUSION_CAUSES`) has the reason of the
+ *      same name;
  *   5. the model's answer about the whole task, when it was asked: not
  *      achieved (goal_missed), partly (did_part); unsure or can't tell is
  *      `unknown`;
@@ -204,7 +207,8 @@ export function taskOutcome(
       ? no("failed_call", last.cause ?? null)
       : no("no_tool", "missing_capability");
   // 4. The last turn failed or went wrong by its own reading, or the person objected to it.
-  if (last.result === "failed" && last.cause === "no_answer") return no("no_answer", "no_answer");
+  // A silent failure is its own reason, of the same name as its cause.
+  if (last.result === "failed" && isFusionCause(last.cause)) return no(last.cause, last.cause);
   if (last.result === "failed")
     return no(
       last.cause && last.cause !== "false_success" ? "failed_call" : "wrong_action",

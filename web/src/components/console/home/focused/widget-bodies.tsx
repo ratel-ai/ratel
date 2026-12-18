@@ -1,6 +1,6 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { StatRow } from "@ratel/design-system/stat-row";
-import { ArrowRight, CircleCheck, Hourglass, Inbox, Lock } from "lucide-react";
+import { ArrowRight, CircleCheck, Hourglass, Inbox, Lock, SquareCheckBig } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AttentionList, HealthUnlockRow } from "@/components/console/home/AttentionList";
@@ -15,11 +15,13 @@ import {
 import { focusedStats, isSdkOnly } from "@/components/console/home/overview-stats";
 import { TopologyMap } from "@/components/console/topology/TopologyMap";
 import { fmtCount } from "@/lib/platform/format";
+import { economicsStats } from "@/lib/views/health/task-economics/stats";
 import { healthUnlockLine } from "@/lib/views/health/unlock";
 import type {
   FocusedAttention,
   FocusedOverviewBase,
   FocusedOverviewData,
+  FocusedTasks,
   MetricsData,
 } from "@/lib/views/home/focused-load";
 import {
@@ -112,6 +114,14 @@ export function widgetBody(
         alerts && <AlertsWidget alerts={alerts} />
       );
     }
+    case "tasks": {
+      const { tasks } = data;
+      return tasks === "failed" ? (
+        <NotLoaded title="Successful tasks did not load." href={reload} />
+      ) : (
+        tasks && <SuccessfulTasks tasks={tasks} at={at} />
+      );
+    }
     // The agent's block is its panel, which the page gives.
     case "agent":
       return null;
@@ -152,6 +162,42 @@ function Metrics({
         </p>
         <TracesAction />
       </div>
+    </>
+  );
+}
+
+/** Agent health's four task numbers, each opening Agent health; the same numbers as there. */
+function SuccessfulTasks({ tasks, at }: { tasks: FocusedTasks; at: EmptyWindow }) {
+  const { totals, href, windowDays } = tasks;
+  if (totals.traffic + totals.unknown === 0)
+    return (
+      <WidgetEmpty
+        name="tasks"
+        icon={SquareCheckBig}
+        title="No tasks yet"
+        description={`No task ended in the last ${windowDays} days. Tasks show up after the next reading of your agent's runs.`}
+        action={<EmptyAction href={href}>Open Agent health</EmptyAction>}
+      />
+    );
+  const stats = economicsStats(tasks).map((stat) => ({
+    label: stat.label,
+    value: <span data-overview-task-stat={stat.key}>{stat.value}</span>,
+    ...(stat.delta ? { delta: stat.delta } : {}),
+    ...(stat.hint ? { hint: stat.hint } : {}),
+    href,
+  }));
+  return (
+    <>
+      <StatRow
+        stats={stats}
+        // As Metrics: no frame, only the lines between the numbers.
+        className="min-h-0 flex-1 overflow-auto rounded-none border-0 shadow-none lg:[&>div]:px-3 lg:[&>div]:py-2.5 [&>div:hover]:bg-app [&>div:hover_dt]:text-fg"
+      />
+      {windowDays < at.window ? (
+        <p className="shrink-0 border-t border-line px-3 py-1.5 text-xs text-fg-subtle">
+          Last {windowDays} days, the most your plan reads
+        </p>
+      ) : null}
     </>
   );
 }

@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  ENDING_READERS,
+  type EndingContext,
+  type EndingReader,
+  type EndingTurn,
+  readEndings,
+} from "@/lib/readings/trace-signals/outcomes/endings";
+import { FUSION_CAUSES, type FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
+import type { RunEndings } from "@/lib/readings/trace-signals/outcomes/run-queries";
+
+/**
+ * The silent-cause readers (`endings/`): one per cause, one pass, the first
+ * cause per turn winning in the list's order.
+ */
+
+const turn = (turnId: string, runId: string | null = null): EndingTurn => ({
+  turnId,
+  sessionId: "s-1",
+  runId,
+});
+
+const NO_RUNS: EndingContext = { projectId: "p-1", runs: new Map(), endingsRead: "finish_reason" };
+
+const reader = (cause: FusionCause, turnIds: string[]): EndingReader => ({
+  cause,
+  read: async () => new Map(turnIds.map((id) => [id, cause])),
+});
+
+test("every silent cause has exactly one reader", () => {
+  assert.deepEqual(ENDING_READERS.map((one) => one.cause).sort(), [...FUSION_CAUSES].sort());
+});
+
+test("the first reader in the list wins a turn two of them found, and each turn is counted once", async () => {
+  const read = await readEndings([turn("a"), turn("b"), turn("c")], NO_RUNS, [
+    reader("time_limit_cut", ["a"]),
+    reader("no_answer", ["a", "b"]),
+    reader("empty_answer", []),
+  ]);
+  assert.deepEqual(
+    [...read.byTurn],
+    [
+      ["a", "time_limit_cut"],
+      ["b", "no_answer"],
+    ],
+  );
+  assert.deepEqual(read.turns, { time_limit_cut: 1, no_answer: 1, empty_answer: 0 });
+  assert.deepEqual(read.failed, []);
+});
+
+test("a reader that throws is left out, and the others stand", async () => {
+  const broken: EndingReader = {
+    cause: "hidden_error",
+    read: async () => Promise.reject(new Error("bad read")),
+  };
+  const read = await readEndings([turn("a")], NO_RUNS, [broken, reader("no_answer", ["a"])]);
+  assert.deepEqual([...read.byTurn], [["a", "no_answer"]]);
+  assert.deepEqual(read.turns, { no_answer: 1 });
+  assert.deepEqual(
+    read.failed.map((one) => one.cause),
+    ["hidden_error"],
+  );
+});
+
+test("the run readers: a cut-off run is no_answer, a run stopped at its limit is answer_cut, a failed run neither", async () => {
+  const runs = new Map<string, RunEndings>([
+    [
+      "cut",
+      {
+        failed: false,
+        calls: [
+          { at: 0, finishReason: "tool-calls", outputTokens: 40, failed: false },
+          { at: 9, finishReason: null, outputTokens: null, failed: false },
+        ],
+      },
+    ],
+    [
+      "limit",
+      {
+        failed: false,
+        calls: [{ at: 0, finishReason: "length", outputTokens: 4096, failed: false }],
+      },
+    ],
+    [
+      "failed",
+      {
+        failed: true,
+        calls: [
+          { at: 0, finishReason: "tool-calls", outputTokens: 40, failed: false },
+          { at: 9, finishReason: null, outputTokens: null, failed: false },
+        ],
+      },
+    ],
+  ]);
+  const read = await readEndings(
+    [turn("t-cut", "cut"), turn("t-limit", "limit"), turn("t-failed", "failed"), turn("t-sdk")],
+    { projectId: "p-1", runs, endingsRead: "finish_reason" },
+  );
+  assert.deepEqual(Object.fromEntries(read.byTurn), {
+    "t-cut": "no_answer",
+    "t-limit": "answer_cut",
+  });
+  // Runs whose endings cannot be read are read as nothing.
+  const unread = await readEndings([turn("t-cut", "cut")], {
+    projectId: "p-1",
+    runs,
+    endingsRead: null,
+  });
+  assert.equal(unread.byTurn.size, 0);
+});
+
+test("hidden_error: a run whose tool's last call hides an error unretried is read; a working retry, a failed run and no tool calls are not", async () => {
+  const call = (toolId: string, resultError: string | null = null) => ({
+    toolId,
+    at: 0,
+    ok: true,
+    resultError,
+  });
+  const tools = new Map([
+    ["hidden", [call("list"), call("save", "denied"), call("read")]],
+    ["retried", [call("save", "error"), call("save")]],
+    ["old", [call("list"), call("save")]],
+    ["failed", [call("save", "error")]],
+  ]);
+  const runs = new Map<string, RunEndings>([["failed", { failed: true, calls: [] }]]);
+  const turns = ["hidden", "retried", "old", "failed"].map((id) => turn(`t-${id}`, id));
+  const read = await readEndings(turns, {
+    projectId: "p-1",
+    runs,
+    endingsRead: "finish_reason",
+    toolCalls: async () => tools,
+  });
+  assert.deepEqual(Object.fromEntries(read.byTurn), { "t-hidden": "hidden_error" });
+  assert.equal(read.turns.hidden_error, 1);
+  // Without tool calls in the context, the reader reads nothing.
+  const none = await readEndings(turns, NO_RUNS);
+  assert.equal(none.byTurn.size, 0);
+  assert.deepEqual(none.failed, []);
+});
+
+test("tool_pending: a run whose last model call asked for a tool that never started is read; a started tool, a failed run, and a window with no tool calls are not", async () => {
+  const model = (at: number, finishReason: string) => ({
+    at,
+    finishReason,
+    outputTokens: 20,
+    failed: false,
+  });
+  const asked = [model(0, "stop"), model(10, "tool_calls")];
+  const runs = new Map<string, RunEndings>([
+    ["pending", { failed: false, calls: asked }],
+    ["ran", { failed: false, calls: asked }],
+    ["failed", { failed: true, calls: asked }],
+  ]);
+  const tool = (at: number) => ({ toolId: "save", at, ok: true, resultError: null });
+  const turns = ["pending", "ran", "failed"].map((id) => turn(`t-${id}`, id));
+  const read = await readEndings(turns, {
+    projectId: "p-1",
+    runs,
+    endingsRead: "finish_reason",
+    toolCalls: async () =>
+      new Map([
+        ["pending", [tool(4)]],
+        ["ran", [tool(4), tool(12)]],
+      ]),
+  });
+  assert.deepEqual(Object.fromEntries(read.byTurn), { "t-pending": "tool_pending" });
+  // No tool call anywhere in the window: the agent may send only model calls, so nothing is read.
+  const blind = await readEndings(turns, {
+    projectId: "p-1",
+    runs,
+    endingsRead: "finish_reason",
+    toolCalls: async () => new Map(),
+  });
+  assert.equal(blind.byTurn.size, 0);
+});
+
+test("claimed_without_action: a reply claiming an action no OK call of its kind made is read; without captured replies the reader is unread", async () => {
+  const turns: EndingTurn[] = [
+    { ...turn("t-sent"), okTools: ["search_contacts"] },
+    { ...turn("t-real"), okTools: ["send_email"] },
+    { ...turn("t-admits"), okTools: [] },
+    { ...turn("t-tr"), okTools: ["list_projects"] },
+    { ...turn("t-done"), okTools: [] },
+  ];
+  const replies = new Map([
+    ["t-sent", "I've sent the email to Ada."],
+    ["t-real", "I've sent the email to Ada."],
+    ["t-admits", "I couldn't send the email."],
+    ["t-tr", "Projeyi sildim."],
+    ["t-done", "Done."],
+  ]);
+  const read = await readEndings(turns, { ...NO_RUNS, replies });
+  assert.deepEqual(Object.fromEntries(read.byTurn), {
+    "t-sent": "claimed_without_action",
+    "t-tr": "claimed_without_action",
+  });
+  assert.deepEqual(read.unread, []);
+  const blind = await readEndings(turns, NO_RUNS);
+  assert.equal(blind.byTurn.size, 0);
+  assert.deepEqual(blind.unread, ["claimed_without_action"]);
+  assert.equal(blind.turns.claimed_without_action, undefined);
+});

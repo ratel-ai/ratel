@@ -103,6 +103,7 @@ async function TurnTracePageContent({ params, searchParams }: TurnTracePageProps
         conversation={view.conversation}
         hallucinations={view.hallucinations}
         afterSearch={view.afterSearch}
+        taskOutcome={view.taskOutcome}
       />
     </>
   );

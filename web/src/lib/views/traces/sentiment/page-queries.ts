@@ -3,6 +3,7 @@ import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { intentClusters } from "@/lib/readings/intent-engine/schema";
+import { FUSION_CAUSES } from "@/lib/readings/trace-signals/outcomes/kinds";
 import {
   traceSessionOutcomes,
   traceTaskOutcomes,
@@ -29,7 +30,7 @@ import { traceEventsFrom } from "@/lib/views/traces/trace-events-table";
 
 export type PageDb = Pick<ReturnType<typeof getDb>, "select" | "execute">;
 
-/** Turns with a failed call, an unmet search, an unsatisfied person or a cause a model chose, read at most. */
+/** Turns with a failed call, an unmet search, an unsatisfied person, a cause a model chose or a silent cause, read at most. */
 export const MAX_PAGE_TURNS = 5_000;
 export const MAX_PAGE_SESSIONS = 20_000;
 const ID_CHUNK = 500;
@@ -52,7 +53,7 @@ const inWindow = (projectId: string, window: PageWindow) =>
     lt(traceTurnOutcomes.endedAt, window.to),
   );
 
-/** The window's turns with something to explain, newest first, at most `max`. Their cost is read apart (`loadTurnUsage`). */
+/** The window's turns with something to explain, newest first, at most `max`. Their cost is read apart (`outcomes/turn-cost.ts`). */
 export async function loadPageTurns(
   projectId: string,
   window: PageWindow,
@@ -82,6 +83,11 @@ export async function loadPageTurns(
           eq(traceTurnOutcomes.satisfaction, "unsatisfied"),
           // A cause a model chose: a turn that went wrong with every call working.
           eq(traceTurnOutcomes.causeSource, "model"),
+          // A silent cause a rule read from the trace (`FUSION_CAUSES`): the run stopped without saying so.
+          and(
+            eq(traceTurnOutcomes.causeSource, "rule"),
+            inArray(traceTurnOutcomes.cause, [...FUSION_CAUSES]),
+          ),
         ),
       ),
     )
@@ -91,111 +97,6 @@ export async function loadPageTurns(
     turns: rows.slice(0, max).map((row) => ({ ...row, costUsd: null })),
     capped: rows.length > max,
   };
-}
-
-/** Whether the window holds a model call sent with a cost: without one the page shows no cost. */
-export async function hasCostedModelCalls(
-  projectId: string,
-  window: PageWindow,
-  db: PageDb = getDb(),
-): Promise<boolean> {
-  const result = await db.execute<{ found: boolean }>(sql`
-    select exists (
-      select 1 from events
-       where project_id = ${projectId}::uuid and cost_usd is not null
-         and coalesce(occurred_at, received_at) >= ${window.from.toISOString()}::timestamptz
-         and coalesce(occurred_at, received_at) < ${window.to.toISOString()}::timestamptz
-    ) as found
-  `);
-  return result.rows[0]?.found === true;
-}
-
-/**
- * What each turn's model calls cost and how many tokens they used (input and
- * output): the calls of the traces its steps belong to (or, for an
- * OpenTelemetry turn, its own trace). A trace two turns share is split evenly
- * between them, so a cost is never counted twice. A turn whose calls were sent
- * with neither is absent; one sent with tokens and no cost has a null cost.
- */
-export async function loadTurnUsage(
-  projectId: string,
-  turnIds: readonly string[],
-  db: PageDb = getDb(),
-): Promise<Map<string, { costUsd: number | null; tokens: number }>> {
-  const tracesOf = new Map<string, Set<string>>();
-  if (turnIds.length === 0) return new Map();
-  // The steps' events come from ClickHouse (RTL-2267).
-  const client = await telemetryReadClient();
-  for (const ids of chunks([...new Set(turnIds)])) {
-    const events = await traceEventsFrom(
-      client,
-      projectId,
-      ch`id IN ${(
-        await db.execute<{ id: string }>(sql`
-          select distinct s.trace_event_id::text as id from trace_turn_steps s
-           where s.turn_id in (${uuids(ids)})`)
-      ).rows.map((row) => row.id)}`,
-      ["project_id", "id", "trace_id"],
-    );
-    const result = await db.execute<{ turn_id: string; trace_id: string }>(sql`
-      select distinct s.turn_id, e.trace_id
-        from trace_turn_steps s
-        join ${events} e on e.id = s.trace_event_id
-       where s.turn_id in (${uuids(ids)}) and e.project_id = ${projectId}::uuid and e.trace_id is not null
-      union
-      select t.id as turn_id, substr(t.turn_key, 6) as trace_id
-        from trace_turns t
-       where t.project_id = ${projectId}::uuid and t.id in (${uuids(ids)}) and t.turn_source = 'otlp'
-    `);
-    for (const row of result.rows) {
-      const set = tracesOf.get(row.turn_id) ?? new Set<string>();
-      tracesOf.set(row.turn_id, set);
-      set.add(row.trace_id);
-    }
-  }
-  const turnsOf = new Map<string, number>();
-  for (const traces of tracesOf.values())
-    for (const trace of traces) turnsOf.set(trace, (turnsOf.get(trace) ?? 0) + 1);
-
-  const usageOf = new Map<string, { cost: number | null; tokens: number }>();
-  for (const traces of chunks([...turnsOf.keys()])) {
-    const result = await db.execute<{
-      trace_id: string;
-      cost: string | number | null;
-      tokens: string | number | null;
-    }>(sql`
-      select trace_id, sum(cost_usd) as cost, sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)) as tokens
-        from events
-       where project_id = ${projectId}::uuid and (cost_usd is not null or input_tokens is not null or output_tokens is not null)
-         and trace_id in (${sql.join(
-           traces.map((trace) => sql`${trace}`),
-           sql`, `,
-         )})
-       group by trace_id
-    `);
-    for (const row of result.rows)
-      usageOf.set(row.trace_id, {
-        cost: row.cost === null ? null : Number(row.cost),
-        tokens: Number(row.tokens ?? 0),
-      });
-  }
-
-  const out = new Map<string, { costUsd: number | null; tokens: number }>();
-  for (const [turnId, traces] of tracesOf) {
-    let cost: number | null = null;
-    let tokens = 0;
-    let used = false;
-    for (const trace of traces) {
-      const usage = usageOf.get(trace);
-      if (usage === undefined) continue;
-      used = true;
-      const share = turnsOf.get(trace) ?? 1;
-      if (usage.cost !== null) cost = (cost ?? 0) + usage.cost / share;
-      tokens += usage.tokens / share;
-    }
-    if (used) out.set(turnId, { costUsd: cost, tokens });
-  }
-  return out;
 }
 
 /** Turns the person said were satisfying or not, read at most: a window with more is capped, newest first. */

@@ -581,7 +581,7 @@ test("every kind has a label, a meaning, one sentence of numbers and one of what
   assert.deepEqual(Object.keys(SEVERITY_LABELS).sort(), ["high", "low", "medium"]);
 });
 
-test("the library is rules only: it imports nothing but itself, pricing, the error classes and the cut-off rule", () => {
+test("the library is rules only: it imports nothing but itself, pricing, the error classes, the cut-off rule, the hidden-error rule and the loop rules", () => {
   const dir = dirname(fileURLToPath(import.meta.url));
   const allowed = new Set([
     "node:crypto",
@@ -590,6 +590,10 @@ test("the library is rules only: it imports nothing but itself, pricing, the err
     "@/lib/readings/tool-explorer/reliability",
     // The one rule for a model call that was cut off, shared with Agent health's "Aborted".
     "@/lib/readings/trace-signals/signals/cut-off",
+    // The one rule for an error hidden in an OK result, shared with task completion's `hidden_error`.
+    "@/lib/readings/trace-signals/signals/hidden-error",
+    // The one rule for a call repeated or going in a circle, shared with task completion's `looped_out`.
+    "@/lib/readings/trace-signals/signals/loops",
   ]);
   const sources = readdirSync(dir).filter(
     (name) => name.endsWith(".ts") && !name.endsWith(".test.ts"),

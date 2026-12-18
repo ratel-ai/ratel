@@ -5,6 +5,7 @@ import {
   HeartPulse,
   type LucideIcon,
   Sparkles,
+  SquareCheckBig,
   Waypoints,
 } from "lucide-react";
 import {
@@ -49,11 +50,18 @@ export const WIDGETS: Readonly<
     description: "The agent's briefing and the cards that wait for you.",
     icon: Sparkles,
   },
+  tasks: {
+    title: WIDGET_TITLES.tasks,
+    description: "Tasks, success rate, successful tasks and cost per successful task.",
+    icon: SquareCheckBig,
+  },
 };
 
 /** The widgets of a layout: it holds every one the server offers. */
 export function offeredTo(layout: OverviewLayout): OfferedWidgets {
   const ids = new Set(layout.map(({ id }) => id));
-  // A layout with the agent's block is the setup's.
-  return offeredWidgets(ids.has("agent")).filter(({ id }) => ids.has(id));
+  // A layout with the agent's block is the setup's; one with Successful tasks was offered it.
+  return offeredWidgets(ids.has("agent"), { tasks: ids.has("tasks") }).filter(({ id }) =>
+    ids.has(id),
+  );
 }

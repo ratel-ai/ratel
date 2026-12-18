@@ -373,6 +373,60 @@ test("whose fix avoids a cause, and a root cause keeps its newest tasks as examp
   assert.deepEqual(row.examples[0]!.turnIds, tasks.at(-1)!.turnIds);
 });
 
+test("a root cause keeps far more than five tasks, up to its bound, for See more", () => {
+  assert.ok(ROW_EXAMPLES > 5);
+  const tasks = Array.from({ length: 12 }, () =>
+    task({ result: "not_completed", reason: "failed_call" }),
+  );
+  const row = overview(tasks, {
+    occurrences: tasks.map((t) => hit(t, "tool_fault", "send_report")),
+  }).groups[0]!.rows[0]!;
+  assert.equal(row.examples.length, 12);
+});
+
+test("each task of a root cause carries its time, turns, what it spent, its cause and its failing turn", () => {
+  const failed = task({
+    result: "not_completed",
+    reason: "failed_call",
+    turnIds: ["t-a", "t-b", "t-c"],
+    startedAt: new Date("2026-09-02T10:00:00Z"),
+    endedAt: new Date("2026-09-02T10:05:00Z"),
+    costUsd: 0.25,
+    tokens: 1200,
+  });
+  const at = (turnId: string) => ({
+    turn: { turnId, sessionId: failed.sessionId } as PageTurn,
+    cause: "tool_fault" as const,
+    tool: "send_report",
+    source: "rule" as const,
+  });
+  const [example] = overview([failed], {
+    occurrences: [at("t-b")],
+    costKnown: true,
+  }).groups[0]!.rows[0]!.examples;
+  assert.deepEqual(
+    {
+      startedAt: example!.startedAt,
+      turns: example!.turns,
+      turnId: example!.turnId,
+      costUsd: example!.costUsd,
+      tokens: example!.tokens,
+      cause: example!.cause,
+    },
+    {
+      startedAt: "2026-09-02T10:00:00.000Z",
+      turns: 3,
+      turnId: "t-b",
+      costUsd: 0.25,
+      tokens: 1200,
+      cause: "tool_fault",
+    },
+  );
+  // Without a costed call there is no cost to show.
+  const [unknown] = overview([failed], { occurrences: [at("t-b")] }).groups[0]!.rows[0]!.examples;
+  assert.equal(unknown!.costUsd, null);
+});
+
 test("dissatisfaction as a Pareto list: each unsatisfied turn under its cause, across tools; the fewest reaching 80% lead", () => {
   const tasks = Array.from({ length: 10 }, () =>
     task({ result: "not_completed", reason: "failed_call" }),

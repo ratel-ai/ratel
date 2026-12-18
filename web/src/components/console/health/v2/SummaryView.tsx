@@ -3,6 +3,7 @@ import { PEEK_PARAM } from "@ratel/design-system/peek";
 import { Callout } from "@ratel/design-system/states";
 import type { ComponentType, ReactNode } from "react";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
+import { TaskDetails } from "@/components/console/health/focused/TaskDetails";
 import { RefreshWhileBuilding } from "@/components/console/health/RefreshWhileBuilding";
 import { setupCardModel } from "@/components/console/health/setup-card-model";
 import { HealthStateV2 } from "@/components/console/health/v2/HealthStateV2";
@@ -43,6 +44,7 @@ import {
   type HealthPageModel,
   runWindowLabel,
   type WindowOption,
+  windowPhrase,
 } from "@/lib/readings/trace-signals/view";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
@@ -55,6 +57,7 @@ import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-list";
 import type { SessionIssuesSummaryModel } from "@/lib/views/health/session-issues/summary-row";
+import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import type { TaskListModel } from "@/lib/views/tasks/model";
 import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
@@ -112,6 +115,8 @@ export interface SummaryViewProps {
   importIssues?: readonly ImportIssue[] | null;
   /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
   taskCompletion?: TaskCompletionCard | null;
+  /** `sentimentAnalysis`: task economics, read on their own so the score never waits; null or absent hides the numbers. */
+  taskEconomics?: Promise<TaskEconomicsReport | null> | null;
   /** `hallucinationDetection`: the hallucination rate beside task completion; null hides it. */
   hallucinationRate?: HallucinationRateCard | null;
   /** `sessionIssues`: the Session issues row under the issues; null or left out (off, or its read failed), there is none. */
@@ -220,8 +225,10 @@ export function SummaryView({
       </PageBody>
     </Page>
   );
-  // Task completion opens its root causes in a panel over this page.
-  return props.taskCompletion ? (
+  // Task completion opens Task details in a panel over this page: its numbers, days, intents and
+  // root causes. Read only while the address opens it.
+  const taskCompletion = props.taskCompletion ?? null;
+  return taskCompletion ? (
     <RootCauses
       projectId={projectId}
       windowDays={model.windowDays}
@@ -233,6 +240,16 @@ export function SummaryView({
       otherParam={PEEK_PARAM}
       now={(props.now ?? new Date()).toISOString()}
       turn={props.rootCauses?.turn ?? null}
+      details={{
+        title: TASK_DETAILS_TITLE,
+        lead: (
+          <TaskDetails
+            projectId={projectId}
+            card={taskCompletion}
+            economics={props.taskEconomics ?? null}
+          />
+        ),
+      }}
     >
       {page}
     </RootCauses>
@@ -240,6 +257,9 @@ export function SummaryView({
     page
   );
 }
+
+/** The panel "See more details" opens. */
+export const TASK_DETAILS_TITLE = "Details of tasks";
 
 /** Before a reading: the state block where the reading would be. */
 function NotReady({

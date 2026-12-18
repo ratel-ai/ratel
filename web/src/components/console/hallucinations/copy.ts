@@ -2,12 +2,13 @@ import type { HallucinationGroup } from "@/lib/readings/trace-signals/hallucinat
 
 /** The one sentence under the page title, shared by the page and its skeleton. */
 export const HALLUCINATIONS_DESCRIPTION =
-  "What your agent made up: tools that don't exist, inputs that don't, and work it said was done.";
+  "What your agent made up: tools that don't exist, inputs that don't, answers its tools contradict, and work it said was done.";
 
 /** Each group's color, the same in the ring and the table: categorical slots, in a fixed order. */
 export const GROUP_COLOR: Record<HallucinationGroup, string> = {
   tool: "bg-chart-1",
   input: "bg-chart-3",
+  answer: "bg-chart-4",
   completion: "bg-chart-5",
 };
 
@@ -15,6 +16,7 @@ export const GROUP_COLOR: Record<HallucinationGroup, string> = {
 export const GROUP_STROKE: Record<HallucinationGroup, string> = {
   tool: "stroke-chart-1",
   input: "stroke-chart-3",
+  answer: "stroke-chart-4",
   completion: "stroke-chart-5",
 };
 
@@ -22,6 +24,7 @@ export const GROUP_STROKE: Record<HallucinationGroup, string> = {
 export const GROUP_SHORT: Record<HallucinationGroup, string> = {
   tool: "Tool",
   input: "Input",
+  answer: "Answer",
   completion: "Completion",
 };
 

@@ -1,3 +1,4 @@
+import { callCircleStreaks, repeatedCallStreaks } from "@/lib/readings/trace-signals/signals/loops";
 import { fingerprintError } from "./fingerprint";
 import { DEFAULT_PROBLEM_THRESHOLDS, type ProblemThresholds } from "./thresholds";
 import { costBetween, tokensBetween } from "./timeline";
@@ -99,65 +100,41 @@ export function detectRetries(
 
 /**
  * Repeated call: one tool many times in a row, none of them failing, each soon
- * after the last. With an argument hash the calls that repeat an earlier hash
- * are duplicates; with only a size they are counted as the same size, which is
- * a hint and never proof.
+ * after the last ({@link repeatedCallStreaks}). With an argument hash the calls
+ * that repeat an earlier hash are duplicates; with only a size they are counted
+ * as the same size, which is a hint and never proof.
  */
 export function detectRepeatedCalls(
   timeline: SessionTimeline,
   t: ProblemThresholds = DEFAULT_PROBLEM_THRESHOLDS,
 ): ProblemInstance[] {
   const { calls } = timeline;
-  const out: ProblemInstance[] = [];
-  let i = 0;
-  while (i < calls.length) {
-    if (calls[i]!.outcome === "error") {
-      i += 1;
-      continue;
-    }
-    let j = i;
-    while (
-      j + 1 < calls.length &&
-      calls[j + 1]!.toolId === calls[i]!.toolId &&
-      calls[j + 1]!.outcome !== "error" &&
-      calls[j + 1]!.at - calls[j]!.at <= t.repeatGapMs
-    )
-      j += 1;
-    const all = calls.slice(i, j + 1);
-    // A call that starts before an earlier one has finished runs beside it: fanning out in
-    // parallel is one step of the agent's, not a repeat, so only calls made one after another
-    // count. The latest end so far is the bound: a short call can end inside a long one.
-    let latestEnd = Number.NEGATIVE_INFINITY;
-    const run = all.filter((call) => {
-      const after = call.at >= latestEnd;
-      latestEnd = Math.max(latestEnd, call.at + (call.tookMs ?? 0));
-      return after;
-    });
-    if (run.length >= t.repeatMinCalls) {
-      const seen = new Set<string>();
-      let duplicates = 0;
-      let sameSize = 0;
-      for (const call of run) {
-        if (call.argsKey === null) continue;
-        if (seen.has(call.argsKey)) {
-          if (call.argsExact) duplicates += 1;
-          else sameSize += 1;
-        }
-        seen.add(call.argsKey);
+  return repeatedCallStreaks(calls, t).map(({ start, end, members }) => {
+    const run = members.map((index) => calls[index]!);
+    const seen = new Set<string>();
+    let duplicates = 0;
+    let sameSize = 0;
+    for (const call of run) {
+      if (call.argsKey === null) continue;
+      if (seen.has(call.argsKey)) {
+        if (call.argsExact) duplicates += 1;
+        else sameSize += 1;
       }
-      const toolId = run[0]!.toolId;
-      out.push(
-        instanceOf(timeline, run, {
-          kind: "repeated_call",
-          subjectKey: toolId,
-          toolIds: [toolId],
-          metrics: { maxRun: run.length, duplicates, sameSize, parallel: all.length - run.length },
-        }),
-      );
+      seen.add(call.argsKey);
     }
-    i = j + 1;
-  }
-  return out;
+    const toolId = run[0]!.toolId;
+    return instanceOf(timeline, run, {
+      kind: "repeated_call",
+      subjectKey: toolId,
+      toolIds: [toolId],
+      metrics: {
+        maxRun: run.length,
+        duplicates,
+        sameSize,
+        parallel: end - start + 1 - run.length,
+      },
+    });
+  });
 }
 
 /** The rotation of a circle that sorts first, so A then B and B then A are one subject. */
@@ -170,45 +147,26 @@ function canonicalCircle(tools: readonly string[]): string[] {
   return best;
 }
 
-/** Going in circles: the same two or three different tools run in the same order again and again. */
+/** Going in circles: the same two or three different tools run in the same order again and again ({@link callCircleStreaks}). */
 export function detectCallCircles(
   timeline: SessionTimeline,
   t: ProblemThresholds = DEFAULT_PROBLEM_THRESHOLDS,
 ): ProblemInstance[] {
   const { calls } = timeline;
-  const out: ProblemInstance[] = [];
-  let i = 0;
-  while (i < calls.length) {
-    let matched = 0;
-    for (const period of [2, 3]) {
-      const pattern = calls.slice(i, i + period).map((call) => call.toolId);
-      if (pattern.length < period || new Set(pattern).size < period) continue;
-      let repeats = 1;
-      while (
-        pattern.every((toolId, offset) => calls[i + repeats * period + offset]?.toolId === toolId)
-      )
-        repeats += 1;
-      if (repeats < t.cycleMinRepeats) continue;
-      const circle = calls.slice(i, i + repeats * period);
-      const tools = canonicalCircle(pattern);
-      out.push(
-        instanceOf(timeline, circle, {
-          kind: "call_circle",
-          subjectKey: tools.join(">"),
-          toolIds: tools,
-          metrics: {
-            repeats,
-            maxRepeats: repeats,
-            errors: circle.filter((call) => call.outcome === "error").length,
-          },
-        }),
-      );
-      matched = repeats * period;
-      break;
-    }
-    i += matched > 0 ? matched : 1;
-  }
-  return out;
+  return callCircleStreaks(calls, t).map(({ start, end, pattern, repeats }) => {
+    const circle = calls.slice(start, end + 1);
+    const tools = canonicalCircle(pattern);
+    return instanceOf(timeline, circle, {
+      kind: "call_circle",
+      subjectKey: tools.join(">"),
+      toolIds: tools,
+      metrics: {
+        repeats,
+        maxRepeats: repeats,
+        errors: circle.filter((call) => call.outcome === "error").length,
+      },
+    });
+  });
 }
 
 /**

@@ -130,6 +130,50 @@ test("an error's shape: a tool that does not exist, a record that does not, the 
   }
 });
 
+test("an error sent as a code is read as its words: the code's last part, underscores as spaces", () => {
+  const shape = (text: string) => errorShapeOf(text)?.shape ?? null;
+  // A span's error type, or a result's code, with its prefixes (`result`, `http_404`).
+  assert.equal(shape("result:http_404:project_not_found"), "unknown_reference");
+  assert.equal(shape("result:selector_not_found"), "unknown_reference");
+  assert.equal(shape("result:not_a_saved_task"), "unknown_reference");
+  assert.equal(shape("no_such_order"), "unknown_reference");
+  assert.equal(shape("unknown_customer"), "unknown_reference");
+  assert.equal(shape("unknown_tool"), "unknown_tool");
+  assert.equal(shape("tool_not_found"), "unknown_tool");
+  // Codes that are not about a made-up input: the caller's shape, a state, access, a limit, the setup.
+  for (const text of [
+    "validation_failed",
+    "result:http_422:no_plan",
+    "result:http_403:not_vibiz_campaign",
+    "result:http_402:insufficient_credits",
+    "result:http_404",
+    "TOOL_EXECUTION_DENIED",
+    "ACTION_RESULT_FAILED",
+    "file_not_found",
+    "api_key_not_found",
+    "unknown_error",
+    "result:no_speech",
+    "_OTHER",
+    "404",
+    "timeout",
+  ]) {
+    assert.equal(shape(text), null, text);
+  }
+});
+
+test("'not valid' about a state is not a list of the values a field takes", () => {
+  const shape = (text: string) => errorShapeOf(text)?.shape ?? null;
+  assert.equal(
+    shape(
+      'Field "status" is not valid: a closed ticket cannot be set to "resolved". Reopen the ticket first.',
+    ),
+    null,
+  );
+  assert.equal(shape('Field "priority" must be one of low, normal, high'), "value_not_allowed");
+  assert.equal(shape("Invalid status. Valid values: open, closed"), "value_not_allowed");
+  assert.equal(shape("status is not valid: expected open or closed"), "value_not_allowed");
+});
+
 test("an error a runtime wrapped is read after its wrapper: naming the tool that ran is not saying it does not exist", () => {
   const shape = (text: string) => errorShapeOf(text)?.shape ?? null;
   assert.equal(
@@ -368,7 +412,9 @@ test("said done after an acting call failed and nothing of its kind worked after
   const read = stepsOf(
     fresh().invoke("entity_lookup").error("entity_lookup").invoke("update_task"),
   );
-  assert.deepEqual(detect(read, { reply }), []);
+  // No failure claimed over; but "Ada has been notified" and no call that notifies worked.
+  assert.deepEqual(detect(read, { reply }), [["claimed_without_call", "update_task", null, 1]]);
+  assert.deepEqual(detect(read, { reply: "Done. RS-202 is closed." }), []);
   assert.deepEqual(detect(partial, { reply: "RS-202 is closed, but I couldn't notify Ada." }), []);
   assert.deepEqual(detect(partial), [], "no reply captured: nothing claimed");
 });
@@ -407,4 +453,21 @@ test("in a streak of mixed errors the finding sits on the try that shows it", ()
     found.map((finding) => [finding.kind, finding.stepOrdinal, finding.repeats]),
     [["value_not_allowed", failed[1]!.ordinal, 2]],
   );
+});
+
+test("a claim of an action no call of its kind made, on the turn's last call; one per turn", () => {
+  const looked = stepsOf(fresh().invoke("get_project").invoke("list_members"));
+  assert.deepEqual(detect(looked, { reply: "Archived the project and sent the summary." }), [
+    ["claimed_without_call", "list_members", null, 1],
+  ]);
+  assert.deepEqual(detect(looked, { reply: "Projeyi sildim." }), [
+    ["claimed_without_call", "list_members", null, 1],
+  ]);
+  // A call of the claimed kind worked: nothing.
+  const archived = stepsOf(fresh().invoke("get_project").invoke("archive_project"));
+  assert.deepEqual(detect(archived, { reply: "Archived the project." }), []);
+  // No known verb, an admission, or no reply: nothing.
+  assert.deepEqual(detect(looked, { reply: "Done." }), []);
+  assert.deepEqual(detect(looked, { reply: "I couldn't archive the project." }), []);
+  assert.deepEqual(detect(looked), []);
 });
