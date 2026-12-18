@@ -1,0 +1,348 @@
+/*
+ * Rail icons that move when their row is hovered or focused, each in its own way (the heart beats,
+ * the bell rings, the trace line draws itself). Each motion plays once and ends where it started,
+ * so leaving the row mid-way never jumps. The rows tag their glyph with `data-nav-icon`
+ * (`Sidebar.tsx`); the child selectors follow the Lucide drawing of each glyph (`nav-icons.ts`).
+ * Only on a real pointer, and never when the system asks for less motion.
+ */
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon] {
+    --nav-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --nav-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  /* Overview: the door swings open and shut. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="overview"] > :nth-child(1) {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: nav-door 520ms var(--nav-ease);
+  }
+
+  /* Improvements: the big star turns and pops, the small ones twinkle after it. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="improvements"] > :nth-child(1) {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: nav-star 560ms var(--nav-ease);
+  }
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="improvements"] > :nth-child(n + 2) {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: nav-twinkle 480ms var(--nav-ease) 120ms both;
+  }
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="improvements"] > :nth-child(4) {
+    animation-delay: 200ms;
+  }
+
+  /* Agent health: two beats, and the pulse line traces across. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="health"] {
+    animation: nav-beat 640ms var(--nav-ease);
+  }
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="health"] > :nth-child(2) {
+    stroke-dasharray: 64;
+    animation: nav-draw 600ms var(--nav-ease);
+  }
+
+  /* Traces: the line draws itself from left to right. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="traces"] > :nth-child(1) {
+    stroke-dasharray: 64;
+    animation: nav-draw-rtl 640ms var(--nav-ease);
+  }
+
+  /* Systems: the windows light one after the other. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="projects"] > :nth-child(-n + 2) {
+    animation: nav-blink 420ms var(--nav-ease);
+  }
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="projects"] > :nth-child(2) {
+    animation-delay: 90ms;
+  }
+
+  /* Intents: the moons go half a turn round the middle (the glyph is the same upside down). */
+  :where(a, button):is(:hover, :focus-visible)
+    > [data-nav-icon="intents"]
+    > :is(:nth-child(1), :nth-child(2), :nth-child(4), :nth-child(5)) {
+    transform-origin: 12px 12px;
+    animation: nav-orbit 700ms var(--nav-ease);
+  }
+
+  /* Insights: one full turn back. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="self-corrections"] {
+    animation: nav-rewind 620ms var(--nav-ease);
+  }
+
+  /* Dashboards: the tiles settle one by one. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="dashboards"] > * {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: nav-tile 440ms var(--nav-spring);
+  }
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="dashboards"] > :nth-child(2) {
+    animation-delay: 60ms;
+  }
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="dashboards"] > :nth-child(3) {
+    animation-delay: 120ms;
+  }
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="dashboards"] > :nth-child(4) {
+    animation-delay: 180ms;
+  }
+
+  /* Monitoring: the bell rings, the clapper swings behind it. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="alerts"] {
+    transform-origin: 50% 10%;
+    animation: nav-ring 640ms var(--nav-ease);
+  }
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="alerts"] > :nth-child(1) {
+    animation: nav-clapper 640ms var(--nav-ease) 40ms;
+  }
+
+  /* Context: the book closes a little and opens again. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="catalog"] > :nth-child(2) {
+    transform-origin: 12px 12px;
+    animation: nav-book 520ms var(--nav-ease);
+  }
+
+  /* Agent: the eyes blink and the antenna wobbles. */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="agent"] > :is(:nth-child(5), :nth-child(6)) {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: nav-eyes 420ms var(--nav-ease) 60ms;
+  }
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="agent"] > :nth-child(1) {
+    transform-origin: 12px 8px;
+    animation: nav-antenna 560ms var(--nav-ease);
+  }
+
+  /* Settings: the gear turns by two teeth (it looks the same after). */
+  :where(a, button):is(:hover, :focus-visible) > [data-nav-icon="settings"] {
+    animation: nav-gear 640ms var(--nav-ease);
+  }
+
+  /* Every other glyph: a small press and spring back. */
+  :where(a, button):is(:hover, :focus-visible)
+    > [data-nav-icon]:not(
+      :is(
+        [data-nav-icon="overview"],
+        [data-nav-icon="improvements"],
+        [data-nav-icon="health"],
+        [data-nav-icon="traces"],
+        [data-nav-icon="projects"],
+        [data-nav-icon="intents"],
+        [data-nav-icon="self-corrections"],
+        [data-nav-icon="dashboards"],
+        [data-nav-icon="alerts"],
+        [data-nav-icon="catalog"],
+        [data-nav-icon="agent"],
+        [data-nav-icon="settings"]
+      )
+    ) {
+    animation: nav-press 420ms var(--nav-spring);
+  }
+}
+
+@keyframes nav-door {
+  0%,
+  100% {
+    transform: scaleX(1);
+  }
+  45% {
+    transform: scaleX(0.2);
+  }
+}
+
+@keyframes nav-star {
+  0% {
+    transform: rotate(0) scale(1);
+  }
+  35% {
+    transform: rotate(-20deg) scale(0.8);
+  }
+  70% {
+    transform: rotate(8deg) scale(1.1);
+  }
+  100% {
+    transform: rotate(0) scale(1);
+  }
+}
+
+@keyframes nav-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  40% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes nav-beat {
+  0%,
+  60%,
+  100% {
+    transform: scale(1);
+  }
+  15% {
+    transform: scale(1.16);
+  }
+  30% {
+    transform: scale(0.96);
+  }
+  45% {
+    transform: scale(1.1);
+  }
+}
+
+@keyframes nav-draw {
+  from {
+    stroke-dashoffset: 64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Lucide draws the activity line from right to left, so it is drawn back to front. */
+@keyframes nav-draw-rtl {
+  from {
+    stroke-dashoffset: -64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes nav-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  40% {
+    opacity: 0.15;
+  }
+}
+
+@keyframes nav-orbit {
+  from {
+    transform: rotate(0);
+  }
+  to {
+    transform: rotate(180deg);
+  }
+}
+
+@keyframes nav-rewind {
+  from {
+    transform: rotate(0);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes nav-tile {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(0.72);
+  }
+}
+
+@keyframes nav-ring {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  15% {
+    transform: rotate(16deg);
+  }
+  35% {
+    transform: rotate(-13deg);
+  }
+  55% {
+    transform: rotate(8deg);
+  }
+  75% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes nav-clapper {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-1.5px);
+  }
+  45% {
+    transform: translateX(1.5px);
+  }
+  70% {
+    transform: translateX(-0.75px);
+  }
+}
+
+@keyframes nav-book {
+  0%,
+  100% {
+    transform: scaleX(1);
+  }
+  40% {
+    transform: scaleX(0.55);
+  }
+}
+
+@keyframes nav-eyes {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  45% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes nav-antenna {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  25% {
+    transform: rotate(-18deg);
+  }
+  55% {
+    transform: rotate(10deg);
+  }
+  80% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes nav-gear {
+  from {
+    transform: rotate(0);
+  }
+  to {
+    transform: rotate(120deg);
+  }
+}
+
+@keyframes nav-press {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(0.82);
+  }
+  70% {
+    transform: scale(1.08);
+  }
+}

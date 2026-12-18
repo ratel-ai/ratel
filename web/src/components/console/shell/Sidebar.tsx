@@ -399,6 +399,7 @@ function RailLink({
     >
       <Icon
         aria-hidden
+        data-nav-icon={item.icon}
         strokeWidth={1.5}
         className={cn(
           "size-4 shrink-0 transition-colors duration-120",
@@ -449,6 +450,7 @@ function RailGroupMenu({
       >
         <Icon
           aria-hidden
+          data-nav-icon={item.icon}
           strokeWidth={1.5}
           className={cn(
             "size-4 shrink-0",
@@ -516,6 +518,7 @@ function RailGroup({
         >
           <Icon
             aria-hidden
+            data-nav-icon={item.icon}
             strokeWidth={1.5}
             className={cn(
               "size-4 shrink-0 transition-colors duration-120",
