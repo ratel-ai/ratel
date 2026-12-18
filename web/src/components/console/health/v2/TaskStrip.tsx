@@ -132,9 +132,9 @@ export function TaskStatusRows({ card }: { card: TaskCompletionCard }) {
   );
 }
 
-/** Normal is silent: a completed task is gray. */
+/** Each status in its own color: green completed, yellow after friction, red not completed. */
 function swatch(filter: TaskCompletionCard["statuses"][number]["filter"]): string {
-  return filter === "completed" ? "bg-mark" : STATUS_COLOR[filter].bg;
+  return STATUS_COLOR[filter].bg;
 }
 
 /** Hallucinations in words: the turns with one and their share, then what kind they were. */
