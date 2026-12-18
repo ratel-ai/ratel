@@ -1,24 +1,105 @@
 @media (prefers-reduced-motion: no-preference) {
-  /* Context: two pages turn over the spine, one after the other. */
-  [data-nav-motion] .nv-book-page-a {
+  /* Context: book flexes open, two pages riffle across with left-cover recoil, text lines index on the right, and a knowledge spark lifts cleanly from the spine. */
+  [data-nav-motion] .nv-book-open-left {
     transform-box: view-box;
-    transform-origin: 12px 12px;
-    animation: nv-book-page-a 2000ms linear infinite;
+    transform-origin: 12px 18px;
+    animation: nv-book-open-left 2200ms linear infinite;
   }
-  [data-nav-motion] .nv-book-page-b {
+  [data-nav-motion] .nv-book-open-right {
     transform-box: view-box;
-    transform-origin: 12px 12px;
-    animation: nv-book-page-b 2000ms linear infinite;
+    transform-origin: 12px 18px;
+    animation: nv-book-open-right 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-book-open-spine {
+    transform-box: view-box;
+    transform-origin: 12px 18px;
+    animation: nv-book-open-spine 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-book-open-page-a {
+    transform-box: view-box;
+    transform-origin: 12px 13px;
+    animation: nv-book-open-page-a 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-book-open-page-b {
+    transform-box: view-box;
+    transform-origin: 12px 13px;
+    animation: nv-book-open-page-b 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-book-open-line-a {
+    stroke-dasharray: 1 1;
+    animation: nv-book-open-line-a 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-book-open-line-b {
+    stroke-dasharray: 1 1;
+    animation: nv-book-open-line-b 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-book-open-spark {
+    transform-box: view-box;
+    transform-origin: 12px 5px;
+    animation: nv-book-open-spark 2200ms linear infinite;
   }
 }
 
-@keyframes nv-book-page-a {
-  0%, 8% { transform: none; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
-  24% { transform: translateY(-0.7px) scaleX(0.04) skewY(-5deg); animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
-  50%, 100% { transform: scaleX(-1); }
+@keyframes nv-book-open-left {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  8% { transform: translateY(0.8px) rotate(-5.5deg); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  21% { transform: translateY(-0.3px) rotate(2.5deg); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  30% { transform: translateY(1px) rotate(-7.5deg); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  38% { transform: translateY(0.1px) rotate(-1.5deg); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  45% { transform: translateY(0.8px) rotate(-5.5deg); animation-timing-function: linear(0, 0.137, 0.437, 0.757, 1.009, 1.157, 1.205, 1.182, 1.122, 1.056, 1.002, 0.97, 0.958, 0.962, 0.974, 0.987, 0.999, 1.006, 1.009, 1.008, 1.006, 1.003, 1, 0.999, 0.998, 0.998, 1); }
+  68%, 100% { transform: none; }
 }
-@keyframes nv-book-page-b {
-  0%, 22% { transform: none; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
-  38% { transform: translateY(-0.7px) scaleX(0.04) skewY(-5deg); animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
-  64%, 100% { transform: scaleX(-1); }
+
+@keyframes nv-book-open-right {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  8% { transform: translateY(0.8px) rotate(5.5deg); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  24% { transform: translateY(-0.6px) rotate(-3.5deg); animation-timing-function: linear(0, 0.088, 0.288, 0.52, 0.734, 0.902, 1.016, 1.081, 1.105, 1.103, 1.084, 1.06, 1.036, 1.016, 1.002, 0.993, 0.989, 0.989, 0.99, 0.993, 0.995, 0.998, 0.999, 1, 1.001, 1.001, 1); }
+  62%, 100% { transform: none; }
+}
+
+@keyframes nv-book-open-spine {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  8% { transform: translateY(0.8px) scaleY(0.95); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  24% { transform: translateY(-0.5px) scaleY(1.03); animation-timing-function: linear(0, 0.088, 0.288, 0.52, 0.734, 0.902, 1.016, 1.081, 1.105, 1.103, 1.084, 1.06, 1.036, 1.016, 1.002, 0.993, 0.989, 0.989, 0.99, 0.993, 0.995, 0.998, 0.999, 1, 1.001, 1.001, 1); }
+  62%, 100% { transform: none; }
+}
+
+@keyframes nv-book-open-page-a {
+  0%, 9% { opacity: 0; transform: translateY(0.8px) rotate(4deg) scaleX(0.98); animation-timing-function: ease-out; }
+  12% { opacity: 1; transform: translateY(-0.3px) scaleX(0.9); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  21% { opacity: 1; transform: translateY(-2.4px) scaleX(0.08) skewY(-12deg); animation-timing-function: linear(0, 0.088, 0.288, 0.52, 0.734, 0.902, 1.016, 1.081, 1.105, 1.103, 1.084, 1.06, 1.036, 1.016, 1.002, 0.993, 0.989, 0.989, 0.99, 0.993, 0.995, 0.998, 0.999, 1, 1.001, 1.001, 1); }
+  34% { opacity: 1; transform: translateY(0.3px) scaleX(-1); animation-timing-function: ease-out; }
+  39%, 100% { opacity: 0; transform: scaleX(-1); }
+}
+
+@keyframes nv-book-open-page-b {
+  0%, 19% { opacity: 0; transform: translateY(0.4px) scaleX(0.96); animation-timing-function: ease-out; }
+  22% { opacity: 1; transform: translateY(-0.3px) scaleX(0.92); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  32% { opacity: 1; transform: translateY(-2.4px) scaleX(0.08) skewY(-12deg); animation-timing-function: linear(0, 0.088, 0.288, 0.52, 0.734, 0.902, 1.016, 1.081, 1.105, 1.103, 1.084, 1.06, 1.036, 1.016, 1.002, 0.993, 0.989, 0.989, 0.99, 0.993, 0.995, 0.998, 0.999, 1, 1.001, 1.001, 1); }
+  46% { opacity: 1; transform: translateY(0.2px) scaleX(-1); animation-timing-function: ease-out; }
+  51%, 100% { opacity: 0; transform: scaleX(-1); }
+}
+
+@keyframes nv-book-open-line-a {
+  0%, 26% { opacity: 0; stroke-dashoffset: 1; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  30% { opacity: 1; stroke-dashoffset: 0.7; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  41% { opacity: 1; stroke-dashoffset: 0; }
+  51% { opacity: 1; stroke-dashoffset: 0; animation-timing-function: ease-in; }
+  61%, 100% { opacity: 0; stroke-dashoffset: 0; }
+}
+
+@keyframes nv-book-open-line-b {
+  0%, 31% { opacity: 0; stroke-dashoffset: 1; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  35% { opacity: 1; stroke-dashoffset: 0.7; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  45% { opacity: 1; stroke-dashoffset: 0; }
+  54% { opacity: 1; stroke-dashoffset: 0; animation-timing-function: ease-in; }
+  64%, 100% { opacity: 0; stroke-dashoffset: 0; }
+}
+
+@keyframes nv-book-open-spark {
+  0%, 34% { opacity: 0; transform: translateY(0.5px) scale(0.35) rotate(0deg); animation-timing-function: linear(0, 0.124, 0.41, 0.737, 1.015, 1.196, 1.271, 1.258, 1.189, 1.1, 1.017, 0.958, 0.929, 0.926, 0.941, 0.965, 0.989, 1.007, 1.018, 1.021, 1.018, 1.012, 1.005, 0.999, 0.996, 0.994, 1); }
+  39% { opacity: 1; transform: translateY(-3.2px) scale(1.02) rotate(32deg); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  48% { opacity: 1; transform: translateY(-4.7px) scale(1.06) rotate(45deg); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  57% { opacity: 1; transform: translateY(-5.4px) scale(0.92) rotate(65deg); animation-timing-function: ease-in; }
+  66%, 100% { opacity: 0; transform: translateY(-6.6px) scale(0.25) rotate(90deg); }
 }
