@@ -177,7 +177,7 @@ test("the page's task card keeps the tasks line, the status rows and See more de
 
 test("Task details shows the numbers, the status rows, the days, the intents, then Root cause analysis", async () => {
   const { title, content } = panel();
-  assert.equal(title, "Task details");
+  assert.equal(title, "Details of tasks");
   const html = await stream(content);
   const parts = [...html.matchAll(/data-task-details-part="([\w-]+)"/g)].map((match) => match[1]);
   assert.deepEqual(parts, ["numbers", "statuses", "economics", "root-causes"]);
@@ -218,7 +218,7 @@ test("the panel's numbers put success rate and cost per successful task first", 
 test("the intent table scrolls in its own short box, under a header that stays, and each column sorts", () => {
   const rows = economicsIntentRows(PROJECT, REPORT, 7);
   const html = render(createElement(IntentTable, { rows }));
-  assert.match(INTENT_BOX, /max-h-60/);
+  assert.match(INTENT_BOX, /max-h-44/);
   assert.match(INTENT_BOX, /overflow-y-auto/);
   assert.match(html, new RegExp(`class="${INTENT_BOX}" data-economics-intents=""`));
   assert.match(html, /<th[^>]*class="sticky top-0/);

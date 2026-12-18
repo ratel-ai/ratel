@@ -235,8 +235,9 @@ function DayChart({
 const ROW_LINK =
   "rounded-sm underline-offset-4 outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus";
 
-/** About five rows tall: the table scrolls in its own box, under a header that stays. */
-export const INTENT_BOX = "max-h-60 overflow-y-auto overscroll-contain rounded-lg";
+/** About four rows tall, framed: the table scrolls in its own box, under a header that stays. */
+export const INTENT_BOX =
+  "max-h-44 overflow-y-auto overscroll-contain rounded-lg border border-line";
 
 /** Each column sorts both ways: a click on its header, then another, turns the order around. */
 export function IntentTable({ rows }: { rows: readonly EconomicsIntentRow[] }) {

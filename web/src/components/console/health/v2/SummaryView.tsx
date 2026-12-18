@@ -260,7 +260,7 @@ export function SummaryView({
 }
 
 /** The panel "See more details" opens. */
-export const TASK_DETAILS_TITLE = "Task details";
+export const TASK_DETAILS_TITLE = "Details of tasks";
 
 /** Before a reading: the state block where the reading would be. */
 function NotReady({

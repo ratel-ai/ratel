@@ -73,7 +73,7 @@ export function RootCausesHost({
   turn: PanelTurn | null;
   /** The parameter of the host page's own panel. */
   otherParam: string;
-  /** The panel's name on its list: "Task details" on Agent health. */
+  /** The panel's name on its list: "Details of tasks" on Agent health. */
   title?: string;
   /** Close on a click on the page outside it (Escape always closes it). */
   closeOnOutsideClick?: boolean;
