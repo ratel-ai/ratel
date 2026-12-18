@@ -1,38 +1,73 @@
 @media (prefers-reduced-motion: no-preference) {
-  /* Intents: the moons wind back, then swing half way round, shrinking as they fly. */
+  /* Intents: scattered prompts dive into the central topic core, trigger a classification pulse, then sling around to swap orbits. */
   [data-nav-motion] .nv-orbit-ring {
     transform-box: view-box;
     transform-origin: 12px 12px;
-    animation: nv-orbit-ring 2000ms linear infinite;
+    animation: nv-orbit-arcs 2100ms linear infinite;
   }
-  [data-nav-motion] .nv-orbit-moon {
+  [data-nav-motion] .nv-orbit-ripple {
     transform-box: view-box;
     transform-origin: 12px 12px;
-    animation: nv-orbit-moon 2000ms linear infinite;
+    animation: nv-orbit-ripple 2100ms linear infinite;
   }
   [data-nav-motion] .nv-orbit-core {
     transform-box: view-box;
     transform-origin: 12px 12px;
-    animation: nv-orbit-core 2000ms linear infinite;
+    animation: nv-orbit-center 2100ms linear infinite;
+  }
+  [data-nav-motion] .nv-orbit-spark {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-orbit-spark 2100ms linear infinite;
+  }
+  [data-nav-motion] .nv-orbit-moon-a {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-orbit-moon-a 2100ms linear infinite;
+  }
+  [data-nav-motion] .nv-orbit-moon-b {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-orbit-moon-b 2100ms linear infinite;
   }
 }
 
-@keyframes nv-orbit-ring {
+@keyframes nv-orbit-arcs {
   0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  12% { transform: rotate(-16deg); animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
-  64%, 100% { transform: rotate(180deg); }
+  15% { transform: rotate(-18deg) scale(0.9); animation-timing-function: linear(0, 0.135, 0.423, 0.727, 0.965, 1.107, 1.161, 1.151, 1.109, 1.058, 1.015, 0.988, 0.975, 0.974, 0.98, 0.988, 0.996, 1.001, 1.004, 1.004, 1.004, 1.002, 1.001, 1, 0.999, 0.999, 1); }
+  60%, 100% { transform: rotate(180deg) scale(1); }
 }
-@keyframes nv-orbit-moon {
-  0% { transform: none; r: 2px; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  12% { transform: rotate(-16deg); animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
-  64%, 100% { transform: rotate(180deg); }
-  0%, 12% { r: 2px; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  30% { r: 1.1px; animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
-  64%, 100% { r: 2px; }
-}
-@keyframes nv-orbit-core {
+
+@keyframes nv-orbit-center {
   0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  12% { transform: scale(0.72); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  30% { transform: scale(1.18); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
-  60%, 100% { transform: none; }
+  14% { transform: scale(0.76); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  25% { transform: scale(1.28); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  58%, 100% { transform: none; }
+}
+
+@keyframes nv-orbit-spark {
+  0%, 15% { opacity: 0; transform: scale(0.25); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  22% { opacity: 1; transform: scale(1.15); animation-timing-function: ease-in-out; }
+  38% { opacity: 0.92; transform: scale(0.92); animation-timing-function: ease-in; }
+  48%, 100% { opacity: 0; transform: scale(0.25); }
+}
+
+@keyframes nv-orbit-ripple {
+  0%, 18% { opacity: 0; transform: scale(0.85); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  25% { opacity: 0.82; transform: scale(1.55); animation-timing-function: ease-out; }
+  48%, 100% { opacity: 0; transform: scale(2.8); }
+}
+
+@keyframes nv-orbit-moon-a {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  14% { transform: rotate(-22deg) scale(0.66); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  31% { transform: rotate(96deg) scale(1.1); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: rotate(180deg) scale(1); }
+}
+
+@keyframes nv-orbit-moon-b {
+  0%, 3% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  18% { transform: rotate(-18deg) scale(0.66); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  36% { transform: rotate(88deg) scale(1.1); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  66%, 100% { transform: rotate(180deg) scale(1); }
 }

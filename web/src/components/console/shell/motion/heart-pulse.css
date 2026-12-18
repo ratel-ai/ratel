@@ -1,43 +1,90 @@
 @media (prefers-reduced-motion: no-preference) {
-  /* Agent health: lub-dub with an echo, while a monitor sweep runs along the pulse line. */
-  [data-nav-motion] .nv-heart {
+  /* Agent health: a live ECG phosphor blip sweeps across the pulse line, redrawing the trace and firing a synchronized lub-dub beat at the R-peak with a warm inner flash and pulse wave. */
+  [data-nav-motion] .nv-heart-body {
     transform-box: view-box;
     transform-origin: 12px 13px;
-    animation: nv-heart 1600ms linear infinite;
+    animation: nv-heart-body 2200ms linear infinite;
   }
-  [data-nav-motion] .nv-heart-line {
+  [data-nav-motion] .nv-heart-fill {
     transform-box: view-box;
     transform-origin: 12px 13px;
-    animation: nv-heart-line 1600ms linear infinite;
+    animation: nv-heart-fill 2200ms linear infinite;
   }
-  [data-nav-motion] .nv-heart-echo {
+  [data-nav-motion] .nv-heart-ring {
     transform-box: view-box;
     transform-origin: 12px 13px;
-    animation: nv-heart-echo 1600ms linear infinite;
+    animation: nv-heart-ring 2200ms linear infinite;
   }
-  .nv-heart-line {
-    stroke-dasharray: 1 0.25;
+  [data-nav-motion] .nv-heart-base-line {
+    transform-box: view-box;
+    transform-origin: 12px 13px;
+    animation: nv-heart-base-line 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-heart-live-line {
+    transform-box: view-box;
+    transform-origin: 12px 13px;
+    stroke-dasharray: 1 1;
+    animation: nv-heart-live-line 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-heart-blip {
+    offset-path: path("M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27");
+    offset-rotate: 0deg;
+    animation: nv-heart-blip 2200ms linear infinite;
   }
 }
 
-@keyframes nv-heart {
-  0% { transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  8% { transform: scale(1.17); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  17% { transform: scale(0.94); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  26% { transform: scale(1.11); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
-  62%, 100% { transform: none; }
+/* ECG sweep runs 6% -> 48% (42% span): Q-dip at 24%, R-peak at 35%, exit at 48%. */
+@keyframes nv-heart-body {
+  0%, 22% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  28% { transform: scale(0.93, 0.95); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  35% { transform: scale(1.16, 1.12); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  41% { transform: scale(0.94, 0.96); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  47% { transform: scale(1.09, 1.06); animation-timing-function: linear(0, 0.154, 0.481, 0.815, 1.059, 1.183, 1.202, 1.157, 1.086, 1.021, 0.978, 0.959, 0.96, 0.972, 0.986, 0.999, 1.006, 1.009, 1.008, 1.005, 1.002, 1, 0.999, 0.998, 0.999, 0.999, 1); }
+  68%, 100% { transform: none; }
 }
-@keyframes nv-heart-line {
-  0% { transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  8% { transform: scale(1.17); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  17% { transform: scale(0.94); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  26% { transform: scale(1.11); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
-  62%, 100% { transform: none; }
-  0%, 4% { stroke-dashoffset: 1.25; animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1); }
-  58%, 100% { stroke-dashoffset: 0; }
+
+@keyframes nv-heart-fill {
+  0%, 27% { opacity: 0; transform: scale(0.94); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  35% { opacity: 0.3; transform: scale(1.14, 1.1); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  41% { opacity: 0.08; transform: scale(0.95); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  47% { opacity: 0.18; transform: scale(1.08, 1.05); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  62%, 100% { opacity: 0; transform: none; }
 }
-@keyframes nv-heart-echo {
-  0%, 6% { opacity: 0; transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  9% { opacity: 0.6; transform: scale(1.08); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  44%, 100% { opacity: 0; transform: scale(1.55); }
+
+@keyframes nv-heart-ring {
+  0%, 32% { opacity: 0; transform: scale(1); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  36% { opacity: 0.68; transform: scale(1.1); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  62%, 100% { opacity: 0; transform: scale(1.48); }
+}
+
+@keyframes nv-heart-base-line {
+  0% { opacity: 1; transform: none; }
+  6% { opacity: 0.24; transform: none; }
+  22% { opacity: 0.24; transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  28% { opacity: 0.24; transform: scale(0.93, 0.95); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  35% { opacity: 0.24; transform: scale(1.16, 1.12); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  41% { opacity: 0.24; transform: scale(0.94, 0.96); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  47% { opacity: 0.24; transform: scale(1.09, 1.06); animation-timing-function: linear(0, 0.154, 0.481, 0.815, 1.059, 1.183, 1.202, 1.157, 1.086, 1.021, 0.978, 0.959, 0.96, 0.972, 0.986, 0.999, 1.006, 1.009, 1.008, 1.005, 1.002, 1, 0.999, 0.998, 0.999, 0.999, 1); }
+  50% { opacity: 0.24; transform: scale(1.02, 1.01); }
+  52%, 100% { opacity: 1; transform: none; }
+}
+
+@keyframes nv-heart-live-line {
+  0%, 4% { opacity: 0; stroke-dashoffset: 1; transform: none; }
+  6% { opacity: 1; stroke-dashoffset: 1; transform: none; animation-timing-function: linear; }
+  22% { opacity: 1; stroke-dashoffset: 0.619; transform: none; animation-timing-function: linear; }
+  28% { opacity: 1; stroke-dashoffset: 0.476; transform: scale(0.93, 0.95); animation-timing-function: linear; }
+  35% { opacity: 1; stroke-dashoffset: 0.31; transform: scale(1.16, 1.12); animation-timing-function: linear; }
+  41% { opacity: 1; stroke-dashoffset: 0.167; transform: scale(0.94, 0.96); animation-timing-function: linear; }
+  47% { opacity: 1; stroke-dashoffset: 0.024; transform: scale(1.09, 1.06); animation-timing-function: linear; }
+  48% { opacity: 1; stroke-dashoffset: 0; transform: scale(1.07, 1.05); }
+  52%, 100% { opacity: 0; stroke-dashoffset: 0; transform: none; }
+}
+
+@keyframes nv-heart-blip {
+  0%, 4% { opacity: 0; offset-distance: 0%; transform: scale(0.45); }
+  7% { opacity: 1; offset-distance: 2.4%; transform: scale(1); animation-timing-function: linear; }
+  35% { opacity: 1; offset-distance: 69%; transform: scale(1.3); animation-timing-function: linear; }
+  48% { opacity: 1; offset-distance: 100%; transform: scale(0.95); }
+  53%, 100% { opacity: 0; offset-distance: 100%; transform: scale(0.35); }
 }
