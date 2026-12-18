@@ -84,7 +84,6 @@ import {
 } from "@/lib/synthesis/traces/view";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";
 import { agentHealthEnabled } from "@/lib/views/health/agent-health-flag";
-import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { loadTurnTaskOutcome, type TurnTaskOutcome } from "@/lib/views/traces/task-outcome";
 import { loadTurnDetail, type TurnDetail } from "@/lib/views/traces/turn-detail";
 
