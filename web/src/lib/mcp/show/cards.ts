@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { and, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import type { ShownBlock } from "@/lib/mcp/show/blocks";
@@ -7,6 +8,10 @@ import type { getDb } from "@/lib/platform/db/client";
 /**
  * The cards that `show` drew, in Postgres (schema.ts): the server keeps no session and runs as
  * several tasks, so the panel's reads and the model's calls meet here.
+ *
+ * A card belongs to its caller and its chat: the token that the chat's first show named, which the
+ * model passes back (newChatToken). No chat id comes from the host, so this is how a show in one
+ * chat never lands in another chat's panel.
  *
  * A card is pinned while its view, in the side panel, reads it: each read moves `pinned_until` a
  * moment ahead, and a read from the chat clears it. A panel that stopped reading (its chat closed)
@@ -39,14 +44,19 @@ export type ShowCardContent = Pick<ShowCard, "title" | "blocks" | "lines">;
 
 /** The cards of one caller (`cardOwner`): no call reaches another caller's. */
 export interface ShowCards {
-  open(owner: string, projectId: string, content: ShowCardContent): Promise<ShowCard>;
+  open(owner: string, chat: string, projectId: string, content: ShowCardContent): Promise<ShowCard>;
   get(owner: string, id: string): Promise<ShowCard | null>;
   /** New content, as the card's next version. */
   set(owner: string, id: string, content: ShowCardContent): Promise<ShowCard | null>;
   /** A read by the card's view, shown where `shownAs` says: pinned in the panel, or not. */
   shown(owner: string, id: string, shownAs: ShownAs): Promise<void>;
-  /** The card pinned in the side panel now: the latest pinned, or none. */
-  pinned(owner: string): Promise<ShowCard | null>;
+  /** The card of this chat pinned in the side panel now: the latest pinned, or none. */
+  pinned(owner: string, chat: string): Promise<ShowCard | null>;
+}
+
+/** A chat's token, named by its first show: `c_` and 8 hex. */
+export function newChatToken(): string {
+  return `c_${randomBytes(4).toString("hex")}`;
 }
 
 /** Whose cards a call reaches: the person, or the project for a project's own key. */
@@ -73,13 +83,13 @@ export function showCardsIn(db: ShowCardsDb, now: () => number = Date.now): Show
   const mine = (owner: string, id: string) =>
     and(eq(mcpShowCards.owner, owner), eq(mcpShowCards.id, id));
   return {
-    async open(owner, projectId, content) {
+    async open(owner, chat, projectId, content) {
       await db
         .delete(mcpShowCards)
         .where(and(eq(mcpShowCards.owner, owner), lt(mcpShowCards.updatedAt, at(-CARD_KEPT_MS))));
       const [card] = await db
         .insert(mcpShowCards)
-        .values({ owner, projectId, ...content, updatedAt: at() })
+        .values({ owner, chat, projectId, ...content, updatedAt: at() })
         .returning(columns);
       return card;
     },
@@ -116,11 +126,17 @@ export function showCardsIn(db: ShowCardsDb, now: () => number = Date.now): Show
           ),
         );
     },
-    async pinned(owner) {
+    async pinned(owner, chat) {
       const [card] = await db
         .select(columns)
         .from(mcpShowCards)
-        .where(and(eq(mcpShowCards.owner, owner), gt(mcpShowCards.pinnedUntil, at())))
+        .where(
+          and(
+            eq(mcpShowCards.owner, owner),
+            eq(mcpShowCards.chat, chat),
+            gt(mcpShowCards.pinnedUntil, at()),
+          ),
+        )
         .orderBy(desc(mcpShowCards.pinnedUntil))
         .limit(1);
       return card ?? null;

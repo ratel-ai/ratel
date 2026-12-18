@@ -1,6 +1,7 @@
 CREATE TABLE "mcp_show_cards" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"owner" text NOT NULL,
+	"chat" text NOT NULL,
 	"project_id" uuid NOT NULL,
 	"version" integer DEFAULT 1 NOT NULL,
 	"title" text,

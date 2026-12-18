@@ -15,7 +15,21 @@ import { SHOWN_AS, type ShowCard } from "@/lib/mcp/show/cards";
 export const STAGE_GET_TOOL = "stage_get";
 export const UPDATE_PINNED_TOOL = "update_pinned_card";
 export const UPDATE_PINNED_TITLE = "Update the pinned card";
-export const UPDATE_PINNED_DESCRIPTION = `Changes the Ratel card the person pinned in the side panel, with the same blocks as show, and draws nothing in the chat. Use it while a card is pinned (show's result says so). With nothing pinned it refuses: call show.`;
+export const UPDATE_PINNED_DESCRIPTION = `Changes the Ratel card the person pinned in the side panel, with the same blocks as show and this chat's token, and draws nothing in the chat. Use it while a card is pinned (show's result says so). With nothing pinned it refuses: call show.`;
+
+/** show's and update_pinned_card's chat token: show names it, and each later call passes it. */
+export const chatParam = z
+  .string()
+  .regex(/^c_[0-9a-f]{8}$/)
+  .optional()
+  .describe(
+    "This chat's token, from the result of its first show. Leave it out only on the first show of a chat.",
+  );
+
+/** The line each show result ends with: the chat's token, to pass back. */
+export function chatTokenText(chat: string): string {
+  return `In this chat, pass chat: "${chat}" to every later show and update_pinned_card.`;
+}
 
 export const STAGE_GET_TITLE = "Read the pinned card";
 export const STAGE_GET_DESCRIPTION = `Only the pinned card's view calls this: the card's current blocks, when its version moved past since.`;
@@ -51,7 +65,7 @@ export function stagePinnedText(stage: ShowCard): string {
   return [
     `The person has a Ratel card pinned in the side panel, and this went there. The panel now shows${stage.title ? ` "${stage.title}"` : ""}: ${panelShows(stage.blocks)}. Explain what it means in a few lines; do not write out what the panel shows. In short:`,
     ...stage.lines.map((line) => `- ${line}`),
-    `While it stays pinned, change it with update_pinned_card (same blocks), which draws nothing in the chat. When a later question is about what the panel already shows, answer from it in a line.`,
+    `While it stays pinned, change it with update_pinned_card (same blocks and chat token), which draws nothing in the chat. When a later question is about what the panel already shows, answer from it in a line.`,
   ].join("\n");
 }
 

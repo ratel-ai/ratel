@@ -1,5 +1,5 @@
 {
-  "id": "ed8f4d61-46d5-4c85-93df-d5039b41e181",
+  "id": "2de5393f-669b-4dd2-9e06-06461e06c423",
   "prevId": "1342b649-8b40-4832-abd2-a7c6c6f0903d",
   "version": "7",
   "dialect": "postgresql",
@@ -7620,6 +7620,12 @@
         },
         "owner": {
           "name": "owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chat": {
+          "name": "chat",
           "type": "text",
           "primaryKey": false,
           "notNull": true

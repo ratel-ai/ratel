@@ -246,7 +246,7 @@ test("where show is listed, the instructions name it and a reader show draws poi
   assert.equal(plain.content?.length, 1, "a client without views gets no hint");
 });
 
-test("a pinned card: show and update_pinned_card change it, its panel reads it, and nobody else reaches it", async () => {
+test("a pinned card: show and update_pinned_card in its chat change it, its panel reads it, and no other chat or caller reaches it", async () => {
   const reader = stubbed(registry.get("get_agent_health") as McpOperation);
   const show = { ...stubbed(registry.get("show") as McpOperation), viewsOnly: true };
   const small = buildRegistry([reader, show]);
@@ -271,7 +271,7 @@ test("a pinned card: show and update_pinned_card change it, its panel reads it, 
     result?: {
       isError?: boolean;
       content?: Array<{ text: string }>;
-      structuredContent?: { data?: { changed?: boolean; pinned?: boolean } };
+      structuredContent?: { data?: { changed?: boolean; pinned?: boolean; chat?: string } };
       tools?: Array<{ name: string; _meta?: { ui?: unknown } }>;
       _meta?: Record<string, { pinnedTo?: boolean; stage?: { id: string; version: number } }>;
     };
@@ -297,7 +297,7 @@ test("a pinned card: show and update_pinned_card change it, its panel reads it, 
   };
   const call = (name: string, args: Record<string, unknown>, caller?: McpAuthContext) =>
     ask({ method: "tools/call", params: { name, arguments: args } }, caller);
-  const blocks = { title: "Health", blocks: [{ kind: "health" }] };
+  const health = { title: "Health", blocks: [{ kind: "health" }] };
   const someoneElse: McpAuthContext = { ...auth, projectId: OTHER_PROJECT, apiKeyId: "key-2" };
 
   const initialized = (await ask({
@@ -315,17 +315,23 @@ test("a pinned card: show and update_pinned_card change it, its panel reads it, 
   assert.ok(update, "listed next to show");
   assert.equal(update._meta?.ui, undefined, "bound to no view, so the host draws nothing");
 
+  // The first show of a chat names its chat token; the later calls of that chat pass it.
+  const drawn = await call("show", health);
+  const chat = drawn.structuredContent?.data?.chat ?? "";
+  assert.match(chat, /^c_[0-9a-f]{8}$/);
+  assert.ok(drawn.content?.[0]?.text.includes(`chat: "${chat}"`), "the model reads its token");
+  const blocks = { ...health, chat };
   const unpinned = await call("update_pinned_card", blocks);
   assert.equal(unpinned.isError, true);
   assert.match(unpinned.content?.[0]?.text ?? "", /call show/i);
 
-  // A card in the chat is not pinned: the next show draws a new one.
-  const drawn = await call("show", blocks);
+  // A card in the chat is not pinned: the next show draws a new one, in the same chat.
   const id = drawn._meta?.[VIEW_META_KEY]?.stage?.id ?? "";
   assert.ok(id);
   await call("stage_get", { stageId: id, since: 1, shownAs: "inline" });
   const second = await call("show", blocks);
   assert.notEqual(second._meta?.[VIEW_META_KEY]?.stage?.id, id);
+  assert.equal(second.structuredContent?.data?.chat, chat, "the token stays the chat's");
 
   // Its panel reports it pinned: show and update_pinned_card change it, and the panel reads it.
   const read = await call("stage_get", { stageId: id, since: 1, shownAs: "fullscreen" });
@@ -339,6 +345,14 @@ test("a pinned card: show and update_pinned_card change it, its panel reads it, 
   const latest = await call("stage_get", { stageId: id, since: 2, shownAs: "fullscreen" });
   assert.equal(latest.structuredContent?.data?.changed, true);
   assert.equal(latest._meta?.[VIEW_META_KEY]?.stage?.version, 3);
+
+  // Another chat of the same person, or a call without the token, draws its own card.
+  const elsewhere = await call("show", health);
+  assert.notEqual(elsewhere._meta?.[VIEW_META_KEY]?.stage?.id, id);
+  assert.notEqual(elsewhere.structuredContent?.data?.chat, chat);
+  const otherChat = { ...health, chat: elsewhere.structuredContent?.data?.chat };
+  assert.notEqual((await call("show", otherChat))._meta?.[VIEW_META_KEY]?.pinnedTo, true);
+  assert.equal((await call("update_pinned_card", otherChat)).isError, true);
 
   // Another caller neither reads this card nor writes to it.
   const foreign = await call("stage_get", { stageId: id, shownAs: "fullscreen" }, someoneElse);

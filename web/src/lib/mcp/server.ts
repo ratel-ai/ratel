@@ -12,8 +12,10 @@ import { type DispatchDeps, dispatchOperation } from "@/lib/mcp/dispatch";
 import { McpOperationError } from "@/lib/mcp/errors";
 import type { McpOperation, OperationCall, Registry } from "@/lib/mcp/registry";
 import { blocksParam, resolveShow } from "@/lib/mcp/show/blocks";
-import { cardOwner, type ShowCards } from "@/lib/mcp/show/cards";
+import { cardOwner, newChatToken, type ShowCards } from "@/lib/mcp/show/cards";
 import {
+  chatParam,
+  chatTokenText,
   STAGE_GET_DESCRIPTION,
   STAGE_GET_TITLE,
   STAGE_GET_TOOL,
@@ -75,7 +77,8 @@ export const PIN_INSTRUCTIONS = `The person can pin a card in the side panel. Wh
 changes it instead of drawing a new card, and its result says so; the chat then gets one line that
 points to it. From then on, call update_pinned_card instead: it takes the same blocks, changes the
 pinned card and draws nothing in the chat. When nothing is pinned it refuses: call show. Do not
-write out what the pinned card shows.`;
+write out what the pinned card shows. The first show of a chat names the chat's token: pass that
+same token as chat to every later show and update_pinned_card of the chat.`;
 
 /** The readers show draws, by tool: a tool not bound to its own view points to show. */
 const SHOW_READERS: Record<string, string> = {
@@ -387,6 +390,7 @@ function registerShow(
     projectId: z.string().optional().describe("Default: the project of the credential."),
     title: z.string().max(80).optional().describe("One line above the blocks."),
     blocks: blocksParam,
+    chat: chatParam,
   });
   const projectOf = (given: string | undefined) =>
     given ?? (deps.auth as { projectId?: string }).projectId ?? "";
@@ -404,7 +408,8 @@ function registerShow(
       {
         ok: false,
         error: "not_pinned",
-        message: "No card is pinned in the side panel now. Call show: it draws a card in the chat.",
+        message:
+          "No card of this chat is pinned in the side panel now (pass the chat token that this chat's first show named). Call show: it draws a card in the chat.",
       },
       true,
     );
@@ -430,19 +435,22 @@ function registerShow(
           blocks: outcome.blocks,
           lines: outcome.lines,
         };
-        const pinned = await cards.pinned(owner);
+        // A call without the chat's token is a chat's first: no card of it is pinned yet.
+        const given = parsed.data.chat;
+        const chat = given ?? newChatToken();
+        const pinned = given ? await cards.pinned(owner, given) : null;
         const changed = pinned ? await cards.set(owner, pinned.id, content) : null;
-        const card = changed ?? (await cards.open(owner, projectId, content));
+        const card = changed ?? (await cards.open(owner, chat, projectId, content));
         const toPanel = changed !== null;
+        const text = toPanel ? stagePinnedText(card) : outcome.summary;
         return {
-          content: [
-            { type: "text" as const, text: toPanel ? stagePinnedText(card) : outcome.summary },
-          ],
+          content: [{ type: "text" as const, text: `${text}\n\n${chatTokenText(chat)}` }],
           structuredContent: {
             ok: true,
             data: {
               title: content.title,
               summary: outcome.summary,
+              chat,
               ...(toPanel ? { pinned: true } : {}),
             },
           },
@@ -467,7 +475,7 @@ function registerShow(
       const parsed = params.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const projectId = projectOf(parsed.data.projectId);
-      const pinned = await cards.pinned(owner);
+      const pinned = parsed.data.chat ? await cards.pinned(owner, parsed.data.chat) : null;
       if (!pinned) return notPinned();
       return withBlockErrors(async () => {
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);

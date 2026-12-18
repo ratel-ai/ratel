@@ -6,7 +6,10 @@ import { SHOW_CARD_PINNED_MS, type ShowCard, type ShowCards } from "@/lib/mcp/sh
  * with the same rules, and the demo has no database.
  */
 export function memoryShowCards(now: () => number = Date.now): ShowCards {
-  const cards = new Map<string, ShowCard & { owner: string; pinnedUntil: number | null }>();
+  const cards = new Map<
+    string,
+    ShowCard & { owner: string; chat: string; pinnedUntil: number | null }
+  >();
   const mine = (owner: string, id: string) => {
     const card = cards.get(id);
     return card && card.owner === owner ? card : null;
@@ -21,7 +24,7 @@ export function memoryShowCards(now: () => number = Date.now): ShowCards {
     updatedAt: card.updatedAt,
   });
   return {
-    async open(owner, projectId, content) {
+    async open(owner, chat, projectId, content) {
       const card = {
         id: randomUUID(),
         projectId,
@@ -29,6 +32,7 @@ export function memoryShowCards(now: () => number = Date.now): ShowCards {
         ...content,
         updatedAt: new Date(now()),
         owner,
+        chat,
         pinnedUntil: null,
       };
       cards.set(card.id, card);
@@ -50,9 +54,11 @@ export function memoryShowCards(now: () => number = Date.now): ShowCards {
       const card = mine(owner, id);
       if (card) card.pinnedUntil = shownAs === "inline" ? null : now() + SHOW_CARD_PINNED_MS;
     },
-    async pinned(owner) {
+    async pinned(owner, chat) {
       const pinned = [...cards.values()]
-        .filter((card) => card.owner === owner && (card.pinnedUntil ?? 0) > now())
+        .filter(
+          (card) => card.owner === owner && card.chat === chat && (card.pinnedUntil ?? 0) > now(),
+        )
         .sort((a, b) => (b.pinnedUntil ?? 0) - (a.pinnedUntil ?? 0));
       return pinned[0] ? plain(pinned[0]) : null;
     },

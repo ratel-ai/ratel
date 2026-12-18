@@ -4,8 +4,8 @@ import { projects } from "@/lib/platform/projects/schema";
 
 /**
  * The cards that `show` drew (the `mcpApps` flag), so that one the person pinned in the side panel
- * can change with each later answer. A card belongs to its caller (`owner`, cards.ts) and is gone
- * a day after its last change.
+ * can change with each later answer in the same chat. A card belongs to its caller (`owner`,
+ * cards.ts) and its chat, and is gone a day after its last change.
  */
 export const mcpShowCards = pgTable(
   "mcp_show_cards",
@@ -13,6 +13,8 @@ export const mcpShowCards = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     /** The caller: `user:<id>` for a person, `project:<id>` for a project's key. */
     owner: text("owner").notNull(),
+    /** The chat that drew it: the token its first show named, which the model passes back. */
+    chat: text("chat").notNull(),
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),

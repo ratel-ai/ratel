@@ -601,6 +601,8 @@ if (new URLSearchParams(location.search).get("script") === "presets")
 
 let next = 0;
 let pinnedSeen = false;
+// The chat token the first show named, passed back as a model would.
+let chatToken: string | undefined;
 const button = document.getElementById("next") as HTMLButtonElement;
 
 function label(): void {
@@ -614,7 +616,7 @@ button.onclick = async () => {
   label();
   if (!request) return;
   chat.append(el("p", "user", request.user));
-  const args = request.args;
+  const args = chatToken ? { ...request.args, chat: chatToken } : request.args;
   // As a model would: once a show went to the pinned card, update_pinned_card (no card in the
   // chat); when it refuses, nothing is pinned any more, so show again.
   if (pinnedSeen) {
@@ -638,9 +640,9 @@ button.onclick = async () => {
       `${request.tool}(${JSON.stringify(args).slice(0, 140)}…)\n\n${textOf(result)}`,
     ),
   );
-  pinnedSeen =
-    (result.structuredContent as { data?: { pinned?: boolean } } | undefined)?.data?.pinned ===
-    true;
+  const data = (result.structuredContent as { data?: { pinned?: boolean; chat?: string } })?.data;
+  pinnedSeen = data?.pinned === true;
+  chatToken ??= data?.chat;
   if (!result.isError) await mountCard(request, result);
   chat.scrollTop = chat.scrollHeight;
 };
