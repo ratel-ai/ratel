@@ -472,7 +472,13 @@ test("the hallucinations sit under the tasks on their own, with no box: the shar
     html,
     /data-health-hallucination-change="down"[^>]*class="[^"]*text-success|class="[^"]*text-success[^"]*"[^>]*data-health-hallucination-change="down"/,
   );
-  assert.match(html, /<polyline[^>]*stroke-chart-3/);
+  assert.match(html, /<svg[^>]*text-chart-3[^>]*data-health-hallucination-trend=""/);
+  assert.match(html, /<polyline[^>]*stroke="currentColor"/);
+  assert.match(
+    html,
+    /<polygon[^>]*fill="url\(#health-hallucination-trend-fade\)"/,
+    "a fading area under the line",
+  );
   assert.doesNotMatch(html, /data-health-hallucination-ring/, "no ring");
   assert.doesNotMatch(html, /had at least one/);
   assert.doesNotMatch(html, /data-health-hallucination-groups/);

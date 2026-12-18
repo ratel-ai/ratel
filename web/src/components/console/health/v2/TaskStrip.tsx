@@ -203,6 +203,8 @@ function rateChange(
 
 const TREND_W = 120;
 const TREND_H = 32;
+/** One trend per page, so a fixed id is unique. */
+const TREND_FADE = "health-hallucination-trend-fade";
 
 /** The rate by day, oldest first, as a line; a day with no turns is skipped. Its own scale, from 0. */
 function Trend({ rates }: { rates: ReadonlyArray<number | null> }) {
@@ -214,22 +216,35 @@ function Trend({ rates }: { rates: ReadonlyArray<number | null> }) {
     y: TREND_H - (rate / top) * TREND_H,
   }));
   const last = xy[xy.length - 1]!;
+  const first = xy[0]!;
+  const line = xy.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   return (
     <svg
       aria-hidden
       width={TREND_W}
       height={TREND_H}
-      className="shrink-0 overflow-visible"
+      className="shrink-0 overflow-visible text-chart-3"
       data-health-hallucination-trend=""
     >
+      <defs>
+        {/* The area under the line: its color, fading out toward the bottom. */}
+        <linearGradient id={TREND_FADE} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity={0.25} />
+          <stop offset="100%" stopColor="currentColor" stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <polygon
+        points={`${first.x.toFixed(1)},${TREND_H} ${line} ${last.x.toFixed(1)},${TREND_H}`}
+        fill={`url(#${TREND_FADE})`}
+      />
       <polyline
-        points={xy.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}
+        points={line}
         fill="none"
+        stroke="currentColor"
         strokeWidth={1.5}
         strokeLinejoin="round"
-        className="stroke-chart-3"
       />
-      <circle cx={last.x} cy={last.y} r={2.5} className="fill-chart-3" />
+      <circle cx={last.x} cy={last.y} r={2.5} fill="currentColor" />
     </svg>
   );
 }
