@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import type { KafkaJS as Confluent } from "@confluentinc/kafka-javascript";
 import type { Kafka } from "kafkajs";
 import { encodeEnvelope } from "@/lib/ingest/queue/envelope";
 import type { RetryPolicy } from "@/lib/ingest/queue/port/settle";
@@ -18,6 +19,7 @@ import { createKafkaQueue, type KafkaQueue } from "./kafka-queue";
  * Against a real broker: `TEST_KAFKA_BROKERS` (the CI job `kafka-ingest` starts one). Without
  * it, nothing runs here.
  */
+type ConfluentKafka = Confluent.Kafka;
 const brokers = process.env.TEST_KAFKA_BROKERS?.split(",");
 const PARTITIONS = 3;
 const FAST: RetryPolicy = {
@@ -202,6 +204,96 @@ if (!brokers) {
     await queue.close();
     await t.close();
   });
+
+  test("kafka: an idle consumer of the new client passes the stall check", {
+    skip: testKafkaClientKind() !== "confluent" && "the stall check is the new client's",
+  }, async () => {
+    const t = await kafkaHarness(brokers, FAST);
+    const { client } = await testKafkaClients(brokers);
+    if (client.kind !== "confluent") throw new Error("the confluent client");
+    const counted = countingConsumers(client.kafka);
+    const queue = createKafkaQueue(
+      { kind: "confluent", kafka: counted.kafka },
+      {
+        topic: t.topic,
+        topics: async () => [t.topic],
+        groupId: t.groupId,
+        deadLetterTopic: `${t.topic}-dead`,
+        policy: FAST,
+        stallMs: 4_000,
+      },
+    );
+    const seen: string[] = [];
+    const consumer = queue.consume(async ({ id }) => {
+      seen.push(id);
+      return { outcome: "ack" };
+    });
+    const first = envelope(t.projectIds[0]);
+    await queue.publish(first);
+    await until(() => seen.includes(first.id));
+    // Four stall times with nothing to read.
+    await wait(16_000);
+    assert.equal(counted.built(), 1, "the idle consumer is kept");
+    await consumer.stop();
+    await queue.close();
+    await t.close();
+  });
+
+  test("kafka: a consumer of the new client that stops reading in silence is replaced", {
+    skip: testKafkaClientKind() !== "confluent" && "the stall check is the new client's",
+  }, async () => {
+    const t = await kafkaHarness(brokers, FAST);
+    const { client } = await testKafkaClients(brokers);
+    if (client.kind !== "confluent") throw new Error("the confluent client");
+    // The first consumer drops every batch without a word: records wait and nothing is stored.
+    const counted = countingConsumers(client.kafka, (n) => n === 1);
+    const queue = createKafkaQueue(
+      { kind: "confluent", kafka: counted.kafka },
+      {
+        topic: t.topic,
+        topics: async () => [t.topic],
+        groupId: t.groupId,
+        deadLetterTopic: `${t.topic}-dead`,
+        policy: FAST,
+        stallMs: 4_000,
+      },
+    );
+    const seen: string[] = [];
+    const consumer = queue.consume(async ({ id }) => {
+      seen.push(id);
+      return { outcome: "ack" };
+    });
+    const message = envelope(t.projectIds[0]);
+    await queue.publish(message);
+    await until(() => counted.built() === 2, 60_000);
+    await until(() => seen.includes(message.id), 60_000);
+    assert.deepEqual(seen, [message.id]);
+    await consumer.stop();
+    await queue.close();
+    await t.close();
+  });
+}
+
+/**
+ * The new client, counting the consumers it builds. A consumer for which `silent` is true drops
+ * every batch it gets, as a consumer that stopped without an error would.
+ */
+function countingConsumers(real: ConfluentKafka, silent: (n: number) => boolean = () => false) {
+  let built = 0;
+  const kafka = {
+    consumer: (config: Parameters<ConfluentKafka["consumer"]>[0]) => {
+      built += 1;
+      const made = real.consumer(config);
+      if (silent(built)) {
+        // The client's methods read private fields, so each one runs on the client itself.
+        const run = made.run.bind(made);
+        made.run = (options) => run({ ...options, eachBatch: async () => undefined });
+      }
+      return made;
+    },
+    producer: (config: Parameters<ConfluentKafka["producer"]>[0]) => real.producer(config),
+  } as unknown as ConfluentKafka;
+  return { kafka, built: () => built };
 }
 
 type KafkaHarness = QueueHarness & {
@@ -326,3 +418,5 @@ async function until(condition: () => boolean, withinMs = 60_000): Promise<void>
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
