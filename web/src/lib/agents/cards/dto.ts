@@ -54,7 +54,7 @@ export function cardDto(card: CardView, fix: FixCardVisual | null = null): CardD
     visual: card.visual,
     action: card.action,
     threadId: card.threadId,
-    threadHref: agentHref(card.projectId, card.threadId),
+    threadHref: card.threadId ? agentHref(card.projectId, card.threadId) : null,
     findings: card.findings,
     resolution:
       card.resolvedBy && card.resolvedVia && card.resolvedAt
@@ -82,6 +82,7 @@ export function cardDto(card: CardView, fix: FixCardVisual | null = null): CardD
     effects: cardEffects(card),
     fix,
     published: card.status === "resolved" ? publishedOf(card.result) : null,
+    setup: card.setup,
   };
 }
 

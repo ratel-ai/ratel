@@ -1,4 +1,5 @@
 import {
+  flowOfSteps,
   isOnboardingStep,
   ONBOARDING_STEPS,
   type OnboardingFlow,
@@ -126,6 +127,11 @@ export function checklistDone(flow: OnboardingFlow): number {
 export function checklistVisible(flow: OnboardingFlow): boolean {
   if (flow.steps.some((step) => step.id === "traces" && step.state === "todo")) return false;
   return flow.next !== null;
+}
+
+/** The flow as a page shows it that asks for `id` somewhere else: without that step. */
+export function withoutStep(flow: OnboardingFlow, id: OnboardingStepId): OnboardingFlow {
+  return flowOfSteps(flow.steps.filter((step) => step.id !== id));
 }
 
 /**
