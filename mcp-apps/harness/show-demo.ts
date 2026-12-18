@@ -25,8 +25,8 @@ import type { MetricChartKind } from "@/lib/views/dashboards/types";
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { z } from "../../web/node_modules/zod/index.js";
 import { buildView } from "../scripts/build.mjs";
-import { KINDS } from "../views/dashboard/fixtures";
-import healthFixtures from "../views/health/fixtures";
+import { KINDS } from "../views/show/dashboard/fixtures";
+import healthFixtures from "../views/show/health/fixtures";
 import { memoryShowCards } from "./memory-cards";
 
 export const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
@@ -464,7 +464,7 @@ export const operations: McpOperation[] = [
     mutates: false,
     params: loose,
     async execute() {
-      // The health view's fixture: a real reading, so the card draws as on the Agent health page.
+      // The health fixture: a real reading, so the card draws as on the Agent health page.
       const result = healthFixtures["many-issues"]!.result as {
         structuredContent: { data: Record<string, unknown> };
         _meta: Record<string, unknown>;

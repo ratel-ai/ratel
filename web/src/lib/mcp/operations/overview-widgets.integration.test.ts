@@ -30,17 +30,6 @@ import { ANA, dataOf, empty, KEY, OVERVIEW_WIDGETS, refusal, setup } from "./ove
 
 /** The Overview over MCP: one widget alone, and the widgets of a dashboard. */
 
-test("the view gets the page's own data, and only a view does", async () => {
-  const { call } = await setup();
-  const plain = await call("get_overview");
-  assert.ok(plain.ok && plain.view === undefined);
-  const viewed = await call("get_overview", {}, ANA, true);
-  assert.ok(viewed.ok);
-  assert.equal(viewed.view?.kind, "overview");
-  assert.ok(viewed.view);
-  assert.equal((viewed.view.overview as { project: { id: string } }).project.id, PROJECT_ID);
-});
-
 test("one widget: only its data, with the page's numbers, for both ranges", async () => {
   const { call } = await setup();
   for (const range of ["7d", "30d"]) {
@@ -58,7 +47,7 @@ test("one widget: only its data, with the page's numbers, for both ranges", asyn
   }
 });
 
-test("one widget: the loader is asked for it alone, and its view draws it alone", async () => {
+test("one widget: the loader is asked for it alone", async () => {
   const asked: string[][] = [];
   const { call } = await setup({
     loadOverview: async (input) => {
@@ -66,17 +55,11 @@ test("one widget: the loader is asked for it alone, and its view draws it alone"
       return empty(input);
     },
   });
-  for (const widget of OVERVIEW_WIDGETS) {
-    const viewed = await call("get_overview", { widget }, ANA, true);
-    assert.ok(viewed.ok);
-    assert.equal(viewed.view?.widget, widget);
-  }
+  for (const widget of OVERVIEW_WIDGETS) assert.ok((await call("get_overview", { widget })).ok);
   assert.deepEqual(
     asked,
     OVERVIEW_WIDGETS.map((id) => [id]),
   );
-  const page = await call("get_overview", {}, ANA, true);
-  assert.ok(page.ok && page.view && !("widget" in page.view));
 });
 
 test("one widget: a removed one can be asked for alone, also with an API key", async () => {
@@ -117,9 +100,7 @@ test("a later widget has its single-widget read and its place, and no new operat
   };
   type Spend = { spend?: { usd: number } };
   const { call } = await setup({ ...over, offeredWidgets: async () => more });
-  const one = await call("get_overview", { widget: "spend" }, ANA, true);
-  assert.deepEqual(dataOf(one).spend, { usd: 2 });
-  assert.equal(one.ok && one.view?.widget, "spend");
+  assert.deepEqual(dataOf(await call("get_overview", { widget: "spend" })).spend, { usd: 2 });
   assert.deepEqual(dataOf(await call("get_overview")).spend, { usd: 2 });
   const listed = overviewOperations({ ...defaultOverviewDeps, ...over });
   assert.deepEqual(
@@ -131,43 +112,6 @@ test("a later widget has its single-widget read and its place, and no new operat
   // Behind a flag that is off for this project, it is no widget.
   const off = await setup({ ...over, offeredWidgets: async () => WIDGET_CATALOG });
   assert.equal(refusal(await off.call("get_overview", { widget: "spend" }))?.[0], "invalid_params");
-});
-
-test("a change of the layout draws the Overview that it made, and only for a view", async () => {
-  const { call } = await setup();
-  const change = { change: "remove", widget: "topology" };
-  const plain = await call("change_overview_layout", change);
-  assert.ok(plain.ok && plain.view === undefined);
-  const viewed = await call(
-    "change_overview_layout",
-    { change: "add", widget: "topology" },
-    ANA,
-    true,
-  );
-  const page = await call("get_overview", {}, ANA, true);
-  assert.ok(viewed.ok && page.ok);
-  assert.equal(viewed.view?.kind, "overview");
-  assert.deepEqual(viewed.view, page.view);
-});
-
-test("a drawing that fails does not make a saved change look refused", async () => {
-  const { call } = await setup({
-    loadOverview: async () => {
-      throw new Error("statement timeout");
-    },
-  });
-  const result = await call(
-    "change_overview_layout",
-    { change: "remove", widget: "topology" },
-    ANA,
-    true,
-  );
-  assert.ok(result.ok && result.view === undefined);
-  assert.ok(
-    dataOf(result).layout.widgets.some(
-      (w: { id: string; removed: boolean }) => w.id === "topology" && w.removed,
-    ),
-  );
 });
 
 const BOARD_WIDGET = {
@@ -244,26 +188,19 @@ test("a dashboard widget: added, moved and removed as on the web, with the clien
   assert.ok(dataOf(await call("get_overview")).dashboardWidgets.length === 1);
 });
 
-test("a dashboard widget: the page and the widget alone have its numbers, and the view its drawing", async () => {
-  const { call, ref, entry, id } = await withBoard();
+test("a dashboard widget: the page and the widget alone have its numbers", async () => {
+  const { call, ref, id } = await withBoard();
   await call("change_overview_layout", { change: "add", ...ref });
   for (const range of ["7d", "30d"]) {
-    const viewed = await call("get_overview", { range }, ANA, true);
-    const [widget] = dataOf(viewed).dashboardWidgets;
+    const [widget] = dataOf(await call("get_overview", { range })).dashboardWidgets;
     assert.equal(widget.name, "Runs");
     assert.equal(widget.dashboard, "Board");
     assert.equal(widget.href, `/project/${PROJECT_ID}/dashboards/${id}`);
     assert.equal(widget.result.kind, "sql");
     assert.equal(typeof widget.summary, "string");
-    assert.ok(viewed.ok && viewed.view);
-    const { dashboards } = viewed.view.overview as {
-      dashboards: Record<string, { kind: string }>;
-    };
-    assert.equal(dashboards[entry].kind, "widget");
-    const one = await call("get_overview", { ...ref, range }, ANA, true);
+    const one = await call("get_overview", { ...ref, range });
     assert.deepEqual(dataOf(one).dashboardWidgets, [widget]);
     assert.ok(!("metrics" in dataOf(one)) && !("layout" in dataOf(one)));
-    assert.equal(one.ok && one.view?.widget, entry);
   }
   // Alone it needs no place on the Overview, also for an API key.
   await call("change_overview_layout", { change: "remove", ...ref });

@@ -50,8 +50,8 @@ import { type RatelView, useRatelView } from "../../shell/bridge";
 import { mountView } from "../../shell/mount";
 import type { ToolSuccess } from "../../shell/state";
 import { ERROR_TITLES } from "../../shell/view-frame";
-import { Dashboard } from "../dashboard/dashboard";
 import view from "./bindings";
+import { Dashboard } from "./dashboard/dashboard";
 import { matchUnits, placesOf, type UnitId } from "./morph";
 
 type Unit = MetricUnit | "text";

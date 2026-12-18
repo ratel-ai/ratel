@@ -214,8 +214,7 @@ export function RatelViewProvider({
   useEffect(() => applyTheme(state.theme), [state.theme]);
 
   // The host actions depend on the connection and the project alone, so a view's
-  // effects keyed on them (the replay's step content loader, its model context)
-  // do not re-run when the display mode or the tool state changes.
+  // effects keyed on them do not re-run when the display mode or the tool state changes.
   const projectId = inputProject(state.input);
   const actions = useMemo(
     () => ({

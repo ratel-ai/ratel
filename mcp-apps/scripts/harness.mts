@@ -1,5 +1,5 @@
 /**
- * The MCP Apps dev harness: any view, with any of its fixtures, in light and
+ * The MCP Apps dev harness: the show view, with any of its fixtures, in light and
  * dark side by side, hosted by ext-apps' AppBridge. No server, no MCP host.
  *
  *   pnpm --filter @ratel/mcp-apps dev   http://localhost:4180
@@ -181,10 +181,7 @@ async function stagePage(theme: "light" | "dark", inlineOnly: boolean): Promise<
 <script>${script}</script></body></html>`;
 }
 
-/**
- * PROTOTYPE (show): the start page lists only show's blocks. The other views stay reachable at
- * /view/<name>, while their tools still bind them, but are not listed.
- */
+/** The start page: show's scripted chats and its fixtures. */
 async function indexPage(): Promise<string> {
   const fixtures = Object.keys(await fixturesFor("show"));
   const links = fixtures.map((name) => `<li><a href="/view/show?fixture=${encodeURIComponent(name)}">${escape(name)}</a></li>`).join("");

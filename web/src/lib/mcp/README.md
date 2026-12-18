@@ -123,7 +123,8 @@ A secret is named, never valued: no result carries a value.
 The parity rule is in the repository's `AGENTS.md`. Declare the operation with `defineOperation` and
 list it in `operations/index.ts`, `stages.ts` and `operations/contract.test.ts`. Map the console
 action it stands for in `operations/monitoring/parity.ts`. Regenerate the tool list with
-`UPDATE_MCP_TOOLS_FIXTURE=1` on `route-handler.test.ts`. Bind it to a view in `mcp-apps/views/`.
+`UPDATE_MCP_TOOLS_FIXTURE=1` on `route-handler.test.ts`. A figure the person looks at is a block of
+`show` (`show/blocks.ts`).
 
 ## Owned files
 
@@ -147,13 +148,12 @@ Notes on the files marked owned above, and a few others.
 - `operations/agents.ts` and `operations/mcp-servers.ts`: no gate. The four tools are on for
   every project, as their pages are.
 - `operations/overview.ts`: `get_overview` and `change_overview_layout`, the
-  Overview and its layout through the web's own loader and action. `get_overview` with `widget` reads and draws one widget alone, with only its own reads, also when the person removed it.
+  Overview and its layout through the web's own loader and action. `get_overview` with `widget` reads one widget alone, with only its own reads, also when the person removed it.
   A dashboard widget is named by `dashboardId` and `widgetId` in place of `widget`, in both operations:
   `dashboardWidgets` has the numbers as `query_monitoring` gives them, or why there are none. A new
   widget needs an entry in `WIDGET_DATA` and no operation. `list_overview_changes`,
   `undo_overview_change` and `restore_overview_layout` are the web's History, Undo and Restore; the
-  last two need the revision that the agent read, and answer `conflict` (`stale`) on another one. All
-  draw the overview view. An API key reads the default layout, cannot change one and has no history.
+  last two need the revision that the agent read, and answer `conflict` (`stale`) on another one. An API key reads the default layout, cannot change one and has no history.
 - `apps/flag.ts`, `apps/apps.test.ts`, `apps/README.md`, `route-handler.apps.test.ts` and
   `__fixtures__/flag-off-protocol.json`: MCP Apps are one switch for the deployment,
   `mcpApps`, with no lookup per project key or person. The fixture is captured from

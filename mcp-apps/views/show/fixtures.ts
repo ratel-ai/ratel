@@ -15,7 +15,7 @@ import {
 import type { MetricChartKind } from "@/lib/views/dashboards/types";
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";
-import healthFixtures from "../health/fixtures";
+import healthFixtures from "./health/fixtures";
 
 const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
 const DAY = 86_400_000;
@@ -366,7 +366,7 @@ const dashboardCard = card(
 
 // ------------------------------------------------------------ the tallest card the rules allow
 
-// The health view's own reading, so the card is the console's Health score card.
+// A real health reading, so the card is the console's Health score card.
 const reading = (healthFixtures["many-issues"]!.result as { _meta: Record<string, unknown> })._meta[
   VIEW_META_KEY
 ] as {

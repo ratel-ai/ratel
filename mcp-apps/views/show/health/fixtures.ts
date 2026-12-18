@@ -8,7 +8,7 @@ import {
 } from "@/lib/readings/trace-signals/health-score";
 import type { SignalKind } from "@/lib/readings/trace-signals/view";
 import type { RunStepView } from "@/lib/views/run-steps/step-view";
-import { errorResult, okResult, type ViewFixtures } from "../../shell/types";
+import { errorResult, okResult, type ViewFixtures } from "../../../shell/types";
 
 /**
  * The health card's scenarios: get_agent_health as the tool returns it with

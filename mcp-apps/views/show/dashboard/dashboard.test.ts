@@ -4,8 +4,8 @@ import { test } from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WIDGET_KINDS } from "@/lib/views/dashboards/types";
-import { readToolResult } from "../../shell/state";
-import type { ViewFixture } from "../../shell/types";
+import { readToolResult } from "../../../shell/state";
+import type { ViewFixture } from "../../../shell/types";
 import fixtures, { KINDS } from "./fixtures";
 import { readDashboard, readText } from "./model";
 
@@ -27,7 +27,7 @@ const SAYS: Readonly<Record<string, RegExp>> = {
   sql: /model[\s\S]*calls[\s\S]*cost[\s\S]*claude-sonnet-5-5[\s\S]*228[\s\S]*1\.525/,
 };
 
-test("the dashboard view renders a widget of each kind a widget can hold", () => {
+test("a dashboard renders a widget of each kind a widget can hold", () => {
   assert.deepEqual(
     [...new Set(Object.values(KINDS).map(({ widget }) => widget?.query.kind))].sort(),
     [...WIDGET_KINDS].sort(),
@@ -108,12 +108,12 @@ test("a host that passed the text only gets each widget in one line", () => {
 test("clusters are a table with a link to the console, and the map is not in the bundle", () => {
   const html = render(fixtures.get_dashboard);
   assert.match(html, /\/project\/[\w-]+\/intents\/map/);
-  const built = readFileSync(new URL("../../dist/dashboard.html", import.meta.url), "utf8");
+  const built = readFileSync(new URL("../../../dist/show.html", import.meta.url), "utf8");
   assert.doesNotMatch(built, /"data-asks-pack":/);
 });
 
 test("the built view parses nothing: zod is not in it", () => {
-  const html = readFileSync(new URL("../../dist/dashboard.html", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../../../dist/show.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /ZodError|_zod/);
 });
 

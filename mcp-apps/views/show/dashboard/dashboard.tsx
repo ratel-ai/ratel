@@ -7,7 +7,7 @@ import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import { GRID_GAP_PX, GRID_ROW_PX } from "@/lib/console/grid/layout";
 import type { DashboardClusters } from "@/lib/views/dashboards/clusters";
 import { inReadingOrder } from "@/lib/views/dashboards/layout";
-import type { ToolSuccess } from "../../shell/state";
+import type { ToolSuccess } from "../../../shell/state";
 import { ClustersTable } from "./clusters-table";
 import { GroupsTable, type ViewGroups } from "./groups-table";
 import {

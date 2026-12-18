@@ -8,7 +8,7 @@ import { Orbit } from "lucide-react";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
 import type { DashboardClusters } from "@/lib/views/dashboards/clusters";
 import { intentsMapHref } from "@/lib/views/dashboards/links";
-import Link from "../../shell/shims/next-link";
+import Link from "../../../shell/shims/next-link";
 
 export function ClustersTable({
   projectId,

@@ -90,7 +90,8 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   compare_traces: "monitor",
   get_turn: "monitor",
   get_session: "monitor",
-  get_session_step_content: null,
+  // App-only: the view reads a map's shapes through it.
+  get_map_shapes: null,
   change_overview_layout: null,
   undo_overview_change: null,
   restore_overview_layout: null,

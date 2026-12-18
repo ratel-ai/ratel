@@ -455,21 +455,6 @@ test("the real gate reads mcpApps: on lists the views, unset serves main's serve
   assert.deepEqual((await call(flagOff, "resources/list")).body, pinned.resourcesList);
 });
 
-test("flag on: the replay's step content tool is listed for the views only; flag off it is not there", async () => {
-  const on = (await call(flagOn, "tools/list")).body.result.tools as Array<{
-    name: string;
-    _meta?: Record<string, unknown>;
-  }>;
-  assert.deepEqual(on.find((tool) => tool.name === "get_session_step_content")?._meta, {
-    ui: { visibility: ["app"] },
-  });
-  const off = (await call(flagOff, "tools/list")).body.result.tools as Array<{ name: string }>;
-  assert.equal(
-    off.some((tool) => tool.name === "get_session_step_content"),
-    false,
-  );
-});
-
 test("show is there only with mcpApps on, for a client that shows views", async () => {
   // The catalog binds show as the built views do; the gate is the real one, through deps.
   const withShow = buildMcpAppCatalog(

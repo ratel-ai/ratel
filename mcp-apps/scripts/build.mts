@@ -47,8 +47,7 @@ export function isServerActionModule(source: string): boolean {
 
 /**
  * A server action module as a view sees it: each exported function rejects.
- * A console component may import an action as its default (the replay's step
- * inspector does, components/session-chat/step-content.ts); the view provides
+ * A console component may import an action as its default; the view provides
  * its own through tools/call, and the action's server code (the database, auth)
  * never reaches the bundle.
  */
@@ -72,14 +71,9 @@ const serverActions: Plugin = {
   },
 };
 
-/**
- * Console components a view never renders, swapped for a shim that keeps their
- * code out of the bundle: the replay's What if… (a view passes no `whatIf`).
- */
+/** Console components a view never renders, swapped for a shim that keeps their code out of the bundle. */
 const CONSOLE_ONLY: Readonly<Record<string, string>> = {
-  // Owned (ADR-0004): the panel lands in components/console here.
-  [path.join(WEB_SRC, "components", "console", "session-replay", "WhatIfPanel")]: path.join(SHELL, "shims", "what-if-panel.tsx"),
-  // Owned (ADR-0004): the dashboard view's clusters are a table.
+  // Owned (ADR-0004): a dashboard's clusters are a table in a view.
   [path.join(WEB_SRC, "components", "console", "dashboards", "ClustersBody")]: path.join(SHELL, "shims", "clusters-body.tsx"),
 };
 

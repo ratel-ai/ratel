@@ -82,7 +82,6 @@ test("flag off: every registered tool runs without forView and answers exactly a
   const forViews = operations
     .filter((operation) => !listedWithoutViews(operation))
     .map((operation) => operation.id);
-  assert.ok(forViews.includes("get_session_step_content"));
   assert.ok(forViews.includes("show"));
   for (const id of forViews)
     assert.equal(names.has(id), false, `${id} is for views: absent with the flag off`);

@@ -4,7 +4,6 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { drizzle } from "drizzle-orm/pglite";
 import { z } from "zod";
 import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
-import { readGeneratedViews } from "@/lib/mcp/apps/load";
 import { BINDING_META_KEY, type McpAppView, VIEW_META_KEY } from "@/lib/mcp/apps/types";
 import { buildRequestRegistry } from "@/lib/mcp/operations";
 import { buildRegistry, type McpOperation } from "@/lib/mcp/registry";
@@ -22,7 +21,7 @@ import { SingleMessageTransport } from "./transport";
 
 /**
  * RW-47: a view's own model (OperationResult.view) never reaches the model.
- * For every tool a published view binds, the result's content and
+ * For every tool a view binds, the result's content and
  * structuredContent are byte-identical with `mcpApps` on and off; with
  * it on, `_meta` carries the view under `sh.ratel/view`. RW-48: flag on, a
  * success adds one line after them, as its own text block, saying a view may
@@ -45,16 +44,14 @@ const auth: McpAuthContext = {
   organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
 };
 
-// The published views as the @ratel/mcp-apps build lists them (`pnpm test` builds it first), with
-// a stand-in document: this test pins the server, not the views' HTML.
-const BUILT = readGeneratedViews();
-if (!BUILT)
-  throw new Error("mcp-apps views are not built: run pnpm --filter @ratel/mcp-apps build");
-const VIEWS: McpAppView[] = BUILT.map(({ view, title, bindings }) => ({
-  view,
-  ...(title ? { title } : {}),
-  html: `<!doctype html><html><head></head><body>${view}</body></html>`,
-  bindings,
+// The server binds any tool a view names, not show's alone: a stand-in view binds two readers, and
+// show's own view binds show. This test pins the server, not the views' HTML.
+const VIEWS: McpAppView[] = [
+  { view: "list", title: "List", bindings: [{ tool: "list_traces" }, { tool: "whoami" }] },
+  { view: "show", title: "Ratel card", bindings: [{ tool: "show" }] },
+].map((view) => ({
+  ...view,
+  html: `<!doctype html><html><head></head><body>${view.view}</body></html>`,
 }));
 const BOUND = VIEWS.flatMap((view) => view.bindings.map((binding) => binding.tool));
 
@@ -111,12 +108,6 @@ async function callTool(flagOn: boolean, name: string, clientRendersViews = true
   await server.close();
   return response.result;
 }
-
-test("every published view binds at least one tool", () => {
-  assert.ok(BOUND.length >= 20, `${BOUND.length} bound tools`);
-  for (const tool of ["get_trace", "get_session", "get_trace_conversation", "get_run_summary"])
-    assert.ok(BOUND.includes(tool), tool);
-});
 
 for (const tool of MATCHED) {
   test(`${tool}: content and structuredContent are byte-identical flag on and off; the view rides in _meta`, async () => {

@@ -5,7 +5,7 @@ import type {
   WidgetInput,
   WidgetResult,
 } from "@/lib/views/dashboards/types";
-import type { ToolSuccess } from "../../shell/state";
+import type { ToolSuccess } from "../../../shell/state";
 
 /** What get_dashboard and query_monitoring carry for this view (lib/mcp/operations/monitoring). */
 export interface DashboardModel {

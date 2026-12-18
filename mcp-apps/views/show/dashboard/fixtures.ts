@@ -2,8 +2,8 @@ import type { MetricQuery } from "@/lib/contracts/query";
 import { foldStepFlow } from "@/lib/synthesis/metrics/step-flow-columns";
 import type { MetricChartKind } from "@/lib/views/dashboards/types";
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
-import { seeded } from "../../harness/data";
-import { okResult, type ViewFixtures } from "../../shell/types";
+import { seeded } from "../../../harness/data";
+import { okResult, type ViewFixtures } from "../../../shell/types";
 import type { DashboardModel, ViewWidget } from "./model";
 
 /** A dashboard of every widget kind, as get_dashboard carries it for this view. */
