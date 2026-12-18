@@ -5843,7 +5843,7 @@
   {
     "name": "list_agent_cards",
     "title": "List the Needs you cards",
-    "description": "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply. A card about a fix also has fix: its stage, live metric and eval results.",
+    "description": "The project agent's cards for the caller, in the order of the Overview's Needs you: open proposals, then notifications and cards that others resolved; severity, then recency. Each has its title, summary, evidence, the proposal's operation call, who resolved it, and the actions that apply. fix: a fix's stage, metric and evals. setup: Ratel's own offer, last and not in count; a person opens its href.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5867,7 +5867,7 @@
   {
     "name": "get_agent_card",
     "title": "Read a Needs you card",
-    "description": "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id.",
+    "description": "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id. A card with setup takes skip only: it dismisses the card for you in the whole organization.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
