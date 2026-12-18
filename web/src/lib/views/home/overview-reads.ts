@@ -39,6 +39,7 @@ import {
 import type { AddedAlertRule, AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
 import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
+import { sharedFixedWindowCache } from "@/lib/views/health/fixed-window-cache";
 import { loadHealthPageModel } from "@/lib/views/health/page-model";
 import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
 import type { FixesSlice, IntentsRead, TasksRead } from "@/lib/views/home/glance";
@@ -96,7 +97,10 @@ export const readHealth = (
     process.env.NODE_ENV,
     {
       getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
-      ...(at.db ? { db: at.db, now: () => at.now } : {}),
+      // The window's reading is shared with Agent health; a cold one never holds the Overview.
+      ...(at.db
+        ? { db: at.db, now: () => at.now }
+        : { fixedWindowCache: sharedFixedWindowCache(), waitForColdReading: false }),
     },
   );
 

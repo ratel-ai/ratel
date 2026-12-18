@@ -60,3 +60,32 @@ function isMembershipChange(message: string, error: unknown): boolean {
 function isMembershipError(error: unknown): boolean {
   return typeof error === "string" && MEMBERSHIP_ERRORS.includes(error);
 }
+
+/** One line of `@confluentinc/kafka-javascript`: librdkafka's log, and the client's own errors. */
+export interface ConfluentLogLine {
+  level: "error" | "warn" | "info" | "debug";
+  message: string;
+}
+
+/**
+ * The same membership errors as `MEMBERSHIP_ERRORS`, as librdkafka names them
+ * (`rd_kafka_err2str`). librdkafka rejoins by itself after each.
+ */
+const LIBRDKAFKA_MEMBERSHIP_ERRORS = [
+  "Broker: Group rebalance in progress",
+  "Broker: Unknown member",
+  "Broker: Specified group generation id is not valid",
+  "Broker: Not coordinator",
+  "Broker: Coordinator load in progress",
+  "Broker: Coordinator not available",
+];
+
+/**
+ * The level of a `@confluentinc/kafka-javascript` line in our logs, by the rule of
+ * `kafkaLogLevel`: a change of the consumer group is a warning; a broker that is down, a
+ * connection that fails or times out, and every other error stay errors.
+ */
+export function confluentLogLevel({ level, message }: ConfluentLogLine): KafkaLogLevel {
+  if (level !== "error") return level;
+  return LIBRDKAFKA_MEMBERSHIP_ERRORS.some((error) => message.includes(error)) ? "warn" : "error";
+}

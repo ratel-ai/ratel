@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { envelope } from "@/lib/ingest/queue/port/test-support/conformance";
-import { createKafkaClient } from "./client";
+import { testKafkaClients } from "../test-support";
 import { createKafkaQueue } from "./kafka-queue";
 import { createPerTopicKafkaQueue } from "./per-topic";
 
@@ -13,7 +13,7 @@ if (!brokers) {
   test("kafka per topic", { skip: "TEST_KAFKA_BROKERS is not set" }, () => undefined);
 } else {
   const setup = async () => {
-    const kafka = await createKafkaClient({ brokers, security: "plaintext" });
+    const { client, kafka } = await testKafkaClients(brokers);
     const admin = kafka.admin();
     await admin.connect();
     const run = randomUUID().slice(0, 8);
@@ -22,7 +22,7 @@ if (!brokers) {
       topics: [a, b, `${a}.dead`, `${b}.dead`].map((topic) => ({ topic, numPartitions: 1 })),
     });
     const publishTo = (topic: string) =>
-      createKafkaQueue(kafka, {
+      createKafkaQueue(client, {
         topic,
         topics: async () => [],
         groupId: "-",
@@ -33,7 +33,7 @@ if (!brokers) {
         (await admin.fetchOffsets({ groupId: `ratel-ingest.${topic}`, topics: [topic] }))[0]
           .partitions[0].offset,
       );
-    return { kafka, admin, a, b, publishTo, committed };
+    return { client, kafka, admin, a, b, publishTo, committed };
   };
 
   test("a topic goes on at the offset its group committed, and one that leaves stops after the message in hand", async () => {
@@ -51,7 +51,7 @@ if (!brokers) {
     let topics: string[] = [];
     const seen: string[] = [];
     let hold: Promise<void> | undefined;
-    const queue = createPerTopicKafkaQueue(t.kafka, {
+    const queue = createPerTopicKafkaQueue(t.client, {
       topics: async () => topics,
       groupId: "ratel-ingest.{topic}",
       deadLetterTopic: "{topic}.dead",
@@ -109,7 +109,7 @@ if (!brokers) {
   test("a message that cannot pass goes to its topic's own dead-letter topic", async () => {
     const t = await setup();
     const toA = t.publishTo(t.a);
-    const queue = createPerTopicKafkaQueue(t.kafka, {
+    const queue = createPerTopicKafkaQueue(t.client, {
       topics: async () => [t.a],
       groupId: "ratel-ingest.{topic}",
       deadLetterTopic: "{topic}.dead",
@@ -127,7 +127,7 @@ if (!brokers) {
     const toA = t.publishTo(t.a);
     let fails = false;
     const seen: string[] = [];
-    const queue = createPerTopicKafkaQueue(t.kafka, {
+    const queue = createPerTopicKafkaQueue(t.client, {
       topics: async () => {
         if (fails) throw new Error("db down");
         return [t.a];

@@ -33,6 +33,11 @@ test("the Kafka driver loads when it is the configured one", async () => {
   assert.ok(await ingestQueue());
   assert.equal(loaded("kafkajs"), true);
   assert.equal(loaded("aws-msk-iam-sasl-signer-js"), false, "only with IAM");
+  assert.equal(
+    loaded("@confluentinc/kafka-javascript"),
+    false,
+    "only with INGEST_KAFKA_CLIENT=confluent",
+  );
 });
 
 test("a group per topic needs a dead-letter topic per topic", async () => {
@@ -55,4 +60,17 @@ test("the IAM login needs its region", async () => {
   configure({ ...kafka, INGEST_KAFKA_REGION: "eu-central-1" });
   assert.ok(await ingestQueue());
   assert.equal(loaded("aws-msk-iam-sasl-signer-js"), true);
+});
+
+test("the confluent client loads only when INGEST_KAFKA_CLIENT names it", async () => {
+  configure({ INGEST_QUEUE: "kafka", INGEST_KAFKA_BROKERS: "a:9092" });
+  assert.ok(await ingestQueue());
+  assert.equal(loaded("@confluentinc/kafka-javascript"), false);
+  configure({
+    INGEST_QUEUE: "kafka",
+    INGEST_KAFKA_BROKERS: "a:9092",
+    INGEST_KAFKA_CLIENT: "confluent",
+  });
+  assert.ok(await ingestQueue());
+  assert.equal(loaded("@confluentinc/kafka-javascript"), true);
 });

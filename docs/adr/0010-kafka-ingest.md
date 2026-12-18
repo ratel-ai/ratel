@@ -29,6 +29,10 @@ An edition without `admission`, or a failing call, admits as before. The key loo
 (`docs/internal-api.md`) reports `refuseNewTraces` as `quota.exceeded`; the span rate is App's only.
 The Cloud edition sets both for every organization on a plan that drops traces past its allowance (Hobby), with no switch.
 
+Amended 2026-12-17: the Kafka client moves from KafkaJS to `@confluentinc/kafka-javascript`, chosen by
+`INGEST_KAFKA_CLIENT` during the rollout. See [ADR-0031](0031-kafka-client-confluent.md). The rest of this
+record does not change.
+
 ## Context
 
 A gateway in front of two deployments of Ratel (a Go program, outside this repository) accepts

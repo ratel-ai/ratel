@@ -139,10 +139,15 @@ export async function readTopology(
   // At once: the ClickHouse reads run in parallel. The reads of Postgres share `db`, a bounded
   // transaction, whose client queues them and runs one at a time.
   // Hidden agents count against the read's limit; the model drops them.
+  const servers = mcpReads.servers(projectId, window);
   const [{ agents, handoffs }, mcp, calls, systems, facts] = await Promise.all([
     deps.agents.readActivity(projectId, window, { showHidden: true }),
-    mcpReads.servers(projectId, window),
-    mcpReads.calls(projectId, window, view.merges),
+    servers,
+    // The calls are of the same MCP spans as the servers: no server, no call. Their query costs
+    // ClickHouse about 0.4 s of planning even when it reads no row, so it waits for the servers.
+    servers.then(({ servers }) =>
+      servers.length === 0 ? [] : mcpReads.calls(projectId, window, view.merges),
+    ),
     deps.systems === null ? undefined : (deps.systems ?? listSystems())(projectId, window),
     deps.facts === null
       ? undefined

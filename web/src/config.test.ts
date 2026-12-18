@@ -88,6 +88,22 @@ test("the Kafka writer is off by default, and INGEST_QUEUE=kafka leaves it off",
   assert.equal(reading.ingest.kafka.writeTopic, undefined);
 });
 
+test("INGEST_KAFKA_CLIENT picks kafkajs or confluent, and defaults to kafkajs", () => {
+  assert.equal(resolveConfig().ingest.kafka.client, "kafkajs");
+  const client = (value: string) =>
+    resolveConfig({ env: { INGEST_KAFKA_CLIENT: value } }).ingest.kafka.client;
+  assert.equal(client("confluent"), "confluent");
+  assert.equal(client(" Confluent "), "confluent");
+  assert.equal(client("kafkajs"), "kafkajs");
+  for (const value of ["rdkafka", "franz-go"]) {
+    assert.match(configErrorOf(() => client(value)).message, /INGEST_KAFKA_CLIENT/);
+  }
+  const configPath = configFile("ingest-kafka-client.json", {
+    ingest: { kafka: { client: "confluent" } },
+  });
+  assert.equal(resolveConfig({ configPath }).ingest.kafka.client, "confluent");
+});
+
 test("INGEST_KAFKA_WRITE turns the writer on only with brokers and a topic", () => {
   const writer = (env: Record<string, string>) =>
     resolveConfig({ env: { INGEST_KAFKA_WRITE: "1", ...env } });
@@ -256,7 +272,6 @@ test("each flag has its own env var and file key", () => {
     FF_SESSION_ISSUES: "1",
     FF_SESSION_ISSUE_MODEL: "1",
     FF_UNIFIED_RUN_STATUS: "1",
-    FF_HEALTH_FIXED_WINDOW: "1",
     FF_AGENT_CONNECT: "1",
     FF_ISOMETRIC_MAP: "1",
     FF_FIX_REQUESTS: "1",
@@ -286,7 +301,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "sessionIssues",
       "sessionIssueModel",
       "unifiedRunStatus",
-      "healthFixedWindow",
       "agentConnect",
       "isometricMap",
       "fixRequests",

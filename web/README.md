@@ -136,11 +136,11 @@ setting needs a comment there, unless it is a tuning threshold.
 
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
 `piiRedaction`, `evals`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `agentConnect`,
+`unifiedRunStatus`, `agentConnect`,
 `sessionIssues`, `sessionIssueModel`, `isometricMap`, `fixRequests`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_PII_REDACTION`, `FF_EVALS`,
-`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
+`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`,
 `FF_AGENT_CONNECT`,
 `FF_SESSION_ISSUES`, `FF_SESSION_ISSUE_MODEL`, `FF_ISOMETRIC_MAP` and `FF_FIX_REQUESTS`.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.

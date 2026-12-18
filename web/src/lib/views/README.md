@@ -84,10 +84,11 @@ Notes on files whose behavior is specific to this edition.
   and `page-state-copy.ts`: the plan a wider window needs, and its name, come from the
   entitlements port's `plans` (none without an edition's plans), and import sources are named by
   the edition; `page-state.test.ts` accordingly; `mock-fixture.ts`: the development fixture with a neutral tenant;
-  `imports-types.ts`: new, see above. With `healthFixedWindow` on, `page-model.ts`
-  runs the detectors again over the shown window (`signals/fixed-window.ts`: the stored open
-  issues with the window's figures) and sets `figureBasis`; a run over the budget falls back to
-  the stored issues. `health/import-issues.ts` (owned): a failed or held import, the
+  `imports-types.ts`: new, see above. `page-model.ts` runs the detectors again over the shown
+  window (`signals/fixed-window.ts`: the stored open issues with the window's figures) and sets
+  `figureBasis`; a run over the budget falls back to the stored issues. The readings are kept in
+  `fixed-window-cache.ts` (stale-while-revalidate, per process), so a load reuses a recent one and
+  the page never waits for a cold one. `health/import-issues.ts` (owned): a failed or held import, the
   latest settled one per source, is an issue with the days it was to read; the page's callout and
   `get_agent_health` (`importIssues`) read it from the `ImportSummary` contract.
 - `tasks/tasks-ui.test.ts` and the components `TasksView` and `TaskSections` are copies again: the

@@ -222,7 +222,7 @@ test("a read at its limit makes the rest a lower bound", () => {
   assert.equal(topologyModel(rows({ agents })).omitted.atLeast, true);
 });
 
-test("the agents, the servers and the calls are read at once, with the overrides' merges", {
+test("the agents and the servers are read at once, and the calls of the servers with the overrides' merges", {
   timeout: 2_000,
 }, async () => {
   const started: string[] = [];
@@ -232,7 +232,8 @@ test("the agents, the servers and the calls are read at once, with the overrides
   });
   const read = async <T>(name: string, value: T): Promise<T> => {
     started.push(name);
-    if (started.length === 3) release();
+    // The calls wait for the servers: the gate opens on the agents and the servers.
+    if (started.length === 2) release();
     await gate;
     return value;
   };
@@ -262,5 +263,26 @@ test("the agents, the servers and the calls are read at once, with the overrides
   assert.deepEqual(
     graph.edges.map(({ from, to }) => `${from}>${to}`),
     ["agent:a>mcp:docs"],
+  );
+});
+
+test("a window without an MCP server reads no calls", async () => {
+  const deps = {
+    agents: {
+      listOverrides: async () => [],
+      readActivity: async () => ({ agents: [agent("a", 3)], handoffs: [] }),
+    } as unknown as AgentStore,
+    db: { execute: async () => [] } as unknown as TopologyDeps["db"],
+    mcp: {
+      servers: async () => ({ servers: [], environments: [] }) as unknown as McpServerList,
+      calls: () => assert.fail("the calls are read only when the window has an MCP server"),
+    },
+    systems: null,
+    facts: null,
+  } satisfies TopologyDeps;
+  const graph = await readTopology("project", { since: new Date(0), until: new Date(1) }, deps);
+  assert.deepEqual(
+    graph.nodes.map((node) => node.id),
+    ["agent:a"],
   );
 });

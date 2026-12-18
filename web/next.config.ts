@@ -85,8 +85,17 @@ const nextConfig: NextConfig = {
   // lib/mcp/apps/load.ts through the package's VIEWS_PATH. Turbopack copies that file into
   // .next/server/assets (it is a `new URL(..., import.meta.url)`); the include keeps it in the
   // standalone output for a build that does not bundle the package.
+  // `@confluentinc/kafka-javascript` (INGEST_KAFKA_CLIENT=confluent, ADR-0031) loads its librdkafka
+  // addon through `bindings`, which the trace does not follow. On Linux the addon is one file with
+  // librdkafka linked in (it needs only glibc and libstdc++). The package sits at the root with the
+  // image's hoisted install, and under .pnpm with the workspace's own; scripts/check-kafka-client.mjs
+  // proves the standalone output loads it.
   outputFileTracingIncludes: {
     "/api/mcp": ["../mcp-apps/dist/views.json"],
+    "/api/**": [
+      "../node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
+      "../node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
+    ],
   },
   turbopack: {
     root: buildRoot,
@@ -139,7 +148,8 @@ const nextConfig: NextConfig = {
   },
   // `@ratel-ai/sdk` loads a native addon through a platform-specific optional dependency, and the
   // OpenTelemetry instrumentations patch pg and pino through Node's module loader: neither can be
-  // bundled into the server chunks. The RQL compiler loads `pgsql-ast-parser` in a worker thread
+  // bundled into the server chunks. `@confluentinc/kafka-javascript` loads its librdkafka addon through
+  // `bindings` (ADR-0031). The RQL compiler loads `pgsql-ast-parser` in a worker thread
   // (synthesis/rql/adapters/parse-worker.ts), so the package stays a file of node_modules. The OTel API packages stay bundleable so their globals are
   // shared with Next's own spans.
   serverExternalPackages: [
@@ -152,6 +162,7 @@ const nextConfig: NextConfig = {
     "aws-msk-iam-sasl-signer-js",
     "pgsql-ast-parser",
     "kafkajs",
+    "@confluentinc/kafka-javascript",
     "@clickhouse/client",
     "@opentelemetry/context-async-hooks",
     "@opentelemetry/core",

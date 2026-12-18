@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import type { KafkaJS as Confluent } from "@confluentinc/kafka-javascript";
 import type { Kafka } from "kafkajs";
 import { encodeEnvelope } from "@/lib/ingest/queue/envelope";
 import type { RetryPolicy } from "@/lib/ingest/queue/port/settle";
@@ -10,6 +11,7 @@ import {
   type QueueHarness,
   runQueueConformance,
 } from "@/lib/ingest/queue/port/test-support/conformance";
+import { testKafkaClientKind, testKafkaClients } from "../test-support";
 import { createKafkaClient } from "./client";
 import { createKafkaQueue, type KafkaQueue } from "./kafka-queue";
 
@@ -17,6 +19,7 @@ import { createKafkaQueue, type KafkaQueue } from "./kafka-queue";
  * Against a real broker: `TEST_KAFKA_BROKERS` (the CI job `kafka-ingest` starts one). Without
  * it, nothing runs here.
  */
+type ConfluentKafka = Confluent.Kafka;
 const brokers = process.env.TEST_KAFKA_BROKERS?.split(",");
 const PARTITIONS = 3;
 const FAST: RetryPolicy = {
@@ -129,8 +132,12 @@ if (!brokers) {
   });
 
   test("kafka: a broker that cannot be reached fails the publish within ten seconds", async () => {
-    const kafka = await createKafkaClient({ brokers: ["localhost:1"], security: "plaintext" });
-    const queue = createKafkaQueue(kafka, {
+    const client = await createKafkaClient({
+      brokers: ["localhost:1"],
+      security: "plaintext",
+      client: testKafkaClientKind(),
+    });
+    const queue = createKafkaQueue(client, {
       topic: "t",
       topics: async () => [],
       groupId: "g",
@@ -140,6 +147,153 @@ if (!brokers) {
     await assert.rejects(queue.publish(envelope(randomUUID())));
     assert.ok(Date.now() - startedAt < 10_000);
   });
+  test("kafka: a consumer that cannot recover is replaced", {
+    skip: testKafkaClientKind() !== "confluent" && "KafkaJS restarts through its CRASH event",
+  }, async () => {
+    // Static membership: a second member with the same instance id fences the first, which then
+    // has a fatal error for good.
+    const t = await kafkaHarness(brokers, FAST);
+    const { client } = await testKafkaClients(brokers);
+    if (client.kind !== "confluent") throw new Error("the confluent client");
+    const member = { "group.instance.id": `member-${randomUUID()}`, "session.timeout.ms": 10_000 };
+    const real = client.kafka;
+    // The client's methods read private fields, so each one runs on the client itself.
+    let built = 0;
+    const asMember = {
+      consumer: (config: Parameters<typeof real.consumer>[0]) => {
+        built += 1;
+        return real.consumer({ ...config, ...member });
+      },
+      producer: (config: Parameters<typeof real.producer>[0]) => real.producer(config),
+    } as unknown as typeof real;
+    const queue = createKafkaQueue(
+      { kind: "confluent", kafka: asMember },
+      {
+        topic: t.topic,
+        topics: async () => [t.topic],
+        groupId: t.groupId,
+        deadLetterTopic: `${t.topic}-dead`,
+        policy: FAST,
+      },
+    );
+    const seen: string[] = [];
+    const consumer = queue.consume(async ({ id }) => {
+      seen.push(id);
+      return { outcome: "ack" };
+    });
+    const first = envelope(t.projectIds[0]);
+    await queue.publish(first);
+    await until(() => seen.includes(first.id));
+
+    const intruder = real.consumer({
+      kafkaJS: { groupId: t.groupId, autoCommit: false, fromBeginning: true },
+      ...member,
+    });
+    await intruder.connect();
+    await intruder.subscribe({ topics: [t.topic] });
+    await intruder.run({ eachBatchAutoResolve: false, eachBatch: async () => undefined });
+
+    // Fenced at its next heartbeat, the consumer has a fatal error, and the queue builds another,
+    // which fences the intruder in turn and reads on.
+    await until(() => built === 2, 60_000);
+    const second = envelope(t.projectIds[0]);
+    await queue.publish(second);
+    await until(() => seen.includes(second.id), 60_000);
+    await intruder.disconnect().catch(() => undefined);
+    await consumer.stop();
+    await queue.close();
+    await t.close();
+  });
+
+  test("kafka: an idle consumer of the new client passes the stall check", {
+    skip: testKafkaClientKind() !== "confluent" && "the stall check is the new client's",
+  }, async () => {
+    const t = await kafkaHarness(brokers, FAST);
+    const { client } = await testKafkaClients(brokers);
+    if (client.kind !== "confluent") throw new Error("the confluent client");
+    const counted = countingConsumers(client.kafka);
+    const queue = createKafkaQueue(
+      { kind: "confluent", kafka: counted.kafka },
+      {
+        topic: t.topic,
+        topics: async () => [t.topic],
+        groupId: t.groupId,
+        deadLetterTopic: `${t.topic}-dead`,
+        policy: FAST,
+        stallMs: 4_000,
+      },
+    );
+    const seen: string[] = [];
+    const consumer = queue.consume(async ({ id }) => {
+      seen.push(id);
+      return { outcome: "ack" };
+    });
+    const first = envelope(t.projectIds[0]);
+    await queue.publish(first);
+    await until(() => seen.includes(first.id));
+    // Four stall times with nothing to read.
+    await wait(16_000);
+    assert.equal(counted.built(), 1, "the idle consumer is kept");
+    await consumer.stop();
+    await queue.close();
+    await t.close();
+  });
+
+  test("kafka: a consumer of the new client that stops reading in silence is replaced", {
+    skip: testKafkaClientKind() !== "confluent" && "the stall check is the new client's",
+  }, async () => {
+    const t = await kafkaHarness(brokers, FAST);
+    const { client } = await testKafkaClients(brokers);
+    if (client.kind !== "confluent") throw new Error("the confluent client");
+    // The first consumer drops every batch without a word: records wait and nothing is stored.
+    const counted = countingConsumers(client.kafka, (n) => n === 1);
+    const queue = createKafkaQueue(
+      { kind: "confluent", kafka: counted.kafka },
+      {
+        topic: t.topic,
+        topics: async () => [t.topic],
+        groupId: t.groupId,
+        deadLetterTopic: `${t.topic}-dead`,
+        policy: FAST,
+        stallMs: 4_000,
+      },
+    );
+    const seen: string[] = [];
+    const consumer = queue.consume(async ({ id }) => {
+      seen.push(id);
+      return { outcome: "ack" };
+    });
+    const message = envelope(t.projectIds[0]);
+    await queue.publish(message);
+    await until(() => counted.built() === 2, 60_000);
+    await until(() => seen.includes(message.id), 60_000);
+    assert.deepEqual(seen, [message.id]);
+    await consumer.stop();
+    await queue.close();
+    await t.close();
+  });
+}
+
+/**
+ * The new client, counting the consumers it builds. A consumer for which `silent` is true drops
+ * every batch it gets, as a consumer that stopped without an error would.
+ */
+function countingConsumers(real: ConfluentKafka, silent: (n: number) => boolean = () => false) {
+  let built = 0;
+  const kafka = {
+    consumer: (config: Parameters<ConfluentKafka["consumer"]>[0]) => {
+      built += 1;
+      const made = real.consumer(config);
+      if (silent(built)) {
+        // The client's methods read private fields, so each one runs on the client itself.
+        const run = made.run.bind(made);
+        made.run = (options) => run({ ...options, eachBatch: async () => undefined });
+      }
+      return made;
+    },
+    producer: (config: Parameters<ConfluentKafka["producer"]>[0]) => real.producer(config),
+  } as unknown as ConfluentKafka;
+  return { kafka, built: () => built };
 }
 
 type KafkaHarness = QueueHarness & {
@@ -151,7 +305,7 @@ type KafkaHarness = QueueHarness & {
 };
 
 async function kafkaHarness(brokers: string[], policy: RetryPolicy): Promise<KafkaHarness> {
-  const kafka = await createKafkaClient({ brokers, security: "plaintext" });
+  const { client, kafka } = await testKafkaClients(brokers);
   const admin = kafka.admin();
   await admin.connect();
   const topic = `ingest-test-${randomUUID()}`;
@@ -169,7 +323,7 @@ async function kafkaHarness(brokers: string[], policy: RetryPolicy): Promise<Kaf
   });
   const queues: KafkaQueue[] = [];
   const openWith: KafkaHarness["openWith"] = (over) => {
-    const queue = createKafkaQueue(kafka, {
+    const queue = createKafkaQueue(client, {
       topic,
       topics: async () => [topic],
       groupId,
@@ -257,10 +411,12 @@ function readId(frame: Buffer): string | null {
   return /"id":"([0-9a-f-]{36})"/.exec(frame.toString("latin1"))?.[1] ?? null;
 }
 
-async function until(condition: () => boolean): Promise<void> {
-  const deadline = Date.now() + 60_000;
+async function until(condition: () => boolean, withinMs = 60_000): Promise<void> {
+  const deadline = Date.now() + withinMs;
   while (!condition()) {
     assert.ok(Date.now() < deadline, "timed out");
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

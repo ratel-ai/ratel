@@ -1118,8 +1118,15 @@
     {
       "idx": 159,
       "version": "7",
-      "when": 1797511960401,
-      "tag": "0159_task_cost",
+      "when": 1797581821696,
+      "tag": "0159_mcp_show_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1797609374469,
+      "tag": "0160_task_cost",
       "breakpoints": true
     }
   ]
