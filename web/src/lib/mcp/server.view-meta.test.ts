@@ -254,7 +254,8 @@ test("a pinned card: show and update_pinned_card in its chat change it, its pane
   const client = await createMigratedPGlite();
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
-     insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'P', 'p');`,
+     insert into projects (id, organization_id, name, slug) values
+       ('${PROJECT}', '${ORG}', 'P', 'p'), ('${OTHER_PROJECT}', '${ORG}', 'Q', 'q');`,
   );
   let now = Date.parse("2026-12-18T10:00:00Z");
   const cards = showCardsIn(drizzle(client) as unknown as ShowCardsDb, () => now);
@@ -263,15 +264,25 @@ test("a pinned card: show and update_pinned_card in its chat change it, its pane
       isError?: boolean;
       content?: Array<{ text: string }>;
       structuredContent?: { data?: { changed?: boolean; pinned?: boolean; chat?: string } };
-      tools?: Array<{ name: string; _meta?: { ui?: unknown } }>;
-      _meta?: Record<string, { pinnedTo?: boolean; stage?: { id: string; version: number } }>;
+      tools?: Array<{
+        name: string;
+        _meta?: { ui?: unknown };
+        annotations?: { readOnlyHint?: boolean };
+      }>;
+      _meta?: Record<
+        string,
+        { pinnedTo?: boolean; projectId?: string; stage?: { id: string; version: number } }
+      >;
     };
   };
+  const outcomes: string[] = [];
   const ask = async (message: Record<string, unknown>, caller: McpAuthContext = auth) => {
     const server = createRatelMcpServer({
       auth: caller,
       registry: small,
       describeCaller: async () => ({ projectId: PROJECT }),
+      projectOwner: async () => ({ organizationId: ORG }),
+      onOutcome: ({ operationId, code }) => outcomes.push(`${operationId} ${code}`),
       apps: withShow,
       clientRendersViews: true,
       cards,
@@ -305,6 +316,8 @@ test("a pinned card: show and update_pinned_card in its chat change it, its pane
   const update = listed.find((tool) => tool.name === "update_pinned_card");
   assert.ok(update, "listed next to show");
   assert.equal(update._meta?.ui, undefined, "bound to no view, so the host draws nothing");
+  for (const tool of listed.filter(({ name }) => name === "show" || name === "update_pinned_card"))
+    assert.notEqual(tool.annotations?.readOnlyHint, true, `${tool.name} writes a card`);
 
   // The first show of a chat names its chat token; the later calls of that chat pass it.
   const drawn = await call("show", health);
@@ -315,6 +328,8 @@ test("a pinned card: show and update_pinned_card in its chat change it, its pane
   const unpinned = await call("update_pinned_card", blocks);
   assert.equal(unpinned.isError, true);
   assert.match(unpinned.content?.[0]?.text ?? "", /call show/i);
+  // Each call of the model is one outcome, as every other tool's; the reads inside it are none.
+  assert.deepEqual(outcomes, ["show ok", "update_pinned_card not_found"]);
 
   // A card in the chat is not pinned: the next show draws a new one, in the same chat.
   const id = drawn._meta?.[VIEW_META_KEY]?.stage?.id ?? "";
@@ -357,4 +372,39 @@ test("a pinned card: show and update_pinned_card in its chat change it, its pane
   assert.notEqual((await call("update_pinned_card", blocks)).isError, true);
   await call("stage_get", { stageId: id, since: 4, shownAs: "inline" });
   assert.equal((await call("update_pinned_card", blocks)).isError, true);
+
+  // A person's pinned card follows the project of the answer that changed it, and is theirs only
+  // while they reach its project.
+  const member = {
+    organizationId: ORG,
+    role: "member",
+    organization: { id: ORG, slug: "acme", effectivePlan: "pro" },
+  };
+  const person: McpAuthContext = {
+    kind: "oauth",
+    externalUserId: "ext-1",
+    userId: "user-1",
+    memberships: [member],
+  };
+  const theirs = await call("show", { ...health, projectId: PROJECT }, person);
+  const theirId = theirs._meta?.[VIEW_META_KEY]?.stage?.id ?? "";
+  const theirChat = { ...health, chat: theirs.structuredContent?.data?.chat };
+  await call("stage_get", { stageId: theirId, since: 1, shownAs: "fullscreen" }, person);
+  const moved = await call("show", { ...theirChat, projectId: OTHER_PROJECT }, person);
+  assert.equal(moved._meta?.[VIEW_META_KEY]?.pinnedTo, true);
+  const panel = await call("stage_get", { stageId: theirId, since: 1 }, person);
+  assert.equal(panel._meta?.[VIEW_META_KEY]?.projectId, OTHER_PROJECT);
+  const removed: McpAuthContext = { ...person, memberships: [] };
+  assert.equal((await call("stage_get", { stageId: theirId }, removed)).isError, true);
+
+  // A day after its last change a card is gone: no read reaches it, and the next show of anyone
+  // deletes it.
+  now += 24 * 60 * 60 * 1000 + 1;
+  assert.equal((await call("stage_get", { stageId: id })).isError, true);
+  await call("show", health, someoneElse);
+  const left = await client.query<{ owner: string }>("select owner from mcp_show_cards");
+  assert.deepEqual(
+    left.rows.map(({ owner }) => owner),
+    [`project:${OTHER_PROJECT}`],
+  );
 });

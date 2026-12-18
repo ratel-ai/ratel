@@ -1215,7 +1215,9 @@ function Cards({
   const projectId = decodeURIComponent(block.href.split("/")[2] ?? "");
   async function act(cardId: string, input: CardActInput): Promise<CardActResult> {
     const card = cards.find((each) => each.id === cardId);
+    // The block's own project: a pinned card may have moved on from the call that drew it.
     const answer = await ratel.callTool<NeedsYouCard>("resolve_agent_card", {
+      ...(projectId ? { projectId } : {}),
       cardId,
       ...input,
       ...(input.action === "accept" && card ? { seen: card.seen } : {}),

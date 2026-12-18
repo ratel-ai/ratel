@@ -5,7 +5,8 @@ import { projects } from "@/lib/platform/projects/schema";
 /**
  * The cards that `show` drew (the `mcpApps` flag), so that one the person pinned in the side panel
  * can change with each later answer in the same chat. A card belongs to its caller (`owner`,
- * cards.ts) and its chat, and is gone a day after its last change.
+ * cards.ts) and its chat, and is gone a day after its last change: no read reaches it, and the next
+ * show of any caller deletes it.
  */
 export const mcpShowCards = pgTable(
   "mcp_show_cards",

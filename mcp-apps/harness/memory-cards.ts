@@ -24,10 +24,9 @@ export function memoryShowCards(now: () => number = Date.now): ShowCards {
     updatedAt: card.updatedAt,
   });
   return {
-    async open(owner, chat, projectId, content) {
+    async open(owner, chat, content) {
       const card = {
         id: randomUUID(),
-        projectId,
         version: 1,
         ...content,
         updatedAt: new Date(now()),

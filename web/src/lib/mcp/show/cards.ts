@@ -22,7 +22,7 @@ import type { getDb } from "@/lib/platform/db/client";
 export const SHOW_CARD_PINNED_MS = 45_000;
 /** A read moves `pinned_until` only when less than this is left of it: about one write in 10 s. */
 const PIN_REFRESH_MS = SHOW_CARD_PINNED_MS - 10_000;
-/** A card nobody changed for this long is deleted, at the caller's next show. */
+/** A card nobody changed for this long is gone: no read reaches it, and the next show deletes it. */
 const CARD_KEPT_MS = 24 * 60 * 60 * 1000;
 
 /** Where a view is shown, as the host's display mode names it. */
@@ -40,11 +40,12 @@ export interface ShowCard {
   updatedAt: Date;
 }
 
-export type ShowCardContent = Pick<ShowCard, "title" | "blocks" | "lines">;
+/** What a show draws on a card: the project of its blocks, and the blocks. */
+export type ShowCardContent = Pick<ShowCard, "projectId" | "title" | "blocks" | "lines">;
 
 /** The cards of one caller (`cardOwner`): no call reaches another caller's. */
 export interface ShowCards {
-  open(owner: string, chat: string, projectId: string, content: ShowCardContent): Promise<ShowCard>;
+  open(owner: string, chat: string, content: ShowCardContent): Promise<ShowCard>;
   get(owner: string, id: string): Promise<ShowCard | null>;
   /** New content, as the card's next version. */
   set(owner: string, id: string, content: ShowCardContent): Promise<ShowCard | null>;
@@ -80,16 +81,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function showCardsIn(db: ShowCardsDb, now: () => number = Date.now): ShowCards {
   const at = (offset = 0) => new Date(now() + offset);
+  const kept = () => gt(mcpShowCards.updatedAt, at(-CARD_KEPT_MS));
   const mine = (owner: string, id: string) =>
-    and(eq(mcpShowCards.owner, owner), eq(mcpShowCards.id, id));
+    and(eq(mcpShowCards.owner, owner), eq(mcpShowCards.id, id), kept());
   return {
-    async open(owner, chat, projectId, content) {
-      await db
-        .delete(mcpShowCards)
-        .where(and(eq(mcpShowCards.owner, owner), lt(mcpShowCards.updatedAt, at(-CARD_KEPT_MS))));
+    async open(owner, chat, content) {
+      // Every caller's expired cards, not only this one's: a caller who stopped drawing keeps none.
+      await db.delete(mcpShowCards).where(lt(mcpShowCards.updatedAt, at(-CARD_KEPT_MS)));
       const [card] = await db
         .insert(mcpShowCards)
-        .values({ owner, chat, projectId, ...content, updatedAt: at() })
+        .values({ owner, chat, ...content, updatedAt: at() })
         .returning(columns);
       return card;
     },
@@ -135,6 +136,7 @@ export function showCardsIn(db: ShowCardsDb, now: () => number = Date.now): Show
             eq(mcpShowCards.owner, owner),
             eq(mcpShowCards.chat, chat),
             gt(mcpShowCards.pinnedUntil, at()),
+            kept(),
           ),
         )
         .orderBy(desc(mcpShowCards.pinnedUntil))

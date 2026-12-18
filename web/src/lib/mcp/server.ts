@@ -8,8 +8,8 @@ import {
   VIEW_META_KEY,
 } from "@/lib/mcp/apps/types";
 import type { McpAuthContext } from "@/lib/mcp/auth";
-import { type DispatchDeps, dispatchOperation } from "@/lib/mcp/dispatch";
-import { McpOperationError } from "@/lib/mcp/errors";
+import { authorizeProject, type DispatchDeps, dispatchOperation } from "@/lib/mcp/dispatch";
+import { type McpErrorBody, McpOperationError } from "@/lib/mcp/errors";
 import type { McpOperation, OperationCall, Registry } from "@/lib/mcp/registry";
 import { blocksParam, resolveShow } from "@/lib/mcp/show/blocks";
 import { cardOwner, newChatToken, type ShowCards } from "@/lib/mcp/show/cards";
@@ -403,16 +403,49 @@ function registerShow(
         projectOwner: deps.projectOwner,
         ...(options.forView ? { forView: true } : {}),
       });
+  const reaches = async (projectId: string) => {
+    if (deps.auth.kind !== "oauth") return true;
+    if (!deps.projectOwner) return false;
+    try {
+      await authorizeProject(deps.auth, { projectId, organizationId: null }, deps.projectOwner);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const notPinned = () =>
     asToolResult(
       {
         ok: false,
-        error: "not_pinned",
+        error: "not_found",
+        reason: "not_pinned",
         message:
           "No card of this chat is pinned in the side panel now (pass the chat token that this chat's first show named). Call show: it draws a card in the chat.",
       },
       true,
     );
+
+  // One outcome per call of the model, as dispatch reports every other tool's; the block reads
+  // inside it report none.
+  const reported =
+    <T extends { isError?: boolean; structuredContent?: unknown }>(
+      operationId: string,
+      run: (args: Record<string, unknown>) => Promise<T>,
+    ) =>
+    async (args: Record<string, unknown>): Promise<T> => {
+      const startedAt = Date.now();
+      const answer = await run(args);
+      const error = (answer.structuredContent as { error?: McpErrorBody["error"] } | undefined)
+        ?.error;
+      deps.onOutcome?.({
+        operationId,
+        code: answer.isError ? (error ?? "internal") : "ok",
+        durationMs: Date.now() - startedAt,
+        mutates: true,
+        truncated: false,
+      });
+      return answer;
+    };
 
   server.registerTool(
     SHOW_TOOL,
@@ -420,10 +453,11 @@ function registerShow(
       title: show.title,
       description: show.description,
       inputSchema: params,
-      annotations: { title: show.title, readOnlyHint: true },
+      // It writes the card it draws.
+      annotations: { title: show.title, readOnlyHint: false, destructiveHint: false },
       _meta: { ui: { resourceUri: uri } },
     },
-    async (args: Record<string, unknown>) => {
+    reported(SHOW_TOOL, async (args) => {
       const parsed = params.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const projectId = projectOf(parsed.data.projectId);
@@ -431,6 +465,7 @@ function registerShow(
         // The blocks first: reading them checks that the caller reaches the project.
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
         const content = {
+          projectId,
           title: parsed.data.title ?? null,
           blocks: outcome.blocks,
           lines: outcome.lines,
@@ -440,7 +475,7 @@ function registerShow(
         const chat = given ?? newChatToken();
         const pinned = given ? await cards.pinned(owner, given) : null;
         const changed = pinned ? await cards.set(owner, pinned.id, content) : null;
-        const card = changed ?? (await cards.open(owner, chat, projectId, content));
+        const card = changed ?? (await cards.open(owner, chat, content));
         const toPanel = changed !== null;
         const text = toPanel ? stagePinnedText(card) : outcome.summary;
         return {
@@ -460,7 +495,7 @@ function registerShow(
           },
         };
       });
-    },
+    }),
   );
 
   server.registerTool(
@@ -469,9 +504,9 @@ function registerShow(
       title: UPDATE_PINNED_TITLE,
       description: UPDATE_PINNED_DESCRIPTION,
       inputSchema: params,
-      annotations: { title: UPDATE_PINNED_TITLE, readOnlyHint: true },
+      annotations: { title: UPDATE_PINNED_TITLE, readOnlyHint: false, destructiveHint: false },
     },
-    async (args: Record<string, unknown>) => {
+    reported(UPDATE_PINNED_TOOL, async (args) => {
       const parsed = params.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const projectId = projectOf(parsed.data.projectId);
@@ -480,6 +515,7 @@ function registerShow(
       return withBlockErrors(async () => {
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
         const card = await cards.set(owner, pinned.id, {
+          projectId,
           title: parsed.data.title ?? null,
           blocks: outcome.blocks,
           lines: outcome.lines,
@@ -490,7 +526,7 @@ function registerShow(
           structuredContent: { ok: true, data: { title: card.title, summary: outcome.summary } },
         };
       });
-    },
+    }),
   );
 
   server.registerTool(
@@ -506,13 +542,15 @@ function registerShow(
       const parsed = stageGetParams.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const { stageId, shownAs, since } = parsed.data;
-      if (shownAs) await cards.shown(owner, stageId, shownAs);
-      const card = await cards.get(owner, stageId);
-      if (!card)
+      const found = await cards.get(owner, stageId);
+      // A person reads a card only while they reach its project.
+      if (!found || !(await reaches(found.projectId)))
         return asToolResult(
           { ok: false, error: "not_found", message: `No card ${stageId}.` },
           true,
         );
+      if (shownAs) await cards.shown(owner, stageId, shownAs);
+      const card = found;
       const changed = card.version > (since ?? 0);
       return {
         content: [
