@@ -1,11 +1,8 @@
 import { cn } from "@ratel/design-system/cn";
 import { ArrowRight, CircleCheck } from "lucide-react";
 import Link from "next/link";
-import {
-  formatHallucinationRate,
-  GROUP_COLOR,
-  GROUP_SHORT,
-} from "@/components/console/hallucinations/copy";
+import { formatHallucinationRate } from "@/components/console/hallucinations/copy";
+import { RING_CIRCUMFERENCE, RING_SIZE, RingArc } from "@/components/console/health/v2/ring";
 import { percent, plural, STATUS_COLOR } from "@/components/console/sentiment/copy";
 import { RootCauseLink } from "@/components/console/sentiment/RootCausesHost";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
@@ -22,7 +19,8 @@ const ROW = "flex h-8 items-center gap-2 text-ui";
 
 /**
  * What the window's tasks came to, beside the score: a bar where only what went wrong has a
- * color, the count of each status, and the hallucinations when detection is on. The statuses that
+ * color, the count of each status, and, in a card of its own under them, the hallucinations when
+ * detection is on. The statuses that
  * need explaining open Root cause analysis, a panel, narrowed to them.
  */
 export function TaskStrip({
@@ -37,11 +35,9 @@ export function TaskStrip({
   windowDays: TaskCompletionCard["windowDays"];
 }) {
   return (
-    <div>
+    <div className="flex flex-col gap-4">
       {card ? <Tasks card={card} /> : null}
-      {hallucinations ? (
-        <Hallucinations card={hallucinations} windowDays={windowDays} ruled={card !== null} />
-      ) : null}
+      {hallucinations ? <Hallucinations card={hallucinations} windowDays={windowDays} /> : null}
     </div>
   );
 }
@@ -124,79 +120,80 @@ function swatch(filter: TaskCompletionCard["statuses"][number]["filter"]): strin
   return filter === "completed" ? "bg-mark" : STATUS_COLOR[filter].bg;
 }
 
-/** Hallucinations in words: the turns with one and their share, then what kind they were. */
+/**
+ * Hallucinations in a card of their own, under the tasks: the share of turns with at least one,
+ * as a turquoise ring with only that share in its middle. Before a reading, or where nothing
+ * could be checked, a line says why there is no share; a window without any says so.
+ */
 function Hallucinations({
   card,
   windowDays,
-  ruled,
 }: {
   card: HallucinationRateCard;
   windowDays: TaskCompletionCard["windowDays"];
-  /** Under the task rows: a rule above it. */
-  ruled: boolean;
 }) {
   const measured = card.read && card.checked && card.turns > 0;
   const hint = !card.read
     ? "Not read yet"
     : !card.checked
       ? "Checks start when your agent sends error text or replies"
-      : card.turns === 0
-        ? `No turns ${windowPhrase(windowDays)}`
-        : `${formatCount(card.turnsAffected)} of ${plural(card.turns, "turn")} had at least one`;
-  // Only what was checked: a group the traces carry nothing for says nothing here.
-  const groups = card.groups.filter((group) => group.checked);
+      : `No turns ${windowPhrase(windowDays)}`;
   const clean = measured && card.occurrences === 0;
+  const rate = formatHallucinationRate(card.rate);
   return (
-    <div className={cn(ruled && "border-t border-line")} data-health-hallucination-rate="">
-      <Link
-        href={card.href}
-        className={cn(ROW, LINK, "text-fg-muted")}
-        data-health-hallucination-open=""
-      >
-        <span aria-hidden className="size-2 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">Turns with hallucinations</span>
-        {measured ? (
-          <>
-            <span className="font-medium text-fg tabular-nums">
-              {formatCount(card.turnsAffected)}
-            </span>
-            <span className="w-10 text-right text-fg-subtle tabular-nums">
-              {formatHallucinationRate(card.rate)}
-            </span>
-          </>
-        ) : (
-          <span aria-hidden className="text-fg-faint">
-            –
+    <Link
+      href={card.href}
+      className={cn(
+        "flex items-center gap-4 rounded-lg border border-line bg-app p-3 text-ui text-fg-muted outline-none hover:border-line-strong focus-visible:ring-2 focus-visible:ring-focus",
+      )}
+      data-health-hallucination-rate=""
+      data-health-hallucination-open=""
+    >
+      {measured ? (
+        <span
+          role="img"
+          aria-label={`Turns with hallucinations: ${rate}`}
+          className="relative size-20 shrink-0"
+          data-health-hallucination-ring=""
+        >
+          <svg viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} className="size-full -rotate-90">
+            <RingArc
+              length={RING_CIRCUMFERENCE}
+              offset={0}
+              pointed={false}
+              className="stroke-line"
+            />
+            {card.rate ? (
+              <RingArc
+                length={Math.max(1, card.rate * RING_CIRCUMFERENCE)}
+                offset={0}
+                pointed={false}
+                className="stroke-chart-3"
+              />
+            ) : null}
+          </svg>
+          <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-fg tabular-nums">
+            {rate}
           </span>
-        )}
-      </Link>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 text-xs text-fg-subtle">
+        </span>
+      ) : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex items-center gap-1 text-fg">
+          Turns with hallucinations
+          <ArrowRight aria-hidden className="size-3 text-fg-subtle" />
+        </span>
         {clean ? (
-          <span className="inline-flex items-center gap-1.5" data-health-hallucination-clean="">
+          <span
+            className="inline-flex items-center gap-1.5 text-xs text-fg-subtle"
+            data-health-hallucination-clean=""
+          >
             <CircleCheck aria-hidden className="size-3.5 text-success" />
             {card.byNameOnly ? NONE_FOUND : TRUSTWORTHY}
           </span>
-        ) : (
-          <span>{hint}</span>
+        ) : measured ? null : (
+          <span className="text-xs text-fg-subtle">{hint}</span>
         )}
-        {measured && !clean ? (
-          <span
-            className="inline-flex flex-wrap gap-x-3 gap-y-0.5"
-            data-health-hallucination-groups=""
-          >
-            {groups.map((group) => (
-              <span key={group.group} className="inline-flex items-center gap-1.5">
-                <span
-                  aria-hidden
-                  className={cn("size-1.5 rounded-[1px]", GROUP_COLOR[group.group])}
-                />
-                {GROUP_SHORT[group.group]}
-                <span className="tabular-nums">{formatCount(group.occurrences)}</span>
-              </span>
-            ))}
-          </span>
-        ) : null}
-      </p>
-    </div>
+      </span>
+    </Link>
   );
 }

@@ -33,8 +33,8 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-focus";
  * Beside the ring, the same groups as a list with their occurrences and
  * share. A slice or a row narrows the table below to its group and opens the
  * group's kinds to the right of its row; a kind narrows the table to itself.
- * Picking the active one again lets go, as does "All groups". While the
- * table reloads, its region dims.
+ * Picking the active one again lets go. While the table reloads, its
+ * region dims.
  */
 export function GroupDonut({ links, total }: { links: HallucinationsLinks; total: number }) {
   const slices = ringArcs(
@@ -63,42 +63,6 @@ export function GroupDonut({ links, total }: { links: HallucinationsLinks; total
     links.groups.find((group) => group.group === pointed && group.occurrences > 0) ?? null;
   return (
     <div className="@container flex flex-col gap-4" data-hallucination-groups="">
-      <nav
-        aria-label="Group"
-        className={cn(
-          "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
-          SELECTION_SCOPE,
-        )}
-      >
-        {[
-          { key: "all", label: "All groups", href: links.allHref, active: !picked, count: total },
-          ...links.groups.map((group) => ({
-            key: group.group,
-            label: group.label,
-            href: group.href,
-            active: group.active,
-            count: group.occurrences,
-          })),
-        ].map((choice) => (
-          <Link
-            key={choice.key}
-            href={choice.href}
-            scroll={false}
-            aria-current={choice.active ? "true" : undefined}
-            onClick={() => setAhead(null)}
-            className={cn(
-              "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap transition-colors duration-120",
-              FOCUS,
-              choice.active ? "bg-segment text-fg shadow-control" : "text-fg-muted hover:text-fg",
-              selectionLink(choice.active),
-            )}
-          >
-            <LinkPending reach="region" />
-            {choice.label}
-            <span className="text-xs text-fg-subtle tabular-nums">{formatCount(choice.count)}</span>
-          </Link>
-        ))}
-      </nav>
       <div className="flex flex-wrap items-center gap-x-10 gap-y-6 rounded-lg border border-line bg-raised p-4 shadow-card">
         <div className="relative size-44 shrink-0" data-hallucination-donut="">
           <svg

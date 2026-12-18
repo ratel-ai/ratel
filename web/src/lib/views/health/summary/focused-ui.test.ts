@@ -435,6 +435,39 @@ test("the score and what the window's tasks came to share one card", () => {
   assert.equal((html.match(/data-health-task-completion=/g) ?? []).length, 1, "shown once");
 });
 
+test("the hallucinations sit under the tasks in a card of their own: a turquoise ring with only the share in its middle", () => {
+  const taskCompletion = taskCompletionCard(PROJECT, 7, [{ result: "completed", tasks: 10 }]);
+  const html = page({
+    taskCompletion,
+    hallucinationRate: {
+      rate: 12 / 383,
+      turnsAffected: 12,
+      turns: 383,
+      occurrences: 15,
+      read: true,
+      checked: true,
+      byNameOnly: false,
+      groups: [
+        { group: "tool", occurrences: 0, checked: true },
+        { group: "input", occurrences: 5, checked: true },
+        { group: "answer", occurrences: 9, checked: true },
+        { group: "completion", occurrences: 1, checked: true },
+      ],
+      href: `/project/${PROJECT}/health/hallucinations`,
+    },
+  });
+  assertHouseStyle(html);
+  const tasks = html.indexOf('data-health-task-completion="ready"');
+  const rate = html.indexOf("data-health-hallucination-rate");
+  assert.ok(tasks > 0 && rate > tasks, "under the tasks");
+  const card = html.slice(html.lastIndexOf("<a", rate), html.indexOf("</a>", rate));
+  assert.match(card, /data-health-hallucination-ring=""/);
+  assert.match(card, /stroke-chart-3/);
+  assert.equal(visibleText(card).replace(/\s+/g, " ").trim(), "3.1% Turns with hallucinations");
+  assert.doesNotMatch(html, /had at least one/);
+  assert.doesNotMatch(html, /data-health-hallucination-groups/);
+});
+
 test("the score card leads to the top fix and says what the top fixes reach, only from the reading", () => {
   const html = page();
   const card = html.slice(html.indexOf('aria-label="Health score"'));
