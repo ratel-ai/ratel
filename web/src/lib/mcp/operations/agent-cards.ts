@@ -16,6 +16,7 @@ import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { agentRefusal, mcpAgentAccess } from "@/lib/mcp/operations/project-agent";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
+import { countedCards } from "@/lib/views/home/needs-you";
 
 /**
  * The cards of "Needs you" over MCP (spec 8.3 to 8.5, D8): list them in the console's order, read
@@ -52,7 +53,7 @@ export function agentCardOperations(
       domain: "observability",
       title: "List the Needs you cards",
       description:
-        "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply. A card about a fix also has fix: its stage, live metric and eval results.",
+        "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply. A card about a fix also has fix: its stage, live metric and eval results. A card with setup is Ratel's own, not a finding: it has no thread, a person opens setup.href in the console, and skip dismisses it for you in every project of the organization. It comes last and is not in count.",
       keywords: ["needs you", "agent cards", "agent proposals", "notifications", "inbox"],
       scope: "project",
       mutates: false,
@@ -63,13 +64,14 @@ export function agentCardOperations(
           deps.cardDeps(mcpAgentAccess(ctx), mcpApprover(ctx)),
         );
         if (!listed.ok) throw agentRefusal(listed.error);
+        const count = countedCards(listed.cards).length;
         return {
           data: {
-            count: listed.cards.length,
+            count,
             cards: await cardDtos(ctx.projectId, listed.cards),
             settings: listed.settings,
           },
-          ...(listed.cards.length === 0 ? { hint: "Nothing needs you now." } : {}),
+          ...(count === 0 ? { hint: "Nothing needs you now." } : {}),
         };
       },
     }),

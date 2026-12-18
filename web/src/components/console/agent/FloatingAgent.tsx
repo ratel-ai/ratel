@@ -17,6 +17,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -39,7 +40,7 @@ import {
   pillText,
 } from "@/lib/views/agent-widget/machine";
 import { cardTopic } from "@/lib/views/home/card-topic";
-import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
 import { HUD_BOX, HUD_WORK, WORK_TARGET } from "./AgentCardMinimize";
@@ -86,6 +87,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   }, [boxShown, unlinkReply]);
   // The waiting cards open with the box on every page; on the Overview they fly from its pile.
   const count = asks?.waiting.length ?? 0;
+  // Ratel's own card is in the pile only: the pill, the edge and its notes count the others.
+  const counted = useMemo(() => countedCards(asks?.waiting ?? NO_CARDS), [asks?.waiting]);
   // On the Agent page the page is the chat: the widget stays mounted, with its state, out of view.
   const hidden = away;
 
@@ -180,11 +183,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   useHudExit(root, view, hudCards, reducedMotion);
   // The console's toasts sit on the widget, and follow it; on its edge while it is tucked away.
   useToastDock(root, hidden || !asks, edgeShown ? edge : null);
-  const tuck = useTuck({ asks, tucked, edge, pill, modKey, count });
+  const tuck = useTuck({ asks, tucked, edge, pill, modKey, count: counted.length });
   const notes = useEdgeNotes({
     tucked,
     open: view !== "closed",
-    waiting: asks?.waiting ?? NO_CARDS,
+    waiting: counted,
     loaded: asks?.loaded ?? false,
     firstHide: tuck.hint !== null,
     modKey,
@@ -236,7 +239,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const answered = useAnswered(asks?.state.answered ?? NO_ANSWERED, asks?.waiting ?? NO_CARDS);
   if (!asks) return null;
   const { state, projectId, waiting, sending, error } = asks;
-  const phase = pillPhase(state, waiting.length);
+  const phase = pillPhase(state, counted.length);
   const stackCards = waiting.length;
   const pageId = pageIdentity(pathname, projectId)?.id ?? null;
   // The examples of the page wait while cards show above the box.
@@ -485,7 +488,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
       <AgentEdge
         ref={edge}
         shown={edgeShown}
-        look={edgeLook({ cards: count, modKey })}
+        look={edgeLook({ cards: counted.length, modKey })}
         hint={tuck.hint}
         modKey={modKey}
         rises={tuck.rises}
@@ -900,7 +903,8 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; m
   // A work that ends says so for a moment: where its answer is.
   const busy = working.length > 0;
   const chat = session !== null && !session.working;
-  const cards = asks?.waiting.length ?? 0;
+  const asked = countedCards(asks?.waiting ?? NO_CARDS);
+  const cards = asked.length;
   const [done, setDone] = useState<string | null>(null);
   const wasBusy = useRef(busy);
   // Read at the moment the work ends: the cards there were while it ran, and the chat.
@@ -923,7 +927,7 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; m
     if (!busy) cardsBefore.current = cards;
   }, [busy, cards]);
 
-  const top = asks?.waiting[0];
+  const top = asked[0];
   const card = top ? { title: top.title, decide: top.kind === "proposal" } : null;
   // Idle, the pill takes turns between a few ways of saying so, slowly, while the tab shows.
   const still = approval === null && !busy && done === null && !chat && cards === 0;

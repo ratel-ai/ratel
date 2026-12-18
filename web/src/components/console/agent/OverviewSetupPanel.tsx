@@ -13,7 +13,7 @@ import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
 import { agentRecap } from "@/lib/views/home/agent-recap";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
-import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
 import { type OverviewLayout, touchedItems } from "@/lib/views/overview-layout/domain/layout";
 import { useAgentAsks } from "./AgentAsks";
@@ -97,13 +97,14 @@ export function OverviewSetupPanel({
         ...listed.filter((card) => card.id !== revisions.pinned),
       ]
     : listed;
+  const counted = countedCards(cards).length;
   // What waits, what the agent works on now (asks and next versions), and what it finished.
   // Then the way to the agent: the HUD, as Cmd+E opens it.
   const recap = (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
       <AgentRecap
         parts={agentRecap({
-          waiting: cards.length,
+          waiting: counted,
           working: asks.state.asks.length + Object.keys(revisions.working).length,
           done: recent.length + doneHere,
           doneCapped: recent.length >= RECENT_LIMIT,
@@ -142,7 +143,7 @@ export function OverviewSetupPanel({
       ) : null}
       {/* With no card the stack says so: an empty space here reads as a page that did not load. */}
       {/* The tour's Needs you step lights up the cards, only while some wait (`tour-steps.ts`). */}
-      <div className="mb-6" data-tour={cards.length > 0 ? "needs-you" : undefined}>
+      <div className="mb-6" data-tour={counted > 0 ? "needs-you" : undefined}>
         <NeedsYouCards
           // A card that arrives, or a card's next version, opens the stack again at the top.
           key={revisions.pinned ?? asks.state.arrived ?? "stack"}

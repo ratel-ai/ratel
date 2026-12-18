@@ -29,6 +29,8 @@ export function doneNote(
   card: Pick<NeedsYouCard, "title" | "status" | "outcome" | "threadHref" | "effects" | "action"> &
     Partial<Pick<NeedsYouCard, "published">>,
 ): DoneNote | null {
+  // A card of Ratel's own has no thread and nothing applied.
+  if (card.threadHref === null) return null;
   const base = { title: card.title, effects: card.effects, href: card.threadHref };
   if (card.status === "acknowledged") return { kind: "read", word: "Marked as read", ...base };
   if (card.outcome !== "accepted") return null;

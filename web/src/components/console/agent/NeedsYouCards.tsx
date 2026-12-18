@@ -19,7 +19,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { cardTopic } from "@/lib/views/home/card-topic";
-import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import {
   AgentCard,
   type CardActInput,
@@ -212,6 +212,8 @@ export function NeedsYouCards({
   }
   const count = cards.length;
   const found = cards.findIndex((card) => card.id === shown.id);
+  // Ratel's own card is in the pile, and asks for no decision: it is not one that waits.
+  const waiting = countedCards(cards).length;
   const at = found >= 0 ? found : shown.index % count;
   const open = cards[at] as NeedsYouCard;
   // The list changed around the open card, or the open card left: remember where things are now.
@@ -544,7 +546,7 @@ export function NeedsYouCards({
           )}
           {...{ [HEADING]: "" }}
         >
-          {compact ? title : `${title}: ${count} waiting`}
+          {waiting === 0 ? "Suggested setup" : compact ? title : `${title}: ${waiting} waiting`}
         </h2>
         {condensed ? (
           <button
@@ -556,9 +558,9 @@ export function NeedsYouCards({
             <span className="truncate text-ui text-fg">{open.title}</span>
           </button>
         ) : null}
-        {compact ? (
+        {compact && waiting > 0 ? (
           <Badge tone="accent" className="tabular-nums">
-            {count} waiting
+            {waiting} waiting
           </Badge>
         ) : null}
         {count > 1 && !bare ? (
@@ -1018,7 +1020,10 @@ function PileNav({
         icon={<ChevronLeft aria-hidden />}
         onClick={onPrevious}
       />
-      <span className="px-0.5 text-xs text-fg-subtle tabular-nums" aria-live="polite">
+      <span
+        className="px-0.5 text-xs whitespace-nowrap text-fg-subtle tabular-nums"
+        aria-live="polite"
+      >
         {short ? (
           <>
             <span className="sr-only">
