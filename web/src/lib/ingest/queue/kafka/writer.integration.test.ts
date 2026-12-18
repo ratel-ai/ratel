@@ -27,8 +27,9 @@ import {
   PROJECT_ID,
   SHARED_KEY,
   setupDeployment,
+  testKafkaClientKind,
+  testKafkaClients,
 } from "../test-support";
-import { createKafkaClient } from "./client";
 import { createKafkaQueue } from "./kafka-queue";
 
 /**
@@ -97,7 +98,7 @@ async function batchesQueued({ client }: Deployment): Promise<number> {
 
 /** A topic of its own, and the writer configured onto it as `INGEST_KAFKA_WRITE=1` does. */
 async function broker(servers: string[]) {
-  const kafka = await createKafkaClient({ brokers: servers, security: "plaintext" });
+  const { client, kafka } = await testKafkaClients(servers);
   const admin = kafka.admin();
   await admin.connect();
   const topic = `writer-${randomUUID()}`;
@@ -110,12 +111,13 @@ async function broker(servers: string[]) {
   });
   process.env.INGEST_KAFKA_WRITE = "1";
   process.env.INGEST_KAFKA_BROKERS = servers.join(",");
+  process.env.INGEST_KAFKA_CLIENT = testKafkaClientKind();
   process.env.INGEST_KAFKA_WRITE_TOPIC = topic;
   resetConfigForTests();
   await resetIngestWriterForTests();
 
   const open = () =>
-    createKafkaQueue(kafka, {
+    createKafkaQueue(client, {
       topic,
       topics: async () => [topic],
       groupId,
@@ -155,7 +157,12 @@ async function broker(servers: string[]) {
   };
   const close = async () => {
     await resetIngestWriterForTests();
-    for (const key of ["INGEST_KAFKA_WRITE", "INGEST_KAFKA_BROKERS", "INGEST_KAFKA_WRITE_TOPIC"])
+    for (const key of [
+      "INGEST_KAFKA_WRITE",
+      "INGEST_KAFKA_BROKERS",
+      "INGEST_KAFKA_CLIENT",
+      "INGEST_KAFKA_WRITE_TOPIC",
+    ])
       delete process.env[key];
     resetConfigForTests();
     await admin.disconnect();

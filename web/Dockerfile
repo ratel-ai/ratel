@@ -125,6 +125,11 @@ FROM runtime AS oss
 COPY --from=build-oss --chown=ratel:ratel /app/web/.next/standalone ./
 COPY --from=build-oss --chown=ratel:ratel /app/web/.next/static ./web/.next/static
 COPY --from=build-oss --chown=ratel:ratel /app/web/public ./web/public
+# The Kafka client of INGEST_KAFKA_CLIENT=confluent (ADR-0031) loads from this image's own files,
+# with no node_modules above /app, as the server loads it; else the build fails. The script is
+# mounted, not copied, so the image does not keep it.
+RUN --mount=type=bind,from=build-oss,source=/app/web/scripts/check-kafka-client.mjs,target=/tmp/check-kafka-client.mjs \
+  node /tmp/check-kafka-client.mjs /app/web
 ENV RATEL_COMPOSITION=oss
 # A deployment, not a laptop: public default secrets stop the start unless
 # RATEL_INSECURE_DEFAULTS=1 (lib/platform/deployment-config.ts). BASE_URL is the public origin.
@@ -138,6 +143,11 @@ COPY --from=build-cloud --chown=ratel:ratel /app/web/.next/standalone ./
 COPY --from=build-cloud --chown=ratel:ratel /app/web/.next/static ./web/.next/static
 COPY --from=build-cloud --chown=ratel:ratel /app/web/public ./web/public
 COPY --from=build-cloud --chown=ratel:ratel /app/migrator ./migrator
+# The Kafka client of INGEST_KAFKA_CLIENT=confluent (ADR-0031) loads from this image's own files,
+# with no node_modules above /app, as the server loads it; else the build fails. The script is
+# mounted, not copied, so the image does not keep it.
+RUN --mount=type=bind,from=build-cloud,source=/app/web/scripts/check-kafka-client.mjs,target=/tmp/check-kafka-client.mjs \
+  node /tmp/check-kafka-client.mjs /app/web
 ENV RATEL_COMPOSITION=cloud
 USER ratel
 CMD ["node", "web/server.js"]

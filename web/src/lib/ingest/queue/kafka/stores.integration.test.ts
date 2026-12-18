@@ -25,9 +25,9 @@ import {
   type Sent,
   SHARED_KEY,
   setupDeployment,
+  testKafkaClients,
   usageOf,
 } from "../test-support";
-import { createKafkaClient } from "./client";
 import { createKafkaQueue } from "./kafka-queue";
 
 /**
@@ -97,7 +97,7 @@ async function tablesOf(deployment: Deployment): Promise<Record<string, string[]
 }
 
 async function broker(servers: string[]) {
-  const kafka = await createKafkaClient({ brokers: servers, security: "plaintext" });
+  const { client, kafka } = await testKafkaClients(servers);
   const admin = kafka.admin();
   await admin.connect();
   const topic = `stores-${randomUUID()}`;
@@ -109,7 +109,7 @@ async function broker(servers: string[]) {
     ],
   });
   const open = () =>
-    createKafkaQueue(kafka, {
+    createKafkaQueue(client, {
       topic,
       topics: async () => [topic],
       groupId,

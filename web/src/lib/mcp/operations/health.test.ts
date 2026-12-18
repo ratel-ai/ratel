@@ -21,12 +21,7 @@ import type { ProblemsPageRequest } from "@/lib/views/health/session-issues/page
 import { buildProblemsPage } from "@/lib/views/health/session-issues/page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "@/lib/views/health/session-issues/paths";
 import { chainFolding } from "@/lib/views/health/workflows-view";
-import {
-  type HealthOperationDeps,
-  healthOperations,
-  loadHealthIssueRows,
-  rowAbout,
-} from "./health";
+import { type HealthOperationDeps, healthOperations, rowAbout } from "./health";
 import { shownOpenSignals } from "./loop/read";
 
 /**
@@ -881,61 +876,6 @@ test("a row says what it is about: a count, its tools and how many more, or its 
   assert.equal(rowAbout({ tools: tools([], 0, "18 tools"), scope: null }), "18 tools");
   assert.equal(rowAbout({ tools: tools([]), scope: "Whole project" }), "Whole project");
   assert.equal(rowAbout({ tools: tools([]), scope: null }), null);
-});
-
-test("the page's Issues rows load on their own for another tool's view: default window, the plan's cut, Agent health on", async () => {
-  const signals = [
-    signal(1, { kind: "latency_outlier", severity: 0.3 }),
-    signal(2, { kind: "latency_outlier", severity: 0.2 }),
-    signal(3, { kind: "error_loop", severity: 0.5 }),
-  ];
-  const score = healthScoreView(
-    signals.map((item) => ({ id: item.id, kind: item.kind, severity: item.severity, turns: 150 })),
-    400,
-    [],
-  );
-  const loaded = { ...model(signals), score };
-  const windows: number[] = [];
-  const on = {
-    getOrganization: async () => proOrg,
-    agentHealthEnabled: async () => true,
-    loadHealthModel: async (_projectId: string, windowDays: number) => {
-      windows.push(windowDays);
-      return loaded;
-    },
-  } as unknown as Pick<
-    HealthOperationDeps,
-    "getOrganization" | "agentHealthEnabled" | "loadHealthModel"
-  >;
-
-  const read = await loadHealthIssueRows(PROJECT, on);
-  assert.equal(read!.kind, "health_issue_rows");
-  assert.deepEqual(windows, [7], "the page's default window");
-  // The same rows get_agent_health sends its own view.
-  const { run } = harness({ loadHealthModel: async () => loaded });
-  const card = ((await run("get_agent_health", {}, true)) as DispatchSuccess).view as unknown as {
-    rows: unknown[];
-    line: string;
-  };
-  assert.deepEqual(read!.rows, card.rows);
-  assert.equal(read!.line, card.line);
-  assert.equal(read!.rows.length, 2, "one row per kind");
-
-  assert.equal(
-    await loadHealthIssueRows(PROJECT, { ...on, agentHealthEnabled: async () => false }),
-    null,
-    "Agent health off",
-  );
-  assert.equal(
-    await loadHealthIssueRows(PROJECT, { ...on, getOrganization: async () => null }),
-    null,
-    "no organization",
-  );
-  assert.equal(
-    await loadHealthIssueRows(PROJECT, { ...on, loadHealthModel: async () => null }),
-    null,
-    "the model could not be read",
-  );
 });
 
 /** The Session issues page over the demo's reading, as the page's own read builds it. */

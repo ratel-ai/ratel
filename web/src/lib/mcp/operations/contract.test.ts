@@ -206,7 +206,6 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_lineage", false],
   ["get_analysis_freshness", false],
   ["get_session", false],
-  ["get_session_step_content", false],
   // The MCP servers page (RC-777).
   ["list_mcp_servers", false],
   ["get_mcp_server", false],
@@ -279,6 +278,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["change_alert_destination", true],
   ["list_slack_channels", false],
   ["get_location_attributes", false],
+  // PROTOTYPE: the map views' shapes, app-only.
+  ["get_map_shapes", false],
   ["change_location_attributes", true],
   // Custom monitoring: dashboards and the query tool (RTL-212).
   ["describe_monitoring_schema", false],
@@ -286,6 +287,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_dashboard_templates", false],
   ["list_dashboards", false],
   ["get_dashboard", false],
+  ["show", false],
   ["change_dashboard", true],
   ["import_dashboard", true],
   // RQL over trace data (RTL-325).

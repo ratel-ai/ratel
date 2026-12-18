@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { composition } from "@/lib/composition/ports";
 import { listClosedTurnsPage } from "@/lib/ledger/closed-turns";
 import type { AgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadAnalysisContext } from "@/lib/readings/trace-signals/signals/analysis-context";
@@ -139,6 +140,59 @@ test("a custom since/until reads that range", async () => {
   });
   assert.equal(model.figureBasis?.turnsScanned, 200);
 });
+
+test("over its time budget, the reading shows the stored issues and reports no exception", async () => {
+  const { client, db } = await setupDb();
+  await seedLedger(client, db, [...weeksBefore(), ...thisWeek()]);
+  await fullReading(db);
+  const base = windowDeps(db);
+  const { model, reported } = await withReportedExceptions(() =>
+    loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
+      ...base,
+      // The real detectors, out of time at their first page: they throw `TimeBudgetError`.
+      computeWindow: (projectId, window, options) =>
+        base.computeWindow?.(projectId, window, { ...options, timeBudgetMs: -1 }) ??
+        Promise.reject(new Error("none")),
+    }),
+  );
+  assert.ok((model.signalWindowDays ?? 0) > 7, "the stored run's issues, labelled as such");
+  assert.deepEqual(reported, []);
+});
+
+test("a failed reading shows the stored issues and reports the exception", async () => {
+  const { client, db } = await setupDb();
+  await seedLedger(client, db, [...weeksBefore(), ...thisWeek()]);
+  await fullReading(db);
+  const { model, reported } = await withReportedExceptions(() =>
+    loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
+      ...windowDeps(db),
+      computeWindow: async () => {
+        throw new Error("boom");
+      },
+    }),
+  );
+  assert.ok((model.signalWindowDays ?? 0) > 7, "the stored run's issues, labelled as such");
+  assert.deepEqual(reported, [["boom", "agent_health_fixed_window"]]);
+});
+
+/** Runs `load` with the telemetry port's exception reports kept: each one's message and operation. */
+async function withReportedExceptions(
+  load: () => Promise<HealthPageModel>,
+): Promise<{ model: HealthPageModel; reported: unknown[][] }> {
+  const telemetry = composition.telemetry;
+  const reported: unknown[][] = [];
+  composition.telemetry = {
+    ...telemetry,
+    reportException: (error, _distinctId, properties) => {
+      reported.push([(error as Error).message, properties?.operation]);
+    },
+  };
+  try {
+    return { model: await load(), reported };
+  } finally {
+    composition.telemetry = telemetry;
+  }
+}
 
 /** The real detectors, counting how often they run. */
 function countingDeps(db: Db, cache: FixedWindowCache, waitForColdReading: boolean) {

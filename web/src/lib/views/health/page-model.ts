@@ -35,6 +35,7 @@ import {
   type ComputeOutcome,
   computeSignals,
   type SignalWindow,
+  TimeBudgetError,
   targetWindowDays,
 } from "@/lib/readings/trace-signals/signals/compute";
 import {
@@ -337,6 +338,14 @@ async function computeFixedWindow(
     });
     return { outcome, days, computedAt: deps.now(), until: range.until };
   } catch (err) {
+    // Over its budget is expected on a large project: the page shows the stored issues.
+    if (err instanceof TimeBudgetError) {
+      logger.warn(
+        { project_id: projectId, window_days: days },
+        "fixed-window health reading over time budget; showing the stored issues",
+      );
+      return null;
+    }
     logger.error(
       { err, project_id: projectId, window_days: days },
       "fixed-window health reading failed; showing the stored issues",

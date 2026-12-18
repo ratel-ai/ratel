@@ -1,0 +1,399 @@
+[
+  {
+    "traceId": "5c8e1f7a3b2d9047a6c1e84f2d9b0a13",
+    "agent": "support-agent",
+    "title": "orders.status · where is order 51022",
+    "startedAt": "2026-12-17T11:48:20Z",
+    "ask": "Hi, where is my order 51022? It was supposed to arrive yesterday.",
+    "answer": "Order 51022 left our warehouse this morning and is out for delivery today; the carrier expects it by 6 pm.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 2100, "failed": false, "detail": null, "tokensIn": 2100, "tokensOut": 120 },
+      { "kind": "tool", "title": "get_order", "durationMs": 640, "failed": false, "detail": "order 51022" },
+      { "kind": "tool", "title": "get_order_status", "durationMs": 510, "failed": false, "detail": "order 51022" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 3100, "failed": false, "detail": null, "tokensIn": 3900, "tokensOut": 210 }
+    ]
+  },
+  {
+    "traceId": "e41a09c75f6d32b80c9e7a14d86b5f20",
+    "agent": "billing-agent",
+    "title": "orders.refund · order 48977 damaged mug",
+    "startedAt": "2026-12-17T10:22:05Z",
+    "ask": "The mug I got with order 48977 arrived cracked. I want my $38.50 back.",
+    "answer": "I'm sorry, I could not process the $38.50 refund for order 48977 because the payment service is failing. Please try again later.",
+    "status": "failed",
+    "runError": "refund_payment: 502 Bad Gateway from payments-api",
+    "steps": [
+      { "kind": "model", "title": "Plan the refund", "durationMs": 2800, "failed": false, "detail": null, "tokensIn": 2800, "tokensOut": 180 },
+      { "kind": "tool", "title": "get_order", "durationMs": 480, "failed": false, "detail": "order 48977, $38.50" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 4200, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 48977, $38.50" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 5100, "failed": true, "errorType": "504 Gateway Timeout", "detail": "order 48977, $38.50, retry 1" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 3600, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 48977, $38.50, retry 2" },
+      { "kind": "model", "title": "Write the apology", "durationMs": 3400, "failed": false, "detail": null, "tokensIn": 4600, "tokensOut": 260 }
+    ]
+  },
+  {
+    "traceId": "7d0b2e96c4a18f5391e6d0b24a7c8e15",
+    "agent": "support-agent",
+    "title": "product.question · waterproof jacket sizing",
+    "startedAt": "2026-12-16T16:05:37Z",
+    "ask": "Does the Trailkeeper jacket run small? I usually wear a medium.",
+    "answer": "The Trailkeeper runs about half a size small, so most people who wear a medium should order a large. The size guide lists the chest measurements.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 2300, "failed": false, "detail": null, "tokensIn": 2300, "tokensOut": 140 },
+      { "kind": "search", "title": "Trailkeeper jacket sizing", "durationMs": 820, "failed": false, "detail": "3 articles" },
+      { "kind": "model", "title": "Read the articles", "durationMs": 4000, "failed": false, "detail": null, "tokensIn": 6800, "tokensOut": 190 },
+      { "kind": "model", "title": "Write the reply", "durationMs": 3300, "failed": false, "detail": null, "tokensIn": 7100, "tokensOut": 230 }
+    ]
+  },
+  {
+    "traceId": "2f9c4a81e7d06b35a13f8c0e9b52d7e4",
+    "agent": "support-agent",
+    "title": "orders.status · where is order 50877",
+    "startedAt": "2026-12-16T13:40:11Z",
+    "ask": "Can you tell me if order 50877 has shipped yet?",
+    "answer": "Order 50877 shipped yesterday and is with the carrier; the tracking link is in your confirmation email.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 1900, "failed": false, "detail": null, "tokensIn": 2000, "tokensOut": 110 },
+      { "kind": "tool", "title": "get_order", "durationMs": 520, "failed": false, "detail": "order 50877" },
+      { "kind": "tool", "title": "get_order_status", "durationMs": 430, "failed": false, "detail": "order 50877" },
+      { "kind": "tool", "title": "create_ticket", "durationMs": 1100, "failed": false, "detail": "shipping question, order 50877" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 3000, "failed": false, "detail": null, "tokensIn": 3600, "tokensOut": 200 }
+    ]
+  },
+  {
+    "traceId": "b06e3d198a4f7c21d5e90b6a3c1f48e2",
+    "agent": "support-agent",
+    "title": "orders.search · orders placed in November",
+    "startedAt": "2026-12-16T09:58:52Z",
+    "ask": "Can you list all my orders from November? I need them for my tax return.",
+    "answer": "I'm sorry, I could not load your November orders because the order search timed out. Please try again in a few minutes.",
+    "status": "failed",
+    "runError": "search_orders: 504 Gateway Timeout from orders-api",
+    "steps": [
+      { "kind": "model", "title": "Plan the search", "durationMs": 2600, "failed": false, "detail": null, "tokensIn": 2600, "tokensOut": 150 },
+      { "kind": "tool", "title": "search_orders", "durationMs": 7600, "failed": true, "errorType": "504 Gateway Timeout", "detail": "account, placed 2026-11-01 to 2026-11-30" },
+      { "kind": "model", "title": "Write the apology", "durationMs": 2900, "failed": false, "detail": null, "tokensIn": 3100, "tokensOut": 180 }
+    ]
+  },
+  {
+    "traceId": "6a3f8d021e9b47c5f0d2a8e674c19b3d",
+    "agent": "billing-agent",
+    "title": "orders.refund · order 49310 charged twice",
+    "startedAt": "2026-12-16T08:14:29Z",
+    "ask": "My card was charged twice for order 49310. Please refund the extra $62.10.",
+    "answer": "I'm sorry, the refund for the duplicate charge on order 49310 could not be completed right now. Your bank statement still shows both charges, so please contact us again later.",
+    "status": "failed",
+    "runError": "refund_payment: 502 Bad Gateway from payments-api",
+    "steps": [
+      { "kind": "model", "title": "Plan the refund", "durationMs": 3100, "failed": false, "detail": null, "tokensIn": 3100, "tokensOut": 170 },
+      { "kind": "tool", "title": "get_order", "durationMs": 510, "failed": false, "detail": "order 49310, duplicate charge" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 4800, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 49310, $62.10" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 3300, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 49310, $62.10, retry 1" },
+      { "kind": "model", "title": "Write the apology", "durationMs": 3300, "failed": false, "detail": null, "tokensIn": 4900, "tokensOut": 240 }
+    ]
+  },
+  {
+    "traceId": "c8512e7b04df96a3b7e1c20d58a94f6e",
+    "agent": "support-agent",
+    "title": "account.address · new shipping address for order 50631",
+    "startedAt": "2026-12-16T07:02:14Z",
+    "ask": "I moved last week. Can you change the shipping address on order 50631 to 14 Harbor Lane, Leeds?",
+    "answer": "Done, order 50631 will now ship to 14 Harbor Lane, Leeds. The carrier has the new address.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the change", "durationMs": 2000, "failed": false, "detail": null, "tokensIn": 2200, "tokensOut": 120 },
+      { "kind": "tool", "title": "get_order", "durationMs": 460, "failed": false, "detail": "order 50631" },
+      { "kind": "tool", "title": "update_address", "durationMs": 980, "failed": false, "detail": "order 50631, 14 Harbor Lane, Leeds" },
+      { "kind": "model", "title": "Write the confirmation", "durationMs": 2600, "failed": false, "detail": null, "tokensIn": 3300, "tokensOut": 160 }
+    ]
+  },
+  {
+    "traceId": "19e7b4d0a25c83f96d0e1b7ac4f92e58",
+    "agent": "support-agent",
+    "title": "orders.return · return label for order 49902",
+    "startedAt": "2026-12-15T15:27:40Z",
+    "ask": "I want to send back the headphones from order 49902. Can you make me a return label?",
+    "answer": "I've created a prepaid return label for order 49902. It is in your account under Returns and valid for 14 days.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the return", "durationMs": 2400, "failed": false, "detail": null, "tokensIn": 2500, "tokensOut": 130 },
+      { "kind": "tool", "title": "get_order", "durationMs": 470, "failed": false, "detail": "order 49902" },
+      { "kind": "tool", "title": "create_return_label", "durationMs": 1300, "failed": false, "detail": "order 49902, headphones" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 3000, "failed": false, "detail": null, "tokensIn": 3700, "tokensOut": 210 }
+    ]
+  },
+  {
+    "traceId": "f4a02c6e7b18d95ae3c06f410a8d7b2c",
+    "agent": "billing-agent",
+    "title": "billing.invoice · copy of invoice for order 48655",
+    "startedAt": "2026-12-15T11:36:08Z",
+    "ask": "Could you send me a copy of the invoice for order 48655? My accountant needs a PDF.",
+    "answer": "Here is your invoice for order 48655 as a PDF. It shows the VAT breakdown and the billing address on your account.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 2100, "failed": false, "detail": null, "tokensIn": 2100, "tokensOut": 110 },
+      { "kind": "tool", "title": "get_order", "durationMs": 430, "failed": false, "detail": "order 48655" },
+      { "kind": "tool", "title": "fetch_invoice_pdf", "durationMs": 890, "failed": false, "detail": "order 48655" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 2400, "failed": false, "detail": null, "tokensIn": 2900, "tokensOut": 150 }
+    ]
+  },
+  {
+    "traceId": "9b1e0c22d4f6487aa1c3e5f7091b2d4c",
+    "agent": "billing-agent",
+    "title": "orders.refund · order 48190 refund",
+    "startedAt": "2026-12-15T09:31:02Z",
+    "ask": "I returned one item from order 48190 last week and still haven't received my refund.",
+    "answer": "I'm sorry, I could not issue the refund for order 48190 because the payment service is failing. Please try again later.",
+    "status": "failed",
+    "runError": "refund_payment: 502 Bad Gateway from payments-api",
+    "steps": [
+      { "kind": "model", "title": "Plan the refund", "durationMs": 2700, "failed": false, "detail": null, "tokensIn": 2700, "tokensOut": 170 },
+      { "kind": "tool", "title": "get_order", "durationMs": 500, "failed": false, "detail": "order 48190" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 4100, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 48190, $27.00" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 4600, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 48190, $27.00, retry 1" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 6200, "failed": true, "errorType": "504 Gateway Timeout", "detail": "order 48190, $27.00, retry 2" },
+      { "kind": "model", "title": "Write the apology", "durationMs": 3200, "failed": false, "detail": null, "tokensIn": 5200, "tokensOut": 230 }
+    ]
+  },
+  {
+    "traceId": "0257d3a1c9e84b7f9a0e2c4d6b8f1a3e",
+    "agent": "billing-agent",
+    "title": "orders.refund · order 48213 charged twice",
+    "startedAt": "2026-12-15T09:12:44Z",
+    "ask": "Order 48213 was charged twice this morning. Can you refund the second charge, $54.00?",
+    "answer": "I'm sorry, the refund for the second charge on order 48213 failed on our side. Please contact us again later and we will retry it.",
+    "status": "failed",
+    "runError": "refund_payment: 502 Bad Gateway from payments-api",
+    "steps": [
+      { "kind": "model", "title": "Plan the refund", "durationMs": 3400, "failed": false, "detail": null, "tokensIn": 3400, "tokensOut": 190 },
+      { "kind": "tool", "title": "get_order", "durationMs": 470, "failed": false, "detail": "order 48213" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 3900, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 48213, $54.00" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 5300, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 48213, $54.00, retry 1" },
+      { "kind": "model", "title": "Write the apology", "durationMs": 3000, "failed": false, "detail": null, "tokensIn": 4300, "tokensOut": 220 }
+    ]
+  },
+  {
+    "traceId": "84d2b17f3e0a9c65f5b8d420e19c7a3b",
+    "agent": "support-agent",
+    "title": "orders.status · where is order 50109",
+    "startedAt": "2026-12-15T07:45:19Z",
+    "ask": "Where is my order 50109? The tracking page hasn't updated in three days.",
+    "answer": "Order 50109 is at the regional sorting center and should move on within a day, according to the carrier's latest scan.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 2200, "failed": false, "detail": null, "tokensIn": 2200, "tokensOut": 120 },
+      { "kind": "tool", "title": "get_order", "durationMs": 510, "failed": false, "detail": "order 50109" },
+      { "kind": "tool", "title": "get_order_status", "durationMs": 460, "failed": false, "detail": "order 50109" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 2900, "failed": false, "detail": null, "tokensIn": 3500, "tokensOut": 190 }
+    ]
+  },
+  {
+    "traceId": "3c7f0e92b5d18a4c60e3f9b1d2a7c58e",
+    "agent": "support-agent",
+    "title": "product.question · espresso machine descaling",
+    "startedAt": "2026-12-14T17:20:33Z",
+    "ask": "How often should I descale the Brewline espresso machine, and what should I use?",
+    "answer": "Descale the Brewline every two to three months with a citric-acid descaler, following the steps in the manual.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 2500, "failed": false, "detail": null, "tokensIn": 2500, "tokensOut": 130 },
+      { "kind": "search", "title": "Brewline descaling schedule", "durationMs": 740, "failed": false, "detail": "3 articles" },
+      { "kind": "search", "title": "citric acid descaler Brewline", "durationMs": 610, "failed": false, "detail": "0 articles" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 3600, "failed": false, "detail": null, "tokensIn": 5400, "tokensOut": 260 }
+    ]
+  },
+  {
+    "traceId": "a90d5b381f6e2c748b4a0d9f23e5c1b6",
+    "agent": "triage-agent",
+    "title": "support.escalation · damaged sofa delivery",
+    "startedAt": "2026-12-14T12:09:57Z",
+    "ask": "The sofa from order 49120 came with a torn cushion and the courier left it outside. I want to talk to someone.",
+    "answer": "I'm passing this to our support team now; a person will contact you within one business day about the sofa from order 49120.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Route the request", "durationMs": 2100, "failed": false, "detail": null, "tokensIn": 2300, "tokensOut": 110 },
+      { "kind": "tool", "title": "get_order", "durationMs": 450, "failed": false, "detail": "order 49120" },
+      { "kind": "model", "title": "Summarize for handoff", "durationMs": 3800, "failed": false, "detail": null, "tokensIn": 6100, "tokensOut": 340 },
+      { "kind": "tool", "title": "escalate_to_human", "durationMs": 1200, "failed": false, "detail": "order 49120, torn cushion, wants a call" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 2400, "failed": false, "detail": null, "tokensIn": 3000, "tokensOut": 150 }
+    ]
+  },
+  {
+    "traceId": "5e21c8f4d07a3b962c9e5f18b4d0a73e",
+    "agent": "support-agent",
+    "title": "orders.status · where is order 51140",
+    "startedAt": "2026-12-14T10:03:46Z",
+    "ask": "Has order 51140 left the warehouse? I need it before Friday.",
+    "answer": "Order 51140 was picked this morning and is waiting for carrier pickup, so it should ship today.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 1900, "failed": false, "detail": null, "tokensIn": 2000, "tokensOut": 100 },
+      { "kind": "tool", "title": "get_order", "durationMs": 490, "failed": false, "detail": "order 51140" },
+      { "kind": "tool", "title": "create_ticket", "durationMs": 1100, "failed": false, "detail": "order status question, order 51140" },
+      { "kind": "tool", "title": "get_order_status", "durationMs": 470, "failed": false, "detail": "order 51140" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 2700, "failed": false, "detail": null, "tokensIn": 3400, "tokensOut": 170 }
+    ]
+  },
+  {
+    "traceId": "d3b96a0c47e18f259a2d6c3be0f74b81",
+    "agent": "support-agent",
+    "title": "orders.ship · reroute order 50402 to office",
+    "startedAt": "2026-12-13T16:44:02Z",
+    "ask": "Please send order 50402 to my office address instead of my home, if it hasn't shipped yet.",
+    "answer": "I'm sorry, I could not reroute order 50402 because the shipping service is unavailable. Please try again in an hour.",
+    "status": "failed",
+    "runError": "create_shipment: 503 Service Unavailable from shipping-api",
+    "steps": [
+      { "kind": "model", "title": "Plan the change", "durationMs": 2800, "failed": false, "detail": null, "tokensIn": 2900, "tokensOut": 160 },
+      { "kind": "tool", "title": "get_order", "durationMs": 480, "failed": false, "detail": "order 50402" },
+      { "kind": "tool", "title": "update_address", "durationMs": 1000, "failed": false, "detail": "order 50402, office address" },
+      { "kind": "tool", "title": "create_shipment", "durationMs": 2600, "failed": true, "errorType": "503 Service Unavailable", "detail": "order 50402, reroute" },
+      { "kind": "model", "title": "Write the apology", "durationMs": 2600, "failed": false, "detail": null, "tokensIn": 3400, "tokensOut": 190 }
+    ]
+  },
+  {
+    "traceId": "6f08e4a7c32b9d15e7a4f06c91d2b8e3",
+    "agent": "support-agent",
+    "title": "account.address · delivery flat number for order 51007",
+    "startedAt": "2026-12-13T11:02:19Z",
+    "ask": "Can you update the delivery address on order 51007? The new flat number is 4B, same building.",
+    "answer": "Updated: order 51007 will go to Flat 4B, same building and postcode. Nothing else on the order changed.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the change", "durationMs": 2000, "failed": false, "detail": null, "tokensIn": 2000, "tokensOut": 110 },
+      { "kind": "tool", "title": "get_order", "durationMs": 440, "failed": false, "detail": "order 51007" },
+      { "kind": "tool", "title": "update_address", "durationMs": 900, "failed": false, "detail": "order 51007, flat 4B" },
+      { "kind": "model", "title": "Write the confirmation", "durationMs": 2300, "failed": false, "detail": null, "tokensIn": 2800, "tokensOut": 140 }
+    ]
+  },
+  {
+    "traceId": "b8c4172d9e0f6a53d1b7e84c0f2a9d6e",
+    "agent": "support-agent",
+    "title": "product.question · sale item return window",
+    "startedAt": "2026-12-13T09:27:18Z",
+    "ask": "Can I return a sale item after 30 days, or is it final sale?",
+    "answer": "Sale items can usually be returned within 30 days if unworn and in original packaging. I couldn't pull up the full sale-returns article, so please check the returns page for the exact rules.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 2300, "failed": false, "detail": null, "tokensIn": 2400, "tokensOut": 120 },
+      { "kind": "search", "title": "sale item return window", "durationMs": 650, "failed": false, "detail": "0 articles" },
+      { "kind": "search", "title": "returns policy sale items", "durationMs": 720, "failed": false, "detail": "2 articles" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 3100, "failed": false, "detail": null, "tokensIn": 5600, "tokensOut": 240 }
+    ]
+  },
+  {
+    "traceId": "4e97d2a0f6c38b1e8d05a7f4c2e91b69",
+    "agent": "support-agent",
+    "title": "orders.return · return label for order 49577",
+    "startedAt": "2026-12-12T14:51:09Z",
+    "ask": "The shoes from order 49577 are too small. How do I send them back?",
+    "answer": "I've created a return label for order 49577, which is in your account under Returns. Pack the shoes in their box and drop the parcel at any carrier point.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the return", "durationMs": 2200, "failed": false, "detail": null, "tokensIn": 2200, "tokensOut": 120 },
+      { "kind": "tool", "title": "get_order", "durationMs": 430, "failed": false, "detail": "order 49577" },
+      { "kind": "search", "title": "return shoes too small", "durationMs": 780, "failed": false, "detail": "3 articles" },
+      { "kind": "tool", "title": "create_return_label", "durationMs": 1200, "failed": false, "detail": "order 49577, shoes" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 2900, "failed": false, "detail": null, "tokensIn": 4100, "tokensOut": 200 }
+    ]
+  },
+  {
+    "traceId": "21bf7c5e0a9d4e83f76c2b10e5d8a39c",
+    "agent": "billing-agent",
+    "title": "orders.refund · order 47725 late delivery",
+    "startedAt": "2026-12-12T10:18:33Z",
+    "ask": "Order 47725 arrived three weeks late. I'd like the $19.99 shipping fee refunded.",
+    "answer": null,
+    "status": "failed",
+    "runError": "refund_payment: 504 Gateway Timeout from payments-api",
+    "steps": [
+      { "kind": "model", "title": "Plan the refund", "durationMs": 2600, "failed": false, "detail": null, "tokensIn": 2700, "tokensOut": 150 },
+      { "kind": "tool", "title": "get_order", "durationMs": 500, "failed": false, "detail": "order 47725" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 3400, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 47725, $19.99" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 3100, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 47725, $19.99, retry 1" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 5800, "failed": true, "errorType": "504 Gateway Timeout", "detail": "order 47725, $19.99, retry 2" }
+    ]
+  },
+  {
+    "traceId": "8a0e6d41c7f25b9a3e1d8c06b94a7f2e",
+    "agent": "support-agent",
+    "title": "orders.search · cedar desk lamp orders",
+    "startedAt": "2026-12-11T19:05:50Z",
+    "ask": "Can you find every order on my account that includes the Cedar desk lamp?",
+    "answer": "I'm sorry, the order search timed out before it finished, so I couldn't find the Cedar desk lamp orders. Please try again shortly.",
+    "status": "failed",
+    "runError": "search_orders: 504 Gateway Timeout from orders-api",
+    "steps": [
+      { "kind": "model", "title": "Plan the search", "durationMs": 2400, "failed": false, "detail": null, "tokensIn": 2400, "tokensOut": 130 },
+      { "kind": "tool", "title": "get_customer", "durationMs": 400, "failed": false, "detail": "account, email on file" },
+      { "kind": "tool", "title": "search_orders", "durationMs": 8400, "failed": true, "errorType": "504 Gateway Timeout", "detail": "account, item Cedar desk lamp" },
+      { "kind": "model", "title": "Write the apology", "durationMs": 2800, "failed": false, "detail": null, "tokensIn": 3200, "tokensOut": 200 }
+    ]
+  },
+  {
+    "traceId": "e6d15a932b70f8c49c3e0a6d5f8b21e7",
+    "agent": "billing-agent",
+    "title": "orders.refund · order 50214 cancelled item",
+    "startedAt": "2026-12-11T13:22:41Z",
+    "ask": "I cancelled one item on order 50214 before it shipped, but the refund never came through. Please refund $44.00.",
+    "answer": "I'm sorry, I could not process the $44.00 refund for order 50214 because the payment service is failing. Please try again in a few hours.",
+    "status": "failed",
+    "runError": "refund_payment: 504 Gateway Timeout from payments-api",
+    "steps": [
+      { "kind": "model", "title": "Plan the refund", "durationMs": 3000, "failed": false, "detail": null, "tokensIn": 3000, "tokensOut": 170 },
+      { "kind": "tool", "title": "get_order", "durationMs": 470, "failed": false, "detail": "order 50214" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 5400, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 50214, $44.00" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 3900, "failed": true, "errorType": "502 Bad Gateway", "detail": "order 50214, $44.00, retry 1" },
+      { "kind": "tool", "title": "refund_payment", "durationMs": 6700, "failed": true, "errorType": "504 Gateway Timeout", "detail": "order 50214, $44.00, retry 2" },
+      { "kind": "model", "title": "Write the apology", "durationMs": 2700, "failed": false, "detail": null, "tokensIn": 4700, "tokensOut": 210 }
+    ]
+  },
+  {
+    "traceId": "0c74b9e2a85d31f647f0c2d9e3b6a18c",
+    "agent": "billing-agent",
+    "title": "billing.invoice · copy of invoice for order 47310",
+    "startedAt": "2026-12-10T10:37:15Z",
+    "ask": "Can you resend the invoice for order 47310? The first email went to my old address.",
+    "answer": "Here is the invoice for order 47310 as a PDF. It shows the VAT breakdown and the $86.40 amount paid.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 2100, "failed": false, "detail": null, "tokensIn": 2100, "tokensOut": 110 },
+      { "kind": "tool", "title": "get_order", "durationMs": 440, "failed": false, "detail": "order 47310" },
+      { "kind": "tool", "title": "fetch_invoice_pdf", "durationMs": 1100, "failed": false, "detail": "order 47310" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 2400, "failed": false, "detail": null, "tokensIn": 2900, "tokensOut": 150 }
+    ]
+  },
+  {
+    "traceId": "7b3e5a19d0c86f42e91a7b354c0d2e8f",
+    "agent": "support-agent",
+    "title": "orders.status · where is order 47002",
+    "startedAt": "2026-12-10T06:48:27Z",
+    "ask": "Hi! Is order 47002 shipped? I just need the tracking number.",
+    "answer": "Order 47002 shipped on 9 December with tracking number DPD-884201395.",
+    "status": "ok",
+    "runError": null,
+    "steps": [
+      { "kind": "model", "title": "Plan the reply", "durationMs": 1900, "failed": false, "detail": null, "tokensIn": 2000, "tokensOut": 100 },
+      { "kind": "tool", "title": "get_order", "durationMs": 460, "failed": false, "detail": "order 47002" },
+      { "kind": "tool", "title": "get_order_status", "durationMs": 480, "failed": false, "detail": "order 47002" },
+      { "kind": "model", "title": "Write the reply", "durationMs": 2600, "failed": false, "detail": null, "tokensIn": 3200, "tokensOut": 150 }
+    ]
+  }
+]

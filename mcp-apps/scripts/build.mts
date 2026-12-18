@@ -23,6 +23,7 @@ import { build, type Plugin } from "esbuild";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
 import subsetFont from "subset-font";
+import { MAP_ATLASES } from "@/lib/mcp/apps/map-atlases";
 import type { McpAppView } from "@/lib/mcp/apps/types";
 import type { ViewBindings } from "../shell/types";
 
@@ -46,8 +47,7 @@ export function isServerActionModule(source: string): boolean {
 
 /**
  * A server action module as a view sees it: each exported function rejects.
- * A console component may import an action as its default (the replay's step
- * inspector does, components/session-chat/step-content.ts); the view provides
+ * A console component may import an action as its default; the view provides
  * its own through tools/call, and the action's server code (the database, auth)
  * never reaches the bundle.
  */
@@ -71,14 +71,9 @@ const serverActions: Plugin = {
   },
 };
 
-/**
- * Console components a view never renders, swapped for a shim that keeps their
- * code out of the bundle: the replay's What if… (a view passes no `whatIf`).
- */
+/** Console components a view never renders, swapped for a shim that keeps their code out of the bundle. */
 const CONSOLE_ONLY: Readonly<Record<string, string>> = {
-  // Owned (ADR-0004): the panel lands in components/console here.
-  [path.join(WEB_SRC, "components", "console", "session-replay", "WhatIfPanel")]: path.join(SHELL, "shims", "what-if-panel.tsx"),
-  // Owned (ADR-0004): the dashboard view's clusters are a table.
+  // Owned (ADR-0004): a dashboard's clusters are a table in a view.
   [path.join(WEB_SRC, "components", "console", "dashboards", "ClustersBody")]: path.join(SHELL, "shims", "clusters-body.tsx"),
   // The console's table of RQL rows links, sorts and reads the records of Traces: a view draws the cells.
   [path.join(WEB_SRC, "components", "console", "dashboards", "RqlTable")]: path.join(SHELL, "shims", "rql-table.tsx"),
@@ -93,6 +88,36 @@ const browserConfig: Plugin = {
   name: "browser-config",
   setup(build) {
     build.onResolve({ filter: /^@\/config$/ }, () => ({ path: path.join(WEB_SRC, "config-defaults.ts") }));
+  },
+};
+
+/**
+ * The console's map atlases (us-atlas, world-atlas, ~220 KB), which its GeographyChart loads with
+ * `await import(...)` in a chunk of their own: a view has no chunks, so each atlas becomes a module
+ * whose import waits for the shapes read through the app-only get_map_shapes (shell/map-shapes.ts),
+ * when a map is first drawn. The module exports `then`, so the namespace `import()` resolves to is a
+ * thenable and the import settles with `{ default: shapes }`, what the chart reads.
+ */
+const MAP_MODULES = new Map<string, string>(Object.entries(MAP_ATLASES).map(([map, atlas]) => [atlas.module, map]));
+
+const mapShapes: Plugin = {
+  name: "map-shapes",
+  setup(build) {
+    build.onResolve({ filter: /^(us-atlas|world-atlas)\// }, (args) => {
+      const map = MAP_MODULES.get(args.path);
+      if (!map) throw new Error(`${args.path}: a view reads map shapes through get_map_shapes; add it to MAP_ATLASES (web/src/lib/mcp/apps/map-atlases.ts)`);
+      return { path: map, namespace: "map-shapes" };
+    });
+    build.onLoad({ filter: /.*/, namespace: "map-shapes" }, (args) => ({
+      contents: [
+        `import { mapShapes } from ${JSON.stringify(path.join(SHELL, "map-shapes.ts"))};`,
+        "export function then(resolve, reject) {",
+        `  mapShapes(${JSON.stringify(args.path)}).then((shapes) => resolve({ default: shapes }), reject);`,
+        "}",
+      ].join("\n"),
+      loader: "js",
+      resolveDir: SHELL,
+    }));
   },
 };
 
@@ -130,6 +155,9 @@ const staticSelection: Plugin = {
  * The script, as one minified IIFE, and the plain CSS its modules import
  * (a DS component may import a stylesheet, as the dot loader does).
  */
+/** PROTOTYPE: the views' React, Preact's compat layer unless RATEL_VIEW_RUNTIME=react. */
+const PREACT = process.env.RATEL_VIEW_RUNTIME !== "react";
+
 export async function bundleScript(entry: string): Promise<{ script: string; importedCss: string; sources: string[] }> {
   const result = await build({
     entryPoints: [entry],
@@ -150,12 +178,16 @@ export async function bundleScript(entry: string): Promise<{ script: string; imp
       "next/dynamic": path.join(SHELL, "shims", "next-dynamic.tsx"),
       // Owned (ADR-0004): a view parses nothing and hashes nothing.
       zod: path.join(SHELL, "shims", "zod.ts"),
+      // PROTOTYPE (RATEL_VIEW_RUNTIME=react to compare): a view runs on Preact through its React
+      // compat layer, ~15 KB instead of react-dom's ~210 KB. Aliases resolve from mcp-apps, so the
+      // console's components and motion import it too.
+      ...(PREACT ? { react: "preact/compat", "react-dom": "preact/compat" } : {}),
       "node:crypto": path.join(SHELL, "shims", "node-crypto.ts"),
     },
     // Owned (ADR-0004): a view's frame has no `process`; code that reads NODE_ENV (a framework
     // exception to web/src/config.ts) reads production, and any other read an empty object.
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
-    plugins: [browserConfig, consoleOnly, staticSelection, serverActions],
+    plugins: [browserConfig, consoleOnly, staticSelection, serverActions, mapShapes],
     metafile: true,
     logLevel: "silent",
   });
@@ -245,6 +277,9 @@ const GEIST_FAMILIES = [
   { family: "Geist Mono", file: "geist-mono/GeistMono-Variable.woff2" },
 ] as const;
 
+/** The characters of a formatted figure ("$1,204.50", "−3%", "12.4K", "850 ms"): the pixel face's subset. */
+export const PIXEL_TEXT = "0123456789$€£%.,:+-−–·→ KMBkmsh";
+
 let geistCss: Promise<string> | null = null;
 
 /**
@@ -265,6 +300,10 @@ export function geistFontFaces(): Promise<string> {
         return `@font-face{font-family:"${family}";font-style:normal;font-weight:${GEIST_WEIGHTS.min} ${GEIST_WEIGHTS.max};font-display:block;src:url(data:font/woff2;base64,${font.toString("base64")}) format("woff2");unicode-range:${unicodeRange}}`;
       }),
     );
+    // The console's figure face (numeral, DESIGN.md Numbers), cut to what a figure is made of; any
+    // other character falls back to Geist Mono through --font-pixel's chain.
+    const pixel = await subsetFont(await readFile(path.join(REPO, "packages/brand/assets/fonts/geist-pixel-square.woff2")), PIXEL_TEXT, { targetFormat: "woff2" });
+    rules.push(`@font-face{font-family:"Geist Pixel Square";font-style:normal;font-weight:400;font-display:block;src:url(data:font/woff2;base64,${pixel.toString("base64")}) format("woff2")}`);
     return rules.join("\n");
   })();
   return geistCss;

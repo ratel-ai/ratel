@@ -644,55 +644,6 @@ export function insights(count: number, seed = 37) {
   });
 }
 
-const INSIGHT_TITLES: Record<string, string> = {
-  tool_failure: "Retries after errors",
-  slow_step: "Slow tool",
-  unanswered: "Asks go unanswered",
-  retry_loop: "Agent keeps correcting itself",
-  unused_tool: "Tools nobody uses",
-};
-
-/**
- * list_insights' view model: Agent health's rows for these insights, one per
- * kind of issue, most points first (lib/mcp/operations/health.ts,
- * loadHealthIssueRows). The tool's data stays one insight each.
- */
-export function insightRowsView(rows: ReturnType<typeof insights>) {
-  const open = rows.filter((row) => row.status === "open");
-  const kinds = [...new Set(open.map((row) => row.kind))];
-  const grouped = kinds.map((kind, index) => {
-    const members = open.filter((row) => row.kind === kind).sort((a, b) => b.severity - a.severity);
-    const tools = [...new Set(members.map((row) => row.subject.key))];
-    const points = Math.max(0, 7 - index * 2 - (members.length === 1 ? 1 : 0));
-    return {
-      key: kind,
-      kind,
-      title: INSIGHT_TITLES[kind] ?? kind,
-      tone: index < 2 ? "fix_now" : index === kinds.length - 1 ? "early" : "watch",
-      tools: {
-        shown: tools.slice(0, 2).map((name) => [name]),
-        more: Math.max(0, tools.length - 2),
-        count: null,
-      },
-      scope: null,
-      about:
-        tools.length > 2
-          ? `${tools.slice(0, 2).join(", ")} +${tools.length - 2}`
-          : tools.join(", "),
-      figure: members[0]!.figure,
-      memberIds: members.map((row) => row.id),
-      points: index === kinds.length - 1 ? null : points,
-    };
-  });
-  const sure = grouped.filter((row) => row.tone !== "early").length;
-  const tools = new Set(open.map((row) => row.subject.key)).size;
-  return {
-    kind: "health_issue_rows",
-    rows: grouped,
-    line: `${sure} ${sure === 1 ? "issue" : "issues"} across ${tools} ${tools === 1 ? "tool" : "tools"}, most points first.${grouped.length > sure ? ` ${grouped.length - sure} more is too early to call.` : ""}`,
-  };
-}
-
 const SKILL_NAMES = [
   "refund-policy",
   "order-tracking",

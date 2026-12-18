@@ -16,8 +16,9 @@ import {
   PROJECT_ID,
   SECRET_KEY,
   SECRET_KEY_ID,
+  testKafkaClientKind,
+  testKafkaClients,
 } from "../test-support";
-import { createKafkaClient } from "./client";
 
 /**
  * The whole path of a self-hoster with Kafka (ADR-0010), in one process as `APP_ROLE=all` runs it: the
@@ -83,7 +84,7 @@ if (!brokers || !server) {
     }
 
     // The topics exist before use, as the guide says.
-    const kafka = await createKafkaClient({ brokers: brokers.split(","), security: "plaintext" });
+    const { kafka } = await testKafkaClients(brokers.split(","));
     const kafkaAdmin = kafka.admin();
     await kafkaAdmin.connect();
     await kafkaAdmin.createTopics({
@@ -101,6 +102,7 @@ if (!brokers || !server) {
       INGEST_QUEUE: "kafka",
       INGEST_KAFKA_BROKERS: brokers,
       INGEST_KAFKA_SECURITY: "plaintext",
+      INGEST_KAFKA_CLIENT: testKafkaClientKind(),
       INGEST_KAFKA_TOPICS: topic,
       INGEST_KAFKA_GROUP_ID: `ratel-ingest-${database}`,
       INGEST_KAFKA_DEAD_LETTER_TOPIC: `${topic}-dead-letters`,

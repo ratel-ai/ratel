@@ -188,27 +188,6 @@ test("the history, undo and restore are refused to an API key, a support session
   assert.equal(dataOf(await call("list_overview_changes")).changes.length, 1);
 });
 
-test("the history's own view is drawn from the same entries, and undo draws the Overview", async () => {
-  const { call } = await setup();
-  await call("change_overview_layout", { change: "remove", widget: "metrics" });
-  const listed = await call("list_overview_changes", {}, ANA, true);
-  assert.ok(listed.ok);
-  // biome-ignore lint/suspicious/noExplicitAny: the view's JSON.
-  const view = listed.view as any;
-  assert.equal(view.kind, "overview-history");
-  assert.deepEqual(
-    view.entries.map(({ summary }: { summary: string }) => summary),
-    dataOf(listed).changes.map(({ what }: { what: string }) => what),
-  );
-  assert.deepEqual(
-    view.entries.map(({ readable }: { readable: boolean }) => readable),
-    [true],
-  );
-  const { revision } = dataOf(listed).layout;
-  const undone = await call("undo_overview_change", { revision }, ANA, true);
-  assert.ok(undone.ok && undone.view?.kind === "overview");
-});
-
 test("a low-confidence score says so to an agent too", async () => {
   const lowConfidence = { turns: 12, firmsUpAt: 50 };
   const { call } = await setup({
