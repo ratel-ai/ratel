@@ -1,6 +1,6 @@
 import { type Config, getConfig } from "@/config";
 import { deploymentEnvironment } from "@/lib/platform/environment";
-import { anthropicConfigured } from "@/lib/readings/anthropic/client";
+import { type AnthropicBackend, anthropicConfigured } from "@/lib/readings/anthropic/client";
 import type { ClaudeModelSetting, FeatureRow } from "./features";
 import { isClaudeModel, VENDORS, type VendorName, vendorNamed } from "./vendors";
 
@@ -14,6 +14,8 @@ import { isClaudeModel, VENDORS, type VendorName, vendorNamed } from "./vendors"
 
 export interface ResolvedVendor {
   name: VendorName;
+  /** `claude`: the organization's backend (provider routing, ADR-0032); absent, the deployment's. */
+  backend?: AnthropicBackend;
   /** The server's base URL, without a trailing slash. */
   baseUrl?: string;
   /** Absent for a server that asks for none. */
@@ -60,16 +62,24 @@ function serverUrl(value: string | undefined, path: string | undefined): string 
   return path && url.pathname === "/" ? `${trimmed}${path}` : trimmed;
 }
 
-/** The vendor this environment selects, or null when it selects none that can run. */
+/**
+ * The vendor this environment selects, or null when it selects none that can run. `claude`: the
+ * organization's Claude backend (null for none), for the `claude` vendor only; undefined, the
+ * deployment's.
+ */
 export function resolveModelVendor(
   config: Config = getConfig(),
   environment: string = deploymentEnvironment(),
+  claude?: AnthropicBackend | null,
 ): ResolvedVendor | null {
   const { modelVendor, vendors } = config;
   const vendor = vendorNamed(modelVendor.name ?? "claude");
   if (!vendor) return null;
   const { name } = vendor;
-  if (name === "claude") return anthropicConfigured(config) ? { name } : null;
+  if (name === "claude") {
+    if (!anthropicConfigured(config, claude)) return null;
+    return claude ? { name, backend: claude } : { name };
+  }
   if (name === "fake") return LOCAL_ENVIRONMENTS.has(environment.toLowerCase()) ? { name } : null;
 
   if (name === "gcp") {

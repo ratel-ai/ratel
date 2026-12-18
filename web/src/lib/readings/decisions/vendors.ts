@@ -1,5 +1,6 @@
 import type { Config } from "@/config";
 import type { DecisionCapabilities } from "@/lib/contracts/models";
+import type { DecisionVendorName } from "@/lib/contracts/provider-routing";
 
 /**
  * The vendors a deployment can name in `decisions.vendor` (DECISION_PROVIDER, ADR-0018 §9). Each answers a
@@ -7,7 +8,8 @@ import type { DecisionCapabilities } from "@/lib/contracts/models";
  * format, so they share one client (`choice.ts`) and differ by a row here.
  */
 
-export type DecisionVendorName = "openai" | "typesafe" | "levanto" | "google" | "custom";
+/** The names are the contract's, so an edition's provider routing names the same vendors (ADR-0032). */
+export type { DecisionVendorName } from "@/lib/contracts/provider-routing";
 
 export interface DecisionVendor {
   name: DecisionVendorName;

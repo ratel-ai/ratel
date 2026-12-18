@@ -129,7 +129,7 @@ function deps(): BeforeAfterDeps {
     },
     evals: { targets: (projectId) => evalTargets(projectId, experiments()) },
     agents: agentFacts(db),
-    classify: null,
+    classify: async () => null,
     runs: runs(),
     post,
     now: () => new Date(),

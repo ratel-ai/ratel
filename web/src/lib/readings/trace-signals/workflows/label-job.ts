@@ -2,6 +2,7 @@ import { getConfig } from "@/config";
 import type { TextModel } from "@/lib/contracts/models";
 import { getLogger } from "@/lib/platform/logger";
 import { recordModelCall } from "@/lib/platform/model-call";
+import type { ProviderChoice } from "@/lib/platform/provider-routing";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { models, providerFor } from "@/lib/readings/models";
 import { anthropicTextModel } from "@/lib/readings/models/providers/anthropic";
@@ -87,9 +88,9 @@ export function anthropicLabelComplete(model: string): LabelJobDeps["complete"] 
   return text ? labelCompleteOver(text) : null;
 }
 
-function defaultDeps(): LabelJobDeps {
+function defaultDeps(providers: ProviderChoice): LabelJobDeps {
   // The deployment's model for labels, whoever serves it; none means the job reports `no_model`.
-  const text = models.text("workflow_label");
+  const text = models.text("workflow_label", { claude: providers.claude });
   const model = text?.model ?? (getConfig().models.traceWorkflowLabel || DEFAULT_LABEL_MODEL);
   return {
     model,
@@ -100,7 +101,7 @@ function defaultDeps(): LabelJobDeps {
     loadLabelHashes: loadLabelHashesFn,
     saveLabel: saveLabelFn,
     loadWorkflowLabels: loadWorkflowLabelsFn,
-    decide: defaultDecideDeps(),
+    decide: defaultDecideDeps(getConfig(), providers),
   };
 }
 
@@ -150,11 +151,13 @@ async function labelOne(
   }
 }
 
+/** `providers`: the project's organization's (ADR-0032); `{}`, the configuration's. */
 export async function labelProjectWorkflows(
   projectId: string,
   overrides: Partial<LabelJobDeps> = {},
+  providers: ProviderChoice = {},
 ): Promise<LabelJobResult> {
-  const deps = { ...defaultDeps(), ...overrides };
+  const deps = { ...defaultDeps(providers), ...overrides };
   const workflows = await deps.loadLatestWorkflows(projectId);
   const named = await writeLabels(projectId, workflows, deps);
   const decisions = deps.decide

@@ -1,7 +1,18 @@
 import AnthropicBedrock from "@anthropic-ai/bedrock-sdk";
 import Anthropic from "@anthropic-ai/sdk";
 import { type Config, getConfig } from "@/config";
-import { anthropicBackend } from "@/lib/platform/anthropic-backend";
+import {
+  type BedrockArea,
+  bedrockAreaOf,
+  bedrockRegionOf,
+  CLAUDE_EU_PROFILES,
+  claudeBedrockProfile,
+} from "@/lib/contracts/claude-bedrock";
+import {
+  type AnthropicBackend,
+  anthropicBackend,
+  bedrockBackendNamed,
+} from "@/lib/platform/anthropic-backend";
 import { asModelNotEnabled, modelsSeenNotEnabled } from "@/lib/platform/anthropic-errors";
 import { wellFormedJson } from "@/lib/readings/text/well-formed";
 
@@ -10,13 +21,19 @@ import { wellFormedJson } from "@/lib/readings/text/well-formed";
  * customer data goes.
  *
  * `ANTHROPIC_BACKEND=bedrock` serves every call from Amazon Bedrock through an
- * EU inference profile, signed with the task role. That choice is final: it
- * never reads `ANTHROPIC_API_KEY`, and a model with no EU profile fails instead
- * of going to a global or US profile. Without the setting, `ANTHROPIC_API_KEY`
+ * EU inference profile, signed with the task role; `bedrock-us` does the same
+ * through a US inference profile, signed in us-east-1. That choice is final: it
+ * never reads `ANTHROPIC_API_KEY`, and a model with no profile in its geography
+ * fails instead of going to a global profile or another geography. Without the setting, `ANTHROPIC_API_KEY`
  * selects the Anthropic API (local development and self-hosting). Any other
  * value gives no client, so a typo cannot send data to the wrong place. The host
  * is fixed, so `ANTHROPIC_BEDROCK_BASE_URL` cannot move it. `AWS_BEARER_TOKEN_BEDROCK`
  * gives no client, because it would replace the task role and its IAM policy.
+ *
+ * A call for an organization names its backend (`backend`, from the provider routing, ADR-0032),
+ * so one process can serve one organization from the API and another from Bedrock: `bedrock` and
+ * `api` are that backend under the same rules (Bedrock never reads `ANTHROPIC_API_KEY`), `null` is
+ * none, and undefined is the backend the settings name, as above.
  *
  * Call sites keep Anthropic's model ids: spend and pricing stay keyed on them,
  * and only the request carries the Bedrock id. The SDK's own OpenTelemetry spans
@@ -49,44 +66,42 @@ export type AnthropicClientOptions = {
 /** The fewest retries a Bedrock call gets for a 429, a 5xx or a timeout (the SDK's default). */
 export const BEDROCK_MIN_RETRIES = 2;
 
-/** The Region that signs the call. From here the `eu.` profiles stay in EU member states (London and Zurich excluded). */
-const BEDROCK_REGION = "eu-central-1";
-
 /**
- * The EU inference profile of each model that has one, from AWS's model cards.
- * Claude Fable has none: it is global only.
+ * A client for `backend` (the organization's, from the provider routing), else for this
+ * deployment's backend, or null when it has none.
  */
-const EU_PROFILES: Readonly<Record<string, string>> = {
-  "claude-opus-5-5": "eu.anthropic.claude-opus-5-5",
-  "claude-opus-5": "eu.anthropic.claude-opus-5",
-  "claude-opus-4-8": "eu.anthropic.claude-opus-4-8",
-  "claude-opus-4-7": "eu.anthropic.claude-opus-4-7",
-  "claude-opus-4-6": "eu.anthropic.claude-opus-4-6-v1",
-  "claude-opus-4-5": "eu.anthropic.claude-opus-4-5-20251101-v1:0",
-  "claude-sonnet-5-5": "eu.anthropic.claude-sonnet-5-5",
-  "claude-sonnet-5": "eu.anthropic.claude-sonnet-5",
-  "claude-sonnet-4-6": "eu.anthropic.claude-sonnet-4-6",
-  "claude-sonnet-4-5": "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
-  "claude-haiku-5-5": "eu.anthropic.claude-haiku-5-5",
-  "claude-haiku-4-5": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
-};
-
-/** A client for this deployment's backend, or null when it has none. */
 export function anthropicClient(
   options: AnthropicClientOptions = {},
   config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
 ): AnthropicClient | null {
-  const { backend, apiKey, bedrockBearerToken } = config.anthropic;
-  if (backend === "bedrock") return bedrockBearerToken ? null : euBedrockClient(options);
-  if (backend !== undefined) return null;
+  const chosen = chosenBackend(config, backend);
+  const { apiKey, bedrockBearerToken } = config.anthropic;
+  if (chosen === null) return null;
+  const area = bedrockAreaOf(chosen);
+  if (area) return bedrockBearerToken ? null : areaBedrockClient(options, area);
   return apiKey ? new Anthropic({ ...options, apiKey, openTelemetry: false }) : null;
 }
 
-/** Whether this deployment can call Claude at all. */
-export function anthropicConfigured(config: Pick<Config, "anthropic"> = getConfig()): boolean {
-  const { backend, apiKey, bedrockBearerToken } = config.anthropic;
-  if (backend !== undefined) return backend === "bedrock" && !bedrockBearerToken;
-  return apiKey !== undefined;
+/** Whether this deployment can call Claude at all: on `backend` when it is given. */
+export function anthropicConfigured(
+  config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
+): boolean {
+  const chosen = chosenBackend(config, backend);
+  if (chosen !== null && bedrockAreaOf(chosen)) return !config.anthropic.bedrockBearerToken;
+  return chosen === "api" && config.anthropic.apiKey !== undefined;
+}
+
+/**
+ * The backend a client of `anthropicClient(options, config, backend)` calls, for the spend line:
+ * `backend` when it is given, else the deployment's.
+ */
+export function servingBackend(
+  config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
+): AnthropicBackend | null {
+  return backend === undefined ? anthropicBackend(config) : backend;
 }
 
 /**
@@ -94,20 +109,27 @@ export function anthropicConfigured(config: Pick<Config, "anthropic"> = getConfi
  * model with an EU profile (on the API too, so a choice made locally also runs
  * in prod). Empty when the deployment has no client.
  */
-export function servedClaudeModels(config: Pick<Config, "anthropic"> = getConfig()): string[] {
-  return anthropicConfigured(config) ? [...CLAUDE_MODELS] : [];
+export function servedClaudeModels(
+  config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
+): string[] {
+  return anthropicConfigured(config, backend) ? [...CLAUDE_MODELS] : [];
 }
 
 /** Every Claude model id Cloud can call on either backend. */
-export const CLAUDE_MODELS: readonly string[] = Object.keys(EU_PROFILES);
+export const CLAUDE_MODELS: readonly string[] = Object.keys(CLAUDE_EU_PROFILES);
 
 /**
  * RC-653, RC-589: the served models that Bedrock has not enabled for this AWS
  * account: those named in `BEDROCK_MODELS_NOT_ENABLED` (comma-separated), and
  * those this process saw refused with `model_not_enabled`. Empty on the API.
  */
-export function modelsNotEnabled(config: Pick<Config, "anthropic"> = getConfig()): Set<string> {
-  if (anthropicBackend(config) !== "bedrock") return new Set();
+export function modelsNotEnabled(
+  config: Pick<Config, "anthropic"> = getConfig(),
+  backend?: AnthropicBackend | null,
+): Set<string> {
+  const serving = servingBackend(config, backend);
+  if (serving === null || !bedrockAreaOf(serving)) return new Set();
   const listed = (config.anthropic.bedrockModelsNotEnabled ?? "")
     .split(",")
     .map((model) => model.trim())
@@ -115,20 +137,32 @@ export function modelsNotEnabled(config: Pick<Config, "anthropic"> = getConfig()
   return new Set([...listed, ...modelsSeenNotEnabled()]);
 }
 
-/** Bedrock with each model id swapped for its EU profile, signed by the AWS credential chain. */
-function euBedrockClient(options: AnthropicClientOptions): AnthropicClient {
+/** The backend a call goes to: the one given, else the settings' (null for a value that is none). */
+function chosenBackend(
+  config: Pick<Config, "anthropic">,
+  backend: AnthropicBackend | null | undefined,
+): AnthropicBackend | null {
+  if (backend !== undefined) return backend;
+  const named = config.anthropic.backend;
+  if (named === undefined) return "api";
+  return bedrockBackendNamed(named);
+}
+
+/** Bedrock with each model id swapped for its profile in `area`, signed by the AWS credential chain. */
+function areaBedrockClient(options: AnthropicClientOptions, area: BedrockArea): AnthropicClient {
+  const region = bedrockRegionOf(area);
   const client = new AnthropicBedrock({
     ...options,
     maxRetries: Math.max(options.maxRetries ?? BEDROCK_MIN_RETRIES, BEDROCK_MIN_RETRIES),
     openTelemetry: false,
-    awsRegion: BEDROCK_REGION,
-    baseURL: `https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com`,
+    awsRegion: region,
+    baseURL: `https://bedrock-runtime.${region}.amazonaws.com`,
   });
   const create = async (
     params: Anthropic.MessageCreateParams,
     requestOptions?: Anthropic.RequestOptions,
   ) => {
-    const profile = euProfile(params.model);
+    const profile = areaProfile(params.model, area);
     try {
       return await client.messages.create(
         wellFormedJson({ ...params, model: profile }),
@@ -143,28 +177,28 @@ function euBedrockClient(options: AnthropicClientOptions): AnthropicClient {
     requestOptions?: Anthropic.RequestOptions,
   ) =>
     client.messages.stream(
-      wellFormedJson({ ...params, model: euProfile(params.model) }),
+      wellFormedJson({ ...params, model: areaProfile(params.model, area) }),
       requestOptions,
     );
   return { messages: { create, stream } as unknown as AnthropicClient["messages"] };
 }
 
-/** The EU Bedrock profile of a model id, for a caller with its own Bedrock client (the agents). */
-export function euBedrockProfile(model: string): string {
-  return euProfile(model);
+/** The Bedrock profile of a model id in a geography, for a caller with its own Bedrock client. */
+export function bedrockProfileIn(model: string, area: BedrockArea): string {
+  return areaProfile(model, area);
 }
 
 /**
- * The EU profile of a model id, a dated snapshot included. A model without one
+ * The profile of a model id in a geography, a dated snapshot included. A model without one
  * is "not found": the answer call sites already handle for a retired model.
  */
-function euProfile(model: string): string {
-  const profile = EU_PROFILES[model.replace(/-\d{8}$/, "")];
+function areaProfile(model: string, area: BedrockArea): string {
+  const profile = claudeBedrockProfile(model, area);
   if (profile) return profile;
   throw new Anthropic.NotFoundError(
     404,
     undefined,
-    `Model ${model} has no EU inference profile on Bedrock`,
+    `Model ${model} has no ${area.toUpperCase()} inference profile on Bedrock`,
     new Headers(),
   );
 }

@@ -204,7 +204,6 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   list_tool_crafts: "improve",
   get_tool_craft: "improve",
   generate_tool_crafts: "improve",
-  test_retrieval: "improve",
   list_skills: "improve",
   get_skill: "improve",
   list_catalog_overrides: "improve",

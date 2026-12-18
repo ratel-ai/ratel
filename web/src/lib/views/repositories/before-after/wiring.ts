@@ -6,7 +6,7 @@ import { experimentDeps } from "@/lib/views/evals/experiment-deps";
 import { getSandboxVersion } from "@/lib/views/sandboxes";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { configuredGitHubApp } from "../github/app";
-import { engineClassifier } from "../selection/classify";
+import { projectClassifier } from "../selection/classify";
 import { sourceBuildFacts } from "../source-build/adapters/drizzle";
 import { listRepositoryLinks } from "../store";
 import type { BeforeAfterDeps, VersionFacts } from "./check";
@@ -27,7 +27,7 @@ export function beforeAfterDeps(): BeforeAfterDeps {
     versions: { get: versionFacts },
     evals: { targets: (projectId) => evalTargets(projectId, experiments) },
     agents: agentFacts(db),
-    classify: engineClassifier(),
+    classify: (projectId) => projectClassifier(projectId),
     runs: evalRuns(experiments, {
       organizationOf: async (projectId) =>
         (await getOrganizationByProjectId(projectId))?.id ?? null,

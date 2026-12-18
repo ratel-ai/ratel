@@ -4,6 +4,7 @@ import { traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger, runWithLogContext } from "@/lib/platform/logger";
 import { projects } from "@/lib/platform/projects/schema";
+import { providersFor } from "@/lib/platform/provider-routing";
 import { judgeCriteria } from "@/lib/views/eval-gate/judge";
 import {
   DAILY_ORG_BUDGET_USD,
@@ -238,7 +239,15 @@ export async function measurePostShip(
   let readings: Map<string, { before: boolean | null; after: boolean | null }> | undefined;
   if (criteria?.kind === "judge_criteria" && records.length) {
     const meter = new SpendMeter(cap);
-    const models = deps.models ?? resolveEvalModels(undefined, "eval_gate_task_judge");
+    const models =
+      deps.models ??
+      resolveEvalModels(
+        undefined,
+        "eval_gate_task_judge",
+        undefined,
+        undefined,
+        (await providersFor(organizationId)).claude,
+      );
     const judged = await runWithLogContext(
       { project_id: run.projectId, org_id: organizationId },
       () =>

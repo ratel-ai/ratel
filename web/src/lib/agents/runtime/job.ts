@@ -51,6 +51,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { INVESTIGATION_AUTHOR } from "@/lib/views/health/issue-judge/investigate";
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
@@ -83,7 +84,8 @@ export async function agentRunJob(
   job: JobRecord,
   store: ThreadStore = createDrizzleThreadStore(getDb()),
 ): Promise<RunSummary> {
-  const config = agentModelConfig();
+  // The Claude backend of the project's organization (ADR-0032).
+  const config = agentModelConfig(undefined, (await providersForProject(job.projectId)).claude);
   if (!config) return stopWithoutModel(job, store);
   const settings = getConfig().agents;
   const { routine, events } = await routineOf(job);
@@ -286,6 +288,8 @@ function sharedRunDeps(
           feature: "project_agent",
           payer: "ratel",
           projectId: job.projectId,
+          backend:
+            config.provider !== "bedrock" ? "api" : config.area === "us" ? "bedrock-us" : "bedrock",
         },
         call,
         (result) => result.usage,

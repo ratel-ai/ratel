@@ -3,7 +3,12 @@ import { type Config, getConfig } from "@/config";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { anthropicUsage, recordModelCall, trackModelCall } from "@/lib/platform/model-call";
 import { anthropicContent } from "@/lib/platform/model-call-content";
-import { anthropicClient, anthropicConfigured } from "@/lib/readings/anthropic/client";
+import {
+  type AnthropicBackend,
+  anthropicClient,
+  anthropicConfigured,
+  servingBackend,
+} from "@/lib/readings/anthropic/client";
 import { wellFormedJson } from "@/lib/readings/text/well-formed";
 import {
   estimateTokens,
@@ -28,14 +33,19 @@ export interface AskModel {
   complete(request: AskRequest): Promise<{ text: string; usage: ModelUsage }>;
 }
 
-/** The model this deployment has for a draft, or null. */
+/**
+ * The model this deployment has for a draft, or null. `claude`: the Claude backend of the
+ * project's organization (ADR-0032); undefined, the deployment's.
+ */
 export function askModelFromEnv(
   config: Pick<Config, "anthropic" | "evalGate"> = getConfig(),
   environment: string = deploymentEnvironment(),
+  claude?: AnthropicBackend | null,
 ): AskModel | null {
   if (mockModelsEnabled(config, environment)) return standInAskModel();
-  const client = anthropicClient({ maxRetries: 1, timeout: 30_000 }, config);
+  const client = anthropicClient({ maxRetries: 1, timeout: 30_000 }, config, claude);
   if (!client) return null;
+  const backend = servingBackend(config, claude) ?? undefined;
   return {
     model: ASK_MODEL,
     standIn: false,
@@ -56,6 +66,7 @@ export function askModelFromEnv(
           model: ASK_MODEL,
           feature: ASK_FEATURE,
           payer: "ratel",
+          backend,
           content: anthropicContent(request),
         },
         () => client.messages.create(wellFormedJson(request)),

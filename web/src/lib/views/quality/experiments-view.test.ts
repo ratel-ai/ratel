@@ -54,7 +54,6 @@ function disagreement(overrides: Partial<DisagreementRow> = {}): DisagreementRow
       items: [{ id: "test_runner", name: "test_runner", otherRank: null, mark: "only" }],
     },
     traceHref: `${ROOT}/traces/abc`,
-    test: { kind: "selection", selectionId: "sel-1", experimentName: "reranker-shadow" },
     ...overrides,
   };
 }
@@ -163,19 +162,14 @@ test("the selection panel: both rankings side by side, marked against each other
   assert.match(html, /2nd in the other/);
   assert.equal(html.match(/>Only here</g)?.length, 2);
   assert.match(html, /Agreement[\s\S]*50%/);
-  // The search reopens by the experiment's ids: its words stay out of the link.
-  assert.match(
-    html,
-    /<a[^>]*href="\/project\/p1\/playground\?selection=sel-1&amp;experiment=reranker-shadow"[^>]*>[\s\S]*Test this search/,
-  );
   // Tools are pins.
   assert.match(html, /<span class="[^"]*font-mono[^"]*"><svg[^>]*lucide-wrench[\s\S]*?review_pr/);
   assert.match(html, /<a[^>]*href="\/project\/p1\/traces\/abc"[^>]*>[\s\S]*Open trace/);
   const bare = render(
     createElement(DisagreementDetail, {
       projectId: "p1",
-      row: disagreement({ traceHref: null, test: null }),
+      row: disagreement({ traceHref: null }),
     }),
   );
-  assert.doesNotMatch(bare, /Open trace|Test this search/);
+  assert.doesNotMatch(bare, /Open trace/);
 });

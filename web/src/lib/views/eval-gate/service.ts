@@ -10,6 +10,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { currentLogContext, getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { withProjectLogContext } from "@/lib/platform/project-log-context";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import type { ServerEventContext } from "@/lib/platform/telemetry";
 import { reportServerException } from "@/lib/platform/telemetry";
 import type { CorpusEntry } from "@/lib/readings/decisions/judge";
@@ -567,7 +568,15 @@ async function simulateClaimedRun(
     const method: SimMethod = change.unsupportedReason ? "none" : methodForKind(set.fixKind);
     const ranker =
       method === "rerank" ? createRanker(await deps.loadCorpus(set.projectId), change) : null;
-    const models = deps.models ?? resolveEvalModels();
+    const models =
+      deps.models ??
+      resolveEvalModels(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (await providersForProject(set.projectId, { db: deps.db })).claude,
+      );
     // The organization's daily budget bounds both meters: what is left of it today, if less than an eval's own cap.
     const now = deps.now?.() ?? new Date();
     const spentToday = await organizationModelSpendSince(

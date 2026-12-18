@@ -58,7 +58,6 @@ const PUBLISHED_SURFACE: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["get_job_status", []],
   ["get_improvement_signals", []],
   ["list_search_queries_for_skill", ["skillName"]],
-  ["test_retrieval", ["query"]],
   ["create_skill", ["skill"]],
   ["update_skill", ["patch", "skillId"]],
   ["publish_skill", ["skillId"]],
