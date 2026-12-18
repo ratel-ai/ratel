@@ -28,7 +28,7 @@ import {
   MotionRotateCcw,
   MotionSettings,
   MotionSparkles,
-} from "./motion-icons";
+} from "./motion";
 import { SleepingBot } from "./SleepingBot";
 
 /** One glyph per rail item, kept out of the navigation model so it stays testable. */

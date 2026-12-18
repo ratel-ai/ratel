@@ -1,0 +1,43 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Agent health: lub-dub with an echo, while a monitor sweep runs along the pulse line. */
+  [data-nav-motion] .nv-heart {
+    transform-box: view-box;
+    transform-origin: 12px 13px;
+    animation: nv-heart 1600ms linear infinite;
+  }
+  [data-nav-motion] .nv-heart-line {
+    transform-box: view-box;
+    transform-origin: 12px 13px;
+    animation: nv-heart-line 1600ms linear infinite;
+  }
+  [data-nav-motion] .nv-heart-echo {
+    transform-box: view-box;
+    transform-origin: 12px 13px;
+    animation: nv-heart-echo 1600ms linear infinite;
+  }
+  .nv-heart-line {
+    stroke-dasharray: 1 0.25;
+  }
+}
+
+@keyframes nv-heart {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  8% { transform: scale(1.17); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  17% { transform: scale(0.94); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: scale(1.11); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: none; }
+}
+@keyframes nv-heart-line {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  8% { transform: scale(1.17); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  17% { transform: scale(0.94); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: scale(1.11); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: none; }
+  0%, 4% { stroke-dashoffset: 1.25; animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1); }
+  58%, 100% { stroke-dashoffset: 0; }
+}
+@keyframes nv-heart-echo {
+  0%, 6% { opacity: 0; transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  9% { opacity: 0.6; transform: scale(1.08); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  44%, 100% { opacity: 0; transform: scale(1.55); }
+}

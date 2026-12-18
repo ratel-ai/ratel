@@ -1,0 +1,68 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Agent: the bot crouches, hops and lands with a squash, the antenna wobbles, then it blinks and glances. */
+  [data-nav-motion] .nv-bot-head {
+    transform-box: view-box;
+    transform-origin: 12px 20px;
+    animation: nv-bot-head 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bot-ear-l {
+    transform-box: view-box;
+    transform-origin: 12px 20px;
+    animation: nv-bot-ear-l 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bot-ear-r {
+    transform-box: view-box;
+    transform-origin: 12px 20px;
+    animation: nv-bot-ear-r 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bot-eye {
+    transform-box: view-box;
+    transform-origin: 12px 20px;
+    animation: nv-bot-eye 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bot-antenna {
+    transform-box: view-box;
+    transform-origin: 12px 8px;
+    animation: nv-bot-antenna 2200ms linear infinite;
+  }
+}
+
+@keyframes nv-bot-head {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: translateY(0.8px) scale(1.06, 0.9); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: translateY(-2.6px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  37% { transform: translateY(0) scale(1.08, 0.88); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: none; }
+}
+@keyframes nv-bot-ear-l {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: translateY(0.8px) scale(1.06, 0.9); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: translateY(-2.6px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  37% { transform: translateX(-0.9px) scale(1.08, 0.88); animation-timing-function: linear(0, 0.273, 0.83, 1.296, 1.46, 1.336, 1.08, 0.865, 0.788, 0.845, 0.963, 1.062, 1.097, 1.072, 1.018, 0.972, 0.955, 0.967, 0.992, 1.013, 1.021, 1.015, 1.004, 0.994, 0.991, 0.993, 1); }
+  62%, 100% { transform: none; }
+}
+@keyframes nv-bot-ear-r {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: translateY(0.8px) scale(1.06, 0.9); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: translateY(-2.6px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  37% { transform: translateX(0.9px) scale(1.08, 0.88); animation-timing-function: linear(0, 0.273, 0.83, 1.296, 1.46, 1.336, 1.08, 0.865, 0.788, 0.845, 0.963, 1.062, 1.097, 1.072, 1.018, 0.972, 0.955, 0.967, 0.992, 1.013, 1.021, 1.015, 1.004, 0.994, 0.991, 0.993, 1); }
+  62%, 100% { transform: none; }
+}
+@keyframes nv-bot-eye {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: translateY(0.8px) scale(1.06, 0.9); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: translateY(-2.6px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  37% { transform: translateY(0) scale(1.08, 0.88); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  67% { transform: translate(0, -6px) scale(1, 0.1) translate(0, 6px); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  72% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  78%, 88% { transform: translateX(1.3px); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  95%, 100% { transform: none; }
+}
+@keyframes nv-bot-antenna {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: translateY(2px) rotate(-6deg); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: translateY(-3.2px) rotate(16deg); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  37% { transform: translateY(1.4px) rotate(-20deg); animation-timing-function: linear(0, 0.273, 0.83, 1.296, 1.46, 1.336, 1.08, 0.865, 0.788, 0.845, 0.963, 1.062, 1.097, 1.072, 1.018, 0.972, 0.955, 0.967, 0.992, 1.013, 1.021, 1.015, 1.004, 0.994, 0.991, 0.993, 1); }
+  70%, 100% { transform: none; }
+}

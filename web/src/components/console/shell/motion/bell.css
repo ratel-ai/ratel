@@ -1,0 +1,59 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Monitoring: the bell rings like a pendulum, the clapper lags behind, sound waves go out. */
+  [data-nav-motion] .nv-bell {
+    transform-box: view-box;
+    transform-origin: 12px 2.5px;
+    animation: nv-bell 1900ms linear infinite;
+  }
+  [data-nav-motion] .nv-bell-clapper {
+    transform-box: view-box;
+    transform-origin: 12px 2.5px;
+    animation: nv-bell-clapper 1900ms linear infinite;
+  }
+  [data-nav-motion] .nv-bell-wave-r {
+    transform-box: view-box;
+    transform-origin: 12px 8px;
+    animation: nv-bell-wave-r 1900ms linear infinite;
+  }
+  [data-nav-motion] .nv-bell-wave-l {
+    transform-box: view-box;
+    transform-origin: 12px 8px;
+    animation: nv-bell-wave-l 1900ms linear infinite;
+  }
+  .nv-bell-wave {
+    stroke-dasharray: 1 1;
+  }
+}
+
+@keyframes nv-bell {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  6% { transform: rotate(-6deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  16% { transform: rotate(16deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  28% { transform: rotate(-13deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  40% { transform: rotate(9deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  51% { transform: rotate(-5.5deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  61% { transform: rotate(2.5deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  70%, 100% { transform: none; }
+}
+@keyframes nv-bell-clapper {
+  0%, 3% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: rotate(-4deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  21% { transform: rotate(21deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  33% { transform: rotate(-17deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  45% { transform: rotate(12deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  56% { transform: rotate(-7deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  66% { transform: rotate(3deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  76%, 100% { transform: none; }
+}
+@keyframes nv-bell-wave-r {
+  0%, 14% { opacity: 0; stroke-dashoffset: 1; transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  16% { opacity: 1; stroke-dashoffset: 1; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  30% { opacity: 1; stroke-dashoffset: 0; transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  48%, 100% { opacity: 0; stroke-dashoffset: 0; transform: translate(1.2px, -0.4px); }
+}
+@keyframes nv-bell-wave-l {
+  0%, 26% { opacity: 0; stroke-dashoffset: 1; transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  28% { opacity: 1; stroke-dashoffset: 1; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  42% { opacity: 1; stroke-dashoffset: 0; transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  60%, 100% { opacity: 0; stroke-dashoffset: 0; transform: translate(-1.2px, -0.4px); }
+}

@@ -1,0 +1,48 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Dashboards: the tiles trade sizes, the right column a beat later, then trade back. */
+  [data-nav-motion] .nv-tile-a {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    animation: nv-tile-a 2400ms linear infinite;
+  }
+  [data-nav-motion] .nv-tile-b {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    animation: nv-tile-b 2400ms linear infinite;
+  }
+  [data-nav-motion] .nv-tile-c {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    animation: nv-tile-c 2400ms linear infinite;
+  }
+  [data-nav-motion] .nv-tile-d {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    animation: nv-tile-d 2400ms linear infinite;
+  }
+}
+
+@keyframes nv-tile-a {
+  0% { height: 9px; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  5% { height: 9.6px; animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  34%, 50% { height: 5px; animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  84%, 100% { height: 9px; }
+}
+@keyframes nv-tile-d {
+  0% { y: 16px; height: 5px; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  5% { y: 16.6px; height: 4.4px; animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  34%, 50% { y: 12px; height: 9px; animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  84%, 100% { y: 16px; height: 5px; }
+}
+@keyframes nv-tile-b {
+  0%, 8% { height: 5px; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  13% { height: 4.4px; animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  42%, 58% { height: 9px; animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  92%, 100% { height: 5px; }
+}
+@keyframes nv-tile-c {
+  0%, 8% { y: 12px; height: 9px; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  13% { y: 11.4px; height: 9.6px; animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  42%, 58% { y: 16px; height: 5px; animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  92%, 100% { y: 12px; height: 9px; }
+}

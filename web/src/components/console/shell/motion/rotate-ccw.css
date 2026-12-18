@@ -1,0 +1,27 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Insights: wind up, then one full turn back; the tail of the arrow trails behind the turn. */
+  [data-nav-motion] .nv-rewind-arc {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-rewind-arc 1800ms linear infinite;
+  }
+  [data-nav-motion] .nv-rewind-head {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-rewind-head 1800ms linear infinite;
+  }
+}
+
+@keyframes nv-rewind-arc {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  14% { transform: rotate(30deg); animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
+  64%, 100% { transform: rotate(-360deg); }
+  0%, 14% { stroke-dasharray: 1 0; stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  34% { stroke-dasharray: 0.62 0.38; stroke-dashoffset: -0.38; animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
+  66%, 100% { stroke-dasharray: 1 0; stroke-dashoffset: 0; }
+}
+@keyframes nv-rewind-head {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  14% { transform: rotate(30deg); animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
+  64%, 100% { transform: rotate(-360deg); }
+}

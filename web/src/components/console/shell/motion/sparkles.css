@@ -1,0 +1,57 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Improvements: the star winds up and spins a quarter turn, sparks fly off, the small stars pop back. */
+  [data-nav-motion] .nv-spark-star {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-spark-star 1800ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-plus {
+    transform-box: view-box;
+    transform-origin: 20px 4px;
+    animation: nv-spark-plus 1800ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-dot {
+    transform-box: view-box;
+    transform-origin: 4px 20px;
+    animation: nv-spark-dot 1800ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-bit-a {
+    transform-box: view-box;
+    transform-origin: 7.5px 7.5px;
+    animation: nv-spark-bit-a 1800ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-bit-b {
+    transform-box: view-box;
+    transform-origin: 16.5px 16.5px;
+    animation: nv-spark-bit-b 1800ms linear infinite;
+  }
+  .nv-spark-bit {
+    stroke-width: 2.75;
+  }
+}
+
+@keyframes nv-spark-star {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  12% { transform: rotate(-18deg) scale(0.78); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  56%, 100% { transform: rotate(90deg) scale(1); }
+}
+@keyframes nv-spark-plus {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  10%, 28% { transform: rotate(-90deg) scale(0); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: none; }
+}
+@keyframes nv-spark-dot {
+  0%, 4% { transform: none; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  14%, 36% { transform: scale(0); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  68%, 100% { transform: none; }
+}
+@keyframes nv-spark-bit-a {
+  0%, 12% { opacity: 0; transform: translate(3px, 3px); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  18% { opacity: 1; transform: translate(1.6px, 1.6px); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  46%, 100% { opacity: 0; transform: translate(-2.2px, -2.2px); }
+}
+@keyframes nv-spark-bit-b {
+  0%, 14% { opacity: 0; transform: translate(-3px, -3px); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  20% { opacity: 1; transform: translate(-1.6px, -1.6px); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  48%, 100% { opacity: 0; transform: translate(2.2px, 2.2px); }
+}

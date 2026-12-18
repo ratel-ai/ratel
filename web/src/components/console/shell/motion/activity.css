@@ -1,0 +1,39 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Traces: a monitor sweep runs left to right, a pen redrawing the line, and the peak jumps. */
+  [data-nav-motion] .nv-trace-line {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-trace-line 1800ms linear infinite;
+  }
+  [data-nav-motion] .nv-trace-pen {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-trace-pen 1800ms linear infinite;
+  }
+  /* A gap a third of the line long runs left to right; the pen dot redraws behind it. */
+  .nv-trace-line {
+    stroke-dasharray: 1 0.3;
+  }
+  .nv-trace-pen {
+    stroke-dasharray: 0 3;
+    stroke-width: 3.25;
+  }
+}
+
+@keyframes nv-trace-line {
+  0%, 4% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1); }
+  60%, 100% { stroke-dashoffset: 1.3; }
+  0%, 30% { transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  38% { transform: scaleY(1.24); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  72%, 100% { transform: none; }
+}
+@keyframes nv-trace-pen {
+  0%, 4% { stroke-dashoffset: -1.3; animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1); }
+  60%, 100% { stroke-dashoffset: 0; }
+  0%, 4% { opacity: 0; }
+  10%, 50% { opacity: 1; }
+  58%, 100% { opacity: 0; }
+  0%, 30% { transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  38% { transform: scaleY(1.24); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  72%, 100% { transform: none; }
+}

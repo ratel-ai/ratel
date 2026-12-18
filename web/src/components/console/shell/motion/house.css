@@ -1,0 +1,37 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Overview: the house crouches, the roof pops off like a lid and lands, the door swings open. */
+  [data-nav-motion] .nv-house-roof {
+    transform-box: view-box;
+    transform-origin: 12px 10px;
+    animation: nv-house-roof 1800ms linear infinite;
+  }
+  [data-nav-motion] .nv-house-walls {
+    transform-box: view-box;
+    transform-origin: 12px 21px;
+    animation: nv-house-walls 1800ms linear infinite;
+  }
+  [data-nav-motion] .nv-house-door {
+    transform-box: view-box;
+    transform-origin: 9px 21px;
+    animation: nv-house-door 1800ms linear infinite;
+  }
+}
+
+@keyframes nv-house-roof {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: translateY(1.2px); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  28% { transform: translateY(-3.6px) rotate(-9deg); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: none; }
+}
+@keyframes nv-house-walls {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: scale(1.07, 0.88); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  28% { transform: scale(0.97, 1.06); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: none; }
+}
+@keyframes nv-house-door {
+  0%, 12% { transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  30% { transform: scaleX(0.12); }
+  40% { transform: scaleX(0.12); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  72%, 100% { transform: none; }
+}

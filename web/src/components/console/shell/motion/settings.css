@@ -1,0 +1,27 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Settings: wind back, then two clicks of a ratchet, the hub tightening at each. */
+  [data-nav-motion] .nv-gear {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-gear 1800ms linear infinite;
+  }
+  [data-nav-motion] .nv-gear-hub {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-gear-hub 1800ms linear infinite;
+  }
+}
+
+@keyframes nv-gear {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: rotate(-16deg); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  36% { transform: rotate(60deg); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  64%, 100% { transform: rotate(120deg); }
+}
+@keyframes nv-gear-hub {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: scale(0.7); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  33% { transform: none; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  38% { transform: scale(0.76); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: none; }
+}
