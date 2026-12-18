@@ -4,7 +4,7 @@ import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Section } from "@ratel/design-system/section";
 import { EmptyState, Skeleton } from "@ratel/design-system/states";
-import { ChartLine } from "lucide-react";
+import { ChartLine, Shapes } from "lucide-react";
 import { useState } from "react";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { percent, plural } from "@/components/console/sentiment/copy";
@@ -20,12 +20,11 @@ import {
 import { formatUsd } from "@/lib/views/health/tiles";
 import { NO_VALUE } from "@/lib/views/home/overview-model";
 
-const TITLE = "Task economics";
-
 /**
- * Whether the numbers improve, and which kind of request to fix first: two small daily charts,
- * one measure each, and the intents with their tasks, success rate and cost per successful task.
- * A day with no task or no cost is a gap. An intent opens Root cause analysis narrowed to it.
+ * Whether the numbers improve, and which kind of request to fix first, inside Task details: two
+ * small daily charts, one measure each, then the intents with their tasks, success rate and cost
+ * per successful task. A day with no task or no cost is a gap. An intent narrows Root cause
+ * analysis, at the panel's bottom, to it.
  */
 export function TaskEconomics({
   days,
@@ -38,58 +37,59 @@ export function TaskEconomics({
   capped: boolean;
 }) {
   const anyTask = days.some((day) => day.traffic > 0);
+  if (!anyTask)
+    return (
+      <EmptyState
+        icon={ChartLine}
+        title="No tasks with a result yet"
+        description="The charts and the intents fill once your agent's tasks end in this window."
+      />
+    );
   return (
-    <Section
-      title={<NounTitle icon={ChartLine}>{TITLE}</NounTitle>}
-      description="Day by day, and by what people asked for. Days are UTC."
-    >
-      {!anyTask ? (
-        <EmptyState
-          icon={ChartLine}
-          title="No tasks with a result yet"
-          description="The charts and the intents fill once your agent's tasks end in this window."
-        />
-      ) : (
-        <div className="flex flex-col gap-4" data-health-task-economics-section="">
-          <div className="grid gap-4 md:grid-cols-2">
-            <DayChart
-              title="Success rate"
-              days={days}
-              values={days.map((day) => day.successRate)}
-              unit="share"
-              empty="No day had a task"
-            />
-            <DayChart
-              title="Cost per successful task"
-              days={days}
-              values={days.map((day) => day.costPerSuccess)}
-              unit="usd"
-              empty="No day had a priced successful task"
-            />
-          </div>
-          <IntentTable rows={intents} />
-          {capped ? (
-            <p className="text-xs text-fg-subtle">
-              More tasks than the intent split reads: the intents cover the newest tasks only.
-            </p>
-          ) : null}
+    <>
+      <Section
+        title={<NounTitle icon={ChartLine}>Day by day</NounTitle>}
+        description="Days are UTC."
+      >
+        <div className="grid gap-4 md:grid-cols-2" data-health-task-economics-section="">
+          <DayChart
+            title="Success rate"
+            days={days}
+            values={days.map((day) => day.successRate)}
+            unit="share"
+            empty="No day had a task"
+          />
+          <DayChart
+            title="Cost per successful task"
+            days={days}
+            values={days.map((day) => day.costPerSuccess)}
+            unit="usd"
+            empty="No day had a priced successful task"
+          />
         </div>
-      )}
-    </Section>
+      </Section>
+      <Section title={<NounTitle icon={Shapes}>By intent</NounTitle>}>
+        <IntentTable rows={intents} />
+        {capped ? (
+          <p className="mt-2 text-xs text-fg-subtle">
+            More tasks than the intent split reads: the intents cover the newest tasks only.
+          </p>
+        ) : null}
+      </Section>
+    </>
   );
 }
 
-/** The section's place while it loads; the score above it is already drawn. */
+/** Its place while it loads; the numbers and rows above it are already drawn. */
 export function TaskEconomicsSkeleton() {
   return (
-    <section aria-label={TITLE} aria-busy className="flex flex-col gap-3">
-      <Skeleton className="h-5 w-40" />
+    <div aria-busy className="flex flex-col gap-3" data-health-task-economics-section="loading">
       <div className="grid gap-4 md:grid-cols-2">
         <Skeleton className="h-40" />
         <Skeleton className="h-40" />
       </div>
       <Skeleton className="h-48" />
-    </section>
+    </div>
   );
 }
 
@@ -235,7 +235,11 @@ function DayChart({
 const ROW_LINK =
   "rounded-sm underline-offset-4 outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus";
 
-function IntentTable({ rows }: { rows: readonly EconomicsIntentRow[] }) {
+/** About five rows tall: the table scrolls in its own box, under a header that stays. */
+export const INTENT_BOX = "max-h-60 overflow-y-auto overscroll-contain rounded-lg";
+
+/** Each column sorts both ways: a click on its header, then another, turns the order around. */
+export function IntentTable({ rows }: { rows: readonly EconomicsIntentRow[] }) {
   const [sort, setSort] = useState<IntentSort | null>(null);
   const sortable = (id: IntentSortColumn, numeric: boolean) => ({
     sortHref: () => "#task-economics",
@@ -284,7 +288,7 @@ function IntentTable({ rows }: { rows: readonly EconomicsIntentRow[] }) {
     },
   ];
   return (
-    <div id="task-economics">
+    <div id="task-economics" className={INTENT_BOX} data-economics-intents="">
       <DataTable
         caption="Tasks by intent"
         columns={columns}

@@ -41,6 +41,7 @@ export function RootCauses({
   otherParam,
   now,
   turn,
+  details = null,
   children,
 }: {
   projectId: string;
@@ -53,14 +54,41 @@ export function RootCauses({
   /** The request's time, so relative times match between server and client. */
   now: string;
   turn: PanelTurn | null;
+  /**
+   * Task details (Agent health): what goes above the analysis, the panel's name and its line.
+   * The panel then closes on a click outside it. Absent, the panel is Root cause analysis alone.
+   */
+  details?: { lead: ReactNode; title: string; subtitle: string } | null;
   children: ReactNode;
 }) {
   const links = model ? sentimentLinks(model, "root-causes", host) : null;
   return (
     <RootCausesHost
-      content={model && links ? <Body model={model} links={links} now={now} /> : null}
+      content={
+        model && links ? (
+          details ? (
+            <div className="flex flex-col gap-8">
+              {details.lead}
+              <Section
+                title={<NounTitle icon={TriangleAlert}>Root cause analysis</NounTitle>}
+                description="Why tasks were not completed, or only after friction."
+              >
+                <div data-task-details-part="root-causes">
+                  <Body model={model} links={links} now={now} />
+                </div>
+              </Section>
+            </div>
+          ) : (
+            <Body model={model} links={links} now={now} />
+          )
+        ) : null
+      }
       groups={links?.reasonGroups ?? []}
-      subtitle={`Why tasks were not completed, or only after friction, ${windowPhrase(windowDays)}`}
+      subtitle={
+        details?.subtitle ??
+        `Why tasks were not completed, or only after friction, ${windowPhrase(windowDays)}`
+      }
+      {...(details ? { title: details.title, closeOnOutsideClick: true } : {})}
       now={now}
       turn={turn}
       otherParam={otherParam}
