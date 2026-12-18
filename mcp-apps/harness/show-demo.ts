@@ -4,7 +4,7 @@
  * It is the real server (createRatelMcpServer) with the real `show` tool and view; the operations
  * `show` reads (query_monitoring, get_run_summary, get_agent_health, get_dashboard, plus list_traces
  * and list_dashboards to find ids) are fakes that answer with made-up figures in the shape the real
- * ones answer. With `stage`, the server also keeps stages (lib/mcp/show/stage.ts) in this process.
+ * ones answer. With `stage`, the server also keeps the cards (memory-cards.ts) in this process.
  * Used by show-server.mts (stdio), show-http.mts (Streamable HTTP) and by the harness's /stage page
  * (in memory).
  */
@@ -20,13 +20,14 @@ import { mapShapesOperations } from "@/lib/mcp/operations/map-shapes";
 import { showOperations } from "@/lib/mcp/operations/show";
 import { buildRegistry, defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { createRatelMcpServer } from "@/lib/mcp/server";
-import { StageStore } from "@/lib/mcp/show/stage";
+import type { ShowCards } from "@/lib/mcp/show/cards";
 import type { MetricChartKind } from "@/lib/views/dashboards/types";
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { z } from "../../web/node_modules/zod/index.js";
 import { buildView } from "../scripts/build.mjs";
 import { KINDS } from "../views/dashboard/fixtures";
 import healthFixtures from "../views/health/fixtures";
+import { memoryShowCards } from "./memory-cards";
 
 export const PROJECT = "3f1c9a52-7d4e-4b8a-9c11-5e2d6f0a8b73";
 const DAY = 86_400_000;
@@ -614,15 +615,15 @@ export const operations: McpOperation[] = [
 let builtShow: ReturnType<typeof buildView> | undefined;
 
 /**
- * The demo server; `stage` adds the side panel's stages. `stages` shares one store between
- * servers, as the HTTP entry does across its sessions; the view is built once per process.
+ * The demo server; `stage` adds the pinned card. `cards` shares one store between servers, as the
+ * HTTP entry does across its sessions; the view is built once per process.
  */
 export async function createShowDemoServer({
   stage = false,
-  stages,
+  cards,
 }: {
   stage?: boolean;
-  stages?: StageStore;
+  cards?: ShowCards;
 } = {}) {
   builtShow ??= buildView("show");
   const built = await builtShow;
@@ -649,6 +650,6 @@ export async function createShowDemoServer({
     apps: catalog,
     clientRendersViews: true,
     consoleOrigin: "http://localhost:3000",
-    ...(stage ? { stages: stages ?? new StageStore() } : {}),
+    ...(stage ? { cards: cards ?? memoryShowCards() } : {}),
   });
 }

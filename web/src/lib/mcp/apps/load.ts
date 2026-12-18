@@ -49,7 +49,7 @@ export const defaultMcpAppLoadDeps: McpAppLoadDeps = {
   toolIds: () =>
     new Set([
       "whoami",
-      // PROTOTYPE: the show tool (lib/mcp/show), registered by the server itself.
+      // The show tool (lib/mcp/show), registered by the server itself.
       "show",
       ...assembleOperations({
         evals: true,

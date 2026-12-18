@@ -1,6 +1,6 @@
 /**
  * PROTOTYPE (show): a stdio MCP server for trying `show` in Claude without a database
- * (show-demo.ts). `--stage` adds the stages that let a pinned card change (stage_get).
+ * (show-demo.ts). `--stage` adds the pinned card (stage_get, update_pinned_card).
  *
  *   cd mcp-apps && LOG_LEVEL=silent npx tsx harness/show-server.mts [--stage]
  *

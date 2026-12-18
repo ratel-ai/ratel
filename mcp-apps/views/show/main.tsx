@@ -1,16 +1,15 @@
 "use client";
 
 /**
- * PROTOTYPE: the `show` card. Each block draws only what the server resolved
+ * The `show` card. Each block draws only what the server resolved
  * (`_meta["sh.ratel/view"].blocks`, web/src/lib/mcp/show/blocks.ts); the
  * arguments arrive first (tool-input), so the skeleton already has each block's
  * height. The card never scrolls inside: the shell reports its height
  * (size-changed) and the host follows. The dashboard and the run open full
  * screen only on a click.
  *
- * PROTOTYPE (stage): each card can be pinned in the side panel (Pin, MCP fullscreen). Pinned, it
- * polls the app-only stage_get while the document is visible and morphs when a later show changed
- * it. A show that went to the pinned card draws one line in the chat that points to it.
+ * Each card can be pinned in the side panel (Pin, MCP fullscreen). Pinned, it reads the
+ * app-only stage_get (useStagePoll) and morphs when a later show changed it. A show that went to the pinned card draws one line in the chat that points to it.
  */
 import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
@@ -1250,9 +1249,8 @@ interface ShowModel {
   pinnedTo?: boolean;
 }
 
-const STAGE_POLL_MS = 1500;
-/** The display modes stage_get takes as shownAs. */
-const SHOWN_AS = ["inline", "fullscreen", "pip"];
+const STAGE_POLL_MS = 3_000;
+const STAGE_HIDDEN_POLL_MS = 15_000;
 /** Taller than the inline budget plus the host's chrome. */
 const EXPANDED_PX = 420;
 
@@ -1413,138 +1411,63 @@ function Stage({ model, ratel }: { model: ShowModel & { stage: StageRef }; ratel
 }
 
 /**
- * The stage's live content while it is the side panel: stage_get every 1.5 s while the document
- * is visible, one call at a time, kept when the version moved.
+ * The card's latest content while it is pinned in the side panel: stage_get every 3 s while the
+ * page is visible, every 15 s while hidden (the server keeps it pinned 45 s past a read), one call
+ * at a time. Back in the chat, one read says so and the reads stop: only the panel reads.
  */
-/** PROTOTYPE (diagnostics): what the poll is doing, shown on the card while the stage is tried in hosts. */
-interface PollStatus {
-  polling: boolean;
-  calls: number;
-  last: string;
-}
-
 function useStagePoll(
   ratel: RatelView,
   stage: StageRef | undefined,
-  active: boolean,
+  inPanel: boolean,
   onChange: (model: ShowModel) => void,
-): PollStatus {
+): void {
   const version = useRef(stage?.version ?? 0);
   version.current = Math.max(version.current, stage?.version ?? 0);
   const changed = useRef(onChange);
   changed.current = onChange;
-  const mode = useRef(ratel.displayMode);
-  mode.current = ratel.displayMode;
-  const [status, setStatus] = useState<PollStatus>({
-    polling: false,
-    calls: 0,
-    last: "no stage_get yet",
-  });
-  // A change of display mode, or of being on screen, is reported at once, not at the next tick.
-  const nudge = useRef<() => void>(() => undefined);
-  useEffect(() => nudge.current(), [ratel.displayMode]);
-  // This card's own id: a stage can have several cards, each reporting where it is.
-  const viewId = useRef(Math.random().toString(36).slice(2, 10));
-  // On screen: a quarter of the card (or 120 px) in the viewport, as the host page scrolls.
-  const onScreen = useRef(true);
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        const now =
-          entry.isIntersecting &&
-          (entry.intersectionRatio >= 0.25 || entry.intersectionRect.height >= 120);
-        if (now === onScreen.current) return;
-        onScreen.current = now;
-        nudge.current();
-      },
-      { threshold: [0, 0.1, 0.25, 0.5, 1] },
-    );
-    observer.observe(document.body);
-    return () => observer.disconnect();
-  }, []);
+  const shownAs = ratel.displayMode === "pip" ? "pip" : "fullscreen";
+  const wasInPanel = useRef(false);
   const id = stage?.id;
   const { callTool } = ratel;
   useEffect(() => {
-    if (!active || !id) {
-      setStatus((current) => ({ ...current, polling: false }));
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let stopped = false;
-    let calls = 0;
-    const tick = async () => {
-      timer = null;
-      if (stopped) return;
-      if (document.visibilityState !== "visible") {
-        setStatus((current) => ({
-          ...current,
-          polling: false,
-          last: `paused: document ${document.visibilityState}`,
-        }));
-        // One last report before the pause, so the server knows nobody sees this card.
+    if (!id) return;
+    if (!inPanel) {
+      if (wasInPanel.current)
         void callTool("stage_get", {
           stageId: id,
           since: version.current,
-          viewId: viewId.current,
-          inView: false,
+          shownAs: "inline",
         }).catch(() => undefined);
-        return;
-      }
-      setStatus((current) => ({ ...current, polling: true }));
-      calls += 1;
-      const at = new Date().toLocaleTimeString("en-US", { hour12: false });
-      const where = `${mode.current} ${window.innerWidth}x${window.innerHeight}`;
-      let answer: Awaited<ReturnType<typeof callTool>>;
+      wasInPanel.current = false;
+      return;
+    }
+    wasInPanel.current = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
+    const tick = async () => {
+      timer = null;
+      let answer: Awaited<ReturnType<typeof callTool>> | null = null;
       try {
-        answer = await callTool("stage_get", {
-          stageId: id,
-          since: version.current,
-          view: where,
-          viewId: viewId.current,
-          inView: onScreen.current && document.visibilityState === "visible",
-          ...(SHOWN_AS.includes(mode.current as never) ? { shownAs: mode.current } : {}),
-        });
-      } catch (cause) {
-        answer = {
-          ok: false,
-          error: { code: "threw", message: cause instanceof Error ? cause.message : String(cause) },
-        };
+        answer = await callTool("stage_get", { stageId: id, since: version.current, shownAs });
+      } catch {
+        answer = null;
       }
       if (stopped) return;
-      const next = answer.ok ? (answer.value.view as ShowModel | undefined) : undefined;
-      const data = answer.ok
-        ? (answer.value.data as { version?: number; changed?: boolean } | null)
-        : null;
-      setStatus({
-        polling: true,
-        calls,
-        last: answer.ok
-          ? `stage_get #${calls} ok v${data?.version ?? "?"}${data?.changed ? " changed" : ""} at ${at}`
-          : `stage_get #${calls} failed at ${at}: ${answer.error.code} ${answer.error.message}`.slice(
-              0,
-              160,
-            ),
-      });
+      const next = answer?.ok ? (answer.value.view as ShowModel | undefined) : undefined;
       if (next?.stage && next.stage.version > version.current) {
         version.current = next.stage.version;
         changed.current(next);
       }
-      timer = setTimeout(() => void tick(), STAGE_POLL_MS);
+      timer = setTimeout(
+        () => void tick(),
+        document.visibilityState === "visible" ? STAGE_POLL_MS : STAGE_HIDDEN_POLL_MS,
+      );
     };
+    // Visible again: read now, not at the end of the slow wait.
     const wake = () => {
-      if (document.visibilityState === "visible" && timer === null) void tick();
-      else if (document.visibilityState !== "visible") nudge.current();
-    };
-    let busy = false;
-    nudge.current = () => {
-      if (busy || stopped) return;
-      if (timer) clearTimeout(timer);
-      timer = null;
-      busy = true;
-      void tick().finally(() => {
-        busy = false;
-      });
+      if (document.visibilityState !== "visible" || timer === null) return;
+      clearTimeout(timer);
+      void tick();
     };
     void tick();
     document.addEventListener("visibilitychange", wake);
@@ -1553,8 +1476,7 @@ function useStagePoll(
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [active, id, callTool]);
-  return status;
+  }, [inPanel, id, shownAs, callTool]);
 }
 
 /** A live card says so, quietly: it changes on its own. */
@@ -1588,18 +1510,15 @@ function Card() {
   const title = model?.title ?? (state.input?.title as string | undefined) ?? null;
   const fullscreen = ratel.displayMode === "fullscreen" && full !== null;
 
-  // Pinned by the person: the card reads its stage and changes with each later show.
-  const [pinned, setPinned] = useState(false);
   // Back inline when the host leaves fullscreen (its own close button). In fullscreen by the
   // host's own button, not Pin, the card is the pinned card all the same, a receipt line too.
   useEffect(() => {
     if (ratel.displayMode !== "fullscreen") setFull(null);
-    else if (stage) {
-      setFull((current) => current ?? "stage");
-      setPinned(true);
-    }
+    else if (stage) setFull((current) => current ?? "stage");
   }, [ratel.displayMode]);
-  const isLive = stage !== undefined && pinned;
+  // Pinned while it is in the side panel: it reads its card and changes with each later show.
+  const isLive =
+    stage !== undefined && (ratel.displayMode === "fullscreen" || ratel.displayMode === "pip");
   const tall = useTallFrame();
   const staged =
     stage !== undefined &&
@@ -1628,12 +1547,10 @@ function Card() {
     const mode = await ratel.requestDisplayMode("fullscreen");
     if (mode !== "fullscreen") {
       setFull(null);
-      // The host keeps cards in the chat: the card stays live there, and ⤢ makes it taller.
-      if (stage) setPinned(true);
+      // The host keeps cards in the chat: ⤢ makes it taller.
       setHint("This app keeps cards in the chat. Expand it with ⤢.");
       return;
     }
-    if (which === "stage" && stage) setPinned(true);
   };
 
   const footer = useMemo(() => (model?.blocks ?? []).map(footerOf), [model]);

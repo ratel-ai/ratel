@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
-import { StageStore } from "@/lib/mcp/show/stage";
+import { memoryShowCards } from "./memory-cards";
 import { createShowDemoServer } from "./show-demo";
 import { logStageTransport, openStageLog } from "./stage-log";
 
@@ -31,7 +31,7 @@ const MAX_SESSIONS = 100;
 const MAX_BODY = 1_000_000;
 
 const log = openStageLog();
-const stages = new StageStore();
+const cards = memoryShowCards();
 const sessions = new Map<string, StreamableHTTPServerTransport>();
 
 function answer(res: ServerResponse, status: number, body: unknown) {
@@ -70,7 +70,7 @@ async function openSession(): Promise<StreamableHTTPServerTransport> {
   transport.onclose = () => {
     if (transport.sessionId) sessions.delete(transport.sessionId);
   };
-  const server = await createShowDemoServer({ stage: true, stages });
+  const server = await createShowDemoServer({ stage: true, cards });
   await server.connect(transport);
   // The tag is the session id once the transport has one.
   logStageTransport(transport, log, () => transport.sessionId?.slice(0, 8) ?? "new");
@@ -111,7 +111,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     // opens a new session, so the call is served without one. Stages live in the shared store.
     log(`[${String(sessionId).slice(0, 8)}] unknown session, served without one`);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    const server = await createShowDemoServer({ stage: true, stages });
+    const server = await createShowDemoServer({ stage: true, cards });
     await server.connect(transport);
     logStageTransport(transport, log, () => `${String(sessionId).slice(0, 8)}*`);
     res.on("close", () => void server.close());

@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { drizzle } from "drizzle-orm/pglite";
 import { z } from "zod";
 import { buildMcpAppCatalog } from "@/lib/mcp/apps/catalog";
 import { readGeneratedViews } from "@/lib/mcp/apps/load";
 import { BINDING_META_KEY, type McpAppView, VIEW_META_KEY } from "@/lib/mcp/apps/types";
 import { buildRequestRegistry } from "@/lib/mcp/operations";
 import { buildRegistry, type McpOperation } from "@/lib/mcp/registry";
-import { StageStore } from "@/lib/mcp/show/stage";
+import { SHOW_CARD_PINNED_MS, type ShowCardsDb, showCardsIn } from "@/lib/mcp/show/cards";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { McpAuthContext } from "./auth";
 import {
   createRatelMcpServer,
@@ -33,6 +35,8 @@ import { SingleMessageTransport } from "./transport";
  * with forView is pinned in their own tests (observability, runs, ship).
  */
 const PROJECT = "11111111-1111-4111-8111-111111111111";
+const OTHER_PROJECT = "22222222-2222-4222-8222-222222222222";
+const ORG = "33333333-3333-4333-8333-333333333333";
 const auth: McpAuthContext = {
   kind: "api-key",
   projectId: PROJECT,
@@ -242,7 +246,7 @@ test("where show is listed, the instructions name it and a reader show draws poi
   assert.equal(plain.content?.length, 1, "a client without views gets no hint");
 });
 
-test("with pinning, the instructions explain it; update_pinned_card changes the pinned card and draws nothing in the chat, and with none pinned points to show", async () => {
+test("a pinned card: show and update_pinned_card change it, its panel reads it, and nobody else reaches it", async () => {
   const reader = stubbed(registry.get("get_agent_health") as McpOperation);
   const show = { ...stubbed(registry.get("show") as McpOperation), viewsOnly: true };
   const small = buildRegistry([reader, show]);
@@ -256,23 +260,30 @@ test("with pinning, the instructions explain it; update_pinned_card changes the 
     ],
     new Set(["whoami", ...small.keys()]),
   );
-  const stages = new StageStore();
+  const client = await createMigratedPGlite();
+  await client.exec(
+    `insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
+     insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'P', 'p');`,
+  );
+  let now = Date.parse("2026-12-18T10:00:00Z");
+  const cards = showCardsIn(drizzle(client) as unknown as ShowCardsDb, () => now);
   type Answer = {
     result?: {
       isError?: boolean;
       content?: Array<{ text: string }>;
+      structuredContent?: { data?: { changed?: boolean; pinned?: boolean } };
       tools?: Array<{ name: string; _meta?: { ui?: unknown } }>;
-      _meta?: Record<string, { stage?: { id: string } }>;
+      _meta?: Record<string, { pinnedTo?: boolean; stage?: { id: string; version: number } }>;
     };
   };
-  const ask = async (message: Record<string, unknown>) => {
+  const ask = async (message: Record<string, unknown>, caller: McpAuthContext = auth) => {
     const server = createRatelMcpServer({
-      auth,
+      auth: caller,
       registry: small,
       describeCaller: async () => ({ projectId: PROJECT }),
       apps: withShow,
       clientRendersViews: true,
-      stages,
+      cards,
     });
     const transport = new SingleMessageTransport();
     await server.connect(transport);
@@ -284,11 +295,10 @@ test("with pinning, the instructions explain it; update_pinned_card changes the 
     await server.close();
     return response.result ?? {};
   };
-  const call = (name: string) =>
-    ask({
-      method: "tools/call",
-      params: { name, arguments: { title: "Health", blocks: [{ kind: "health" }] } },
-    });
+  const call = (name: string, args: Record<string, unknown>, caller?: McpAuthContext) =>
+    ask({ method: "tools/call", params: { name, arguments: args } }, caller);
+  const blocks = { title: "Health", blocks: [{ kind: "health" }] };
+  const someoneElse: McpAuthContext = { ...auth, projectId: OTHER_PROJECT, apiKeyId: "key-2" };
 
   const initialized = (await ask({
     method: "initialize",
@@ -305,18 +315,41 @@ test("with pinning, the instructions explain it; update_pinned_card changes the 
   assert.ok(update, "listed next to show");
   assert.equal(update._meta?.ui, undefined, "bound to no view, so the host draws nothing");
 
-  const unpinned = await call("update_pinned_card");
+  const unpinned = await call("update_pinned_card", blocks);
   assert.equal(unpinned.isError, true);
   assert.match(unpinned.content?.[0]?.text ?? "", /call show/i);
 
-  const drawn = await call("show");
+  // A card in the chat is not pinned: the next show draws a new one.
+  const drawn = await call("show", blocks);
   const id = drawn._meta?.[VIEW_META_KEY]?.stage?.id ?? "";
-  const stage = stages.get(id, PROJECT);
-  assert.ok(stage);
-  stages.seen(stage, "fullscreen", { viewId: "v1", inView: true });
+  assert.ok(id);
+  await call("stage_get", { stageId: id, since: 1, shownAs: "inline" });
+  const second = await call("show", blocks);
+  assert.notEqual(second._meta?.[VIEW_META_KEY]?.stage?.id, id);
 
-  const changed = await call("update_pinned_card");
+  // Its panel reports it pinned: show and update_pinned_card change it, and the panel reads it.
+  const read = await call("stage_get", { stageId: id, since: 1, shownAs: "fullscreen" });
+  assert.equal(read.structuredContent?.data?.changed, false);
+  const toPanel = await call("show", blocks);
+  assert.equal(toPanel._meta?.[VIEW_META_KEY]?.stage?.id, id);
+  assert.equal(toPanel._meta?.[VIEW_META_KEY]?.pinnedTo, true);
+  assert.match(toPanel.content?.[0]?.text ?? "", /side panel/);
+  const changed = await call("update_pinned_card", blocks);
   assert.notEqual(changed.isError, true);
-  assert.equal(stages.get(id, PROJECT)?.version, 2, "the pinned card took it");
-  assert.match(changed.content?.[0]?.text ?? "", /side panel/);
+  const latest = await call("stage_get", { stageId: id, since: 2, shownAs: "fullscreen" });
+  assert.equal(latest.structuredContent?.data?.changed, true);
+  assert.equal(latest._meta?.[VIEW_META_KEY]?.stage?.version, 3);
+
+  // Another caller neither reads this card nor writes to it.
+  const foreign = await call("stage_get", { stageId: id, shownAs: "fullscreen" }, someoneElse);
+  assert.equal(foreign.isError, true);
+  assert.equal((await call("update_pinned_card", blocks, someoneElse)).isError, true);
+
+  // A panel that stopped reading no longer counts as pinned; back in the chat, at once.
+  now += SHOW_CARD_PINNED_MS + 1;
+  assert.equal((await call("update_pinned_card", blocks)).isError, true);
+  await call("stage_get", { stageId: id, since: 3, shownAs: "fullscreen" });
+  assert.notEqual((await call("update_pinned_card", blocks)).isError, true);
+  await call("stage_get", { stageId: id, since: 4, shownAs: "inline" });
+  assert.equal((await call("update_pinned_card", blocks)).isError, true);
 });

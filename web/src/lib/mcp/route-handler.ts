@@ -29,9 +29,11 @@ import {
 } from "@/lib/mcp/operations/session-issue-tools";
 import { mcpOrigin, mcpResourceMetadataUrl } from "@/lib/mcp/public-origin";
 import { createRatelMcpServer } from "@/lib/mcp/server";
+import { type ShowCards, showCardsIn } from "@/lib/mcp/show/cards";
 import { toolStage } from "@/lib/mcp/stages";
 import { SingleMessageTransport } from "@/lib/mcp/transport";
 import { APP_NAME } from "@/lib/platform/app-config";
+import { getDb } from "@/lib/platform/db/client";
 import { clientAddress } from "@/lib/platform/http/client-address";
 import { readBodyWithCap } from "@/lib/platform/http/read-body-with-cap";
 import { currentLogContext, getLogger, setLogContext } from "@/lib/platform/logger";
@@ -142,6 +144,8 @@ export interface McpRouteDeps {
   fixRequests?: (auth: McpAuthContext) => Promise<boolean>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
+  /** Where the cards that show drew live, with `mcpApps` on (lib/mcp/show/cards.ts). */
+  showCards?: () => ShowCards;
   now?: () => number;
 }
 
@@ -157,6 +161,7 @@ export const defaultRouteDeps: McpRouteDeps = {
   // One switch for the deployment (mcpApps): nothing in the options changes it.
   mcpApps: (auth) => mcpAppsEnabled(auth),
   appCatalog: mcpAppCatalog,
+  showCards: () => showCardsIn(getDb()),
 };
 
 /**
@@ -510,7 +515,14 @@ async function runMessages(
   const server = createRatelMcpServer({
     auth,
     registry,
-    ...(apps ? { apps, clientRendersViews, ...(consoleOrigin ? { consoleOrigin } : {}) } : {}),
+    ...(apps
+      ? {
+          apps,
+          clientRendersViews,
+          ...(consoleOrigin ? { consoleOrigin } : {}),
+          ...(deps.showCards ? { cards: deps.showCards() } : {}),
+        }
+      : {}),
     describeCaller,
     projectOwner: async (projectId) => {
       const project = await getProjectById(projectId);
