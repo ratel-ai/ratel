@@ -188,7 +188,7 @@ test("Task details shows the numbers, the status rows, the days, the intents, th
   );
   // Success rate and cost per successful task lead the numbers.
   const stats = [...html.matchAll(/data-economics-stat="(\w+)"/g)].map((match) => match[1]);
-  assert.deepEqual(stats, ["successRate", "costPerSuccess", "traffic", "successful"]);
+  assert.deepEqual(stats, ["successRate", "costPerSuccess", "successful"]);
   assert.match(html, /Couldn(?:&#x27;|')t load root cause analysis/);
 });
 
@@ -211,7 +211,7 @@ test("Task details closes on a click outside it; Root cause analysis alone keeps
 test("the panel's numbers put success rate and cost per successful task first", () => {
   assert.deepEqual(
     panelStats(economicsStats(REPORT)).map((stat) => stat.key),
-    ["successRate", "costPerSuccess", "traffic", "successful"],
+    ["successRate", "costPerSuccess", "successful"],
   );
 });
 

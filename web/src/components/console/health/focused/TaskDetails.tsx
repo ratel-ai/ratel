@@ -13,17 +13,17 @@ import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/mode
 import { type EconomicsStat, economicsStats } from "@/lib/views/health/task-economics/stats";
 import { economicsDays, economicsIntentRows } from "@/lib/views/health/task-economics/view";
 
-/** What a business owner optimizes comes first: how often a task succeeds, and what that costs. */
-const STAT_ORDER: readonly EconomicsStat["key"][] = [
-  "successRate",
-  "costPerSuccess",
-  "traffic",
-  "successful",
-];
+/**
+ * What a business owner optimizes, and only that: how often a task succeeds, what a success costs,
+ * and how many there were. The task count stays in the status rows below.
+ */
+const STAT_ORDER: readonly EconomicsStat["key"][] = ["successRate", "costPerSuccess", "successful"];
 
-/** The four numbers in the panel's order (pure). */
+/** The three numbers in the panel's order (pure). */
 export function panelStats(stats: readonly EconomicsStat[]): EconomicsStat[] {
-  return [...stats].sort((a, b) => STAT_ORDER.indexOf(a.key) - STAT_ORDER.indexOf(b.key));
+  return stats
+    .filter((stat) => STAT_ORDER.includes(stat.key))
+    .sort((a, b) => STAT_ORDER.indexOf(a.key) - STAT_ORDER.indexOf(b.key));
 }
 
 /**
@@ -75,7 +75,7 @@ async function Numbers({ report }: { report: Promise<TaskEconomicsReport | null>
   return (
     <div data-task-details-part="numbers" data-health-task-economics="">
       <StatRow
-        className="lg:grid-cols-2"
+        className="lg:grid-cols-3"
         stats={panelStats(economicsStats(loaded)).map((stat) => ({
           label: stat.label,
           value: <span data-economics-stat={stat.key}>{stat.value}</span>,
@@ -89,7 +89,7 @@ async function Numbers({ report }: { report: Promise<TaskEconomicsReport | null>
 
 function NumbersSkeleton() {
   return (
-    <div aria-hidden className="grid grid-cols-2 gap-px" data-health-task-economics="loading">
+    <div aria-hidden className="grid grid-cols-3 gap-px" data-health-task-economics="loading">
       {STAT_ORDER.map((key) => (
         <Skeleton key={key} className="h-16" />
       ))}
