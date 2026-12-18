@@ -135,6 +135,32 @@ Both clients use the same consumer groups, the same committed offsets and the sa
 a project's records go to the same partition with either client. A switch changes no data. It is
 this setting and a restart of `web` and `worker`.
 
+### Before the first switch: run a release where both clients can share a group
+
+A group runs one assignment protocol that all of its members support. KafkaJS calls its round robin
+`RoundRobinAssigner`. The new client calls it `roundrobin`. Older KafkaJS workers offer only
+`RoundRobinAssigner`, so while one of them is in the group, the broker refuses a `confluent`
+worker with `Inconsistent group protocol`. The refused worker retries and reads nothing until the
+last old worker leaves.
+
+Releases with ADR 0031's shared assigner let a KafkaJS worker offer both names. Such a worker
+shares a group with an older KafkaJS worker and with a `confluent` worker. So:
+
+1. Deploy that release with `INGEST_KAFKA_CLIENT=kafkajs` (or unset), and let every worker restart.
+2. Only then switch to `confluent`. With more than one worker, a rolling restart is safe: for a
+   while, old and new workers are in the same group and read together.
+
+To go back, set `kafkajs` on the same release. Don't go back to a release from before the shared
+assigner while a `confluent` worker is still running.
+
+### A long broker outage
+
+A `confluent` worker keeps its group session for 10 s without the broker (KafkaJS: 45 s). After a
+longer outage, the broker drops the old members, the group rebalances, and the worker reads on about
+10 s after the broker is back. A local test with a 90 s pause measured 11 s. With KafkaJS, each
+consumer crashes and restarts during the outage instead. Neither client loses or skips a record.
+Records written during the outage wait in the sender (the gateway or the SDK) and are sent again.
+
 ### Switch to the other client
 
 1. Set `INGEST_KAFKA_CLIENT` in `.env`, or in the `environment` of `web` and `worker`. To go back
