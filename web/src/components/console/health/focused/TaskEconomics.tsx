@@ -5,11 +5,11 @@ import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Section } from "@ratel/design-system/section";
 import { EmptyState, Skeleton } from "@ratel/design-system/states";
 import { ChartLine, Shapes } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { percent, plural } from "@/components/console/sentiment/copy";
 import { RootCauseLink } from "@/components/console/sentiment/RootCausesHost";
-import { gapSegments, labelEvery, smoothPath } from "@/lib/platform/chart";
+import { areaPath, gapSegments, labelEvery, smoothPath } from "@/lib/platform/chart";
 import {
   type EconomicsDay,
   type EconomicsIntentRow,
@@ -19,6 +19,7 @@ import {
 } from "@/lib/views/health/task-economics/view";
 import { formatUsd } from "@/lib/views/health/tiles";
 import { NO_VALUE } from "@/lib/views/home/overview-model";
+import { dayStops } from "@/lib/views/traces/sentiment/mood";
 
 /**
  * Whether the numbers improve, and which kind of request to fix first, inside Task details: two
@@ -120,6 +121,9 @@ function DayChart({
   const tick = labelEvery(days.length, 4);
   const shown = active === null ? null : days[active];
   const shownValue = active === null ? null : (values[active] ?? null);
+  // Each day in the color of its success rate, red to yellow to green, as Satisfaction day by day.
+  const gradient = `economics-day-${useId().replace(/:/g, "")}`;
+  const stops = dayStops(days.map((day) => day.successRate));
   return (
     <div
       className="rounded-lg border border-line bg-raised p-4 shadow-card"
@@ -156,6 +160,20 @@ function DayChart({
               })
               .join(", ")}`}
           >
+            <defs>
+              <linearGradient
+                id={gradient}
+                gradientUnits="userSpaceOnUse"
+                x1={x(0)}
+                x2={x(Math.max(1, last))}
+                y1={0}
+                y2={0}
+              >
+                {stops.map((stop) => (
+                  <stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
+                ))}
+              </linearGradient>
+            </defs>
             <line
               x1={PAD}
               x2={WIDTH - PAD}
@@ -174,20 +192,22 @@ function DayChart({
                   x2={(run[0]?.[0] ?? 0) + 3}
                   y1={run[0]?.[1] ?? 0}
                   y2={run[0]?.[1] ?? 0}
-                  stroke="var(--ds-accent)"
+                  stroke={`url(#${gradient})`}
                   strokeWidth={3}
                   strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
                 />
               ) : (
-                <path
-                  key={segment[0]}
-                  d={smoothPath(run)}
-                  fill="none"
-                  stroke="var(--ds-accent)"
-                  strokeWidth={2}
-                  vectorEffect="non-scaling-stroke"
-                />
+                <g key={segment[0]}>
+                  <path d={areaPath(run, HEIGHT - PAD)} fill={`url(#${gradient})`} opacity={0.28} />
+                  <path
+                    d={smoothPath(run)}
+                    fill="none"
+                    stroke={`url(#${gradient})`}
+                    strokeWidth={2.5}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </g>
               );
             })}
             {active !== null ? (
