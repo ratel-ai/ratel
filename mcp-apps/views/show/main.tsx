@@ -733,7 +733,9 @@ function Run({
     <div className="flex flex-col gap-3">
       {titled ? (
         <div className="flex items-baseline justify-between gap-3">
-          <div className="min-w-0 truncate text-sm font-semibold text-fg">{summary.title}</div>
+          {/* The run's name under the card's title: a quiet line, as the console's runs list
+              names a run (medium), never a second heading. */}
+          <div className="min-w-0 truncate text-sm font-medium text-fg-muted">{summary.title}</div>
           <StatusDot
             tone={RUN_STATUS_TONE[summary.status]}
             label={RUN_STATUS_LABEL[summary.status]}
@@ -746,7 +748,8 @@ function Run({
       ) : (
         <>
           <StatRow
-            className="rounded-none border-0"
+            // One line from 380 px of card: the row reads the viewport (lg:), and a card is narrow.
+            className="rounded-none border-0 @min-[380px]:grid-cols-4"
             stats={[
               { label: "Duration", value: formatDuration(summary.totals.durationMs) },
               { label: "Steps", value: formatInteger(steps) },
@@ -1105,6 +1108,7 @@ function Blocks({
   ratel,
   expanded,
   live = false,
+  heading,
 }: {
   blocks: ShownBlock[];
   ratel: RatelView;
@@ -1112,6 +1116,8 @@ function Blocks({
   expanded?: boolean;
   /** A live card: between versions, the card morphs. */
   live?: boolean;
+  /** The card's title, drawn by a lone Needs you deck in its own heading row (inlineHeading). */
+  heading?: string | null;
 }) {
   const units = unitsOf(blocks);
   const unitKeys = useUnitKeys(units);
@@ -1170,7 +1176,7 @@ function Blocks({
                   ) : unit.block.kind === "health" ? (
                     <Health block={unit.block} />
                   ) : unit.block.kind === "cards" ? (
-                    <Cards block={unit.block} ratel={ratel} />
+                    <Cards block={unit.block} ratel={ratel} heading={heading} />
                   ) : unit.block.kind === "dashboard" ? (
                     <DashboardInline block={unit.block} />
                   ) : (
@@ -1191,7 +1197,15 @@ function Blocks({
  * through resolve_agent_card, as the Overview does through its server action, and the card shows
  * what it became.
  */
-function Cards({ block, ratel }: { block: ShownCards; ratel: RatelView }) {
+function Cards({
+  block,
+  ratel,
+  heading,
+}: {
+  block: ShownCards;
+  ratel: RatelView;
+  heading?: string | null;
+}) {
   const [cards, setCards] = useState(() => block.cards as unknown as NeedsYouCard[]);
   const shown = useRef(block.cards);
   if (shown.current !== block.cards) {
@@ -1218,6 +1232,11 @@ function Cards({ block, ratel }: { block: ShownCards; ratel: RatelView }) {
       cards={cards}
       onAct={act}
       emptyDescription="Ratel's agent puts what it proposes and finds here."
+      leading={
+        heading ? (
+          <span className="min-w-0 truncate text-sm font-semibold text-fg">{heading}</span>
+        ) : undefined
+      }
       footer={
         block.more > 0 ? (
           <Button
@@ -1624,6 +1643,10 @@ function Card() {
     );
   }
 
+  // A lone Needs you deck in the chat: the card's title goes in the deck's row, beside its arrows,
+  // so the open card's actions fit the budget.
+  const inlineHeading =
+    !isLive && model?.blocks.length === 1 && model.blocks[0].kind === "cards" && Boolean(title);
   // Under the budget with its footer, else stopped at it: the footer, and its Pin, always show.
   const clipped = model !== undefined && natural + FOOTER_PX > INLINE_BUDGET;
   const href = footer.length === 1 ? footer[0].href : undefined;
@@ -1645,7 +1668,7 @@ function Card() {
         <Morph active={isLive}>
           <div ref={body} className="px-3.5 pt-3 pb-2.5">
             {isLive ? <style>{STAGE_STYLE}</style> : null}
-            {title || isLive ? (
+            {(title || isLive) && !inlineHeading ? (
               <div className="mb-2">
                 <div className="flex items-baseline justify-between gap-2">
                   <Swap
@@ -1660,7 +1683,12 @@ function Card() {
             {!model ? (
               <Skeleton blocks={inputBlocks.length ? inputBlocks : [{ kind: "number" }]} />
             ) : (
-              <Blocks blocks={model.blocks} ratel={ratel} live={isLive} />
+              <Blocks
+                blocks={model.blocks}
+                ratel={ratel}
+                live={isLive}
+                heading={inlineHeading ? title : null}
+              />
             )}
           </div>
         </Morph>
