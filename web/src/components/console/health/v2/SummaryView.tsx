@@ -242,7 +242,6 @@ export function SummaryView({
       turn={props.rootCauses?.turn ?? null}
       details={{
         title: TASK_DETAILS_TITLE,
-        subtitle: `Results, cost and root causes of tasks ${windowPhrase(model.windowDays)}`,
         lead: (
           <TaskDetails
             projectId={projectId}

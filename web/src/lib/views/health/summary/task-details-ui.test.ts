@@ -175,12 +175,14 @@ test("the page's task card keeps the tasks line, the status rows and See more de
   assert.match(html, /<a[^>]*data-task-completion-open=""[^>]*href="[^"]*rc=1[^"]*"/);
 });
 
-test("Task details shows the numbers, the status rows, the days, the intents, then Root cause analysis", async () => {
+test("Task details shows the numbers, the days, the intents, the status rows, then Root cause analysis", async () => {
   const { title, content } = panel();
   assert.equal(title, "Details of tasks");
   const html = await stream(content);
   const parts = [...html.matchAll(/data-task-details-part="([\w-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(parts, ["numbers", "statuses", "economics", "root-causes"]);
+  assert.deepEqual(parts, ["numbers", "economics", "statuses", "root-causes"]);
+  // No subtexts in the panel: no hints, no "Days are UTC.", no line under Root cause analysis.
+  assert.doesNotMatch(html, /Days are UTC|Why tasks were not completed/);
   const economics = html.slice(html.indexOf('data-task-details-part="economics"'));
   assert.ok(
     economics.indexOf('data-economics-chart="share"') < economics.indexOf("data-economics-intents"),

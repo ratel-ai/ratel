@@ -47,10 +47,7 @@ export function TaskEconomics({
     );
   return (
     <>
-      <Section
-        title={<NounTitle icon={ChartLine}>Day by day</NounTitle>}
-        description="Days are UTC."
-      >
+      <Section title={<NounTitle icon={ChartLine}>Day by day</NounTitle>}>
         <div className="grid gap-4 md:grid-cols-2" data-health-task-economics-section="">
           <DayChart
             title="Success rate"

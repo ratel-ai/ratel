@@ -48,16 +48,16 @@ export function TaskDetails({
           <Numbers report={economics} />
         </Suspense>
       ) : null}
+      {economics ? (
+        <Suspense fallback={<TaskEconomicsSkeleton />}>
+          <Economics projectId={projectId} windowDays={card.windowDays} report={economics} />
+        </Suspense>
+      ) : null}
       {card.total > 0 ? (
         <div data-task-details-part="statuses">
           <p className="h-7 text-ui text-fg-muted">{`${plural(card.total, "task")} ${windowPhrase(card.windowDays)}`}</p>
           <TaskStatusRows card={card} />
         </div>
-      ) : null}
-      {economics ? (
-        <Suspense fallback={<TaskEconomicsSkeleton />}>
-          <Economics projectId={projectId} windowDays={card.windowDays} report={economics} />
-        </Suspense>
       ) : null}
     </div>
   );
@@ -79,8 +79,6 @@ async function Numbers({ report }: { report: Promise<TaskEconomicsReport | null>
         stats={panelStats(economicsStats(loaded)).map((stat) => ({
           label: stat.label,
           value: <span data-economics-stat={stat.key}>{stat.value}</span>,
-          ...(stat.delta ? { delta: stat.delta } : {}),
-          ...(stat.hint ? { hint: stat.hint } : {}),
         }))}
       />
     </div>

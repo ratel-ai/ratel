@@ -147,7 +147,7 @@ export function RootCausesHost({
             label
           )
         }
-        subtitle={inTurn || entry ? undefined : subtitle}
+        subtitle={inTurn || entry || !subtitle ? undefined : subtitle}
         actions={inTurn ? panel.actions : null}
         onPrevious={!inTurn && entry && index > 0 ? () => step(-1) : undefined}
         onNext={!inTurn && entry && index < entries.length - 1 ? () => step(1) : undefined}
