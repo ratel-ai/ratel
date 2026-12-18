@@ -29,3 +29,14 @@ definitions are in [ADR 0034](../../../../../../docs/adr/0034-task-economics.md)
 
 The numbers sit behind the `sentimentAnalysis` switch, as task completion does. They call no
 model and do not change the health score.
+
+## Where Agent health shows them
+
+Agent health's task card keeps only the status rows and the hallucination rate. Its link "See
+more details" opens Task details (`components/console/health/focused/TaskDetails.tsx`), a
+panel over the page kept in the address (`rc=1`), so a reload opens it again. Top to bottom:
+the four numbers (success rate and cost per successful task first, `panelStats`), the status
+rows, the daily charts, the intents in a short box that scrolls on its own, then Root cause
+analysis. A status row or an intent narrows Root cause analysis at the panel's bottom. The page
+reads task economics only while the panel is open. A click on the page outside the panel, or
+Escape, closes it.

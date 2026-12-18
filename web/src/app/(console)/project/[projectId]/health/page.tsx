@@ -162,14 +162,15 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           })
         : null,
   });
-  // Behind `sentimentAnalysis`: task economics, started now and never awaited here, so the score
-  // never waits for it; the task strip reads it in its own Suspense. A failed read hides the numbers.
+  // Behind `sentimentAnalysis`: task economics for Task details, read only while the address opens
+  // the panel. Started now and never awaited here, so nothing waits for it; the panel reads it in its
+  // own Suspense. A failed read hides the numbers, the charts and the intents.
   const taskEconomics = loadOrFallback<TaskEconomicsReport | null>({
     operation: "agent_health_task_economics",
     distinctId,
     fallback: null,
     load: async () =>
-      (await sentimentAnalysisEnabled(organization))
+      rootCauseQuery && (await sentimentAnalysisEnabled(organization))
         ? timed("health.task_economics", () => loadTaskEconomics(project.id, windowDays))
         : null,
   });

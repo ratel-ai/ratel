@@ -3,6 +3,7 @@ import { PEEK_PARAM } from "@ratel/design-system/peek";
 import { Callout } from "@ratel/design-system/states";
 import type { ComponentType, ReactNode } from "react";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
+import { TaskDetails } from "@/components/console/health/focused/TaskDetails";
 import { RefreshWhileBuilding } from "@/components/console/health/RefreshWhileBuilding";
 import { setupCardModel } from "@/components/console/health/setup-card-model";
 import { HealthStateV2 } from "@/components/console/health/v2/HealthStateV2";
@@ -43,6 +44,7 @@ import {
   type HealthPageModel,
   runWindowLabel,
   type WindowOption,
+  windowPhrase,
 } from "@/lib/readings/trace-signals/view";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
@@ -223,8 +225,10 @@ export function SummaryView({
       </PageBody>
     </Page>
   );
-  // Task completion opens its root causes in a panel over this page.
-  return props.taskCompletion ? (
+  // Task completion opens Task details in a panel over this page: its numbers, days, intents and
+  // root causes. Read only while the address opens it.
+  const taskCompletion = props.taskCompletion ?? null;
+  return taskCompletion ? (
     <RootCauses
       projectId={projectId}
       windowDays={model.windowDays}
@@ -236,6 +240,17 @@ export function SummaryView({
       otherParam={PEEK_PARAM}
       now={(props.now ?? new Date()).toISOString()}
       turn={props.rootCauses?.turn ?? null}
+      details={{
+        title: TASK_DETAILS_TITLE,
+        subtitle: `Results, cost and root causes of tasks ${windowPhrase(model.windowDays)}`,
+        lead: (
+          <TaskDetails
+            projectId={projectId}
+            card={taskCompletion}
+            economics={props.taskEconomics ?? null}
+          />
+        ),
+      }}
     >
       {page}
     </RootCauses>
@@ -243,6 +258,9 @@ export function SummaryView({
     page
   );
 }
+
+/** The panel "See more details" opens. */
+export const TASK_DETAILS_TITLE = "Task details";
 
 /** Before a reading: the state block where the reading would be. */
 function NotReady({

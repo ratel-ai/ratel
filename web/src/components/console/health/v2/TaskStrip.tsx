@@ -1,9 +1,6 @@
 import { cn } from "@ratel/design-system/cn";
-import { StatRow } from "@ratel/design-system/stat-row";
-import { Skeleton } from "@ratel/design-system/states";
 import { ArrowRight, CircleCheck } from "lucide-react";
 import Link from "next/link";
-import { Suspense } from "react";
 import {
   formatHallucinationRate,
   GROUP_COLOR,
@@ -16,8 +13,6 @@ import { windowPhrase } from "@/lib/readings/trace-signals/view";
 import { NONE_FOUND, TRUSTWORTHY } from "@/lib/views/health/hallucinations/clean";
 import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/rate-card";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
-import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
-import { economicsStats } from "@/lib/views/health/task-economics/stats";
 import { TASK_FILTER_LABEL, TASK_FILTER_MEANING } from "@/lib/views/traces/sentiment/page-kinds";
 
 const LINK =
@@ -27,70 +22,27 @@ const ROW = "flex h-8 items-center gap-2 text-ui";
 
 /**
  * What the window's tasks came to, beside the score: a bar where only what went wrong has a
- * color, the count of each status, and the hallucinations when detection is on. The statuses that
- * need explaining open Root cause analysis, a panel, narrowed to them.
+ * color, the count of each status, and the hallucinations when detection is on. "See more details"
+ * opens Task details, a panel with the numbers, the days, the intents and the root causes; a
+ * status that needs explaining opens it narrowed to that status.
  */
 export function TaskStrip({
   card,
-  economics = null,
   hallucinations,
   windowDays,
 }: {
   /** `sentimentAnalysis`; null when it is off. */
   card: TaskCompletionCard | null;
-  /**
-   * `sentimentAnalysis`: tasks, success rate, successful tasks and cost per successful task, read
-   * on their own so the score never waits for them. Null or a null result shows nothing.
-   */
-  economics?: Promise<TaskEconomicsReport | null> | null;
   /** `hallucinationDetection`; null when it is off. */
   hallucinations: HallucinationRateCard | null;
   windowDays: TaskCompletionCard["windowDays"];
 }) {
   return (
     <div>
-      {card && economics ? (
-        <Suspense fallback={<EconomicsSkeleton />}>
-          <Economics report={economics} />
-        </Suspense>
-      ) : null}
       {card ? <Tasks card={card} /> : null}
       {hallucinations ? (
         <Hallucinations card={hallucinations} windowDays={windowDays} ruled={card !== null} />
       ) : null}
-    </div>
-  );
-}
-
-/** Two by two: the column beside the score is narrow at every width. */
-const ECONOMICS_GRID = "mb-4 shadow-none lg:grid-cols-2";
-
-/** The four numbers above the statuses, each with its change when both windows are big enough. */
-async function Economics({ report }: { report: Promise<TaskEconomicsReport | null> }) {
-  const loaded = await report;
-  if (!loaded || loaded.totals.traffic + loaded.totals.unknown === 0) return null;
-  const stats = economicsStats(loaded);
-  return (
-    <div data-health-task-economics="">
-      <StatRow
-        className={ECONOMICS_GRID}
-        stats={stats.map((stat) => ({
-          label: stat.label,
-          value: <span data-economics-stat={stat.key}>{stat.value}</span>,
-          ...(stat.delta ? { delta: stat.delta } : {}),
-          ...(stat.hint ? { hint: stat.hint } : {}),
-        }))}
-      />
-    </div>
-  );
-}
-
-function EconomicsSkeleton() {
-  return (
-    <div aria-hidden className="mb-4 grid grid-cols-2 gap-px" data-health-task-economics="loading">
-      {["traffic", "successRate", "successful", "costPerSuccess"].map((key) => (
-        <Skeleton key={key} className="h-16" />
-      ))}
     </div>
   );
 }
@@ -112,10 +64,22 @@ function Tasks({ card }: { card: TaskCompletionCard }) {
           className={cn(LINK, "inline-flex items-center gap-1")}
           data-task-completion-open=""
         >
-          See root causes
+          See more details
           <ArrowRight aria-hidden className="size-3" />
         </RootCauseLink>
       </div>
+      <TaskStatusRows card={card} />
+    </div>
+  );
+}
+
+/**
+ * The bar where only what went wrong has a color, then one row per status. A status that needs
+ * explaining opens Task details narrowed to it; inside the panel it narrows Root cause analysis.
+ */
+export function TaskStatusRows({ card }: { card: TaskCompletionCard }) {
+  return (
+    <div data-task-status-rows="">
       <span
         role="img"
         aria-label={`Tasks by status: ${card.statuses.map((status) => `${TASK_FILTER_LABEL[status.filter]} ${percent(status.share)}`).join(", ")}`}
