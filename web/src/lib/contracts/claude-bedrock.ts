@@ -29,3 +29,48 @@ export function claudeEuProfile(model: string): string | null {
   const base = model.replace(/-\d{8}$/, "");
   return Object.hasOwn(CLAUDE_EU_PROFILES, base) ? CLAUDE_EU_PROFILES[base] : null;
 }
+
+/** The Region that signs a US call. From here the `us.` profiles stay in US Regions (us-east-1, us-east-2, us-west-2). */
+export const CLAUDE_BEDROCK_US_REGION = "us-east-1";
+
+/**
+ * The US inference profile of each model: the EU profile's model id in the US geography (AWS
+ * names a model the same in every geography, only the `eu.` / `us.` prefix differs).
+ */
+export const CLAUDE_US_PROFILES: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(CLAUDE_EU_PROFILES).map(([model, profile]) => [
+    model,
+    profile.replace(/^eu\./, "us."),
+  ]),
+);
+
+/** The US inference profile of a model id, as `claudeEuProfile`. Null when it has none. */
+export function claudeUsProfile(model: string): string | null {
+  const base = model.replace(/-\d{8}$/, "");
+  return Object.hasOwn(CLAUDE_US_PROFILES, base) ? CLAUDE_US_PROFILES[base] : null;
+}
+
+/** A Bedrock geography Claude can run in: the EU or the US, never global. */
+export type BedrockArea = "eu" | "us";
+
+/** The geography of a Claude backend: `bedrock` is the EU (its meaning before `bedrock-us`), null for the API. */
+export function bedrockAreaOf(backend: string): BedrockArea | null {
+  if (backend === "bedrock") return "eu";
+  if (backend === "bedrock-us") return "us";
+  return null;
+}
+
+/** The Region that signs a call in a geography. */
+export function bedrockRegionOf(area: BedrockArea): string {
+  return area === "us" ? CLAUDE_BEDROCK_US_REGION : CLAUDE_BEDROCK_REGION;
+}
+
+/** The inference profile of a model id in a geography; null when the model has none there. */
+export function claudeBedrockProfile(model: string, area: BedrockArea): string | null {
+  return area === "us" ? claudeUsProfile(model) : claudeEuProfile(model);
+}
+
+/** The Bedrock backend a setting names, or null when it names none. */
+export function bedrockBackendNamed(named: string | undefined): "bedrock" | "bedrock-us" | null {
+  return named === "bedrock" || named === "bedrock-us" ? named : null;
+}

@@ -476,6 +476,37 @@ test("DECISION_MIN_CONFIDENCE sets the threshold once the engine is measured", a
   assert.equal(verdict?.entryId, "a");
 });
 
+test("DECISION_MIN_CONFIDENCE is the configured vendor's only: another organization's vendor keeps its own", async () => {
+  const { fetchImpl } = server(answer({ t0: 0.85, t1: 0.15 }));
+  // The deployment names OpenAI and measured it at 0.8; an organization routed to Sage stays at 0.9.
+  const judge = judgeFromConfig(
+    cfg({ OPENAI_API_KEY: "sk-openai", SAGE_API_KEY: "sage-key", DECISION_MIN_CONFIDENCE: "0.8" }),
+    { feature: "match_quality_judge", vendor: "levanto", fetchImpl, sleep: noSleep },
+  );
+  const [verdict] = (await judge?.judge([CASE("1")], CORPUS)) ?? [];
+  assert.equal(verdict?.entryId, "");
+});
+
+test("DECISION_MIN_CONFIDENCE_BY_VENDOR sets one vendor's threshold, whichever the deployment names", async () => {
+  const { fetchImpl } = server(answer({ t0: 0.7, t1: 0.3 }));
+  const judge = judgeFromConfig(
+    cfg({
+      OPENAI_API_KEY: "sk-openai",
+      SAGE_API_KEY: "sage-key",
+      DECISION_MIN_CONFIDENCE: "0.8",
+      DECISION_MIN_CONFIDENCE_BY_VENDOR: "levanto=0.6, openai=0.8",
+    }),
+    { feature: "match_quality_judge", vendor: "levanto", fetchImpl, sleep: noSleep },
+  );
+  const [verdict] = (await judge?.judge([CASE("1")], CORPUS)) ?? [];
+  assert.equal(verdict?.entryId, "a");
+});
+
+test("DECISION_MIN_CONFIDENCE_BY_VENDOR refuses a value that is not vendor=share pairs", () => {
+  assert.throws(() => cfg({ DECISION_MIN_CONFIDENCE_BY_VENDOR: "levanto:0.6" }));
+  assert.throws(() => cfg({ DECISION_MIN_CONFIDENCE_BY_VENDOR: "levanto=1.5" }));
+});
+
 test("without a usable engine there is no judge", () => {
   assert.equal(judgeFromConfig(cfg({}), { feature: "match_quality_judge" }), null);
   assert.equal(

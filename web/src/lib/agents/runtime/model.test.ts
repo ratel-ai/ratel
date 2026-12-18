@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { jsonSchema, tool } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import type { AgentModelConfig } from "@/lib/agents/config";
-import { aiSdkAgentModel } from "./model";
+import { aiSdkAgentModel, bedrockTarget } from "./model";
 
 const CONFIG: AgentModelConfig = {
   provider: "anthropic",
@@ -122,4 +122,16 @@ test("decide reads steer or queue from the cheap model's answer", async () => {
     (await aiSdkAgentModel(CONFIG, () => answer("Queue")).decide(input)).decision,
     "queue",
   );
+});
+
+test("a Bedrock run signs in its geography's Region and calls that geography's profile", () => {
+  const base = { ...CONFIG, provider: "bedrock" as const, apiKey: undefined };
+  assert.deepEqual(bedrockTarget({ ...base, area: "eu" }, "claude-sonnet-5-5"), {
+    region: "eu-central-1",
+    modelId: "eu.anthropic.claude-sonnet-5-5",
+  });
+  assert.deepEqual(bedrockTarget({ ...base, area: "us" }, "claude-sonnet-5-5"), {
+    region: "us-east-1",
+    modelId: "us.anthropic.claude-sonnet-5-5",
+  });
 });

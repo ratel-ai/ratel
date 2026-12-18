@@ -113,3 +113,21 @@ Each outbound call of `web/src` that carries customer content to a third party.
   rate when `DECISION_MODEL` names another model: fewer questions, never more.
 - A gate that reads the configuration can offer a feature that an organization routed to none
   then reports as not available.
+
+## Amendment (2026-12-18): Claude on Bedrock in each geography, platform calls, thresholds
+
+- **`bedrock-us`.** The Claude backend is `api`, `bedrock` or `bedrock-us`. `bedrock` keeps its
+  meaning (EU inference profiles, signed in eu-central-1); `bedrock-us` is the same model ids
+  through the US profiles (`us.anthropic.…`, signed in us-east-1). `ANTHROPIC_BACKEND` accepts both.
+  The agents read the same geography (`contracts/claude-bedrock.ts`), so no Region is copied.
+  Ratel Cloud runs every Claude call on Bedrock: `eu` organizations on `bedrock`, `us` ones on
+  `bedrock-us`.
+- **Calls with no organization.** A platform-level call (a job with no organization, a project
+  whose organization is not found) asks the port's optional `forPlatform()`. Null, or no method,
+  keeps the configuration as before. Without it, an edition that promises a region could not keep
+  such a call in that region: the configuration's default would decide.
+- **Thresholds per vendor.** `DECISION_MIN_CONFIDENCE` counts only for the vendor the deployment
+  names: a threshold measured on one vendor says nothing about another an organization is routed
+  to. `DECISION_MIN_CONFIDENCE_BY_VENDOR` (`levanto=0.6,openai=0.8`) sets one per vendor and wins.
+- **Number.** This record was written as 0031; main took 0031 for the Kafka client first, so it
+  is 0032.

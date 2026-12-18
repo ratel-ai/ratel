@@ -1,6 +1,6 @@
 import { type Config, getConfig } from "@/config";
 import { choiceClient } from "./choice";
-import { resolveDecisionEngine, usdPerInputToken } from "./engine";
+import { preferredDecisionEngine, resolveDecisionEngine, usdPerInputToken } from "./engine";
 import type { JudgeEngine, JudgeFraming } from "./judge";
 import { judgeEngineOver, openaiJudgeEngine } from "./openai-judge";
 import { DECISION_VENDORS, type DecisionVendorName } from "./vendors";
@@ -31,13 +31,25 @@ export interface JudgeOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/**
+ * The threshold the settings give a vendor: its own in `DECISION_MIN_CONFIDENCE_BY_VENDOR`, else
+ * `DECISION_MIN_CONFIDENCE` when it is the vendor the deployment names (a threshold measured on one
+ * vendor says nothing about another), else undefined for the vendor's own.
+ */
+export function minConfidenceFor(name: DecisionVendorName, config: Config): number | undefined {
+  const { minConfidence, minConfidenceByVendor } = config.decisions;
+  const own = minConfidenceByVendor?.[name];
+  if (own !== undefined) return own;
+  return name === preferredDecisionEngine(config) ? minConfidence : undefined;
+}
+
 export function judgeFromConfig(
   config: Config = getConfig(),
   options: JudgeOptions,
 ): JudgeEngine | null {
   const resolved = resolveDecisionEngine(config, options.vendor);
   if (!resolved) return null;
-  const minConfidence = config.decisions.minConfidence;
+  const minConfidence = minConfidenceFor(resolved.name, config);
   const shared = {
     ...(options.framing ? { framing: options.framing } : {}),
     ...(options.maxInputTokens === undefined ? {} : { maxInputTokens: options.maxInputTokens }),

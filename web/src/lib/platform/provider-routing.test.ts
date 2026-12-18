@@ -100,6 +100,31 @@ test("a call with no organization keeps the configuration and asks no port", asy
   assert.deepEqual(port.asked, []);
 });
 
+test("a call with no organization asks the port's platform answer when it has one", async () => {
+  const port = {
+    ...routing(),
+    forPlatform: async () => ({ decisions: "levanto" as const, claude: "bedrock" as const }),
+  };
+  assert.deepEqual(await providersFor(null, { port }), { decisions: "levanto", claude: "bedrock" });
+  assert.deepEqual(
+    await providersForProject(PROJECT_EU, { port, organizationOf: async () => null }),
+    { decisions: "levanto", claude: "bedrock" },
+    "a project with no organization found takes the platform answer too",
+  );
+});
+
+test("a platform answer of null keeps the configuration, and a failing one fails the ask", async () => {
+  const keeps = { ...routing(), forPlatform: async () => null };
+  assert.deepEqual(await providersFor(null, { port: keeps }), {});
+  const fails = {
+    ...routing(),
+    forPlatform: async () => {
+      throw new Error("routing store down");
+    },
+  };
+  await assert.rejects(providersFor(undefined, { port: fails }), /routing store down/);
+});
+
 test("a project's providers are its organization's", async () => {
   const port = routing();
   const asked: string[] = [];

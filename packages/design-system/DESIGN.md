@@ -337,7 +337,6 @@ with their icon, and every page links to its neighbours.
 | Signal, problem | "Issue" |
 | Retry, switch, give-up, repeated ask, apology | "Self-correction" ("Retried", "Gave up", ...) |
 | Backtest, retrieval replay | "Replay" |
-| Playground | "Test a search" |
 
 ## Data visualization
 

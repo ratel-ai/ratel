@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  CLAUDE_BACKENDS,
   DECISION_VENDOR_NAMES,
   type OrganizationProviders,
   type ProviderRoutingPort,
@@ -17,7 +18,7 @@ function wellFormed(providers: OrganizationProviders): void {
     `unknown decision vendor ${String(providers.decisions)}`,
   );
   assert.ok(
-    providers.claude === null || providers.claude === "api" || providers.claude === "bedrock",
+    providers.claude === null || (CLAUDE_BACKENDS as readonly string[]).includes(providers.claude),
     `unknown Claude backend ${String(providers.claude)}`,
   );
 }

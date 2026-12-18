@@ -1,4 +1,5 @@
 import { type Config, getConfig } from "@/config";
+import { bedrockBackendNamed } from "@/lib/contracts/claude-bedrock";
 import {
   type ClaudeBackend,
   DECISION_VENDOR_NAMES,
@@ -16,7 +17,7 @@ type RoutingConfig = Pick<Config, "anthropic" | "decisions">;
  *
  * - decisions: the vendor `DECISION_PROVIDER` names, none for a name that is not a vendor, and
  *   OpenAI when it is unset (as `preferredDecisionEngine`);
- * - Claude: Bedrock for `ANTHROPIC_BACKEND=bedrock`, the API when it is unset, and none for any
+ * - Claude: Bedrock for `ANTHROPIC_BACKEND=bedrock` (EU) or `bedrock-us` (US), the API when it is unset, and none for any
  *   other value, so a typo cannot send data to the wrong place (as `anthropicClient`).
  */
 export function createOssProviderRouting(
@@ -48,5 +49,5 @@ function configuredDecisionVendor(config: RoutingConfig): OrganizationProviders[
 function configuredClaude(config: RoutingConfig): ClaudeBackend | null {
   const { backend } = config.anthropic;
   if (backend === undefined) return "api";
-  return backend === "bedrock" ? "bedrock" : null;
+  return bedrockBackendNamed(backend);
 }

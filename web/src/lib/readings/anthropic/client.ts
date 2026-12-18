@@ -2,11 +2,17 @@ import AnthropicBedrock from "@anthropic-ai/bedrock-sdk";
 import Anthropic from "@anthropic-ai/sdk";
 import { type Config, getConfig } from "@/config";
 import {
-  CLAUDE_BEDROCK_REGION,
+  type BedrockArea,
+  bedrockAreaOf,
+  bedrockRegionOf,
   CLAUDE_EU_PROFILES,
-  claudeEuProfile,
+  claudeBedrockProfile,
 } from "@/lib/contracts/claude-bedrock";
-import { type AnthropicBackend, anthropicBackend } from "@/lib/platform/anthropic-backend";
+import {
+  type AnthropicBackend,
+  anthropicBackend,
+  bedrockBackendNamed,
+} from "@/lib/platform/anthropic-backend";
 import { asModelNotEnabled, modelsSeenNotEnabled } from "@/lib/platform/anthropic-errors";
 import { wellFormedJson } from "@/lib/readings/text/well-formed";
 
@@ -15,9 +21,10 @@ import { wellFormedJson } from "@/lib/readings/text/well-formed";
  * customer data goes.
  *
  * `ANTHROPIC_BACKEND=bedrock` serves every call from Amazon Bedrock through an
- * EU inference profile, signed with the task role. That choice is final: it
- * never reads `ANTHROPIC_API_KEY`, and a model with no EU profile fails instead
- * of going to a global or US profile. Without the setting, `ANTHROPIC_API_KEY`
+ * EU inference profile, signed with the task role; `bedrock-us` does the same
+ * through a US inference profile, signed in us-east-1. That choice is final: it
+ * never reads `ANTHROPIC_API_KEY`, and a model with no profile in its geography
+ * fails instead of going to a global profile or another geography. Without the setting, `ANTHROPIC_API_KEY`
  * selects the Anthropic API (local development and self-hosting). Any other
  * value gives no client, so a typo cannot send data to the wrong place. The host
  * is fixed, so `ANTHROPIC_BEDROCK_BASE_URL` cannot move it. `AWS_BEARER_TOKEN_BEDROCK`
@@ -70,8 +77,9 @@ export function anthropicClient(
 ): AnthropicClient | null {
   const chosen = chosenBackend(config, backend);
   const { apiKey, bedrockBearerToken } = config.anthropic;
-  if (chosen === "bedrock") return bedrockBearerToken ? null : euBedrockClient(options);
   if (chosen === null) return null;
+  const area = bedrockAreaOf(chosen);
+  if (area) return bedrockBearerToken ? null : areaBedrockClient(options, area);
   return apiKey ? new Anthropic({ ...options, apiKey, openTelemetry: false }) : null;
 }
 
@@ -81,7 +89,7 @@ export function anthropicConfigured(
   backend?: AnthropicBackend | null,
 ): boolean {
   const chosen = chosenBackend(config, backend);
-  if (chosen === "bedrock") return !config.anthropic.bedrockBearerToken;
+  if (chosen !== null && bedrockAreaOf(chosen)) return !config.anthropic.bedrockBearerToken;
   return chosen === "api" && config.anthropic.apiKey !== undefined;
 }
 
@@ -120,7 +128,8 @@ export function modelsNotEnabled(
   config: Pick<Config, "anthropic"> = getConfig(),
   backend?: AnthropicBackend | null,
 ): Set<string> {
-  if (servingBackend(config, backend) !== "bedrock") return new Set();
+  const serving = servingBackend(config, backend);
+  if (serving === null || !bedrockAreaOf(serving)) return new Set();
   const listed = (config.anthropic.bedrockModelsNotEnabled ?? "")
     .split(",")
     .map((model) => model.trim())
@@ -136,23 +145,24 @@ function chosenBackend(
   if (backend !== undefined) return backend;
   const named = config.anthropic.backend;
   if (named === undefined) return "api";
-  return named === "bedrock" ? "bedrock" : null;
+  return bedrockBackendNamed(named);
 }
 
-/** Bedrock with each model id swapped for its EU profile, signed by the AWS credential chain. */
-function euBedrockClient(options: AnthropicClientOptions): AnthropicClient {
+/** Bedrock with each model id swapped for its profile in `area`, signed by the AWS credential chain. */
+function areaBedrockClient(options: AnthropicClientOptions, area: BedrockArea): AnthropicClient {
+  const region = bedrockRegionOf(area);
   const client = new AnthropicBedrock({
     ...options,
     maxRetries: Math.max(options.maxRetries ?? BEDROCK_MIN_RETRIES, BEDROCK_MIN_RETRIES),
     openTelemetry: false,
-    awsRegion: CLAUDE_BEDROCK_REGION,
-    baseURL: `https://bedrock-runtime.${CLAUDE_BEDROCK_REGION}.amazonaws.com`,
+    awsRegion: region,
+    baseURL: `https://bedrock-runtime.${region}.amazonaws.com`,
   });
   const create = async (
     params: Anthropic.MessageCreateParams,
     requestOptions?: Anthropic.RequestOptions,
   ) => {
-    const profile = euProfile(params.model);
+    const profile = areaProfile(params.model, area);
     try {
       return await client.messages.create(
         wellFormedJson({ ...params, model: profile }),
@@ -167,28 +177,28 @@ function euBedrockClient(options: AnthropicClientOptions): AnthropicClient {
     requestOptions?: Anthropic.RequestOptions,
   ) =>
     client.messages.stream(
-      wellFormedJson({ ...params, model: euProfile(params.model) }),
+      wellFormedJson({ ...params, model: areaProfile(params.model, area) }),
       requestOptions,
     );
   return { messages: { create, stream } as unknown as AnthropicClient["messages"] };
 }
 
-/** The EU Bedrock profile of a model id, for a caller with its own Bedrock client (the agents). */
-export function euBedrockProfile(model: string): string {
-  return euProfile(model);
+/** The Bedrock profile of a model id in a geography, for a caller with its own Bedrock client. */
+export function bedrockProfileIn(model: string, area: BedrockArea): string {
+  return areaProfile(model, area);
 }
 
 /**
- * The EU profile of a model id, a dated snapshot included. A model without one
+ * The profile of a model id in a geography, a dated snapshot included. A model without one
  * is "not found": the answer call sites already handle for a retired model.
  */
-function euProfile(model: string): string {
-  const profile = claudeEuProfile(model);
+function areaProfile(model: string, area: BedrockArea): string {
+  const profile = claudeBedrockProfile(model, area);
   if (profile) return profile;
   throw new Anthropic.NotFoundError(
     404,
     undefined,
-    `Model ${model} has no EU inference profile on Bedrock`,
+    `Model ${model} has no ${area.toUpperCase()} inference profile on Bedrock`,
     new Headers(),
   );
 }

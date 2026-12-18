@@ -288,7 +288,8 @@ function sharedRunDeps(
           feature: "project_agent",
           payer: "ratel",
           projectId: job.projectId,
-          backend: config.provider === "bedrock" ? "bedrock" : "api",
+          backend:
+            config.provider !== "bedrock" ? "api" : config.area === "us" ? "bedrock-us" : "bedrock",
         },
         call,
         (result) => result.usage,

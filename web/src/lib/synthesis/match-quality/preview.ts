@@ -12,9 +12,8 @@ import {
  * has to travel with it.
  *
  * Ranking goes through `@ratel-ai/sdk`'s own `ToolRegistry` (the native BM25 the
- * SDK retrieves with) rather than a reimplementation, for the same reason
- * `lib/playground/rank.ts` does: a second scorer would quietly disagree with
- * production and the whole surface exists to be trusted.
+ * SDK retrieves with) rather than a reimplementation: a second scorer would
+ * quietly disagree with production and the whole surface exists to be trusted.
  *
  * But "the same BM25" is not "the same ranker". Production fuses BM25 with a
  * dense pass and then the client filters by scope and truncates, so a Cloud-side
@@ -30,7 +29,7 @@ import {
  * exactly this error bar, and the surface reads `scorer` to say which one ran.
  */
 
-/** Pinned, not a knob. Matches `lib/playground/rank.ts`'s `SEARCH_ORIGIN`. */
+/** Pinned, not a knob: the origin an agent's own search carries. */
 const SEARCH_ORIGIN = "agent";
 
 /**
@@ -66,8 +65,8 @@ function registerAll(entries: readonly CorpusEntry[], patch: ProposalPatch | nul
     // without a description is a real thing; BM25 could never return it anyway,
     // so leaving it out of the index changes no ranking and saves the run.
     if (indexableText(searchable).length === 0 || indexableText(entry.name).length === 0) continue;
-    // `register` is declared async but indexes in-process; the Playground calls it
-    // the same way. Awaiting per entry would serialize ~100 no-op microtasks.
+    // `register` is declared async but indexes in-process. Awaiting per entry
+    // would serialize ~100 no-op microtasks.
     void registry.register({
       id: entry.entryId,
       name: entry.name,

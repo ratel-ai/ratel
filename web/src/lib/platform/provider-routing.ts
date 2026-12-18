@@ -9,8 +9,10 @@ import { getProjectById, type ProjectLookupDb } from "@/lib/platform/projects/qu
  * `decisionClosedQuestions`), `claude` to the Claude client (`anthropicClient`, `models.text`,
  * `claudeFor`, `agentModelConfig`).
  *
- * A field left out means the call's configuration decides. That is the answer for a call with no
- * organization (a platform-level job), and for every call without an edition's port
+ * A field left out means the call's configuration decides. A call with no organization (a
+ * platform-level job, or a project whose organization is not found) takes the port's platform
+ * answer (`forPlatform`), or the configuration when the port has none; so does every call without
+ * an edition's port
  * (`composition.providerRouting`): the open-source adapter (`lib/adapters/oss/provider-routing.ts`)
  * gives every organization what the configuration names, so the configuration of the call is that
  * answer, with no project read. `null` means none. A port that fails rejects, and the call that
@@ -29,14 +31,18 @@ export interface ProviderRoutingDeps {
   db?: ProjectLookupDb;
 }
 
-/** The providers of an organization; `{}` (the configuration) without one or without a port. */
+/**
+ * The providers of an organization; without one, the port's platform answer; `{}` (the
+ * configuration) without a port or without a platform answer.
+ */
 export async function providersFor(
   organizationId: string | null | undefined,
   deps: ProviderRoutingDeps = {},
 ): Promise<ProviderChoice> {
   const port = routingPort(deps);
-  if (!port || !organizationId) return {};
-  return port.forOrganization(organizationId);
+  if (!port) return {};
+  if (organizationId) return port.forOrganization(organizationId);
+  return (await port.forPlatform?.()) ?? {};
 }
 
 /** The providers of a project's organization; `{}` (the configuration) for an unknown project. */
