@@ -24,7 +24,7 @@ Metadata:
 Parameters:
   Version:
     Type: String
-    Default: 0.18.0 # x-release-please-version
+    Default: 0.19.0 # x-release-please-version
     # Not 0.14 or older: those releases have no console sign-in and no ClickHouse, and this stack
     # puts the console on a public load balancer.
     AllowedPattern: "^(edge|0\\.(1[5-9]|[2-9][0-9])\\.[0-9]+(-[A-Za-z0-9.]+)?|[1-9][0-9]*\\.[0-9]+\\.[0-9]+(-[A-Za-z0-9.]+)?)$"
