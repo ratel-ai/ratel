@@ -34,8 +34,8 @@
 
 @keyframes nv-orbit-arcs {
   0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  15% { transform: rotate(-18deg) scale(0.9); animation-timing-function: linear(0, 0.135, 0.423, 0.727, 0.965, 1.107, 1.161, 1.151, 1.109, 1.058, 1.015, 0.988, 0.975, 0.974, 0.98, 0.988, 0.996, 1.001, 1.004, 1.004, 1.004, 1.002, 1.001, 1, 0.999, 0.999, 1); }
-  60%, 100% { transform: rotate(180deg) scale(1); }
+  15% { transform: rotate(18deg) scale(0.9); animation-timing-function: linear(0, 0.135, 0.423, 0.727, 0.965, 1.107, 1.161, 1.151, 1.109, 1.058, 1.015, 0.988, 0.975, 0.974, 0.98, 0.988, 0.996, 1.001, 1.004, 1.004, 1.004, 1.002, 1.001, 1, 0.999, 0.999, 1); }
+  60%, 100% { transform: rotate(-180deg) scale(1); }
 }
 
 @keyframes nv-orbit-center {
@@ -60,14 +60,14 @@
 
 @keyframes nv-orbit-moon-a {
   0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  14% { transform: rotate(-22deg) scale(0.66); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  31% { transform: rotate(96deg) scale(1.1); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
-  62%, 100% { transform: rotate(180deg) scale(1); }
+  14% { transform: rotate(22deg) scale(0.66); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  31% { transform: rotate(-96deg) scale(1.1); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: rotate(-180deg) scale(1); }
 }
 
 @keyframes nv-orbit-moon-b {
   0%, 3% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  18% { transform: rotate(-18deg) scale(0.66); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  36% { transform: rotate(88deg) scale(1.1); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
-  66%, 100% { transform: rotate(180deg) scale(1); }
+  18% { transform: rotate(18deg) scale(0.66); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  36% { transform: rotate(-88deg) scale(1.1); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  66%, 100% { transform: rotate(-180deg) scale(1); }
 }
