@@ -1,27 +1,177 @@
 @media (prefers-reduced-motion: no-preference) {
-  /* Insights: wind up, then one full turn back; the tail of the arrow trails behind the turn. */
-  [data-nav-motion] .nv-rewind-arc {
+  /* Insights (self-corrections): stumble on a mistake (x), whip-rewind it away, land on a check + glint. */
+  [data-nav-motion] .nv-rotate-ccw-arc {
     transform-box: view-box;
     transform-origin: 12px 12px;
-    animation: nv-rewind-arc 1800ms linear infinite;
+    animation: nv-rotate-ccw-arc 2200ms linear infinite;
   }
-  [data-nav-motion] .nv-rewind-head {
+  [data-nav-motion] .nv-rotate-ccw-head {
     transform-box: view-box;
     transform-origin: 12px 12px;
-    animation: nv-rewind-head 1800ms linear infinite;
+    animation: nv-rotate-ccw-head 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-rotate-ccw-err-a {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-rotate-ccw-err-a 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-rotate-ccw-err-b {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-rotate-ccw-err-b 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-rotate-ccw-ok {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    stroke-dasharray: 1 1;
+    animation: nv-rotate-ccw-ok 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-rotate-ccw-glint-a {
+    transform-box: view-box;
+    transform-origin: 19.5px 4.5px;
+    animation: nv-rotate-ccw-glint-a 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-rotate-ccw-glint-b {
+    transform-box: view-box;
+    transform-origin: 21.2px 7.5px;
+    animation: nv-rotate-ccw-glint-b 2200ms linear infinite;
   }
 }
 
-@keyframes nv-rewind-arc {
-  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  14% { transform: rotate(30deg); animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
-  64%, 100% { transform: rotate(-360deg); }
-  0%, 14% { stroke-dasharray: 1 0; stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  34% { stroke-dasharray: 0.62 0.38; stroke-dashoffset: -0.38; animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
-  66%, 100% { stroke-dasharray: 1 0; stroke-dashoffset: 0; }
+@keyframes nv-rotate-ccw-arc {
+  0% {
+    transform: none;
+    stroke-dasharray: 1 0;
+    stroke-dashoffset: 0;
+    animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  15% {
+    transform: rotate(28deg) scale(0.94);
+    stroke-dasharray: 1 0;
+    stroke-dashoffset: 0;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  28% {
+    transform: rotate(-205deg) scale(1.04);
+    stroke-dasharray: 0.62 0.38;
+    stroke-dashoffset: -0.38;
+    animation-timing-function: linear(0, 0.104, 0.337, 0.602, 0.835, 1.006, 1.106, 1.145, 1.141, 1.111, 1.073, 1.036, 1.007, 0.988, 0.98, 0.978, 0.982, 0.987, 0.993, 0.998, 1.001, 1.003, 1.003, 1.003, 1.002, 1.001, 1);
+  }
+  46%, 100% {
+    transform: rotate(-360deg) scale(1);
+    stroke-dasharray: 1 0;
+    stroke-dashoffset: 0;
+  }
 }
-@keyframes nv-rewind-head {
-  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
-  14% { transform: rotate(30deg); animation-timing-function: linear(0, 0.075, 0.246, 0.451, 0.647, 0.812, 0.935, 1.017, 1.063, 1.082, 1.082, 1.07, 1.054, 1.037, 1.022, 1.01, 1.001, 0.996, 0.994, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 1, 1); }
-  64%, 100% { transform: rotate(-360deg); }
+
+@keyframes nv-rotate-ccw-head {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  15% {
+    transform: rotate(28deg) scale(0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  28% {
+    transform: rotate(-205deg) scale(1.04);
+    animation-timing-function: linear(0, 0.104, 0.337, 0.602, 0.835, 1.006, 1.106, 1.145, 1.141, 1.111, 1.073, 1.036, 1.007, 0.988, 0.98, 0.978, 0.982, 0.987, 0.993, 0.998, 1.001, 1.003, 1.003, 1.003, 1.002, 1.001, 1);
+  }
+  46%, 100% {
+    transform: rotate(-360deg) scale(1);
+  }
+}
+
+@keyframes nv-rotate-ccw-err-a {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) rotate(12deg);
+    animation-timing-function: linear(0, 0.123, 0.405, 0.725, 0.996, 1.173, 1.249, 1.24, 1.18, 1.099, 1.024, 0.969, 0.941, 0.936, 0.948, 0.967, 0.987, 1.003, 1.013, 1.016, 1.015, 1.01, 1.005, 1, 0.997, 0.996, 1);
+  }
+  10%, 15% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  24%, 100% {
+    opacity: 0;
+    transform: scale(0.15) rotate(-110deg);
+  }
+}
+
+@keyframes nv-rotate-ccw-err-b {
+  0%, 2% {
+    opacity: 0;
+    transform: scale(0.25) rotate(12deg);
+    animation-timing-function: linear(0, 0.123, 0.405, 0.725, 0.996, 1.173, 1.249, 1.24, 1.18, 1.099, 1.024, 0.969, 0.941, 0.936, 0.948, 0.967, 0.987, 1.003, 1.013, 1.016, 1.015, 1.01, 1.005, 1, 0.997, 0.996, 1);
+  }
+  12%, 16% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  25%, 100% {
+    opacity: 0;
+    transform: scale(0.15) rotate(-110deg);
+  }
+}
+
+@keyframes nv-rotate-ccw-ok {
+  0%, 39% {
+    opacity: 0;
+    stroke-dashoffset: 1;
+    transform: scale(0.84);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  43% {
+    opacity: 1;
+    stroke-dashoffset: 0.52;
+    transform: scale(0.96);
+    animation-timing-function: linear(0, 0.123, 0.405, 0.725, 0.996, 1.173, 1.249, 1.24, 1.18, 1.099, 1.024, 0.969, 0.941, 0.936, 0.948, 0.967, 0.987, 1.003, 1.013, 1.016, 1.015, 1.01, 1.005, 1, 0.997, 0.996, 1);
+  }
+  52%, 62% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+    transform: scale(1);
+    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  72%, 100% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes nv-rotate-ccw-glint-a {
+  0%, 43% {
+    opacity: 0;
+    transform: translate(-0.8px, 0.8px) scale(0.4);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(0.6px, -0.6px) scale(1.1);
+    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  60%, 100% {
+    opacity: 0;
+    transform: translate(1.4px, -1.4px) scale(0.5);
+  }
+}
+
+@keyframes nv-rotate-ccw-glint-b {
+  0%, 45% {
+    opacity: 0;
+    transform: translate(-0.8px, 0.2px) scale(0.4);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  52% {
+    opacity: 1;
+    transform: translate(0.6px, -0.2px) scale(1.1);
+    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  62%, 100% {
+    opacity: 0;
+    transform: translate(1.5px, -0.4px) scale(0.5);
+  }
 }
