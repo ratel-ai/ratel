@@ -1,4 +1,5 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
 import {
   GROUP_OF,
@@ -37,8 +38,34 @@ export interface HallucinationRateCard {
   byNameOnly: boolean;
   /** Each group's occurrences, and whether it could be checked. */
   groups: Array<{ group: HallucinationGroup; occurrences: number; checked: boolean }>;
+  /** The rate in each day of the window, oldest first; null for a day with no closed turn. Empty before a reading. */
+  trend: Array<number | null>;
+  /** The rate in the window of the same length just before; null where it had no turn, or before a reading. */
+  previousRate: number | null;
   href: string;
 }
+
+/**
+ * The window cut into days counted back from its end, oldest first: each day's turns with a
+ * finding over its closed turns, or null where it had no closed turn. A day index comes from
+ * the queries (`dayIndex`), so a day is 24 hours of the window, not a calendar day.
+ */
+export function dailyRates(
+  days: number,
+  turnsByDay: ReadonlyMap<number, number>,
+  affectedByDay: ReadonlyMap<number, number>,
+): Array<number | null> {
+  return Array.from({ length: days }, (_, day) => {
+    const turns = turnsByDay.get(day) ?? 0;
+    return turns > 0 ? Math.min(1, (affectedByDay.get(day) ?? 0) / turns) : null;
+  });
+}
+
+/** Which 24 hours of the window a time falls in, from 0 (the oldest). */
+const dayIndex = (at: unknown, from: Date) =>
+  sql<number>`floor(extract(epoch from (${at} - ${from.toISOString()}::timestamptz)) / 86400)::int`.mapWith(
+    Number,
+  );
 
 const DAY_MS = 86_400_000;
 
@@ -49,35 +76,73 @@ export async function loadHallucinationRateCard(
   now: Date = new Date(),
 ): Promise<HallucinationRateCard> {
   const window = { from: new Date(now.getTime() - windowDays * DAY_MS), to: now };
-  const [turns, lastRead, coverage, [found], byKind] = await Promise.all([
-    countWindowTurns(projectId, window, db),
-    loadLastRead(projectId, db),
-    loadCoverage(projectId, window, db),
-    db
-      .select({
-        occurrences: sql<number>`count(*)`.mapWith(Number),
-        turnsAffected: sql<number>`count(distinct ${traceHallucinations.turnId})`.mapWith(Number),
-      })
-      .from(traceHallucinations)
-      .where(
-        and(
-          eq(traceHallucinations.projectId, projectId),
-          gte(traceHallucinations.occurredAt, window.from),
-          lt(traceHallucinations.occurredAt, window.to),
+  const before = { from: new Date(window.from.getTime() - windowDays * DAY_MS), to: window.from };
+  const affectedIn = (range: { from: Date; to: Date }) =>
+    and(
+      eq(traceHallucinations.projectId, projectId),
+      gte(traceHallucinations.occurredAt, range.from),
+      lt(traceHallucinations.occurredAt, range.to),
+    );
+  const [turns, lastRead, coverage, [found], byKind, turnsByDay, affectedByDay, previous] =
+    await Promise.all([
+      countWindowTurns(projectId, window, db),
+      loadLastRead(projectId, db),
+      loadCoverage(projectId, window, db),
+      db
+        .select({
+          occurrences: sql<number>`count(*)`.mapWith(Number),
+          turnsAffected: sql<number>`count(distinct ${traceHallucinations.turnId})`.mapWith(Number),
+        })
+        .from(traceHallucinations)
+        .where(
+          and(
+            eq(traceHallucinations.projectId, projectId),
+            gte(traceHallucinations.occurredAt, window.from),
+            lt(traceHallucinations.occurredAt, window.to),
+          ),
         ),
-      ),
-    db
-      .select({ kind: traceHallucinations.kind, n: sql<number>`count(*)`.mapWith(Number) })
-      .from(traceHallucinations)
-      .where(
-        and(
-          eq(traceHallucinations.projectId, projectId),
-          gte(traceHallucinations.occurredAt, window.from),
-          lt(traceHallucinations.occurredAt, window.to),
-        ),
-      )
-      .groupBy(traceHallucinations.kind),
-  ]);
+      db
+        .select({ kind: traceHallucinations.kind, n: sql<number>`count(*)`.mapWith(Number) })
+        .from(traceHallucinations)
+        .where(
+          and(
+            eq(traceHallucinations.projectId, projectId),
+            gte(traceHallucinations.occurredAt, window.from),
+            lt(traceHallucinations.occurredAt, window.to),
+          ),
+        )
+        .groupBy(traceHallucinations.kind),
+      db
+        .select({
+          day: dayIndex(traceTurns.endedAt, window.from),
+          n: sql<number>`count(*)`.mapWith(Number),
+        })
+        .from(traceTurns)
+        .where(
+          and(
+            eq(traceTurns.projectId, projectId),
+            eq(traceTurns.status, "closed"),
+            gte(traceTurns.endedAt, window.from),
+            lt(traceTurns.endedAt, window.to),
+          ),
+        )
+        .groupBy(sql`1`),
+      db
+        .select({
+          day: dayIndex(traceHallucinations.occurredAt, window.from),
+          n: sql<number>`count(distinct ${traceHallucinations.turnId})`.mapWith(Number),
+        })
+        .from(traceHallucinations)
+        .where(affectedIn(window))
+        .groupBy(sql`1`),
+      Promise.all([
+        countWindowTurns(projectId, before, db),
+        db
+          .select({ n: sql<number>`count(distinct ${traceHallucinations.turnId})`.mapWith(Number) })
+          .from(traceHallucinations)
+          .where(affectedIn(before)),
+      ]),
+    ]);
   const perGroup = new Map<HallucinationGroup, number>();
   for (const row of byKind) {
     const kind = kindOf(row.kind);
@@ -94,8 +159,18 @@ export async function loadHallucinationRateCard(
     byNameOnly ||
     (found?.occurrences ?? 0) > 0 ||
     HALLUCINATION_GROUPS.some((group) => uncheckedReason(group, coverage) === null);
+  const [previousTurns, [previousAffected]] = previous;
   return {
     rate: read && turns > 0 ? Math.min(1, turnsAffected / turns) : null,
+    trend: read
+      ? dailyRates(
+          windowDays,
+          new Map(turnsByDay.map((row) => [row.day, row.n])),
+          new Map(affectedByDay.map((row) => [row.day, row.n])),
+        )
+      : [],
+    previousRate:
+      read && previousTurns > 0 ? Math.min(1, (previousAffected?.n ?? 0) / previousTurns) : null,
     turnsAffected,
     turns,
     occurrences: found?.occurrences ?? 0,

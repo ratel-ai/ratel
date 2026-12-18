@@ -435,7 +435,7 @@ test("the score and what the window's tasks came to share one card", () => {
   assert.equal((html.match(/data-health-task-completion=/g) ?? []).length, 1, "shown once");
 });
 
-test("the hallucinations sit under the tasks in a card of their own: a turquoise ring with only the share in its middle", () => {
+test("the hallucinations sit under the tasks on their own, with no box: the share, its change and its trend", () => {
   const taskCompletion = taskCompletionCard(PROJECT, 7, [{ result: "completed", tasks: 10 }]);
   const html = page({
     taskCompletion,
@@ -453,6 +453,8 @@ test("the hallucinations sit under the tasks in a card of their own: a turquoise
         { group: "answer", occurrences: 9, checked: true },
         { group: "completion", occurrences: 1, checked: true },
       ],
+      trend: [0.042, 0.039, 0.044, 0.036, 0.038, 0.033, 0.031],
+      previousRate: 0.039,
       href: `/project/${PROJECT}/health/hallucinations`,
     },
   });
@@ -460,10 +462,18 @@ test("the hallucinations sit under the tasks in a card of their own: a turquoise
   const tasks = html.indexOf('data-health-task-completion="ready"');
   const rate = html.indexOf("data-health-hallucination-rate");
   assert.ok(tasks > 0 && rate > tasks, "under the tasks");
-  const card = html.slice(html.lastIndexOf("<a", rate), html.indexOf("</a>", rate));
-  assert.match(card, /data-health-hallucination-ring=""/);
-  assert.match(card, /stroke-chart-3/);
-  assert.equal(visibleText(card).replace(/\s+/g, " ").trim(), "3.1% Turns with hallucinations");
+  const part = html.slice(rate, html.indexOf("data-health-hallucination-trend", rate) + 400);
+  assert.doesNotMatch(part.slice(0, 200), /rounded-lg border/, "no box");
+  assert.match(
+    visibleText(part),
+    /Turns with hallucinations this week[^]*See hallucinations[^]*3\.1%[^]*▼ 0\.8 pt vs the 7 days before/,
+  );
+  assert.match(
+    html,
+    /data-health-hallucination-change="down"[^>]*class="[^"]*text-success|class="[^"]*text-success[^"]*"[^>]*data-health-hallucination-change="down"/,
+  );
+  assert.match(html, /<polyline[^>]*stroke-chart-3/);
+  assert.doesNotMatch(html, /data-health-hallucination-ring/, "no ring");
   assert.doesNotMatch(html, /had at least one/);
   assert.doesNotMatch(html, /data-health-hallucination-groups/);
 });

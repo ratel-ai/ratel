@@ -85,6 +85,27 @@ test("the rate is turns with a finding over the window's closed turns, by group"
     ],
   );
   assert.equal(card.href, `/project/${PROJECT_ID}/health/hallucinations?days=7`);
+  // All ten turns end on the window's last-but-one day; the week before had none.
+  assert.equal(card.trend.length, 7);
+  assert.deepEqual(card.trend.slice(0, 5), [null, null, null, null, null]);
+  assert.equal(card.trend.filter((rate) => rate !== null).length, 1);
+  assert.ok(card.trend.includes(0.3));
+  assert.equal(card.previousRate, null);
+});
+
+test("the window before counts on its own: its turns and their findings", async () => {
+  const { client, db } = await seeded();
+  await markRead(client);
+  await addFindings(client, [0, 1]);
+  // Seven days on, these turns sit in the window before.
+  const card = await loadHallucinationRateCard(
+    PROJECT_ID,
+    7,
+    db as never,
+    new Date(NOW.getTime() + 7 * 86_400_000),
+  );
+  assert.equal(card.rate, null, "no turn in the window itself");
+  assert.equal(card.previousRate, 0.2);
 });
 
 test("before the reading has run the rate is none, not 0%", async () => {
@@ -92,6 +113,8 @@ test("before the reading has run the rate is none, not 0%", async () => {
   const card = await loadHallucinationRateCard(PROJECT_ID, 7, db as never, NOW);
   assert.equal(card.read, false);
   assert.equal(card.rate, null);
+  assert.deepEqual(card.trend, []);
+  assert.equal(card.previousRate, null);
 });
 
 test("a window with no turn has no rate, and another project's rows never count", async () => {

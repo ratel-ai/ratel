@@ -2,7 +2,6 @@ import { cn } from "@ratel/design-system/cn";
 import { ArrowRight, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { formatHallucinationRate } from "@/components/console/hallucinations/copy";
-import { RING_CIRCUMFERENCE, RING_SIZE, RingArc } from "@/components/console/health/v2/ring";
 import { percent, plural, STATUS_COLOR } from "@/components/console/sentiment/copy";
 import { RootCauseLink } from "@/components/console/sentiment/RootCausesHost";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
@@ -19,8 +18,8 @@ const ROW = "flex h-8 items-center gap-2 text-ui";
 
 /**
  * What the window's tasks came to, beside the score: a bar where only what went wrong has a
- * color, the count of each status, and, in a card of its own under them, the hallucinations when
- * detection is on. The statuses that
+ * color, the count of each status, and, on their own under them, the hallucinations when detection
+ * is on. The statuses that
  * need explaining open Root cause analysis, a panel, narrowed to them.
  */
 export function TaskStrip({
@@ -35,7 +34,7 @@ export function TaskStrip({
   windowDays: TaskCompletionCard["windowDays"];
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       {card ? <Tasks card={card} /> : null}
       {hallucinations ? <Hallucinations card={hallucinations} windowDays={windowDays} /> : null}
     </div>
@@ -121,9 +120,10 @@ function swatch(filter: TaskCompletionCard["statuses"][number]["filter"]): strin
 }
 
 /**
- * Hallucinations in a card of their own, under the tasks: the share of turns with at least one,
- * as a turquoise ring with only that share in its middle. Before a reading, or where nothing
- * could be checked, a line says why there is no share; a window without any says so.
+ * Hallucinations on their own under the tasks, with no box: the share of turns with at least one,
+ * how it moved from the window before, and its trend by day as a turquoise line. A rate where lower
+ * is better gets no ring or bar, which would read as something to fill. Before a reading, or where
+ * nothing could be checked, a line says why there is no share; a window without any says so.
  */
 function Hallucinations({
   card,
@@ -139,61 +139,97 @@ function Hallucinations({
       ? "Checks start when your agent sends error text or replies"
       : `No turns ${windowPhrase(windowDays)}`;
   const clean = measured && card.occurrences === 0;
-  const rate = formatHallucinationRate(card.rate);
+  const change = measured ? rateChange(card.rate, card.previousRate, windowDays) : null;
   return (
-    <Link
-      href={card.href}
-      className={cn(
-        "flex items-center gap-4 rounded-lg border border-line bg-app p-3 text-ui text-fg-muted outline-none hover:border-line-strong focus-visible:ring-2 focus-visible:ring-focus",
-      )}
-      data-health-hallucination-rate=""
-      data-health-hallucination-open=""
-    >
-      {measured ? (
-        <span
-          role="img"
-          aria-label={`Turns with hallucinations: ${rate}`}
-          className="relative size-20 shrink-0"
-          data-health-hallucination-ring=""
+    <div data-health-hallucination-rate="">
+      <div className="flex h-7 items-center justify-between gap-3 text-ui text-fg-muted">
+        <span>{`Turns with hallucinations ${windowPhrase(windowDays)}`}</span>
+        <Link
+          href={card.href}
+          className={cn(LINK, "inline-flex items-center gap-1")}
+          data-health-hallucination-open=""
         >
-          <svg viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} className="size-full -rotate-90">
-            <RingArc
-              length={RING_CIRCUMFERENCE}
-              offset={0}
-              pointed={false}
-              className="stroke-line"
-            />
-            {card.rate ? (
-              <RingArc
-                length={Math.max(1, card.rate * RING_CIRCUMFERENCE)}
-                offset={0}
-                pointed={false}
-                className="stroke-chart-3"
-              />
+          See hallucinations
+          <ArrowRight aria-hidden className="size-3" />
+        </Link>
+      </div>
+      {measured ? (
+        <div className="mt-1 flex items-end justify-between gap-4">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-2xl font-semibold text-fg tabular-nums">
+              {formatHallucinationRate(card.rate)}
+            </span>
+            {clean ? (
+              <span
+                className="inline-flex items-center gap-1.5 text-xs text-fg-subtle"
+                data-health-hallucination-clean=""
+              >
+                <CircleCheck aria-hidden className="size-3.5 text-success" />
+                {card.byNameOnly ? NONE_FOUND : TRUSTWORTHY}
+              </span>
+            ) : change ? (
+              <span
+                className={cn("text-xs font-medium tabular-nums", change.tone)}
+                data-health-hallucination-change={change.direction}
+              >
+                {change.text}
+              </span>
             ) : null}
-          </svg>
-          <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-fg tabular-nums">
-            {rate}
-          </span>
-        </span>
-      ) : null}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex items-center gap-1 text-fg">
-          Turns with hallucinations
-          <ArrowRight aria-hidden className="size-3 text-fg-subtle" />
-        </span>
-        {clean ? (
-          <span
-            className="inline-flex items-center gap-1.5 text-xs text-fg-subtle"
-            data-health-hallucination-clean=""
-          >
-            <CircleCheck aria-hidden className="size-3.5 text-success" />
-            {card.byNameOnly ? NONE_FOUND : TRUSTWORTHY}
-          </span>
-        ) : measured ? null : (
-          <span className="text-xs text-fg-subtle">{hint}</span>
-        )}
-      </span>
-    </Link>
+          </div>
+          <Trend rates={card.trend} />
+        </div>
+      ) : (
+        <p className="text-xs text-fg-subtle">{hint}</p>
+      )}
+    </div>
+  );
+}
+
+/** How the rate moved from the window before, in percentage points: down is good. */
+function rateChange(
+  rate: number | null,
+  previous: number | null,
+  windowDays: TaskCompletionCard["windowDays"],
+): { direction: "down" | "up" | "flat"; text: string; tone: string } | null {
+  if (rate === null || previous === null) return null;
+  const points = Math.round((rate - previous) * 1000) / 10;
+  const before = `vs the ${plural(windowDays, "day")} before`;
+  if (points === 0)
+    return { direction: "flat", text: `No change ${before}`, tone: "text-fg-subtle" };
+  return points < 0
+    ? { direction: "down", text: `▼ ${Math.abs(points)} pt ${before}`, tone: "text-success" }
+    : { direction: "up", text: `▲ ${points} pt ${before}`, tone: "text-danger" };
+}
+
+const TREND_W = 120;
+const TREND_H = 32;
+
+/** The rate by day, oldest first, as a line; a day with no turns is skipped. Its own scale, from 0. */
+function Trend({ rates }: { rates: ReadonlyArray<number | null> }) {
+  const points = rates.flatMap((rate, day) => (rate === null ? [] : [{ day, rate }]));
+  if (points.length < 2) return null;
+  const top = Math.max(...points.map((point) => point.rate)) * 1.2 || 1;
+  const xy = points.map(({ day, rate }) => ({
+    x: (day / (rates.length - 1)) * TREND_W,
+    y: TREND_H - (rate / top) * TREND_H,
+  }));
+  const last = xy[xy.length - 1]!;
+  return (
+    <svg
+      aria-hidden
+      width={TREND_W}
+      height={TREND_H}
+      className="shrink-0 overflow-visible"
+      data-health-hallucination-trend=""
+    >
+      <polyline
+        points={xy.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}
+        fill="none"
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+        className="stroke-chart-3"
+      />
+      <circle cx={last.x} cy={last.y} r={2.5} className="fill-chart-3" />
+    </svg>
   );
 }
