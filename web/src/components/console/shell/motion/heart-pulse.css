@@ -58,7 +58,7 @@
 }
 
 @keyframes nv-heart-base-line {
-  0% { opacity: 1; transform: none; }
+  0% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
   6% { opacity: 0.24; transform: none; }
   22% { opacity: 0.24; transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
   28% { opacity: 0.24; transform: scale(0.93, 0.95); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }

@@ -38,7 +38,7 @@
 }
 
 @keyframes nv-trace-ghost {
-  0% { opacity: 0; animation-timing-function: ease-out; }
+  0% { opacity: 0; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
   7%, 53% { opacity: 0.28; animation-timing-function: ease-in; }
   66%, 100% { opacity: 0; }
 }
@@ -59,7 +59,7 @@
   13% { stroke-dashoffset: 0.08; opacity: 0.85; transform: scaleY(0.95); animation-timing-function: linear; }
   23% { stroke-dashoffset: -0.14; opacity: 0.92; transform: scaleY(1.16); animation-timing-function: linear; }
   40% { stroke-dashoffset: -0.57; opacity: 0.92; transform: scaleY(1.12); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  52% { stroke-dashoffset: -0.86; opacity: 0; transform: scaleY(1.06); }
+  52% { stroke-dashoffset: -0.86; opacity: 0; transform: none; }
   100% { stroke-dashoffset: -0.86; opacity: 0; transform: none; }
 }
 
