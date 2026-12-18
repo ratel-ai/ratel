@@ -12,6 +12,10 @@ Nothing is stored: the address is the whole state.
 | `starts.ts` | the start panel (traces by day) and the starting points |
 | `links.ts` | the addresses: a whole view, one widget, a Traces list (its commit filter stays behind: a metric has none); safe for the browser |
 
+A table of RQL rows is the place for a filter that the Traces pages do not have, such as "called tool A
+and not tool B". Rows that are one trace, session or span each show in the table of the Traces tab of
+that record, and open what they open there (`../dashboards/README.md`, chart rules).
+
 The filters are the parameters of a dashboard (`../dashboards/filters.ts`). The time range is a
 preset, whole days, or two exact instants (`range=exact`, `../dashboards/range.ts`), which the MCP
 link uses.

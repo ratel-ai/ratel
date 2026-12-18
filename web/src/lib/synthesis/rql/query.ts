@@ -6,6 +6,7 @@ import { pgsqlAstParser } from "./adapters/pgsql-ast-parser";
 import { compileRql, RQL_VERSION } from "./compile";
 import { RQL_LIMITS } from "./domain/limits";
 import type { RqlProperties } from "./domain/properties";
+import { resultShape } from "./domain/result-shape";
 import type { RqlParser } from "./ports/parser";
 import {
   busyError,
@@ -151,7 +152,13 @@ async function runSqlQuery(
       const { code, message, fix } = result.error;
       throw new QueryError(message, { code, fix });
     }
-    return { kind: "sql", columns: result.columns, rows: result.rows, truncated: result.truncated };
+    return {
+      kind: "sql",
+      columns: result.columns,
+      rows: result.rows,
+      truncated: result.truncated,
+      shape: resultShape(compiled.query.select),
+    };
   } finally {
     leave();
   }

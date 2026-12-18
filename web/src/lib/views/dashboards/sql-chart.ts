@@ -37,13 +37,14 @@ const DAY_MS = STEP_MS.day;
 
 /**
  * What a reader must know of the rows, as a chart or as a table: that they are not all. Empty
- * when the rows are whole.
+ * when the rows are whole. `sortable`: the rows are in a table that the reader can sort, which
+ * orders these rows alone.
  */
-export function sqlResultNotes(result: SqlResult): string[] {
+export function sqlResultNotes(result: SqlResult, { sortable = false } = {}): string[] {
   return [
     ...(result.truncated
       ? [
-          `Truncated: a cap of Ratel cut the result (the rows of a query with no LIMIT, the most rows of one query (1,000), or the size of a cell or of the rows). These are the first ${result.rows.length} rows. Add a LIMIT, a GROUP BY or a shorter range to read the rest.`,
+          `Truncated: a cap of Ratel cut the result (the rows of a query with no LIMIT, the most rows of one query (1,000), or the size of a cell or of the rows). These are the first ${result.rows.length} rows. Add a LIMIT, a GROUP BY or a shorter range to read the rest.${sortable ? " A sort by a column orders only these rows: to rank all of them, use ORDER BY." : ""}`,
         ]
       : []),
   ];
