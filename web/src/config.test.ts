@@ -88,6 +88,22 @@ test("the Kafka writer is off by default, and INGEST_QUEUE=kafka leaves it off",
   assert.equal(reading.ingest.kafka.writeTopic, undefined);
 });
 
+test("INGEST_KAFKA_CLIENT picks kafkajs or confluent, and defaults to kafkajs", () => {
+  assert.equal(resolveConfig().ingest.kafka.client, "kafkajs");
+  const client = (value: string) =>
+    resolveConfig({ env: { INGEST_KAFKA_CLIENT: value } }).ingest.kafka.client;
+  assert.equal(client("confluent"), "confluent");
+  assert.equal(client(" Confluent "), "confluent");
+  assert.equal(client("kafkajs"), "kafkajs");
+  for (const value of ["rdkafka", "franz-go"]) {
+    assert.match(configErrorOf(() => client(value)).message, /INGEST_KAFKA_CLIENT/);
+  }
+  const configPath = configFile("ingest-kafka-client.json", {
+    ingest: { kafka: { client: "confluent" } },
+  });
+  assert.equal(resolveConfig({ configPath }).ingest.kafka.client, "confluent");
+});
+
 test("INGEST_KAFKA_WRITE turns the writer on only with brokers and a topic", () => {
   const writer = (env: Record<string, string>) =>
     resolveConfig({ env: { INGEST_KAFKA_WRITE: "1", ...env } });

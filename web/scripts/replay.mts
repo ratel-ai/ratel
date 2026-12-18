@@ -13,6 +13,7 @@ import "./load-env";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
+import type { Kafka } from "kafkajs";
 import { getConfig } from "@/config";
 import { configuredHandler } from "@/ingest-consumer";
 import {
@@ -47,11 +48,15 @@ async function main(): Promise<void> {
   if (values.mode !== "fill" && values.mode !== "rebuild") throw new Error("--mode is not fill or rebuild");
   const { topic, mode } = values as { topic: string; mode: "fill" | "rebuild" };
   const { brokers = "", security, region } = getConfig().ingest.kafka;
-  const kafka = await createKafkaClient({
+  // The replay reads with KafkaJS whatever INGEST_KAFKA_CLIENT says: its scan uses that client's consumer.
+  const client = await createKafkaClient({
     brokers: brokers.split(",").map((b) => b.trim()).filter(Boolean),
     security,
     region,
+    client: "kafkajs",
   });
+  if (client.kind !== "kafkajs") throw new Error("the replay reads with KafkaJS");
+  const kafka = client.kafka;
   const isMargin = (envelope: Envelope) => envelope.receivedAt < from || envelope.receivedAt >= to;
 
   let keptTraces = 0;
@@ -66,7 +71,7 @@ async function main(): Promise<void> {
   }
 
   const counts = { ack: 0, "dead-letter": 0 };
-  const queue = createKafkaQueue(kafka, {
+  const queue = createKafkaQueue(client, {
     topics: async () => [topic],
     groupId: `ratel-replay.${topic}`,
     deadLetterTopic: `${topic}.dead`,
@@ -106,7 +111,7 @@ function loadMetering(): TraceMeteringPort | undefined {
 
 /** What the envelopes of the range stored. Reads the whole topic once, before anything is removed. */
 async function scan(
-  kafka: Awaited<ReturnType<typeof createKafkaClient>>,
+  kafka: Kafka,
   topic: string,
   expected: number,
   isMargin: (envelope: Envelope) => boolean,

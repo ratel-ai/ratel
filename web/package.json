@@ -65,6 +65,7 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
+    "@confluentinc/kafka-javascript": "1.11.1",
     "@lezer/highlight": "^1.2.5",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@octokit/auth-app": "^8.3.1",
