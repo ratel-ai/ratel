@@ -85,6 +85,20 @@ export function incidentChartRange(
   };
 }
 
+/** How long an incident lasted, in the two largest units: "2 h 14 min", "3 d 4 h". */
+export function incidentDurationText(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return "under a minute";
+  const [days, hours] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60)];
+  const parts =
+    days > 0
+      ? [`${days} d`, hours > 0 ? `${hours} h` : ""]
+      : hours > 0
+        ? [`${hours} h`, minutes % 60 > 0 ? `${minutes % 60} min` : ""]
+        : [`${minutes} min`];
+  return parts.filter(Boolean).join(" ");
+}
+
 /** The moment a state change is, or null: the fire and the recovery's own rows are read apart. */
 function momentOf({ notice, fromState, toState }: IncidentEvent): IncidentMoment["kind"] | null {
   if (notice === "recovery") return "recovery";
