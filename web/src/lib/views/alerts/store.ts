@@ -5,6 +5,7 @@ import { storedQuery } from "@/lib/views/alerts/parse-rule";
 import {
   alertDestinations,
   alertEvents,
+  alertRuleDashboards,
   alertRuleDestinations,
   alertRules,
 } from "@/lib/views/alerts/schema";
@@ -16,6 +17,8 @@ import {
   type AlertRuleCounts,
   MAX_ALERT_RULES,
 } from "@/lib/views/alerts/types";
+import { dashboards } from "@/lib/views/dashboards/schema";
+import { resolveIncident } from "@/lib/views/incidents/store";
 
 export type AlertsDb = Pick<
   ReturnType<typeof getDb>,
@@ -39,6 +42,9 @@ const RULE = {
   destinationIds: sql<string[]>`array(
     select d.destination_id::text from alert_rule_destinations d
     where d.rule_id = ${sql.raw('"alert_rules"."id"')} order by 1)`,
+  dashboardIds: sql<string[]>`array(
+    select p.dashboard_id::text from alert_rule_dashboards p
+    where p.rule_id = ${sql.raw('"alert_rules"."id"')} order by 1)`,
 };
 
 /** Oldest first, so the list does not move as rules change state. */
@@ -170,7 +176,7 @@ export async function createAlertRule(
   actor: string,
   db: AlertsDb = getDb(),
 ): Promise<string | null> {
-  const { destinationIds, ...rule } = draft;
+  const { destinationIds, dashboardIds = [], ...rule } = draft;
   return db.transaction(async (tx) => {
     await lockProjectScope(tx, "alert_rules", projectId);
     if ((await countAlertRules(projectId, tx)) >= MAX_ALERT_RULES) return null;
@@ -179,11 +185,15 @@ export async function createAlertRule(
       .values({ ...rule, projectId, createdBy: actor, updatedBy: actor })
       .returning({ id: alertRules.id });
     await setDestinations(tx, projectId, row.id, destinationIds);
+    await setDashboards(tx, projectId, row.id, dashboardIds);
     return row.id;
   });
 }
 
-/** False when the project has no such rule, as for every change below. The next tick evaluates it. */
+/**
+ * False when the project has no such rule, as for every change below. The next tick evaluates it.
+ * A draft without `dashboardIds` keeps the pins. An open incident keeps the condition of its fire.
+ */
 export async function updateAlertRule(
   projectId: string,
   id: string,
@@ -191,15 +201,17 @@ export async function updateAlertRule(
   actor: string,
   db: AlertsDb = getDb(),
 ): Promise<boolean> {
-  const { destinationIds, ...rule } = draft;
+  const { destinationIds, dashboardIds, ...rule } = draft;
   return db.transaction(async (tx) => {
     const rows = await tx
       .update(alertRules)
       .set({ ...rule, lastEvaluatedAt: null, updatedBy: actor, updatedAt: sql`now()` })
       .where(inProject(projectId, id))
       .returning({ id: alertRules.id });
-    if (rows.length > 0) await setDestinations(tx, projectId, id, destinationIds);
-    return rows.length > 0;
+    if (rows.length === 0) return false;
+    await setDestinations(tx, projectId, id, destinationIds);
+    if (dashboardIds) await setDashboards(tx, projectId, id, dashboardIds);
+    return true;
   });
 }
 
@@ -218,16 +230,29 @@ export async function setAlertRuleEnabled(
   return rows.length > 0;
 }
 
+/**
+ * The rule and its history go; its open incident is resolved (`rule_deleted`) in the same
+ * transaction and stays, with the rule's name and condition. A paused rule keeps its incident open,
+ * as it keeps `firing`.
+ */
 export async function deleteAlertRule(
   projectId: string,
   id: string,
   db: AlertsDb = getDb(),
+  now: () => Date = () => new Date(),
 ): Promise<boolean> {
-  const rows = await db
-    .delete(alertRules)
-    .where(inProject(projectId, id))
-    .returning({ id: alertRules.id });
-  return rows.length > 0;
+  return db.transaction(async (tx) => {
+    // The row lock first: an evaluation of the rule waits, or is waited for.
+    const [rule] = await tx
+      .select({ id: alertRules.id })
+      .from(alertRules)
+      .where(inProject(projectId, id))
+      .for("update");
+    if (!rule) return false;
+    await resolveIncident(tx, id, { at: now(), resolution: "rule_deleted" });
+    await tx.delete(alertRules).where(inProject(projectId, id));
+    return true;
+  });
 }
 
 export const HISTORY_LIMIT = 50;
@@ -314,6 +339,25 @@ async function setDestinations(
     await tx
       .insert(alertRuleDestinations)
       .values(known.map(({ destinationId }) => ({ ruleId, destinationId })));
+}
+
+/** The project's own dashboards only; an unknown one is left out. */
+async function setDashboards(
+  tx: Pick<AlertsDb, "select" | "insert" | "delete">,
+  projectId: string,
+  ruleId: string,
+  dashboardIds: readonly string[],
+): Promise<void> {
+  await tx.delete(alertRuleDashboards).where(eq(alertRuleDashboards.ruleId, ruleId));
+  if (dashboardIds.length === 0) return;
+  const known = await tx
+    .select({ dashboardId: dashboards.id })
+    .from(dashboards)
+    .where(and(eq(dashboards.projectId, projectId), inArray(dashboards.id, [...dashboardIds])));
+  if (known.length > 0)
+    await tx
+      .insert(alertRuleDashboards)
+      .values(known.map(({ dashboardId }) => ({ ruleId, dashboardId })));
 }
 
 function readRule<R extends { query: unknown }>(row: R) {

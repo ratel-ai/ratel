@@ -12,6 +12,7 @@ import { storedQuery } from "@/lib/views/alerts/parse-rule";
 import { alertEvents, alertRules } from "@/lib/views/alerts/schema";
 import { measureSqlValue } from "@/lib/views/alerts/sql-value";
 import { ALERT_WINDOWS, type AlertNoticeKind, type AlertState } from "@/lib/views/alerts/types";
+import { openIncident, recordIncidentValue, resolveIncident } from "@/lib/views/incidents/store";
 // The scorer metrics read through the source this module registers.
 import "@/lib/views/scorers/metrics";
 
@@ -33,6 +34,8 @@ export interface StateChange {
   from: AlertState;
   to: AlertState;
   notice: AlertNoticeKind | null;
+  /** The incident the change opened (a fire) or resolved (a recovery). */
+  incident: { id: string; change: "opened" | "resolved" } | null;
 }
 
 export interface EvaluationResult {
@@ -218,19 +221,26 @@ async function evaluateOne(
       ...(next.changed ? { stateChangedAt: now } : {}),
     })
     .where(eq(alertRules.id, rule.id));
-  if (!next.changed) return { change: null };
-  await tx.insert(alertEvents).values({
-    ruleId: rule.id,
-    fromState: rule.state,
-    toState: next.state,
-    value: next.value,
-    operator: rule.operator,
-    threshold: rule.threshold,
-    windowMinutes: rule.windowMinutes,
-    at: now,
-    notice: next.notice,
-    delivery: next.notice ? "pending" : "none",
-  });
+  if (!next.changed) {
+    if (next.firing && next.value !== null) await recordIncidentValue(tx, rule.id, next.value, now);
+    return { change: null };
+  }
+  const [event] = await tx
+    .insert(alertEvents)
+    .values({
+      ruleId: rule.id,
+      fromState: rule.state,
+      toState: next.state,
+      value: next.value,
+      operator: rule.operator,
+      threshold: rule.threshold,
+      windowMinutes: rule.windowMinutes,
+      at: now,
+      notice: next.notice,
+      delivery: next.notice ? "pending" : "none",
+    })
+    .returning({ id: alertEvents.id });
+  const incident = await changeIncident(tx, rule, next, event.id, now);
   return {
     change: {
       projectId: rule.projectId,
@@ -239,8 +249,47 @@ async function evaluateOne(
       from: rule.state,
       to: next.state,
       notice: next.notice,
+      incident,
     },
   };
+}
+
+/**
+ * The incident of a change, in its transaction: a fire opens one, a recovery resolves it, and a
+ * value while it is open may be its peak. "No data" keeps it open, as it keeps `firing`.
+ */
+async function changeIncident(
+  tx: Tx,
+  rule: typeof alertRules.$inferSelect,
+  next: ReturnType<typeof nextState>,
+  eventId: string,
+  now: Date,
+): Promise<StateChange["incident"]> {
+  if (next.notice === "fire" && next.value !== null) {
+    const id = await openIncident(tx, {
+      projectId: rule.projectId,
+      ruleId: rule.id,
+      ruleName: rule.name,
+      query: rule.query,
+      operator: rule.operator,
+      threshold: rule.threshold,
+      windowMinutes: rule.windowMinutes,
+      value: next.value,
+      at: now,
+      fireEventId: eventId,
+    });
+    return id ? { id, change: "opened" } : null;
+  }
+  if (next.notice === "recovery") {
+    const id = await resolveIncident(tx, rule.id, {
+      at: now,
+      resolution: "recovered",
+      recoveryEventId: eventId,
+    });
+    return id ? { id, change: "resolved" } : null;
+  }
+  if (next.firing && next.value !== null) await recordIncidentValue(tx, rule.id, next.value, now);
+  return null;
 }
 
 function dueAt(now: Date) {

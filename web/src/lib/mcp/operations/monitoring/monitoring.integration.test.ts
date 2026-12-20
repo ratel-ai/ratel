@@ -65,11 +65,15 @@ const CALLS: readonly [string, object][] = [
   ["list_alerts", {}],
   ["get_alert", { alertId: MISSING }],
   ["change_alert", { action: "create", alert: ALERT }],
+  ["list_incidents", {}],
+  ["get_incident", { incidentId: MISSING }],
   ["list_alert_destinations", {}],
   ["change_alert_destination", { action: "add_channel", channelId: "C0123456789" }],
   ["list_slack_channels", {}],
   ["get_location_attributes", {}],
 ];
+
+const NOT_FOUND = ["get_scorer", "get_alert", "get_incident"];
 
 let m: Monitoring;
 before(async () => {
@@ -84,7 +88,7 @@ before(async () => {
 });
 beforeEach(async () => {
   await m.client.exec(
-    "delete from trace_scorers; delete from alert_rules; delete from alert_destinations; delete from slack_connections",
+    "delete from trace_scorers; delete from alert_incidents; delete from alert_rules; delete from alert_destinations; delete from slack_connections; delete from dashboards",
   );
   await clearTraceData();
   m.set.channels = { ok: true, channels: [], partial: false };
@@ -97,13 +101,13 @@ after(() => m.client.close());
 
 test("with the flag on every operation works for a key and for a member", async () => {
   for (const [id, params] of CALLS) {
-    const expected = id === "get_scorer" || id === "get_alert" ? "not_found" : true;
+    const expected = NOT_FOUND.includes(id) ? "not_found" : true;
     const keyed = await m.call(id, params);
     assert.equal(keyed.ok || keyed.error, expected, id);
   }
   await m.client.exec("delete from alert_destinations");
   for (const [id, params] of CALLS) {
-    const expected = id === "get_scorer" || id === "get_alert" ? "not_found" : true;
+    const expected = NOT_FOUND.includes(id) ? "not_found" : true;
     const asked = await m.call(id, { ...params, projectId: PROJECT }, personAuth());
     assert.equal(asked.ok || asked.error, expected, id);
   }
@@ -447,6 +451,78 @@ test("an alert is updated, paused, resumed, read with its history and deleted", 
   assert.deepEqual([list.count, list.alerting], [1, 0]);
   await change("delete");
   assert.deepEqual(await listAlertRules(PROJECT, m.db), []);
+});
+
+test("an alert pins dashboards; its incidents are listed open first and read with them", async () => {
+  const [pinned] = await m.client
+    .query<{ id: string }>(
+      `insert into dashboards (project_id, name, updated_by) values ($1, 'Errors board', 'u') returning id`,
+      [PROJECT],
+    )
+    .then(({ rows }) => rows);
+  const { alertId, alert } = await m.data<{ alertId: string; alert: { dashboardIds: string[] } }>(
+    "change_alert",
+    { action: "create", alert: { ...ALERT, dashboardIds: [pinned.id, MISSING] } },
+  );
+  // A dashboard of no project's is left out, as a destination is.
+  assert.deepEqual(alert.dashboardIds, [pinned.id]);
+  const renamed = await m.data<{ alert: { dashboardIds: string[] } }>("change_alert", {
+    action: "update",
+    alertId,
+    alert: { name: "Errors!" },
+  });
+  assert.deepEqual(renamed.alert.dashboardIds, [pinned.id]);
+
+  const rule = await getAlertRule(PROJECT, alertId, m.db);
+  assert.ok(rule?.query);
+  const resolvedAt = new Date(NOW.getTime() - 3_600_000);
+  const { rows } = await m.client.query<{ id: string }>(
+    `insert into alert_incidents (project_id, rule_id, rule_name, query, operator, threshold, window_minutes,
+       opened_at, resolved_at, resolution, fire_value, peak_value, peak_at)
+     values ($1, $2, 'Errors', $3, 'above', 0.05, 15, $4, $5, 'recovered', 0.1, 0.2, $4),
+            ($1, $2, 'Errors', $3, 'above', 0.05, 15, $6, null, null, 0.3, 0.4, $6)
+     returning id`,
+    [
+      PROJECT,
+      alertId,
+      JSON.stringify(rule.query),
+      new Date(resolvedAt.getTime() - 600_000),
+      resolvedAt,
+      NOW,
+    ],
+  );
+  const [resolvedId, openId] = rows.map(({ id }) => id);
+
+  const list = await m.data<{
+    count: number;
+    open: number;
+    incidents: { id: string; status: string; peakValueText: string }[];
+  }>("list_incidents");
+  assert.deepEqual(
+    [list.count, list.open, list.incidents.map(({ id, status }) => [id, status])],
+    [
+      2,
+      1,
+      [
+        [openId, "Open"],
+        [resolvedId, "Resolved"],
+      ],
+    ],
+  );
+  assert.equal(list.incidents[0].peakValueText, "40%");
+
+  const read = await m.data<{
+    incident: { condition: string; ruleId: string; tracesHref: string | null; alertHref: string };
+    related: { id: string; reason: string }[];
+  }>("get_incident", { incidentId: openId });
+  assert.equal(read.incident.condition, "Error rate is above 5% over 15 minutes");
+  assert.equal(read.incident.ruleId, alertId);
+  assert.match(read.incident.tracesHref ?? "", /\/traces\/turns\?/);
+  assert.deepEqual(read.related, [
+    { id: pinned.id, name: "Errors board", reason: "pinned", widgetIds: [] },
+  ]);
+  const other = await m.call("get_incident", { incidentId: openId, projectId: OTHER });
+  assert.equal(!other.ok && other.error, "forbidden");
 });
 
 test("each refusal is an MCP error", async () => {

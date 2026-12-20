@@ -118,7 +118,12 @@ test("a rule fires once, stays alerting in silence, then recovers with one messa
   );
   assert.deepEqual(
     tracked.filter((event) => event !== "feature.alerts.delivery_failed"),
-    ["feature.alerts.fired", "feature.alerts.recovered"],
+    [
+      "feature.alerts.fired",
+      "feature.alerts.incident_opened",
+      "feature.alerts.recovered",
+      "feature.alerts.incident_resolved",
+    ],
   );
   const history = await store.listAlertEvents(PROJECT, id, db);
   assert.deepEqual(

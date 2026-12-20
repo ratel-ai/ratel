@@ -8,6 +8,7 @@ import {
   type AlertDraft,
   type AlertQuery,
   MAX_ALERT_NAME,
+  MAX_PINNED_DASHBOARDS,
 } from "@/lib/views/alerts/types";
 import { formQuery, isFormText } from "@/lib/views/dashboards/metric-rql";
 import { formOf } from "@/lib/views/dashboards/widget";
@@ -20,6 +21,7 @@ const draftShape = z
     threshold: z.number().finite().nonnegative(),
     windowMinutes: z.literal(ALERT_WINDOWS),
     destinationIds: z.array(z.guid()).max(100).default([]),
+    dashboardIds: z.array(z.guid()).max(MAX_PINNED_DASHBOARDS).default([]),
   })
   .strict();
 
@@ -41,6 +43,11 @@ export async function parseRule(
     const field = parsed.error.issues[0]?.path[0];
     if (field === "threshold")
       return { ok: false, error: "The threshold is a number of 0 or more." };
+    if (field === "dashboardIds")
+      return {
+        ok: false,
+        error: `An alert can pin ${MAX_PINNED_DASHBOARDS} dashboards, each by its id.`,
+      };
     return { ok: false, error: "The alert settings are invalid." };
   }
   const { name, query: rawQuery, ...condition } = parsed.data;

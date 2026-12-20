@@ -365,6 +365,7 @@ describe("registry root", () => {
         "after:github_events_sweep",
         "after:scorers_sweep",
         "after:alert_events_prune",
+        "after:alert_incidents_prune",
         "after:clickhouse_project_deletes",
         "after:clickhouse_agent_run_rollup",
         "after:clickhouse_agent_run_prune",
