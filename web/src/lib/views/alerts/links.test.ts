@@ -142,7 +142,7 @@ test("Explore opens the same traces as a table of RQL rows, each one a trace", (
     chart: "table",
     title: "Traces of 2\u00a0s or longer",
     text: [
-      "select trace_id, started_at, duration_ms, has_error, cost_usd, input_tokens + output_tokens as tokens",
+      "select trace_id, started_at, duration_ms, cost_usd",
       "from traces",
       "where duration_ms >= 2000",
       "  and (contains(models, 'gpt-5'))",

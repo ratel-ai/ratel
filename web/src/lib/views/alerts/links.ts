@@ -91,10 +91,7 @@ export function alertMatchingRql(rule: AlertTracesRule): string | null {
   const [columns, time] =
     check.table === "scores"
       ? ["trace_id, scorer, value, passed, scored_at", "scored_at"]
-      : [
-          "trace_id, started_at, duration_ms, has_error, cost_usd, input_tokens + output_tokens as tokens",
-          "started_at",
-        ];
+      : ["trace_id, started_at, duration_ms, cost_usd", "started_at"];
   return [
     `select ${columns}`,
     `from ${check.table}`,

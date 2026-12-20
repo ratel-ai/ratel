@@ -137,6 +137,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   change_scorer: "monitor",
   list_alerts: "monitor",
   get_alert: "monitor",
+  get_alert_traces: "monitor",
   list_incidents: "monitor",
   get_incident: "monitor",
   change_alert: "monitor",
