@@ -39,7 +39,8 @@ CREATE INDEX "alert_incidents_resolved_idx" ON "alert_incidents" USING btree ("r
 CREATE INDEX "alert_incidents_fire_event_idx" ON "alert_incidents" USING btree ("fire_event_id");--> statement-breakpoint
 CREATE INDEX "alert_incidents_recovery_event_idx" ON "alert_incidents" USING btree ("recovery_event_id");--> statement-breakpoint
 -- Backfill: a rule that fires already has an open incident, from its last fire. Its peak is the
--- worse of the fire's value and the last value. Run again, it adds nothing.
+-- worse of the fire's value and the last value, at the last evaluation when the last value is
+-- worse. Run again, it adds nothing.
 INSERT INTO "alert_incidents" ("project_id", "rule_id", "rule_name", "query", "operator", "threshold", "window_minutes", "opened_at", "fire_value", "peak_value", "peak_at", "fire_event_id")
 SELECT r."project_id", r."id", r."name", r."query", coalesce(f."operator", r."operator"), coalesce(f."threshold", r."threshold"), coalesce(f."window_minutes", r."window_minutes"),
   coalesce(f."at", r."state_changed_at", now()),
@@ -47,7 +48,10 @@ SELECT r."project_id", r."id", r."name", r."query", coalesce(f."operator", r."op
   CASE WHEN coalesce(f."operator", r."operator") = 'above'
     THEN greatest(coalesce(f."value", r."last_value", r."threshold"), coalesce(r."last_value", f."value", r."threshold"))
     ELSE least(coalesce(f."value", r."last_value", r."threshold"), coalesce(r."last_value", f."value", r."threshold")) END,
-  coalesce(f."at", r."state_changed_at", now()),
+  CASE WHEN f."value" IS NOT NULL AND r."last_value" IS NOT NULL AND r."last_evaluated_at" IS NOT NULL
+      AND CASE WHEN coalesce(f."operator", r."operator") = 'above' THEN r."last_value" > f."value" ELSE r."last_value" < f."value" END
+    THEN r."last_evaluated_at"
+    ELSE coalesce(f."at", r."state_changed_at", now()) END,
   f."id"
 FROM "alert_rules" r
 LEFT JOIN LATERAL (

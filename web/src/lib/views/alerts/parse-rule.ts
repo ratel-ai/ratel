@@ -21,7 +21,8 @@ const draftShape = z
     threshold: z.number().finite().nonnegative(),
     windowMinutes: z.literal(ALERT_WINDOWS),
     destinationIds: z.array(z.guid()).max(100).default([]),
-    dashboardIds: z.array(z.guid()).max(MAX_PINNED_DASHBOARDS).default([]),
+    // Absent: an update keeps the pins.
+    dashboardIds: z.array(z.guid()).max(MAX_PINNED_DASHBOARDS).optional(),
   })
   .strict();
 

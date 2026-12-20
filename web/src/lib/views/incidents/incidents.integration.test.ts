@@ -385,7 +385,27 @@ test("the migration opens an incident for each rule that fires already", async (
     [incident?.ruleId, incident?.openedAt, incident?.fireEventId, round(incident?.peakValue ?? 0)],
     [id, now, fire.id, 100],
   );
+  assert.deepEqual(incident?.peakAt, now);
   assert.equal((await listIncidents(PROJECT, db)).length, 1);
+
+  // A last value worse than the fire's is the peak, at the last evaluation; "below" keeps the lowest.
+  const later = new Date(now.getTime() + 600_000);
+  await client.exec("delete from alert_incidents");
+  await client.query(
+    "update alert_rules set last_value = 3, last_evaluated_at = $1 where id = $2",
+    [later, id],
+  );
+  await client.query("update alert_events set value = 2 where id = $1", [fire.id]);
+  await client.exec(backfill);
+  const [worse] = await listIncidents(PROJECT, db);
+  assert.deepEqual([worse?.fireValue, worse?.peakValue, worse?.peakAt], [2, 3, later]);
+
+  await client.exec("delete from alert_incidents");
+  await client.query("update alert_rules set operator = 'below' where id = $1", [id]);
+  await client.query("update alert_events set operator = 'below' where id = $1", [fire.id]);
+  await client.exec(backfill);
+  const [lowest] = await listIncidents(PROJECT, db);
+  assert.deepEqual([lowest?.fireValue, lowest?.peakValue, lowest?.peakAt], [2, 2, now]);
 });
 
 async function rule(over: Partial<AlertDraft> = {}) {
