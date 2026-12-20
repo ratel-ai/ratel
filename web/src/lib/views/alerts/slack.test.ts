@@ -11,9 +11,9 @@ import { SLACK_BOT_SCOPES, SLACK_FILE_SCOPES } from "@/lib/views/slack/app";
 import { fakeSlack } from "@/lib/views/slack/test-support";
 import type { AlertChartImage } from "./chart";
 import { changeDestination, type DestinationActionDeps } from "./destination-actions";
-import type { AlertNotice } from "./notifier";
+import type { AlertNotice, AlertNotifier } from "./notifier";
 import { alertFormQuery } from "./parse-rule";
-import { type SlackDeps, slackNotifier } from "./slack";
+import { slackNotifier as notifierOf, type SlackDeps } from "./slack";
 import { slackMessage, slackTestMessage } from "./slack-message";
 import { parseSlackWebhook } from "./slack-url";
 import { type PostWebhook, postWebhook } from "./webhook-post";
@@ -435,6 +435,27 @@ test("a fire posts its text, then its chart, to a channel of the app; a recovery
   }
 });
 
+test("the chart is the send's follow-up: the send posts the text only", async () => {
+  const app = await appSlack();
+  try {
+    const { followUp, ...outcome } = await notifierOf({
+      ...slackDeps(),
+      destinationsOf: async () => [CHANNEL],
+      chart: async () => CHART,
+      workspace: app.workspace(),
+    }).send(NOTICE);
+    assert.deepEqual(outcome, { sentTo: [CHANNEL.id], error: null });
+    assert.deepEqual(
+      app.slack.received.map(({ path }) => path),
+      ["/api/chat.postMessage"],
+    );
+    await followUp?.();
+    assert.equal(app.slack.received.at(-1)?.path, "/api/files.completeUploadExternal");
+  } finally {
+    app.slack.close();
+  }
+});
+
 test("a webhook keeps the text only: no chart is made", async () => {
   let charts = 0;
   const notifier = slackNotifier({
@@ -556,25 +577,26 @@ async function appSlack() {
         ...slackDeps(),
         destinationsOf: async () => [CHANNEL],
         chart: async () => CHART,
-        workspace: {
-          connection: async () => ({
-            organizationId: "org",
-            teamId: "T1",
-            teamName: "Acme",
-            lost: false,
-            sealedToken: sealSecret("xoxb-s3cret", "slack_connections:org", KEY),
-            scopes: app.scopes,
-          }),
-          markLost: async () => {},
-          call: slackCaller(slackServer.url, 2_000),
-          upload: slackUploader(slackServer.url, 2_000),
-          key: KEY,
-        },
+        workspace: app.workspace(),
         recordAccess: async (_, error) => {
           app.kept.push(error);
         },
         ...over,
       }),
+    workspace: () => ({
+      connection: async () => ({
+        organizationId: "org",
+        teamId: "T1",
+        teamName: "Acme",
+        lost: false,
+        sealedToken: sealSecret("xoxb-s3cret", "slack_connections:org", KEY),
+        scopes: app.scopes,
+      }),
+      markLost: async () => {},
+      call: slackCaller(slackServer.url, 2_000),
+      upload: slackUploader(slackServer.url, 2_000),
+      key: KEY,
+    }),
   };
   slackServer.answer = ({ path }, response) => {
     if (path === "/api/files.getUploadURLExternal" && app.refuseFiles)
@@ -590,6 +612,18 @@ async function appSlack() {
     );
   };
   return app;
+}
+
+/** The notifier, with its follow-up (the chart) run after each send, as the delivery runs it. */
+function slackNotifier(deps: SlackDeps): AlertNotifier {
+  const notifier = notifierOf(deps);
+  return {
+    async send(notice) {
+      const { followUp, ...outcome } = await notifier.send(notice);
+      await followUp?.();
+      return outcome;
+    },
+  };
 }
 
 function slack(over: { sealedUrl?: string } = {}) {

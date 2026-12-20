@@ -30,10 +30,7 @@ export interface SlackDeps extends PostDeps {
   chartUploadMs?: number;
 }
 
-/**
- * A chart's upload holds its message this long at most: the text is in Slack, and its `sent_to`
- * is written only when the send ends.
- */
+/** A chart's upload holds the delivery this long at most, for each channel. */
 const CHART_UPLOAD_MS = 6_000;
 
 const logger = getLogger("alerts/slack");
@@ -50,8 +47,8 @@ export interface PostDeps {
 
 /**
  * The notifier that posts to the Slack destinations of the rule, each on its own. A channel of the
- * app gets the text first, then the chart of a fire, once: the chart never holds the text back, and
- * a retry skips a channel that has the text, so it never repeats either.
+ * app gets the text first; the chart of a fire is its follow-up, which the delivery runs after it
+ * kept `sentTo`. A retry skips a channel that has the text, so it never repeats either.
  */
 export function slackNotifier(deps?: SlackDeps): AlertNotifier {
   return {
@@ -61,6 +58,7 @@ export function slackNotifier(deps?: SlackDeps): AlertNotifier {
       const message = slackNoticeMessage(notice, all.baseUrl);
       const sentTo = [...notice.sentTo];
       const errors: string[] = [];
+      const charted: SealedChannel[] = [];
       const pending = destinations.filter(({ id }) => !notice.sentTo.includes(id));
       // Read beside the texts, once for every channel; a webhook takes no file.
       const chart =
@@ -75,11 +73,22 @@ export function slackNotifier(deps?: SlackDeps): AlertNotifier {
             return;
           }
           sentTo.push(destination.id);
-          if (destination.kind === "slack_channel")
-            await postChart(destination, await chart, notice, all, all.chartUploadMs);
+          if (destination.kind === "slack_channel") charted.push(destination);
         }),
       );
-      return { sentTo, error: errors.length > 0 ? errors.join(" ") : null };
+      const error = errors.length > 0 ? errors.join(" ") : null;
+      if (charted.length === 0) return { sentTo, error };
+      // After the delivery kept `sentTo`: the chart never repeats the text.
+      const followUp = async () => {
+        const image = await chart;
+        if (!image) return;
+        await Promise.all(
+          charted.map((destination) =>
+            postChart(destination, image, notice, all, all.chartUploadMs),
+          ),
+        );
+      };
+      return { sentTo, error, followUp };
     },
   };
 }
@@ -101,12 +110,11 @@ export async function postTo(
  */
 async function postChart(
   destination: SealedChannel,
-  image: AlertChartImage | null,
+  image: AlertChartImage,
   notice: AlertNotice,
   deps: PostDeps,
   timeoutMs: number = CHART_UPLOAD_MS,
 ): Promise<void> {
-  if (!image) return;
   const { png, filename, title, altText } = image;
   const file = { bytes: png, filename, title, altText };
   let timer: NodeJS.Timeout | undefined;

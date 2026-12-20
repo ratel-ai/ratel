@@ -440,6 +440,28 @@ test("a failed message is tried again, 3 times at most, and never in two ticks a
   );
 });
 
+test("a message's follow-up (its chart) runs after its sent_to is kept, and its failure changes nothing", async () => {
+  const id = await rule();
+  await trace(true);
+  await evaluate();
+  const seen: unknown[] = [];
+  const notifier: AlertNotifier = {
+    send: async () => ({
+      sentTo: ["channel-1"],
+      error: null,
+      followUp: async () => {
+        const [event] = await store.listAlertEvents(PROJECT, id, db);
+        seen.push([event.delivery, event.sentTo]);
+        throw new Error("upload");
+      },
+    }),
+  };
+  assert.equal((await deliverAlerts(notifier, { now: () => now }, db)).sent, 1);
+  assert.deepEqual(seen, [["sent", ["channel-1"]]]);
+  const [event] = await store.listAlertEvents(PROJECT, id, db);
+  assert.deepEqual([event.delivery, event.error], ["sent", null]);
+});
+
 test("F446-3: a message still pending after a day expires, with a log", async () => {
   const id = await rule();
   await pending(id, 1, new Date(now.getTime() - 25 * 3_600_000));

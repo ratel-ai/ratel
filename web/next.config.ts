@@ -97,6 +97,8 @@ const nextConfig: NextConfig = {
     "/api/**": [
       "../packages/brand/assets/fonts/Geist-Regular.ttf",
       "../packages/brand/assets/fonts/Geist-SemiBold.ttf",
+      // SIL OFL 1.1: each copy of the fonts carries their licence.
+      "../packages/brand/assets/fonts/OFL.txt",
       "../node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
       "../node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
     ],

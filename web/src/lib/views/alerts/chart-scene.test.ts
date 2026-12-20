@@ -73,7 +73,7 @@ test("the scene has the threshold line, the fire point and labels in the metric'
   );
   assert.deepEqual(
     scene.yTicks.map((tick) => tick.label),
-    ["0%", "25%", "50%", "75%", "100%"],
+    ["0", "25%", "50%", "75%", "100%"],
   );
   assert.deepEqual(
     scene.xTicks.map((tick) => tick.label),
@@ -108,7 +108,8 @@ test("the scale holds a threshold above every value, and a value of 0 everywhere
     unit: "ms",
   });
   assert.ok(high.threshold.y > high.plot.top && high.threshold.y < high.plot.bottom);
-  assert.equal(high.yTicks.at(-1)?.label, "5\u00a0s");
+  // The baseline is 0 in any unit: never "0 ms" under seconds.
+  assert.deepEqual([high.yTicks[0].label, high.yTicks.at(-1)?.label], ["0", "5\u00a0s"]);
   assert.equal(
     chartScene({ ...frameless(), frame: chartFrame(1440, AT) }).title,
     "X · last 24 hours",

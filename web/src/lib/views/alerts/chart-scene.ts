@@ -163,7 +163,11 @@ export function chartScene({
           ? `Fired at ${clock(fire.at)}`
           : `${text(fire.value)} at ${clock(fire.at)}`,
     },
-    yTicks: yTickValues(top, unit).map((value) => ({ y: yOf(value), label: text(value) })),
+    // The baseline is 0 in any unit: "0 ms" would read wrong under seconds.
+    yTicks: yTickValues(top, unit).map((value) => ({
+      y: yOf(value),
+      label: value === 0 ? "0" : text(value),
+    })),
     xTicks: xTickTimes(frame).map((at) => ({ x: xOf(at), label: clock(at) })),
   };
 }
