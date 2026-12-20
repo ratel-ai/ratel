@@ -323,6 +323,40 @@ test("a channel goes by the app, beside a webhook; what the app could not do is 
   assert.deepEqual(kept, ["not_in_channel", null]);
 });
 
+test("a message the app posted keeps its channel and ts, for a reply in its thread", async () => {
+  const kept: unknown[] = [];
+  const send = (over: Partial<SlackDeps> = {}) =>
+    slackNotifier({
+      ...slackDeps(),
+      destinationsOf: async () => [sealedRow(), CHANNEL],
+      workspace: appWorkspace(async () => ({ ok: true, data: { ts: "1700000000.000100" } })),
+      recordMessage: async (message) => {
+        kept.push(message);
+      },
+      ...over,
+    }).send(NOTICE);
+  const sent = await send();
+  assert.deepEqual([sent.sentTo.sort(), sent.error], [[ID, CHANNEL.id], null]);
+  // A webhook has no thread: only the app's message is kept.
+  assert.deepEqual(kept, [
+    {
+      eventId: NOTICE.eventId,
+      destinationId: CHANNEL.id,
+      organizationId: "org",
+      teamId: "T1",
+      channelId: "C0000001",
+      ts: "1700000000.000100",
+    },
+  ]);
+  // A failed write does not fail a message that arrived.
+  const arrived = await send({
+    recordMessage: async () => {
+      throw new Error("db");
+    },
+  });
+  assert.deepEqual([arrived.sentTo.sort(), arrived.error], [[ID, CHANNEL.id], null]);
+});
+
 test("a database failure neither throws nor repeats a message that arrived", async () => {
   const broken = async () => {
     throw new Error("db");
@@ -633,8 +667,25 @@ function slack(over: { sealedUrl?: string } = {}) {
   });
 }
 
+function appWorkspace(call: SlackDeps["workspace"]["call"]): SlackDeps["workspace"] {
+  return {
+    connection: async () => ({
+      organizationId: "org",
+      teamId: "T1",
+      teamName: "Acme",
+      lost: false,
+      sealedToken: sealSecret("xoxb-s3cret", "slack_connections:org", KEY),
+      scopes: null,
+    }),
+    markLost: async () => {},
+    call,
+    key: KEY,
+  };
+}
+
 function slackDeps(): SlackDeps {
   return {
+    recordMessage: async () => {},
     destinationsOf: async () => [],
     post: toFake,
     workspace: {

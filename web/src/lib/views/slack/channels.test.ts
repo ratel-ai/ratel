@@ -10,6 +10,7 @@ import {
   openView,
   postToChannel,
   postToUser,
+  replyInThread,
   type SlackWorkspaceDeps,
   updateMessage,
   uploadToChannel,
@@ -69,6 +70,31 @@ test("a message is posted with the bot token", async () => {
       params: { channel: "C0000001", text: "hi & *bye*", unfurl_links: "false" },
     },
   ]);
+});
+
+test("a reply goes in the thread of a message, with its ts", async () => {
+  slack.json({ ok: true, ts: "1700000000.000200" });
+  assert.deepEqual(
+    await replyInThread({ ...TARGET, threadTs: "1700000000.000100" }, { text: "found it" }, deps()),
+    { ok: true, ts: "1700000000.000200" },
+  );
+  assert.deepEqual(slack.received, [
+    {
+      path: "/api/chat.postMessage",
+      authorization: `Bearer ${TOKEN}`,
+      params: {
+        channel: "C0000001",
+        thread_ts: "1700000000.000100",
+        text: "found it",
+        unfurl_links: "false",
+      },
+    },
+  ]);
+  slack.json({ ok: false, error: "thread_not_found" });
+  assert.deepEqual(
+    await replyInThread({ ...TARGET, threadTs: "1.1" }, { text: "found it" }, deps()),
+    { ok: false, code: "thread_not_found" },
+  );
 });
 
 test("blocks go as JSON; a message is updated in place and a modal opens", async () => {

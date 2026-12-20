@@ -118,6 +118,8 @@ const FLAG_ENV = {
   isometricMap: "FF_ISOMETRIC_MAP",
   /** A fix that needs a person opens one request, with one card linked to the fix. */
   fixRequests: "FF_FIX_REQUESTS",
+  /** The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. */
+  alertInvestigation: "FF_ALERT_INVESTIGATION",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

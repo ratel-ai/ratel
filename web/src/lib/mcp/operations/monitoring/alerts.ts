@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentHref } from "@/lib/agents/paths";
 import type { OrgRole } from "@/lib/contracts/session";
 import { notFound } from "@/lib/mcp/errors";
 import {
@@ -45,9 +46,10 @@ import {
   type AlertRule,
   MAX_PINNED_DASHBOARDS,
 } from "@/lib/views/alerts/types";
+import { getInvestigation } from "@/lib/views/incidents/investigations";
 import { readIncident } from "@/lib/views/incidents/page";
 import { listIncidents } from "@/lib/views/incidents/store";
-import type { AlertIncident } from "@/lib/views/incidents/types";
+import type { AlertIncident, IncidentInvestigation } from "@/lib/views/incidents/types";
 import { deploymentOrigin } from "@/lib/views/slack/app";
 import { disconnectSlack, readChannels } from "@/lib/views/slack/connection-actions";
 import { slackErrorText } from "@/lib/views/slack/errors";
@@ -282,13 +284,25 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
         if (!page) throw notFound("incident");
         const { incident, links, related, timeline } = page;
         const unit = unitOf(incident.query);
+        // Behind `alertInvestigation`: with it off, the incident reads as before.
+        const investigated = (await deps.investigationEnabled({
+          projectId,
+          organizationId: monitoringCaller(ctx).organizationId,
+        }))
+          ? {
+              investigation: investigationOutput(
+                projectId,
+                await getInvestigation(incident.id, deps.db()),
+              ),
+            }
+          : null;
         return {
           data: {
             summary: `${saidIncident(incident)}. ${countOf(
               related.length,
               "related dashboard",
               related.map(({ name }) => name),
-            )}`,
+            )}${investigated?.investigation ? ` ${saidInvestigation(investigated.investigation)}` : ""}`,
             incident: {
               ...listedIncident(incident),
               query: incident.query,
@@ -308,6 +322,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               valueText: value === null ? null : measuredText(value, unit),
             })),
             related,
+            ...investigated,
           },
           hint: "run_rql runs matchingRql with this since and until; query_monitoring reads the rule's query over any window; get_dashboard reads a related dashboard.",
         };
@@ -733,4 +748,30 @@ function shownDestination(destination: AlertDestination) {
     return { id, name, kind: destination.kind, lastFour: destination.lastFour };
   const { kind, channelId, accessError } = destination;
   return { id, name, kind, channelId, warning: accessError ? slackErrorText(accessError) : null };
+}
+
+/**
+ * What the project agent found about an incident (`alertInvestigation`): its status, its finding
+ * in Markdown, and the cards its run opened, each with the thread where the run proposed it.
+ */
+function investigationOutput(projectId: string, investigation: IncidentInvestigation | null) {
+  if (!investigation) return null;
+  const threadHref = investigation.threadId ? agentHref(projectId, investigation.threadId) : null;
+  return {
+    status: investigation.status,
+    skipReason: investigation.skipReason,
+    summary: investigation.summary,
+    error: investigation.error,
+    startedAt: investigation.startedAt,
+    finishedAt: investigation.finishedAt,
+    threadHref,
+    cards: investigation.cards.map((card) => ({ ...card, href: threadHref })),
+  };
+}
+
+function saidInvestigation({
+  status,
+  skipReason,
+}: NonNullable<ReturnType<typeof investigationOutput>>): string {
+  return `The agent investigated: ${status}${skipReason ? ` (${skipReason})` : ""}.`;
 }

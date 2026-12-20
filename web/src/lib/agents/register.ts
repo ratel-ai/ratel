@@ -1,3 +1,4 @@
+import { alertInvestigationsStep } from "@/lib/agents/alert-investigations/step";
 import { agentsCanRun, onlyWhenAgentsCanRun } from "@/lib/agents/drain-gate";
 import { eventsCollectStep, eventsPruneStep } from "@/lib/agents/events/collect";
 import { routinesDueStep, routinesTriggeredStep } from "@/lib/agents/routines/due";
@@ -41,6 +42,8 @@ export const agentsRegistration: Registration = {
       routinesDueStep(),
       routinesTriggeredStep(),
       eventsPruneStep(),
+      // Behind `alertInvestigation`: an incident's investigation and its Slack reply.
+      alertInvestigationsStep(),
     ]);
     return drainStepsBuilt;
   },

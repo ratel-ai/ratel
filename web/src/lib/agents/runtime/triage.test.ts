@@ -105,7 +105,11 @@ const propose: Step = async ({ tools }) => {
 async function run(agentModel: AgentModel, triage: RunTriage | null, budgetUsd = 10) {
   const memory = createMemoryThreadStore();
   const findings: FindingInput[] = [];
+  const outcomes: Parameters<NonNullable<RunDeps["onFinish"]>>[1][] = [];
   const deps: RunDeps = {
+    onFinish: async (_thread, outcome) => {
+      outcomes.push(outcome);
+    },
     store: memory.store,
     model: agentModel,
     toolset: async (thread) =>
@@ -147,7 +151,7 @@ async function run(agentModel: AgentModel, triage: RunTriage | null, budgetUsd =
     deps,
   );
   const messages = await memory.store.listMessages(posted.threadId);
-  return { summary, findings, messages, usage: memory.usage };
+  return { summary, findings, messages, usage: memory.usage, outcomes };
 }
 
 const digest = (over: Partial<SweepDigest> = {}): SweepDigest => ({
@@ -187,9 +191,10 @@ test("the sweep on an error cluster: cheap triage, then the strong model propose
     propose,
     say("I proposed a scorer for refund calls."),
   ]);
-  const { summary, findings } = await run(agentModel, sweepTriage(digest()));
+  const { summary, findings, outcomes } = await run(agentModel, sweepTriage(digest()));
   assert.equal(summary.status, "idle");
   assert.deepEqual(calls, [CHEAP, STRONG, STRONG]);
+  assert.deepEqual(outcomes, [{ status: "idle", answer: "I proposed a scorer for refund calls." }]);
   assert.equal(findings.length, 1);
   assert.equal(findings[0].kind, "proposal");
   assert.deepEqual(findings[0].visual, [{ type: "traces", traceIds: ["t1", "t2", "t3"] }]);
@@ -198,9 +203,13 @@ test("the sweep on an error cluster: cheap triage, then the strong model propose
 
 test("the triage answers NO_ACTION: the run ends with its reason, no strong call", async () => {
   const { agentModel, calls } = model([say("NO_ACTION: the alert recovered in the same window.")]);
-  const { summary, findings, messages } = await run(agentModel, { system: "triage" });
+  const { summary, findings, messages, outcomes } = await run(agentModel, { system: "triage" });
   assert.equal(summary.status, "idle");
   assert.deepEqual(calls, [CHEAP]);
+  // The end says the triage ended it: its answer is the reason, not a finding.
+  assert.deepEqual(outcomes, [
+    { status: "idle", answer: "the alert recovered in the same window.", triaged: true },
+  ]);
   assert.deepEqual(findings, []);
   assert.equal(
     messageText(messages.at(-1) ?? { parts: [] }),

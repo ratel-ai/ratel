@@ -37,6 +37,7 @@ history holds the earlier records and how they changed.
 | [0030](0030-prompt-versions-and-proposed-edits.md) | Prompts keep their versions; Ratel proposes prompt edits from failed runs that a person publishes or restores (changes 0019's "no history") |
 | [0031](0031-kafka-client-confluent.md) | The Kafka client moves from KafkaJS to `@confluentinc/kafka-javascript`, chosen by `INGEST_KAFKA_CLIENT` until KafkaJS is removed (changes 0010's client) |
 | [0032](0032-alert-incidents.md) | An alert fire opens an incident that its recovery resolves; it follows the rule's `firing`, keeps the condition of its fire, and shows the pinned and related dashboards |
+| [0033](0033-alert-investigations.md) | The project agent's event triage run of an alert fire is tied to its incident: the finding (or the triage's reason) is stored on the incident and replied once in the Slack thread of the alert message (behind `alertInvestigation`) |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

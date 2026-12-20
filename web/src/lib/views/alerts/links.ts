@@ -31,7 +31,7 @@ export function alertHref(projectId: string, ruleId: string): string {
 
 /** The page of one incident: one fire of a rule, open until its recovery. */
 export function incidentHref(projectId: string, incidentId: string): string {
-  return `${alertsHref(projectId)}/incidents/${incidentId}`;
+  return `${alertsHref(projectId)}/incidents/${encodeURIComponent(incidentId)}`;
 }
 
 /** How much earlier than its window the Traces link starts, at most: an hour. */
