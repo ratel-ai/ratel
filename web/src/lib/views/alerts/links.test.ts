@@ -28,10 +28,11 @@ function opened(href: string | null) {
   return { path: url.pathname, range, filter: traceFilterFromSearch(url.search) };
 }
 
-test("a rule of the form links to its traces: its filter, over its window", () => {
+test("a rule of the form links to its traces: its filter, from a window before its window", () => {
+  // A trace counts when it is known, after it ends: one that started a window earlier counts too.
   assert.deepEqual(opened(alertTracesHref(PROJECT, RULE)), {
     path: `/project/${PROJECT}/traces/turns`,
-    range: ["exact", "2026-11-24T09:45:00.000Z", "2026-11-24T10:00:00.000Z"],
+    range: ["exact", "2026-11-24T09:30:00.000Z", "2026-11-24T10:00:00.000Z"],
     filter: { models: ["gpt-5"], environments: ["prod"] },
   });
 });
@@ -71,4 +72,21 @@ test("an average cost or tokens above keeps the traces above the threshold", () 
 test("custom RQL text and a malformed query have no traces link", () => {
   assert.equal(alertTracesHref(PROJECT, { ...RULE, query: sqlWidgetQuery("select 1") }), null);
   assert.equal(alertTracesHref(PROJECT, { ...RULE, query: null }), null);
+});
+
+test("the earlier start is an hour at most", () => {
+  const day = opened(alertTracesHref(PROJECT, { ...RULE, windowMinutes: 1440 }));
+  assert.deepEqual(day.range, ["exact", "2026-11-23T09:00:00.000Z", "2026-11-24T10:00:00.000Z"]);
+});
+
+test("a scorer rule has no traces link: the Traces filter cannot say its results", () => {
+  const scorers = [
+    ["scorer_pass_rate", "rate"],
+    ["scorer_average", "avg"],
+    ["scorer_count", "count"],
+  ] as const;
+  for (const [measure, aggregation] of scorers) {
+    const query = alertFormQuery(formOf(metricQuery(measure, aggregation)));
+    assert.equal(alertTracesHref(PROJECT, { ...RULE, query, operator: "below" }), null);
+  }
 });

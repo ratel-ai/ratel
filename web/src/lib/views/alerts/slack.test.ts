@@ -110,7 +110,7 @@ test("a fire and a recovery post the rule, the numbers and the link", async () =
       "https://ratel.test",
       `/project/${PROJECT}/traces/turns`,
       "exact",
-      "2026-11-24T09:55:00.000Z",
+      "2026-11-24T09:50:00.000Z",
       "2026-11-24T10:00:00.000Z",
     ],
   );
