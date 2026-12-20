@@ -11,7 +11,6 @@ this package.
 | `@ratel/brand/theme.css` | Tailwind v4 `@theme`: palette (`--color-*`), data-viz colors (`--color-ctx-*`), font stacks, `@font-face` rules | Tailwind apps; `@ratel/design-system/styles.css` imports it |
 | `@ratel/brand/tokens.css` | Raw `--ratel-*` variables on `:root` | Stylesheets without Tailwind |
 | `@ratel/brand/assets/*` | Fonts and logos | Copying into an app |
-| `@ratel/brand/fonts` | `SERVER_FONT_FILES`: the paths of Geist Regular and SemiBold (TTF) | A renderer on the server without system fonts (the Slack chart of an alert) |
 
 ```css
 @import "tailwindcss";
@@ -40,7 +39,7 @@ The same block gives light values to the brand colors that do not alias to a tok
 |---|---|---|
 | Geist, Geist Mono | from the `geist` npm package | body, display and code; the app sets `--font-geist-sans` and `--font-geist-mono` |
 | Geist Pixel Square | `assets/fonts/geist-pixel-square.woff2` | pixel accents |
-| Geist Regular, SemiBold | `assets/fonts/Geist-Regular.ttf`, `Geist-SemiBold.ttf` (from the `geist` package) | text of the images that the server draws (`fonts.mjs`) |
+| Geist Regular, SemiBold | `assets/fonts/Geist-Regular.ttf`, `Geist-SemiBold.ttf` (from the `geist` package) | text of the images that the server draws (the Slack chart of an alert, `web/src/lib/views/alerts/chart.ts`) |
 
 The `@font-face` rule loads `assets/fonts/` by relative URL, and the app's bundler emits the
 file as a static asset. Nothing to copy.

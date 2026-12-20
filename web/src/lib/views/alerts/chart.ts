@@ -1,4 +1,5 @@
-import { SERVER_FONT_FILES } from "@ratel/brand/fonts";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import type { MetricForm } from "@/lib/contracts/query";
 import { getLogger } from "@/lib/platform/logger";
@@ -39,6 +40,13 @@ const SERIES_TIMEOUT_MS = 3_000;
 /** Twice as dense as the scene, so the picture stays sharp on a dense screen. */
 const SCALE = 2;
 const TIMED_OUT = Symbol("timed out");
+/**
+ * Geist of `@ratel/brand`, from web/: the folder of `next dev`, of the tests and of the image's
+ * `server.js`. The build copies the files into the image (`outputFileTracingIncludes`).
+ */
+const FONT_FILES = ["Geist-Regular.ttf", "Geist-SemiBold.ttf"].map((file) =>
+  path.join(process.cwd(), "..", "packages", "brand", "assets", "fonts", file),
+);
 
 const logger = getLogger("alerts/chart");
 
@@ -92,11 +100,16 @@ export async function alertChartImage(
   }
 }
 
-/** An SVG as a PNG, with the bundled Geist: a server image has no system fonts. */
+/**
+ * An SVG as a PNG, with Geist: a server image has no system fonts. Throws without the font files,
+ * so a chart never goes out without its labels.
+ */
 export function renderChartPng(svg: string): Uint8Array {
+  const missing = FONT_FILES.find((file) => !existsSync(file));
+  if (missing) throw new Error(`no font file ${path.basename(missing)}`);
   const resvg = new Resvg(svg, {
     fitTo: { mode: "zoom", value: SCALE },
-    font: { loadSystemFonts: false, fontFiles: [...SERVER_FONT_FILES], defaultFontFamily: "Geist" },
+    font: { loadSystemFonts: false, fontFiles: FONT_FILES, defaultFontFamily: "Geist" },
   });
   return resvg.render().asPng();
 }
