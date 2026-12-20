@@ -410,11 +410,12 @@ test("a fire posts its text, then its chart, to a channel of the app; a recovery
       app.slack.received.map(({ path }) => path),
       [
         "/api/chat.postMessage",
+        "/api/conversations.info",
         "/api/files.getUploadURLExternal",
         "/api/files.completeUploadExternal",
       ],
     );
-    assert.deepEqual(app.slack.received[2].params, {
+    assert.deepEqual(app.slack.received[3].params, {
       files: JSON.stringify([{ id: "F0000001", title: CHART.title }]),
       channel_id: CHANNEL.channelId,
     });
@@ -471,7 +472,11 @@ test("no chart, a failed chart, a failed upload or no files:write: the text arri
     assert.deepEqual(paths(), ["/api/chat.postMessage"]);
     app.slack.uploadStatus = 500;
     assert.deepEqual(await send({}), sent);
-    assert.deepEqual(paths(), ["/api/chat.postMessage", "/api/files.getUploadURLExternal"]);
+    assert.deepEqual(paths(), [
+      "/api/chat.postMessage",
+      "/api/conversations.info",
+      "/api/files.getUploadURLExternal",
+    ]);
     app.slack.uploadStatus = 200;
     app.scopes = [...SLACK_BOT_SCOPES];
     assert.deepEqual(await send({}), sent);
@@ -483,8 +488,31 @@ test("no chart, a failed chart, a failed upload or no files:write: the text arri
     app.scopes = [...SLACK_BOT_SCOPES, ...SLACK_FILE_SCOPES];
     app.refuseFiles = true;
     assert.deepEqual(await send({}), sent);
-    assert.deepEqual(paths(), ["/api/chat.postMessage", "/api/files.getUploadURLExternal"]);
+    assert.deepEqual(paths(), [
+      "/api/chat.postMessage",
+      "/api/conversations.info",
+      "/api/files.getUploadURLExternal",
+    ]);
     assert.deepEqual(app.kept, []);
+  } finally {
+    app.slack.close();
+  }
+});
+
+test("a slow upload of the chart holds the message for its deadline at most", async () => {
+  const app = await appSlack();
+  try {
+    const answer = app.slack.answer;
+    // Slack never answers the upload URL request: the text is in, the chart hangs.
+    app.slack.answer = (request, response) => {
+      if (request.path !== "/api/files.getUploadURLExternal") answer(request, response);
+    };
+    const startedAt = Date.now();
+    assert.deepEqual(await app.notifier({ chartUploadMs: 100 }).send(NOTICE), {
+      sentTo: [CHANNEL.id],
+      error: null,
+    });
+    assert.ok(Date.now() - startedAt < 1_500, `${Date.now() - startedAt} ms`);
   } finally {
     app.slack.close();
   }
@@ -551,6 +579,8 @@ async function appSlack() {
   slackServer.answer = ({ path }, response) => {
     if (path === "/api/files.getUploadURLExternal" && app.refuseFiles)
       return response.end(JSON.stringify({ ok: false, error: "missing_scope" }));
+    if (path === "/api/conversations.info")
+      return response.end(JSON.stringify({ ok: true, channel: { is_member: true } }));
     response.end(
       JSON.stringify(
         path === "/api/files.getUploadURLExternal"

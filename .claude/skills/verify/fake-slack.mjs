@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
  * A local server in Slack's place for `verify.sh --slack-chart`. It answers chat.postMessage,
+ * conversations.info (a public channel the app is not in), conversations.join,
  * files.getUploadURLExternal, the upload URL and files.completeUploadExternal, logs each call as
  * one JSON line (the token is never written), and saves the uploaded bytes.
  *
@@ -33,6 +34,12 @@ createServer((request, response) => {
     const method = path.replace(/^\/api\//, "");
     record({ call: method, auth, params });
     const answers = {
+      // A public channel the app is not in: it joins it to share the file.
+      "conversations.info": {
+        ok: true,
+        channel: { id: params.channel, is_private: false, is_member: false },
+      },
+      "conversations.join": { ok: true, channel: { id: params.channel } },
       "chat.postMessage": { ok: true, channel: params.channel, ts: "1797800000.000100" },
       "files.getUploadURLExternal": {
         ok: true,

@@ -61,9 +61,10 @@ Rules:
 - A rule is evaluated each tick (60 seconds), about every 5 minutes for a window of a day.
 - The chart of a fire (Slack app channels only; a webhook and RQL text get the text only): its
   read waits 3 seconds at most, on the reserved alert path, by the start of a trace as the form's
-  chart. The text goes first; the chart follows once, in the channel, at best: no chart, a slow or
-  failed read, a failed render, an install without `files:write` (`missing_scope`, no call) or a
-  failed upload is a log line, and the message stays sent. A retry skips a channel that has the
+  chart. The text goes first; the chart follows once, in the channel, at best, and holds the
+  message 6 seconds at most (`CHART_UPLOAD_MS`): no chart, a slow or failed read, a failed render,
+  an install without `files:write` (`missing_scope`, no call), a channel the app cannot join
+  (`not_in_channel`), a slow or failed upload is a log line, and the message stays sent. A retry skips a channel that has the
   text, so it repeats neither. A chart's failure never sets the channel's `access_error`.
 - A message still pending after a day expires unsent (`failed`, with a log): a message that late says nothing of now.
 - A message is tried 4 times at most (the first and 3 more), one per tick. `sent_to` keeps a retry

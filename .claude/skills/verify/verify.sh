@@ -398,7 +398,7 @@ if [[ $SLACK_CHART == 1 ]]; then
     elif .call == "files.completeUploadExternal" then "  channel_id=\(.params.channel_id) files=\(.params.files)"
     else "  channel=\(.params.channel)" end)' "$OUT/slack-calls.jsonl"
   CALLS=$(jq -r '.call' "$OUT/slack-calls.jsonl" | paste -sd, -)
-  [[ $CALLS == "chat.postMessage,files.getUploadURLExternal,upload,files.completeUploadExternal" ]] ||
+  [[ $CALLS == "chat.postMessage,conversations.info,conversations.join,files.getUploadURLExternal,upload,files.completeUploadExternal" ]] ||
     fail "Slack calls out of order: $CALLS"
   [[ $(jq -r 'select(.call == "files.completeUploadExternal") | .params.channel_id' "$OUT/slack-calls.jsonl") == C0VERIFY01 ]] ||
     fail "the chart was not shared in the alert's channel"

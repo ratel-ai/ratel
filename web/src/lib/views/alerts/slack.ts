@@ -26,7 +26,15 @@ export interface SlackDeps extends PostDeps {
   baseUrl: string;
   /** The chart of a fired rule of the form, or null. */
   chart(notice: AlertNotice): Promise<AlertChartImage | null>;
+  /** The longest wait for a chart's upload, after its text: `CHART_UPLOAD_MS` by default. */
+  chartUploadMs?: number;
 }
+
+/**
+ * A chart's upload holds its message this long at most: the text is in Slack, and its `sent_to`
+ * is written only when the send ends.
+ */
+const CHART_UPLOAD_MS = 6_000;
 
 const logger = getLogger("alerts/slack");
 
@@ -68,7 +76,7 @@ export function slackNotifier(deps?: SlackDeps): AlertNotifier {
           }
           sentTo.push(destination.id);
           if (destination.kind === "slack_channel")
-            await postChart(destination, await chart, notice, all);
+            await postChart(destination, await chart, notice, all, all.chartUploadMs);
         }),
       );
       return { sentTo, error: errors.length > 0 ? errors.join(" ") : null };
@@ -96,16 +104,25 @@ async function postChart(
   image: AlertChartImage | null,
   notice: AlertNotice,
   deps: PostDeps,
+  timeoutMs: number = CHART_UPLOAD_MS,
 ): Promise<void> {
   if (!image) return;
+  const { png, filename, title, altText } = image;
+  const file = { bytes: png, filename, title, altText };
+  let timer: NodeJS.Timeout | undefined;
   let code: string | null;
   try {
-    const { png, filename, title, altText } = image;
-    const file = { bytes: png, filename, title, altText };
-    const result = await uploadToChannel(destination, file, deps.workspace);
+    const result = await Promise.race([
+      uploadToChannel(destination, file, deps.workspace),
+      new Promise<{ ok: false; code: string }>((resolve) => {
+        timer = setTimeout(() => resolve({ ok: false, code: "timeout" }), timeoutMs);
+      }),
+    ]);
     code = result.ok ? null : result.code;
   } catch (error) {
     code = error instanceof Error ? error.name : "unknown";
+  } finally {
+    clearTimeout(timer);
   }
   if (code !== null)
     logger.warn(

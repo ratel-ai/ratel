@@ -57,13 +57,14 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   (`slack-text.mts`: the real delivery with a notifier that keeps the text; no Slack is called)
   and checks that both link the incident first, and takes `incident-page-resolved.png`.
 - `--slack-chart`: the Slack chart of an alert. Before step 5, `fake-slack.mjs` starts a local
-  server in Slack's place (`SLACK_URL`; it answers `chat.postMessage`, `files.getUploadURLExternal`,
-  the upload URL and `files.completeUploadExternal`), and `seed-slack-alert.mts` seeds a Slack
+  server in Slack's place (`SLACK_URL`; it answers `chat.postMessage`, `conversations.info` (a
+  public channel the app is not in), `conversations.join`, `files.getUploadURLExternal`, the upload
+  URL and `files.completeUploadExternal`), and `seed-slack-alert.mts` seeds a Slack
   connection of the local organization (a fake token, `files:write` granted), the channel
   `C0VERIFY01` and the rule "Slow answers" (latency p95 above 1 s over 1 day), which fires on its
   first tick. The run sets a throwaway `RATEL_SECRET_KEY`. After step 6, the script waits for the
-  app's drain tick and checks the calls in order: the text, the upload URL, the bytes, then the
-  share with `channel_id` `C0VERIFY01`. Proof: `slack-chart.png` (the uploaded PNG) and
+  app's drain tick and checks the calls in order: the text, the channel check and the join, the
+  upload URL, the bytes, then the share with `channel_id` `C0VERIFY01`. Proof: `slack-chart.png` (the uploaded PNG) and
   `slack-calls.jsonl` (each call, the token never written). With `--turns 1500` the last day has
   enough traces for a line.
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.

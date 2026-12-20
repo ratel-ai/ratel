@@ -18,7 +18,7 @@ All are keyed on the organization id, with no foreign key: the core has no organ
 | File | Holds |
 |---|---|
 | `types.ts`, `errors.ts` | what a page may know, and Slack's codes as a person reads them; safe for the browser |
-| `app.ts` | the app to install and its signing secret (the edition's `slackApp` port, else the saved one), the required scopes (`SLACK_BOT_SCOPES`), the optional DM scopes (`SLACK_DM_SCOPES`), the optional file scope (`SLACK_FILE_SCOPES`, `files:write`), the manifest link, the consent link and the Sign in with Slack link. The bot scopes include `im:history` for the DMs to the bot; the manifest also has the user scope `openid`, interactivity, the `message.im` event subscription and the messages tab; `slackAgentAppSetup`, the same settings for an app that exists already (below) |
+| `app.ts` | the app to install and its signing secret (the edition's `slackApp` port, else the saved one), the required scopes (`SLACK_BOT_SCOPES`), the optional DM scopes (`SLACK_DM_SCOPES`), the optional file scopes (`SLACK_FILE_SCOPES`: `files:write`, `channels:join`), the manifest link, the consent link and the Sign in with Slack link. The bot scopes include `im:history` for the DMs to the bot; the manifest also has the user scope `openid`, interactivity, the `message.im` event subscription and the messages tab; `slackAgentAppSetup`, the same settings for an app that exists already (below) |
 | `app-actions.ts` | `changeSlackApp`: save and remove, for organization admins |
 | `install.ts`, `state.ts` | Add to Slack and the callback; the state is sealed, for one person, for 10 minutes. `returnTo=onboarding` on the start route brings the person back to the onboarding flow's Slack step (`installLanding`), else to the project's Notifications page |
 | `signature.ts` | `verifySlackRequest`: the signature and the timestamp of a request from Slack, against the signing secret of each organization that connected its workspace; the team comes from a form, an interaction's payload or an Events API JSON body |
@@ -45,12 +45,16 @@ Rules:
 - A token that Slack refuses, or that cannot be opened, is a lost connection.
 - `chat:write.public` reaches the workspace's public channels. Any other channel needs an invite.
 - The consent and the manifest ask for `SLACK_BOT_SCOPES`, `SLACK_DM_SCOPES` (`users:read`,
-  `users:read.email`) and `SLACK_FILE_SCOPES` (`files:write`). An install needs only
+  `users:read.email`) and `SLACK_FILE_SCOPES` (`files:write`, `channels:join`). An install needs only
   `SLACK_BOT_SCOPES`; the scopes Slack granted are kept.
-- A file (the chart of an alert): `files.getUploadURLExternal` (name, length, alt text), the bytes
-  to the upload URL (https only, no token), then `files.completeUploadExternal` with `channel_id`.
-  Without `files:write` in the granted scopes (an older connection keeps none) it is
-  `missing_scope` and Slack is not called: connect again (Add to Slack) to get the charts.
+- A file (the chart of an alert) needs the app in the channel, where `chat:write.public` posts a
+  text without it: `conversations.info`, and `conversations.join` for a public channel it is not in
+  (`channels:join`; else, and for a private one, `not_in_channel` and no upload). Then
+  `files.getUploadURLExternal` (name, length, alt text), the bytes to the upload URL (https only,
+  no token), and `files.completeUploadExternal` with `channel_id`. Without `files:write` in the
+  granted scopes (an older connection keeps none) it is `missing_scope` and Slack is not called. A
+  live connection is never replaced: to get the new scopes, disconnect, then Add to Slack (the
+  alert channels stay).
 - A direct message: `users.lookupByEmail` finds the person by email (`users:read.email`), then
   `chat.postMessage` posts to their user id (`chat:write` only, no `im:write`). Without the DM
   scopes (an older connection keeps none) it is `no_scope`: connect again. An email that no member

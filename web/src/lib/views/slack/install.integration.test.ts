@@ -442,8 +442,9 @@ test("the create-app link has the scopes, the optional DM and file scopes, this 
         "users:read",
         "users:read.email",
         "files:write",
+        "channels:join",
       ],
-      bot_optional: ["users:read", "users:read.email", "files:write"],
+      bot_optional: ["users:read", "users:read.email", "files:write", "channels:join"],
       user: ["openid"],
     },
   });

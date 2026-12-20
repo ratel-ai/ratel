@@ -25,10 +25,12 @@ export const SLACK_BOT_SCOPES = [
 export const SLACK_DM_SCOPES = ["users:read", "users:read.email"] as const;
 
 /**
- * Optional: upload a file (`files.getUploadURLExternal`, `files.completeUploadExternal`), the chart
- * of an alert. An install without it still connects: its alerts go as text only.
+ * Optional: upload a file (`files:write`: `files.getUploadURLExternal`,
+ * `files.completeUploadExternal`), the chart of an alert, and join a public channel to share it
+ * there (`channels:join`): a file needs the app in the channel, where `chat:write.public` posts a
+ * text without it. An install without them still connects: its alerts go as text only.
  */
-export const SLACK_FILE_SCOPES = ["files:write"] as const;
+export const SLACK_FILE_SCOPES = ["files:write", "channels:join"] as const;
 
 /** What the consent and the manifest ask for: the required scopes, then the optional ones. */
 export const SLACK_REQUESTED_SCOPES: readonly string[] = [
