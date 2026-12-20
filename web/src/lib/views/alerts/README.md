@@ -20,7 +20,7 @@ without dimensions), an operator, a threshold and a window. Core-owned.
 | `store.ts` | the reads and writes of rules and their history; `deleteAlertRule` resolves the rule's open incident (`rule_deleted`) in its transaction; `pruneAlertEvents`: the retention; `listAlertingRules`: the rules that alert now, for the Overview; `listAddedAlertRules`: the rules added lately that do not, which the setup Overview keeps in view |
 | `evaluate.ts` | `evaluateAlerts`: the due rules under an advisory lock, one transaction each, one rule of each project in turn, and at most `PROJECT_TIME_BUDGET_MS` (5 s) of a tick for one project's rules. Every rule reads its RQL value before its transaction, on the alert path; a refusal sets `last_error` (failing: no state change, no message) and the next read clears it. In the rule's transaction, a fire opens an incident, a recovery resolves it, and a value while it is open may be its peak (`../incidents`) |
 | `deliver.ts` | `deliverAlerts`: claims and sends the pending messages; each notice names the incident its fire opened or its recovery resolved (`incidentId`, by the event ids the incident keeps) |
-| `notifier.ts` | the `AlertNotifier` port, with `memoryNotifier` for tests |
+| `notifier.ts` | the `AlertNotifier` port, with `memoryNotifier` for tests; a send's outcome may carry a `followUp`, run after the record |
 | `actions.ts` | `changeAlert`: one change by a person, after membership and a support-session check |
 | `destinations.ts` | the reads and writes of destinations; only `webhookOf` opens a URL |
 | `draft-actions.ts` | `draftAlert`: one alert drafted from a sentence, or from a description of the agent, on the project agent's model (`alert_draft`), under the limits of Ask in words (`views/ask/agent-draft.ts`); it saves nothing |
@@ -61,10 +61,12 @@ Rules:
 - A rule is evaluated each tick (60 seconds), about every 5 minutes for a window of a day.
 - The chart of a fire (Slack app channels only; a webhook and RQL text get the text only): its
   read waits 3 seconds at most, on the reserved alert path, by the start of a trace as the form's
-  chart. The text goes first; the chart follows once, in the channel, at best, and holds the
-  message 6 seconds at most (`CHART_UPLOAD_MS`): no chart, a slow or failed read, a failed render,
-  an install without `files:write` (`missing_scope`, no call), a channel the app cannot join
-  (`not_in_channel`), a slow or failed upload is a log line, and the message stays sent. A retry skips a channel that has the
+  chart. The text goes first. The chart is the send's follow-up (`NoticeOutcome.followUp`), which
+  `deliverAlerts` runs after it kept `sent_to`: a process that dies during it never repeats the
+  text. It goes once, at best, and holds the delivery 6 seconds at most for each channel
+  (`CHART_UPLOAD_MS`): no chart, a slow or failed read, a failed render, an install without
+  `files:write` (`missing_scope`, no call), a channel the app cannot join (`not_in_channel`), a slow
+  or failed upload is a log line, and the message stays sent. A retry skips a channel that has the
   text, so it repeats neither. A chart's failure never sets the channel's `access_error`.
 - A message still pending after a day expires unsent (`failed`, with a log): a message that late says nothing of now.
 - A message is tried 4 times at most (the first and 3 more), one per tick. `sent_to` keeps a retry
