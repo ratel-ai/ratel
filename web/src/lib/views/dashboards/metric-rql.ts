@@ -301,7 +301,7 @@ function propertyAlias(property: string, taken: ReadonlySet<string>): string {
 }
 
 /** The filter as RQL conditions on the trace columns of the table. */
-function filterConditions(filter: TraceFilter, table: Exclude<Table, "prompts">): string[] {
+export function filterConditions(filter: TraceFilter, table: Exclude<Table, "prompts">): string[] {
   // The scores table copies the trace's columns: its own names for the ones a score also has.
   const column =
     table === "traces"

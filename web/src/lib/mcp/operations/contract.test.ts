@@ -273,6 +273,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["change_attribute_mapping", true],
   ["list_alerts", false],
   ["get_alert", false],
+  ["get_alert_traces", false],
   ["list_incidents", false],
   ["get_incident", false],
   ["change_alert", true],

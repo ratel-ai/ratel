@@ -27,8 +27,16 @@ import {
   sealedDestination,
 } from "@/lib/views/alerts/destinations";
 import { conditionText, measuredText, STATE_LABELS, unitOf } from "@/lib/views/alerts/format";
-import { alertHref, alertsHref, alertTracesHref } from "@/lib/views/alerts/links";
+import {
+  alertExploreHref,
+  alertHref,
+  alertMatchingRange,
+  alertMatchingRql,
+  alertsHref,
+  alertTracesHref,
+} from "@/lib/views/alerts/links";
 import * as store from "@/lib/views/alerts/store";
+import { alertTraceCheck } from "@/lib/views/alerts/trace-check";
 import {
   ALERT_OPERATORS,
   ALERT_WINDOWS,
@@ -156,10 +164,67 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               delivery: event.delivery,
               sentTo: event.sentTo.map(nameOf),
               error: event.error ? tracker.text(event.error, 300) : null,
+              /** A fire's matching traces: the traces of its window that fail the check. */
+              tracesHref:
+                event.notice === "fire"
+                  ? alertTracesHref(projectId, { ...event, query: rule.query, kind: "fire" })
+                  : null,
             })),
           },
           truncated: tracker.value,
-          hint: "change_alert changes it; query_monitoring reads the same query over any window.",
+          hint: "change_alert changes it; query_monitoring reads the same query over any window; get_alert_traces lists the traces that fail its check.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_alert_traces",
+      domain: "improvement",
+      title: "Get an alert's matching traces",
+      description:
+        "The traces of an alert's window that fail its per-trace check, as the alert page links them: failed traces for an error rate, traces at or over the threshold for latency, first token, average cost or tokens, a scorer's failing results, else every trace. Gives the Traces and Explore links and the RQL text for run_rql.",
+      keywords: [
+        "matching traces",
+        "which traces fired the alert",
+        "alert traces",
+        "failing traces",
+      ],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        alertId: alertIdParam,
+        at: z
+          .string()
+          .datetime({ offset: true })
+          .optional()
+          .describe("When the window ends, such as a fire's `at` from get_alert. Default: now."),
+      }),
+      async execute(ctx, params) {
+        const { projectId } = ctx;
+        const rule = await store.getAlertRule(projectId, params.alertId, deps.db());
+        if (!rule) throw notFound("alert");
+        const at = params.at ? new Date(params.at) : new Date();
+        const shown = { ...rule, at };
+        const check = alertTraceCheck(shown);
+        if (!check)
+          return {
+            data: {
+              summary: `${rule.name}: ${rule.problem ?? "its stored query needs attention."}`,
+            },
+            hint: "change_alert with a new query fixes it.",
+          };
+        const { from: since, to: until } = alertMatchingRange(shown);
+        return {
+          data: {
+            summary: `${rule.name} at ${until}: ${check.said}, ${since} to ${until}.`,
+            check: check.said,
+            since,
+            until,
+            tracesHref: alertTracesHref(projectId, shown),
+            exploreHref: alertExploreHref(projectId, shown),
+            rql: alertMatchingRql(shown),
+          },
+          hint: "run_rql runs the rql text with this since and until; get_trace opens one trace.",
         };
       },
     }),
