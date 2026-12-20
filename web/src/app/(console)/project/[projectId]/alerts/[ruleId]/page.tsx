@@ -69,13 +69,14 @@ async function AlertPageContent({ params }: AlertPageProps) {
       alert={{ ...shown, stateChangedAt: stateChangedAt?.toISOString() ?? null }}
       events={events.map((event) => ({ ...event, at: event.at.toISOString() }))}
       incidents={incidents.map(
-        ({ id, openedAt, resolvedAt, resolution, fireValue, peakValue }) => ({
+        ({ id, openedAt, resolvedAt, resolution, fireValue, peakValue, operator }) => ({
           id,
           openedAt: openedAt.toISOString(),
           resolvedAt: resolvedAt?.toISOString() ?? null,
           resolution,
           fireValue,
           peakValue,
+          operator,
         }),
       )}
       changes={

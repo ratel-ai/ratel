@@ -36,7 +36,7 @@ export type AlertEventItem = Omit<AlertEvent, "at"> & { at: string };
 /** One incident of the rule, as the page lists it. */
 export type AlertIncidentItem = Pick<
   AlertIncident,
-  "id" | "resolution" | "fireValue" | "peakValue"
+  "id" | "resolution" | "fireValue" | "peakValue" | "operator"
 > & { openedAt: string; resolvedAt: string | null };
 
 /**
@@ -252,7 +252,7 @@ function OpenIncident({
         </Link>
       }
     >
-      {`It fired at ${measuredText(open.fireValue, unit)}; the ${alert.operator === "above" ? "highest" : "lowest"} value since is ${measuredText(open.peakValue, unit)}.`}
+      {`It fired at ${measuredText(open.fireValue, unit)}; the ${open.operator === "above" ? "highest" : "lowest"} value since is ${measuredText(open.peakValue, unit)}.`}
     </Callout>
   );
 }
@@ -310,7 +310,7 @@ function Incidents({
     },
     {
       id: "peak",
-      header: alert.operator === "above" ? "Peak" : "Lowest",
+      header: "Peak",
       align: "right",
       width: "6rem",
       cell: (row) => measuredText(row.peakValue, unit),

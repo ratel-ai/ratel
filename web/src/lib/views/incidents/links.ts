@@ -7,11 +7,13 @@ import {
   alertMatchingRql,
   alertTracesHref,
   incidentHref,
+  tracesSince,
 } from "@/lib/views/alerts/links";
 import { type DashboardRange, dashboardHref, EXACT_RANGE } from "@/lib/views/dashboards/links";
 import { formQuery } from "@/lib/views/dashboards/metric-rql";
 import { explorePanelHref } from "@/lib/views/explore/links";
 import type { AlertIncident } from "@/lib/views/incidents/types";
+import { incidentChartRange } from "@/lib/views/incidents/view";
 
 /**
  * The addresses of an incident's page: its rule, its traces, its matching traces, the rule's
@@ -54,8 +56,9 @@ export interface IncidentLinks {
 }
 
 /**
- * The incident's window: one rule window before it opened, as the value that fired read it, to
- * its resolution, or to now while it is open.
+ * The incident's window: from where the traces of its fire start (`tracesSince`: one window before
+ * the rule's window, an hour at most, so a slow trace that fired it is there) to its resolution, or
+ * to now while it is open.
  */
 export function incidentWindow(
   {
@@ -65,8 +68,11 @@ export function incidentWindow(
   }: Pick<AlertIncident, "openedAt" | "resolvedAt" | "windowMinutes">,
   now: Date,
 ): DashboardRange {
-  const from = new Date(openedAt.getTime() - windowMinutes * 60_000);
-  return { preset: EXACT_RANGE, from: from.toISOString(), to: (resolvedAt ?? now).toISOString() };
+  return {
+    preset: EXACT_RANGE,
+    from: tracesSince(windowMinutes, openedAt).toISOString(),
+    to: (resolvedAt ?? now).toISOString(),
+  };
 }
 
 /** The links of an incident's page, each over the incident's window. */
@@ -86,7 +92,7 @@ export function incidentLinks(incident: IncidentLinked, now: Date): IncidentLink
     matchingExplore: alertExploreHref(projectId, fire),
     matchingRql: alertMatchingRql(fire),
     check: alertMatchingCheck(fire)?.said ?? null,
-    explore: ruleExploreHref(incident, range),
+    explore: ruleExploreHref(incident, range, now),
   };
 }
 
@@ -102,10 +108,14 @@ export function incidentDashboardHref(
 }
 
 /**
- * The rule's measure in Explore: a line by the hour (by the day when the measure has no hours) of
+ * The rule's measure in Explore: a line by the bucket of the page's chart (`incidentChartRange`) of
  * a metric rule; the number of Custom RQL text. Null: the stored query is malformed.
  */
-function ruleExploreHref(incident: IncidentLinked, range: DashboardRange): string | null {
+function ruleExploreHref(
+  incident: IncidentLinked,
+  range: DashboardRange,
+  now: Date,
+): string | null {
   const { query } = incident;
   if (!query) return null;
   const view = { filters: {}, range };
@@ -115,8 +125,11 @@ function ruleExploreHref(incident: IncidentLinked, range: DashboardRange): strin
       { title: incident.ruleName, query, chart: "number" },
       view,
     );
-  const hourly = getMetric(query.form.measures[0].measure)?.buckets.includes("hour");
-  const bucket = hourly ? ("hour" as const) : ("day" as const);
+  const finest = getMetric(query.form.measures[0].measure)?.buckets.includes("hour")
+    ? "hour"
+    : "day";
+  // By the bucket of the page's chart: by the day past 5 days.
+  const { bucket } = incidentChartRange(incident, finest, now);
   const series = { ...query.form, bucket };
   return explorePanelHref(
     incident.projectId,

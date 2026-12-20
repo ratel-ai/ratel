@@ -428,8 +428,11 @@ if [[ $ALERTS == 1 ]]; then
 fi
 
 if [[ $INCIDENT == 1 ]]; then
-  # RTL-2426: the open incident on the alert page, its page, and the rule's measure in Explore.
+  # RTL-2426: the open incident on the alert page, its page, and the rule's measure in Explore. The
+  # click path is recorded when ffmpeg is there (`incident-click-path.mp4`).
   ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/alerts/$INCIDENT_ALERT_ID" >/dev/null || fail "open the alert"
+  RECORDING=0
+  command -v ffmpeg >/dev/null && ab record start "$OUT/incident-click-path.mp4" --cursor >/dev/null 2>&1 && RECORDING=1
   ab wait --text "Incident open since" >/dev/null || fail "the alert page shows no open incident"
   ab wait --load networkidle >/dev/null || true
   ab screenshot "$OUT/incident-alert-banner.png" >/dev/null || fail "alert banner screenshot"
@@ -448,6 +451,7 @@ if [[ $INCIDENT == 1 ]]; then
   ab wait --text "Verify: slow turns" >/dev/null || fail "Explore shows no panel of the rule"
   ab wait --load networkidle >/dev/null || true
   ab screenshot "$OUT/incident-explore.png" >/dev/null || fail "Explore screenshot"
+  [[ $RECORDING == 1 ]] && { ab record stop >/dev/null || fail "stop the recording"; }
   ok "Open in Explore: the rule's measure over the incident's window -> $OUT/incident-explore.png"
 fi
 
@@ -529,6 +533,8 @@ if [[ $INCIDENT == 1 ]]; then
   ok "its recovery resolves it"
   # The app's drain may send the messages again first: then the next try has them.
   for _ in 1 2 3; do
+    psql_at "update alert_events set delivery = 'pending', attempts = 0, claimed_at = null
+      where rule_id = '$INCIDENT_ALERT_ID' and notice is not null" >/dev/null
     (cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/slack-text.mts" "$INCIDENT_ALERT_ID" "http://localhost:$WEB_PORT") \
       >"$OUT/slack-text.txt" 2>>"$OUT/slack-text.log" || fail "slack text (see $OUT/slack-text.log)"
     grep -q "Recovered" "$OUT/slack-text.txt" && break

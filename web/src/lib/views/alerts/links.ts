@@ -119,9 +119,20 @@ export function alertMatchingCheck(rule: AlertTracesRule): AlertTraceCheck | nul
 /** The rule's `range`, else one window before the rule's window (an hour at most), to the time. */
 export function alertMatchingRange({ windowMinutes, at, range }: AlertTracesRule): DashboardRange {
   if (range) return range;
+  return {
+    preset: EXACT_RANGE,
+    from: tracesSince(windowMinutes, at).toISOString(),
+    to: at.toISOString(),
+  };
+}
+
+/**
+ * Where the traces a rule read at a time start: one window before its window, an hour at most.
+ * The alert counts a trace when it is known, after it ends; the Traces page lists it by its start.
+ */
+export function tracesSince(windowMinutes: number, at: Date): Date {
   const windowMs = windowMinutes * 60_000;
-  const from = new Date(at.getTime() - windowMs - Math.min(windowMs, MAX_EARLIER_MS));
-  return { preset: EXACT_RANGE, from: from.toISOString(), to: at.toISOString() };
+  return new Date(at.getTime() - windowMs - Math.min(windowMs, MAX_EARLIER_MS));
 }
 
 /** The parameter's value while the query is in the fragment, which no request carries. */

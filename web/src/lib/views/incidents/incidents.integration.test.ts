@@ -165,7 +165,7 @@ test("a fire opens one incident with the condition of the fire; the peak follows
   );
   assert.deepEqual(page.window, {
     preset: "exact",
-    from: minute(-4).toISOString(),
+    from: minute(-9).toISOString(),
     to: minute(9).toISOString(),
   });
   assert.equal(page.links.alert, `/project/${PROJECT}/alerts/${id}`);

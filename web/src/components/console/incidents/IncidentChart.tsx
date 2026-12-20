@@ -22,6 +22,14 @@ export function IncidentChart({
   chart: IncidentChartData | null;
 }) {
   const form = incident.query?.form;
+  if (!incident.query)
+    return (
+      <EmptyState
+        icon={ChartColumn}
+        title="No chart for this rule"
+        description="The rule's stored query needs attention: it cannot be read."
+      />
+    );
   if (!chart || !form)
     return (
       <EmptyState

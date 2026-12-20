@@ -1,11 +1,5 @@
-import type { getDb } from "@/lib/platform/db/client";
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
-import {
-  type MetricResult,
-  QueryError,
-  runQuery,
-  type SqlResult,
-} from "@/lib/synthesis/metrics/query";
+import { type MetricResult, runQuery, type SqlResult } from "@/lib/synthesis/metrics/query";
 import { RQL_ONLY } from "@/lib/views/alerts/preview";
 import type { DashboardRange } from "@/lib/views/dashboards/links";
 import { formQuery } from "@/lib/views/dashboards/metric-rql";
@@ -74,8 +68,8 @@ export async function readIncident(
 
 /**
  * The rule's measure around the incident (`incidentChartRange`), read through RQL as the text of
- * its selection by bucket, as the alert's preview reads it. Null: a rule of Custom RQL text, a
- * malformed query, or RQL refused the read.
+ * its selection by bucket, as the alert's preview reads it. Null: a rule of Custom RQL text or a
+ * malformed query, which has no chart. A refused read throws, so the page can say it failed.
  */
 export async function loadIncidentChart(
   incident: Pick<AlertIncident, "projectId" | "query" | "openedAt" | "resolvedAt">,
@@ -86,23 +80,19 @@ export async function loadIncidentChart(
   const finest = getMetric(form.measures[0].measure)?.buckets.includes("hour") ? "hour" : "day";
   const { since, until, bucket } = incidentChartRange(incident, finest, now);
   const series = { ...form, bucket };
-  try {
-    const result = await runQuery(
-      incident.projectId,
-      formQuery(series, "line", bucket),
-      { since, until },
-      RQL_ONLY,
-    );
-    return { result: formAsMetric(result, series, "line", { since, until }), since, until };
-  } catch (error) {
-    if (error instanceof QueryError) return null;
-    throw error;
-  }
+  const result = await runQuery(
+    incident.projectId,
+    formQuery(series, "line", bucket),
+    { since, until },
+    RQL_ONLY,
+  );
+  return { result: formAsMetric(result, series, "line", { since, until }), since, until };
 }
 
 /**
  * The matching traces of the incident: the rows of `links.matchingRql` over its window, newest
- * first, at most 100. Null: no check says the rule, or RQL refused the read.
+ * first, at most 100. Null: the stored query is malformed, so no check says the rule. A refused
+ * read throws, so the page can say it failed.
  */
 export async function loadIncidentMatches(
   page: Pick<IncidentPage, "incident" | "links" | "window">,
@@ -111,15 +101,5 @@ export async function loadIncidentMatches(
   if (!text) return null;
   const since = new Date(page.window.from);
   const until = new Date(page.window.to);
-  try {
-    return await runQuery(
-      page.incident.projectId,
-      sqlWidgetQuery(text),
-      { since, until },
-      RQL_ONLY,
-    );
-  } catch (error) {
-    if (error instanceof QueryError) return null;
-    throw error;
-  }
+  return runQuery(page.incident.projectId, sqlWidgetQuery(text), { since, until }, RQL_ONLY);
 }

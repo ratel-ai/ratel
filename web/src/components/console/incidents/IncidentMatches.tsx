@@ -5,7 +5,10 @@ import { ListFilter } from "lucide-react";
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
 import { RqlTable } from "../dashboards/RqlTable";
 
-/** The matching traces of the incident as the Traces list shows them, newest first, 100 at most. */
+/**
+ * The matching traces of the incident as the Traces list shows them, newest first, 100 at most.
+ * Null `result`: the stored query is malformed, so no check says the rule.
+ */
 export function IncidentMatches({
   projectId,
   result,
@@ -13,7 +16,15 @@ export function IncidentMatches({
   projectId: string;
   result: SqlResult | null;
 }) {
-  if (!result || result.rows.length === 0)
+  if (!result)
+    return (
+      <EmptyState
+        icon={ListFilter}
+        title="No check for this rule"
+        description="The rule's stored query needs attention: no trace can be checked."
+      />
+    );
+  if (result.rows.length === 0)
     return (
       <EmptyState
         icon={ListFilter}

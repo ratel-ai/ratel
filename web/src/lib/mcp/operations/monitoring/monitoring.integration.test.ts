@@ -543,7 +543,7 @@ test("an alert pins dashboards; its incidents are listed open first and read wit
   assert.equal(read.incident.condition, "Error rate is above 5% over 15 minutes");
   assert.equal(read.incident.ruleId, alertId);
   assert.equal(read.incident.href, `/project/${PROJECT}/alerts/incidents/${openId}`);
-  assert.equal(read.incident.since, new Date(NOW.getTime() - 15 * 60_000).toISOString());
+  assert.equal(read.incident.since, new Date(NOW.getTime() - 30 * 60_000).toISOString());
   assert.match(read.incident.tracesHref ?? "", /\/traces\/turns\?/);
   assert.match(read.incident.matchingTracesHref ?? "", /status=failed/);
   assert.match(read.incident.exploreHref ?? "", /\/explore\?/);

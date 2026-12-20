@@ -1,13 +1,12 @@
 /**
- * Prints the Slack text of a rule's fire and recovery messages, as the delivery builds them: it
- * sets the rule's sent messages pending again, runs the real delivery (`deliverAlerts`) with a
+ * Prints the Slack text of a rule's fire and recovery messages, as the delivery builds them. After
+ * `verify.sh` sets the rule's sent messages pending again, it runs the real delivery (`deliverAlerts`) with a
  * notifier that keeps the text instead of posting it, and prints each text. So the text has the
  * incident link the delivery reads from `alert_events`. No Slack is called. Refuses a database
  * that is not on this machine.
  *
  *   cd web && pnpm exec tsx ../.claude/skills/verify/slack-text.mts <rule-id> <base-url>
  */
-import { sql } from "drizzle-orm";
 import { assertLocalDatabase } from "@/lib/console/seed/local-database";
 import { getDb } from "@/lib/platform/db/client";
 import { deliverAlerts } from "@/lib/views/alerts/deliver";
@@ -19,9 +18,6 @@ async function main(): Promise<void> {
   const [ruleId, baseUrl] = process.argv.slice(2);
   if (!ruleId || !baseUrl) throw new Error("usage: slack-text.mts <rule-id> <base-url>");
   const db = getDb();
-  await db.execute(sql`
-    update alert_events set delivery = 'pending', attempts = 0, claimed_at = null
-    where rule_id = ${ruleId} and notice is not null`);
   const texts: string[] = [];
   const keeper: AlertNotifier = {
     async send(notice) {
