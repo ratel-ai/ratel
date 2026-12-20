@@ -6,6 +6,10 @@
   "type": "module",
   "license": "Apache-2.0",
   "exports": {
+    "./fonts": {
+      "types": "./fonts.d.ts",
+      "default": "./fonts.mjs"
+    },
     "./tokens.css": "./src/tokens.css",
     "./theme.css": "./src/theme.css",
     "./assets/*": "./assets/*"

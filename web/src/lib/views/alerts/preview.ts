@@ -1,9 +1,11 @@
+import type { MetricForm } from "@/lib/contracts/query";
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { type MetricResult, QueryError, runQuery } from "@/lib/synthesis/metrics/query";
+import type { ChartFrame, ChartPoint } from "@/lib/views/alerts/chart-scene";
 import { evaluationWindow } from "@/lib/views/alerts/domain";
 import { measureSqlValue } from "@/lib/views/alerts/sql-value";
 import type { AlertQuery, AlertWindow } from "@/lib/views/alerts/types";
-import { formQuery } from "@/lib/views/dashboards/metric-rql";
+import { formQuery, metricAsRql } from "@/lib/views/dashboards/metric-rql";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 // Kind sql runs through the seam this module registers.
 import "@/lib/synthesis/rql/query";
@@ -54,6 +56,42 @@ export async function loadAlertPreview(
       RQL_ONLY,
     );
     return formAsMetric(result, series, "line", window);
+  } catch (error) {
+    if (error instanceof QueryError) return null;
+    throw error;
+  }
+}
+
+/**
+ * The buckets of a rule of the form, of `frame.stepMinutes` each, from `frame.readSince` to the
+ * fire, by their start: the chart of its Slack message. It reads on the reserved alert path, as the
+ * evaluator does (its gate and its timeout), by the start of a trace, as the form's chart does. Null
+ * when RQL refused it.
+ */
+export async function loadAlertSeries(
+  projectId: string,
+  form: MetricForm,
+  frame: ChartFrame,
+): Promise<ChartPoint[] | null> {
+  const query = {
+    ...formQuery(form, "line", "hour"),
+    text: metricAsRql(form, "line", "hour", { stepMinutes: frame.stepMinutes }),
+  };
+  try {
+    const { columns, rows } = await runQuery(
+      projectId,
+      query,
+      { since: frame.readSince, until: frame.until, purpose: "alert" },
+      RQL_ONLY,
+    );
+    const at = columns.findIndex(({ name }) => name === "bucket");
+    const value = columns.findIndex(({ name }) => name === "value");
+    if (at === -1 || value === -1) return null;
+    return rows.flatMap((row) => {
+      const start = Date.parse(String(row[at]));
+      if (Number.isNaN(start)) return [];
+      return { at: new Date(start), value: typeof row[value] === "number" ? row[value] : null };
+    });
   } catch (error) {
     if (error instanceof QueryError) return null;
     throw error;

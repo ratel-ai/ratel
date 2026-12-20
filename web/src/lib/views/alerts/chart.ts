@@ -1,0 +1,119 @@
+import { SERVER_FONT_FILES } from "@ratel/brand/fonts";
+import { Resvg } from "@resvg/resvg-js";
+import type { MetricForm } from "@/lib/contracts/query";
+import { getLogger } from "@/lib/platform/logger";
+import {
+  type ChartFrame,
+  type ChartPoint,
+  chartFrame,
+  chartPoints,
+  chartScene,
+  sceneSvg,
+  spanText,
+} from "@/lib/views/alerts/chart-scene";
+import { measuredText, unitOf } from "@/lib/views/alerts/format";
+import type { AlertNotice } from "@/lib/views/alerts/notifier";
+import { loadAlertSeries } from "@/lib/views/alerts/preview";
+import { queryName } from "@/lib/views/dashboards/widget";
+
+/** The picture of a fired rule's metric, as a file for Slack. */
+export interface AlertChartImage {
+  png: Uint8Array;
+  filename: string;
+  /** The file's title in Slack. */
+  title: string;
+  /** What a screen reader says of the picture. */
+  altText: string;
+}
+
+export interface AlertChartDeps {
+  /** The buckets of the form's metric in the frame, by their start; null when the read failed. */
+  series(projectId: string, form: MetricForm, frame: ChartFrame): Promise<ChartPoint[] | null>;
+  render(svg: string): Uint8Array;
+  /** The longest wait for the series: the delivery step must go on. */
+  timeoutMs: number;
+}
+
+/** The series read waits this long at most: the alert path's own timeout, and a margin. */
+const SERIES_TIMEOUT_MS = 3_000;
+/** Twice as dense as the scene, so the picture stays sharp on a dense screen. */
+const SCALE = 2;
+const TIMED_OUT = Symbol("timed out");
+
+const logger = getLogger("alerts/chart");
+
+/**
+ * The chart of a fired rule of the metric form: its metric over six windows before the fire (an
+ * hour at least, a day at most), the threshold and the fire point. Null for a recovery, for RQL
+ * text (it has no unit and no series), and when the read is slow or fails or the render fails:
+ * the message goes without it. Never throws.
+ */
+export async function alertChartImage(
+  notice: AlertNotice,
+  deps: AlertChartDeps = defaultDeps(),
+): Promise<AlertChartImage | null> {
+  const form = notice.query?.form;
+  if (notice.kind !== "fire" || !notice.query || !form) return null;
+  const frame = chartFrame(notice.windowMinutes, notice.at);
+  try {
+    const buckets = await withDeadline(deps.series(notice.projectId, form, frame), deps.timeoutMs);
+    if (buckets === TIMED_OUT || buckets === null) {
+      logger.warn(
+        { rule_id: notice.ruleId, reason: buckets === null ? "read_failed" : "timeout" },
+        "alert chart skipped",
+      );
+      return null;
+    }
+    const unit = unitOf(notice.query);
+    const name = queryName(notice.query);
+    const scene = chartScene({
+      title: name,
+      frame,
+      points: chartPoints(buckets, frame, form.measures[0].aggregation),
+      threshold: notice.threshold,
+      fire: { at: notice.at, value: notice.value },
+      unit,
+    });
+    const fired =
+      notice.value === null ? "It fired" : `It fired at ${measuredText(notice.value, unit)}`;
+    return {
+      png: deps.render(sceneSvg(scene)),
+      filename: `alert-${notice.ruleId}.png`,
+      title: scene.title,
+      altText: `${name} over the last ${spanText(frame)}, with the threshold ${measuredText(notice.threshold, unit)}. ${fired} at ${notice.at.toISOString().slice(11, 16)} UTC.`,
+    };
+  } catch (error) {
+    // The type only: an error of the read can hold the query.
+    logger.warn(
+      { rule_id: notice.ruleId, error: error instanceof Error ? error.name : "unknown" },
+      "alert chart failed",
+    );
+    return null;
+  }
+}
+
+/** An SVG as a PNG, with the bundled Geist: a server image has no system fonts. */
+export function renderChartPng(svg: string): Uint8Array {
+  const resvg = new Resvg(svg, {
+    fitTo: { mode: "zoom", value: SCALE },
+    font: { loadSystemFonts: false, fontFiles: [...SERVER_FONT_FILES], defaultFontFamily: "Geist" },
+  });
+  return resvg.render().asPng();
+}
+
+/** The value, or `TIMED_OUT` when it takes longer than `ms`. The read itself goes on. */
+async function withDeadline<T>(value: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), ms);
+  });
+  try {
+    return await Promise.race([value, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function defaultDeps(): AlertChartDeps {
+  return { series: loadAlertSeries, render: renderChartPng, timeoutMs: SERIES_TIMEOUT_MS };
+}

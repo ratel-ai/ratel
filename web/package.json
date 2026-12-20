@@ -90,6 +90,7 @@
     "@ratel/brand": "workspace:*",
     "@ratel/design-system": "workspace:*",
     "@ratel/mcp-apps": "workspace:*",
+    "@resvg/resvg-js": "2.6.2",
     "ai": "^7.0.185",
     "aws-msk-iam-sasl-signer-js": "^1.0.3",
     "canvas-confetti": "^1.9.4",

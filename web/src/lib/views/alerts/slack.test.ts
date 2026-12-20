@@ -5,7 +5,11 @@ import { after, before, beforeEach, test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
 import { sealSecret } from "@/lib/platform/secret-box";
 import { traceFilterFromSearch } from "@/lib/synthesis/traces/v2/filters";
-import { formOf } from "@/lib/views/dashboards/widget";
+import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
+import { slackCaller, slackUploader } from "@/lib/views/slack/api";
+import { SLACK_BOT_SCOPES, SLACK_FILE_SCOPES } from "@/lib/views/slack/app";
+import { fakeSlack } from "@/lib/views/slack/test-support";
+import type { AlertChartImage } from "./chart";
 import { changeDestination, type DestinationActionDeps } from "./destination-actions";
 import type { AlertNotice } from "./notifier";
 import { alertFormQuery } from "./parse-rule";
@@ -42,6 +46,13 @@ const NOTICE: AlertNotice = {
   at: new Date("2026-11-24T10:00:00Z"),
   sentTo: [],
   incidentId: "77777777-7777-4777-8777-777777777777",
+};
+
+const CHART: AlertChartImage = {
+  png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+  filename: "alert-rule-1.png",
+  title: "Error rate · last hour",
+  altText: "Error rate over the last hour.",
 };
 
 type Answer = (request: IncomingMessage, response: ServerResponse) => void;
@@ -384,6 +395,173 @@ test("a channel without access is saved with the invite; a lost connection saves
   assert.equal(created.length, 2);
 });
 
+test("a fire posts its text, then its chart, to a channel of the app; a recovery only its text", async () => {
+  const app = await appSlack();
+  try {
+    const charts: string[] = [];
+    const notifier = app.notifier({
+      chart: async (notice) => {
+        charts.push(notice.kind);
+        return notice.kind === "fire" ? CHART : null;
+      },
+    });
+    assert.deepEqual(await notifier.send(NOTICE), { sentTo: [CHANNEL.id], error: null });
+    assert.deepEqual(
+      app.slack.received.map(({ path }) => path),
+      [
+        "/api/chat.postMessage",
+        "/api/files.getUploadURLExternal",
+        "/api/files.completeUploadExternal",
+      ],
+    );
+    assert.deepEqual(app.slack.received[2].params, {
+      files: JSON.stringify([{ id: "F0000001", title: CHART.title }]),
+      channel_id: CHANNEL.channelId,
+    });
+    assert.deepEqual(
+      app.slack.uploads.map(({ bytes }) => bytes),
+      [[...CHART.png]],
+    );
+    app.slack.received = [];
+    await notifier.send({ ...NOTICE, kind: "recovery", value: 0.1 });
+    assert.deepEqual(
+      app.slack.received.map(({ path }) => path),
+      ["/api/chat.postMessage"],
+    );
+    assert.deepEqual(charts, ["fire"]);
+  } finally {
+    app.slack.close();
+  }
+});
+
+test("a webhook keeps the text only: no chart is made", async () => {
+  let charts = 0;
+  const notifier = slackNotifier({
+    ...slackDeps(),
+    destinationsOf: async () => [sealedRow()],
+    chart: async () => {
+      charts += 1;
+      return CHART;
+    },
+  });
+  assert.deepEqual(await notifier.send(NOTICE), { sentTo: [ID], error: null });
+  assert.equal(received.length, 1);
+  assert.equal(charts, 0);
+});
+
+test("no chart, a failed chart, a failed upload or no files:write: the text arrives once", async () => {
+  const app = await appSlack();
+  try {
+    const paths = () => app.slack.received.map(({ path }) => path);
+    const send = async (over: Partial<SlackDeps>) => {
+      app.slack.received = [];
+      return app.notifier(over).send(NOTICE);
+    };
+    const sent = { sentTo: [CHANNEL.id], error: null };
+    assert.deepEqual(await send({ chart: async () => null }), sent);
+    assert.deepEqual(paths(), ["/api/chat.postMessage"]);
+    assert.deepEqual(
+      await send({
+        chart: async () => {
+          throw new Error("render");
+        },
+      }),
+      sent,
+    );
+    assert.deepEqual(paths(), ["/api/chat.postMessage"]);
+    app.slack.uploadStatus = 500;
+    assert.deepEqual(await send({}), sent);
+    assert.deepEqual(paths(), ["/api/chat.postMessage", "/api/files.getUploadURLExternal"]);
+    app.slack.uploadStatus = 200;
+    app.scopes = [...SLACK_BOT_SCOPES];
+    assert.deepEqual(await send({}), sent);
+    assert.deepEqual(paths(), ["/api/chat.postMessage"]);
+    app.scopes = null;
+    assert.deepEqual(await send({}), sent);
+    assert.deepEqual(paths(), ["/api/chat.postMessage"]);
+    // Slack's own refusal of the scope: the text arrived, the channel keeps no error.
+    app.scopes = [...SLACK_BOT_SCOPES, ...SLACK_FILE_SCOPES];
+    app.refuseFiles = true;
+    assert.deepEqual(await send({}), sent);
+    assert.deepEqual(paths(), ["/api/chat.postMessage", "/api/files.getUploadURLExternal"]);
+    assert.deepEqual(app.kept, []);
+  } finally {
+    app.slack.close();
+  }
+});
+
+test("a retry posts neither the text nor the chart again where the text arrived", async () => {
+  const app = await appSlack();
+  try {
+    let fail = true;
+    const notifier = app.notifier({
+      destinationsOf: async () => [sealedRow(), CHANNEL],
+      post: async (url, body) => (fail ? { ok: false, error: "down" } : toFake(url, body)),
+    });
+    const first = await notifier.send(NOTICE);
+    assert.deepEqual(first.sentTo, [CHANNEL.id]);
+    assert.equal(app.slack.uploads.length, 1);
+    fail = false;
+    app.slack.received = [];
+    assert.deepEqual(await notifier.send({ ...NOTICE, sentTo: first.sentTo }), {
+      sentTo: [CHANNEL.id, ID],
+      error: null,
+    });
+    assert.deepEqual(app.slack.received, []);
+    assert.equal(app.slack.uploads.length, 1);
+    assert.equal(received.length, 1);
+  } finally {
+    app.slack.close();
+  }
+});
+
+/** The app's channel on a fake Slack that takes files. */
+async function appSlack() {
+  const slackServer = await fakeSlack();
+  const app = {
+    slack: slackServer,
+    scopes: [...SLACK_BOT_SCOPES, ...SLACK_FILE_SCOPES] as string[] | null,
+    refuseFiles: false,
+    kept: [] as (string | null)[],
+    notifier: (over: Partial<SlackDeps>) =>
+      slackNotifier({
+        ...slackDeps(),
+        destinationsOf: async () => [CHANNEL],
+        chart: async () => CHART,
+        workspace: {
+          connection: async () => ({
+            organizationId: "org",
+            teamId: "T1",
+            teamName: "Acme",
+            lost: false,
+            sealedToken: sealSecret("xoxb-s3cret", "slack_connections:org", KEY),
+            scopes: app.scopes,
+          }),
+          markLost: async () => {},
+          call: slackCaller(slackServer.url, 2_000),
+          upload: slackUploader(slackServer.url, 2_000),
+          key: KEY,
+        },
+        recordAccess: async (_, error) => {
+          app.kept.push(error);
+        },
+        ...over,
+      }),
+  };
+  slackServer.answer = ({ path }, response) => {
+    if (path === "/api/files.getUploadURLExternal" && app.refuseFiles)
+      return response.end(JSON.stringify({ ok: false, error: "missing_scope" }));
+    response.end(
+      JSON.stringify(
+        path === "/api/files.getUploadURLExternal"
+          ? { ok: true, upload_url: `${slackServer.url}/upload/v1/abc`, file_id: "F0000001" }
+          : { ok: true, ts: "1700000000.000100" },
+      ),
+    );
+  };
+  return app;
+}
+
 function slack(over: { sealedUrl?: string } = {}) {
   return slackNotifier({
     ...slackDeps(),
@@ -401,6 +579,7 @@ function slackDeps(): SlackDeps {
       call: async () => ({ ok: false, code: "unreachable" }),
     },
     recordAccess: async () => {},
+    chart: async () => null,
     baseUrl: "https://ratel.test",
     key: KEY,
   };

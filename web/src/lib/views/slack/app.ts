@@ -24,8 +24,18 @@ export const SLACK_BOT_SCOPES = [
  */
 export const SLACK_DM_SCOPES = ["users:read", "users:read.email"] as const;
 
-/** What the consent and the manifest ask for: the required scopes, then the optional DM ones. */
-export const SLACK_REQUESTED_SCOPES: readonly string[] = [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES];
+/**
+ * Optional: upload a file (`files.getUploadURLExternal`, `files.completeUploadExternal`), the chart
+ * of an alert. An install without it still connects: its alerts go as text only.
+ */
+export const SLACK_FILE_SCOPES = ["files:write"] as const;
+
+/** What the consent and the manifest ask for: the required scopes, then the optional ones. */
+export const SLACK_REQUESTED_SCOPES: readonly string[] = [
+  ...SLACK_BOT_SCOPES,
+  ...SLACK_DM_SCOPES,
+  ...SLACK_FILE_SCOPES,
+];
 
 /** Sign in with Slack: a person proves which Slack user they are, to link them to Ratel. */
 export const SLACK_USER_SCOPES = ["openid"] as const;
@@ -96,15 +106,19 @@ export function slackLinkStartUrl(organizationId: string, origin: string = deplo
 
 /**
  * Slack's create-app page, with everything filled in: the scopes, the install and Sign in with
- * Slack callbacks, the bot's DM, the card buttons, the DM events and the optional DM scopes.
+ * Slack callbacks, the bot's DM, the card buttons, the DM events and the optional DM and file
+ * scopes.
  */
 export function slackManifestUrl(
   appName: string,
   { origin = deploymentOrigin() }: { origin?: string } = {},
 ): string {
   const name = appName.slice(0, MAX_APP_NAME);
-  // Slack's optional scopes: an installer can decline the DM scopes and still install.
-  const botScopes = { bot: [...SLACK_REQUESTED_SCOPES], bot_optional: [...SLACK_DM_SCOPES] };
+  // Slack's optional scopes: an installer can decline the DM and file scopes and still install.
+  const botScopes = {
+    bot: [...SLACK_REQUESTED_SCOPES],
+    bot_optional: [...SLACK_DM_SCOPES, ...SLACK_FILE_SCOPES],
+  };
   const manifest = {
     display_information: { name },
     features: {
@@ -161,7 +175,7 @@ export function slackAgentAppSetup(origin: string = deploymentOrigin()): SlackAp
     },
     {
       where: "OAuth & Permissions",
-      what: `These redirect URLs, the bot scopes ${SLACK_BOT_SCOPES.join(", ")} and the user scope ${SLACK_USER_SCOPES.join(", ")}.`,
+      what: `These redirect URLs, the bot scopes ${SLACK_BOT_SCOPES.join(", ")}, the optional bot scopes ${[...SLACK_DM_SCOPES, ...SLACK_FILE_SCOPES].join(", ")} and the user scope ${SLACK_USER_SCOPES.join(", ")}.`,
       urls: [slackRedirectUrl(origin), slackLinkRedirectUrl(origin)],
     },
     {

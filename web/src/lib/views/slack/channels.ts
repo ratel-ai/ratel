@@ -1,5 +1,5 @@
-import type { CallSlack } from "@/lib/views/slack/api";
-import { SLACK_DM_SCOPES } from "@/lib/views/slack/app";
+import type { CallSlack, UploadSlackFile } from "@/lib/views/slack/api";
+import { SLACK_DM_SCOPES, SLACK_FILE_SCOPES } from "@/lib/views/slack/app";
 import { isLostConnection } from "@/lib/views/slack/errors";
 import { botTokenOf, type SealedSlackConnection } from "@/lib/views/slack/store";
 
@@ -14,6 +14,8 @@ export interface SlackWorkspaceDeps {
   connection(organizationId: string): Promise<SealedSlackConnection | null>;
   markLost(connection: SealedSlackConnection): Promise<void>;
   call: CallSlack;
+  /** Posts a file's bytes to Slack's upload URL. Without it, no file goes out. */
+  upload?: UploadSlackFile;
   /** The secret key; the configuration's by default. */
   key?: string;
 }
@@ -121,6 +123,60 @@ export async function postToChannel(
   );
   if (!answer.ok) return { ok: false, code: answer.code };
   return { ok: true, ts: typeof answer.data.ts === "string" ? answer.data.ts : null };
+}
+
+/** A file to share in a channel: a PNG. */
+export interface SlackFile {
+  filename: string;
+  bytes: Uint8Array;
+  title: string;
+  /** What a screen reader says of the image. */
+  altText: string;
+}
+
+const FILE_ID = /^F[A-Z0-9]{6,20}$/;
+
+/**
+ * Shares a file in a channel as the app, by Slack's upload flow: an upload URL
+ * (`files.getUploadURLExternal`), the bytes to it, then the share (`files.completeUploadExternal`
+ * with `channel_id`). `missing_scope`: the install did not grant `files:write` (an older one has
+ * none stored), and nobody is called.
+ */
+export async function uploadToChannel(
+  { organizationId, teamId, channelId }: ChannelTarget,
+  file: SlackFile,
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  const connection = await deps.connection(organizationId);
+  if (!connection || connection.lost) return { ok: false, code: "not_connected" };
+  if (!canUploadFiles(connection.scopes)) return { ok: false, code: "missing_scope" };
+  if (!deps.upload) return { ok: false, code: "unreachable" };
+  const target = await callWorkspace(
+    organizationId,
+    "files.getUploadURLExternal",
+    deps,
+    { filename: file.filename, length: String(file.bytes.byteLength), alt_txt: file.altText },
+    teamId,
+  );
+  if (!target.ok) return { ok: false, code: target.code };
+  const { upload_url: uploadUrl, file_id: fileId } = target.data;
+  if (typeof uploadUrl !== "string" || typeof fileId !== "string" || !FILE_ID.test(fileId))
+    return { ok: false, code: "bad_answer" };
+  const sent = await deps.upload(uploadUrl, file.bytes);
+  if (!sent.ok) return sent;
+  const shared = await callWorkspace(
+    organizationId,
+    "files.completeUploadExternal",
+    deps,
+    { files: JSON.stringify([{ id: fileId, title: file.title }]), channel_id: channelId },
+    teamId,
+  );
+  return shared.ok ? { ok: true } : { ok: false, code: shared.code };
+}
+
+/** Whether these granted scopes let the app upload a file. */
+export function canUploadFiles(scopes: readonly string[] | null): boolean {
+  return scopes !== null && SLACK_FILE_SCOPES.every((scope) => scopes.includes(scope));
 }
 
 /** Changes a message the app posted, in place. */

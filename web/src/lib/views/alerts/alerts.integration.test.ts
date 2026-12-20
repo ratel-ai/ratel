@@ -19,6 +19,7 @@ import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 import { listIncidents } from "@/lib/views/incidents/store";
 import { scorersReader } from "@/lib/views/scorers/clickhouse-write";
 import { type AlertActionDeps, changeAlert } from "./actions";
+import { chartFrame } from "./chart-scene";
 import { deliverAlerts, MAX_ATTEMPTS } from "./deliver";
 import {
   createChannelDestination,
@@ -33,6 +34,7 @@ import { evaluationWindow } from "./domain";
 import { evaluateAlerts } from "./evaluate";
 import { type AlertNotifier, memoryNotifier } from "./notifier";
 import { alertFormQuery } from "./parse-rule";
+import { loadAlertSeries } from "./preview";
 import { alertsRegistration, alertsStep } from "./register";
 import { slackMessage } from "./slack-message";
 import * as store from "./store";
@@ -276,6 +278,44 @@ test("every rule reads on the alert path: the alert gate, never the interactive 
   });
   try {
     assert.equal((await evaluate()).evaluated, 1);
+    assert.deepEqual(entered, ["alert"]);
+  } finally {
+    useRql();
+  }
+});
+
+test("the chart of a fire reads the form's metric on the alert path, by buckets of its step", async () => {
+  await trace(true);
+  await trace(false);
+  await later(10);
+  await trace(true);
+  const entered: string[] = [];
+  const spy = (name: string, gate = createRqlGate(1)): RqlGate => ({
+    enter: (project) => (entered.push(name), gate.enter(project)),
+    wait: (project, ms) => (entered.push(name), gate.wait(project, ms)),
+  });
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor: rql.executor,
+      gate: spy("interactive"),
+      observe: async () => {},
+      organizationOf: async () => ORG,
+    },
+    alertGate: spy("alert"),
+  });
+  try {
+    const form = metric("error_rate", "rate").form;
+    assert.ok(form);
+    const series = await loadAlertSeries(PROJECT, form, chartFrame(5, now));
+    assert.deepEqual(
+      series
+        ?.map(({ at, value }) => [at.toISOString(), value])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+      [
+        ["2026-11-24T09:55:00.000Z", 0.5],
+        ["2026-11-24T10:05:00.000Z", 1],
+      ],
+    );
     assert.deepEqual(entered, ["alert"]);
   } finally {
     useRql();
