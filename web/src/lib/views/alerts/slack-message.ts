@@ -2,7 +2,7 @@ import { asOneLine } from "@/lib/contracts/json-text";
 import { conditionText, measuredText, unitOf } from "@/lib/views/alerts/format";
 import type { AlertNotice } from "@/lib/views/alerts/notifier";
 
-/** Where a message leads: the alert, and its traces when a trace filter says the rule. */
+/** Where a message leads: the alert, and its matching traces (`alertTracesHref`; null for a malformed query). */
 export interface SlackMessageLinks {
   alert: string;
   traces: string | null;

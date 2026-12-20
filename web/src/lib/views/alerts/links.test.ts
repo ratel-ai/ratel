@@ -111,6 +111,7 @@ test("a scorer rule links to the scorer's failed results in Explore: the Traces 
     path: `/project/${PROJECT}/explore`,
     range: ["exact", "2026-11-24T09:30:00.000Z", "2026-11-24T10:00:00.000Z"],
     chart: "table",
+    title: "Failed results of the scorer",
     text: [
       "select trace_id, scorer, value, passed, scored_at",
       "from scores",
@@ -122,11 +123,24 @@ test("a scorer rule links to the scorer's failed results in Explore: the Traces 
   });
 });
 
+test("a recovery of a scorer rule keeps the scorer's results: only the check goes", () => {
+  const scorer = "22222222-2222-4222-8222-222222222222";
+  const query = alertFormQuery(
+    formOf(metricQuery("scorer_pass_rate", "rate", { filters: { scorer: { id: scorer } } })),
+  );
+  const rule = { ...RULE, query, operator: "below" as const, kind: "recovery" as const };
+  const { text } = explored(alertTracesHref(PROJECT, rule));
+  assert.match(text, new RegExp(`\nwhere scorer_id = '${scorer}'\norder by`));
+  assert.match(String(alertExploreHref(PROJECT, rule)), /panels=/);
+  assert.equal(explored(alertExploreHref(PROJECT, rule)).title, "All results of the scorer");
+});
+
 test("Explore opens the same traces as a table of RQL rows, each one a trace", () => {
   assert.deepEqual(explored(alertExploreHref(PROJECT, RULE)), {
     path: `/project/${PROJECT}/explore`,
     range: ["exact", "2026-11-24T09:30:00.000Z", "2026-11-24T10:00:00.000Z"],
     chart: "table",
+    title: "Traces of 2\u00a0s or longer",
     text: [
       "select trace_id, started_at, duration_ms, has_error, cost_usd, input_tokens + output_tokens as tokens",
       "from traces",
@@ -150,5 +164,11 @@ function explored(href: string | null) {
   const [panel] = parsed.panels;
   assert.equal(panel.query.kind, "sql");
   const range = ["range", "from", "to"].map((name) => url.searchParams.get(name));
-  return { path: url.pathname, range, chart: panel.chart, text: panel.query.text };
+  return {
+    path: url.pathname,
+    range,
+    chart: panel.chart,
+    title: panel.title,
+    text: panel.query.text,
+  };
 }

@@ -172,16 +172,24 @@ function MatchingTraces({
   const traces = alertTracesHref(projectId, rule);
   const explore = alertExploreHref(projectId, rule);
   if (!check || !traces || !explore) return null;
+  // A scorer's results are in Explore only: the Traces filter has no scorer.
+  const onTraces = check.table === "traces";
   return (
     <Section
       title="Matching traces"
-      description={`${check.said} of the current window: the traces that fail the check.`}
+      description={
+        check.rql
+          ? `${check.said} of the current window: they fail the rule's check.`
+          : `${check.said} of the current window: no per-trace check says this rule.`
+      }
       actions={
         <>
-          <Link href={traces} className={buttonVariants({ variant: "secondary", size: "sm" })}>
-            <ListFilter className="size-3.5" aria-hidden />
-            See the traces
-          </Link>
+          {onTraces ? (
+            <Link href={traces} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+              <ListFilter className="size-3.5" aria-hidden />
+              See the traces
+            </Link>
+          ) : null}
           <ExploreLink href={explore} />
         </>
       }

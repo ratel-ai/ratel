@@ -51,6 +51,13 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   with the pinned dashboard first. Then it raises the threshold and checks that the recovery resolves
   the incident (`resolution: recovered`).
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
+- `--alerts`: the matching traces of an alert rule (RTL-2424). Step 6 also makes the rule "Slow
+  turns" through MCP (`change_alert`: p95 latency above 500 ms over a day), calls
+  `get_alert_traces`, runs its RQL text with `run_rql` (each row 500 ms or longer), and waits up to
+  3 minutes for the rule to fire (`get_alert` lists the fire with its `tracesHref`). Step 7 also
+  takes `alert-matching-traces.png` (the alert page), `alert-traces-page.png` (its "See the
+  traces" link: the Turns list with the Duration filter) and `alert-explore.png` (the Explore
+  table of the same traces).
 
 The script does these steps. Each step waits for a condition, never for a fixed time:
 

@@ -21,6 +21,9 @@
 #                and a dirty commit, a repeat of the first and the last, two runs), call
 #                sandbox_list, and screenshot the Playground:
 #                the version list, a reply, two compared lanes and a narrow screen (FF_EVALS=1)
+#   --alerts     also make an alert rule through MCP (p95 latency above 500 ms over a day), call
+#                get_alert_traces, run its RQL, wait for the rule to fire, and screenshot the alert
+#                page, its matching traces on the Traces page and in Explore (RTL-2424)
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
 #   VERIFY_RQL   the RQL text to run (default: traces by has_error)
 set -euo pipefail
@@ -41,6 +44,7 @@ SANDBOXES=0
 SANDBOX_DEPLOYMENT="verify-$$"
 SANDBOX=0
 INCIDENT=0
+ALERTS=0
 DEV_PID=""
 STARTED_AT=$(date +%s)
 RESULT="FAIL"
@@ -53,6 +57,7 @@ while [[ $# -gt 0 ]]; do
     --sandboxes) SANDBOXES=1; shift ;;
     --sandbox) SANDBOX=1; shift ;;
     --incident) INCIDENT=1; shift ;;
+    --alerts) ALERTS=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -321,6 +326,44 @@ if [[ $INCIDENT == 1 ]]; then
   ok "its recovery resolves it"
 fi
 
+if [[ $ALERTS == 1 ]]; then
+  # RTL-2424: a rule's matching traces. The p95 latency of a day is over 500 ms on the seed, so the
+  # rule fires on the next drain tick of `next dev`, and its check keeps the traces of 500 ms or more.
+  echo "  change_alert {create: p95 latency above 500 ms over a day}"
+  mcp_call change_alert '{"action":"create","alert":{"name":"Slow turns","query":{"version":1,"kind":"metric","measures":[{"measure":"latency","aggregation":"p95"}]},"operator":"above","threshold":500,"windowMinutes":1440}}'
+  ALERT_ID=$(jq -r '.data.alertId' "$OUT/mcp-change_alert.json")
+  echo "  get_alert_traces {alertId: $ALERT_ID}"
+  mcp_call get_alert_traces "$(jq -nc --arg id "$ALERT_ID" '{alertId:$id}')"
+  jq -r '.data | "    \(.summary)", "    traces:  \(.tracesHref)", "    rql:     \(.rql | gsub("\n"; " "))"' \
+    "$OUT/mcp-get_alert_traces.json"
+  [[ $(jq -r '.data.tracesHref' "$OUT/mcp-get_alert_traces.json") == *minDurationMs=500* ]] ||
+    fail "get_alert_traces: the Traces link does not keep the traces of 500 ms or more"
+  ALERT_FROM=$(jq -r '.data.since' "$OUT/mcp-get_alert_traces.json")
+  ALERT_TO=$(jq -r '.data.until' "$OUT/mcp-get_alert_traces.json")
+  cp "$OUT/mcp-run_rql.json" "$OUT/mcp-run_rql-main.json"
+  mcp_call run_rql "$(jq -nc --arg text "$(jq -r '.data.rql' "$OUT/mcp-get_alert_traces.json")" \
+    --arg since "$ALERT_FROM" --arg until "$ALERT_TO" '{text:$text,since:$since,until:$until}')"
+  mv "$OUT/mcp-run_rql.json" "$OUT/mcp-run_rql-alert.json"
+  mv "$OUT/mcp-run_rql-main.json" "$OUT/mcp-run_rql.json"
+  MATCHING=$(jq '.data.rows | length' "$OUT/mcp-run_rql-alert.json")
+  SLOWEST=$(jq '[.data.rows[][2]] | min' "$OUT/mcp-run_rql-alert.json")
+  echo "    $MATCHING matching traces, the fastest of them $SLOWEST ms"
+  [[ $MATCHING -gt 0 ]] || fail "the matching traces' RQL returned no rows"
+  python3 -c "import sys; sys.exit(0 if float('$SLOWEST') >= 500 else 1)" ||
+    fail "a matching trace is faster than the threshold"
+  ok "get_alert_traces"
+  echo "  waiting for the rule to fire (the drain runs each minute)"
+  fired() {
+    mcp_call get_alert "$(jq -nc --arg id "$ALERT_ID" '{alertId:$id}')" >/dev/null &&
+      [[ $(jq '[.data.history[] | select(.message == "fire")] | length' "$OUT/mcp-get_alert.json") -gt 0 ]] ||
+      { sleep 5; return 1; }
+  }
+  wait_until 180 fired || fail "the rule did not fire (see $OUT/dev.log)"
+  jq -r '.data.history[] | select(.message == "fire") | "    fired at \(.at), value \(.valueText): \(.tracesHref)"' \
+    "$OUT/mcp-get_alert.json"
+  ok "the rule fired, with its matching traces"
+fi
+
 # ---- 7. browser -------------------------------------------------------------------------------
 
 if [[ $BROWSER == 1 ]]; then
@@ -362,6 +405,24 @@ ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/traces/$TRACE_ID" >/dev/
 ab wait --text "Timeline" >/dev/null || fail "trace page shows no timeline"
 ab screenshot "$OUT/trace.png" >/dev/null || fail "trace screenshot"
 ok "trace $TRACE_ID -> $OUT/trace.png"
+
+if [[ $ALERTS == 1 ]]; then
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/alerts/$ALERT_ID" >/dev/null || fail "open alert"
+  ab wait --text "Matching traces" >/dev/null || fail "the alert page shows no matching traces"
+  ab screenshot --full "$OUT/alert-matching-traces.png" >/dev/null || fail "alert screenshot"
+  ok "alert page -> $OUT/alert-matching-traces.png"
+  ab click 'main a[href*="/traces/turns"]' >/dev/null || fail "open the matching traces"
+  ab wait --text "Duration" >/dev/null || fail "the Traces page shows no duration filter"
+  ab wait --load networkidle >/dev/null || true
+  ab screenshot "$OUT/alert-traces-page.png" >/dev/null || fail "traces screenshot"
+  ok "Traces page with the check -> $OUT/alert-traces-page.png"
+  ab open "http://localhost:$WEB_PORT$(jq -r '.data.exploreHref' "$OUT/mcp-get_alert_traces.json")" >/dev/null ||
+    fail "open Explore"
+  ab wait --text "or longer" >/dev/null || fail "Explore shows no matching traces panel"
+  ab wait --load networkidle >/dev/null || true
+  ab screenshot "$OUT/alert-explore.png" >/dev/null || fail "Explore screenshot"
+  ok "Explore with the matching traces -> $OUT/alert-explore.png"
+fi
 
 if [[ $SANDBOX == 1 ]]; then
   # The Playground names each version by its branch and pull request number, then its commit.

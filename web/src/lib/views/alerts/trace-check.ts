@@ -17,7 +17,9 @@ export interface AlertTraceCheck {
   said: string;
   /** The clause of the Traces filter that says it. Absent: every trace of the window. */
   clause?: TraceFilter;
-  /** The RQL condition on `table`. Absent: every row. */
+  /** The RQL condition of the rows the rule reads, which a check never drops: the scorer. */
+  scope?: string;
+  /** The RQL condition of the check on `table`. Absent: every row of the scope. */
   rql?: string;
 }
 
@@ -27,6 +29,7 @@ export type AlertCheckRule = Pick<AlertCondition, "operator" | "threshold"> & {
 };
 
 const EVERY_TRACE: AlertTraceCheck = { table: "traces", said: "All traces" };
+const EVERY_RESULT = "All results of the scorer";
 
 /**
  * The check of a rule. A rule above an error rate keeps the failed traces; above a latency, a
@@ -46,6 +49,11 @@ export function alertTraceCheck({
   const scorer = form.filters.scorer?.id;
   if (scorer) return scorerCheck(form, scorer, operator, threshold);
   return operator === "above" ? (traceCheckAbove(form, threshold) ?? EVERY_TRACE) : EVERY_TRACE;
+}
+
+/** The same rows without the check: what a recovery shows. The scorer stays. */
+export function withoutCheck({ table, scope }: AlertTraceCheck): AlertTraceCheck {
+  return table === "scores" ? { table, said: EVERY_RESULT, scope } : EVERY_TRACE;
 }
 
 /** The traces that push a measure above its threshold, or null when no filter says them. */
@@ -110,7 +118,8 @@ function scorerCheck(
     return {
       table: "scores",
       said: `${passed ? "Passed" : "Failed"} results of the scorer`,
-      rql: `${scorer} and passed = ${passed}`,
+      scope: scorer,
+      rql: `passed = ${passed}`,
     };
   }
   if (measure === "scorer_average" && value !== null) {
@@ -119,10 +128,11 @@ function scorerCheck(
       table: "scores",
       said: `Results of the scorer ${above ? "over" : "under"} ${measuredText(value, null)}`,
       // The average reads the scores without a verdict (`dashboards/metric-rql.ts`).
-      rql: `${scorer} and passed is null and value ${above ? ">" : "<"} ${value}`,
+      scope: scorer,
+      rql: `passed is null and value ${above ? ">" : "<"} ${value}`,
     };
   }
-  return { table: "scores", said: "All results of the scorer", rql: scorer };
+  return { table: "scores", said: EVERY_RESULT, scope: scorer };
 }
 
 /** A threshold as an RQL number, or null when it is none. */

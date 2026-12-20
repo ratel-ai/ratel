@@ -3,7 +3,11 @@ import type { MetricQuery } from "@/lib/contracts/query";
 import { pack, unpack } from "@/lib/synthesis/traces/compact-json";
 import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
 import type { AlertNotice } from "@/lib/views/alerts/notifier";
-import { alertTraceCheck } from "@/lib/views/alerts/trace-check";
+import {
+  type AlertTraceCheck,
+  alertTraceCheck,
+  withoutCheck,
+} from "@/lib/views/alerts/trace-check";
 import { MAX_SEARCH_CHARS } from "@/lib/views/dashboards/filters";
 import { type DashboardRange, EXACT_RANGE, widgetTracesHref } from "@/lib/views/dashboards/links";
 import { filterConditions } from "@/lib/views/dashboards/metric-rql";
@@ -48,13 +52,12 @@ export type AlertTracesRule = Pick<
  * the Traces filter has no scorer. Null: the stored query is malformed.
  */
 export function alertTracesHref(projectId: string, rule: AlertTracesRule): string | null {
-  const check = alertTraceCheck(rule);
+  const check = alertMatchingCheck(rule);
   if (!check || !rule.query) return null;
   if (check.table === "scores") return alertExploreHref(projectId, rule);
-  const clause = rule.kind === "recovery" ? undefined : check.clause;
   return widgetTracesHref(
     projectId,
-    withClause(queryFilter(rule.query), clause),
+    withClause(queryFilter(rule.query), check.clause),
     alertMatchingRange(rule),
   );
 }
@@ -65,7 +68,7 @@ export function alertTracesHref(projectId: string, rule: AlertTracesRule): strin
  * can change it there.
  */
 export function alertExploreHref(projectId: string, rule: AlertTracesRule): string | null {
-  const check = alertTraceCheck(rule);
+  const check = alertMatchingCheck(rule);
   const text = alertMatchingRql(rule);
   if (!check || text === null) return null;
   return explorePanelHref(
@@ -80,11 +83,11 @@ export function alertExploreHref(projectId: string, rule: AlertTracesRule): stri
  * most 100. It runs over `alertMatchingRange`. Null: the stored query is malformed.
  */
 export function alertMatchingRql(rule: AlertTracesRule): string | null {
-  const check = alertTraceCheck(rule);
+  const check = alertMatchingCheck(rule);
   if (!check) return null;
   const { scorer: _, ...filter } = rule.query?.form?.filters ?? {};
-  const condition = rule.kind === "recovery" ? undefined : check.rql;
-  const where = [...(condition ? [condition] : []), ...filterConditions(filter, check.table)];
+  const own = [check.scope, check.rql].filter(Boolean).join(" and ");
+  const where = [...(own ? [own] : []), ...filterConditions(filter, check.table)];
   const [columns, time] =
     check.table === "scores"
       ? ["trace_id, scorer, value, passed, scored_at", "scored_at"]
@@ -99,6 +102,15 @@ export function alertMatchingRql(rule: AlertTracesRule): string | null {
     `order by ${time} desc`,
     `limit ${MATCHING_ROWS}`,
   ].join("\n");
+}
+
+/**
+ * The check the matching rows keep: the rule's, or none for a recovery, which shows every row the
+ * rule reads (a scorer rule's scorer stays). Null: the stored query is malformed.
+ */
+export function alertMatchingCheck(rule: AlertTracesRule): AlertTraceCheck | null {
+  const check = alertTraceCheck(rule);
+  return check && rule.kind === "recovery" ? withoutCheck(check) : check;
 }
 
 /** One window before the rule's window (an hour at most), to the time. */

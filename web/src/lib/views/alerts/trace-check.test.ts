@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { type Aggregation, type MeasureId, metricQuery } from "@/lib/contracts/query";
 import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 import { alertFormQuery } from "./parse-rule";
-import { alertTraceCheck } from "./trace-check";
+import { alertTraceCheck, withoutCheck } from "./trace-check";
 import type { AlertOperator } from "./types";
 
 const SCORER = "22222222-2222-4222-8222-222222222222";
@@ -83,28 +83,45 @@ test("a scorer rule keeps the scorer's results that fail the check", () => {
   assert.deepEqual(checkOf("scorer_pass_rate", "rate", 0.9, "below"), {
     table: "scores",
     said: "Failed results of the scorer",
-    rql: `${scorer} and passed = false`,
+    scope: scorer,
+    rql: "passed = false",
   });
   assert.deepEqual(checkOf("scorer_pass_rate", "rate", 0.5, "above"), {
     table: "scores",
     said: "Passed results of the scorer",
-    rql: `${scorer} and passed = true`,
+    scope: scorer,
+    rql: "passed = true",
   });
   assert.deepEqual(checkOf("scorer_average", "avg", 0.7, "below"), {
     table: "scores",
     said: "Results of the scorer under 0.7",
-    rql: `${scorer} and passed is null and value < 0.7`,
+    scope: scorer,
+    rql: "passed is null and value < 0.7",
   });
   assert.deepEqual(checkOf("scorer_average", "avg", 3, "above"), {
     table: "scores",
     said: "Results of the scorer over 3",
-    rql: `${scorer} and passed is null and value > 3`,
+    scope: scorer,
+    rql: "passed is null and value > 3",
   });
   assert.deepEqual(checkOf("scorer_count", "count", 10), {
     table: "scores",
     said: "All results of the scorer",
-    rql: scorer,
+    scope: scorer,
   });
+});
+
+test("without its check a scorer rule keeps all its results, and a trace rule every trace", () => {
+  const scorerCheck = checkOf("scorer_pass_rate", "rate", 0.9, "below");
+  assert.ok(scorerCheck);
+  assert.deepEqual(withoutCheck(scorerCheck), {
+    table: "scores",
+    said: "All results of the scorer",
+    scope: `scorer_id = '${SCORER}'`,
+  });
+  const latency = checkOf("latency", "p95", 2000);
+  assert.ok(latency);
+  assert.deepEqual(withoutCheck(latency), { table: "traces", said: "All traces" });
 });
 
 test("custom RQL text keeps every trace; a malformed query has no check", () => {
