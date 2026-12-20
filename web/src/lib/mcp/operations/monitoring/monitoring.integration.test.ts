@@ -521,16 +521,40 @@ test("an alert pins dashboards; its incidents are listed open first and read wit
   );
   assert.equal(list.incidents[0].peakValueText, "40%");
 
+  const ofRule = await m.data<{ count: number }>("list_incidents", { alertId });
+  assert.equal(ofRule.count, 2);
+  assert.equal((await m.data<{ count: number }>("list_incidents", { alertId: MISSING })).count, 0);
+
+  // What the incident's page shows: its window, its links and its timeline.
   const read = await m.data<{
-    incident: { condition: string; ruleId: string; tracesHref: string | null; alertHref: string };
-    related: { id: string; reason: string }[];
+    incident: {
+      condition: string;
+      ruleId: string;
+      href: string;
+      since: string;
+      until: string;
+      tracesHref: string | null;
+      matchingTracesHref: string | null;
+      exploreHref: string | null;
+    };
+    timeline: { kind: string; at: string; valueText: string | null }[];
+    related: { id: string; reason: string; href: string }[];
   }>("get_incident", { incidentId: openId });
   assert.equal(read.incident.condition, "Error rate is above 5% over 15 minutes");
   assert.equal(read.incident.ruleId, alertId);
+  assert.equal(read.incident.href, `/project/${PROJECT}/alerts/incidents/${openId}`);
+  assert.equal(read.incident.since, new Date(NOW.getTime() - 15 * 60_000).toISOString());
   assert.match(read.incident.tracesHref ?? "", /\/traces\/turns\?/);
-  assert.deepEqual(read.related, [
-    { id: pinned.id, name: "Errors board", reason: "pinned", widgetIds: [] },
-  ]);
+  assert.match(read.incident.matchingTracesHref ?? "", /status=failed/);
+  assert.match(read.incident.exploreHref ?? "", /\/explore\?/);
+  assert.deepEqual(read.timeline, [{ kind: "fire", at: NOW.toISOString(), valueText: "30%" }]);
+  assert.deepEqual(
+    read.related.map(({ href, ...dashboard }) => [
+      dashboard,
+      new URL(href, "https://x").searchParams.get("range"),
+    ]),
+    [[{ id: pinned.id, name: "Errors board", reason: "pinned", widgetIds: [] }, "exact"]],
+  );
   const other = await m.call("get_incident", { incidentId: openId, projectId: OTHER });
   assert.equal(!other.ok && other.error, "forbidden");
 });

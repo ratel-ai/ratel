@@ -16,6 +16,7 @@ import {
   type RqlTestClickHouse,
 } from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
+import { listIncidents } from "@/lib/views/incidents/store";
 import { scorersReader } from "@/lib/views/scorers/clickhouse-write";
 import { type AlertActionDeps, changeAlert } from "./actions";
 import { deliverAlerts, MAX_ATTEMPTS } from "./deliver";
@@ -135,6 +136,12 @@ test("a rule fires once, stays alerting in silence, then recovers with one messa
     ],
   );
   assert.deepEqual(await store.listAlertEvents(OTHER, id, db), []);
+  // Both messages name the incident, so they link its page.
+  const [incident] = await listIncidents(PROJECT, db);
+  assert.deepEqual(
+    notifier.notices.map(({ incidentId }) => incidentId),
+    [incident.id, incident.id],
+  );
 });
 
 test("F446-1: a trace longer than the window fires once, when its summary is known", async () => {
@@ -325,7 +332,7 @@ test("a rule whose stored query is malformed needs attention, is skipped with on
   const notifier = memoryNotifier();
   await deliverAlerts(notifier, { now: () => now }, db);
   assert.match(
-    slackMessage(notifier.notices[0], { alert: "https://x", traces: null }).text,
+    slackMessage(notifier.notices[0], { alert: "https://x", traces: null, incident: null }).text,
     /The value is above 0.5/,
   );
 });

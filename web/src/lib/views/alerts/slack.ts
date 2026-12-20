@@ -6,7 +6,7 @@ import {
   sealedDestinationsOfRule,
   webhookOf,
 } from "@/lib/views/alerts/destinations";
-import { alertHref, alertTracesHref } from "@/lib/views/alerts/links";
+import { alertHref, alertTracesHref, incidentHref } from "@/lib/views/alerts/links";
 import type { AlertNotice, AlertNotifier } from "@/lib/views/alerts/notifier";
 import { slackMessage } from "@/lib/views/alerts/slack-message";
 import { type PostResult, type PostWebhook, postWebhook } from "@/lib/views/alerts/webhook-post";
@@ -41,6 +41,8 @@ export function slackNotifier(deps?: SlackDeps): AlertNotifier {
       const message = slackMessage(notice, {
         alert: `${all.baseUrl}${alertHref(notice.projectId, notice.ruleId)}`,
         traces: traces && `${all.baseUrl}${traces}`,
+        incident:
+          notice.incidentId && `${all.baseUrl}${incidentHref(notice.projectId, notice.incidentId)}`,
       });
       const sentTo = [...notice.sentTo];
       const errors: string[] = [];

@@ -14,6 +14,8 @@ export interface AlertNotice extends AlertCondition {
   at: Date;
   /** The destinations that already have this message. */
   sentTo: readonly string[];
+  /** The incident the fire opened or the recovery resolved; null when it has none. */
+  incidentId: string | null;
 }
 
 export interface NoticeOutcome {

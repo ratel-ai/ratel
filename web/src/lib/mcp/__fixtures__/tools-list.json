@@ -7715,13 +7715,19 @@
   {
     "name": "list_incidents",
     "title": "List incidents",
-    "description": "The project's alert incidents, the open ones first, then the newest: one per fire of an alert rule, open until the rule recovers (or is deleted). Each has the rule's condition at the fire, when it opened and resolved, the value that fired and the worst value while open. get_incident reads one with its related dashboards.",
+    "description": "The project's alert incidents, the open ones first, then the newest: one per fire of an alert rule, open until the rule recovers (or is deleted). Each has the rule's condition at the fire, when it opened and resolved, the value that fired, the worst value while open and its console page. alertId keeps one alert's. get_incident reads one as its page shows it.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
         "projectId": {
           "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "alertId": {
+          "description": "Only this alert's incidents, as its page lists them.",
           "type": "string",
           "minLength": 36,
           "maxLength": 36
@@ -7749,7 +7755,7 @@
   {
     "name": "get_incident",
     "title": "Get an incident",
-    "description": "One alert incident: the rule's condition at the fire, when it opened and resolved and why, the value that fired, the worst value while open, the link to the traces of the fire when a trace filter says the rule, and the related dashboards: those pinned on the rule, then those with a widget on the rule's measure and no narrower filters. Find incident ids with list_incidents.",
+    "description": "One alert incident, as its console page shows it: the rule's condition at the fire, its value and peak, when it opened and resolved, its timeline and its window (since, until). Links over that window: its traces, the traces that fail the rule's check (with matchingRql for run_rql), the rule's measure in Explore, and the related dashboards. Find incident ids with list_incidents.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

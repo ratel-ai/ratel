@@ -29,6 +29,11 @@ export function alertHref(projectId: string, ruleId: string): string {
   return `${alertsHref(projectId)}/${ruleId}`;
 }
 
+/** The page of one incident: one fire of a rule, open until its recovery. */
+export function incidentHref(projectId: string, incidentId: string): string {
+  return `${alertsHref(projectId)}/incidents/${incidentId}`;
+}
+
 /** How much earlier than its window the Traces link starts, at most: an hour. */
 const MAX_EARLIER_MS = 60 * 60_000;
 /** The rows the Explore table of matching traces shows at most. */
@@ -37,12 +42,13 @@ const MATCHING_ROWS = 100;
 /**
  * What the matching traces of a rule read of it: its query and condition, and the time the window
  * ends. `kind` is the message's: a recovery keeps every trace, the page and a fire keep the check.
+ * `range`: another range than the window before `at`, such as an incident's whole window.
  */
 export type AlertTracesRule = Pick<
   AlertNotice,
   "query" | "operator" | "threshold" | "windowMinutes" | "at"
 > &
-  Partial<Pick<AlertNotice, "kind">>;
+  Partial<Pick<AlertNotice, "kind">> & { range?: DashboardRange };
 
 /**
  * The matching traces of a rule at a time: the Traces page with the rule's filter and its per-trace
@@ -110,8 +116,9 @@ export function alertMatchingCheck(rule: AlertTracesRule): AlertTraceCheck | nul
   return check && rule.kind === "recovery" ? withoutCheck(check) : check;
 }
 
-/** One window before the rule's window (an hour at most), to the time. */
-export function alertMatchingRange({ windowMinutes, at }: AlertTracesRule): DashboardRange {
+/** The rule's `range`, else one window before the rule's window (an hour at most), to the time. */
+export function alertMatchingRange({ windowMinutes, at, range }: AlertTracesRule): DashboardRange {
+  if (range) return range;
   const windowMs = windowMinutes * 60_000;
   const from = new Date(at.getTime() - windowMs - Math.min(windowMs, MAX_EARLIER_MS));
   return { preset: EXACT_RANGE, from: from.toISOString(), to: at.toISOString() };

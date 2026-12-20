@@ -11,6 +11,8 @@ export type Covered = string | { none: string };
 export const ACTION_FILES = {
   scorers: ["lib/views/scorers/*actions.ts", "lib/views/scorers/preview.ts"],
   alerts: ["lib/views/alerts/*actions.ts", "lib/views/alerts/preview.ts"],
+  // The incident page's reads (RTL-2426): no console action changes an incident.
+  incidents: ["lib/views/incidents/page.ts"],
   dashboards: [
     "lib/views/dashboards/*actions.ts",
     "lib/views/dashboards/data.ts",
@@ -384,6 +386,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/alerts/actions.ts#authorizeAlerts": CHECK,
   "lib/views/alerts/destination-actions.ts#changeDestination": "change_alert_destination",
   "lib/views/alerts/preview.ts#loadAlertPreview": "query_monitoring",
+  "lib/views/incidents/page.ts#readIncident": "get_incident",
+  "lib/views/incidents/page.ts#loadIncidentChart": "query_monitoring",
+  "lib/views/incidents/page.ts#loadIncidentMatches": "run_rql",
   "lib/views/alerts/draft-actions.ts#draftAlert": "draft_alert",
   "lib/views/scorers/draft-actions.ts#draftScorer": "draft_scorer",
   "lib/views/dashboards/actions.ts#changeDashboard": "change_dashboard",
@@ -483,7 +488,6 @@ export const MCP_ONLY: Readonly<Record<string, string>> = {
     "an operator's view of the telemetry store; the console has no page for it",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
-  run_rql: "the console has no RQL page yet",
   show: "a card in an MCP host's chat, drawn by its view; the console's pages already show what its blocks read",
 };
 
