@@ -3,6 +3,7 @@ import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import type { MetricForm } from "@/lib/contracts/query";
 import { getLogger } from "@/lib/platform/logger";
+import { type MetricsDb, QueryError, runQuery } from "@/lib/synthesis/metrics/query";
 import {
   type ChartFrame,
   type ChartPoint,
@@ -14,8 +15,10 @@ import {
 } from "@/lib/views/alerts/chart-scene";
 import { measuredText, unitOf } from "@/lib/views/alerts/format";
 import type { AlertNotice } from "@/lib/views/alerts/notifier";
-import { loadAlertSeries } from "@/lib/views/alerts/preview";
+import { formQuery, metricAsRql } from "@/lib/views/dashboards/metric-rql";
 import { queryName } from "@/lib/views/dashboards/widget";
+// Kind sql runs through the seam this module registers.
+import "@/lib/synthesis/rql/query";
 
 /** The picture of a fired rule's metric, as a file for Slack. */
 export interface AlertChartImage {
@@ -47,6 +50,11 @@ const TIMED_OUT = Symbol("timed out");
 const FONT_FILES = ["Geist-Regular.ttf", "Geist-SemiBold.ttf"].map((file) =>
   path.join(process.cwd(), "..", "packages", "brand", "assets", "fonts", file),
 );
+
+/** Kind sql reads through the RQL pool: the primary database is never asked. */
+const RQL_ONLY = {
+  execute: () => Promise.reject(new Error("a query of kind sql reads through the RQL pool")),
+} as unknown as MetricsDb;
 
 const logger = getLogger("alerts/chart");
 
@@ -97,6 +105,42 @@ export async function alertChartImage(
       "alert chart failed",
     );
     return null;
+  }
+}
+
+/**
+ * The buckets of a rule of the form, of `frame.stepMinutes` each, from `frame.readSince` to the
+ * fire, by their start: the chart of its Slack message. It reads on the reserved alert path, as the
+ * evaluator does (its gate and its timeout), by the start of a trace, as the form's chart does. Null
+ * when RQL refused it.
+ */
+export async function loadAlertSeries(
+  projectId: string,
+  form: MetricForm,
+  frame: ChartFrame,
+): Promise<ChartPoint[] | null> {
+  const query = {
+    ...formQuery(form, "line", "hour"),
+    text: metricAsRql(form, "line", "hour", { stepMinutes: frame.stepMinutes }),
+  };
+  try {
+    const { columns, rows } = await runQuery(
+      projectId,
+      query,
+      { since: frame.readSince, until: frame.until, purpose: "alert" },
+      RQL_ONLY,
+    );
+    const at = columns.findIndex(({ name }) => name === "bucket");
+    const value = columns.findIndex(({ name }) => name === "value");
+    if (at === -1 || value === -1) return null;
+    return rows.flatMap((row) => {
+      const start = Date.parse(String(row[at]));
+      if (Number.isNaN(start)) return [];
+      return { at: new Date(start), value: typeof row[value] === "number" ? row[value] : null };
+    });
+  } catch (error) {
+    if (error instanceof QueryError) return null;
+    throw error;
   }
 }
 

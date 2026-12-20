@@ -19,6 +19,7 @@ import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 import { listIncidents } from "@/lib/views/incidents/store";
 import { scorersReader } from "@/lib/views/scorers/clickhouse-write";
 import { type AlertActionDeps, changeAlert } from "./actions";
+import { loadAlertSeries } from "./chart";
 import { chartFrame } from "./chart-scene";
 import { deliverAlerts, MAX_ATTEMPTS } from "./deliver";
 import {
@@ -34,7 +35,6 @@ import { evaluationWindow } from "./domain";
 import { evaluateAlerts } from "./evaluate";
 import { type AlertNotifier, memoryNotifier } from "./notifier";
 import { alertFormQuery } from "./parse-rule";
-import { loadAlertSeries } from "./preview";
 import { alertsRegistration, alertsStep } from "./register";
 import { slackMessage } from "./slack-message";
 import * as store from "./store";
