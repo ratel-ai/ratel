@@ -319,7 +319,10 @@ test("a rule whose stored query is malformed needs attention, is skipped with on
   await client.exec("update alert_events set delivery = 'pending' where notice is not null");
   const notifier = memoryNotifier();
   await deliverAlerts(notifier, { now: () => now }, db);
-  assert.match(slackMessage(notifier.notices[0], "https://x").text, /The value is above 0.5/);
+  assert.match(
+    slackMessage(notifier.notices[0], { alert: "https://x", traces: null }).text,
+    /The value is above 0.5/,
+  );
 });
 
 test("a scorer metric fires on that scorer's results", async () => {
