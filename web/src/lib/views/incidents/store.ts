@@ -110,27 +110,32 @@ export async function openIncident(
 /**
  * A value read while the rule's incident is open: the peak moves when the value is worse. Only
  * while the rule still measures what fired: after an edit of its query, operator or window, its
- * values are of another measure, and the peak stays.
+ * values are of another measure, and the peak stays. The queries compare as `storedQuery` reads
+ * them, so a rule saved again from an older stored shape still measures the same.
  */
 export async function recordIncidentValue(
-  tx: Pick<IncidentsDb, "update">,
+  tx: Pick<IncidentsDb, "select" | "update">,
   rule: { id: string; query: unknown; operator: AlertOperator; windowMinutes: AlertWindow },
   value: number,
   at: Date,
 ): Promise<void> {
+  const [open] = await tx
+    .select({
+      id: alertIncidents.id,
+      query: alertIncidents.query,
+      operator: alertIncidents.operator,
+      windowMinutes: alertIncidents.windowMinutes,
+      peakValue: alertIncidents.peakValue,
+    })
+    .from(alertIncidents)
+    .where(and(eq(alertIncidents.ruleId, rule.id), isNull(alertIncidents.resolvedAt)));
+  if (!open || open.operator !== rule.operator || open.windowMinutes !== rule.windowMinutes) return;
+  if (!sameQuery(open.query, rule.query)) return;
+  if (open.operator === "above" ? value <= open.peakValue : value >= open.peakValue) return;
   await tx
     .update(alertIncidents)
     .set({ peakValue: value, peakAt: at })
-    .where(
-      and(
-        eq(alertIncidents.ruleId, rule.id),
-        isNull(alertIncidents.resolvedAt),
-        eq(alertIncidents.operator, rule.operator),
-        eq(alertIncidents.windowMinutes, rule.windowMinutes),
-        sql`${alertIncidents.query} = ${JSON.stringify(rule.query)}::jsonb`,
-        sql`case ${alertIncidents.operator} when 'above' then ${value} > ${alertIncidents.peakValue} else ${value} < ${alertIncidents.peakValue} end`,
-      ),
-    );
+    .where(eq(alertIncidents.id, open.id));
 }
 
 /**
@@ -178,6 +183,13 @@ export async function pruneIncidents(
     returning id
   `);
   return result.rows.length;
+}
+
+/** Two stored queries measure the same: equal as `storedQuery` reads them, or equal as stored. */
+function sameQuery(a: unknown, b: unknown): boolean {
+  const [readA, readB] = [storedQuery(a).query, storedQuery(b).query];
+  if (readA && readB) return JSON.stringify(readA) === JSON.stringify(readB);
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 function readIncident(row: AlertIncidentRow): AlertIncident {

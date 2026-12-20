@@ -36,7 +36,7 @@ when it ended, and which dashboards to look at. Sentry calls this record an inci
    Custom RQL text has no measure: only its pins.
 6. **Retention** follows the alert history: 90 days after the resolution, in bounded batches, each
    tick, whatever `DATA_RETENTION_ENABLED` says. An open incident is never pruned. The event ids
-   become null when the history prunes their rows.
+   become null when the history prunes their rows, or when a rule's delete takes its history.
 7. **No flag.** Alerts are generally available since `customMonitoring` was removed (#536), and
    incidents ride with them.
 8. **Events** `feature.alerts.incident_opened` and `feature.alerts.incident_resolved` carry ids only,

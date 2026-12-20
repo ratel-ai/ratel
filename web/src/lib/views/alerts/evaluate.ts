@@ -270,7 +270,8 @@ async function changeIncident(
       projectId: rule.projectId,
       ruleId: rule.id,
       ruleName: rule.name,
-      query: rule.query,
+      // As the rule is read now: an older stored shape is kept as the shape a save writes.
+      query: storedQuery(rule.query).query ?? rule.query,
       operator: rule.operator,
       threshold: rule.threshold,
       windowMinutes: rule.windowMinutes,

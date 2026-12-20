@@ -41,7 +41,7 @@ export const alertIncidents = pgTable(
     fireValue: doublePrecision("fire_value").notNull(),
     peakValue: doublePrecision("peak_value").notNull(),
     peakAt: timestamp("peak_at", { withTimezone: true }).notNull(),
-    // Null once the history row is pruned (90 days after it).
+    // Null once the history row is gone: pruned 90 days after it, or with its rule.
     fireEventId: uuid("fire_event_id").references(() => alertEvents.id, { onDelete: "set null" }),
     recoveryEventId: uuid("recovery_event_id").references(() => alertEvents.id, {
       onDelete: "set null",

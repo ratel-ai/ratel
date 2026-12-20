@@ -184,6 +184,32 @@ test("after an edit of its query, operator or window, the rule's values no longe
   assert.deepEqual([kept?.peakValue, kept?.peakAt, kept?.resolvedAt], [1, START, null]);
 });
 
+test("a rule of an older stored shape, saved again unchanged, still moves the peak", async () => {
+  const id = await rule({ query: metric("trace_count", "count"), threshold: 1 });
+  await client.query("update alert_rules set query = $1::jsonb where id = $2", [
+    JSON.stringify(metricQuery("trace_count", "count")),
+    id,
+  ]);
+  const { tick } = stepper();
+  await traces(2, 0);
+  await tick();
+  // A threshold-only change saves the query as the rule reads it (the shape of a save).
+  const saved = await alerts.getAlertRule(PROJECT, id, db);
+  assert.ok(saved?.query);
+  await alerts.updateAlertRule(
+    PROJECT,
+    id,
+    { ...DRAFT, query: saved.query, threshold: 1.5, operator: "above" },
+    "u",
+    db,
+  );
+  later(1);
+  await traces(8, 0);
+  await tick();
+  const [incident] = await listIncidents(PROJECT, db);
+  assert.deepEqual([incident?.fireValue, incident?.peakValue], [2, 10]);
+});
+
 test("a fire resolves an incident left open while the rule did not fire, then opens its own", async () => {
   const id = await rule();
   await client.query(
