@@ -6,9 +6,8 @@ import {
   sealedDestinationsOfRule,
   webhookOf,
 } from "@/lib/views/alerts/destinations";
-import { alertHref, alertTracesHref, incidentHref } from "@/lib/views/alerts/links";
 import type { AlertNotice, AlertNotifier } from "@/lib/views/alerts/notifier";
-import { slackMessage } from "@/lib/views/alerts/slack-message";
+import { slackNoticeMessage } from "@/lib/views/alerts/slack-message";
 import { type PostResult, type PostWebhook, postWebhook } from "@/lib/views/alerts/webhook-post";
 import { deploymentOrigin } from "@/lib/views/slack/app";
 import { postToChannel, type SlackWorkspaceDeps } from "@/lib/views/slack/channels";
@@ -37,13 +36,7 @@ export function slackNotifier(deps?: SlackDeps): AlertNotifier {
     async send(notice: AlertNotice) {
       const all = deps ?? defaultDeps();
       const destinations = await all.destinationsOf(notice.ruleId);
-      const traces = alertTracesHref(notice.projectId, notice);
-      const message = slackMessage(notice, {
-        alert: `${all.baseUrl}${alertHref(notice.projectId, notice.ruleId)}`,
-        traces: traces && `${all.baseUrl}${traces}`,
-        incident:
-          notice.incidentId && `${all.baseUrl}${incidentHref(notice.projectId, notice.incidentId)}`,
-      });
+      const message = slackNoticeMessage(notice, all.baseUrl);
       const sentTo = [...notice.sentTo];
       const errors: string[] = [];
       await Promise.all(

@@ -46,9 +46,11 @@ when it ended, and which dashboards to look at. Sentry calls this record an inci
 ## Consequences
 
 - The MCP server lists a project's incidents (`list_incidents`, open first) and reads one
-  (`get_incident`) with its related dashboards and the traces link of its fire. The console page
-  comes with RTL-2426.
-- An incident's traces link is the fire's link (`alertTracesHref` at the open time). The filter of
-  the traces that matched the whole incident comes with RTL-2424.
+  (`get_incident`) as its console page shows it (RTL-2426): its timeline, its links and its related
+  dashboards.
+- An incident's window runs from one rule window before its fire to its resolution (or now). Its
+  traces, its matching traces (the rule's per-trace check, RTL-2424), the rule's measure in
+  Explore and its related dashboards open on that window. The Slack message links the incident
+  first.
 - A pause no longer means "the alert is over". A person who wants the incident closed deletes the
   rule, or waits for the recovery after a resume.

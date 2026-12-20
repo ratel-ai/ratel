@@ -13,9 +13,12 @@ The pins of a rule are `alert_rule_dashboards`, in `../alerts/schema.ts`: the ru
 |---|---|
 | `types.ts` | the incident, its resolutions and the related dashboard; safe for the browser |
 | `schema.ts` | the table |
-| `store.ts` | `openIncident`, `recordIncidentValue` and `resolveIncident`, which the evaluator calls in the transaction of the rule (and the delete, for `resolveIncident`); `listIncidents` (open first, then the newest); `getIncident` (with its related dashboards when asked); `pruneIncidents`: the retention |
+| `store.ts` | `openIncident`, `recordIncidentValue` and `resolveIncident`, which the evaluator calls in the transaction of the rule (and the delete, for `resolveIncident`); `listIncidents` (open first, then the newest; one rule's with `ruleId`); `getIncident` (with its related dashboards when asked); `incidentEvents`: the rule's state changes from the fire to the resolution; `pruneIncidents`: the retention |
 | `related.ts` | `relatedDashboards`: the dashboards pinned on the rule, then those with a widget on its measure; `measureWidgetIds`: the widgets of a dashboard on the rule's measure, no narrower than the rule |
 | `register.ts` | the `alert_incidents_prune` after-step |
+| `page.ts` | the incident page's read model (RTL-2426), which `get_incident` returns too: `readIncident` (the incident, its timeline, its window, its links and its related dashboards with their address on its window); `loadIncidentChart` (the rule's measure around it, through RQL) and `loadIncidentMatches` (the rows of its matching RQL over its window), which the page reads apart |
+| `links.ts` | the page's addresses, over the incident's window (from one rule window before the fire to the resolution, or now): the alert, the traces with the rule's filter, the matching traces (the rule's check, `../alerts/trace-check.ts`) on Traces and in Explore, the rule's measure in Explore (Open in Explore) and a related dashboard with `range=exact`; pure |
+| `view.ts` | `incidentTimeline` (the fire and the peak from the incident, the no data, data again and recovery from the history; a resolution without its event is still a moment), `incidentChartRange` (the day before to 6 hours after, by the hour; by the day past 5 days or without hours) and `incidentDurationText`; pure |
 
 Rules:
 
@@ -37,5 +40,8 @@ Rules:
   incident is never pruned.
 - Events: `feature.alerts.incident_opened` and `.incident_resolved`, with ids only: from
   `../alerts/register.ts` for a fire and a recovery, and from `changeAlert` for a delete.
-- MCP: `list_incidents` and `get_incident` (`mcp/operations/monitoring/alerts.ts`). Read only: no
-  console action changes an incident.
+- The console: the incident page `/project/<id>/alerts/incidents/<incidentId>`
+  (`components/console/incidents/`), the open incident and the rule's incidents on the alert page,
+  and the Slack message, which links the incident first.
+- MCP: `list_incidents` (`alertId` keeps one rule's) and `get_incident` (the page's read model,
+  `mcp/operations/monitoring/alerts.ts`). Read only: no console action changes an incident.

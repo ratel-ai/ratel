@@ -1,5 +1,6 @@
 import { asOneLine } from "@/lib/contracts/json-text";
 import { conditionText, measuredText, unitOf } from "@/lib/views/alerts/format";
+import { alertHref, alertTracesHref, incidentHref } from "@/lib/views/alerts/links";
 import type { AlertNotice } from "@/lib/views/alerts/notifier";
 
 /**
@@ -10,6 +11,16 @@ export interface SlackMessageLinks {
   alert: string;
   traces: string | null;
   incident: string | null;
+}
+
+/** The message of a notice, with its links on this deployment's origin (`baseUrl`). */
+export function slackNoticeMessage(notice: AlertNotice, baseUrl: string): { text: string } {
+  const traces = alertTracesHref(notice.projectId, notice);
+  return slackMessage(notice, {
+    alert: `${baseUrl}${alertHref(notice.projectId, notice.ruleId)}`,
+    traces: traces && `${baseUrl}${traces}`,
+    incident: notice.incidentId && `${baseUrl}${incidentHref(notice.projectId, notice.incidentId)}`,
+  });
 }
 
 /** The body of one Slack post: short, with the numbers, the way to the traces and to the alert. */

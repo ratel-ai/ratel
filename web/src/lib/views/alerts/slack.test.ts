@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
 import { sealSecret } from "@/lib/platform/secret-box";
 import { traceFilterFromSearch } from "@/lib/synthesis/traces/v2/filters";
-import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
+import { formOf } from "@/lib/views/dashboards/widget";
 import { changeDestination, type DestinationActionDeps } from "./destination-actions";
 import type { AlertNotice } from "./notifier";
 import { alertFormQuery } from "./parse-rule";

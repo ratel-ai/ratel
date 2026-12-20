@@ -45,11 +45,17 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   `configuration-version-chip-older.png`: an older push of the pull request, named by its commit) and the
   Versions page (`versions.png`). No provider runs: a new
   message cannot start, and the reply is a seeded run.
-- `--incident`: the alert incidents flow. Step 6 also calls `list_dashboards`, creates an alert with
-  `change_alert` (traces above 1 over a day, the first dashboard pinned), waits for the next drain
-  tick (up to 5 minutes), and checks with `list_incidents` and `get_incident` that an incident opened
-  with the pinned dashboard first. Then it raises the threshold and checks that the recovery resolves
-  the incident (`resolution: recovered`).
+- `--incident`: the alert incidents flow (RTL-2425, RTL-2426). Step 6 also calls `list_dashboards`,
+  creates the alert "Verify: slow turns" with `change_alert` (p95 latency above 500 ms over a day,
+  the first dashboard pinned), waits for the next drain tick (up to 5 minutes), and checks with
+  `list_incidents` (`alertId`) and `get_incident` that an incident opened: the pinned dashboard
+  first on the incident's window, and matching traces of 500 ms or more. Step 7 also takes
+  `incident-alert-banner.png` (the open incident on the alert page), clicks "Open the incident"
+  (`incident-page.png`, `incident-page-full.png`), then "Open in Explore" (`incident-explore.png`).
+  Then it raises the threshold, checks that the recovery resolves the incident (`resolution:
+  recovered`), prints the Slack text of the fire and the recovery to `slack-text.txt`
+  (`slack-text.mts`: the real delivery with a notifier that keeps the text; no Slack is called)
+  and checks that both link the incident first, and takes `incident-page-resolved.png`.
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
 - `--alerts`: the matching traces of an alert rule (RTL-2424). Step 6 also makes the rule "Slow
   turns" through MCP (`change_alert`: p95 latency above 500 ms over a day), calls
@@ -100,7 +106,7 @@ The script covers the main flow. For a change, add the flow that the change touc
 | Agent health (`web/src/lib/views/health/`, `app/(console)/project/[projectId]/health/`) | open the health page with `agent-browser --session <name>` (the signed-in session of the run), do the flow, take a screenshot | the changed figure on the page |
 | Traces (`app/(console)/project/[projectId]/traces/`) | open the trace page, do the flow, take a screenshot | the changed part of the page |
 | Sandboxes (`web/src/lib/views/sandboxes/`, `components/console/sandboxes/`) | `verify.sh --sandbox` | the `playground-*.png` screenshots and `mcp-sandbox_list.json` |
-| Alerts and incidents (`web/src/lib/views/alerts/`, `views/incidents/`) | `verify.sh --incident` | `mcp-list_incidents.json` and `mcp-get_incident.json`: an incident opened, then resolved |
+| Alerts and incidents (`web/src/lib/views/alerts/`, `views/incidents/`) | `verify.sh --incident` | `mcp-get_incident-open.json` and `mcp-get_incident.json`: an incident opened, then resolved; `incident-*.png`: the alert banner, the incident page and Open in Explore; `slack-text.txt` |
 
 When no row matches, the main flow of the script is enough.
 
