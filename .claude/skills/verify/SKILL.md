@@ -56,6 +56,16 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   recovered`), prints the Slack text of the fire and the recovery to `slack-text.txt`
   (`slack-text.mts`: the real delivery with a notifier that keeps the text; no Slack is called)
   and checks that both link the incident first, and takes `incident-page-resolved.png`.
+- `--slack-chart`: the Slack chart of an alert. Before step 5, `fake-slack.mjs` starts a local
+  server in Slack's place (`SLACK_URL`; it answers `chat.postMessage`, `files.getUploadURLExternal`,
+  the upload URL and `files.completeUploadExternal`), and `seed-slack-alert.mts` seeds a Slack
+  connection of the local organization (a fake token, `files:write` granted), the channel
+  `C0VERIFY01` and the rule "Slow answers" (latency p95 above 1 s over 1 day), which fires on its
+  first tick. The run sets a throwaway `RATEL_SECRET_KEY`. After step 6, the script waits for the
+  app's drain tick and checks the calls in order: the text, the upload URL, the bytes, then the
+  share with `channel_id` `C0VERIFY01`. Proof: `slack-chart.png` (the uploaded PNG) and
+  `slack-calls.jsonl` (each call, the token never written). With `--turns 1500` the last day has
+  enough traces for a line.
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
 - `--alerts`: the matching traces of an alert rule (RTL-2424). Step 6 also makes the rule "Slow
   turns" through MCP (`change_alert`: p95 latency above 500 ms over a day), calls
@@ -107,6 +117,7 @@ The script covers the main flow. For a change, add the flow that the change touc
 | Traces (`app/(console)/project/[projectId]/traces/`) | open the trace page, do the flow, take a screenshot | the changed part of the page |
 | Sandboxes (`web/src/lib/views/sandboxes/`, `components/console/sandboxes/`) | `verify.sh --sandbox` | the `playground-*.png` screenshots and `mcp-sandbox_list.json` |
 | Alerts and incidents (`web/src/lib/views/alerts/`, `views/incidents/`) | `verify.sh --incident` | `mcp-get_incident-open.json` and `mcp-get_incident.json`: an incident opened, then resolved; `incident-*.png`: the alert banner, the incident page and Open in Explore; `slack-text.txt` |
+| Slack alerts (`web/src/lib/views/alerts/slack*.ts`, `chart*.ts`, `web/src/lib/views/slack/`) | `verify.sh --slack-chart` | `slack-calls.jsonl` in order, and `slack-chart.png` |
 
 When no row matches, the main flow of the script is enough.
 

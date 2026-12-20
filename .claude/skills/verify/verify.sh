@@ -11,6 +11,7 @@
 # Ends with PASS or FAIL and stops what it started. Never runs a test suite.
 #
 #   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandboxes] [--sandbox] [--incident]
+#                                   [--slack-chart]
 #
 #   --keep       leave the app and the database up at the end (prints how to stop them)
 #   --sandboxes  turn on local sandboxes: the local Docker provider, evals and a callback address
@@ -29,6 +30,9 @@
 #                alert page, the incident page and its Open in Explore, then make the rule recover,
 #                print the Slack text of the fire and the recovery, and screenshot the resolved
 #                incident (RTL-2425, RTL-2426)
+#   --slack-chart a Slack app connection, a channel and a rule of the metric form that fires, with
+#                Slack replaced by a local fake (fake-slack.mjs, SLACK_URL); checks that the alert
+#                posts its text, then its chart by the files upload flow, and saves the PNG
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
 #   VERIFY_RQL   the RQL text to run (default: traces by has_error)
 set -euo pipefail
@@ -50,6 +54,8 @@ SANDBOX_DEPLOYMENT="verify-$$"
 SANDBOX=0
 INCIDENT=0
 ALERTS=0
+SLACK_CHART=0
+SLACK_PID=""
 DEV_PID=""
 STARTED_AT=$(date +%s)
 RESULT="FAIL"
@@ -63,6 +69,7 @@ while [[ $# -gt 0 ]]; do
     --sandbox) SANDBOX=1; shift ;;
     --incident) INCIDENT=1; shift ;;
     --alerts) ALERTS=1; shift ;;
+    --slack-chart) SLACK_CHART=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -112,6 +119,7 @@ cleanup() {
   else
     if [[ $BROWSER == 1 ]]; then agent-browser --session "$BROWSER_SESSION" close >/dev/null 2>&1 || true; fi
     [[ -n $DEV_PID ]] && kill_tree "$DEV_PID"
+    [[ -n $SLACK_PID ]] && kill "$SLACK_PID" 2>/dev/null
     docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
     docker rm -f "$CH_CONTAINER" >/dev/null 2>&1 || true
     # The sandbox VMs of this run (`--sandboxes`): only the ones with this run's deployment label.
@@ -224,6 +232,20 @@ if [[ $SANDBOX == 1 ]]; then
   SANDBOX_NAME=$(cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/seed-sandbox.mts" "$SLUG" 2>>"$OUT/seed-sandbox.log" | tail -1)
   [[ $SANDBOX_NAME == support-bot ]] || fail "no sandbox seeded (see $OUT/seed-sandbox.log)"
   ok "sandbox $SANDBOX_NAME: 6 ready versions (2 repeats), 2 runs"
+fi
+
+if [[ $SLACK_CHART == 1 ]]; then
+  # Slack is a local fake: the app's Web API calls and the upload go to it (SLACK_URL).
+  SLACK_PORT=$(free_port)
+  node "$SKILL_DIR/fake-slack.mjs" "$SLACK_PORT" "$OUT" >"$OUT/fake-slack.log" 2>&1 &
+  SLACK_PID=$!
+  disown "$SLACK_PID"
+  export SLACK_URL="http://127.0.0.1:$SLACK_PORT"
+  # Seals the fake bot token for the seed and the app of this run; new on each run, never printed.
+  export RATEL_SECRET_KEY="$(openssl rand -hex 32)"
+  RULE_ID=$(cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/seed-slack-alert.mts" "$SLUG" 2>>"$OUT/seed-slack-alert.log" | tail -1)
+  [[ $RULE_ID =~ ^[0-9a-f-]{36}$ ]] || fail "no Slack alert seeded (see $OUT/seed-slack-alert.log)"
+  ok "fake Slack on $SLACK_URL; rule $RULE_ID (latency p95 above 1 s over 1 day) -> channel C0VERIFY01"
 fi
 
 # ---- 5. app -----------------------------------------------------------------------------------
@@ -365,6 +387,25 @@ if [[ $ALERTS == 1 ]]; then
   jq -r '.data.history[] | select(.message == "fire") | "    fired at \(.at), value \(.valueText): \(.tracesHref)"' \
     "$OUT/mcp-get_alert.json"
   ok "the rule fired, with its matching traces"
+fi
+
+if [[ $SLACK_CHART == 1 ]]; then
+  echo "  Slack alert: wait for the drain tick to fire the rule and deliver it"
+  shared() { grep -q '"call":"files.completeUploadExternal"' "$OUT/slack-calls.jsonl"; }
+  wait_until 240 shared || fail "no chart shared in Slack in 240s (see $OUT/dev.log, $OUT/slack-calls.jsonl)"
+  jq -r '"    \(.call)" + (if .call == "upload" then "  \(.contentType), \(.bytes) bytes"
+    elif .call == "files.getUploadURLExternal" then "  filename=\(.params.filename) length=\(.params.length)"
+    elif .call == "files.completeUploadExternal" then "  channel_id=\(.params.channel_id) files=\(.params.files)"
+    else "  channel=\(.params.channel)" end)' "$OUT/slack-calls.jsonl"
+  CALLS=$(jq -r '.call' "$OUT/slack-calls.jsonl" | paste -sd, -)
+  [[ $CALLS == "chat.postMessage,files.getUploadURLExternal,upload,files.completeUploadExternal" ]] ||
+    fail "Slack calls out of order: $CALLS"
+  [[ $(jq -r 'select(.call == "files.completeUploadExternal") | .params.channel_id' "$OUT/slack-calls.jsonl") == C0VERIFY01 ]] ||
+    fail "the chart was not shared in the alert's channel"
+  [[ $(head -c 8 "$OUT/slack-chart.png" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a ]] ||
+    fail "the upload is not a PNG"
+  jq -r 'select(.call == "chat.postMessage") | .params.text' "$OUT/slack-calls.jsonl" | sed 's/^/    | /'
+  ok "Slack: the text, then the chart ($(wc -c <"$OUT/slack-chart.png" | tr -d ' ') bytes) -> $OUT/slack-chart.png"
 fi
 
 # ---- 7. browser -------------------------------------------------------------------------------
