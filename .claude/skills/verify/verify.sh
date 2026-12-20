@@ -10,7 +10,7 @@
 #      Agent health page and of one trace page
 # Ends with PASS or FAIL and stops what it started. Never runs a test suite.
 #
-#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandboxes] [--sandbox]
+#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandboxes] [--sandbox] [--incident]
 #
 #   --keep       leave the app and the database up at the end (prints how to stop them)
 #   --sandboxes  turn on local sandboxes: the local Docker provider, evals and a callback address
@@ -40,6 +40,7 @@ BROWSER=1
 SANDBOXES=0
 SANDBOX_DEPLOYMENT="verify-$$"
 SANDBOX=0
+INCIDENT=0
 DEV_PID=""
 STARTED_AT=$(date +%s)
 RESULT="FAIL"
@@ -51,6 +52,7 @@ while [[ $# -gt 0 ]]; do
     --no-browser) BROWSER=0; shift ;;
     --sandboxes) SANDBOXES=1; shift ;;
     --sandbox) SANDBOX=1; shift ;;
+    --incident) INCIDENT=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -277,6 +279,46 @@ if [[ $SANDBOX == 1 ]]; then
     $(jq -r '.data.sandboxes[0].versions[1].label' "$OUT/mcp-sandbox_list.json") ]] ||
     fail "sandbox_list gives two versions the same label"
   ok "sandbox_list"
+fi
+
+if [[ $INCIDENT == 1 ]]; then
+  # An alert that fires on the seed opens an incident; the next drain tick evaluates it.
+  echo "  list_dashboards {}"
+  mcp_call list_dashboards '{}'
+  DASHBOARD_ID=$(jq -r '.data.dashboards[0].id' "$OUT/mcp-list_dashboards.json")
+  [[ $DASHBOARD_ID != null ]] || fail "list_dashboards gave no dashboard to pin"
+  echo "  change_alert create: traces above 1 over a day, pinning $(jq -r '.data.dashboards[0].name' "$OUT/mcp-list_dashboards.json")"
+  mcp_call change_alert "$(jq -nc --arg d "$DASHBOARD_ID" '{action:"create",alert:{name:"Verify: traces",
+    query:{version:1,kind:"metric",measures:[{measure:"trace_count",aggregation:"count"}]},
+    operator:"above",threshold:1,windowMinutes:1440,dashboardIds:[$d]}}')"
+  ALERT_ID=$(jq -r '.data.alertId' "$OUT/mcp-change_alert.json")
+  echo "  waiting for the evaluator (one drain tick a minute)"
+  for _ in $(seq 1 60); do
+    mcp_call list_incidents '{}'
+    [[ $(jq '.data.open' "$OUT/mcp-list_incidents.json") -ge 1 ]] && break
+    sleep 5
+  done
+  [[ $(jq '.data.open' "$OUT/mcp-list_incidents.json") -ge 1 ]] || fail "no incident opened"
+  INCIDENT_ID=$(jq -r '.data.incidents[0].id' "$OUT/mcp-list_incidents.json")
+  jq -r '.data.summary | "    " + .' "$OUT/mcp-list_incidents.json"
+  mcp_call get_incident "$(jq -nc --arg id "$INCIDENT_ID" '{incidentId:$id}')"
+  jq -r '.data.incident | "    status \(.status), fired at \(.fireValueText), peak \(.peakValueText), opened \(.openedAt)",
+    "    traces link \(.tracesHref)"' "$OUT/mcp-get_incident.json"
+  jq -r '.data.related[] | "    related dashboard: \(.name) (\(.reason))"' "$OUT/mcp-get_incident.json"
+  [[ $(jq -r '.data.related[0].id' "$OUT/mcp-get_incident.json") == "$DASHBOARD_ID" ]] ||
+    fail "get_incident does not show the pinned dashboard first"
+  ok "an alert that fires opens an incident"
+  echo "  change_alert update: threshold 1000000, so the rule recovers"
+  mcp_call change_alert "$(jq -nc --arg id "$ALERT_ID" '{action:"update",alertId:$id,alert:{threshold:1000000}}')"
+  for _ in $(seq 1 60); do
+    mcp_call get_incident "$(jq -nc --arg id "$INCIDENT_ID" '{incidentId:$id}')"
+    [[ $(jq -r '.data.incident.status' "$OUT/mcp-get_incident.json") == Resolved ]] && break
+    sleep 5
+  done
+  jq -r '.data.incident | "    status \(.status) (\(.resolution)), resolved \(.resolvedAt)"' "$OUT/mcp-get_incident.json"
+  [[ $(jq -r '.data.incident.resolution' "$OUT/mcp-get_incident.json") == recovered ]] ||
+    fail "the recovery did not resolve the incident"
+  ok "its recovery resolves it"
 fi
 
 # ---- 7. browser -------------------------------------------------------------------------------

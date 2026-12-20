@@ -16,6 +16,7 @@ import {
   createProcessRqlClickHouse,
   type RqlTestClickHouse,
 } from "@/lib/synthesis/rql/tests/clickhouse-support";
+import { changeAlert } from "@/lib/views/alerts/actions";
 import { deliverAlerts } from "@/lib/views/alerts/deliver";
 import { evaluateAlerts } from "@/lib/views/alerts/evaluate";
 import { memoryNotifier } from "@/lib/views/alerts/notifier";
@@ -159,6 +160,87 @@ test("a fire opens one incident with the condition of the fire; the peak follows
   );
   assert.deepEqual(await listIncidents(OTHER, db), []);
   assert.equal(await getIncident(OTHER, opened.id, db), null);
+});
+
+test("after an edit of its query, operator or window, the rule's values no longer move the peak", async () => {
+  const id = await rule();
+  const { tick } = stepper();
+  await traces(0, 2);
+  await tick();
+  const [incident] = await listIncidents(PROJECT, db);
+  // The count of traces still breaches, but 3 is no error rate.
+  await alerts.updateAlertRule(
+    PROJECT,
+    id,
+    { ...DRAFT, query: metric("trace_count", "count"), threshold: 1 },
+    "u",
+    db,
+  );
+  later(1);
+  await traces(0, 1);
+  await tick();
+  assert.equal((await alerts.getAlertRule(PROJECT, id, db))?.state, "alerting");
+  const kept = await getIncident(PROJECT, incident.id, db);
+  assert.deepEqual([kept?.peakValue, kept?.peakAt, kept?.resolvedAt], [1, START, null]);
+});
+
+test("a fire resolves an incident left open while the rule did not fire, then opens its own", async () => {
+  const id = await rule();
+  await client.query(
+    `insert into alert_incidents (project_id, rule_id, rule_name, query, operator, threshold, window_minutes, opened_at, fire_value, peak_value, peak_at)
+     values ($1, $2, 'Old', '{}', 'above', 0.5, 5, $3, 1, 1, $3)`,
+    [PROJECT, id, new Date(START.getTime() - 86_400_000)],
+  );
+  const { tick, tracked } = stepper();
+  await traces(0, 2);
+  await tick();
+  const [opened, stale] = await listIncidents(PROJECT, db);
+  assert.deepEqual(
+    [opened.ruleName, opened.resolvedAt, stale.ruleName, stale.resolvedAt, stale.resolution],
+    [DRAFT.name, null, "Old", now, "recovered"],
+  );
+  assert.equal(stale.recoveryEventId, null);
+  assert.ok(tracked.includes("feature.alerts.incident_opened"));
+});
+
+test("a person who deletes a firing rule resolves its incident, with one event", async () => {
+  const id = await rule();
+  const { tick } = stepper();
+  await traces(0, 2);
+  await tick();
+  const [incident] = await listIncidents(PROJECT, db);
+  const resolved: object[] = [];
+  const result = await changeAlert(
+    { projectId: PROJECT, action: "delete", ruleId: id },
+    {
+      getSession: async () => ({ user: { id: "u", externalId: "ext" } }),
+      findProjectScope: async (projectId) => ({
+        project: { id: projectId },
+        organization: { id: ORG },
+      }),
+      isRestricted: async () => false,
+      store: {
+        createAlertRule: (p, d, a) => alerts.createAlertRule(p, d, a, db),
+        updateAlertRule: (p, i, d, a) => alerts.updateAlertRule(p, i, d, a, db),
+        setAlertRuleEnabled: (p, i, e, a) => alerts.setAlertRuleEnabled(p, i, e, a, db),
+        deleteAlertRule: (p, i) => alerts.deleteAlertRule(p, i, db),
+      },
+      observe: async () => {},
+      observeIncidentResolved: async (fields) => {
+        resolved.push(fields);
+      },
+    },
+  );
+  assert.ok(result.ok);
+  assert.deepEqual(resolved, [
+    {
+      project_id: PROJECT,
+      organization_id: ORG,
+      rule_id: id,
+      incident_id: incident.id,
+      actor: "ext",
+    },
+  ]);
 });
 
 test("a rule below a threshold keeps its lowest value as the peak", async () => {

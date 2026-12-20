@@ -222,7 +222,7 @@ async function evaluateOne(
     })
     .where(eq(alertRules.id, rule.id));
   if (!next.changed) {
-    if (next.firing && next.value !== null) await recordIncidentValue(tx, rule.id, next.value, now);
+    if (next.firing && next.value !== null) await recordIncidentValue(tx, rule, next.value, now);
     return { change: null };
   }
   const [event] = await tx
@@ -288,7 +288,7 @@ async function changeIncident(
     });
     return id ? { id, change: "resolved" } : null;
   }
-  if (next.firing && next.value !== null) await recordIncidentValue(tx, rule.id, next.value, now);
+  if (next.firing && next.value !== null) await recordIncidentValue(tx, rule, next.value, now);
   return null;
 }
 

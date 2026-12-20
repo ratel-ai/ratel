@@ -371,6 +371,7 @@ test("an alert made through MCP equals the one the web app makes", async () => {
         createAlertRule: (p, d, a) => store.createAlertRule(p, d, a, m.db),
       },
       observe: async () => {},
+      observeIncidentResolved: async () => {},
     },
   );
   assert.ok(web.ok);

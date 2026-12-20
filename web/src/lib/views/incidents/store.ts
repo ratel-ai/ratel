@@ -86,14 +86,16 @@ export interface IncidentFire {
 }
 
 /**
- * Open the incident of a fire, in the transaction of its `alert_events` row. A rule has one open
- * incident at most: an open one stays, and null is returned.
+ * Open the incident of a fire, in the transaction of its `alert_events` row. An incident still open
+ * is resolved first (`recovered`, with no recovery event): the rule did not fire meanwhile, as when
+ * a process of an older release wrote its recovery. A rule has one open incident at most.
  */
 export async function openIncident(
-  tx: Pick<IncidentsDb, "insert">,
+  tx: Pick<IncidentsDb, "insert" | "update">,
   fire: IncidentFire,
 ): Promise<string | null> {
   const { value, at, ...rest } = fire;
+  await resolveIncident(tx, fire.ruleId, { at, resolution: "recovered" });
   const [row] = await tx
     .insert(alertIncidents)
     .values({ ...rest, openedAt: at, fireValue: value, peakValue: value, peakAt: at })
@@ -105,10 +107,14 @@ export async function openIncident(
   return row?.id ?? null;
 }
 
-/** A value read while the rule's incident is open: the peak moves when the value is worse. */
+/**
+ * A value read while the rule's incident is open: the peak moves when the value is worse. Only
+ * while the rule still measures what fired: after an edit of its query, operator or window, its
+ * values are of another measure, and the peak stays.
+ */
 export async function recordIncidentValue(
   tx: Pick<IncidentsDb, "update">,
-  ruleId: string,
+  rule: { id: string; query: unknown; operator: AlertOperator; windowMinutes: AlertWindow },
   value: number,
   at: Date,
 ): Promise<void> {
@@ -117,8 +123,11 @@ export async function recordIncidentValue(
     .set({ peakValue: value, peakAt: at })
     .where(
       and(
-        eq(alertIncidents.ruleId, ruleId),
+        eq(alertIncidents.ruleId, rule.id),
         isNull(alertIncidents.resolvedAt),
+        eq(alertIncidents.operator, rule.operator),
+        eq(alertIncidents.windowMinutes, rule.windowMinutes),
+        sql`${alertIncidents.query} = ${JSON.stringify(rule.query)}::jsonb`,
         sql`case ${alertIncidents.operator} when 'above' then ${value} > ${alertIncidents.peakValue} else ${value} < ${alertIncidents.peakValue} end`,
       ),
     );

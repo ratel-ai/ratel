@@ -27,7 +27,9 @@ when it ended, and which dashboards to look at. Sentry calls this record an inci
 4. **The incident keeps the condition of its fire**: the rule's name, query, operator, threshold and
    window. A later edit of the rule does not change what fired. It keeps the fire value, the peak
    value while open (the highest for `above`, the lowest for `below`, with its time, updated by each
-   evaluation), and the ids of the fire and recovery events.
+   evaluation while the rule's query, operator and window are those of the fire), and the ids of the
+   fire and recovery events. A fire first resolves an incident of the rule left open: a rule never
+   has two, and a stale one never absorbs a new fire.
 5. **Related dashboards** are read, not stored: the dashboards pinned on the rule
    (`alert_rule_dashboards`, at most 10, the project's own), then each dashboard with a widget on
    the rule's measure whose filters, with the dashboard's, are no narrower than the rule's. A rule of
@@ -37,7 +39,8 @@ when it ended, and which dashboards to look at. Sentry calls this record an inci
    become null when the history prunes their rows.
 7. **No flag.** Alerts are generally available since `customMonitoring` was removed (#536), and
    incidents ride with them.
-8. **Events** `feature.alerts.incident_opened` and `feature.alerts.incident_resolved` carry ids only.
+8. **Events** `feature.alerts.incident_opened` and `feature.alerts.incident_resolved` carry ids only,
+   for a fire, a recovery and a delete.
 9. The migration opens an incident for each rule that fires already, from its last fire event.
 
 ## Consequences

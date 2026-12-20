@@ -363,6 +363,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
               deleteAlertRule: (project, id) => store.deleteAlertRule(project, id, db),
             },
             observe: observeChange(deps, ctx, "feature.alerts.changed"),
+            observeIncidentResolved: observeChange(deps, ctx, "feature.alerts.incident_resolved"),
           },
         );
         if (!result.ok) throw refusal(result.error);

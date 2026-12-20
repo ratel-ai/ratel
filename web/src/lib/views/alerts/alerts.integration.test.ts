@@ -674,6 +674,7 @@ function change(input: Record<string, unknown>, over: Partial<AlertActionDeps> =
       isRestricted: async () => false,
       store: bound,
       observe: async () => {},
+      observeIncidentResolved: async () => {},
       ...over,
     },
   );

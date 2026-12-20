@@ -233,14 +233,14 @@ export async function setAlertRuleEnabled(
 /**
  * The rule and its history go; its open incident is resolved (`rule_deleted`) in the same
  * transaction and stays, with the rule's name and condition. A paused rule keeps its incident open,
- * as it keeps `firing`.
+ * as it keeps `firing`. Null when the project has no such rule.
  */
 export async function deleteAlertRule(
   projectId: string,
   id: string,
   db: AlertsDb = getDb(),
   now: () => Date = () => new Date(),
-): Promise<boolean> {
+): Promise<{ resolvedIncidentId: string | null } | null> {
   return db.transaction(async (tx) => {
     // The row lock first: an evaluation of the rule waits, or is waited for.
     const [rule] = await tx
@@ -248,10 +248,13 @@ export async function deleteAlertRule(
       .from(alertRules)
       .where(inProject(projectId, id))
       .for("update");
-    if (!rule) return false;
-    await resolveIncident(tx, id, { at: now(), resolution: "rule_deleted" });
+    if (!rule) return null;
+    const resolvedIncidentId = await resolveIncident(tx, id, {
+      at: now(),
+      resolution: "rule_deleted",
+    });
     await tx.delete(alertRules).where(inProject(projectId, id));
-    return true;
+    return { resolvedIncidentId };
   });
 }
 

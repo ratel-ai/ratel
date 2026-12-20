@@ -24,15 +24,18 @@ Rules:
 - An incident follows the rule's `firing`: `no_data` and a pause keep it open. A deleted rule
   resolves it (`rule_deleted`), and the incident stays with `rule_id` null.
 - Each evaluation while it is open may move the peak: the highest value for `above`, the lowest for
-  `below`.
+  `below`. Only while the rule's query, operator and window are those of the fire: after such an
+  edit, its values are of another measure, and the peak stays.
 - A later edit of the rule does not change the incident: it keeps the condition of its fire.
+- A fire first resolves an incident of the rule still open (`recovered`, no recovery event): the
+  rule did not fire meanwhile, as when a process of an older release wrote the recovery.
 - Related dashboards are read now, not stored. A widget is related when it shows the rule's measure
   (any aggregation, grouped or not, the same scorer) and each filter clause it or its dashboard sets
   is the rule's, with the same values: so it shows every trace the rule counted. A rule of Custom
   text has its pins only.
 - Retention: 90 days after the resolution, 5,000 rows a tick at most, the oldest first. An open
   incident is never pruned.
-- Events: `feature.alerts.incident_opened` and `.incident_resolved` (from `../alerts/register.ts`),
-  with ids only.
+- Events: `feature.alerts.incident_opened` and `.incident_resolved`, with ids only: from
+  `../alerts/register.ts` for a fire and a recovery, and from `changeAlert` for a delete.
 - MCP: `list_incidents` and `get_incident` (`mcp/operations/monitoring/alerts.ts`). Read only: no
   console action changes an incident.

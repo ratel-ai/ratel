@@ -45,7 +45,6 @@ export function alertsStep(deps: AlertsStepDeps = defaultDeps): DrainStep {
             project_id: change.projectId,
             rule_id: change.ruleId,
             incident_id: change.incident.id,
-            metric: change.metric,
           },
         );
       }
