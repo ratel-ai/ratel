@@ -2,12 +2,9 @@ import { Page } from "@ratel/design-system/page-header";
 import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
-import { traceDescription } from "@/components/console/traces/trace-description";
 import { TraceSkeleton } from "@/components/console/traces/TracesSkeletons";
-import {
-  TracePageActions,
-  TraceRawProvider,
-} from "@/components/console/traces/TraceView";
+import { TracePageActions, TraceRawProvider } from "@/components/console/traces/TraceView";
+import { traceDescription } from "@/components/console/traces/trace-description";
 import { traceListCrumbs } from "@/lib/console/crumbs";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
 import { readTracePage, TracePageV2, traceQueryKey } from "./trace-v2";
