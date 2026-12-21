@@ -41,6 +41,18 @@ export function QualityTabs({
 const HEADLINE_WORDS = "Right tool first";
 
 /**
+ * The headline's room when there is none to show (match quality off, not on the plan, or no
+ * reading): the placeholder, unseen, so the header keeps its height when the read lands.
+ */
+export function HeadlineSpace() {
+  return (
+    <span aria-hidden="true" className="invisible">
+      <HeadlinePlaceholder />
+    </span>
+  );
+}
+
+/**
  * The headline while it loads: its words are already there (as in HeadlineLine), only the share
  * and its note wait for the read. Phrasing content, as it sits in the header's paragraph.
  */

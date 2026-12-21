@@ -99,19 +99,25 @@ export interface HealthBase extends ProjectScope {
   editionUi: Awaited<ReturnType<NonNullable<typeof composition.ui>>> | undefined;
 }
 
-/** The reading and the decided state of the window: what the body's every section is drawn from. */
-export interface HealthCore {
+/** The reading, the imports and the decided state of the window: what the header draws. */
+export interface HealthReading {
   model: HealthPageModel;
   state: HealthPageState | null;
   imports: SummaryImports | null;
+  inSupportSession: boolean;
+}
+
+/** The reading with what the states before one need: what the body's every section is drawn from. */
+export interface HealthCore extends HealthReading {
   partial: PartialReading | null;
   inferredTools: boolean;
   hasApiKey: boolean;
-  inSupportSession: boolean;
 }
 
 export interface HealthReads {
   base: Promise<HealthBase | null>;
+  /** The reading and the state alone, so the header does not wait for what only the body draws. */
+  reading: Promise<HealthReading | null>;
   core: Promise<HealthCore | null>;
   share: Promise<SummaryShare | null>;
   sources: Promise<ProjectSources | null>;
@@ -164,9 +170,13 @@ export const healthReads = cache(
       }),
     );
 
+    const reading = on(readReading);
     const reads: HealthReads = {
       base,
-      core: on(readCore),
+      reading,
+      core: Promise.all([base, reading]).then(([read, got]) =>
+        read && got ? readCore(read, got) : null,
+      ),
       share: on((read) =>
         loadShareState(
           read.project.id,
@@ -288,9 +298,9 @@ async function readBase(
 
 /**
  * The reading (without example turns: an issue reads its own when it is opened), the imports and
- * the decided state of the window, with what the states before a reading need.
+ * the decided state of the window.
  */
-async function readCore(base: HealthBase): Promise<HealthCore> {
+async function readReading(base: HealthBase): Promise<HealthReading> {
   const { project, organization, limits, windowDays, source, distinctId } = base;
   const importsSlot = base.editionUi?.HealthImports;
   // Kept by identity: a model that is this fallback is a failed read, not an empty project.
@@ -348,6 +358,13 @@ async function readCore(base: HealthBase): Promise<HealthCore> {
       ...(source ? { source } : {}),
     }),
   );
+  return { model, state, imports, inSupportSession };
+}
+
+/** What the states before a reading need, and what the Ready page says of imported runs. */
+async function readCore(base: HealthBase, reading: HealthReading): Promise<HealthCore> {
+  const { project, windowDays, distinctId } = base;
+  const { state, imports } = reading;
 
   // Before a reading, the state block points at the key onboarding made, or asks for one.
   const hasApiKey = state !== null && state.kind !== "ready" && (await hasUsableApiKey(project.id));
@@ -382,7 +399,7 @@ async function readCore(base: HealthBase): Promise<HealthCore> {
         )
       : false;
 
-  return { model, state, imports, partial, inferredTools, hasApiKey, inSupportSession };
+  return { ...reading, partial, inferredTools, hasApiKey };
 }
 
 /** Root cause analysis, read only when the address opens it over the page. */

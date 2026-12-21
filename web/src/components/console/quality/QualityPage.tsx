@@ -24,7 +24,7 @@ import { DescriptionsView } from "./DescriptionsView";
 import { ExperimentsView } from "./ExperimentsView";
 import { RunMenu, WindowMenu } from "./HeaderControls";
 import { MissesView } from "./MissesView";
-import { HeadlineLine, HeadlinePlaceholder, QualityTabs } from "./QualityFrame";
+import { HeadlineLine, HeadlinePlaceholder, HeadlineSpace, QualityTabs } from "./QualityFrame";
 import { QualityActionsSkeleton } from "./QualitySkeleton";
 import { QualityTabsSkeleton } from "./QualityTabsSkeleton";
 
@@ -68,10 +68,13 @@ const readQuality = cache(
 
 type QualityPart = { projectId: string; tab: QualityTab; searchParams: Promise<SearchParams> };
 
-/** The header's description: the headline share, when match quality is on and on the plan. */
+/**
+ * The header's description: the headline share, when match quality is on and on the plan; else
+ * its room, so the header does not move.
+ */
 export async function QualityHeadline({ projectId, tab, searchParams }: QualityPart) {
   const read = await readQuality(projectId, tab, searchParams);
-  if (!read?.unlocked || !read.evidence) return null;
+  if (!read?.unlocked || !read.evidence) return <HeadlineSpace />;
   const { evidence, context } = read;
   return (
     <HeadlineLine

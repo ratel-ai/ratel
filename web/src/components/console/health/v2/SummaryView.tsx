@@ -29,7 +29,8 @@ import {
 } from "@/components/console/health/v2/summary-model";
 import { ToolSpansBlock } from "@/components/console/health/v2/ToolSpansBlock";
 import { WindowSwitch } from "@/components/console/health/v2/WindowSwitch";
-import { RootCauses } from "@/components/console/sentiment/RootCauses";
+import { RootCausesPanelOf } from "@/components/console/sentiment/RootCauses";
+import { RootCausesHost } from "@/components/console/sentiment/RootCausesHost";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import type {
   HealthImporterProps,
@@ -163,7 +164,9 @@ export function SummaryView({
   );
   // Task completion opens its root causes in a panel over this page.
   return props.taskCompletion ? (
-    <SummaryRootCausesPanel {...props}>{page}</SummaryRootCausesPanel>
+    <RootCausesHost key={props.projectId} panel={<SummaryRootCausesPanel {...props} />}>
+      {page}
+    </RootCausesHost>
   ) : (
     page
   );
@@ -288,20 +291,20 @@ export function SummaryBody({
   );
 }
 
-/** Root cause analysis, opened from task completion: a panel over what it wraps. */
+/**
+ * Root cause analysis, opened from task completion: the panel over the page, for the page's
+ * `RootCausesHost`. Null `rootCauses` while it is closed or read.
+ */
 export function SummaryRootCausesPanel({
   projectId,
   model,
   rootCauses,
   now,
-  children,
 }: Pick<SummaryViewProps, "projectId" | "rootCauses" | "now"> & {
   model: Pick<HealthPageModel, "windowDays">;
-  children: ReactNode;
 }) {
   return (
-    <RootCauses
-      projectId={projectId}
+    <RootCausesPanelOf
       windowDays={model.windowDays}
       model={rootCauses?.model ?? null}
       host={{
@@ -311,9 +314,7 @@ export function SummaryRootCausesPanel({
       otherParam={PEEK_PARAM}
       now={(now ?? new Date()).toISOString()}
       turn={rootCauses?.turn ?? null}
-    >
-      {children}
-    </RootCauses>
+    />
   );
 }
 

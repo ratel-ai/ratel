@@ -18,7 +18,7 @@ import {
 import { ReasonBars } from "@/components/console/sentiment/ReasonBars";
 import { ReasonTable } from "@/components/console/sentiment/ReasonTable";
 import { RootCauseFilters } from "@/components/console/sentiment/RootCauseFilters";
-import { RootCausesHost } from "@/components/console/sentiment/RootCausesHost";
+import { RootCausesHost, RootCausesPanel } from "@/components/console/sentiment/RootCausesHost";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { type WindowDays, windowPhrase } from "@/lib/readings/trace-signals/view";
@@ -55,19 +55,52 @@ export function RootCauses({
   turn: PanelTurn | null;
   children: ReactNode;
 }) {
-  const links = model ? sentimentLinks(model, "root-causes", host) : null;
   return (
     <RootCausesHost
+      panel={
+        <RootCausesPanelOf
+          windowDays={windowDays}
+          model={model}
+          host={host}
+          otherParam={otherParam}
+          now={now}
+          turn={turn}
+        />
+      }
+      key={projectId}
+    >
+      {children}
+    </RootCausesHost>
+  );
+}
+
+/** The panel alone, for a host page that draws it in its own Suspense (`RootCausesHost`). */
+export function RootCausesPanelOf({
+  windowDays,
+  model,
+  host,
+  otherParam,
+  now,
+  turn,
+}: {
+  windowDays: WindowDays;
+  /** Null while the panel is closed, or while its read is in flight. */
+  model: SentimentPageModel | null;
+  host: RootCauseHost;
+  otherParam: string;
+  now: string;
+  turn: PanelTurn | null;
+}) {
+  const links = model ? sentimentLinks(model, "root-causes", host) : null;
+  return (
+    <RootCausesPanel
       content={model && links ? <Body model={model} links={links} now={now} /> : null}
       groups={links?.reasonGroups ?? []}
       subtitle={`Why tasks were not completed, or only after friction, ${windowPhrase(windowDays)}`}
       now={now}
       turn={turn}
       otherParam={otherParam}
-      key={projectId}
-    >
-      {children}
-    </RootCausesHost>
+    />
   );
 }
 

@@ -25,6 +25,7 @@ import {
   summaryHeaderDescription,
 } from "@/components/console/health/v2/SummaryView";
 import { SUMMARY_HEADER_TYPE, SUMMARY_TITLE } from "@/components/console/health/v2/summary-model";
+import { RootCausesHost } from "@/components/console/sentiment/RootCausesHost";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { SourcePicker } from "@/components/console/sources/SourcePicker";
@@ -99,28 +100,28 @@ export default function AgentHealthPage({ params, searchParams }: AgentHealthPag
 
 async function HealthDescription(at: At) {
   const reads = healthReads(at.projectId, at.searchParams);
-  const [base, core] = await Promise.all([reads.base, reads.core]);
-  if (!base || !core) return null;
-  return summaryHeaderDescription({ projectName: base.project.name, ...core });
+  const [base, reading] = await Promise.all([reads.base, reads.reading]);
+  if (!base || !reading) return null;
+  return summaryHeaderDescription({ projectName: base.project.name, ...reading });
 }
 
 async function HealthActions(at: At) {
   const reads = healthReads(at.projectId, at.searchParams);
-  const [base, core, sources, share] = await Promise.all([
+  const [base, reading, sources, share] = await Promise.all([
     reads.base,
-    reads.core,
+    reads.reading,
     reads.sources,
     reads.share,
   ]);
-  if (!base || !core) return null;
+  if (!base || !reading) return null;
   return (
     <SummaryActions
       projectId={base.project.id}
-      model={core.model}
-      state={core.state}
+      model={reading.model}
+      state={reading.state}
       windowOptions={windowOptionsForPlan(base.limits.agentHealthWindowDays)}
       reportHref={healthReportHref(base.project.id, base.windowDays)}
-      imports={core.imports}
+      imports={reading.imports}
       share={share}
       sourcePicker={sources ? <SourcePicker sources={sources} /> : null}
       source={sourceParamOf(base.source)}
@@ -141,11 +142,10 @@ async function HealthBody(at: At) {
         Agent health becomes available once setup finishes.
       </DatabaseUnavailableNotice>
     );
-  const [core, stripOn, rootCausesOn, rootCauses] = await Promise.all([
+  const [core, stripOn, rootCausesOn] = await Promise.all([
     reads.core,
     reads.stripOn,
     reads.rootCausesOn,
-    reads.rootCauses,
   ]);
   if (!core) return null;
   const { project, organization, user } = base;
@@ -226,13 +226,38 @@ async function HealthBody(at: At) {
       }
     />
   );
-  // Task completion opens its root causes in a panel over this page.
+  // Task completion opens its root causes in a panel over this page. The panel waits for the
+  // analysis in its own Suspense, so the body never does.
   return rootCausesOn ? (
-    <SummaryRootCausesPanel projectId={project.id} model={model} rootCauses={rootCauses}>
+    <RootCausesHost
+      key={project.id}
+      panel={
+        <Suspense
+          fallback={
+            <SummaryRootCausesPanel projectId={project.id} model={model} rootCauses={null} />
+          }
+        >
+          <HealthRootCausesPanel {...at} />
+        </Suspense>
+      }
+    >
       {body}
-    </SummaryRootCausesPanel>
+    </RootCausesHost>
   ) : (
     body
+  );
+}
+
+async function HealthRootCausesPanel(at: At) {
+  const reads = healthReads(at.projectId, at.searchParams);
+  const [reading, rootCauses] = await Promise.all([readingOf(at), reads.rootCauses]);
+  if (!reading) return null;
+  return (
+    <SummaryRootCausesPanel
+      projectId={reading.base.project.id}
+      model={reading.core.model}
+      rootCauses={rootCauses}
+    />
   );
 }
 
