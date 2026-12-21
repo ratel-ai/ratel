@@ -1,6 +1,5 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { type Crumb, Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { EmptyState } from "@ratel/design-system/states";
 import { ArrowLeft, CircleX, Search } from "lucide-react";
@@ -21,54 +20,18 @@ export const SESSION_MARKED_DESCRIPTION =
 
 export type SessionTurns = readonly { turn: TraceTurnRow; steps: readonly TraceTurnStepRow[] }[];
 
+/** The page's line: the task's steps are marked when the address names them. */
+export function sessionDescription(highlight: readonly string[]): string {
+  return highlight.length > 0 ? SESSION_MARKED_DESCRIPTION : SESSION_DESCRIPTION;
+}
+
 /**
  * One session, turn by turn (Tool craft's drill-down, now opened from a
  * task's example runs): each turn a row, its searches and tool calls left to
  * right in the order they happened. The task's steps (`?tools=a,b`) are
- * marked, so the eye lands on where the task ran in the conversation.
+ * marked, so the eye lands on where the task ran in the conversation. The page draws its header
+ * (`SESSION_TITLE`, `sessionDescription`); this is its body.
  */
-export function SessionView({
-  sessionId,
-  turns,
-  names,
-  highlight = [],
-  crumbs,
-  backHref,
-  backLabel,
-  projectId,
-}: {
-  projectId: string;
-  sessionId: string;
-  turns: SessionTurns;
-  names: Record<string, string>;
-  highlight?: readonly string[];
-  crumbs: readonly Crumb[];
-  /** The task the reader came from, or Tasks. */
-  backHref: string;
-  backLabel: string;
-}) {
-  return (
-    <Page>
-      <PageHeader
-        title={SESSION_TITLE}
-        crumbs={crumbs}
-        description={highlight.length > 0 ? SESSION_MARKED_DESCRIPTION : SESSION_DESCRIPTION}
-      />
-      <PageBody>
-        <SessionTimeline
-          projectId={projectId}
-          sessionId={sessionId}
-          turns={turns}
-          names={names}
-          highlight={highlight}
-          backHref={backHref}
-          backLabel={backLabel}
-        />
-      </PageBody>
-    </Page>
-  );
-}
-
 export function SessionTimeline({
   projectId,
   sessionId,

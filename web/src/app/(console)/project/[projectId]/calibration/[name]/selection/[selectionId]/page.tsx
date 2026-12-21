@@ -1,41 +1,33 @@
 import { cn } from "@ratel/design-system/cn";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SelectionSkeleton } from "@/components/console/calibration/CalibrationSkeletons";
-import { DetailHeader, SELECTION_EYEBROW } from "@/components/console/calibration/DetailHeader";
-import { SelectionRankingDiff } from "@/components/console/calibration/SelectionRankingDiff";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
-import { loadOrFallback } from "@/lib/platform/resilient-read";
-import type {
-  SelectionDetail,
-  SelectionLogRecord,
-} from "@/lib/synthesis/experiments/calibration-types";
 import {
-  buildSelectionRankingView,
+  DetailBackLink,
+  DetailHeader,
+  SELECTION_EYEBROW,
+} from "@/components/console/calibration/DetailHeader";
+import { SelectionRankingDiff } from "@/components/console/calibration/SelectionRankingDiff";
+import type { SelectionLogRecord } from "@/lib/synthesis/experiments/calibration-types";
+import {
   type SelectionRankingView,
   selectionQuery,
 } from "@/lib/synthesis/experiments/selection-view";
 import { playgroundHref } from "@/lib/synthesis/playground/links";
 import {
-  calibrationMismatchesPath,
-  comparisonSearchParams,
   formatScore,
   type OutcomeTone,
   outcomeTone,
-  resolveComparisonBrowserView,
-  singleSearchParam,
 } from "@/lib/synthesis/traces/calibration-view";
-import { getSelectionDetail } from "@/lib/synthesis/traces/experiment-calibration-queries";
 import { experimentNameFromPathSegment } from "@/lib/synthesis/traces/experiment-view";
 import {
   formatAttributeValue,
   formatDuration,
   formatTimestamp,
 } from "@/lib/synthesis/traces/format";
-import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesis/traces/view";
+import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
+import { readSelection, readSelectionBack } from "../../reads";
 
 export const metadata = { title: "Selection inspector" };
 
@@ -51,110 +43,120 @@ type SelectionInspectorPageProps = {
   searchParams: Promise<TraceListSearchParams>;
 };
 
-/**
- * Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization.
- *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
- */
-export default function SelectionInspectorPage(props: SelectionInspectorPageProps) {
-  return (
-    <Suspense fallback={<SelectionSkeleton />}>
-      <SelectionInspectorPageContent {...props} />
-    </Suspense>
-  );
-}
+type Route = { projectId: string; name: string; selectionId: string; query: TraceListSearchParams };
 
-async function SelectionInspectorPageContent({
+/**
+ * One selection of a calibration: its query, how the two arms agreed, both rankings and the raw
+ * records. Owned (ADR-0004): the project comes from the guarded route, a 404 outside the
+ * organization; not found without a database or the selection.
+ *
+ * Synchronous: the header (the selection's id from the address at once; the back link, the time
+ * and the trace link each in a small Suspense) and the body in its own, so a click shows the
+ * header before any read.
+ */
+export default function SelectionInspectorPage({
   params,
   searchParams,
 }: SelectionInspectorPageProps) {
-  const [{ projectId, name: nameSegment, selectionId }, query] = await Promise.all([
-    params,
-    searchParams,
-  ]);
-  if (!(await dbConfigured())) notFound();
+  const route = Promise.all([params, searchParams]).then(
+    ([ids, query]): Route => ({ ...ids, query }),
+  );
+  return (
+    <div className="flex flex-col gap-7">
+      <DetailHeader
+        back={
+          <Suspense
+            fallback={
+              <DetailBackLink>
+                Back to <TextPlaceholder className="w-24" />
+              </DetailBackLink>
+            }
+          >
+            {route.then((ids) => (
+              <Back {...ids} />
+            ))}
+          </Suspense>
+        }
+        eyebrow={SELECTION_EYEBROW}
+        beside={
+          <Suspense fallback={<TextPlaceholder className="w-28" />}>
+            {route.then((ids) => (
+              <OccurredAt {...ids} />
+            ))}
+          </Suspense>
+        }
+        title={
+          <Suspense fallback={<TextPlaceholder className="w-72" />}>
+            {params.then(({ selectionId }) => selectionId)}
+          </Suspense>
+        }
+        titleStyle="mono"
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-32" />}>
+            {route.then((ids) => (
+              <TraceAction {...ids} />
+            ))}
+          </Suspense>
+        }
+      />
+      <Suspense fallback={<SelectionSkeleton />}>
+        {route.then((ids) => (
+          <Body {...ids} />
+        ))}
+      </Suspense>
+    </div>
+  );
+}
 
-  const name = experimentNameFromPathSegment(nameSegment);
-  const { project } = await requireProjectScope(projectId);
-  const view = resolveTraceListView({ ...query, project: project.slug });
+async function Back({ projectId, name, query }: Route) {
+  return (
+    <DetailBackLink href={await readSelectionBack(projectId, name, query)}>
+      Back to {experimentNameFromPathSegment(name)}
+    </DetailBackLink>
+  );
+}
 
-  const detail = await loadOrFallback({
-    operation: "calibration_selection_detail",
-    distinctId: `project:${project.id}`,
-    fallback: null as SelectionDetail | null,
-    load: () =>
-      withStatementTimeout((db) =>
-        // Next has already decoded the dynamic param once.
-        getSelectionDetail(project.id, selectionId, db),
-      ),
-  });
-  if (!detail) notFound();
+async function OccurredAt({ projectId, selectionId, query }: Route) {
+  const { ranking } = await readSelection(projectId, selectionId, query);
+  return ranking ? (
+    <span className="font-mono text-[10px] text-warm-muted">
+      {formatTimestamp(ranking.occurredAt)}
+    </span>
+  ) : null;
+}
 
-  const ranking = buildSelectionRankingView(detail.records);
-  // Read off any record that carries it, not just the comparison: a skipped or
-  // dropped shadow produces no comparison at all, and those selections still
-  // have a query worth reproducing.
-  const queryText = ranking?.query ?? selectionQuery(detail.records);
-  const basePath = `/project/${project.id}/calibration`;
-  const backSearch = new URLSearchParams({
-    project: project.slug,
-    range: view.range.preset,
-  });
-  if (view.range.preset === "custom") {
-    backSearch.set("from", view.range.from);
-    backSearch.set("to", view.range.to);
-  }
-  const comparisonView = resolveComparisonBrowserView({
-    comparisons: singleSearchParam(query.comparisons),
-    comparisonMatch: singleSearchParam(query.comparisonMatch),
-    comparisonPage: singleSearchParam(query.comparisonPage),
-    comparisonPageSize: singleSearchParam(query.comparisonPageSize),
-  });
-  // Carry the browser's filter and page back so the inspector returns to the
-  // exact list the row was opened from.
-  const backHref = `${calibrationMismatchesPath(basePath, name)}?${comparisonSearchParams(
-    backSearch,
-    comparisonView,
-  ).toString()}`;
+async function TraceAction({ projectId, selectionId, query }: Route) {
+  const { project, detail } = await readSelection(projectId, selectionId, query);
   const traceHref =
     detail.traceHasSpans && detail.traceId
       ? `/project/${project.id}/traces/${detail.traceId}?project=${encodeURIComponent(project.slug)}`
       : null;
+  return traceHref && detail.traceId ? (
+    <Link
+      href={traceHref}
+      title={`Open trace ${detail.traceId}`}
+      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-forest-300 px-3 py-1.5 text-xs font-medium text-cream-dim transition-colors hover:border-violet/40 hover:bg-violet/10 hover:text-violet"
+    >
+      Trace {shortId(detail.traceId)} <span aria-hidden>→</span>
+    </Link>
+  ) : (
+    <span
+      className="inline-flex min-h-8 items-center rounded-lg border border-dashed border-forest-300 px-3 py-1.5 font-mono text-[10px] text-warm-muted"
+      title="Comparison records are a census; arm spans are trace-sampled, so most selections have no stored trace."
+    >
+      trace not sampled
+    </span>
+  );
+}
 
+async function Body({ projectId, name, selectionId, query }: Route) {
+  const { project, detail, ranking } = await readSelection(projectId, selectionId, query);
+  // Read off any record that carries it, not just the comparison: a skipped or
+  // dropped shadow produces no comparison at all, and those selections still
+  // have a query worth reproducing.
+  const queryText = ranking?.query ?? selectionQuery(detail.records);
   return (
     <div className="flex flex-col gap-7">
-      <DetailHeader
-        back={{ label: <>Back to {name}</>, href: backHref }}
-        eyebrow={SELECTION_EYEBROW}
-        beside={
-          ranking && (
-            <span className="font-mono text-[10px] text-warm-muted">
-              {formatTimestamp(ranking.occurredAt)}
-            </span>
-          )
-        }
-        title={detail.selectionId}
-        titleStyle="mono"
-        actions={
-          traceHref && detail.traceId ? (
-            <Link
-              href={traceHref}
-              title={`Open trace ${detail.traceId}`}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-forest-300 px-3 py-1.5 text-xs font-medium text-cream-dim transition-colors hover:border-violet/40 hover:bg-violet/10 hover:text-violet"
-            >
-              Trace {shortId(detail.traceId)} <span aria-hidden>→</span>
-            </Link>
-          ) : (
-            <span
-              className="inline-flex min-h-8 items-center rounded-lg border border-dashed border-forest-300 px-3 py-1.5 font-mono text-[10px] text-warm-muted"
-              title="Comparison records are a census; arm spans are trace-sampled, so most selections have no stored trace."
-            >
-              trace not sampled
-            </span>
-          )
-        }
-      />
-
       <QueryPanel
         query={queryText}
         playgroundHref={
@@ -162,7 +164,7 @@ async function SelectionInspectorPageContent({
             ? playgroundHref(project.id, {
                 query: queryText,
                 selectionId: detail.selectionId,
-                experimentName: name,
+                experimentName: experimentNameFromPathSegment(name),
               })
             : null
         }

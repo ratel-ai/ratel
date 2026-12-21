@@ -30,7 +30,14 @@ import * as templatesPage from "@/app/(console)/project/[projectId]/dashboards/t
 import * as explorePage from "@/app/(console)/project/[projectId]/explore/page";
 import * as hallucinationsPage from "@/app/(console)/project/[projectId]/health/hallucinations/page";
 import * as healthPage from "@/app/(console)/project/[projectId]/health/page";
+import * as sessionIssuesPage from "@/app/(console)/project/[projectId]/health/session-issues/page";
+import * as issueSessionPage from "@/app/(console)/project/[projectId]/health/session-issues/sessions/[sessionId]/page";
 import * as taskSessionPage from "@/app/(console)/project/[projectId]/health/tasks/sessions/[sessionId]/page";
+import * as rankingGraphPage from "@/app/(console)/project/[projectId]/improvement/adaptive-ranking/[graphKey]/page";
+import * as rankingPage from "@/app/(console)/project/[projectId]/improvement/adaptive-ranking/page";
+import * as fixEvalPage from "@/app/(console)/project/[projectId]/improvement/fixes/[fixId]/eval/page";
+import * as fixesPage from "@/app/(console)/project/[projectId]/improvement/fixes/page";
+import * as improvementPage from "@/app/(console)/project/[projectId]/improvement/page";
 import * as flowsPage from "@/app/(console)/project/[projectId]/intents/flows/page";
 import * as mapPage from "@/app/(console)/project/[projectId]/intents/map/page";
 import * as intentsPage from "@/app/(console)/project/[projectId]/intents/page";
@@ -53,6 +60,7 @@ import * as comparePage from "@/app/(console)/project/[projectId]/traces/compare
 import * as turnPage from "@/app/(console)/project/[projectId]/traces/turns/[turnId]/page";
 import * as workflowDetailPage from "@/app/(console)/project/[projectId]/workflows/[agent]/page";
 import * as workflowsPage from "@/app/(console)/project/[projectId]/workflows/page";
+import { RankingSkeleton } from "@/components/console/adaptive-ranking/RankingSkeleton";
 import { AgentChatFrame, AgentChatHeader } from "@/components/console/agent/AgentChatFrame";
 import { AgentChatSkeleton, AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import {
@@ -69,13 +77,16 @@ import {
   MismatchesSkeleton,
   SelectionSkeleton,
 } from "@/components/console/calibration/CalibrationSkeletons";
+import { DetailHeader } from "@/components/console/calibration/DetailHeader";
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import {
   DashboardSkeleton,
   DashboardsListSkeleton,
   TemplatesSkeleton,
 } from "@/components/console/dashboards/DashboardsSkeletons";
+import { FixEvalSkeleton } from "@/components/console/eval-gate/EvalGateSkeleton";
 import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
+import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
@@ -90,6 +101,7 @@ import { QualitySkeleton } from "@/components/console/quality/QualitySkeleton";
 import { ScorerSkeleton, ScorersListSkeleton } from "@/components/console/scorers/ScorerSkeleton";
 import { SelfCorrectionsSkeleton } from "@/components/console/self-corrections/SelfCorrectionsSkeleton";
 import { SentimentSkeleton } from "@/components/console/sentiment/SentimentSkeleton";
+import { SessionIssuesSkeleton } from "@/components/console/session-issues/SessionIssuesSkeleton";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { SessionSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
@@ -118,16 +130,6 @@ const never = new Promise<never>(() => {});
 const props = { params: never, searchParams: never } as never;
 
 const PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
-  ["Calibration", calibrationPage, CalibrationDetailSkeleton],
-  ["Calibration mismatches", mismatchesPage, MismatchesSkeleton],
-  ["Selection inspector", selectionPage, SelectionSkeleton],
-  ["Quality, Misses", qualityPage, QualitySkeleton],
-  ["Quality, Experiments", qualityExperimentsPage, QualitySkeleton],
-  ["Quality, Descriptions", qualityDescriptionsPage, QualitySkeleton],
-  ["Agent health", healthPage, SummarySkeleton],
-  ["Hallucinations", hallucinationsPage, HallucinationsSkeleton],
-  ["Task session", taskSessionPage, SessionSkeleton],
-  ["Self-corrections", selfCorrectionsPage, SelfCorrectionsSkeleton],
   ["Dashboard", dashboardPage, DashboardSkeleton],
 ];
 
@@ -163,6 +165,20 @@ const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode, object?
   ["Dashboard templates", templatesPage, TemplatesSkeleton],
   ["Scorers", scorersPage, ScorersListSkeleton],
   ["Scorer", scorerPage, ScorerSkeleton],
+  ["Quality, Misses", qualityPage, QualitySkeleton],
+  ["Quality, Experiments", qualityExperimentsPage, QualitySkeleton],
+  ["Quality, Descriptions", qualityDescriptionsPage, QualitySkeleton],
+  ["Improvements (to Fixes)", improvementPage, FixesSkeleton],
+  ["Fixes", fixesPage, FixesSkeleton],
+  ["Fix eval gate", fixEvalPage, FixEvalSkeleton],
+  ["Adaptive ranking", rankingPage, RankingSkeleton],
+  ["Intent graph", rankingGraphPage, RankingSkeleton],
+  ["Self-corrections", selfCorrectionsPage, SelfCorrectionsSkeleton],
+  ["Agent health", healthPage, SummarySkeleton],
+  ["Hallucinations", hallucinationsPage, HallucinationsSkeleton],
+  ["Task session", taskSessionPage, SessionSkeleton],
+  ["Session issues", sessionIssuesPage, SessionIssuesSkeleton],
+  ["Issue session", issueSessionPage, SessionSkeleton],
   ["Traces, Sessions", tracesPage, RunsSkeleton],
   ["Traces, Turns", tracesTurnsPage, RunsSkeleton],
   ["Traces, Spans", tracesSpansPage, ListSkeleton],
@@ -184,6 +200,16 @@ const OWN_HEADER_PAGES: readonly [
 ][] = [
   ["Compare traces", comparePage, TraceCompareHeader, TraceCompareSkeleton],
   ["Turn", turnPage, TurnHeader, TurnSkeleton],
+];
+
+/**
+ * Pages that draw the older detail header (`DetailHeader`: back link, eyebrow, title) themselves,
+ * outside their Suspense, in their own frame rather than `Page`: each with its body skeleton.
+ */
+const DETAIL_HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
+  ["Calibration", calibrationPage, CalibrationDetailSkeleton],
+  ["Calibration mismatches", mismatchesPage, MismatchesSkeleton],
+  ["Selection inspector", selectionPage, SelectionSkeleton],
 ];
 
 /** The skeleton a fallback draws: itself, or the one inside a fragment beside a status line. */
@@ -277,6 +303,28 @@ for (const [name, page, Header, Skeleton] of OWN_HEADER_PAGES) {
     );
     const html = renderToStaticMarkup(createElement(Skeleton as () => ReactNode));
     assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
+  });
+}
+
+for (const [name, page, Skeleton] of DETAIL_HEADER_PAGES) {
+  test(`${name} draws its detail header outside its Suspense, its body skeleton inside`, () => {
+    assert.equal("instant" in page, false, "validated, not opted out of Cache Components");
+    const tree = page.default(props) as ReactElement;
+    assert.notEqual(tree.type, Suspense, "the page's frame, not a boundary");
+    const { outside, boundaries } = walk(tree, { outside: [], boundaries: [] });
+    assert.ok(
+      outside.some((element) => element.type === DetailHeader),
+      "the header is the page's, outside any Suspense",
+    );
+    const fallbacks = boundaries.map(
+      (boundary) => (boundary.props as { fallback: ReactElement }).fallback,
+    );
+    assert.ok(
+      fallbacks.some((fallback) => skeletonOf(fallback) === Skeleton),
+      "the body's skeleton",
+    );
+    const html = renderToStaticMarkup(createElement(Skeleton as () => ReactNode));
+    assert.doesNotMatch(html, /<h1|<header|←/, "a body skeleton draws no header, no back link");
   });
 }
 

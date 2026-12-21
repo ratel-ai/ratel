@@ -1,11 +1,8 @@
 import { cn } from "@ratel/design-system/cn";
 import { DotSpark } from "@ratel/design-system/dot-matrix";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { TextPlaceholder } from "@ratel/design-system/states";
 import { TabNav } from "@ratel/design-system/tabs";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
-import type { ReactNode } from "react";
-import { catalogCrumbs } from "@/lib/console/crumbs";
 import {
   type EvidenceSourceLabel,
   type Headline,
@@ -18,15 +15,16 @@ import { percent, type QualityTab, qualityTabLinks } from "@/lib/views/quality/m
  * Quality (DESIGN.md, One question per page): is the right tool ranked first,
  * and what should I change? The header carries the answer on every tab: the
  * headline share with its change and trend, the time window and the run menu.
+ * Each page draws the header itself (`ConsoleHeader`); these are its parts.
  */
-export function QualityFrame({
+export const QUALITY_TITLE = "Quality";
+
+/** The tab strip, each tab carrying the window, with its count after the label. */
+export function QualityTabs({
   projectId,
   tabs,
   search,
   meta,
-  headline,
-  actions,
-  children,
 }: {
   projectId: string;
   tabs: readonly QualityTab[];
@@ -34,34 +32,25 @@ export function QualityFrame({
   search: string;
   /** Counts after the tab labels. */
   meta?: Partial<Record<QualityTab, number>>;
-  /** The headline line under the title; absent when match quality is off or not on the plan. */
-  headline?: ReactNode;
-  actions?: ReactNode;
-  children: ReactNode;
 }) {
-  return (
-    <Page>
-      <PageHeader
-        title="Quality"
-        crumbs={catalogCrumbs(projectId)}
-        description={headline}
-        actions={actions}
-        tabs={
-          tabs.length > 1 ? (
-            <TabNav
-              label="Quality sections"
-              tabs={qualityTabLinks(projectId, tabs, search, meta)}
-            />
-          ) : undefined
-        }
-      />
-      <PageBody wide>{children}</PageBody>
-    </Page>
-  );
+  if (tabs.length <= 1) return null;
+  return <TabNav label="Quality sections" tabs={qualityTabLinks(projectId, tabs, search, meta)} />;
 }
 
 /** The headline's fixed words, in the line and in its placeholder. */
 const HEADLINE_WORDS = "Right tool first";
+
+/**
+ * The headline's room when there is none to show (match quality off, not on the plan, or no
+ * reading): the placeholder, unseen, so the header keeps its height when the read lands.
+ */
+export function HeadlineSpace() {
+  return (
+    <span aria-hidden="true" className="invisible">
+      <HeadlinePlaceholder />
+    </span>
+  );
+}
 
 /**
  * The headline while it loads: its words are already there (as in HeadlineLine), only the share

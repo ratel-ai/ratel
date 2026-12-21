@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { FixesPage } from "@/components/console/fixes/FixesPage";
+import { FixesBody } from "@/components/console/fixes/FixesPage";
 import { OneIssueList } from "@/components/console/health/focused/OneIssueList";
 import { SessionIssuesView } from "@/components/console/session-issues/SessionIssuesView";
 import {
@@ -185,7 +185,7 @@ test("Fixes: Archived (N) lists each kind with Put back; with the switch off not
     },
   ];
   const page = (list: ArchivedFix[] | null) =>
-    render(createElement(FixesPage, { projectId: "p1", model, now: NOW, archived: list }), {
+    render(createElement(FixesBody, { projectId: "p1", model, now: NOW, archived: list }), {
       pathname: "/project/p1/improvement/fixes",
     });
   const offHtml = page(null);

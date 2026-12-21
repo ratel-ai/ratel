@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { SessionView } from "@/components/console/tasks/SessionView";
+import { SessionTimeline, sessionDescription } from "@/components/console/tasks/SessionView";
 import { TaskGone } from "@/components/console/tasks/TaskGone";
 import { IssuePanelBody, StepPanelBody } from "@/components/console/tasks/TaskPanels";
 import {
@@ -560,15 +560,11 @@ test("a conversation: its turns with the task's steps marked, each opening in Tr
       ...over,
     }) as unknown as TraceTurnStepRow;
   const html = render(
-    createElement(SessionView, {
+    createElement(SessionTimeline, {
       projectId: PROJECT_ID,
       sessionId: "s1",
       names: { find: "Find task" },
       highlight: ["find"],
-      crumbs: [
-        { label: "Agent health", href: `${ROOT}/health` },
-        { label: "Tasks", href: `${ROOT}/health/tasks` },
-      ],
       backHref: `${ROOT}/health/tasks/wf-release`,
       backLabel: "Back to the task",
       turns: [
@@ -584,18 +580,17 @@ test("a conversation: its turns with the task's steps marked, each opening in Tr
     }),
   );
   assertHouseStyle(html, "session");
-  assert.match(html, /<h1[^>]*>Session<\/h1>/);
-  assert.match(html, /the task&#x27;s steps are marked/);
+  assert.match(sessionDescription(["find"]), /the task's steps are marked/);
+  assert.doesNotMatch(sessionDescription([]), /marked/);
   assert.match(html, /data-step-marked="true"[^>]*>[^]*Find task/);
   assert.match(html, /data-step-outcome="error"[^]*, failed/);
   assert.match(html, new RegExp(`href="${ROOT}/traces/turns/t2"[^>]*>Open in Traces`));
   const empty = render(
-    createElement(SessionView, {
+    createElement(SessionTimeline, {
       projectId: PROJECT_ID,
       sessionId: "none",
       names: {},
       turns: [],
-      crumbs: [],
       backHref: `${ROOT}/health/tasks`,
       backLabel: "Back to Tasks",
     }),
@@ -627,9 +622,10 @@ test("the task skeletons draw each page's real header: crumbs as text, placehold
   assert.doesNotMatch(topLevel, /Agent Health/, "the top-level Tasks page has no crumb");
   assert.match(topLevel, /<h1[^>]*>Tasks<\/h1>/);
   assert.match(render(createElement(TaskSkeleton)), /<span[^>]*>Tasks<\/span>[^]*<h1/);
+  // The session pages draw their header themselves: their skeleton is the body's.
   const session = render(createElement(SessionSkeleton));
-  assert.match(session, /Agent Health[^]*Tasks[^]*<h1[^>]*>Session<\/h1>/);
-  assert.match(session, /Every closed turn of this session/);
+  assert.doesNotMatch(session, /<h1|<header/);
+  assert.match(session, /Loading the session…/);
 });
 
 test("run conversion controls require eval data and identify existing cases", () => {
