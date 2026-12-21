@@ -9,6 +9,7 @@ import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerP
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
 import { changesBeforeAlert, lastFiredAt } from "@/lib/views/alerts/changes";
+import { unitOf } from "@/lib/views/alerts/format";
 import { getAlertRule, listAlertEvents } from "@/lib/views/alerts/store";
 import { listIncidents } from "@/lib/views/incidents/store";
 import { listGithubEvents } from "@/lib/views/repositories";
@@ -69,7 +70,7 @@ async function AlertPageContent({ params }: AlertPageProps) {
       alert={{ ...shown, stateChangedAt: stateChangedAt?.toISOString() ?? null }}
       events={events.map((event) => ({ ...event, at: event.at.toISOString() }))}
       incidents={incidents.map(
-        ({ id, openedAt, resolvedAt, resolution, fireValue, peakValue, operator }) => ({
+        ({ id, openedAt, resolvedAt, resolution, fireValue, peakValue, operator, query }) => ({
           id,
           openedAt: openedAt.toISOString(),
           resolvedAt: resolvedAt?.toISOString() ?? null,
@@ -77,6 +78,8 @@ async function AlertPageContent({ params }: AlertPageProps) {
           fireValue,
           peakValue,
           operator,
+          // The incident's own measure: the rule may measure another since.
+          unit: unitOf(query),
         }),
       )}
       changes={

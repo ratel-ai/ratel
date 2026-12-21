@@ -29,7 +29,7 @@ import "@/lib/synthesis/rql/query";
 export interface IncidentPage {
   incident: AlertIncident;
   timeline: IncidentMoment[];
-  /** From one rule window before the fire to the resolution, or now. */
+  /** From where the traces of its fire start (`tracesSince`) to the resolution, or now. */
   window: DashboardRange;
   links: IncidentLinks;
   related: (RelatedDashboard & { href: string })[];

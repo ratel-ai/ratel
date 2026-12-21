@@ -15,6 +15,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import { changeAlertAction } from "@/app/(console)/project/[projectId]/alerts/actions";
 import { alertsCrumbs } from "@/lib/console/crumbs";
+import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import { formatTimestamp, MISSING } from "@/lib/synthesis/traces/v2/format";
 import { conditionText, measuredText, unitOf, WINDOW_LABELS } from "@/lib/views/alerts/format";
 import {
@@ -37,7 +38,12 @@ export type AlertEventItem = Omit<AlertEvent, "at"> & { at: string };
 export type AlertIncidentItem = Pick<
   AlertIncident,
   "id" | "resolution" | "fireValue" | "peakValue" | "operator"
-> & { openedAt: string; resolvedAt: string | null };
+> & {
+  openedAt: string;
+  resolvedAt: string | null;
+  /** The unit of the incident's own measure (`unitOf` its query). */
+  unit: MetricUnit | null;
+};
 
 /**
  * One alert: its open incident on top, its state, its matching traces now, its form (`children`),
@@ -152,11 +158,11 @@ export function AlertDetail({
             {`${alert.lastError} It does not fire until its query reads again.`}
           </Callout>
         ) : null}
-        <OpenIncident projectId={projectId} alert={alert} incidents={incidents} now={now} />
+        <OpenIncident projectId={projectId} incidents={incidents} now={now} />
         <MatchingTraces projectId={projectId} alert={alert} now={now} />
         {changes}
         {children}
-        <Incidents projectId={projectId} alert={alert} incidents={incidents} now={now} />
+        <Incidents projectId={projectId} incidents={incidents} now={now} />
         <Section title="History" description="Each change of the state, newest first.">
           <DataTable
             caption="History"
@@ -222,18 +228,15 @@ function MatchingTraces({
 /** The rule's open incident, at the top: what fired, how bad it got, and the way to its page. */
 function OpenIncident({
   projectId,
-  alert,
   incidents,
   now,
 }: {
   projectId: string;
-  alert: AlertItem;
   incidents: readonly AlertIncidentItem[];
   now: string;
 }) {
   const open = incidents.find(({ resolvedAt }) => resolvedAt === null);
   if (!open) return null;
-  const unit = unitOf(alert.query);
   return (
     <Callout
       tone="danger"
@@ -252,7 +255,7 @@ function OpenIncident({
         </Link>
       }
     >
-      {`It fired at ${measuredText(open.fireValue, unit)}; the ${open.operator === "above" ? "highest" : "lowest"} value since is ${measuredText(open.peakValue, unit)}.`}
+      {`It fired at ${measuredText(open.fireValue, open.unit)}; the ${open.operator === "above" ? "highest" : "lowest"} value since is ${measuredText(open.peakValue, open.unit)}.`}
     </Callout>
   );
 }
@@ -260,16 +263,13 @@ function OpenIncident({
 /** Each incident of the rule: one fire, open until its recovery. */
 function Incidents({
   projectId,
-  alert,
   incidents,
   now,
 }: {
   projectId: string;
-  alert: AlertItem;
   incidents: readonly AlertIncidentItem[];
   now: string;
 }) {
-  const unit = unitOf(alert.query);
   const columns: Column<AlertIncidentItem>[] = [
     {
       id: "opened",
@@ -306,14 +306,14 @@ function Incidents({
       header: "Fired at",
       align: "right",
       width: "6rem",
-      cell: (row) => measuredText(row.fireValue, unit),
+      cell: (row) => measuredText(row.fireValue, row.unit),
     },
     {
       id: "peak",
       header: "Peak",
       align: "right",
       width: "6rem",
-      cell: (row) => measuredText(row.peakValue, unit),
+      cell: (row) => measuredText(row.peakValue, row.unit),
     },
     {
       id: "open",

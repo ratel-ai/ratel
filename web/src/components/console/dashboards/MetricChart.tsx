@@ -47,6 +47,8 @@ export interface ChartMark {
 
 const MARK_COLOR = { danger: "var(--ds-danger)", success: "var(--ds-success)" } as const;
 const MARK_TEXT = { danger: "text-danger", success: "text-success" } as const;
+/** The width a mark's label needs, in px: a closer one goes on the next row. */
+const MARK_LABEL_ROOM = 72;
 
 /**
  * A metric over time, as lines or bars (DESIGN.md, Data visualization): 2 px lines, 4 px rounded
@@ -109,10 +111,18 @@ export function MetricChart({
     const offset = bucketOffset(buckets, bucket, at);
     return offset === null ? null : offset * layout.slot;
   };
-  const placed = marks.flatMap((mark) => {
-    const x = xOf(mark.at);
-    return x === null ? [] : [{ ...mark, x }];
-  });
+  // A label close to the one before it goes on the row under it, so short incidents read both.
+  const placed = marks
+    .flatMap((mark) => {
+      const x = xOf(mark.at);
+      return x === null ? [] : [{ ...mark, x, row: 0 }];
+    })
+    .sort((a, b) => a.x - b.x)
+    .map((mark, index, all) => {
+      const before = all[index - 1];
+      mark.row = before && mark.x - before.x < MARK_LABEL_ROOM && before.row === 0 ? 1 : 0;
+      return mark;
+    });
   // A band that starts before the buckets starts at the left edge; one that ends after them, at the right.
   const first = buckets.length > 0 ? Date.parse(buckets[0]) : Number.POSITIVE_INFINITY;
   const bandFrom = band ? (xOf(band.from) ?? (band.from.getTime() < first ? 0 : null)) : null;
@@ -251,11 +261,11 @@ export function MetricChart({
               key={`${mark.label}-${mark.x}`}
               aria-hidden
               className={cn(
-                "pointer-events-none absolute top-0 bg-app px-1 text-xs leading-4 whitespace-nowrap",
+                "pointer-events-none absolute bg-app px-1 text-xs leading-4 whitespace-nowrap",
                 MARK_TEXT[mark.tone],
                 ratio > 0.8 ? "-translate-x-full" : "",
               )}
-              style={{ left: `${ratio * 100}%` }}
+              style={{ left: `${ratio * 100}%`, top: mark.row * 16 }}
             >
               {mark.label}
             </span>

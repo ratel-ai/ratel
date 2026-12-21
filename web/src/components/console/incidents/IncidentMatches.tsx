@@ -33,12 +33,12 @@ export function IncidentMatches({
       />
     );
   return (
-    <div className="h-96 overflow-hidden rounded-lg border border-line bg-raised shadow-card">
+    <div className="flex flex-col gap-2">
       <RqlTable
         projectId={projectId}
         result={result}
         label="Matching traces"
-        fill
+        fill={false}
         records
         reason={null}
       />

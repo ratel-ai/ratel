@@ -531,13 +531,13 @@ if [[ $INCIDENT == 1 ]]; then
   [[ $(jq -r '.data.incident.resolution' "$OUT/mcp-get_incident.json") == recovered ]] ||
     fail "the recovery did not resolve the incident"
   ok "its recovery resolves it"
-  # The app's drain may send the messages again first: then the next try has them.
+  # The app's drain may claim a message first: then the next try sets both pending again.
   for _ in 1 2 3; do
     psql_at "update alert_events set delivery = 'pending', attempts = 0, claimed_at = null
       where rule_id = '$INCIDENT_ALERT_ID' and notice is not null" >/dev/null
     (cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/slack-text.mts" "$INCIDENT_ALERT_ID" "http://localhost:$WEB_PORT") \
       >"$OUT/slack-text.txt" 2>>"$OUT/slack-text.log" || fail "slack text (see $OUT/slack-text.log)"
-    grep -q "Recovered" "$OUT/slack-text.txt" && break
+    [[ $(grep -c "|Open the incident>" "$OUT/slack-text.txt") -eq 2 ]] && break
     sleep 2
   done
   sed 's/^/    /' "$OUT/slack-text.txt"

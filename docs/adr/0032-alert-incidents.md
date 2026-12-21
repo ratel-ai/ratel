@@ -48,7 +48,8 @@ when it ended, and which dashboards to look at. Sentry calls this record an inci
 - The MCP server lists a project's incidents (`list_incidents`, open first) and reads one
   (`get_incident`) as its console page shows it (RTL-2426): its timeline, its links and its related
   dashboards.
-- An incident's window runs from one rule window before its fire to its resolution (or now). Its
+- An incident's window runs from where the traces of its fire start (one window before the rule's
+  window, an hour at most, as the fire's traces link does) to its resolution (or now). Its
   traces, its matching traces (the rule's per-trace check, RTL-2424), the rule's measure in
   Explore and its related dashboards open on that window. The Slack message links the incident
   first.
