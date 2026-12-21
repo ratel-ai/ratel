@@ -28,9 +28,10 @@ without dimensions), an operator, a threshold and a window. Core-owned.
 | `destination-actions.ts` | `changeDestination`: add a channel or a webhook, test and remove, after the same checks as `changeAlert` |
 | `slack-url.ts` | `parseSlackWebhook`: the one address check, on save and again before each send |
 | `slack.ts` | `slackNotifier`, the notifier the step uses, and `postTo`: by the Slack app (`../slack`) or by webhook |
-| `slack-message.ts` | the fire, recovery and test messages. The last line links to the traces (`See the traces`), when a trace filter says the rule, then to the alert (`Open the alert`). A name is plain text on one line there: `&`, `<` and `>` are escaped, `*`, `_`, `~` and a backtick are shown as characters that look like them (Slack has no escape for them), and a line break is a space |
+| `slack-message.ts` | the fire, recovery and test messages. The last line links to the matching traces (`See the traces`, `alertTracesHref`), then to the alert (`Open the alert`). A name is plain text on one line there: `&`, `<` and `>` are escaped, `*`, `_`, `~` and a backtick are shown as characters that look like them (Slack has no escape for them), and a line break is a space |
 | `webhook-post.ts` | one POST with a deadline and no redirect, on `node:https`: a `fetch` span carries the URL |
-| `format.ts`, `links.ts` | how an alert reads, and the pages' addresses; safe for the browser. `alertTracesHref`: the Traces page of a message, the rule's filter (`queryFilter`) from one window before its window (an hour at most) to the message; a fire above narrows to the failed traces (error rate) or to the traces over the threshold (average cost or tokens). Null for Custom text and for a scorer rule |
+| `trace-check.ts` | `alertTraceCheck`: a rule's per-trace check, which traces (or scorer results) of a window fail it, as the Traces filter clause, as an RQL condition and in words; pure. Above an error rate: the failed traces. Above a latency (p50, p95), a time to first token, or an average, p50 or p95 of cost or tokens: the traces at or over the threshold (`minDurationMs`, `minTtftMs`, `minCostUsd`, `minTokens`). A scorer's pass rate: its failed results (passed ones for a rule above); a scorer's average: its results under (over) the threshold; a scorer's count: all its results. A count, a sum, the tool calls and steps, the context measures, a rule below and Custom text: every trace of the window. Null for a malformed query |
+| `format.ts`, `links.ts` | how an alert reads, and the pages' addresses; safe for the browser. `alertTracesHref`: the matching traces of a rule at a time, the Traces page with the rule's filter (`queryFilter`) and its check, from one window before its window (an hour at most) to the time; a recovery drops the check (`alertMatchingCheck`, `withoutCheck`) and keeps every row the rule reads, a scorer rule's scorer too. A scorer rule opens `alertExploreHref` instead: the Traces filter has no scorer. `alertExploreHref`: the same rows in Explore, one RQL table panel (`alertMatchingRql`, 100 rows, newest first) over `alertMatchingRange`. Null for a malformed query |
 | `preview.ts` | `loadAlertPreview`: for a rule of the form, its last 7 days through RQL (the text of its selection by bucket); for a Custom text, its value now or its error |
 | `changes.ts` | "Changes before this alert": `lastFiredAt` (the newest change to `alerting`) and `changesBeforeAlert`, the pushes, merged pull requests and finished deployments of the linked repositories in the 60 minutes before, read through `listGithubEvents`; the page renders them with `components/console/repositories/ChangesBeforeAlert.tsx` |
 | `register.ts` | the `alerts_evaluate` before-step of the drain: evaluate, then deliver; the `alert_events_prune` after-step |
@@ -42,10 +43,13 @@ Rules:
   before it is known), a scorer result by `scored_at`. So a trace longer than the window counts.
   Dashboards and the form's chart read by the start of the trace. A trace whose summary is written
   again (a late span) counts again. Captured prompts (`context_*`) count by their own time.
-- The traces link of a message lists traces by their start, while the alert reads by known time,
-  after a trace ends. So the link starts one window before the alert's window (an hour at most): a
-  slow trace that pushed a latency over is on it. The link can also show traces that ended before
-  the window. A scorer rule has no traces link: the Traces filter cannot say a scorer's results.
+- The matching traces (the alert page's "Matching traces" of the current window and of each fire,
+  the `See the traces` link of a message, and `get_alert_traces` of MCP) list traces by their
+  start, while the alert reads by known time, after a trace ends. So the link starts one window
+  before the alert's window (an hour at most): a slow trace that pushed a latency over is on it.
+  The link can also show traces that ended before the window. The Traces page reads failed as
+  "a span failed" (`has_error`); the Explore table reads the error rate's own condition
+  (`coalesce(root_error, has_error)`). A threshold check keeps a trace at the threshold too.
 - A count or a sum of nothing is 0, which is a value: "Traces below 10" alerts on silence. A rate, an
   average or a percentile of nothing is `no_data`.
   A rule whose stored query is malformed needs

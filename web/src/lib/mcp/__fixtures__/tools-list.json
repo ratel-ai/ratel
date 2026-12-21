@@ -7671,6 +7671,48 @@
     }
   },
   {
+    "name": "get_alert_traces",
+    "title": "Get an alert's matching traces",
+    "description": "The traces of an alert's window that fail its per-trace check, as the alert page links them: failed traces for an error rate, traces at or over the threshold for latency, first token, average cost or tokens, a scorer's failing results, else every trace. Gives the Traces and Explore links and the RQL text for run_rql.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "alertId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "An alert id from list_alerts."
+        },
+        "at": {
+          "description": "When the window ends, such as a fire's `at` from get_alert. Default: now.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      },
+      "required": [
+        "alertId"
+      ]
+    },
+    "annotations": {
+      "title": "Get an alert's matching traces",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
     "name": "list_incidents",
     "title": "List incidents",
     "description": "The project's alert incidents, the open ones first, then the newest: one per fire of an alert rule, open until the rule recovers (or is deleted). Each has the rule's condition at the fire, when it opened and resolved, the value that fired and the worst value while open. get_incident reads one with its related dashboards.",

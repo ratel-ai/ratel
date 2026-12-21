@@ -119,6 +119,13 @@ test("a fire and a recovery post the rule, the numbers and the link", async () =
   assert.deepEqual(traceFilterFromSearch(new URL(tracesOf(recovery)).search), {});
 });
 
+test("RTL-2424: a fire of a latency rule links to the traces at or over its threshold", async () => {
+  const query = alertFormQuery(formOf(metricQuery("latency", "p95")));
+  await slack().send({ ...NOTICE, query, threshold: 2000 });
+  const fire = JSON.parse(received[0].body).text as string;
+  assert.deepEqual(traceFilterFromSearch(new URL(tracesOf(fire)).search), { minDurationMs: 2000 });
+});
+
 test("a rule with no traces link keeps only the link to the alert", () => {
   const message = slackMessage(
     { ...NOTICE, query: sqlWidgetQuery("select 1") },

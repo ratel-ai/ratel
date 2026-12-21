@@ -10,6 +10,7 @@ import { DEFAULT_GEO_ATTRIBUTES } from "@/lib/ingest/geo/attributes";
 import { loadGeoAttributes } from "@/lib/ingest/geo/store";
 import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 import { changeAlert } from "@/lib/views/alerts/actions";
+import { alertExploreHref, alertMatchingRql, alertTracesHref } from "@/lib/views/alerts/links";
 import { getAlertRule, listAlertRules } from "@/lib/views/alerts/store";
 import { changeScorer } from "@/lib/views/scorers/actions";
 import {
@@ -64,6 +65,7 @@ const CALLS: readonly [string, object][] = [
   ["change_scorer", { action: "create", scorer: CHECK }],
   ["list_alerts", {}],
   ["get_alert", { alertId: MISSING }],
+  ["get_alert_traces", { alertId: MISSING }],
   ["change_alert", { action: "create", alert: ALERT }],
   ["list_incidents", {}],
   ["get_incident", { incidentId: MISSING }],
@@ -73,7 +75,8 @@ const CALLS: readonly [string, object][] = [
   ["get_location_attributes", {}],
 ];
 
-const NOT_FOUND = ["get_scorer", "get_alert", "get_incident"];
+/** The calls of `CALLS` that name a record that is not there. */
+const NOT_FOUND = ["get_scorer", "get_alert", "get_alert_traces", "get_incident"];
 
 let m: Monitoring;
 before(async () => {
@@ -445,6 +448,12 @@ test("an alert is updated, paused, resumed, read with its history and deleted", 
       delivery: "sent",
       sentTo: ["#alerts"],
       error: null,
+      // RTL-2424: the traces of the fire that fail the check, from one window before.
+      tracesHref:
+        `/project/${PROJECT}/traces/turns?status=failed&range=exact&from=${new Date(NOW.getTime() - 30 * 60_000).toISOString()}&to=${NOW.toISOString()}`.replaceAll(
+          ":",
+          "%3A",
+        ),
     },
   ]);
   assert.deepEqual(read.alert.destinations, [{ id: destinationId, name: "#alerts" }]);
@@ -524,6 +533,37 @@ test("an alert pins dashboards; its incidents are listed open first and read wit
   ]);
   const other = await m.call("get_incident", { incidentId: openId, projectId: OTHER });
   assert.equal(!other.ok && other.error, "forbidden");
+});
+
+test("RTL-2424: get_alert_traces gives the matching traces of a rule at a time, as the console links them", async () => {
+  const { alertId } = await m.data<{ alertId: string }>("change_alert", {
+    action: "create",
+    alert: {
+      ...ALERT,
+      name: "Slow",
+      query: { version: 1, kind: "metric", measures: [{ measure: "latency", aggregation: "p95" }] },
+      threshold: 2000,
+    },
+  });
+  const rule = await getAlertRule(PROJECT, alertId, m.db);
+  assert.ok(rule);
+  const at = "2026-11-24T10:00:00.000Z";
+  const read = await m.data<Record<string, unknown>>("get_alert_traces", { alertId, at });
+  const expected = { ...rule, at: new Date(at) };
+  assert.deepEqual(read, {
+    summary:
+      "Slow at 2026-11-24T10:00:00.000Z: Traces of 2\u00a0s or longer, 2026-11-24T09:30:00.000Z to 2026-11-24T10:00:00.000Z.",
+    check: "Traces of 2\u00a0s or longer",
+    since: "2026-11-24T09:30:00.000Z",
+    until: at,
+    tracesHref: alertTracesHref(PROJECT, expected),
+    exploreHref: alertExploreHref(PROJECT, expected),
+    rql: alertMatchingRql(expected),
+  });
+  assert.match(String(read.tracesHref), /minDurationMs=2000/);
+  assert.match(String(read.rql), /where duration_ms >= 2000/);
+  const now = await m.data<{ until: string }>("get_alert_traces", { alertId });
+  assert.ok(Date.parse(now.until) > Date.parse(at));
 });
 
 test("each refusal is an MCP error", async () => {

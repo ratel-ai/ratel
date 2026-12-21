@@ -1,28 +1,33 @@
 "use client";
 
 import { Button } from "@ratel/design-system/button";
+import { buttonVariants } from "@ratel/design-system/button-variants";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
+import { ListFilter } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import { changeAlertAction } from "@/app/(console)/project/[projectId]/alerts/actions";
 import { alertsCrumbs } from "@/lib/console/crumbs";
 import { formatTimestamp, MISSING } from "@/lib/synthesis/traces/v2/format";
 import { conditionText, measuredText, unitOf, WINDOW_LABELS } from "@/lib/views/alerts/format";
-import { alertsHref } from "@/lib/views/alerts/links";
+import { alertExploreHref, alertsHref, alertTracesHref } from "@/lib/views/alerts/links";
 import type { AlertEvent } from "@/lib/views/alerts/store";
+import { alertTraceCheck } from "@/lib/views/alerts/trace-check";
+import { ExploreLink } from "../explore/ExploreLink";
 import { RelativeTime } from "../traces/cells";
 import { type AlertItem, PauseSwitch, RuleState, StateBadge } from "./parts";
 
 export type AlertEventItem = Omit<AlertEvent, "at"> & { at: string };
 
 /**
- * One alert: its state, its form (`children`), what changed before it fired (`changes`) and each
- * state change.
+ * One alert: its state, its matching traces now, its form (`children`), what changed before it
+ * fired (`changes`) and each state change, a fire with its own matching traces.
  */
 export function AlertDetail({
   projectId,
@@ -81,6 +86,29 @@ export function AlertDetail({
       className: "w-full",
       cell: (row) => <span className="text-fg-muted">{messageText(row)}</span>,
     },
+    {
+      id: "traces",
+      header: "Traces",
+      width: "9rem",
+      cell: (row) => {
+        const href =
+          row.notice === "fire"
+            ? alertTracesHref(projectId, {
+                ...row,
+                query: alert.query,
+                at: new Date(row.at),
+                kind: "fire",
+              })
+            : null;
+        return href ? (
+          <Link href={href} className="whitespace-nowrap text-fg hover:underline">
+            Matching traces
+          </Link>
+        ) : (
+          MISSING
+        );
+      },
+    },
   ];
   return (
     <Page>
@@ -106,6 +134,7 @@ export function AlertDetail({
             {`${alert.lastError} It does not fire until its query reads again.`}
           </Callout>
         ) : null}
+        <MatchingTraces projectId={projectId} alert={alert} now={now} />
         {changes}
         {children}
         <Section title="History" description="Each change of the state, newest first.">
@@ -125,6 +154,48 @@ export function AlertDetail({
         </Section>
       </PageBody>
     </Page>
+  );
+}
+
+/** The traces of the current window that fail the rule's check, on Traces and in Explore. */
+function MatchingTraces({
+  projectId,
+  alert,
+  now,
+}: {
+  projectId: string;
+  alert: AlertItem;
+  now: string;
+}) {
+  const rule = { ...alert, at: new Date(now) };
+  const check = alertTraceCheck(rule);
+  const traces = alertTracesHref(projectId, rule);
+  const explore = alertExploreHref(projectId, rule);
+  if (!check || !traces || !explore) return null;
+  // A scorer's results are in Explore only: the Traces filter has no scorer.
+  const onTraces = check.table === "traces";
+  return (
+    <Section
+      title="Matching traces"
+      description={
+        check.rql
+          ? `${check.said} of the current window: they fail the rule's check.`
+          : `${check.said} of the current window: no per-trace check says this rule.`
+      }
+      actions={
+        <>
+          {onTraces ? (
+            <Link href={traces} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+              <ListFilter className="size-3.5" aria-hidden />
+              See the traces
+            </Link>
+          ) : null}
+          <ExploreLink href={explore} />
+        </>
+      }
+    >
+      {null}
+    </Section>
   );
 }
 
