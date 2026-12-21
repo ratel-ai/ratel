@@ -83,19 +83,22 @@ export function catalogCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Context", projectId, "/catalogs")];
 }
 
-/** Agents: above one agent. */
+/**
+ * Agents: above one agent, back to the list on the agent's window and environment (the detail's
+ * query is the list's).
+ */
 export function agentsCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Agents", projectId, "/agents")];
+  return [{ ...crumb("Agents", projectId, "/agents"), carrySearch: { without: [] } }];
 }
 
-/** Workflows: above one workflow. */
+/** Workflows: above one workflow, back to the list on its window and environment. */
 export function workflowsCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Workflows", projectId, "/workflows")];
+  return [{ ...crumb("Workflows", projectId, "/workflows"), carrySearch: { without: [] } }];
 }
 
-/** MCP servers: above one server. */
+/** MCP servers: above one server, back to the list on its window and environment; its role stays. */
 export function mcpServersCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("MCP servers", projectId, "/mcp")];
+  return [{ ...crumb("MCP servers", projectId, "/mcp"), carrySearch: { without: ["role"] } }];
 }
 
 /** Traces: above a trace, a turn, Compare. */
