@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateProjectPages } from "@/lib/console/revalidate";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
@@ -52,7 +52,8 @@ export async function disconnectSlackAction(
           { externalId: fields.actor, projectId: fields.project_id, orgId: fields.organization_id },
           fields,
         );
-        revalidatePath("/project", "layout");
+        // The workspace connection shows on the pages of each of its projects.
+        revalidateProjectPages();
       },
     }),
   );

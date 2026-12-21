@@ -6,7 +6,6 @@ import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import { followDashboardChange } from "@/lib/views/ask/store";
 import type { DashboardActionDeps } from "@/lib/views/dashboards/actions";
-import { dashboardsHref } from "@/lib/views/dashboards/links";
 import * as store from "@/lib/views/dashboards/store";
 import { templateActionDeps } from "@/lib/views/dashboards/templates/store";
 import { scorerNames } from "@/lib/views/scorers/picker";
@@ -32,7 +31,8 @@ export function consoleDashboardDeps(): DashboardActionDeps {
         { externalId: fields.actor, projectId: fields.project_id, orgId: fields.organization_id },
         fields,
       );
-      revalidatePath(dashboardsHref(fields.project_id), "layout");
+      // With a type, the route file's path, route group included.
+      revalidatePath("/(console)/project/[projectId]/dashboards", "layout");
     },
     afterChange: (change) => followDashboardChange(change),
   };

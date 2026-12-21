@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { changeTaskEvalAction } from "@/app/(console)/(stage-spine)/project/[projectId]/tasks/[taskId]/eval-actions";
+import { revalidateProjectPages } from "@/lib/console/revalidate";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
@@ -45,7 +46,8 @@ export async function setContentOptInAction(
         { field: "session_replay_read_content", read_content: on },
       ),
   });
-  if (result.ok) revalidatePath(`/project/${encodeURIComponent(projectId)}`, "layout");
+  // Whether content is read shows across the project's pages.
+  if (result.ok) revalidateProjectPages();
   return result;
 }
 

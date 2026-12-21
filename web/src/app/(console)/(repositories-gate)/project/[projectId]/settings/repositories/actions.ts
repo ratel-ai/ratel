@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidateProjectPages } from "@/lib/console/revalidate";
 import { findProjectScope, type ProjectScope } from "@/lib/console/scope/project-scope";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
@@ -409,7 +410,7 @@ export async function setRatelCloudSimulatedAction(
     },
     { on: result.setting.on, surface: "console" },
   );
-  revalidatePath(`/project/${scope.project.id}`, "layout");
+  revalidateProjectPages();
   return { ok: true, setting: result.setting };
 }
 
@@ -560,7 +561,10 @@ async function setupWrite(
   if (finishedSetup(before, await loadSetupStatus(scope.project.id))) {
     await trackServerEvent("feature.repositories.setup_completed", context, { surface: "console" });
   }
-  revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`, "layout");
+  revalidatePath(
+    "/(console)/(repositories-gate)/project/[projectId]/settings/repositories",
+    "layout",
+  );
   return shown;
 }
 
