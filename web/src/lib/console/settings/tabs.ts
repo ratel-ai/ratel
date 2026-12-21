@@ -119,11 +119,14 @@ export function organizationSettingsTabs(
   return tabs;
 }
 
+/** The `/settings` segment right after an `/org/<slug>` or `/project/<id>` root. */
+const SETTINGS_ROOT = /^\/(?:org|project)\/[^/?#]*\/settings(?=[/?#]|$)/;
+
 /** A section's path under its settings root ("" for General, "/api-keys"). */
 function underSettings(path: string): string | null {
-  const at = path.indexOf("/settings");
-  if (at < 0) return null;
-  const rest = path.slice(at + "/settings".length).split(/[?#]/)[0] ?? "";
+  const root = SETTINGS_ROOT.exec(path);
+  if (!root) return null;
+  const rest = path.slice(root[0].length).split(/[?#]/)[0] ?? "";
   return rest === "/" ? "" : rest;
 }
 

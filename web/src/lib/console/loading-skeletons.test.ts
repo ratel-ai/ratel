@@ -137,34 +137,26 @@ function detailHeader(html: string): { back: string; eyebrow: string; title: str
   };
 }
 
-test("the calibration pages draw their real header while they load, no link yet; compare's skeleton is its body", () => {
+test("trace compare's skeleton draws only the body: the page draws its header", () => {
   const compare = markup(createElement(TraceCompareSkeleton));
   assert.doesNotMatch(compare, /<h1|<header/, "the page draws its header");
-  assert.deepEqual(detailHeader(markup(createElement(CalibrationDetailSkeleton))), {
-    back: "All calibration experiments",
-    eyebrow: "…",
-    title: "…",
-  });
-  assert.deepEqual(detailHeader(markup(createElement(MismatchesSkeleton))), {
-    back: "Back to …",
-    eyebrow: "Calibration mismatches",
-    title: "…",
-  });
-  assert.deepEqual(detailHeader(markup(createElement(SelectionSkeleton))), {
-    back: "Back to …",
-    eyebrow: "Selection inspector",
-    title: "…",
-  });
-  for (const skeleton of [
-    TraceCompareSkeleton,
-    CalibrationDetailSkeleton,
-    MismatchesSkeleton,
-    SelectionSkeleton,
-  ]) {
+  assert.doesNotMatch(compare, /<a /, "no link before the page knows its project");
+  assert.doesNotMatch(compare, /card-enter/, "the body holds still when the page lands");
+});
+
+test("the calibration skeletons draw only the body: each page draws its header itself", () => {
+  for (const skeleton of [CalibrationDetailSkeleton, MismatchesSkeleton, SelectionSkeleton]) {
     const html = markup(createElement(skeleton));
-    assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
-    assert.doesNotMatch(html, /card-enter/, "the header holds still when the page lands");
+    assert.match(html, /role="status"/);
+    assert.deepEqual(detailHeader(html), { back: "", eyebrow: "", title: "" }, "no header");
+    assert.doesNotMatch(html, /<a /, "no link");
   }
+  assert.match(
+    markup(createElement(MismatchesSkeleton)),
+    /grid-cols-\[minmax\(10rem,1fr\)/,
+    "rows",
+  );
+  assert.match(markup(createElement(SelectionSkeleton)), /h-\[30rem\]/, "the panels");
 });
 
 /** Every page under the console. */
@@ -309,9 +301,6 @@ const HEADER_IN_SKELETON: readonly string[] = [
   "project/[projectId]/agents/[agent]/page.tsx",
   "project/[projectId]/agents/page.tsx",
   "project/[projectId]/alerts/incidents/[incidentId]/page.tsx",
-  "project/[projectId]/calibration/[name]/mismatches/page.tsx",
-  "project/[projectId]/calibration/[name]/page.tsx",
-  "project/[projectId]/calibration/[name]/selection/[selectionId]/page.tsx",
   "project/[projectId]/catalogs/models/page.tsx",
   "project/[projectId]/catalogs/page.tsx",
   "project/[projectId]/catalogs/prompts/page.tsx",
@@ -320,16 +309,6 @@ const HEADER_IN_SKELETON: readonly string[] = [
   "project/[projectId]/dashboards/[dashboardId]/page.tsx",
   "project/[projectId]/dashboards/page.tsx",
   "project/[projectId]/dashboards/templates/page.tsx",
-  "project/[projectId]/health/hallucinations/page.tsx",
-  "project/[projectId]/health/page.tsx",
-  "project/[projectId]/health/session-issues/page.tsx",
-  "project/[projectId]/health/session-issues/sessions/[sessionId]/page.tsx",
-  "project/[projectId]/health/tasks/sessions/[sessionId]/page.tsx",
-  "project/[projectId]/improvement/adaptive-ranking/[graphKey]/page.tsx",
-  "project/[projectId]/improvement/adaptive-ranking/page.tsx",
-  "project/[projectId]/improvement/fixes/[fixId]/eval/page.tsx",
-  "project/[projectId]/improvement/fixes/page.tsx",
-  "project/[projectId]/improvement/page.tsx",
   "project/[projectId]/intents/flows/page.tsx",
   "project/[projectId]/intents/map/page.tsx",
   "project/[projectId]/intents/page.tsx",
@@ -338,12 +317,8 @@ const HEADER_IN_SKELETON: readonly string[] = [
   "project/[projectId]/mcp/page.tsx",
   "project/[projectId]/models/[page]/page.tsx",
   "project/[projectId]/page.tsx",
-  "project/[projectId]/quality/descriptions/page.tsx",
-  "project/[projectId]/quality/experiments/page.tsx",
-  "project/[projectId]/quality/page.tsx",
   "project/[projectId]/scorers/[scorerId]/page.tsx",
   "project/[projectId]/scorers/page.tsx",
-  "project/[projectId]/self-corrections/page.tsx",
   "project/[projectId]/workflows/[agent]/page.tsx",
   "project/[projectId]/workflows/page.tsx",
 ];

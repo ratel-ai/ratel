@@ -2,11 +2,16 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import { FixBody } from "@/components/console/self-corrections/Change";
 import { DetailsBody } from "@/components/console/self-corrections/DetailsPanel";
 import { fixAction, fixActions } from "@/components/console/self-corrections/fix-actions";
-import { SelfCorrectionsView } from "@/components/console/self-corrections/SelfCorrectionsView";
+import {
+  SELF_CORRECTIONS_DESCRIPTION,
+  SelfCorrectionsActions,
+  SelfCorrectionsView,
+} from "@/components/console/self-corrections/SelfCorrectionsView";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { unavailableSelfCorrectionsPage } from "@/lib/views/health/self-corrections/page-load";
 import {
   type BuildInput,
@@ -165,14 +170,23 @@ function render(
   actions = fixActions(PROJECT, page.fixes, null),
   search = "",
 ): string {
+  // The page draws the header (with the window links) itself, and the view its body.
   return renderWithRouter(
-    createElement(SelfCorrectionsView, {
-      model: page,
-      windows: WINDOWS,
-      clearHref: "/clear",
-      now: NOW,
-      actions,
-    }),
+    createElement(
+      Fragment,
+      null,
+      createElement(ConsoleHeader, {
+        title: "Self-corrections",
+        description: SELF_CORRECTIONS_DESCRIPTION,
+        actions: createElement(SelfCorrectionsActions, { projectId: PROJECT, windows: WINDOWS }),
+      }),
+      createElement(SelfCorrectionsView, {
+        model: page,
+        clearHref: "/clear",
+        now: NOW,
+        actions,
+      }),
+    ),
     {
       pathname: `${ROOT}/self-corrections`,
       search,

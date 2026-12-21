@@ -1,12 +1,10 @@
 import { StatusDot } from "@ratel/design-system/badge";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { DotMeter } from "@ratel/design-system/dot-matrix";
-import { type Crumb, Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { ToolsSkillsTabs } from "@/components/console/catalog/ToolsSkillsTabs";
 import { GraphPicker } from "@/components/console/intents/GraphPicker";
 import { catalogCrumbs, type NavCrumb, projectCrumb } from "@/lib/console/crumbs";
 import type {
@@ -61,58 +59,41 @@ const pct = (value: number) => `${Math.round(value * 100)}%`;
  * help?"). Whether the graph is served, one headline from the comparison,
  * the curve behind it, how far it has learned, and the steps still open. The
  * map of what it learned lives in Intents; the specialist's numbers sit
- * behind Details.
+ * behind Details. The body, inside the route's `PageBody`: the route draws the header (its
+ * words at once, `RankingActions` in its own Suspense) before any read.
  */
-export function RankingView({
-  projectId,
-  title,
-  crumbs,
+export function RankingBody({
+  graph,
+  emptyChecklist,
+}: {
+  graph: RankingGraphView | null;
+  /** The whole checklist, for a project with no graph yet. */
+  emptyChecklist: readonly ChecklistStep[];
+}) {
+  return graph ? <GraphReading graph={graph} /> : <RankingEmpty steps={emptyChecklist} />;
+}
+
+/** The header's actions, once there is a graph: the graph picker and the way to its intents. */
+export function RankingActions({
   choices,
   defaultKey,
   graph,
   intentsHref,
-  emptyChecklist,
 }: {
-  projectId?: string;
-  title: string;
-  crumbs: readonly Crumb[];
   choices: readonly GraphChoice[];
   defaultKey: string;
   graph: RankingGraphView | null;
   intentsHref: string;
-  /** The whole checklist, for a project with no graph yet. */
-  emptyChecklist: readonly ChecklistStep[];
 }) {
-  const mapLink = (
-    <Link href={intentsHref} className={buttonVariants({ variant: "secondary" })}>
-      See the intents
-      <ArrowRight aria-hidden className="size-3.5" />
-    </Link>
-  );
+  if (!graph) return null;
   return (
-    <Page>
-      <PageHeader
-        tabs={projectId ? <ToolsSkillsTabs projectId={projectId} /> : undefined}
-        title={title}
-        crumbs={crumbs}
-        description={RANKING_DESCRIPTION}
-        actions={
-          graph ? (
-            <>
-              <GraphPicker
-                choices={choices}
-                value={graph.choice.graphKey}
-                defaultKey={defaultKey}
-              />
-              {mapLink}
-            </>
-          ) : null
-        }
-      />
-      <PageBody>
-        {graph ? <GraphReading graph={graph} /> : <RankingEmpty steps={emptyChecklist} />}
-      </PageBody>
-    </Page>
+    <>
+      <GraphPicker choices={choices} value={graph.choice.graphKey} defaultKey={defaultKey} />
+      <Link href={intentsHref} className={buttonVariants({ variant: "secondary" })}>
+        See the intents
+        <ArrowRight aria-hidden className="size-3.5" />
+      </Link>
+    </>
   );
 }
 

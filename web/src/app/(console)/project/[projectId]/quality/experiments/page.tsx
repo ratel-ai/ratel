@@ -1,34 +1,42 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
-import { QualityPage } from "@/components/console/quality/QualityPage";
+import { QUALITY_TITLE } from "@/components/console/quality/QualityFrame";
+import {
+  QualityBody,
+  type QualityRoute,
+  qualityHeaderParts,
+} from "@/components/console/quality/QualityPage";
 import { QualitySkeleton } from "@/components/console/quality/QualitySkeleton";
-import { QualityUnavailable } from "@/components/console/quality/states";
-import { dbConfigured } from "@/lib/platform/db/request";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 
 export const metadata = { title: "Quality experiments" };
-
-type QualityExperimentsPageProps = {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-};
 
 /**
  * Quality v2, Experiments: calibrations in plain words.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header (title and crumbs at once, the headline, the menus
+ * and the tab counts each in a small Suspense), then the tab's body in its own.
  */
-export default function QualityExperimentsPage(props: QualityExperimentsPageProps) {
+export default function QualityExperimentsPage(props: QualityRoute) {
   return (
-    <Suspense fallback={<QualitySkeleton />}>
-      <QualityExperimentsPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title={QUALITY_TITLE}
+        crumbs={catalogCrumbs()}
+        {...qualityHeaderParts("experiments", props)}
+      />
+      <PageBody wide>
+        <Suspense fallback={<QualitySkeleton />}>
+          {props.params.then(({ projectId }) => (
+            <QualityBody
+              projectId={projectId}
+              tab="experiments"
+              searchParams={props.searchParams}
+            />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
-}
-
-async function QualityExperimentsPageContent({
-  params,
-  searchParams,
-}: QualityExperimentsPageProps) {
-  if (!(await dbConfigured())) return <QualityUnavailable />;
-  const [{ projectId }, query] = await Promise.all([params, searchParams]);
-  return <QualityPage projectId={projectId} tab="experiments" searchParams={query} />;
 }

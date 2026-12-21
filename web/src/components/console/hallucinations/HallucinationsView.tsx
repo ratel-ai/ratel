@@ -1,24 +1,18 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ChartBarBig, CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import {
-  formatHallucinationRate,
-  HALLUCINATIONS_DESCRIPTION,
-} from "@/components/console/hallucinations/copy";
+import { formatHallucinationRate } from "@/components/console/hallucinations/copy";
 import { GroupDonut } from "@/components/console/hallucinations/GroupDonut";
 import { KindPanel } from "@/components/console/hallucinations/KindPanel";
 import { KindTable } from "@/components/console/hallucinations/KindTable";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { percent, plural } from "@/components/console/sentiment/copy";
-import { LinkSwitch, type LinkSwitchOption } from "@/components/console/settings/LinkSwitch";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
-import { insightsCrumbs } from "@/lib/console/crumbs";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { KIND_LABEL } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import { agentHealthHref, windowPhrase } from "@/lib/readings/trace-signals/view";
@@ -34,7 +28,8 @@ import type { ToolNameCheck } from "@/lib/views/health/hallucinations/tool-names
 
 /**
  * Hallucinations (Agent health): what the agent made up, read from the trace
- * by rules. Top to bottom: three numbers (the share of turns with one, the
+ * by rules. The page draws its header (`HALLUCINATIONS_DESCRIPTION`, the window as links); this is
+ * its body. Top to bottom: three numbers (the share of turns with one, the
  * occurrences, the turns), the groups as a ring with their share of every
  * occurrence (a slice narrows the table and opens the group's kinds, a kind
  * narrows it further), and the kinds under each group, each opening in the
@@ -42,31 +37,16 @@ import type { ToolNameCheck } from "@/lib/views/health/hallucinations/tool-names
  */
 export function HallucinationsView({
   model,
-  windows,
   now,
   turn = null,
 }: {
   model: HallucinationsPageModel;
-  /** The time windows the plan allows, as links. */
-  windows: readonly LinkSwitchOption[];
   /** The request's time, so relative times match between server and client. */
   now: string;
   /** The turn the address opens in the Panel, with what Traces shows of it. */
   turn?: PanelTurn | null;
 }) {
-  return (
-    <Page>
-      <PageHeader
-        title="Hallucinations"
-        crumbs={insightsCrumbs(model.projectId)}
-        description={HALLUCINATIONS_DESCRIPTION}
-        actions={windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
-      />
-      <PageBody wide>
-        <Body model={model} links={hallucinationsLinks(model)} now={now} turn={turn} />
-      </PageBody>
-    </Page>
-  );
+  return <Body model={model} links={hallucinationsLinks(model)} now={now} turn={turn} />;
 }
 
 function Body({

@@ -1,37 +1,35 @@
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Callout } from "@ratel/design-system/states";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
 import { Suspense } from "react";
 import { fixLookups } from "@/components/console/health/v2/summary-model";
 import { fixActions } from "@/components/console/self-corrections/fix-actions";
 import { SelfCorrectionsSkeleton } from "@/components/console/self-corrections/SelfCorrectionsSkeleton";
 import {
   SELF_CORRECTIONS_DESCRIPTION,
+  SelfCorrectionsActions,
   SelfCorrectionsView,
 } from "@/components/console/self-corrections/SelfCorrectionsView";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { getAgentHealthLimits } from "@/lib/platform/entitlements";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { insightsCrumbs } from "@/lib/console/crumbs";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import { parseWindowDays, windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { FixesModel } from "@/lib/views/fixes/types";
-import { loadPageProgress } from "@/lib/views/freshness/page";
 import {
   loadSelfCorrectionsPage,
   unavailableSelfCorrectionsPage,
 } from "@/lib/views/health/self-corrections/page-load";
-import {
-  NO_FILTERS,
-  parseFilters,
-  selfCorrectionsHref,
-} from "@/lib/views/health/self-corrections/paths";
+import { NO_FILTERS, selfCorrectionsHref } from "@/lib/views/health/self-corrections/paths";
+import { readSelfCorrectionsProgress, readSelfCorrectionsScope } from "./reads";
 
 export const metadata = { title: "Self-corrections" };
 
+type Search = Record<string, string | string[] | undefined>;
+
 type SelfCorrectionsPageProps = {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: Promise<Search>;
 };
 
 /**
@@ -40,38 +38,59 @@ type SelfCorrectionsPageProps = {
  * failed read of Fixes costs only those links. Owned (ADR-0004): the project comes from the
  * console scope.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (its actions, the analysis status and the window, in a small Suspense)
+ * and the body in its own, so a click shows the header before any read.
  */
-export default function SelfCorrectionsPage(props: SelfCorrectionsPageProps) {
+export default function SelfCorrectionsPage({ params, searchParams }: SelfCorrectionsPageProps) {
+  const route = Promise.all([params, searchParams]);
   return (
-    <Suspense fallback={<SelfCorrectionsSkeleton />}>
-      <SelfCorrectionsPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title="Self-corrections"
+        crumbs={insightsCrumbs()}
+        description={SELF_CORRECTIONS_DESCRIPTION}
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-40" />}>
+            {route.then(([{ projectId }, search]) => (
+              <HeaderActions projectId={projectId} search={search} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody>
+        <Suspense fallback={<SelfCorrectionsSkeleton />}>
+          {route.then(([{ projectId }, search]) => (
+            <SelfCorrectionsBody projectId={projectId} search={search} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function SelfCorrectionsPageContent({ params, searchParams }: SelfCorrectionsPageProps) {
-  const { projectId } = await params;
-  if (!(await dbConfigured())) {
-    return (
-      <Page>
-        <PageHeader title="Self-corrections" description={SELF_CORRECTIONS_DESCRIPTION} />
-        <PageBody>
-          <Callout title="No database connected yet">
-            Self-corrections become available once setup finishes.
-          </Callout>
-        </PageBody>
-      </Page>
-    );
-  }
+async function HeaderActions({ projectId, search }: { projectId: string; search: Search }) {
+  const scope = await readSelfCorrectionsScope(projectId, search);
+  if (!scope) return null;
+  return (
+    <SelfCorrectionsActions
+      projectId={scope.project.id}
+      progress={await readSelfCorrectionsProgress(scope.project.id)}
+      windows={scope.windows}
+    />
+  );
+}
 
-  const { project, organization } = await requireProjectScope(projectId);
+async function SelfCorrectionsBody({ projectId, search }: { projectId: string; search: Search }) {
+  const scope = await readSelfCorrectionsScope(projectId, search);
+  if (!scope)
+    return (
+      <DatabaseUnavailableNotice>
+        Self-corrections become available once setup finishes.
+      </DatabaseUnavailableNotice>
+    );
+  const { project, organization, windowDays, filters } = scope;
   // What content the traces hold (ADR-0020): readings that need words say "Not measured" without them.
   const profile = await projectProfileFor(project.id);
-  const search = await searchParams;
-  const limits = getAgentHealthLimits(organization);
-  const windowDays = parseWindowDays(search.days, limits.agentHealthWindowDays);
-  const filters = parseFilters(search);
 
   const distinctId = `project:${project.id}`;
   const [model, fixes, progress] = await Promise.all([
@@ -87,21 +106,12 @@ async function SelfCorrectionsPageContent({ params, searchParams }: SelfCorrecti
       fallback: null,
       load: () => loadFixes({ projectId: project.id, organization, topics: false }),
     }),
-    loadPageProgress(project.id, "self_corrections"),
+    readSelfCorrectionsProgress(project.id),
   ]);
-
-  const windows = windowOptionsForPlan(limits.agentHealthWindowDays)
-    .filter((option) => !option.locked)
-    .map((option) => ({
-      href: selfCorrectionsHref(project.id, { days: option.days, filters }),
-      label: `${option.days} days`,
-      active: option.days === windowDays,
-    }));
 
   return (
     <SelfCorrectionsView
       model={model}
-      windows={windows}
       clearHref={selfCorrectionsHref(project.id, { days: windowDays, filters: NO_FILTERS })}
       now={new Date().toISOString()}
       actions={fixActions(project.id, model.fixes, fixLookups(fixes))}

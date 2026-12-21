@@ -1,17 +1,15 @@
 import {
-  type HealthPageModel,
   type SourceMode,
   type WorkflowsView,
   windowPhrase,
 } from "@/lib/readings/trace-signals/view";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import type { FixLookup, TaskLookup } from "@/lib/views/health/issue-rows";
-import type { HealthPageState } from "@/lib/views/health/page-state";
 import type { TaskListModel } from "@/lib/views/tasks/model";
 
 /**
- * The Summary's small decisions, pure: its one line under the title, the
- * state it is in when the route could not decide one, and the task and fix lookups the issue rows read.
+ * The Summary's small decisions, pure: its one line under the title, and the
+ * task and fix lookups the issue rows read.
  */
 
 export const SUMMARY_TITLE = "Agent health";
@@ -45,28 +43,6 @@ export function summaryDescription(input: {
   if (!input.reading || input.turns <= 0) return `${what}, read from its own traces.`;
   const turns = `${input.turns.toLocaleString("en-US")} ${input.turns === 1 ? "turn" : "turns"}`;
   return `${what}, from ${turns} through ${SOURCE[input.sourceMode]}.`;
-}
-
-/**
- * The page's state: the route's when it decided one; otherwise (a ledger
- * that did not load) what the model alone can say, as the page always has.
- */
-export function summaryState(
-  decided: HealthPageState | null,
-  model: Pick<HealthPageModel, "turns" | "floor" | "waitingOn">,
-): HealthPageState {
-  if (decided) return decided;
-  if (model.turns >= model.floor && model.turns > 0) return { kind: "ready" };
-  if (model.turns > 0)
-    return {
-      kind: "too_few",
-      turns: model.turns,
-      floor: model.floor,
-      imported: false,
-      wider: null,
-    };
-  if (model.waitingOn === "tool_spans") return { kind: "tool_spans" };
-  return { kind: "nothing_yet" };
 }
 
 /**
