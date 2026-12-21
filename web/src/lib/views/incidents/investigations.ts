@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { projects } from "@/lib/platform/projects/schema";
@@ -92,8 +92,10 @@ export async function incidentsFiredBy(
 }
 
 /**
- * The run of the fires starts: each incident is `running`, with the run. An investigation that is
- * done stays done (a later run of the same fire, or a retried job, does not start it again).
+ * The run of the fires starts: each incident is `running`, with the run. Only an investigation
+ * that waits (`pending`, `running`) or was skipped before any run came (`agent_off`,
+ * `not_started`) starts: one that ended (`done`, `failed`, the triage's skip) keeps how it ended,
+ * also when the same job runs again.
  */
 export async function startInvestigations(
   input: {
@@ -130,7 +132,13 @@ export async function startInvestigations(
     .onConflictDoUpdate({
       target: alertIncidentInvestigations.incidentId,
       set: running,
-      where: ne(alertIncidentInvestigations.status, "done"),
+      where: or(
+        inArray(alertIncidentInvestigations.status, ["pending", "running"]),
+        and(
+          eq(alertIncidentInvestigations.status, "skipped"),
+          inArray(alertIncidentInvestigations.skipReason, ["agent_off", "not_started"]),
+        ),
+      ),
     });
 }
 
@@ -161,11 +169,54 @@ export async function finishInvestigations(
   return rows.map(({ incidentId }) => incidentId);
 }
 
-/** The incidents of the last day with no investigation yet, of organizations not on hold. */
+/**
+ * The projects the step may have work in: those with an incident of the last day, or a finding of
+ * the last day, of organizations not on hold. Few rows: the step decides the flag for each, then
+ * reads their work only, so the incidents of flag-off projects never fill its reads.
+ */
+export async function recentProjects(
+  now: Date,
+  db: Pick<Db, "selectDistinct"> = getDb(),
+): Promise<{ projectId: string; organizationId: string }[]> {
+  const [opened, finished] = await Promise.all([
+    db
+      .selectDistinct({
+        projectId: alertIncidents.projectId,
+        organizationId: projects.organizationId,
+      })
+      .from(alertIncidents)
+      .innerJoin(projects, eq(projects.id, alertIncidents.projectId))
+      .where(
+        and(
+          gte(alertIncidents.openedAt, new Date(now.getTime() - INVESTIGATION_LOOKBACK_MS)),
+          notOnHold(alertIncidents.projectId),
+        ),
+      ),
+    db
+      .selectDistinct({
+        projectId: alertIncidentInvestigations.projectId,
+        organizationId: projects.organizationId,
+      })
+      .from(alertIncidentInvestigations)
+      .innerJoin(projects, eq(projects.id, alertIncidentInvestigations.projectId))
+      .where(
+        and(
+          gte(alertIncidentInvestigations.finishedAt, new Date(now.getTime() - REPLY_WINDOW_MS)),
+          notOnHold(alertIncidentInvestigations.projectId),
+        ),
+      ),
+  ]);
+  const byId = new Map([...opened, ...finished].map((row) => [row.projectId, row]));
+  return [...byId.values()].sort((a, b) => a.projectId.localeCompare(b.projectId));
+}
+
+/** The incidents of the last day of these projects with no investigation yet. */
 export async function incidentsWithoutInvestigation(
   now: Date,
+  projectIds: readonly string[],
   db: Pick<Db, "select"> = getDb(),
 ): Promise<{ incidentId: string; projectId: string; organizationId: string }[]> {
+  if (projectIds.length === 0) return [];
   return db
     .select({
       incidentId: alertIncidents.id,
@@ -181,6 +232,7 @@ export async function incidentsWithoutInvestigation(
     .where(
       and(
         isNull(alertIncidentInvestigations.incidentId),
+        inArray(alertIncidents.projectId, [...projectIds]),
         gte(alertIncidents.openedAt, new Date(now.getTime() - INVESTIGATION_LOOKBACK_MS)),
         notOnHold(alertIncidents.projectId),
       ),
@@ -246,10 +298,16 @@ export async function expireInvestigations(
 }
 
 /**
- * The replies to post: the findings of the last day (`done`, or the triage's no-action), at each
- * Slack message of their fire, not posted, not claimed by a live drain, under the attempts' cap.
+ * The replies to post in these projects: the findings of the last day (`done`, or the triage's
+ * no-action), at each Slack message of their fire, not posted, not claimed by a live drain, under
+ * the attempts' cap.
  */
-export async function repliesDue(now: Date, db: Pick<Db, "select"> = getDb()): Promise<DueReply[]> {
+export async function repliesDue(
+  now: Date,
+  projectIds: readonly string[],
+  db: Pick<Db, "select"> = getDb(),
+): Promise<DueReply[]> {
+  if (projectIds.length === 0) return [];
   const lostClaim = new Date(now.getTime() - REPLY_CLAIM_MS);
   const rows = await db
     .select({
@@ -277,6 +335,7 @@ export async function repliesDue(now: Date, db: Pick<Db, "select"> = getDb()): P
     .where(
       and(
         replyable(),
+        inArray(alertIncidentInvestigations.projectId, [...projectIds]),
         gte(alertIncidentInvestigations.finishedAt, new Date(now.getTime() - REPLY_WINDOW_MS)),
         notOnHold(alertIncidentInvestigations.projectId),
         or(

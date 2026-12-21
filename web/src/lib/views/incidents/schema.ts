@@ -56,6 +56,8 @@ export const alertIncidents = pgTable(
   (t) => [
     // The list: the open ones first, then the newest.
     index("alert_incidents_project_idx").on(t.projectId, t.openedAt),
+    // The investigations' read of the last day's incidents, over every project (migration 0161).
+    index("alert_incidents_opened_idx").on(t.openedAt),
     // One open incident per rule.
     uniqueIndex("alert_incidents_open_rule_idx").on(t.ruleId).where(sql`${t.resolvedAt} is null`),
     // The retention's read: the oldest resolved first.

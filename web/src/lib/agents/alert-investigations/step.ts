@@ -1,22 +1,23 @@
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { agentRoutines } from "@/lib/agents/schema";
 import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import type { DrainStep } from "@/lib/contracts/registry";
 import { getDb } from "@/lib/platform/db/client";
+import { featureOffForAll } from "@/lib/platform/experimental-features";
 import { getLogger } from "@/lib/platform/logger";
-import { projects } from "@/lib/platform/projects/schema";
 import {
   claimReply,
   expireInvestigations,
   incidentsWithoutInvestigation,
   openInvestigations,
+  recentProjects,
   repliesDue,
   settleReply,
 } from "@/lib/views/incidents/investigations";
 import { deploymentOrigin } from "@/lib/views/slack/app";
 import { replyInThread, type SlackWorkspaceDeps } from "@/lib/views/slack/channels";
 import { slackWorkspace } from "@/lib/views/slack/workspace";
-import { alertInvestigationEnabled } from "./gate";
+import { ALERT_INVESTIGATION_FLAG, alertInvestigationEnabled } from "./gate";
 import { investigationReply } from "./reply";
 import { ALERT_TRIAGE_ROUTINE } from "./run";
 
@@ -33,6 +34,8 @@ import { ALERT_TRIAGE_ROUTINE } from "./run";
 export interface AlertInvestigationsStepDeps {
   db(): ReturnType<typeof getDb>;
   now(): Date;
+  /** True when no organization can have the flag on: the step reads nothing. */
+  offForAll(): boolean;
   enabled(subject: FlagSubject): Promise<boolean>;
   /** This deployment's origin, for the links. */
   origin(): string;
@@ -42,12 +45,21 @@ export interface AlertInvestigationsStepDeps {
 export const defaultAlertInvestigationsStepDeps: AlertInvestigationsStepDeps = {
   db: () => getDb(),
   now: () => new Date(),
+  offForAll: () => featureOffForAll(ALERT_INVESTIGATION_FLAG),
   enabled: (subject) => alertInvestigationEnabled(subject),
   origin: () => deploymentOrigin(),
   workspace: () => slackWorkspace(),
 };
 
 const log = getLogger("agents.alert-investigations");
+
+const NOTHING = {
+  alertInvestigationsOpened: 0,
+  alertInvestigationsSkipped: 0,
+  alertInvestigationsExpired: 0,
+  alertInvestigationRepliesPosted: 0,
+  alertInvestigationRepliesFailed: 0,
+};
 
 export function alertInvestigationsStep(
   deps: AlertInvestigationsStepDeps = defaultAlertInvestigationsStepDeps,
@@ -59,16 +71,20 @@ export function alertInvestigationsStep(
   };
 }
 
-/** One tick of the step: what it opened, skipped, ended and replied. */
+/**
+ * One tick of the step: what it opened, skipped, ended and replied. The projects with work come
+ * first, and the flag is decided for each, so the reads take the flag-on projects' rows only.
+ */
 export async function runAlertInvestigations(
   deps: AlertInvestigationsStepDeps = defaultAlertInvestigationsStepDeps,
-) {
+): Promise<typeof NOTHING> {
+  if (deps.offForAll()) return NOTHING;
   const db = deps.db();
   const now = deps.now();
-  const enabled = projectGate(db, deps);
-  const opened = await openNew(db, now, enabled);
+  const on = await projectsOn(await recentProjects(now, db), deps);
+  const opened = await openNew(db, now, on);
   const expired = await expireInvestigations(now, db);
-  const replies = await reply(db, now, enabled, deps);
+  const replies = await reply(db, now, on, deps);
   return {
     alertInvestigationsOpened: opened.pending,
     alertInvestigationsSkipped: opened.skipped,
@@ -78,35 +94,28 @@ export async function runAlertInvestigations(
   };
 }
 
-/** The flag of each project, read once per tick. */
-function projectGate(db: ReturnType<typeof getDb>, deps: AlertInvestigationsStepDeps) {
-  const decided = new Map<string, Promise<boolean>>();
-  return (projectId: string, organizationId?: string): Promise<boolean> => {
-    let decision = decided.get(projectId);
-    if (!decision) {
-      decision = (async () => {
-        const organization = organizationId ?? (await organizationOf(db, projectId));
-        return organization ? deps.enabled({ projectId, organizationId: organization }) : false;
-      })().catch(() => false);
-      decided.set(projectId, decision);
-    }
-    return decision;
-  };
+/** The projects with the flag on; a failed decision is off. */
+async function projectsOn(
+  candidates: readonly { projectId: string; organizationId: string }[],
+  deps: AlertInvestigationsStepDeps,
+): Promise<string[]> {
+  const decided = await Promise.all(
+    candidates.map(async ({ projectId, organizationId }) =>
+      (await deps.enabled({ projectId, organizationId }).catch(() => false)) ? [projectId] : [],
+    ),
+  );
+  return decided.flat();
 }
 
 async function openNew(
   db: ReturnType<typeof getDb>,
   now: Date,
-  enabled: ReturnType<typeof projectGate>,
+  projectIds: readonly string[],
 ): Promise<{ pending: number; skipped: number }> {
-  const incidents = await incidentsWithoutInvestigation(now, db);
-  const on: typeof incidents = [];
-  for (const incident of incidents) {
-    if (await enabled(incident.projectId, incident.organizationId)) on.push(incident);
-  }
-  if (on.length === 0) return { pending: 0, skipped: 0 };
-  const triageOn = await projectsWithTriage(db, [...new Set(on.map((i) => i.projectId))]);
-  const rows = on.map(({ incidentId, projectId }) =>
+  const incidents = await incidentsWithoutInvestigation(now, projectIds, db);
+  if (incidents.length === 0) return { pending: 0, skipped: 0 };
+  const triageOn = await projectsWithTriage(db, [...new Set(incidents.map((i) => i.projectId))]);
+  const rows = incidents.map(({ incidentId, projectId }) =>
     triageOn.has(projectId)
       ? { incidentId, projectId }
       : { incidentId, projectId, skipReason: "agent_off" as const },
@@ -127,7 +136,6 @@ async function projectsWithTriage(
     .where(
       and(
         inArray(agentRoutines.projectId, [...projectIds]),
-        isNotNull(agentRoutines.systemKey),
         eq(agentRoutines.systemKey, ALERT_TRIAGE_ROUTINE),
         eq(agentRoutines.enabled, true),
       ),
@@ -138,13 +146,12 @@ async function projectsWithTriage(
 async function reply(
   db: ReturnType<typeof getDb>,
   now: Date,
-  enabled: ReturnType<typeof projectGate>,
+  projectIds: readonly string[],
   deps: AlertInvestigationsStepDeps,
 ): Promise<{ posted: number; failed: number }> {
   let posted = 0;
   let failed = 0;
-  for (const due of await repliesDue(now, db)) {
-    if (!(await enabled(due.projectId, due.message.organizationId))) continue;
+  for (const due of await repliesDue(now, projectIds, db)) {
     const { destinationId, organizationId, teamId, channelId, ts } = due.message;
     if (!(await claimReply(due.incidentId, destinationId, now, db))) continue;
     const message = investigationReply(due, deps.origin());
@@ -170,15 +177,4 @@ async function reply(
     }
   }
   return { posted, failed };
-}
-
-async function organizationOf(
-  db: ReturnType<typeof getDb>,
-  projectId: string,
-): Promise<string | null> {
-  const [row] = await db
-    .select({ organizationId: projects.organizationId })
-    .from(projects)
-    .where(eq(projects.id, projectId));
-  return row?.organizationId ?? null;
 }

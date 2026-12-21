@@ -14,6 +14,7 @@ import {
   incidentsWithoutInvestigation,
   openInvestigations,
   REPLY_MAX_ATTEMPTS,
+  recentProjects,
   repliesDue,
   settleReply,
   startInvestigations,
@@ -124,12 +125,65 @@ test("the triage's no-action is a skip with its reason", async () => {
     [skipped?.status, skipped?.skipReason, skipped?.summary],
     ["skipped", "triage_no_action", "A blip."],
   );
+  // A second start of a run that ended (a job that runs again) keeps how it ended.
+  await startInvestigations(
+    { projectId: PROJECT, incidentIds: [incidentId], routineRunId: RUN, threadId: THREAD },
+    NOW,
+    db,
+  );
+  assert.deepEqual(
+    [
+      (await getInvestigation(incidentId, db))?.status,
+      (await getInvestigation(incidentId, db))?.summary,
+    ],
+    ["skipped", "A blip."],
+  );
+});
+
+test("a run starts a waiting investigation, or one skipped before it came; never a failed one", async () => {
+  const late = await fire(NOW);
+  const off = await fire(new Date(NOW.getTime() + 1));
+  const failed = await fire(new Date(NOW.getTime() + 2));
+  await openInvestigations(
+    [{ incidentId: off.incidentId, projectId: PROJECT, skipReason: "agent_off" }],
+    NOW,
+    db,
+  );
+  await openInvestigations([{ incidentId: late.incidentId, projectId: PROJECT }], NOW, db);
+  await expireInvestigations(new Date(NOW.getTime() + 3 * 3_600_000), db);
+  await startInvestigations(
+    { projectId: PROJECT, incidentIds: [failed.incidentId], routineRunId: RUN, threadId: RUN },
+    NOW,
+    db,
+  );
+  await finishInvestigations(RUN, { status: "failed", error: "Stopped.", cards: [] }, NOW, db);
+  await startInvestigations(
+    {
+      projectId: PROJECT,
+      incidentIds: [late.incidentId, off.incidentId, failed.incidentId],
+      routineRunId: RUN,
+      threadId: THREAD,
+    },
+    NOW,
+    db,
+  );
+  assert.deepEqual(
+    await Promise.all(
+      [late, off, failed].map(
+        async ({ incidentId }) => (await getInvestigation(incidentId, db))?.status,
+      ),
+    ),
+    ["running", "running", "failed"],
+  );
 });
 
 test("new incidents wait for their run; an old wait and a lost run end", async () => {
   const fresh = await fire(new Date(NOW.getTime() - 60_000));
   const old = await fire(new Date(NOW.getTime() - 48 * 3_600_000));
-  const found = await incidentsWithoutInvestigation(NOW, db);
+  // Only the projects asked for.
+  assert.deepEqual(await incidentsWithoutInvestigation(NOW, [RUN], db), []);
+  assert.deepEqual(await recentProjects(NOW, db), [{ projectId: PROJECT, organizationId: ORG }]);
+  const found = await incidentsWithoutInvestigation(NOW, [PROJECT], db);
   // Only the incidents of the last day: an older one was before the switch.
   assert.deepEqual(found, [
     { incidentId: fresh.incidentId, projectId: PROJECT, organizationId: ORG },
@@ -154,7 +208,7 @@ test("new incidents wait for their run; an old wait and a lost run end", async (
     ],
     ["skipped", "agent_off"],
   );
-  assert.deepEqual(await incidentsWithoutInvestigation(NOW, db), []);
+  assert.deepEqual(await incidentsWithoutInvestigation(NOW, [PROJECT], db), []);
 
   const late = new Date(NOW.getTime() + 3 * 3_600_000);
   assert.deepEqual(await expireInvestigations(late, db), { notStarted: 1, lost: 0 });
@@ -190,10 +244,11 @@ test("a finding is replied once per Slack message of the fire; a webhook has non
     NOW,
     db,
   );
-  assert.deepEqual(await repliesDue(NOW, db), [], "nothing to say while it runs");
+  assert.deepEqual(await repliesDue(NOW, [PROJECT], db), [], "nothing to say while it runs");
   await finishInvestigations(THREAD, { status: "done", summary: "Found.", cards: [] }, NOW, db);
 
-  const [due, ...rest] = await repliesDue(NOW, db);
+  assert.deepEqual(await repliesDue(NOW, [], db), [], "no project asked, nothing due");
+  const [due, ...rest] = await repliesDue(NOW, [PROJECT], db);
   assert.equal(rest.length, 0);
   assert.deepEqual(
     [due.incidentId, due.projectId, due.ruleName, due.message, due.investigation.summary],
@@ -207,16 +262,16 @@ test("a finding is replied once per Slack message of the fire; a webhook has non
   );
   assert.equal(await claimReply(incidentId, CHANNEL, NOW, db), true);
   // A second drain neither sees it nor claims it while the first posts.
-  assert.deepEqual(await repliesDue(NOW, db), []);
+  assert.deepEqual(await repliesDue(NOW, [PROJECT], db), []);
   assert.equal(await claimReply(incidentId, CHANNEL, NOW, db), false);
   // A failed post is tried again, up to the cap.
   await settleReply(incidentId, CHANNEL, { ok: false, code: "ratelimited" }, db);
-  assert.equal((await repliesDue(NOW, db)).length, 1);
+  assert.equal((await repliesDue(NOW, [PROJECT], db)).length, 1);
   for (let attempt = 2; attempt <= REPLY_MAX_ATTEMPTS; attempt += 1) {
     assert.equal(await claimReply(incidentId, CHANNEL, NOW, db), true);
     await settleReply(incidentId, CHANNEL, { ok: false, code: "ratelimited" }, db);
   }
-  assert.deepEqual(await repliesDue(NOW, db), []);
+  assert.deepEqual(await repliesDue(NOW, [PROJECT], db), []);
   assert.equal(await claimReply(incidentId, CHANNEL, NOW, db), false);
 
   // A posted reply is never due again.
@@ -240,7 +295,7 @@ test("a finding is replied once per Slack message of the fire; a webhook has non
   await finishInvestigations(RUN, { status: "done", summary: "Again.", cards: [] }, NOW, db);
   assert.equal(await claimReply(second.incidentId, CHANNEL, NOW, db), true);
   await settleReply(second.incidentId, CHANNEL, { ok: true, ts: "2.3" }, db);
-  assert.deepEqual(await repliesDue(NOW, db), []);
+  assert.deepEqual(await repliesDue(NOW, [PROJECT], db), []);
   // A claim lost with its drain is taken again after a while.
   const third = await fire(new Date(NOW.getTime() + 2));
   await recordSlackMessage(
@@ -261,8 +316,8 @@ test("a finding is replied once per Slack message of the fire; a webhook has non
   );
   await finishInvestigations(RULE, { status: "done", summary: "Once more.", cards: [] }, NOW, db);
   assert.equal(await claimReply(third.incidentId, CHANNEL, NOW, db), true);
-  assert.deepEqual(await repliesDue(new Date(NOW.getTime() + 60_000), db), []);
-  assert.equal((await repliesDue(new Date(NOW.getTime() + 10 * 60_000), db)).length, 1);
+  assert.deepEqual(await repliesDue(new Date(NOW.getTime() + 60_000), [PROJECT], db), []);
+  assert.equal((await repliesDue(new Date(NOW.getTime() + 10 * 60_000), [PROJECT], db)).length, 1);
 });
 
 test("an incident without a run's finding, or a failed one, has no reply", async () => {
@@ -284,7 +339,7 @@ test("an incident without a run's finding, or a failed one, has no reply", async
     db,
   );
   await finishInvestigations(THREAD, { status: "failed", error: "Stopped.", cards: [] }, NOW, db);
-  assert.deepEqual(await repliesDue(NOW, db), []);
+  assert.deepEqual(await repliesDue(NOW, [PROJECT], db), []);
 });
 
 /** A fire of the rule at `at`: its event and its open incident. */

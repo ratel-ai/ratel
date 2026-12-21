@@ -27,7 +27,9 @@ message. A person who reads the incident or the Slack alert does not see what th
    `failed`, `skipped` with a reason), the summary in Markdown (the run's last answer), the error, the
    routine run and thread ids, the cards the run opened or updated (id, kind, title), and the times.
    - `pending`: the `alert_investigations` drain step saw the new incident; its run has not started.
-   - `running`: the run started (`runtime/job.ts`, `alertInvestigationRun`).
+   - `running`: the run started (`runtime/job.ts`, `alertInvestigationRun`), from `pending`, or from
+     `agent_off` or `not_started`. An investigation that ended keeps how it ended, also when the
+     same job runs again.
    - At the run's end (`onFinish`): `done`, `skipped (triage_no_action)` or `failed` (the run failed
      or stopped, with the reason, such as its budget).
    - `skipped (agent_off)`: the project's event triage routine is off or not installed.
@@ -48,7 +50,10 @@ message. A person who reads the incident or the Slack alert does not see what th
 6. **MCP**: `get_incident` shows `investigation` (null when there is none) with the flag on. With
    the flag off, its output is as before.
 7. **Flag off is today's behavior**: no hook on the run, no row, no reply, no change to
-   `get_incident`. Only the `ts` of the app's alert messages is kept (decision 4).
+   `get_incident`. Only the `ts` of the app's alert messages is kept (decision 4). With the flag off
+   for every organization, the drain step reads nothing. Otherwise it reads the projects with an
+   incident or a finding of the last day first, decides the flag for each, and reads only the rows
+   of the projects with it on: the incidents of flag-off projects never fill its reads.
 
 ## Consequences
 

@@ -1,5 +1,5 @@
 {
-  "id": "1ed79e13-1065-455d-ac4f-08ac1af172fd",
+  "id": "a7580016-2fe0-4088-a6f5-859a3ec318f4",
   "prevId": "bcdc7d25-0783-4812-ab23-5571488bcfd4",
   "version": "7",
   "dialect": "postgresql",
@@ -21162,6 +21162,21 @@
               "asc": true,
               "nulls": "last"
             },
+            {
+              "expression": "opened_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "alert_incidents_opened_idx": {
+          "name": "alert_incidents_opened_idx",
+          "columns": [
             {
               "expression": "opened_at",
               "isExpression": false,

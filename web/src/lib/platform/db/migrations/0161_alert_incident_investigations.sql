@@ -48,4 +48,5 @@ CREATE INDEX "alert_incident_investigations_project_idx" ON "alert_incident_inve
 CREATE INDEX "alert_incident_investigations_thread_idx" ON "alert_incident_investigations" USING btree ("thread_id");--> statement-breakpoint
 CREATE INDEX "alert_incident_investigations_status_idx" ON "alert_incident_investigations" USING btree ("status","created_at");--> statement-breakpoint
 CREATE INDEX "alert_incident_investigations_finished_idx" ON "alert_incident_investigations" USING btree ("finished_at") WHERE "alert_incident_investigations"."finished_at" is not null;--> statement-breakpoint
-CREATE INDEX "alert_investigation_replies_destination_idx" ON "alert_investigation_replies" USING btree ("destination_id");
+CREATE INDEX "alert_investigation_replies_destination_idx" ON "alert_investigation_replies" USING btree ("destination_id");--> statement-breakpoint
+CREATE INDEX "alert_incidents_opened_idx" ON "alert_incidents" USING btree ("opened_at");
