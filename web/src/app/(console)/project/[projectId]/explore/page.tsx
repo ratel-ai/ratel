@@ -11,6 +11,7 @@ import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerP
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import {
+  HeaderActions,
   HeaderActionsProvider,
   HeaderActionsSlot,
 } from "@/components/console/shell/HeaderActionsSlot";
@@ -91,6 +92,8 @@ async function renderExplorePage(
       outcome: { panels: 0, database: false },
       page: (
         <PageBody wide>
+          {/* No panels to act on: the header's slot drops its placeholder. */}
+          <HeaderActions>{null}</HeaderActions>
           <DatabaseUnavailableNotice>
             Explore becomes available once setup finishes.
           </DatabaseUnavailableNotice>
