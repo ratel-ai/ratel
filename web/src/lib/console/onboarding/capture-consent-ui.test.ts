@@ -11,7 +11,6 @@ import {
   FIRST_READING_PROMISE,
   KEEP_BACK_NOTE,
   READ_SOURCES,
-  RELAY_PRIVACY_LEVELS,
 } from "@/lib/console/onboarding/capture-consent";
 import {
   QUICKSTART_CAPTURE_ENV,
@@ -28,30 +27,19 @@ function renderPanel(captureContent = false): string {
   );
 }
 
-test("the panel lists the three ways Ratel reads telemetry, in order", () => {
+test("the panel lists the two ways Ratel reads telemetry, in order", () => {
   const html = renderPanel();
   assert.match(html, /What Ratel will read/);
 
   const rows = [...html.matchAll(/data-read-source="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(rows, ["runtime-events", "content-capture", "local-relay"]);
+  assert.deepEqual(rows, ["runtime-events", "content-capture"]);
   assert.deepEqual(
     READ_SOURCES.map((source) => source.name),
-    ["Runtime events", "Content capture", "ratel-local relay"],
+    ["Runtime events", "Content capture"],
   );
   for (const source of READ_SOURCES) {
     assert.ok(html.includes(source.name), `${source.id} is named`);
     assert.ok(html.includes(source.status), `${source.id} says how it is switched on`);
-  }
-});
-
-test("the relay row lists every privacy level, least to most", () => {
-  const html = renderPanel();
-  const relay = html.slice(html.indexOf('data-read-source="local-relay"'));
-  let cursor = 0;
-  for (const level of RELAY_PRIVACY_LEVELS) {
-    const at = relay.indexOf(`>${level}<`, cursor);
-    assert.ok(at > cursor, `${level} is listed after the level before it`);
-    cursor = at;
   }
 });
 
