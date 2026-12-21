@@ -91,6 +91,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "fixRequests",
     note: "Improvements ask a person to act through one request per fix: a fix that is ready or blocked opens a request and one linked card. list_fix_requests reads them, decide_fix_request answers one, and list_fixes and get_fix give each fix's stage.",
   },
+  {
+    key: "clientCache",
+    note: "The console's Catalog and project Settings pages render from private caches and the rail prefetches them, so the browser reuses such a page for up to a minute. No tool changes; an MCP answer is never cached.",
+  },
 ];
 
 export interface AccountOperationDeps {

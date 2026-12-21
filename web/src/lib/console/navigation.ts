@@ -40,6 +40,8 @@ export interface NavItem {
   sectionLabel?: string;
   /** Sub-pages folded under this item; its own href is the group's landing page. */
   children?: readonly NavItem[];
+  /** Its link prefetches the page's content, not only its shell (`clientCache`). */
+  prefetchContent?: boolean;
 }
 
 /** The rail's scrolling list and its pinned footer, each in rail order. */

@@ -13,6 +13,7 @@ import {
   type NavItem,
   organizationSlugFromPath,
   projectIdFromPath,
+  projectRoot,
   railParts,
   shellOrganization,
   visibleOrganizationNav,
@@ -45,6 +46,8 @@ export type ShellSwitches = {
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */
   evalsOrganizations?: readonly string[];
+  /** The organizations with `clientCache` on: their rail prefetches Catalog and Settings. */
+  clientCacheOrganizations?: readonly string[];
 };
 
 /** The edition's pages in the rail: known before anything is read. */
@@ -119,7 +122,7 @@ export function shellRail(
   const hallucinations = Boolean(
     organization && switches.hallucinationOrganizations?.includes(organization.id),
   );
-  const items = consoleNav({
+  const railItems = consoleNav({
     projectId: project?.id,
     organizationSlug: organizationSlug ?? undefined,
     additions: nav.editionNav,
@@ -130,6 +133,10 @@ export function shellRail(
     sandboxPage: on(switches.sandboxOrganizations),
     evalsPage: on(switches.evalsOrganizations),
   });
+  const items =
+    project && on(switches.clientCacheOrganizations)
+      ? withContentPrefetch(railItems, project.id)
+      : railItems;
   const organizationItems = project
     ? consoleNav({
         projectId: undefined,
@@ -143,6 +150,26 @@ export function shellRail(
     activeId: activeNavItemId(pathname, items),
     organizationItems,
   };
+}
+
+/** The project's pages whose content a prefetch carries (`clientCache`): Catalog and Settings. */
+const CONTENT_PREFETCH_PAGES = [
+  "/catalogs",
+  "/catalogs/prompts",
+  "/catalogs/tools",
+  "/catalogs/models",
+  "/settings",
+];
+
+/** The rail with its links to those pages marked. */
+function withContentPrefetch(items: readonly NavItem[], projectId: string): NavItem[] {
+  const hrefs = new Set(CONTENT_PREFETCH_PAGES.map((page) => `${projectRoot(projectId)}${page}`));
+  const mark = (item: NavItem): NavItem => ({
+    ...item,
+    ...(hrefs.has(item.href) ? { prefetchContent: true } : {}),
+    ...(item.children ? { children: item.children.map(mark) } : {}),
+  });
+  return items.map(mark);
 }
 
 /** ⌘K's pages and projects for the rail being shown. */

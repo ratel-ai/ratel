@@ -65,6 +65,37 @@ test("the rail turns on what the organization's switches turn on", () => {
   assert.ok(!ids(other).includes("evals"));
 });
 
+test("with clientCache on, the rail prefetches the content of Catalog and Settings, and only those", () => {
+  const scope = shellScope(SESSION, "/project/p1");
+  const prefetched = (rail: ReturnType<typeof shellRail>) =>
+    rail.items
+      .flatMap((item) => [item, ...(item.children ?? [])])
+      .filter((item) => item.prefetchContent)
+      .map(({ id }) => id);
+  const off = shellRail(scope, { hiddenOrganizationNav: {} }, NAV, "/project/p1");
+  assert.deepEqual(prefetched(off), []);
+  const on = shellRail(
+    scope,
+    { hiddenOrganizationNav: {}, clientCacheOrganizations: ["o1"] },
+    NAV,
+    "/project/p1",
+  );
+  assert.deepEqual(prefetched(on), [
+    "catalog",
+    "catalog-prompts",
+    "catalog-tools",
+    "catalog-models",
+    "settings",
+  ]);
+  const other = shellRail(
+    scope,
+    { hiddenOrganizationNav: {}, clientCacheOrganizations: ["o2"] },
+    NAV,
+    "/project/p1",
+  );
+  assert.deepEqual(prefetched(other), []);
+});
+
 test("the rail's shape before the switches: the project's sections, their labels and rows", () => {
   const shape = railShape(NAV, "/project/p1/traces");
   const switched = shellRail(

@@ -1,7 +1,9 @@
+import { cacheLife } from "next/cache";
 import { type ReactNode, Suspense } from "react";
 import { SettingsFrameSkeleton } from "@/components/console/settings/SettingsFrame";
 import { SettingsShell } from "@/components/console/settings/SettingsShell";
 import { PROJECT_SETTINGS_TAB_LABELS } from "@/components/console/settings/SettingsSkeleton";
+import { CLIENT_CACHE_LIFE, clientCacheOn } from "@/lib/console/client-cache";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -33,18 +35,33 @@ async function ProjectSettingsFrame({
   children: ReactNode;
   params: Promise<{ projectId: string }>;
 }) {
-  if (!(await dbConfigured())) return children;
   const { projectId } = await params;
-  // Off for every project: no project is read for the tab.
-  const scope = piiRedactionOffForAll()
-    ? null
-    : await findProjectScope(projectId).catch(() => null);
-  const privacy = scope
-    ? await piiRedactionOn({ projectId: scope.project.id, organizationId: scope.organization.id })
-    : false;
+  const privacy = (await clientCacheOn({ projectId }))
+    ? await privateSettingsPrivacy(projectId)
+    : await settingsPrivacy(projectId);
+  if (privacy === null) return children;
   return (
     <SettingsShell label="Project settings" sections={projectSettingsTabs(projectId, { privacy })}>
       {children}
     </SettingsShell>
   );
+}
+
+/** Whether the Privacy section shows; null without a database. */
+async function settingsPrivacy(projectId: string): Promise<boolean | null> {
+  if (!(await dbConfigured())) return null;
+  // Off for every project: no project is read for the tab.
+  const scope = piiRedactionOffForAll()
+    ? null
+    : await findProjectScope(projectId).catch(() => null);
+  return scope
+    ? await piiRedactionOn({ projectId: scope.project.id, organizationId: scope.organization.id })
+    : false;
+}
+
+/** The same from a private cache (`clientCache`), so a prefetch of a Settings page reaches it. */
+async function privateSettingsPrivacy(projectId: string): Promise<boolean | null> {
+  "use cache: private";
+  cacheLife(CLIENT_CACHE_LIFE);
+  return settingsPrivacy(projectId);
 }

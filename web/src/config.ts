@@ -120,6 +120,8 @@ const FLAG_ENV = {
   fixRequests: "FF_FIX_REQUESTS",
   /** The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. */
   alertInvestigation: "FF_ALERT_INVESTIGATION",
+  /** The browser reuses a Catalog or project Settings page for up to a minute, from a prefetch of it. */
+  clientCache: "FF_CLIENT_CACHE",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

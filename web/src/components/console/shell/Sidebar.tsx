@@ -384,6 +384,7 @@ function RailLink({
   const link = (
     <Link
       href={item.href}
+      prefetch={item.prefetchContent ? true : undefined}
       data-tour={tourAnchor(item)}
       {...iconMotionHandlers}
       aria-current={active ? "page" : undefined}
@@ -466,7 +467,9 @@ function RailGroupMenu({
           {(item.children ?? []).map((child) => (
             <MenuLinkItem
               key={child.id}
-              render={<Link href={child.href} />}
+              render={
+                <Link href={child.href} prefetch={child.prefetchContent ? true : undefined} />
+              }
               aria-current={child.id === activeId ? "page" : undefined}
               closeOnClick
               onClick={() => onNavigate?.()}
@@ -504,6 +507,7 @@ function RailGroup({
       <div className="group relative flex items-center">
         <Link
           href={item.href}
+          prefetch={item.prefetchContent ? true : undefined}
           data-tour={tourAnchor(item)}
           {...iconMotionHandlers}
           aria-current={item.id === activeId ? "page" : undefined}
@@ -566,6 +570,7 @@ function RailGroup({
                 <li key={child.id}>
                   <Link
                     href={child.href}
+                    prefetch={child.prefetchContent ? true : undefined}
                     data-tour={tourAnchor(child)}
                     aria-current={active ? "page" : undefined}
                     onClick={(event) => {

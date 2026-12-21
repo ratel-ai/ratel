@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { requestRead } from "./request-read";
 
-test("inside a request it waits for Next's connection()", async () => {
+test("inside a request it waits for Next's io()", async () => {
   let waited = false;
   await requestRead(async () => {
     waited = true;
@@ -23,8 +23,12 @@ test("outside Next (a test, a script) there is no prerender to stop: it resolves
   await requestRead();
 });
 
-test("any other refusal (inside after(), inside a cache) still throws", async () => {
-  const refusal = new Error("Route /x used `connection()` inside `after()` while rendering.");
+test("inside a cache scope, where io() resolves at once, it resolves too", async () => {
+  await requestRead(() => Promise.resolve());
+});
+
+test("any other refusal (inside after()) still throws", async () => {
+  const refusal = new Error("Route /x used `io()` inside `after()` while rendering.");
   await assert.rejects(
     requestRead(() => {
       throw refusal;
