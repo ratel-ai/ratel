@@ -64,7 +64,10 @@ const nextConfig: NextConfig = {
   // Next holds that much of each request body in memory before any route checks a key. A bundle
   // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
   // BUILD_CACHE=0 (web/Dockerfile) writes no Turbopack cache: a layer never gives it to a later build.
+  // `agentUpgrade: false`: from 16.5 `next dev` would write an upgrade block to web/AGENTS.md, and
+  // `next dev` and `next build` could stop on an upgrade reminder when an agent runs them.
   experimental: {
+    agentUpgrade: false,
     useTypeScriptCli: false,
     turbopackFileSystemCacheForBuild: process.env.BUILD_CACHE !== "0",
   },
