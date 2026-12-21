@@ -352,6 +352,51 @@ test("get_agent_health's Health score and per-issue points go to the view only",
   );
 });
 
+test("get_agent_health's view has no score and no rows while the page shows no reading", async () => {
+  // A reading of an earlier window still holds a score and open issues; the page shows its state.
+  const signals = [signal(1, { kind: "error_loop", severity: 0.5 })];
+  const score = healthScoreView(
+    signals.map((item) => ({ id: item.id, kind: item.kind, severity: item.severity, turns: 0 })),
+    0,
+    [{ version: 2, value: 78 }],
+  );
+  type View = {
+    score: unknown;
+    points: Record<string, number>;
+    rows: unknown[];
+    line: string;
+    early: boolean;
+  };
+  const viewOf = async (over: Partial<HealthOperationDeps>) =>
+    ((await harness(over).run("get_agent_health", {}, true)) as DispatchSuccess)
+      .view as unknown as View;
+
+  const outside = await viewOf({
+    loadHealthModel: async () => ({ ...model(signals), turns: 0, score }),
+    loadPageState: async () => ({
+      kind: "outside_window",
+      turns: 56,
+      imported: false,
+      firstDay: "2026-11-25",
+      lastDay: "2026-11-25",
+      suggestion: { days: 30, plan: "growth" },
+    }),
+  });
+  assert.equal(outside.score, null);
+  assert.deepEqual(outside.points, {});
+  assert.deepEqual(outside.rows, []);
+  assert.equal(outside.early, false);
+  assert.match(outside.line, /^No runs in the last 7\sdays\. Your 56 turns/);
+
+  // Without a decided state, the page's own fallback: no turns is nothing yet.
+  const undecided = await viewOf({
+    loadHealthModel: async () => ({ ...model(signals), turns: 0, score }),
+    loadPageState: async () => null,
+  });
+  assert.equal(undecided.score, null);
+  assert.deepEqual(undecided.rows, []);
+});
+
 test("get_agent_health's view carries the page's rows: one per kind, worth what fixing all of it wins back", async () => {
   // Three slow tools and one failing tool: two rows on the page, not four.
   const signals = [

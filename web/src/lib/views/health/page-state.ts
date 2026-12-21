@@ -1,5 +1,6 @@
 import { planWithWindow } from "@/lib/platform/entitlements";
 import {
+  type HealthPageModel,
   type HealthReadiness,
   WINDOW_DAY_OPTIONS,
   type WindowDays,
@@ -278,6 +279,28 @@ export function healthPageState(input: HealthStateInputs): HealthPageState {
     return { kind: "imported_no_tools", runs: stored.runsImported, source: stored.source };
   // Imports that could not be read may hold runs: that is not "nothing yet".
   return input.imports === null ? { kind: "unavailable" } : { kind: "nothing_yet" };
+}
+
+/**
+ * The page's state: the route's when it decided one; otherwise (a ledger
+ * that did not load) what the model alone can say, as the page always has.
+ */
+export function summaryState(
+  decided: HealthPageState | null,
+  model: Pick<HealthPageModel, "turns" | "floor" | "waitingOn">,
+): HealthPageState {
+  if (decided) return decided;
+  if (model.turns >= model.floor && model.turns > 0) return { kind: "ready" };
+  if (model.turns > 0)
+    return {
+      kind: "too_few",
+      turns: model.turns,
+      floor: model.floor,
+      imported: false,
+      wider: null,
+    };
+  if (model.waitingOn === "tool_spans") return { kind: "tool_spans" };
+  return { kind: "nothing_yet" };
 }
 
 /** The page's older three-way readiness for a state, kept on `data-health-readiness`. */
