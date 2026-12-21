@@ -114,7 +114,7 @@ export function decideMaxUsd(
   return Number((DECIDE_MAX_INPUT_TOKENS * usdPerInputToken(resolved.name, config)).toFixed(2));
 }
 
-/** `providers`: the project's organization's (ADR-0032); `{}`, the configuration's. */
+/** `providers`: the project's organization's (ADR-0034); `{}`, the configuration's. */
 export function defaultDecideDeps(
   config: Config = getConfig(),
   providers: ProviderChoice = {},

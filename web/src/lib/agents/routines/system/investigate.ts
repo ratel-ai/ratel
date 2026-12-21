@@ -43,7 +43,7 @@ export function projectAgentInvestigations(deps: InvestigationAgentDeps = {}): I
   return {
     async available(organization) {
       if (deps.modelConfigured) return deps.modelConfigured();
-      // The Claude backend of the organization the investigation is for (ADR-0032).
+      // The Claude backend of the organization the investigation is for (ADR-0034).
       const { claude } = await providersFor(organization.id);
       return agentModelConfig(undefined, claude) !== null;
     },

@@ -146,7 +146,7 @@ export async function judgeTraces(
 
 /**
  * The configured decision engine, or null. Short timeouts: a sweep waits for it. `vendor`: the
- * decision vendor of the project's organization (ADR-0032); undefined, the configured one.
+ * decision vendor of the project's organization (ADR-0034); undefined, the configured one.
  */
 export function resolveJudgeEngine(vendor?: DecisionVendorName | null): JudgeEngine | null {
   const engine = resolveDecisionEngine(undefined, vendor);

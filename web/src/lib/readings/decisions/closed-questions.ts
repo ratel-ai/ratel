@@ -49,7 +49,7 @@ type Choose = (
 export interface DecisionQuestionsDeps {
   engine?: (config: Config) => ResolvedDecisionEngine | null;
   /**
-   * The decision vendor of the organization the questions are about (`providersFor`, ADR-0032),
+   * The decision vendor of the organization the questions are about (`providersFor`, ADR-0034),
    * for the default engine; null for none. Absent, the one the settings name.
    */
   vendor?: DecisionVendorName | null;
@@ -166,7 +166,7 @@ export function decisionClosedQuestions(deps: DecisionQuestionsDeps = {}): Close
 
 /**
  * The engine a project's questions go to: the edition's own while it is configured, else the
- * decision vendor of the project's organization (`providersForProject`, ADR-0032).
+ * decision vendor of the project's organization (`providersForProject`, ADR-0034).
  */
 export async function projectClosedQuestions(
   projectId: string,

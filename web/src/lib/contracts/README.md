@@ -51,7 +51,7 @@ shows it on its signed-out landing.
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`,
-`agentConnect`, `sessionIssues`, `sessionIssueModel`, `isometricMap`, `fixRequests`) and the
+`agentConnect`, `sessionIssues`, `sessionIssueModel`, `isometricMap`, `fixRequests`, `alertInvestigation`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -207,7 +207,7 @@ person who made a workspace for its name, prefilled from the edition's `proposal
 project renames it through `rename` (the edition's settings rules). The open-source edition has none:
 its organization is named by `RATEL_ORG_NAME`, and the step never asks.
 
-`providerRouting` (`provider-routing.ts`) is an optional port (ADR-0032): the decision vendor and
+`providerRouting` (`provider-routing.ts`) is an optional port (ADR-0034): the decision vendor and
 the Claude backend (`api`, `bedrock` for the EU profiles, `bedrock-us` for the US ones) of one
 organization, or `null` for none, and an optional `forPlatform()` for a call with no organization
 (null keeps the configuration). `DECISION_VENDOR_NAMES` and `CLAUDE_BACKENDS` are the lists both

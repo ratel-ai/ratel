@@ -567,7 +567,7 @@ function idMaker(projectId: string, taken: ReadonlySet<string>): (seed: string) 
   };
 }
 
-/** `providers`: the project's organization's (ADR-0032); `{}`, the configuration's. */
+/** `providers`: the project's organization's (ADR-0034); `{}`, the configuration's. */
 export async function assignProjectTopics(
   projectId: string,
   overrides: Partial<AssignTopicsDeps> = {},

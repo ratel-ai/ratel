@@ -162,7 +162,7 @@ export interface ComputeJobDeps {
   enqueueLabels: (projectId: string) => Promise<unknown>;
   /**
    * Whether a model is configured to name workflows or place asks in them, for the project's
-   * organization (its providers, ADR-0032); null when the project has none.
+   * organization (its providers, ADR-0034); null when the project has none.
    */
   canLabel: (organizationId: string | null) => boolean | Promise<boolean>;
   /** Turn events received after `since` (the build cursor) and not yet built, up to a cap. */

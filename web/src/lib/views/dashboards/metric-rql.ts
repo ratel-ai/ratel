@@ -30,6 +30,8 @@ import type { MetricChartKind } from "@/lib/views/dashboards/types";
 export interface MetricRqlOptions {
   /** The scorer's name, to write `scorer = 'name'`: a document carries no database id. */
   scorerName?: string;
+  /** Buckets of this many minutes instead of `bucket`'s: the chart of a Slack alert. */
+  stepMinutes?: number;
 }
 
 type Table = "traces" | "scores" | "prompts";
@@ -142,7 +144,9 @@ export function metricAsRql(
   const timed = chart === "line" || chart === "bar";
   const selected = [
     ...(timed
-      ? [`time_bucket('${BUCKET_INTERVALS[bucket]}', ${TIME_COLUMNS[read.table]}) as bucket`]
+      ? [
+          `time_bucket('${options.stepMinutes ? `${options.stepMinutes} minutes` : BUCKET_INTERVALS[bucket]}', ${TIME_COLUMNS[read.table]}) as bucket`,
+        ]
       : []),
     ...groups,
     `${AGGREGATES[aggregation](read)} as value`,
@@ -301,7 +305,7 @@ function propertyAlias(property: string, taken: ReadonlySet<string>): string {
 }
 
 /** The filter as RQL conditions on the trace columns of the table. */
-function filterConditions(filter: TraceFilter, table: Exclude<Table, "prompts">): string[] {
+export function filterConditions(filter: TraceFilter, table: Exclude<Table, "prompts">): string[] {
   // The scores table copies the trace's columns: its own names for the ones a score also has.
   const column =
     table === "traces"

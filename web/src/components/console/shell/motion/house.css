@@ -1,0 +1,77 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Overview: home wakes up — the house springs from its foundation, landing pops the door open to a warm light, the attic window glows, and chimney smoke drifts up. */
+  [data-nav-motion] .nv-house-shell,
+  [data-nav-motion] .nv-house-doorway {
+    transform-box: view-box;
+    transform-origin: 12px 21px;
+    animation: nv-house-frame 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-house-glow {
+    transform-box: view-box;
+    transform-origin: 12px 21px;
+    animation: nv-house-glow 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-house-leaf {
+    transform-box: view-box;
+    transform-origin: 9.6px 20.5px;
+    animation: nv-house-leaf 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-house-attic {
+    transform-box: view-box;
+    transform-origin: 12px 7.8px;
+    animation: nv-house-attic 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-house-puff-a {
+    transform-box: view-box;
+    transform-origin: 17px 4.8px;
+    animation: nv-house-puff-a 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-house-puff-b {
+    transform-box: view-box;
+    transform-origin: 17px 4.8px;
+    animation: nv-house-puff-b 2200ms linear infinite;
+  }
+}
+
+@keyframes nv-house-frame {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  9% { transform: scale(1.08, 0.89); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  18% { transform: translateY(-1.8px) scale(0.95, 1.06); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  25% { transform: scale(1.05, 0.93); animation-timing-function: linear(0, 0.154, 0.481, 0.815, 1.059, 1.183, 1.202, 1.157, 1.086, 1.021, 0.978, 0.959, 0.96, 0.972, 0.986, 0.999, 1.006, 1.009, 1.008, 1.005, 1.002, 1, 0.999, 0.998, 0.999, 0.999, 1); }
+  46%, 100% { transform: none; }
+}
+
+@keyframes nv-house-glow {
+  0%, 24% { opacity: 0; transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  33% { opacity: 0.54; transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  52% { opacity: 0.48; transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  63%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes nv-house-leaf {
+  0%, 24% { opacity: 0; transform: none; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { opacity: 1; transform: scaleX(0.92); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  35%, 51% { opacity: 1; transform: scaleX(0.36) skewY(-10deg); animation-timing-function: linear(0, 0.154, 0.481, 0.815, 1.059, 1.183, 1.202, 1.157, 1.086, 1.021, 0.978, 0.959, 0.96, 0.972, 0.986, 0.999, 1.006, 1.009, 1.008, 1.005, 1.002, 1, 0.999, 0.998, 0.999, 0.999, 1); }
+  62% { opacity: 1; transform: none; }
+  64%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes nv-house-attic {
+  0%, 28% { opacity: 0; transform: scale(0); animation-timing-function: linear(0, 0.124, 0.41, 0.737, 1.015, 1.196, 1.271, 1.258, 1.189, 1.1, 1.017, 0.958, 0.929, 0.926, 0.941, 0.965, 0.989, 1.007, 1.018, 1.021, 1.018, 1.012, 1.005, 0.999, 0.996, 0.994, 1); }
+  41%, 56% { opacity: 0.95; transform: scale(1); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  67%, 100% { opacity: 0; transform: scale(0.3); }
+}
+
+@keyframes nv-house-puff-a {
+  0%, 24% { opacity: 0; transform: translate(0, 0.8px) scale(0.35); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  35% { opacity: 0.92; transform: translate(1.2px, -2px) scale(1.05); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  46% { opacity: 0.55; transform: translate(2.6px, -4px) scale(0.85); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  58%, 100% { opacity: 0; transform: translate(3.6px, -5.6px) scale(0.45); }
+}
+
+@keyframes nv-house-puff-b {
+  0%, 34% { opacity: 0; transform: translate(0, 0.8px) scale(0.35); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  45% { opacity: 0.85; transform: translate(1px, -1.8px) scale(1); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  56% { opacity: 0.45; transform: translate(2.2px, -3.6px) scale(0.8); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  68%, 100% { opacity: 0; transform: translate(3.2px, -5.2px) scale(0.4); }
+}

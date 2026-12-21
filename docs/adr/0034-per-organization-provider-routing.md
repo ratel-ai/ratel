@@ -1,4 +1,4 @@
-# 32. Each model call asks one port which provider serves its organization
+# 34. Each model call asks one port which provider serves its organization
 
 ## Status
 
@@ -129,5 +129,5 @@ Each outbound call of `web/src` that carries customer content to a third party.
 - **Thresholds per vendor.** `DECISION_MIN_CONFIDENCE` counts only for the vendor the deployment
   names: a threshold measured on one vendor says nothing about another an organization is routed
   to. `DECISION_MIN_CONFIDENCE_BY_VENDOR` (`levanto=0.6,openai=0.8`) sets one per vendor and wins.
-- **Number.** This record was written as 0031; main took 0031 for the Kafka client first, so it
-  is 0032.
+- **Number.** This record was written as 0031, then 0032; main took both numbers first (the Kafka
+  client, the alert incidents), so it is 0034.

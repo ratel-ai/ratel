@@ -59,6 +59,14 @@ export async function changeAlertAction(input: AlertActionInput): Promise<AlertA
         );
         revalidatePath(alertsHref(fields.project_id), "layout");
       },
+      observeIncidentResolved: async (fields) => {
+        logger.info(fields, "alert_incident_resolved");
+        await trackServerEvent(
+          "feature.alerts.incident_resolved",
+          { externalId: fields.actor, projectId: fields.project_id, orgId: fields.organization_id },
+          fields,
+        );
+      },
     }),
   );
 }

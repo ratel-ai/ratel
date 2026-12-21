@@ -1121,6 +1121,20 @@
       "when": 1797581821696,
       "tag": "0159_mcp_show_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1797805475433,
+      "tag": "0160_alert_incidents",
+      "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1797812446624,
+      "tag": "0161_alert_incident_investigations",
+      "breakpoints": true
     }
   ]
 }

@@ -45,7 +45,46 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   `configuration-version-chip-older.png`: an older push of the pull request, named by its commit) and the
   Versions page (`versions.png`). No provider runs: a new
   message cannot start, and the reply is a seeded run.
+- `--incident`: the alert incidents flow (RTL-2425, RTL-2426). Step 6 also calls `list_dashboards`,
+  creates the alert "Verify: slow turns" with `change_alert` (p95 latency above 500 ms over a day,
+  the first dashboard pinned), waits for the next drain tick (up to 5 minutes), and checks with
+  `list_incidents` (`alertId`) and `get_incident` that an incident opened: the pinned dashboard
+  first on the incident's window, and matching traces of 500 ms or more. Step 7 also takes
+  `incident-alert-banner.png` (the open incident on the alert page), clicks "Open the incident"
+  (`incident-page.png`, `incident-page-full.png`), then "Open in Explore" (`incident-explore.png`).
+  Then it raises the threshold, checks that the recovery resolves the incident (`resolution:
+  recovered`), prints the Slack text of the fire and the recovery to `slack-text.txt`
+  (`slack-text.mts`: the real delivery with a notifier that keeps the text; no Slack is called)
+  and checks that both link the incident first, and takes `incident-page-resolved.png`.
+- `--investigation`: the `--incident` flow with `FF_ALERT_INVESTIGATION=1` (ADR-0033). Before step 5,
+  `fake-services.py` starts a fake Anthropic Messages API and a fake Slack Web API on one local port
+  (`ANTHROPIC_BASE_URL`, `SLACK_URL`, a fake key and token: the shell's model keys never reach the
+  app), and `seed-slack.mts` connects the local organization to the fake workspace and adds the
+  channel destination `#verify-alerts`, which the alert posts to. After the incident opens, step 6
+  waits for the event triage run (its trigger window is 5 minutes, so this adds about 6 minutes),
+  checks with `get_incident` that the investigation is `done` with the fake model's finding and one
+  card, and checks in the fake Slack's log (`fake-slack.json`) that the finding is one reply in the
+  thread of the alert message (`thread_ts` is the alert message's `ts`). Do not combine it with
+  `--slack-chart`: each one starts its own fake Slack.
+- `--slack-chart`: the Slack chart of an alert. Before step 5, `fake-slack.mjs` starts a local
+  server in Slack's place (`SLACK_URL`; it answers `chat.postMessage`, `conversations.info` (a
+  public channel the app is not in), `conversations.join`, `files.getUploadURLExternal`, the upload
+  URL and `files.completeUploadExternal`), and `seed-slack-alert.mts` seeds a Slack
+  connection of the local organization (a fake token, `files:write` granted), the channel
+  `C0VERIFY01` and the rule "Slow answers" (latency p95 above 1 s over 1 day), which fires on its
+  first tick. The run sets a throwaway `RATEL_SECRET_KEY`. After step 6, the script waits for the
+  app's drain tick and checks the calls in order: the text, the channel check and the join, the
+  upload URL, the bytes, then the share with `channel_id` `C0VERIFY01`. Proof: `slack-chart.png` (the uploaded PNG) and
+  `slack-calls.jsonl` (each call, the token never written). With `--turns 1500` the last day has
+  enough traces for a line.
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
+- `--alerts`: the matching traces of an alert rule (RTL-2424). Step 6 also makes the rule "Slow
+  turns" through MCP (`change_alert`: p95 latency above 500 ms over a day), calls
+  `get_alert_traces`, runs its RQL text with `run_rql` (each row 500 ms or longer), and waits up to
+  3 minutes for the rule to fire (`get_alert` lists the fire with its `tracesHref`). Step 7 also
+  takes `alert-matching-traces.png` (the alert page), `alert-traces-page.png` (its "See the
+  traces" link: the Turns list with the Duration filter) and `alert-explore.png` (the Explore
+  table of the same traces).
 
 The script does these steps. Each step waits for a condition, never for a fixed time:
 
@@ -88,6 +127,8 @@ The script covers the main flow. For a change, add the flow that the change touc
 | Agent health (`web/src/lib/views/health/`, `app/(console)/project/[projectId]/health/`) | open the health page with `agent-browser --session <name>` (the signed-in session of the run), do the flow, take a screenshot | the changed figure on the page |
 | Traces (`app/(console)/project/[projectId]/traces/`) | open the trace page, do the flow, take a screenshot | the changed part of the page |
 | Sandboxes (`web/src/lib/views/sandboxes/`, `components/console/sandboxes/`) | `verify.sh --sandbox` | the `playground-*.png` screenshots and `mcp-sandbox_list.json` |
+| Alerts and incidents (`web/src/lib/views/alerts/`, `views/incidents/`) | `verify.sh --incident` | `mcp-get_incident-open.json` and `mcp-get_incident.json`: an incident opened, then resolved; `incident-*.png`: the alert banner, the incident page and Open in Explore; `slack-text.txt` |
+| Slack alerts (`web/src/lib/views/alerts/slack*.ts`, `chart*.ts`, `web/src/lib/views/slack/`) | `verify.sh --slack-chart` | `slack-calls.jsonl` in order, and `slack-chart.png` |
 
 When no row matches, the main flow of the script is enough.
 

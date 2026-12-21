@@ -90,9 +90,15 @@ const nextConfig: NextConfig = {
   // librdkafka linked in (it needs only glibc and libstdc++). The package sits at the root with the
   // image's hoisted install, and under .pnpm with the workspace's own; scripts/check-kafka-client.mjs
   // proves the standalone output loads it.
+  // The Slack chart of an alert (lib/views/alerts/chart.ts) draws its text with the Geist files of
+  // @ratel/brand, read from disk by path: a server image has no system fonts.
   outputFileTracingIncludes: {
     "/api/mcp": ["../mcp-apps/dist/views.json"],
     "/api/**": [
+      "../packages/brand/assets/fonts/Geist-Regular.ttf",
+      "../packages/brand/assets/fonts/Geist-SemiBold.ttf",
+      // SIL OFL 1.1: each copy of the fonts carries their licence.
+      "../packages/brand/assets/fonts/OFL.txt",
       "../node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
       "../node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
     ],
@@ -146,7 +152,8 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // `@ratel-ai/sdk` loads a native addon through a platform-specific optional dependency, and the
+  // `@ratel-ai/sdk` and `@resvg/resvg-js` (the Slack chart of an alert) load a native addon through
+  // a platform-specific optional dependency, and the
   // OpenTelemetry instrumentations patch pg and pino through Node's module loader: neither can be
   // bundled into the server chunks. `@confluentinc/kafka-javascript` loads its librdkafka addon through
   // `bindings` (ADR-0031). The RQL compiler loads `pgsql-ast-parser` in a worker thread
@@ -159,6 +166,11 @@ const nextConfig: NextConfig = {
     "@ratel-ai/sdk-linux-arm64-gnu",
     "@ratel-ai/sdk-linux-x64-gnu",
     "@ratel-ai/sdk-win32-x64-msvc",
+    "@resvg/resvg-js",
+    "@resvg/resvg-js-darwin-arm64",
+    "@resvg/resvg-js-darwin-x64",
+    "@resvg/resvg-js-linux-arm64-gnu",
+    "@resvg/resvg-js-linux-x64-gnu",
     "aws-msk-iam-sasl-signer-js",
     "pgsql-ast-parser",
     "kafkajs",

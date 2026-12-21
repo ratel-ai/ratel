@@ -168,7 +168,7 @@ export function anthropicNamesComplete(
 
 /**
  * Read per run from the config, so a dropped key (`make pipeline MODELS=off`) applies to the next
- * process. `providers`: the project's organization's (ADR-0032); `{}`, the configuration's.
+ * process. `providers`: the project's organization's (ADR-0034); `{}`, the configuration's.
  */
 export function defaultNameDeps(
   config: Config = getConfig(),

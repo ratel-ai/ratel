@@ -47,7 +47,7 @@ export const PROMPT_EDIT_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-/** `claude`: the Claude backend of the project's organization (ADR-0032); undefined, the deployment's. */
+/** `claude`: the Claude backend of the project's organization (ADR-0034); undefined, the deployment's. */
 export function promptDraftModelFromEnv(
   config: Config = getConfig(),
   environment: string = deploymentEnvironment(),

@@ -151,7 +151,7 @@ async function labelOne(
   }
 }
 
-/** `providers`: the project's organization's (ADR-0032); `{}`, the configuration's. */
+/** `providers`: the project's organization's (ADR-0034); `{}`, the configuration's. */
 export async function labelProjectWorkflows(
   projectId: string,
   overrides: Partial<LabelJobDeps> = {},

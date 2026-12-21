@@ -7535,6 +7535,124 @@
     }
   },
   {
+    "name": "get_alert_traces",
+    "title": "Get an alert's matching traces",
+    "description": "The traces of an alert's window that fail its per-trace check, as the alert page links them: failed traces for an error rate, traces at or over the threshold for latency, first token, average cost or tokens, a scorer's failing results, else every trace. Gives the Traces and Explore links and the RQL text for run_rql.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "alertId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "An alert id from list_alerts."
+        },
+        "at": {
+          "description": "When the window ends, such as a fire's `at` from get_alert. Default: now.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      },
+      "required": [
+        "alertId"
+      ]
+    },
+    "annotations": {
+      "title": "Get an alert's matching traces",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "list_incidents",
+    "title": "List incidents",
+    "description": "The project's alert incidents, the open ones first, then the newest: one per fire of an alert rule, open until the rule recovers (or is deleted). Each has the rule's condition at the fire, when it opened and resolved, the value that fired, the worst value while open and its console page. alertId keeps one alert's. get_incident reads one as its page shows it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "alertId": {
+          "description": "Only this alert's incidents, as its page lists them.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "limit": {
+          "default": 25,
+          "description": "Maximum rows to return (max 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "annotations": {
+      "title": "List incidents",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "get_incident",
+    "title": "Get an incident",
+    "description": "One alert incident, as its console page shows it: the rule's condition at the fire, its value and peak, when it opened and resolved, its timeline and its window (since, until). Links over that window: its traces, the traces that fail the rule's check (with matchingRql for run_rql), the rule's measure in Explore, and the related dashboards. Find incident ids with list_incidents.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "incidentId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "An incident id from list_incidents."
+        }
+      },
+      "required": [
+        "incidentId"
+      ]
+    },
+    "annotations": {
+      "title": "Get an incident",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
     "name": "list_alert_destinations",
     "title": "List alert destinations",
     "description": "Where the project's alerts can be sent: Slack channels and webhooks, and whether the organization's Slack workspace is connected (with the link to connect it when it is not). Never returns a webhook URL. Change them with change_alert_destination.",
@@ -10301,6 +10419,16 @@
             "destinationIds": {
               "description": "From list_alert_destinations. Empty: it notifies nobody.",
               "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 36,
+                "maxLength": 36
+              }
+            },
+            "dashboardIds": {
+              "description": "Dashboards pinned on the alert, from list_dashboards: get_incident shows them with each incident. Empty: none pinned.",
+              "maxItems": 10,
               "type": "array",
               "items": {
                 "type": "string",

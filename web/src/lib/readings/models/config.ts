@@ -14,7 +14,7 @@ import { isClaudeModel, VENDORS, type VendorName, vendorNamed } from "./vendors"
 
 export interface ResolvedVendor {
   name: VendorName;
-  /** `claude`: the organization's backend (provider routing, ADR-0032); absent, the deployment's. */
+  /** `claude`: the organization's backend (provider routing, ADR-0034); absent, the deployment's. */
   backend?: AnthropicBackend;
   /** The server's base URL, without a trailing slash. */
   baseUrl?: string;

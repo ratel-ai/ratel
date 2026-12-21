@@ -160,7 +160,7 @@ export function outcomeRunDeps(
 
 /**
  * One outcome reading of a signal run's window, against the app database. The core's question
- * engine asks the decision vendor of the project's organization (ADR-0032).
+ * engine asks the decision vendor of the project's organization (ADR-0034).
  */
 export async function recordOutcomesForRun(
   projectId: string,

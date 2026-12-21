@@ -167,6 +167,7 @@ export function ExplorePanel({
               result={preview.result}
               range={range}
               filters={filters}
+              records
             />
           ) : (
             <p role="status" className="text-sm text-danger">

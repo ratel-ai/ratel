@@ -452,7 +452,7 @@ export type CompositionPorts = {
    */
   slackApp?: SlackAppPort;
   /**
-   * Which decision vendor and which Claude backend serve each organization (ADR-0032). Absent, the
+   * Which decision vendor and which Claude backend serve each organization (ADR-0034). Absent, the
    * core's adapter (`lib/adapters/oss/provider-routing.ts`) gives every organization what the
    * configuration names. Read through `providersFor` (`lib/platform/provider-routing.ts`).
    */

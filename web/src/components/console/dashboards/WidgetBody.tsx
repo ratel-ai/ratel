@@ -80,6 +80,7 @@ export function WidgetBody({
   missingScorer,
   fill = false,
   expanded = false,
+  records = expanded,
   compact = false,
 }: {
   projectId: string;
@@ -94,6 +95,11 @@ export function WidgetBody({
   fill?: boolean;
   /** Shown large, in place of the grid: a small chart of a group-by opens its value alone. */
   expanded?: boolean;
+  /**
+   * RQL rows that are one trace, session or span each show as its Traces list, read by their ids.
+   * A card has no room for that list: its rows show their own values, with links.
+   */
+  records?: boolean;
   /** One small chart of a group-by: the chart alone, without its notes. */
   compact?: boolean;
 }) {
@@ -187,7 +193,16 @@ export function WidgetBody({
       );
     }
     if (result.kind === "sql")
-      return <SqlBody result={result} chart={chart} label={widgetName(widget)} fill={fill} />;
+      return (
+        <SqlBody
+          projectId={projectId}
+          result={result}
+          chart={chart}
+          label={widgetName(widget)}
+          fill={fill}
+          records={records}
+        />
+      );
   }
   if (query.kind === "flow" && result.kind === "flow")
     return result.edges.length === 0 ? (

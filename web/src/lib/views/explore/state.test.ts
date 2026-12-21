@@ -286,6 +286,12 @@ test("from the Traces page a commit filter stays behind: a metric has none, the 
   });
 });
 
+test("RTL-2424: from the Traces page a duration or first-token minimum stays behind: a metric has none", () => {
+  const search = "?minDurationMs=2000&and=minTtftMs%3D800&and=facetModel%3Dgpt&facetTool=search";
+  const [panel] = opened(exploreTracesHref("p1", search, { preset: "24h", from: "", to: "" }));
+  assert.deepEqual(queryFilter(panel.query), { tools: ["search"], and: [{ models: ["gpt"] }] });
+});
+
 test("a large trace filter is carried whole", () => {
   const tools = Array.from({ length: 60 }, (_, i) => `tool-${noise(20, i)}`);
   const agents = Array.from({ length: 60 }, (_, i) => `agent-${noise(6, i)}`);

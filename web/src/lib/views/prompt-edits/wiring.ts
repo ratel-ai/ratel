@@ -15,7 +15,7 @@ import type { ProposePayload } from "./queue";
 
 /** The prompt edits wired to the database, ClickHouse, the model kit and GitHub (RTL-2303). */
 
-/** `providers`: the project's organization's (ADR-0032). */
+/** `providers`: the project's organization's (ADR-0034). */
 export function liveProposeDeps(
   payload: ProposePayload,
   providers: ProviderChoice = {},

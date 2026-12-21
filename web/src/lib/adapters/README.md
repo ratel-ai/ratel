@@ -34,6 +34,6 @@ is its shape). `views/repositories/ratel-cloud/` sets them for a project only wi
 project's setting on and the service on in Ratel Cloud. Their tests run the core contract tests
 against the fake Ratel Cloud server (`views/sandboxes/tests/fake-ratel-cloud-server.ts`).
 
-`oss/provider-routing.ts` is the provider routing (ADR-0032): every organization gets the decision
+`oss/provider-routing.ts` is the provider routing (ADR-0034): every organization gets the decision
 vendor and the Claude backend that the configuration names. Its test holds it to the resolution
 from before the port, for each setting.

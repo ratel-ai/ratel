@@ -8,7 +8,7 @@ import type { DecisionVendorName } from "@/lib/readings/decisions/vendors";
 export interface JudgeRunOptions {
   /** Dollars this run may spend on judging. Absent means the engine's own default. */
   budgetUsd?: number;
-  /** The decision vendor of the project's organization (ADR-0032); absent, the configured one. */
+  /** The decision vendor of the project's organization (ADR-0034); absent, the configured one. */
   vendor?: DecisionVendorName | null;
 }
 

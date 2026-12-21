@@ -229,6 +229,29 @@ test("traceFilterFromSearch reads the rollup filters from the URL (RC-505)", () 
   assert.deepEqual(traceFilterFromSearch(""), {});
 });
 
+test("RTL-2424: a minimum duration and time to first token survive the URL, plain and packed", () => {
+  const filter = { status: "failed" as const, minDurationMs: 2000, minTtftMs: 800 };
+  const search = searchFromTraceFilter(filter);
+  assert.equal(search, "?status=failed&minDurationMs=2000&minTtftMs=800");
+  assert.deepEqual(traceFilterFromSearch(search), filter);
+  const clause = searchFromTraceFilter({ and: [{ minDurationMs: 2000 }, { minTtftMs: 800 }] });
+  assert.deepEqual(traceFilterFromSearch(clause), {
+    and: [{ minDurationMs: 2000 }, { minTtftMs: 800 }],
+  });
+  assert.deepEqual(traceFilterFromSearch(`?and=${packFilter({ minTtftMs: 800 })}`), {
+    and: [{ minTtftMs: 800 }],
+  });
+  assert.deepEqual(
+    filterChips("rollup", search).map((chip) => `${chip.field} ${chip.value}`),
+    ["Status is Failed", "Duration over 2\u00a0s", "Time to first token over 800\u00a0ms"],
+  );
+  // A filter change keeps them: they are the rollup bar's.
+  assert.equal(
+    withFilterToggled("rollup", search, "model", "gpt-4o"),
+    "?status=failed&minDurationMs=2000&minTtftMs=800&facetModel=gpt-4o",
+  );
+});
+
 const ROLLUP_FACETS = {
   model: [{ value: "gpt-4o", count: 3 }],
   tool: [{ value: "refund", count: 2 }],

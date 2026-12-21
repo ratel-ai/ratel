@@ -110,7 +110,13 @@ export type RunDeps = {
    */
   onFinish?: (
     thread: AgentThread,
-    outcome: { status: "idle" | "failed" | "stopped"; answer: string | null; error?: string },
+    outcome: {
+      status: "idle" | "failed" | "stopped";
+      answer: string | null;
+      error?: string;
+      /** The triage ended the run, with no strong model call: the answer is its reason. */
+      triaged?: boolean;
+    },
   ) => Promise<void>;
 };
 
@@ -287,7 +293,7 @@ class Run {
     });
     this.answer = text;
     if (await this.deps.store.finishRun(this.thread.id, this.runJobId, { status: "idle" })) {
-      await this.finished({ status: "idle" });
+      await this.finished({ status: "idle", triaged: true });
       return this.summary("idle");
     }
     return null;
@@ -313,7 +319,11 @@ class Run {
   }
 
   /** Tell `onFinish` how the run ended. It never fails the run. */
-  private async finished(outcome: { status: "idle" | "failed" | "stopped"; error?: string }) {
+  private async finished(outcome: {
+    status: "idle" | "failed" | "stopped";
+    error?: string;
+    triaged?: boolean;
+  }) {
     try {
       await this.deps.onFinish?.(this.thread, {
         ...outcome,
