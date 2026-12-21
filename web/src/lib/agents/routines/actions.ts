@@ -36,6 +36,8 @@ export interface RoutineActionDeps extends AgentAccessDeps {
   /** A run's budget when the routine names none, in USD. */
   defaultBudgetUsd: number;
   surface: AuditSurface;
+  /** Invalidates the pages that show the project's routines and runs, after a write. */
+  invalidate(projectId: string): void;
   now(): Date;
 }
 
@@ -89,11 +91,13 @@ export async function createAgentRoutine(
   const input = record(raw);
   const access = await authorizeAgent(input.projectId, deps, { write: true });
   if (!access.ok) return access;
-  return writeNewRoutine(
+  const created = await writeNewRoutine(
     input,
     { subject: access.subject, origin, consent: origin === "agent" ? "proposal" : "member" },
     deps,
   );
+  if (created.ok) deps.invalidate(access.subject.projectId);
+  return created;
 }
 
 /**
@@ -172,6 +176,7 @@ export async function changeAgentRoutine(
     routine,
     changed,
   );
+  deps.invalidate(routine.projectId);
   return { ok: true, routine: changed };
 }
 
@@ -209,6 +214,7 @@ export async function runAgentRoutine(
     null,
     { runId: started.runId, threadId: started.threadId },
   );
+  deps.invalidate(routine.projectId);
   return { ok: true, routine, runId: started.runId, threadId: started.threadId };
 }
 
@@ -252,6 +258,7 @@ async function setEnabled(
     routine,
     changed,
   );
+  deps.invalidate(routine.projectId);
   return { ok: true, routine: changed };
 }
 

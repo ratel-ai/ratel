@@ -23,6 +23,7 @@ async function setup(options: { actor?: string; refuse?: string } = {}) {
   const approvals = createMemoryApprovalStore(() => new Date("2026-12-01T09:59:00Z"));
   const audit: AuditEntryInput[] = [];
   const applied: unknown[] = [];
+  const invalidated: string[] = [];
   const posted = await threads.store.postMessage({
     projectId: PROJECT,
     organizationId: ORG,
@@ -58,10 +59,20 @@ async function setup(options: { actor?: string; refuse?: string } = {}) {
       applied.push(call);
       return { ok: true, data: { deleted: true } };
     },
+    invalidate: (projectId) => invalidated.push(projectId),
     now: () => new Date("2026-12-01T10:00:00Z"),
   };
   const input = { projectId: PROJECT, threadId: posted.threadId, approvalId: approval.id };
-  return { deps, input, approvals, audit, applied, threads, threadId: posted.threadId };
+  return {
+    deps,
+    input,
+    approvals,
+    audit,
+    applied,
+    threads,
+    threadId: posted.threadId,
+    invalidated,
+  };
 }
 
 test("approve runs exactly the stored call as the Project Agent and audits it as interactive", async () => {
@@ -203,4 +214,20 @@ test("an approve whose run gave up on it while it applied still audits what ran"
   assert.equal(approved.approval.status, "failed");
   assert.equal(audit.length, 1);
   assert.equal(audit[0]?.outcome, "ok");
+});
+
+test("a decision invalidates the agent's pages; a refused one does not", async () => {
+  const refused = await setup({ refuse: "your role cannot delete alerts." });
+  assert.equal((await approveAgentAction(refused.input, refused.deps)).ok, false);
+  assert.deepEqual(refused.invalidated, []);
+
+  const approving = await setup();
+  assert.ok((await approveAgentAction(approving.input, approving.deps)).ok);
+  assert.deepEqual(approving.invalidated, [PROJECT]);
+  assert.equal((await denyAgentAction(approving.input, approving.deps)).ok, false);
+  assert.deepEqual(approving.invalidated, [PROJECT]);
+
+  const denying = await setup();
+  assert.ok((await denyAgentAction(denying.input, denying.deps)).ok);
+  assert.deepEqual(denying.invalidated, [PROJECT]);
 });

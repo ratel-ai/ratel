@@ -244,6 +244,8 @@ export async function redetectCodeAgentsAction(
     },
     { repository_id: repositoryId, surface: "console" },
   );
+  // The page shows the queued detection.
+  revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`);
   return { ok: true };
 }
 
@@ -313,6 +315,8 @@ export async function setBuildNotifyAction(
     },
     { build_id: buildId, kind: chosen.notify?.kind ?? "none", surface: "console" },
   );
+  // The build page's notify card shows the choice.
+  revalidatePath(`/project/${scope.project.id}/sandbox-builds/${buildId}`);
   return { ok: true };
 }
 

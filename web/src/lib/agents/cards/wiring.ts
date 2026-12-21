@@ -1,6 +1,7 @@
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import { rejectRequestOfCard } from "@/lib/agents/fix-requests/decide";
 import { liveDecideDeps } from "@/lib/agents/fix-requests/wiring";
+import { invalidateAgentViews } from "@/lib/agents/invalidate";
 import { learnFromCard } from "@/lib/agents/memory/feedback";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { projectAgentAuth } from "@/lib/agents/runtime/job";
@@ -91,6 +92,8 @@ export function cardActionDeps(
       }
     },
     surface,
+    // The console's server actions, MCP and Slack all invalidate the agent's pages.
+    invalidate: (projectId) => invalidateAgentViews(projectId),
     now: () => new Date(),
   };
 }

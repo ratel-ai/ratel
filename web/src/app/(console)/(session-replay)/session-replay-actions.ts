@@ -84,11 +84,14 @@ function whatIfDeps(): WhatIfDeps {
       return { change: resolved.change, craft: context.fix.source === "craft" };
     },
     addToEvalSet: changeTaskEvalAction,
-    track: ({ externalId, projectId, organizationId, changeKind, k, method, runId }) =>
-      trackServerEvent(
+    // Called once a new run is queued: the session pages list the project's What-if runs.
+    track: async ({ externalId, projectId, organizationId, changeKind, k, method, runId }) => {
+      await trackServerEvent(
         "what_if_submitted",
         { externalId, projectId, orgId: organizationId },
         { change_kind: changeKind, k, method, run_id: runId, actor: externalId },
-      ),
+      );
+      revalidatePath(`/project/${encodeURIComponent(projectId)}/sessions`, "layout");
+    },
   };
 }

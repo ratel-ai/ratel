@@ -30,6 +30,9 @@ let applied: Card[];
 
 const limits = { dailyCap: 50, minSeverity: "low" as const, dayStart: new Date(0) };
 
+/** The projects whose agent pages an answer invalidated, in order. */
+let invalidated: string[] = [];
+
 before(async () => {
   client = await createMigratedPGlite();
   await client.exec(`
@@ -48,6 +51,7 @@ beforeEach(async () => {
   );
   thread = [];
   applied = [];
+  invalidated = [];
 });
 
 after(async () => {
@@ -82,6 +86,7 @@ function deps(
       thread.push({ cardId: card.id, text });
     },
     surface: options.surface ?? "ui",
+    invalidate: (projectId) => invalidated.push(projectId),
     now: () => options.now ?? NOW,
   };
 }
@@ -384,4 +389,24 @@ test("a private card is its member's alone: listed, read and acted on by them, m
   const [entry] = await audit.listForCard(mine.id);
   assert.equal(entry?.approverId, "ana");
   assert.equal(entry?.agent, "project");
+});
+
+test("an answer and a settings change invalidate the agent's pages; a read and a refusal do not", async () => {
+  const proposal = await card();
+  await listed("ana");
+  await readAgentCard({ projectId: PROJECT, cardId: proposal.id }, deps("ana"));
+  assert.equal((await act("ana", proposal.id, { action: "dance" })).ok, false);
+  assert.deepEqual(invalidated, []);
+
+  assert.ok((await act("ana", proposal.id, { action: "accept" })).ok);
+  assert.deepEqual(invalidated, [PROJECT]);
+  assert.equal((await act("ben", proposal.id, { action: "accept" })).ok, false);
+  assert.deepEqual(invalidated, [PROJECT]);
+
+  const changed = await changeAgentCardSettings(
+    { projectId: PROJECT, showResolvedByOthers: false },
+    deps("ana"),
+  );
+  assert.ok(changed.ok);
+  assert.deepEqual(invalidated, [PROJECT, PROJECT]);
 });

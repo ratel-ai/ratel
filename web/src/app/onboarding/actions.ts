@@ -1,6 +1,8 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { composition } from "@/lib/composition";
+import { projectRoot } from "@/lib/console/navigation";
 import {
   createFirstProject,
   type CreateProjectState as FirstProjectState,
@@ -92,6 +94,11 @@ export async function skipOnboardingStepAction(
   }
   const ctx = await getSessionContext();
   const result = await skipOnboardingStep(scope.project.id, step, skipped !== false);
+  if (result.ok) {
+    // The flow and the Overview's checklist show the step as skipped, or as one to do again.
+    revalidatePath(`/onboarding/${scope.project.id}`, "layout");
+    revalidatePath(projectRoot(scope.project.id));
+  }
   if (result.ok && skipped !== false && ctx) {
     const properties = stepEventProperties({
       step,

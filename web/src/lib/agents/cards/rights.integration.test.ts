@@ -82,6 +82,7 @@ function registry(): Registry {
       scheduleRun: () => {},
       defaultBudgetUsd: 0.5,
       surface: "mcp",
+      invalidate: () => {},
       now: () => NOW,
     }),
   });
@@ -138,6 +139,7 @@ function accept(cardId: string, actor: string, rights: ApproverRights | null) {
       },
       postToThread: async () => {},
       surface: "mcp",
+      invalidate: () => {},
       now: () => NOW,
     },
   );

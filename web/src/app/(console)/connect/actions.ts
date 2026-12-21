@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { composition } from "@/lib/composition";
 import {
   createProjectAndApproveDevice,
@@ -49,7 +50,7 @@ export async function createProjectAndApproveDeviceAction(input: {
 }): Promise<DecideDeviceState> {
   if (!isDbConfigured()) return { ok: false, error: "Database not connected." };
   const deps = connectConsoleDeps();
-  return createProjectAndApproveDevice(
+  const decided = await createProjectAndApproveDevice(
     {
       userCode: input?.userCode,
       name: input?.name,
@@ -84,4 +85,7 @@ export async function createProjectAndApproveDeviceAction(input: {
       },
     },
   );
+  // A new project: the console shell's project lists show it on every page.
+  if (decided.ok) revalidatePath("/", "layout");
+  return decided;
 }

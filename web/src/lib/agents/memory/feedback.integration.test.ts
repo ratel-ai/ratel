@@ -100,6 +100,7 @@ function cardDeps(user: "ana" | "ben"): CardActionDeps {
       await learnFromCard(signal, { store: memory, audit, surface: "ui" });
     },
     surface: "ui",
+    invalidate: () => {},
     now: () => NOW,
   };
 }

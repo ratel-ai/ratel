@@ -225,6 +225,7 @@ function approvalDeps(name: string, actor: string, role: string): ApprovalAction
       const result = await dispatchOperation(action.operationId, action.params, { registry, auth });
       return result.ok ? { ok: true, data: result.data } : { ok: false, message: result.message };
     },
+    invalidate: () => {},
     now: () => new Date(),
   };
 }

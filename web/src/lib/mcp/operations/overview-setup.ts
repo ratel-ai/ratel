@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { type InvalidateAgentViews, invalidateAgentViews } from "@/lib/agents/invalidate";
 import {
   askOverview,
   MAX_CARDS_IN_VIEW,
@@ -26,6 +27,8 @@ export interface OverviewSetupOperationDeps {
   approvals(): OverviewActionDeps["approvals"];
   cards(): OverviewActionDeps["cards"];
   scheduleRun(projectId: string): void;
+  /** Invalidates the agent's pages after an ask, as the console's action does. */
+  invalidate: InvalidateAgentViews;
 }
 
 export const defaultOverviewSetupDeps: OverviewSetupOperationDeps = {
@@ -33,6 +36,7 @@ export const defaultOverviewSetupDeps: OverviewSetupOperationDeps = {
   approvals: () => createDrizzleApprovalStore(getDb()),
   cards: () => createDrizzleCardStore(getDb()),
   scheduleRun: (projectId) => scheduleProjectDrain(projectId),
+  invalidate: (projectId) => invalidateAgentViews(projectId),
 };
 
 const cardId = z.string().uuid();
@@ -80,6 +84,7 @@ export function overviewSetupOperations(
           },
         );
         if (!asked.ok) throw agentRefusal(asked.error);
+        deps.invalidate(ctx.projectId);
         return {
           data: {
             threadId: asked.threadId,
