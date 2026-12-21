@@ -270,6 +270,23 @@ export const agentUserSettings = pgTable("agent_user_settings", {
 });
 
 /**
+ * A member's dismiss of a card that Ratel itself shows in "Needs you" (`cards/connect-github.ts`).
+ * That card has no row in `agent_cards`, and what it asks for is the whole organization's, so the
+ * dismiss is per member and organization. Migration 0162.
+ */
+export const agentSetupCardDismissals = pgTable(
+  "agent_setup_card_dismissals",
+  {
+    organizationId: uuid("organization_id").notNull(),
+    userId: text("user_id").notNull(),
+    // "connect_github"
+    card: text("card").notNull(),
+    dismissedAt: timestamp("dismissed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.userId, t.card] })],
+);
+
+/**
  * One state change an agent made (spec section 11): the acting agent, the person who approved it
  * and on which surface, the consent (an accepted card or a command in a thread), the operation
  * call, and the state before and after. `approverId` is stored now, so per-person approval rights

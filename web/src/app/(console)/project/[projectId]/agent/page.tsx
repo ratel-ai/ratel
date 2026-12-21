@@ -73,9 +73,9 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
       viewerId={scope.user.externalId}
       sections={agentSectionLinks(scope.project.id)}
       threads={listed.ok ? listed.threads.map(threadDto) : []}
-      cardThreadIds={cards.cards
-        .filter((card) => card.actions.length > 0)
-        .map((card) => card.threadId)}
+      cardThreadIds={cards.cards.flatMap((card) =>
+        card.actions.length > 0 && card.threadId ? [card.threadId] : [],
+      )}
       modelNotice={agentModelNotice()}
       opened={
         opened?.ok
