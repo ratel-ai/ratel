@@ -191,6 +191,8 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
       return;
     }
     apply(result.data);
+    // The row shows at once; the refresh clears the browser's copies of the pages that show it.
+    startTransition(() => router.refresh());
     // Published and archived swap back exactly; nothing returns an item to draft.
     const back: ConfigTransition | null =
       from === "published" && next === "archive"
@@ -212,7 +214,10 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
               const latest = byId.get(record.id) ?? result.data;
               void moveItem<R>(kind, projectId, record.id, back, result.data.version).then(
                 (undone) => {
-                  if (undone.ok) apply(undone.data);
+                  if (undone.ok) {
+                    apply(undone.data);
+                    startTransition(() => router.refresh());
+                  }
                   toast(
                     undone.ok
                       ? { title: "Undone", description: latest.name }
