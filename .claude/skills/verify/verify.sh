@@ -11,7 +11,7 @@
 # Ends with PASS or FAIL and stops what it started. Never runs a test suite.
 #
 #   .claude/skills/verify/verify.sh [--keep] [--turns N] [--no-browser] [--sandboxes] [--sandbox] [--incident]
-#                                   [--slack-chart]
+#                                   [--slack-chart] [--investigation]
 #
 #   --keep       leave the app and the database up at the end (prints how to stop them)
 #   --sandboxes  turn on local sandboxes: the local Docker provider, evals and a callback address
@@ -56,6 +56,8 @@ INCIDENT=0
 ALERTS=0
 SLACK_CHART=0
 SLACK_PID=""
+INVESTIGATION=0
+FAKE_PID=""
 DEV_PID=""
 STARTED_AT=$(date +%s)
 RESULT="FAIL"
@@ -68,6 +70,8 @@ while [[ $# -gt 0 ]]; do
     --sandboxes) SANDBOXES=1; shift ;;
     --sandbox) SANDBOX=1; shift ;;
     --incident) INCIDENT=1; shift ;;
+    # The agent's investigation of the incident (FF_ALERT_INVESTIGATION), on a fake model and Slack.
+    --investigation) INCIDENT=1; INVESTIGATION=1; shift ;;
     --alerts) ALERTS=1; shift ;;
     --slack-chart) SLACK_CHART=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -120,6 +124,7 @@ cleanup() {
     if [[ $BROWSER == 1 ]]; then agent-browser --session "$BROWSER_SESSION" close >/dev/null 2>&1 || true; fi
     [[ -n $DEV_PID ]] && kill_tree "$DEV_PID"
     [[ -n $SLACK_PID ]] && kill "$SLACK_PID" 2>/dev/null
+    [[ -n $FAKE_PID ]] && kill "$FAKE_PID" 2>/dev/null
     docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
     docker rm -f "$CH_CONTAINER" >/dev/null 2>&1 || true
     # The sandbox VMs of this run (`--sandboxes`): only the ones with this run's deployment label.
@@ -248,6 +253,25 @@ if [[ $SLACK_CHART == 1 ]]; then
   ok "fake Slack on $SLACK_URL; rule $RULE_ID (latency p95 above 1 s over 1 day) -> channel C0VERIFY01"
 fi
 
+if [[ $INVESTIGATION == 1 ]]; then
+  # A fake Anthropic API and a fake Slack on one local port: no real key, no real workspace. The
+  # shell's own keys never reach this app.
+  FAKE_PORT=$(free_port)
+  python3 "$SKILL_DIR/fake-services.py" "$FAKE_PORT" "$OUT/fake-slack.jsonl" >"$OUT/fake-services.log" 2>&1 &
+  FAKE_PID=$!
+  disown "$FAKE_PID"
+  wait_until 20 curl -sf "http://127.0.0.1:$FAKE_PORT/_slack" || fail "fake services not up"
+  unset ANTHROPIC_BACKEND ANTHROPIC_DEMO_API_KEY AWS_BEARER_TOKEN_BEDROCK OPENAI_API_KEY MODEL_PROVIDER
+  export ANTHROPIC_API_KEY="verify-fake-key"
+  export ANTHROPIC_BASE_URL="http://127.0.0.1:$FAKE_PORT/v1"
+  export SLACK_URL="http://127.0.0.1:$FAKE_PORT"
+  export RATEL_SECRET_KEY="$(openssl rand -hex 32)"
+  export FF_ALERT_INVESTIGATION=1
+  DESTINATION_ID=$(cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/seed-slack.mts" "$SLUG" 2>>"$OUT/seed-slack.log" | tail -1)
+  [[ $DESTINATION_ID =~ ^[0-9a-f-]{36}$ ]] || fail "no Slack destination seeded (see $OUT/seed-slack.log)"
+  ok "fake model and Slack on 127.0.0.1:$FAKE_PORT, FF_ALERT_INVESTIGATION=1, destination #verify-alerts"
+fi
+
 # ---- 5. app -----------------------------------------------------------------------------------
 
 step 5/8 "next dev"
@@ -322,9 +346,10 @@ if [[ $INCIDENT == 1 ]]; then
   DASHBOARD_ID=$(jq -r '.data.dashboards[0].id' "$OUT/mcp-list_dashboards.json")
   [[ $DASHBOARD_ID != null ]] || fail "list_dashboards gave no dashboard to pin"
   echo "  change_alert create: p95 latency above 500 ms over a day, pinning $(jq -r '.data.dashboards[0].name' "$OUT/mcp-list_dashboards.json")"
-  mcp_call change_alert "$(jq -nc --arg d "$DASHBOARD_ID" '{action:"create",alert:{name:"Verify: slow turns",
+  DESTINATIONS=$(jq -nc --arg id "${DESTINATION_ID:-}" 'if $id == "" then [] else [$id] end')
+  mcp_call change_alert "$(jq -nc --arg d "$DASHBOARD_ID" --argjson dest "$DESTINATIONS" '{action:"create",alert:{name:"Verify: slow turns",
     query:{version:1,kind:"metric",measures:[{measure:"latency",aggregation:"p95"}]},
-    operator:"above",threshold:500,windowMinutes:1440,dashboardIds:[$d]}}')"
+    operator:"above",threshold:500,windowMinutes:1440,dashboardIds:[$d],destinationIds:$dest}}')"
   INCIDENT_ALERT_ID=$(jq -r '.data.alertId' "$OUT/mcp-change_alert.json")
   echo "  waiting for the evaluator (one drain tick a minute)"
   for _ in $(seq 1 60); do
@@ -349,6 +374,34 @@ if [[ $INCIDENT == 1 ]]; then
   [[ $(jq -r '.data.related[0].href' "$OUT/mcp-get_incident.json") == *range=exact* ]] ||
     fail "get_incident: a related dashboard does not open on the incident's window"
   ok "an alert that fires opens an incident, with its page, its links and its pinned dashboard first"
+  if [[ $INVESTIGATION == 1 ]]; then
+    # The event triage runs once the trigger's 5-minute window closes, then the drain replies.
+    echo "  waiting for the agent's investigation (the trigger window is 5 minutes)"
+    for _ in $(seq 1 150); do
+      mcp_call get_incident "$(jq -nc --arg id "$INCIDENT_ID" '{incidentId:$id}')"
+      [[ $(jq -r '.data.investigation.status // "none"' "$OUT/mcp-get_incident.json") =~ ^(done|failed|skipped)$ ]] && break
+      sleep 5
+    done
+    cp "$OUT/mcp-get_incident.json" "$OUT/mcp-get_incident-investigation.json"
+    jq -r '.data.investigation | "    investigation \(.status), thread \(.threadHref)", "    finding: \(.summary)",
+      (.cards[] | "    card: \(.kind) \(.title)")' "$OUT/mcp-get_incident.json"
+    [[ $(jq -r '.data.investigation.status' "$OUT/mcp-get_incident.json") == done ]] ||
+      fail "the investigation did not end done (see $OUT/dev.log)"
+    [[ $(jq '.data.investigation.cards | length' "$OUT/mcp-get_incident.json") -ge 1 ]] ||
+      fail "the investigation links no card"
+    ok "get_incident shows the agent's finding and its card"
+    slack_replied() {
+      curl -sf "http://127.0.0.1:$FAKE_PORT/_slack" >"$OUT/fake-slack.json" &&
+        [[ $(jq '[.[] | select(.thread_ts != null)] | length' "$OUT/fake-slack.json") -ge 1 ]]
+    }
+    wait_until 150 slack_replied || fail "no reply in the Slack thread (see $OUT/fake-slack.json)"
+    ALERT_TS=$(jq -r '[.[] | select(.thread_ts == null and (.text | test("Alert")))][0].ts' "$OUT/fake-slack.json")
+    jq -r '.[] | "    slack \(.channel) ts \(.ts) thread_ts \(.thread_ts // "-"): \(.text | split("\n")[0])"' "$OUT/fake-slack.json"
+    [[ $(jq --arg ts "$ALERT_TS" '[.[] | select(.thread_ts == $ts)] | length' "$OUT/fake-slack.json") == 1 ]] ||
+      fail "the finding is not one reply in the thread of the alert message"
+    jq -r --arg ts "$ALERT_TS" '.[] | select(.thread_ts == $ts) | .text | split("\n")[] | "      " + .' "$OUT/fake-slack.json"
+    ok "the finding is one reply in the thread of the alert message"
+  fi
 fi
 
 if [[ $ALERTS == 1 ]]; then

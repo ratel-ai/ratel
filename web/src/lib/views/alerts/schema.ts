@@ -165,3 +165,31 @@ export const alertEvents = pgTable(
 export type AlertRuleRow = typeof alertRules.$inferSelect;
 export type AlertDestinationRow = typeof alertDestinations.$inferSelect;
 export type AlertEventRow = typeof alertEvents.$inferSelect;
+
+/**
+ * A message the Slack app posted for an `alert_events` row, at one channel destination: its
+ * channel and `ts`, so a later reply goes in its thread (migration 0161). A webhook's message has
+ * no `ts` and no row. It goes with its event (the history's retention) and with its destination.
+ */
+export const alertSlackMessages = pgTable(
+  "alert_slack_messages",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => alertEvents.id, { onDelete: "cascade" }),
+    destinationId: uuid("destination_id")
+      .notNull()
+      .references(() => alertDestinations.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").notNull(),
+    teamId: text("team_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    ts: text("ts").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventId, t.destinationId] }),
+    index("alert_slack_messages_destination_idx").on(t.destinationId),
+  ],
+);
+
+export type AlertSlackMessageRow = typeof alertSlackMessages.$inferSelect;

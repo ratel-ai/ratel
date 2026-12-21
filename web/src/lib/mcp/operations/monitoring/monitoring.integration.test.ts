@@ -557,6 +557,67 @@ test("an alert pins dashboards; its incidents are listed open first and read wit
   );
   const other = await m.call("get_incident", { incidentId: openId, projectId: OTHER });
   assert.equal(!other.ok && other.error, "forbidden");
+  // With `alertInvestigation` off, the incident reads as before: no investigation.
+  assert.equal("investigation" in read, false);
+});
+
+test("with alertInvestigation on, an incident shows the agent's finding and its cards", async () => {
+  const { alertId } = await m.data<{ alertId: string }>("change_alert", {
+    action: "create",
+    alert: ALERT,
+  });
+  const rule = await getAlertRule(PROJECT, alertId, m.db);
+  const {
+    rows: [incident],
+  } = await m.client.query<{ id: string }>(
+    `insert into alert_incidents (project_id, rule_id, rule_name, query, operator, threshold, window_minutes,
+       opened_at, fire_value, peak_value, peak_at)
+     values ($1, $2, 'Errors', $3, 'above', 0.05, 15, $4, 0.3, 0.4, $4) returning id`,
+    [PROJECT, alertId, JSON.stringify(rule?.query), NOW],
+  );
+  m.set.investigation = true;
+  try {
+    type Read = {
+      summary: string;
+      investigation: {
+        status: string;
+        summary: string | null;
+        threadHref: string | null;
+        cards: { id: string; kind: string; title: string; href: string | null }[];
+      } | null;
+    };
+    const none = await m.data<Read>("get_incident", { incidentId: incident.id });
+    assert.equal(none.investigation, null);
+
+    const thread = "99999999-9999-4999-8999-999999999999";
+    const card = "88888888-8888-4888-8888-888888888888";
+    await m.client.query(
+      `insert into alert_incident_investigations (incident_id, project_id, status, summary, thread_id, cards, created_at, started_at, finished_at)
+       values ($1, $2, 'done', 'The search tool times out.', $3, $4, $5, $5, $5)`,
+      [
+        incident.id,
+        PROJECT,
+        thread,
+        JSON.stringify([{ id: card, kind: "proposal", title: "Raise the timeout" }]),
+        NOW,
+      ],
+    );
+    const read = await m.data<Read>("get_incident", { incidentId: incident.id });
+    assert.equal(read.investigation?.status, "done");
+    assert.equal(read.investigation?.summary, "The search tool times out.");
+    assert.equal(read.investigation?.threadHref, `/project/${PROJECT}/agent?thread=${thread}`);
+    assert.deepEqual(read.investigation?.cards, [
+      {
+        id: card,
+        kind: "proposal",
+        title: "Raise the timeout",
+        href: `/project/${PROJECT}/agent?thread=${thread}`,
+      },
+    ]);
+    assert.match(read.summary, /The agent investigated: done\./);
+  } finally {
+    m.set.investigation = false;
+  }
 });
 
 test("RTL-2424: get_alert_traces gives the matching traces of a rule at a time, as the console links them", async () => {

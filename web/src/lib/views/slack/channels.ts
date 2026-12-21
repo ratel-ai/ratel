@@ -213,6 +213,23 @@ async function inChannel(
   return joined.ok ? { ok: true } : { ok: false, code: joined.code };
 }
 
+/** Posts as the app in the thread of a message (`threadTs`). `ts` names the reply. */
+export async function replyInThread(
+  { organizationId, teamId, channelId, threadTs }: ChannelTarget & { threadTs: string },
+  message: SlackMessage,
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true; ts: string | null } | { ok: false; code: string }> {
+  const answer = await callWorkspace(
+    organizationId,
+    "chat.postMessage",
+    deps,
+    { channel: channelId, thread_ts: threadTs, unfurl_links: "false", ...messageParams(message) },
+    teamId,
+  );
+  if (!answer.ok) return { ok: false, code: answer.code };
+  return { ok: true, ts: typeof answer.data.ts === "string" ? answer.data.ts : null };
+}
+
 /** Changes a message the app posted, in place. */
 export async function updateMessage(
   { organizationId, teamId, channelId, ts }: ChannelTarget & { ts: string },

@@ -10,6 +10,7 @@ import {
 } from "@/lib/views/alerts/destinations";
 import type { AlertNotice, AlertNotifier } from "@/lib/views/alerts/notifier";
 import { slackNoticeMessage } from "@/lib/views/alerts/slack-message";
+import { type AlertSlackMessage, recordSlackMessage } from "@/lib/views/alerts/slack-messages";
 import { type PostResult, type PostWebhook, postWebhook } from "@/lib/views/alerts/webhook-post";
 import { deploymentOrigin } from "@/lib/views/slack/app";
 import {
@@ -28,6 +29,8 @@ export interface SlackDeps extends PostDeps {
   chart(notice: AlertNotice): Promise<AlertChartImage | null>;
   /** The longest wait for a chart's upload, after its text: `CHART_UPLOAD_MS` by default. */
   chartUploadMs?: number;
+  /** Keeps where the app's message is, for a reply in its thread. */
+  recordMessage(message: AlertSlackMessage): Promise<void>;
 }
 
 /** A chart's upload holds the delivery this long at most, for each channel. */
@@ -74,6 +77,19 @@ export function slackNotifier(deps?: SlackDeps): AlertNotifier {
           }
           sentTo.push(destination.id);
           if (destination.kind === "slack_channel") charted.push(destination);
+          if (destination.kind === "slack_channel" && result.ts) {
+            // A failed write must not repeat a message that arrived: the reply is lost, not the alert.
+            await all
+              .recordMessage({
+                eventId: notice.eventId,
+                destinationId: destination.id,
+                organizationId: destination.organizationId,
+                teamId: destination.teamId,
+                channelId: destination.channelId,
+                ts: result.ts,
+              })
+              .catch(() => {});
+          }
         }),
       );
       const error = errors.length > 0 ? errors.join(" ") : null;
@@ -93,12 +109,15 @@ export function slackNotifier(deps?: SlackDeps): AlertNotifier {
   };
 }
 
+/** What a post did: the app's message has its `ts`, a webhook's has none. */
+type Posted = PostResult & { ts?: string | null };
+
 /** Open, check and post. Never throws, and its error never holds a secret. */
 export async function postTo(
   destination: SealedDestination,
   message: { text: string },
   deps: PostDeps = defaultPost(),
-): Promise<PostResult> {
+): Promise<Posted> {
   return destination.kind === "webhook"
     ? postToWebhook(destination, message, deps)
     : postByApp(destination, message, deps);
@@ -143,7 +162,7 @@ async function postByApp(
   destination: SealedChannel,
   message: { text: string },
   deps: PostDeps,
-): Promise<PostResult> {
+): Promise<Posted> {
   let result: Awaited<ReturnType<typeof postToChannel>>;
   try {
     result = await postToChannel(destination, message, deps.workspace);
@@ -193,5 +212,6 @@ function defaultDeps(): SlackDeps {
     destinationsOf: (ruleId) => sealedDestinationsOfRule(ruleId),
     baseUrl: deploymentOrigin(),
     chart: (notice) => alertChartImage(notice),
+    recordMessage: (message) => recordSlackMessage(message),
   };
 }

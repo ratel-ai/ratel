@@ -48,3 +48,38 @@ export interface RelatedDashboard {
 export const MAX_INCIDENTS_LISTED = 100;
 /** How long a resolved incident is kept, as the alert history (the owner's choice). */
 export const INCIDENT_HISTORY_DAYS = 90;
+
+/** Where an investigation is (`alertInvestigation`): see `alert_incident_investigations`. */
+export const INVESTIGATION_STATUSES = ["pending", "running", "done", "failed", "skipped"] as const;
+export type InvestigationStatus = (typeof INVESTIGATION_STATUSES)[number];
+
+/**
+ * Why an investigation was skipped: the triage saw no need (`triage_no_action`, its reason is the
+ * summary), the project's event triage routine is off or missing (`agent_off`), or no run took the
+ * fire in time (`not_started`).
+ */
+export const INVESTIGATION_SKIP_REASONS = ["triage_no_action", "agent_off", "not_started"] as const;
+export type InvestigationSkipReason = (typeof INVESTIGATION_SKIP_REASONS)[number];
+
+/** A card the investigation's run opened or updated: a proposal or a notification. */
+export interface InvestigationCard {
+  id: string;
+  kind: "proposal" | "notification";
+  title: string;
+}
+
+/** What the project agent found about an incident. Safe for the browser. */
+export interface IncidentInvestigation {
+  incidentId: string;
+  status: InvestigationStatus;
+  skipReason: InvestigationSkipReason | null;
+  /** The finding, in Markdown; null until the run ends. */
+  summary: string | null;
+  error: string | null;
+  routineRunId: string | null;
+  threadId: string | null;
+  cards: InvestigationCard[];
+  createdAt: Date;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+}

@@ -6,6 +6,8 @@ Core-owned, with the alerts (`../alerts`). No flag: alerts are generally availab
 | Table | Holds |
 |---|---|
 | `alert_incidents` | one row per fire: the rule's name and condition at the fire, the open and resolve times, why it resolved, the fire value, the peak and its time, and the fire and recovery event ids (migration 0160) |
+| `alert_incident_investigations` | what the project agent found about an incident (`alertInvestigation`, [ADR-0033](../../../../../docs/adr/0033-alert-investigations.md), migration 0161): the status (`pending`, `running`, `done`, `failed`, `skipped` with `triage_no_action`, `agent_off` or `not_started`), the finding in Markdown, the error, the routine run and thread ids, the cards the run opened, and the times. It goes with its incident |
+| `alert_investigation_replies` | the finding's reply in the Slack thread of the alert message, one per channel destination: claimed (with its attempt) before the post, `posted_at` once it arrived (migration 0161) |
 
 The pins of a rule are `alert_rule_dashboards`, in `../alerts/schema.ts`: the rule owns them.
 
@@ -15,6 +17,7 @@ The pins of a rule are `alert_rule_dashboards`, in `../alerts/schema.ts`: the ru
 | `schema.ts` | the table |
 | `store.ts` | `openIncident`, `recordIncidentValue` and `resolveIncident`, which the evaluator calls in the transaction of the rule (and the delete, for `resolveIncident`); `listIncidents` (open first, then the newest; one rule's with `ruleId`); `getIncident` (with its related dashboards when asked); `incidentEvents`: the rule's state changes from the fire to the resolution; `pruneIncidents`: the retention |
 | `related.ts` | `relatedDashboards`: the dashboards pinned on the rule, then those with a widget on its measure; `measureWidgetIds`: the widgets of a dashboard on the rule's measure, no narrower than the rule |
+| `investigations.ts` | the investigation's reads and writes, called by the agents (`lib/agents/alert-investigations`): `incidentsFiredBy` (the incidents of a run's fires), `startInvestigations` (`running`, from `pending`, `running`, `agent_off` or `not_started` only: one that ended keeps how), `finishInvestigations` (the run's end, for its running rows), `recentProjects` (the projects with an incident or a finding of the last day: the step decides the flag for each, then reads their rows only), `incidentsWithoutInvestigation` and `openInvestigations` (`pending`, or `skipped`), `expireInvestigations` (`not_started` and lost runs, after 2 hours), `repliesDue`, `claimReply` and `settleReply` (the Slack replies of the last day, 3 attempts at most), and `getInvestigation` |
 | `register.ts` | the `alert_incidents_prune` after-step |
 | `page.ts` | the incident page's read model (RTL-2426), which `get_incident` returns too: `readIncident` (the incident, its timeline, its window, its links and its related dashboards with their address on its window); `loadIncidentChart` (the rule's measure around it, through RQL) and `loadIncidentMatches` (the rows of its matching RQL over its window), which the page reads apart |
 | `links.ts` | the page's addresses, over the incident's window (from where the traces of its fire start, one window before the rule's window and an hour at most, to the resolution, or now): the alert, the traces with the rule's filter, the matching traces (the rule's check, `../alerts/trace-check.ts`) on Traces and in Explore, the rule's measure in Explore (Open in Explore) and a related dashboard with `range=exact`; pure |
@@ -45,3 +48,6 @@ Rules:
   and the Slack message, which links the incident first.
 - MCP: `list_incidents` (`alertId` keeps one rule's) and `get_incident` (the page's read model,
   `mcp/operations/monitoring/alerts.ts`). Read only: no console action changes an incident.
+  With `alertInvestigation` on, `get_incident` has `investigation` (null when there is none): the
+  status, the finding, the run's thread link and the cards.
+- The incident's page address is `incidentHref` (`../alerts/links.ts`); the Slack reply links to it.
