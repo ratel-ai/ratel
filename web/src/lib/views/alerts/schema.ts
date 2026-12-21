@@ -21,6 +21,7 @@ import type {
   AlertState,
   AlertWindow,
 } from "@/lib/views/alerts/types";
+import { dashboards } from "@/lib/views/dashboards/schema";
 
 /** A project's alert rules, each with its current state. */
 export const alertRules = pgTable(
@@ -103,6 +104,23 @@ export const alertRuleDestinations = pgTable(
   (t) => [
     primaryKey({ columns: [t.ruleId, t.destinationId] }),
     index("alert_rule_destinations_destination_idx").on(t.destinationId),
+  ],
+);
+
+/** The dashboards pinned on a rule: an incident of the rule shows them (`views/incidents`). */
+export const alertRuleDashboards = pgTable(
+  "alert_rule_dashboards",
+  {
+    ruleId: uuid("rule_id")
+      .notNull()
+      .references(() => alertRules.id, { onDelete: "cascade" }),
+    dashboardId: uuid("dashboard_id")
+      .notNull()
+      .references(() => dashboards.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ruleId, t.dashboardId] }),
+    index("alert_rule_dashboards_dashboard_idx").on(t.dashboardId),
   ],
 );
 

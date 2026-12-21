@@ -93,11 +93,17 @@ test("a rule from outside is checked like a widget", async () => {
     name: "Slow",
     query: alertFormQuery(formOf(draft.query)),
   });
+  // Pins are kept as given; absent, an update keeps the rule's.
+  const pins = ["11111111-1111-4111-8111-111111111111"];
+  const pinned = await parseRule({ ...draft, dashboardIds: pins });
+  assert.deepEqual(pinned.ok && pinned.draft.dashboardIds, pins);
   const refused: [Record<string, unknown>, RegExp][] = [
     [{ name: " " }, /name/],
     [{ name: "x".repeat(81) }, /80/],
     [{ operator: "equal" }, /invalid/],
     [{ threshold: -1 }, /threshold/],
+    [{ dashboardIds: ["not-an-id"] }, /pin 10 dashboards/],
+    [{ dashboardIds: Array(11).fill("11111111-1111-4111-8111-111111111111") }, /pin 10/],
     [{ threshold: Number.NaN }, /threshold/],
     [{ windowMinutes: 7 }, /invalid/],
     [{ query: { metric: "latency", aggregation: "p95", filter: {} } }, /Unknown query kind/],

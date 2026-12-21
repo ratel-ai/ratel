@@ -45,6 +45,11 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   `configuration-version-chip-older.png`: an older push of the pull request, named by its commit) and the
   Versions page (`versions.png`). No provider runs: a new
   message cannot start, and the reply is a seeded run.
+- `--incident`: the alert incidents flow. Step 6 also calls `list_dashboards`, creates an alert with
+  `change_alert` (traces above 1 over a day, the first dashboard pinned), waits for the next drain
+  tick (up to 5 minutes), and checks with `list_incidents` and `get_incident` that an incident opened
+  with the pinned dashboard first. Then it raises the threshold and checks that the recovery resolves
+  the incident (`resolution: recovered`).
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
 
 The script does these steps. Each step waits for a condition, never for a fixed time:
@@ -88,6 +93,7 @@ The script covers the main flow. For a change, add the flow that the change touc
 | Agent health (`web/src/lib/views/health/`, `app/(console)/project/[projectId]/health/`) | open the health page with `agent-browser --session <name>` (the signed-in session of the run), do the flow, take a screenshot | the changed figure on the page |
 | Traces (`app/(console)/project/[projectId]/traces/`) | open the trace page, do the flow, take a screenshot | the changed part of the page |
 | Sandboxes (`web/src/lib/views/sandboxes/`, `components/console/sandboxes/`) | `verify.sh --sandbox` | the `playground-*.png` screenshots and `mcp-sandbox_list.json` |
+| Alerts and incidents (`web/src/lib/views/alerts/`, `views/incidents/`) | `verify.sh --incident` | `mcp-list_incidents.json` and `mcp-get_incident.json`: an incident opened, then resolved |
 
 When no row matches, the main flow of the script is enough.
 

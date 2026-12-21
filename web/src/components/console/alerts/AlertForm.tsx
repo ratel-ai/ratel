@@ -20,6 +20,7 @@ import {
   type AlertQuery,
   type AlertRule,
   MAX_ALERT_NAME,
+  MAX_PINNED_DASHBOARDS,
 } from "@/lib/views/alerts/types";
 import { queryName } from "@/lib/views/dashboards/widget";
 import { slackErrorText } from "@/lib/views/slack/errors";
@@ -37,6 +38,7 @@ export function AlertForm({
   start,
   facets,
   destinations,
+  dashboards = [],
   slackLost,
 }: {
   projectId: string;
@@ -46,6 +48,8 @@ export function AlertForm({
   start: AlertQuery | null;
   facets: TraceFilterBarFacets;
   destinations: readonly AlertDestination[];
+  /** The project's dashboards, which the alert's incidents may pin. */
+  dashboards?: readonly { id: string; name: string }[];
   /** Channels of a Slack workspace that is not connected any more are among them. */
   slackLost: boolean;
 }) {
@@ -58,6 +62,7 @@ export function AlertForm({
       // One destination is the usual answer.
       (destinations.length === 1 ? [destinations[0].id] : []),
   );
+  const [pinned, setPinned] = useState<readonly string[]>(() => rule?.dashboardIds ?? []);
   const [thresholdMissing, setThresholdMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSave] = useTransition();
@@ -79,6 +84,7 @@ export function AlertForm({
       threshold,
       windowMinutes,
       destinationIds: [...chosen],
+      dashboardIds: [...pinned],
     };
     startSave(async () => {
       const result = await changeAlertAction(
@@ -174,6 +180,29 @@ export function AlertForm({
           </Field>
         </div>
       </Section>
+
+      {dashboards.length > 0 ? (
+        <Section
+          title="4. Dashboards"
+          description={`Its incidents show these dashboards first, up to ${MAX_PINNED_DASHBOARDS}.`}
+        >
+          <div className="flex flex-col gap-2">
+            {dashboards.map(({ id, name: label }) => (
+              <Checkbox
+                key={id}
+                label={label}
+                checked={pinned.includes(id)}
+                disabled={!pinned.includes(id) && pinned.length >= MAX_PINNED_DASHBOARDS}
+                onCheckedChange={(checked) =>
+                  setPinned((current) =>
+                    checked ? [...current, id] : current.filter((other) => other !== id),
+                  )
+                }
+              />
+            ))}
+          </div>
+        </Section>
+      ) : null}
 
       {error ? (
         <Callout tone="danger" title="The alert was not saved">

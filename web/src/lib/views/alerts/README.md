@@ -8,6 +8,7 @@ without dimensions), an operator, a threshold and a window. Core-owned.
 | `alert_rules` | a rule and its current state (migration 0051) |
 | `alert_destinations` | where messages go: a channel of the organization's Slack workspace (`../slack`), or a webhook, its URL sealed for the row, and the last 4 characters (migrations 0052 and 0053) |
 | `alert_rule_destinations` | which destinations a rule notifies |
+| `alert_rule_dashboards` | the dashboards pinned on a rule (10 at most, the project's own), which its incidents show (migration 0160) |
 | `alert_events` | one row per state change, with the condition and the value of that time. A row with a notice is also the outbox of its message. Kept 90 days (index of migration 0054) |
 
 | File | Holds |
@@ -16,8 +17,8 @@ without dimensions), an operator, a threshold and a window. Core-owned.
 | `domain.ts` | `nextState`, `breaches`, the evaluation window and interval; pure |
 | `parse-rule.ts` | `parseRule`: a rule from outside; its name is one line of plain text (no line break, control character or direction mark; `contracts/json-text.ts`), as a webhook destination's is; its query passes the same contract as a widget's. A rule is RQL (kind `sql`), with the metric form's selection (ungrouped) when the form wrote the text: `parseAlertQuery` reads an ungrouped metric (an older stored rule, or a caller's) as `alertFormQuery` of it, and the next save writes that shape. The text is compiled at save and must give one row with one number (`sqlAlertProblem`) |
 | `sql-value.ts` | `measureSqlValue`: the value of an RQL rule over its window on the read-only RQL path, or the error that marks it failing. The evaluator reads on the reserved alert path (`reserved`, so `purpose: "alert"`): a gate of its own, one query per project, and a timeout of `RQL_LIMITS.alertTimeoutMs` (2 s), so a busy dashboard never fails a rule. A preview of the form stays on the interactive path, so it never queues in front of a rule. It reads by known time (`by: "known"`: `traces.known_at`, `scores.scored_at`), so a late trace counts when it arrives, and a sum of nothing is 0 (`coalesce`), as the metric form gave (`metric-rql-parity-suite.ts`) |
-| `store.ts` | the reads and writes of rules and their history; `pruneAlertEvents`: the retention; `listAlertingRules`: the rules that alert now, for the Overview; `listAddedAlertRules`: the rules added lately that do not, which the setup Overview keeps in view |
-| `evaluate.ts` | `evaluateAlerts`: the due rules under an advisory lock, one transaction each, one rule of each project in turn, and at most `PROJECT_TIME_BUDGET_MS` (5 s) of a tick for one project's rules. Every rule reads its RQL value before its transaction, on the alert path; a refusal sets `last_error` (failing: no state change, no message) and the next read clears it |
+| `store.ts` | the reads and writes of rules and their history; `deleteAlertRule` resolves the rule's open incident (`rule_deleted`) in its transaction; `pruneAlertEvents`: the retention; `listAlertingRules`: the rules that alert now, for the Overview; `listAddedAlertRules`: the rules added lately that do not, which the setup Overview keeps in view |
+| `evaluate.ts` | `evaluateAlerts`: the due rules under an advisory lock, one transaction each, one rule of each project in turn, and at most `PROJECT_TIME_BUDGET_MS` (5 s) of a tick for one project's rules. Every rule reads its RQL value before its transaction, on the alert path; a refusal sets `last_error` (failing: no state change, no message) and the next read clears it. In the rule's transaction, a fire opens an incident, a recovery resolves it, and a value while it is open may be its peak (`../incidents`) |
 | `deliver.ts` | `deliverAlerts`: claims and sends the pending messages |
 | `notifier.ts` | the `AlertNotifier` port, with `memoryNotifier` for tests |
 | `actions.ts` | `changeAlert`: one change by a person, after membership and a support-session check |
@@ -67,5 +68,7 @@ Rules:
 - The history keeps 90 days (the owner's choice). Each tick, `alert_events_prune` deletes one batch
   of 5,000 older rows at most, the oldest first, whatever `DATA_RETENTION_ENABLED` says: the history
   is the alerts' own log and outbox, not telemetry. A message still pending is never pruned.
-- Events: `feature.alerts.fired`, `.recovered`, `.delivery_failed`, `.skipped` (one per rule and process), `.changed` and
+- A fire opens an incident and its recovery resolves it (`../incidents`, ADR-0032). The incident
+  follows `firing`: `no_data` and a pause keep it open, a delete resolves it.
+- Events: `feature.alerts.fired`, `.recovered`, `.incident_opened`, `.incident_resolved`, `.delivery_failed`, `.skipped` (one per rule and process), `.changed` and
   `.destination_changed`, with ids only.

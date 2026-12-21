@@ -27,14 +27,17 @@ import {
   sealedDestination,
 } from "@/lib/views/alerts/destinations";
 import { conditionText, measuredText, STATE_LABELS, unitOf } from "@/lib/views/alerts/format";
-import { alertHref, alertsHref } from "@/lib/views/alerts/links";
+import { alertHref, alertsHref, alertTracesHref } from "@/lib/views/alerts/links";
 import * as store from "@/lib/views/alerts/store";
 import {
   ALERT_OPERATORS,
   ALERT_WINDOWS,
   type AlertDestination,
   type AlertRule,
+  MAX_PINNED_DASHBOARDS,
 } from "@/lib/views/alerts/types";
+import { getIncident, listIncidents } from "@/lib/views/incidents/store";
+import type { AlertIncident } from "@/lib/views/incidents/types";
 import { deploymentOrigin } from "@/lib/views/slack/app";
 import { disconnectSlack, readChannels } from "@/lib/views/slack/connection-actions";
 import { slackErrorText } from "@/lib/views/slack/errors";
@@ -50,6 +53,7 @@ const KINDS = { webhook: "Webhook", slack_channel: "Slack channel" } as const;
 
 const alertIdParam = uuidParam().describe("An alert id from list_alerts.");
 const destinationIdParam = uuidParam().describe("From list_alert_destinations.");
+const incidentIdParam = uuidParam().describe("An incident id from list_incidents.");
 
 const ruleShape = z.strictObject({
   name: z.string().max(80),
@@ -69,6 +73,13 @@ const ruleShape = z.strictObject({
     .max(100)
     .optional()
     .describe("From list_alert_destinations. Empty: it notifies nobody."),
+  dashboardIds: z
+    .array(uuidParam())
+    .max(MAX_PINNED_DASHBOARDS)
+    .optional()
+    .describe(
+      "Dashboards pinned on the alert, from list_dashboards: get_incident shows them with each incident. Empty: none pinned.",
+    ),
 });
 
 export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps): McpOperation[] {
@@ -131,6 +142,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               ...listed(rule),
               query: rule.query,
               destinations: rule.destinationIds.map((id) => ({ id, name: nameOf(id) })),
+              dashboardIds: rule.dashboardIds,
             },
             history: tracker.take(capRows(events, params.limit)).map((event) => ({
               at: event.at.toISOString(),
@@ -148,6 +160,78 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
           },
           truncated: tracker.value,
           hint: "change_alert changes it; query_monitoring reads the same query over any window.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "list_incidents",
+      domain: "improvement",
+      title: "List incidents",
+      description:
+        "The project's alert incidents, the open ones first, then the newest: one per fire of an alert rule, open until the rule recovers (or is deleted). Each has the rule's condition at the fire, when it opened and resolved, the value that fired and the worst value while open. get_incident reads one with its related dashboards.",
+      keywords: ["incidents", "what fired", "open incidents", "alert history"],
+      scope: "project",
+      mutates: false,
+      params: z.object({ ...projectScoped, limit: limitParam }),
+      async execute(ctx, params) {
+        const { projectId } = ctx;
+        const incidents = await listIncidents(projectId, deps.db());
+        const open = incidents.filter(({ resolvedAt }) => resolvedAt === null).length;
+        const tracker = new TruncationTracker();
+        return {
+          data: {
+            summary: countOf(incidents.length, "incident", incidents.map(saidIncident)),
+            count: incidents.length,
+            open,
+            incidents: tracker.take(capRows(incidents, params.limit)).map(listedIncident),
+          },
+          truncated: tracker.value,
+          hint:
+            incidents.length === 0
+              ? "No incident yet: an alert that fires opens one."
+              : "get_incident reads one with its related dashboards and its traces link.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_incident",
+      domain: "improvement",
+      title: "Get an incident",
+      description:
+        "One alert incident: the rule's condition at the fire, when it opened and resolved and why, the value that fired, the worst value while open, the link to the traces of the fire when a trace filter says the rule, and the related dashboards: those pinned on the rule, then those with a widget on the rule's measure and no narrower filters. Find incident ids with list_incidents.",
+      keywords: ["incident", "why did it fire", "incident dashboards"],
+      scope: "project",
+      mutates: false,
+      params: z.object({ ...projectScoped, incidentId: incidentIdParam }),
+      async execute(ctx, params) {
+        const { projectId } = ctx;
+        const incident = await getIncident(projectId, params.incidentId, deps.db(), {
+          related: true,
+        });
+        if (!incident) throw notFound("incident");
+        const { related = [] } = incident;
+        return {
+          data: {
+            summary: `${saidIncident(incident)}. ${countOf(
+              related.length,
+              "related dashboard",
+              related.map(({ name }) => name),
+            )}`,
+            incident: {
+              ...listedIncident(incident),
+              query: incident.query,
+              tracesHref: alertTracesHref(projectId, {
+                query: incident.query,
+                operator: incident.operator,
+                threshold: incident.threshold,
+                windowMinutes: incident.windowMinutes,
+                at: incident.openedAt,
+                kind: "fire",
+              }),
+            },
+            related,
+          },
+          hint: "query_monitoring reads the rule's query over any window; get_dashboard reads a related dashboard.",
         };
       },
     }),
@@ -279,6 +363,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
               deleteAlertRule: (project, id) => store.deleteAlertRule(project, id, db),
             },
             observe: observeChange(deps, ctx, "feature.alerts.changed"),
+            observeIncidentResolved: observeChange(deps, ctx, "feature.alerts.incident_resolved"),
           },
         );
         if (!result.ok) throw refusal(result.error);
@@ -289,7 +374,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
             alertId: result.ruleId,
             ...(saved
               ? {
-                  alert: { ...listed(saved), query: saved.query },
+                  alert: { ...listed(saved), query: saved.query, dashboardIds: saved.dashboardIds },
                   destinationIds: saved.destinationIds,
                 }
               : {}),
@@ -403,8 +488,18 @@ async function changeOf(params: RuleParams, projectId: string, deps: MonitoringD
     const given = required(params.alert, "alert", action);
     const current = await store.getAlertRule(projectId, ruleId, deps.db());
     if (!current) throw notFound("alert");
-    const { name, query, operator, threshold, windowMinutes, destinationIds } = current;
-    const draft = { name, query, operator, threshold, windowMinutes, destinationIds, ...given };
+    const { name, query, operator, threshold, windowMinutes, destinationIds, dashboardIds } =
+      current;
+    const draft = {
+      name,
+      query,
+      operator,
+      threshold,
+      windowMinutes,
+      destinationIds,
+      dashboardIds,
+      ...given,
+    };
     return { action, ruleId, draft };
   }
   if (action === "delete") return { action, ruleId };
@@ -524,6 +619,32 @@ function listed(rule: AlertRule) {
 function said(rule: AlertRule): string {
   const { name, status, lastValueText, condition } = listed(rule);
   return `${name} (${lastValueText ? `${status}, ${lastValueText}` : status}): ${condition}`;
+}
+
+function listedIncident(incident: AlertIncident) {
+  const unit = unitOf(incident.query);
+  return {
+    id: incident.id,
+    ruleId: incident.ruleId,
+    ruleName: incident.ruleName,
+    status: incident.resolvedAt ? "Resolved" : "Open",
+    condition: conditionText(incident, incident),
+    openedAt: incident.openedAt.toISOString(),
+    resolvedAt: incident.resolvedAt?.toISOString() ?? null,
+    resolution: incident.resolution,
+    fireValue: incident.fireValue,
+    fireValueText: measuredText(incident.fireValue, unit),
+    peakValue: incident.peakValue,
+    peakValueText: measuredText(incident.peakValue, unit),
+    peakAt: incident.peakAt.toISOString(),
+    alertHref: incident.ruleId ? alertHref(incident.projectId, incident.ruleId) : null,
+  };
+}
+
+/** "Errors (Open since 2026-11-24T12:00:00.000Z, peak 40%): Error rate is above 5% over 15 minutes" */
+function saidIncident(incident: AlertIncident): string {
+  const { status, openedAt, peakValueText, condition } = listedIncident(incident);
+  return `${incident.ruleName} (${status}, opened ${openedAt}, peak ${peakValueText}): ${condition}`;
 }
 
 /** As the Notifications page shows it. */

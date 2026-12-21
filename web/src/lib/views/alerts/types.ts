@@ -30,10 +30,13 @@ export interface AlertDraft extends AlertCondition {
   query: AlertQuery;
   /** Where its messages go. Empty: it notifies nobody. */
   destinationIds: string[];
+  /** The dashboards pinned on it, which its incidents show. Absent: none. */
+  dashboardIds?: string[];
 }
 
-export interface AlertRule extends Omit<AlertDraft, "query"> {
+export interface AlertRule extends Omit<AlertDraft, "query" | "dashboardIds"> {
   id: string;
+  dashboardIds: string[];
   /** Null: what is stored is no query any more, and the rule needs attention. */
   query: AlertQuery | null;
   /** Why it needs attention. */
@@ -94,3 +97,5 @@ export type AlertNoticeKind = "fire" | "recovery";
 export const MAX_ALERT_RULES = 100;
 export const MAX_ALERT_NAME = 80;
 export const MAX_DESTINATION_NAME = 80;
+/** Dashboards one rule may pin. */
+export const MAX_PINNED_DASHBOARDS = 10;
