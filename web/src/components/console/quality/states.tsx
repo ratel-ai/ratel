@@ -1,5 +1,4 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { Lock } from "lucide-react";
 import Link from "next/link";
@@ -7,7 +6,8 @@ import { RetryButton } from "./RetryButton";
 
 /**
  * The states every Quality tab shares (DESIGN.md, Every state is designed):
- * not on the plan, a read that failed, and no database at all.
+ * not on the plan and a read that failed. Without a database the body says so
+ * (`DatabaseUnavailableNotice`).
  */
 
 /** Match quality is a Pro feature; this sits where the list would be. */
@@ -38,18 +38,5 @@ export function LoadFailed({ what }: { what: string }) {
     <Callout tone="danger" title={`Couldn't load ${what}`} action={<RetryButton />}>
       Try again in a moment.
     </Callout>
-  );
-}
-
-export function QualityUnavailable() {
-  return (
-    <Page>
-      <PageHeader title="Quality" />
-      <PageBody>
-        <Callout title="No database connected yet">
-          Quality becomes available once setup finishes.
-        </Callout>
-      </PageBody>
-    </Page>
   );
 }

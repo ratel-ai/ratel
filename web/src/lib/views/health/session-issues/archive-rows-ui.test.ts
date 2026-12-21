@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { FixesPage } from "@/components/console/fixes/FixesPage";
+import { FixesBody } from "@/components/console/fixes/FixesPage";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
 import {
   buildProblemsDemo,
@@ -112,7 +112,7 @@ test("Agent health: with the switch off, no archive box and no Archived list", (
 test("Fixes: an archivable row has the archive box beside its action; off, the rows are as before", () => {
   const model = buildFixes(fixesInput());
   const fixes = (archived: [] | null) =>
-    render(createElement(FixesPage, { projectId: "p1", model, now: NOW, archived }), {
+    render(createElement(FixesBody, { projectId: "p1", model, now: NOW, archived }), {
       pathname: "/project/p1/improvement/fixes",
     });
   const on = fixes([]);

@@ -1,23 +1,16 @@
-import { notFound } from "next/navigation";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
 import { MismatchesSkeleton } from "@/components/console/calibration/CalibrationSkeletons";
 import { ComparisonBrowser } from "@/components/console/calibration/ComparisonBrowser";
 import { DateRangeControl } from "@/components/console/calibration/DateRangeControl";
-import { DetailHeader, MISMATCHES_EYEBROW } from "@/components/console/calibration/DetailHeader";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
-import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { createCalibrationQueries } from "@/lib/synthesis/experiments/calibration-queries";
-import { createCalibrationService } from "@/lib/synthesis/experiments/calibration-service";
-import type { RankingCalibrationView } from "@/lib/synthesis/experiments/calibration-types";
 import {
-  calibrationDetailPath,
-  resolveComparisonBrowserView,
-  singleSearchParam,
-} from "@/lib/synthesis/traces/calibration-view";
+  DetailBackLink,
+  DetailHeader,
+  MISMATCHES_EYEBROW,
+} from "@/components/console/calibration/DetailHeader";
 import { experimentNameFromPathSegment } from "@/lib/synthesis/traces/experiment-view";
-import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesis/traces/view";
+import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
+import { readCalibrationScope, readMismatches, readMismatchesBack } from "../reads";
 
 export const metadata = { title: "Calibration mismatches" };
 
@@ -26,115 +19,116 @@ type CalibrationMismatchesPageProps = {
   searchParams: Promise<TraceListSearchParams>;
 };
 
-/**
- * Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization.
- *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
- */
-export default function CalibrationMismatchesPage(props: CalibrationMismatchesPageProps) {
-  return (
-    <Suspense fallback={<MismatchesSkeleton />}>
-      <CalibrationMismatchesPageContent {...props} />
-    </Suspense>
-  );
-}
+type Route = { projectId: string; name: string; query: TraceListSearchParams };
 
-async function CalibrationMismatchesPageContent({
+/**
+ * One experiment's mismatches, page by page. Owned (ADR-0004): the project comes from the guarded
+ * route, a 404 outside the organization; not found without a database or a calibration.
+ *
+ * Synchronous: the header (the experiment's name from the address at once; the back link's
+ * window, the counts and the window control each in a small Suspense) and the body in its own,
+ * so a click shows the header before any read.
+ */
+export default function CalibrationMismatchesPage({
   params,
   searchParams,
 }: CalibrationMismatchesPageProps) {
-  if (!(await dbConfigured())) notFound();
-
-  const [{ projectId, name: nameSegment }, query] = await Promise.all([params, searchParams]);
-
-  const name = experimentNameFromPathSegment(nameSegment);
-  const { project } = await requireProjectScope(projectId);
-  const view = resolveTraceListView({ ...query, project: project.slug });
-  const comparisonSearch = {
-    comparisons: singleSearchParam(query.comparisons),
-    comparisonMatch: singleSearchParam(query.comparisonMatch),
-    comparisonPage: singleSearchParam(query.comparisonPage),
-    comparisonPageSize: singleSearchParam(query.comparisonPageSize),
-  };
-  const comparisonView = resolveComparisonBrowserView(comparisonSearch);
-  const calibration = await loadOrFallback({
-    operation: "calibration_mismatches_view",
-    distinctId: `project:${project.id}`,
-    fallback: null as RankingCalibrationView | null,
-    load: () =>
-      withStatementTimeout((db) =>
-        createCalibrationService(createCalibrationQueries(db)).getRankingCalibration(
-          project.id,
-          name,
-          { since: view.range.since, until: view.range.until },
-          {
-            selection: comparisonView.selection,
-            limit: comparisonView.pageSize,
-            offset: comparisonView.offset,
-          },
-        ),
-      ),
-  });
-  if (!calibration) notFound();
-
-  const boundedView = resolveComparisonBrowserView(
-    comparisonSearch,
-    calibration.filteredComparisonCount,
+  const route = Promise.all([params, searchParams]).then(
+    ([{ projectId, name }, query]): Route => ({ projectId, name, query }),
   );
-  const basePath = `/project/${project.id}/calibration`;
-  const rangeSearch = rangeParams(project.slug, view);
-  const backHref = `${calibrationDetailPath(basePath, name)}?${rangeSearch.toString()}`;
-
   return (
     <div className="flex flex-col gap-7">
       <DetailHeader
-        back={{ label: <>Back to {name}</>, href: backHref }}
+        back={
+          <Suspense
+            fallback={
+              <DetailBackLink>
+                Back to <TextPlaceholder className="w-24" />
+              </DetailBackLink>
+            }
+          >
+            {route.then((ids) => (
+              <Back {...ids} />
+            ))}
+          </Suspense>
+        }
         eyebrow={MISMATCHES_EYEBROW}
-        title={name}
+        title={
+          <Suspense fallback={<TextPlaceholder className="w-64" />}>
+            {params.then(({ name }) => experimentNameFromPathSegment(name))}
+          </Suspense>
+        }
         summary={
-          <>
-            {calibration.mismatchCount.toLocaleString("en-US")} flagged of{" "}
-            {calibration.totalComparisonCount.toLocaleString("en-US")} comparisons
-          </>
+          <Suspense fallback={<TextPlaceholder className="w-48" />}>
+            {route.then((ids) => (
+              <Counts {...ids} />
+            ))}
+          </Suspense>
         }
         actions={
-          <DateRangeControl
-            reach="page"
-            preset={view.range.preset}
-            from={view.range.from}
-            to={view.range.to}
-            preserveLiveParams
-          />
+          <Suspense fallback={<Skeleton className="h-8 w-40" />}>
+            {route.then((ids) => (
+              <Window {...ids} />
+            ))}
+          </Suspense>
         }
       />
-
-      <ComparisonBrowser
-        key={rangeSearch.toString()}
-        initialPage={{
-          rows: calibration.comparisons,
-          total: calibration.filteredComparisonCount,
-        }}
-        initialView={boundedView}
-        projectId={project.id}
-        experimentName={name}
-        basePath={basePath}
-        rangeSearch={rangeSearch.toString()}
-      />
+      <Suspense fallback={<MismatchesSkeleton />}>
+        {route.then((ids) => (
+          <Body {...ids} />
+        ))}
+      </Suspense>
     </div>
   );
 }
 
-function rangeParams(
-  projectSlug: string,
-  view: ReturnType<typeof resolveTraceListView>,
-): URLSearchParams {
-  const search = new URLSearchParams({
-    project: projectSlug,
-    range: view.range.preset,
-  });
-  if (view.range.preset === "custom") {
-    search.set("from", view.range.from);
-    search.set("to", view.range.to);
-  }
-  return search;
+async function Back({ projectId, name, query }: Route) {
+  return (
+    <DetailBackLink href={await readMismatchesBack(projectId, name, query)}>
+      Back to {experimentNameFromPathSegment(name)}
+    </DetailBackLink>
+  );
+}
+
+async function Counts({ projectId, name, query }: Route) {
+  const { calibration } = await readMismatches(projectId, name, query);
+  return (
+    <>
+      {calibration.mismatchCount.toLocaleString("en-US")} flagged of{" "}
+      {calibration.totalComparisonCount.toLocaleString("en-US")} comparisons
+    </>
+  );
+}
+
+async function Window({ projectId, query }: Route) {
+  const scope = await readCalibrationScope(projectId, query);
+  if (!scope) return null;
+  return (
+    <DateRangeControl
+      reach="page"
+      preset={scope.view.range.preset}
+      from={scope.view.range.from}
+      to={scope.view.range.to}
+      preserveLiveParams
+    />
+  );
+}
+
+async function Body({ projectId, name, query }: Route) {
+  const read = await readMismatches(projectId, name, query);
+  const range = read.range.toString();
+  return (
+    <ComparisonBrowser
+      key={range}
+      initialPage={{
+        rows: read.calibration.comparisons,
+        total: read.calibration.filteredComparisonCount,
+      }}
+      initialView={read.boundedView}
+      projectId={read.project.id}
+      experimentName={read.name}
+      basePath={read.basePath}
+      rangeSearch={range}
+    />
+  );
 }

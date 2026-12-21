@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { failuresOf, MAX_FAILED_RUNS } from "@/lib/agents/fix-requests/card-visuals";
 import { type FixStageView, loadFixStages } from "@/lib/agents/fix-requests/view";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
@@ -88,6 +89,12 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     review,
   };
 }
+
+/**
+ * `loadFixesPage` once per request (React `cache`): the page reads it in the header's status and
+ * in the body, each in its own Suspense.
+ */
+export const readFixesPage = cache(loadFixesPage);
 
 /**
  * The panel's faces and examples: one read of the window's failed runs when a prompt edit is open,
