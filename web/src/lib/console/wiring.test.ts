@@ -166,13 +166,12 @@ test("every job that works on one project runs in the project log context", () =
 });
 
 test('the playground page is headed "Test a search", under Catalog', () => {
-  // The page and its skeleton share the title and the Catalog crumb.
+  // The page draws the title and the Catalog crumb before it reads; its skeleton draws the body.
   const page = source("app/(console)/project/[projectId]/playground/page.tsx");
   assert.match(page, /title=\{PLAYGROUND_TITLE\}/);
-  assert.match(page, /crumbs=\{catalogCrumbs\(project\.id\)\}/);
+  assert.match(page, /crumbs=\{catalogCrumbs\(\)\}/);
   const skeleton = source("components/console/playground/PlaygroundSkeleton.tsx");
   assert.match(skeleton, /export const PLAYGROUND_TITLE = "Test a search";/);
-  assert.match(skeleton, /crumbs=\{catalogCrumbs\(\)\}/);
 });
 
 test("the shell hands the edition's overlays and palette actions to the frame, which mounts the overlays after the shortcuts dialog", () => {

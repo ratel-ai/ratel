@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RunSummaryBody } from "@/components/console/traces/RunPanel";
 import { RunsView, type RunsViewProps } from "@/components/console/traces/RunsView";
 import { TraceView } from "@/components/console/traces/TraceView";
+import { tracesPage } from "@/lib/console/tests/traces-page";
 import type { OtelSpan } from "@/lib/ingest/otlp/schema";
 import { EMPTY_TRACE_AGGREGATE, EMPTY_TRACE_FACETS } from "@/lib/synthesis/traces/queries";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";
@@ -116,11 +117,20 @@ function runsProps(overrides: Partial<RunsViewProps> = {}): RunsViewProps {
 }
 
 function renderRuns(search = "", overrides: Partial<RunsViewProps> = {}): string {
+  const props = runsProps(overrides);
+  const pathname = `/project/${PROJECT}/traces/turns`;
   return renderToStaticMarkup(
     inRouter(
-      `/project/${PROJECT}/traces/turns`,
+      pathname,
       search,
-      createElement(RunsView, runsProps(overrides)),
+      tracesPage({
+        projectId: PROJECT,
+        pathname,
+        search,
+        tab: "turns",
+        timeWindow: props.timeWindow,
+        view: createElement(RunsView, props),
+      }),
     ),
   );
 }

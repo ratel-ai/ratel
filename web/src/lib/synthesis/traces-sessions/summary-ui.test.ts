@@ -8,7 +8,6 @@ import {
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { LogsView } from "@/components/console/traces/LogsView";
 import { RunsView } from "@/components/console/traces/RunsView";
 import { SpansView } from "@/components/console/traces/SpansView";
@@ -18,6 +17,7 @@ import {
   type TabSummaryState,
   TabSummaryView,
 } from "@/components/console/traces-sessions/TabSummary";
+import { tracesPage } from "@/lib/console/tests/traces-page";
 import { EMPTY_TRACE_AGGREGATE, EMPTY_TRACE_FACETS } from "@/lib/synthesis/traces/queries";
 import { runStats } from "@/lib/synthesis/traces/v2/runs";
 import { buildVolumeModel } from "@/lib/synthesis/traces/v2/volume";
@@ -123,14 +123,11 @@ function ok(tab: "sessions" | "spans" | "logs", window: TracesWindow = "7d"): Ta
   };
 }
 
-const EXPLORE = createElement(ExploreLink, { href: `/project/${PROJECT}/explore` });
-
 const VIEWS = {
   sessions: () =>
     createElement(SessionListView, {
       projectId: PROJECT,
       timeWindow: TIME_WINDOW,
-      actions: EXPLORE,
       filter: "all",
       rows: [],
       nextCursor: null,
@@ -140,7 +137,6 @@ const VIEWS = {
   turns: () =>
     createElement(RunsView, {
       projectId: PROJECT,
-      actions: EXPLORE,
       now: NOW,
       timeWindow: TIME_WINDOW,
       rows: [],
@@ -158,7 +154,6 @@ const VIEWS = {
   spans: () =>
     createElement(SpansView, {
       projectId: PROJECT,
-      actions: EXPLORE,
       now: NOW,
       timeWindow: TIME_WINDOW,
       facets: EMPTY_TRACE_FACETS,
@@ -175,7 +170,6 @@ const VIEWS = {
   logs: () =>
     createElement(LogsView, {
       projectId: PROJECT,
-      actions: EXPLORE,
       now: NOW,
       timeWindow: TIME_WINDOW,
       logs: [],
@@ -188,7 +182,20 @@ const VIEWS = {
 
 function tab(name: keyof typeof VIEWS): string {
   const path = `/project/${PROJECT}/traces${name === "sessions" ? "" : `/${name}`}`;
-  return renderToStaticMarkup(inRouter(path, "?range=7d", VIEWS[name]()));
+  return renderToStaticMarkup(
+    inRouter(
+      path,
+      "?range=7d",
+      tracesPage({
+        projectId: PROJECT,
+        pathname: path,
+        search: "?range=7d",
+        tab: name,
+        timeWindow: TIME_WINDOW,
+        view: VIEWS[name](),
+      }),
+    ),
+  );
 }
 
 test("each tab's summary has only that tab's numbers, and no time control of its own (RTL-25)", () => {

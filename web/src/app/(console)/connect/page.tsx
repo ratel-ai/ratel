@@ -1,9 +1,11 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ConnectDevicePanel } from "@/components/console/connect/ConnectDevicePanel";
 import { ConnectSkeleton } from "@/components/console/connect/ConnectSkeleton";
-import { CONNECT_PAGE_TITLE } from "@/components/console/connect/copy";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { CONNECT_PAGE_DESCRIPTION, CONNECT_PAGE_TITLE } from "@/components/console/connect/copy";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { parseProjectName } from "@/lib/console/connect/codes";
 import { readPendingDevice } from "@/lib/console/connect/console";
 import { connectConsoleDeps } from "@/lib/console/connect/wiring";
@@ -27,23 +29,37 @@ type ConnectPageProps = {
  * their terminal shows, picks a project or names a new one (prefilled with the `name` the CLI
  * suggests), and approves or denies. Off (`agentConnect`) for all of
  * the person's organizations, it is the console's not-found page.
+ *
+ * Synchronous: the page draws its header, then the request in a Suspense, so a click shows the
+ * header before any read.
  */
-export default function ConnectPage(props: ConnectPageProps) {
+export default function ConnectPage({ searchParams }: ConnectPageProps) {
   return (
-    <Suspense fallback={<ConnectSkeleton />}>
-      <ConnectPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader title={CONNECT_PAGE_TITLE} description={CONNECT_PAGE_DESCRIPTION} />
+      <Suspense fallback={<ConnectSkeleton />}>
+        {searchParams.then((params) => (
+          <ConnectPageContent params={params} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
-async function ConnectPageContent({ searchParams }: ConnectPageProps) {
+async function ConnectPageContent({
+  params,
+}: {
+  params: Awaited<ConnectPageProps["searchParams"]>;
+}) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title={CONNECT_PAGE_TITLE}>
-        Devices can be connected once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          Devices can be connected once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
   }
   const session = await getSessionContext();
@@ -52,7 +68,6 @@ async function ConnectPageContent({ searchParams }: ConnectPageProps) {
   const enabled = await organizationIdsWithFeature("agentConnect", organizations);
   if (enabled.length === 0) notFound();
 
-  const params = await searchParams;
   const code = one(params.code) ?? "";
   const [projects, device] = await Promise.all([
     listProjectsForOrganizations(enabled),

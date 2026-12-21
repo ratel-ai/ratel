@@ -11,7 +11,7 @@ import { SegmentedControl } from "@ratel/design-system/tabs";
 import { useCopyToClipboard } from "@ratel/design-system/use-copy-to-clipboard";
 import { ArrowRight, Check, Copy } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAgentPageView } from "@/components/console/agent/PageContext";
 import { SessionChatTranscript } from "@/components/console/session-chat/SessionChatView";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
@@ -19,7 +19,6 @@ import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { TracesEmpty } from "@/components/console/traces/TracesEmpty";
 import { TracesListTable } from "@/components/console/traces/TracesListTable";
 import { TracesTabLayout } from "@/components/console/traces/TracesTabLayout";
-import { TracesTimePicker } from "@/components/console/traces/TracesTimePicker";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { TraceFilterFacets } from "@/lib/synthesis/traces/trace-filters";
 import {
@@ -64,8 +63,6 @@ export type LoadSessionPanelChat = (
 
 export interface SessionListViewProps {
   projectId: string;
-  /** The header's right side: Explore. */
-  actions?: ReactNode;
   /** The tab's window (RTL-25): the list, the filters and the summary read it. */
   timeWindow: TraceTimeWindow;
   /** The latest session activity in any window, when this window is empty. */
@@ -134,10 +131,6 @@ export function SessionListView(props: SessionListViewProps) {
   );
   return (
     <TracesTabLayout
-      projectId={projectId}
-      search={search}
-      explore={props.actions}
-      timePicker={<TracesTimePicker timeWindow={props.timeWindow} onSearchChange={go} />}
       summary={<TabSummary projectId={projectId} tab="sessions" timeWindow={props.timeWindow} />}
       filters={
         <div className="contents" data-sessions-filters>

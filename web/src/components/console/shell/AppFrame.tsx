@@ -10,7 +10,7 @@ import { TextPlaceholder } from "@ratel/design-system/states";
 import { ToastProvider } from "@ratel/design-system/toast";
 import { TooltipProvider } from "@ratel/design-system/tooltip";
 import { Menu, Search } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   type ReactNode,
   Suspense,
@@ -75,6 +75,7 @@ export function AppFrame({
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const query = useSearchParams()?.toString() ?? "";
   const router = useRouter();
   const jumpArmedAt = useRef(0);
   const [jumping, startJump] = useTransition();
@@ -250,9 +251,13 @@ export function AppFrame({
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page
   // in view that an interactive message carries. Mounted around every project page; it starts
   // once the shell knows the project.
-  // The address's project, for the page headers' crumbs (`console-location.tsx`).
+  // The address's project and query, for the page headers' crumbs and tabs (`console-location.tsx`).
   return (
-    <ConsoleLocationProvider pathname={pathname} projectId={projectId}>
+    <ConsoleLocationProvider
+      pathname={pathname}
+      projectId={projectId}
+      search={query ? `?${query}` : ""}
+    >
       {projectId ? (
         <AgentPageProvider projectId={projectId}>
           <AgentAsksProvider

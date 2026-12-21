@@ -1,4 +1,3 @@
-import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { SpansView } from "@/components/console/traces/SpansView";
 import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
@@ -153,16 +152,6 @@ export async function SpansPageV2({
   return (
     <SpansView
       projectId={project.id}
-      actions={
-        // Explore reads turn filters: only the filters that mean the same there carry over.
-        <ExploreLink
-          href={exploreTracesHref(
-            project.id,
-            exploreSearch(searchFromParams(params)),
-            resolveWidgetRange(params, now),
-          )}
-        />
-      }
       now={now.toISOString()}
       timeWindow={traceTimeWindow(params, view.range, now)}
       facets={facets}
@@ -192,6 +181,23 @@ export async function SpansPageV2({
       }
     />
   );
+}
+
+/**
+ * The Spans header's right side, from the address alone (no read): the tab's window for the time
+ * range picker, and the same spans in Explore.
+ */
+export function spansHeader(projectId: string, searchParams: TraceListSearchParams, now: Date) {
+  const params: TraceListSearchParams = { ...searchParams, peek: undefined };
+  return {
+    timeWindow: traceTimeWindow(params, resolveSpanListView(params, now).range, now),
+    // Explore reads turn filters: only the filters that mean the same there carry over.
+    exploreHref: exploreTracesHref(
+      projectId,
+      exploreSearch(searchFromParams(params)),
+      resolveWidgetRange(params, now),
+    ),
+  };
 }
 
 function exploreSearch(search: string): string {

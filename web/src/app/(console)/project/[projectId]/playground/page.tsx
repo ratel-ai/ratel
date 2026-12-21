@@ -1,4 +1,4 @@
-import { Page, PageHeader } from "@ratel/design-system/page-header";
+import { Page } from "@ratel/design-system/page-header";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import {
@@ -8,6 +8,7 @@ import {
 } from "@/components/console/playground/PlaygroundSkeleton";
 import { PlaygroundWorkbench } from "@/components/console/playground/PlaygroundWorkbench";
 import { requireProjectScope } from "@/components/console/settings/project-scope";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { composition } from "@/lib/composition/ports";
 import { catalogCrumbs } from "@/lib/console/crumbs";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -57,19 +58,34 @@ type TestSearchPageProps = {
  * live catalog with the SDK's own engine, and test rewritten descriptions before saving them.
  * Arriving from an experiment carries that search's ask and both variants' recorded results in.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header, then the workbench in a Suspense, so a click shows the
+ * header before any read.
  */
-export default function TestSearchPage(props: TestSearchPageProps) {
+export default function TestSearchPage({ params, searchParams }: TestSearchPageProps) {
   return (
-    <Suspense fallback={<PlaygroundSkeleton />}>
-      <TestSearchPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={catalogCrumbs()}
+        title={PLAYGROUND_TITLE}
+        description={PLAYGROUND_DESCRIPTION}
+      />
+      <Suspense fallback={<PlaygroundSkeleton />}>
+        {Promise.all([params, searchParams]).then(([{ projectId }, query]) => (
+          <TestSearchPageContent projectId={projectId} query={query} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function TestSearchPageContent({ params, searchParams }: TestSearchPageProps) {
+async function TestSearchPageContent({
+  projectId,
+  query,
+}: {
+  projectId: string;
+  query: SearchParams;
+}) {
   if (!(await dbConfigured())) notFound();
-  const [{ projectId }, query] = await Promise.all([params, searchParams]);
   const { project } = await requireProjectScope(projectId);
 
   // Keep recorded experiment replays and description previews available by deep link.
@@ -131,38 +147,31 @@ async function TestSearchPageContent({ params, searchParams }: TestSearchPagePro
   const carriedQuery = first(query.q) ?? recordedQuery;
   const view = first(query.view);
   return (
-    <Page>
-      <PageHeader
-        crumbs={catalogCrumbs(project.id)}
-        title={PLAYGROUND_TITLE}
-        description={PLAYGROUND_DESCRIPTION}
-      />
-      <PlaygroundWorkbench
-        // Remount when the experiment changes: the workbench seeds its ask, its experiment and its
-        // auto-run on mount. Keyed on the selection only: it writes `q` itself as you search, and
-        // the refresh after a save must not restart the page.
-        key={selectionId ?? ""}
-        projectId={project.id}
-        projectSlug={project.slug}
-        bench={bench}
-        initialQuery={carriedQuery}
-        initialExpected={first(query.expect) ?? null}
-        initialView={view === "list" ? "list" : view === "compare" ? "compare" : null}
-        suggestions={suggestions}
-        embeddingsEnabled={embeddingsConfigured(composition.embeddingProvider)}
-        canSaveSearchableDescription
-        selectionContext={
-          selection && selectionId
-            ? {
-                selectionId,
-                experimentName: first(query.experiment) ?? null,
-                query: recordedQuery || carriedQuery,
-                arms,
-                exactOrder: ranking?.exactOrder ?? null,
-              }
-            : null
-        }
-      />
-    </Page>
+    <PlaygroundWorkbench
+      // Remount when the experiment changes: the workbench seeds its ask, its experiment and its
+      // auto-run on mount. Keyed on the selection only: it writes `q` itself as you search, and
+      // the refresh after a save must not restart the page.
+      key={selectionId ?? ""}
+      projectId={project.id}
+      projectSlug={project.slug}
+      bench={bench}
+      initialQuery={carriedQuery}
+      initialExpected={first(query.expect) ?? null}
+      initialView={view === "list" ? "list" : view === "compare" ? "compare" : null}
+      suggestions={suggestions}
+      embeddingsEnabled={embeddingsConfigured(composition.embeddingProvider)}
+      canSaveSearchableDescription
+      selectionContext={
+        selection && selectionId
+          ? {
+              selectionId,
+              experimentName: first(query.experiment) ?? null,
+              query: recordedQuery || carriedQuery,
+              arms,
+              exactOrder: ranking?.exactOrder ?? null,
+            }
+          : null
+      }
+    />
   );
 }

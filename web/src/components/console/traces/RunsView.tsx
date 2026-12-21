@@ -10,7 +10,6 @@ import { Callout } from "@ratel/design-system/states";
 import type { SortDirection } from "@ratel/design-system/table-model";
 import { Check, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { MiniVolume } from "@/components/console/traces-sessions/MiniVolume";
 import {
   SummaryCard,
@@ -49,7 +48,6 @@ import { fetchRunSummary } from "./run-summary-client";
 import { TraceFilterBar } from "./TraceFilterBar";
 import { TracesEmpty, type TracesEmptyKind } from "./TracesEmpty";
 import { TracesTabLayout } from "./TracesTabLayout";
-import { TracesTimePicker } from "./TracesTimePicker";
 
 /** A calibration running in this window, in plain words (DESIGN.md, Glossary: arm is "variant"). */
 export interface RunningExperiment {
@@ -60,8 +58,6 @@ export interface RunningExperiment {
 
 export interface RunsViewProps {
   projectId: string;
-  /** The header's right side: Explore. */
-  actions?: ReactNode;
   /** The request time, so relative times render the same on server and client. */
   now: string;
   timeWindow: TraceTimeWindow;
@@ -233,10 +229,6 @@ export function RunsView(props: RunsViewProps) {
 
   return (
     <TracesTabLayout
-      projectId={projectId}
-      search={search}
-      explore={props.actions}
-      timePicker={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
       notice={
         props.experiment ? (
           <Callout
