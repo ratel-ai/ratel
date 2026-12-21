@@ -80,10 +80,12 @@ export type SkipOnboardingStepState = { ok: true } | { ok: false; error: string 
 
 /**
  * Skips an onboarding step of a project, or (skipped false) brings it back. The MCP tool `onboarding_skip_step` calls the same `skipOnboardingStep`.
+ * A list skips several steps in one request, as the Overview checklist's Dismiss does: the pages
+ * are invalidated once.
  */
 export async function skipOnboardingStepAction(
   projectId: string,
-  step: string,
+  step: string | readonly string[],
   skipped: boolean,
 ): Promise<SkipOnboardingStepState> {
   if (!isDbConfigured()) return { ok: false, error: "Database not connected." };
@@ -95,13 +97,15 @@ export async function skipOnboardingStepAction(
   const ctx = await getSessionContext();
   const result = await skipOnboardingStep(scope.project.id, step, skipped !== false);
   if (result.ok) {
-    // The flow and the Overview's checklist show the step as skipped, or as one to do again.
-    revalidatePath(`/onboarding/${scope.project.id}`, "layout");
+    // The flow (each step is `?step=` on it) and the Overview's checklist show the step as
+    // skipped, or as one to do again. Literal pathnames: they are the pages' own tags.
+    revalidatePath(`/onboarding/${scope.project.id}`);
     revalidatePath(projectRoot(scope.project.id));
   }
-  if (result.ok && skipped !== false && ctx) {
+  if (!result.ok || skipped === false || !ctx) return result;
+  for (const id of typeof step === "string" ? [step] : step) {
     const properties = stepEventProperties({
-      step,
+      step: id,
       state: "skipped",
       projectCreatedAt: scope.project.createdAt ?? null,
       now: new Date(),

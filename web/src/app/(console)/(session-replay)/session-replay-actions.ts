@@ -84,14 +84,19 @@ function whatIfDeps(): WhatIfDeps {
       return { change: resolved.change, craft: context.fix.source === "craft" };
     },
     addToEvalSet: changeTaskEvalAction,
-    // Called once a new run is queued: the session pages list the project's What-if runs.
+    // Called once a new run is queued: the session page lists the project's What-if runs. The
+    // session is not known here, so the route file names every session page; with a type, Next
+    // needs the route groups in the path.
     track: async ({ externalId, projectId, organizationId, changeKind, k, method, runId }) => {
       await trackServerEvent(
         "what_if_submitted",
         { externalId, projectId, orgId: organizationId },
         { change_kind: changeKind, k, method, run_id: runId, actor: externalId },
       );
-      revalidatePath(`/project/${encodeURIComponent(projectId)}/sessions`, "layout");
+      revalidatePath(
+        "/(console)/(session-replay)/project/[projectId]/sessions/[sessionId]",
+        "page",
+      );
     },
   };
 }

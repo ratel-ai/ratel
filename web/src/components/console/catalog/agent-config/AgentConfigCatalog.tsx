@@ -192,6 +192,9 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
     }
     apply(result.data);
     // The row shows at once; the refresh clears the browser's copies of the pages that show it.
+    // This relies on `router.refresh()` dropping the whole client cache in this Next version (it
+    // bumps the segment cache and BFCache versions, not only this page's): that is what lets Back
+    // show the new status. Check it again on a Next upgrade.
     startTransition(() => router.refresh());
     // Published and archived swap back exactly; nothing returns an item to draft.
     const back: ConfigTransition | null =
@@ -216,6 +219,7 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
                 (undone) => {
                   if (undone.ok) {
                     apply(undone.data);
+                    // As after the move: the refresh drops the whole client cache.
                     startTransition(() => router.refresh());
                   }
                   toast(
