@@ -1,5 +1,6 @@
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { requestNow } from "@/lib/console/request-now";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { timed } from "@/lib/contracts/timing-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -76,7 +77,7 @@ export async function SessionListPage({
   const { project } = await requireProjectScope(projectId);
 
   const filter = parseSessionsFilter(searchParams[SESSIONS_FILTER_PARAM]);
-  const now = new Date();
+  const now = requestNow();
   // RTL-25: the tab's one window, the same interval for the list, the facets and the summary.
   const range = resolveTraceRange(searchParams, now);
   // RC-506: the property filters, matched on the per-trace rollup.

@@ -10,6 +10,7 @@ import {
   TRACES_TITLE,
   TracesActionsSkeleton,
 } from "@/components/console/traces/TracesSkeletons";
+import { requestNow } from "@/lib/console/request-now";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { legacyWindowSearch } from "@/lib/synthesis/traces/v2/time-range";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
@@ -38,7 +39,7 @@ export default function SpansPage({ params, searchParams }: SpansPageProps) {
           actions={
             <Suspense fallback={<TracesActionsSkeleton />}>
               {address.then(([{ projectId }, query]) => (
-                <TracesHeaderActions {...spansHeader(projectId, query, new Date())} />
+                <TracesHeaderActions {...spansHeader(projectId, query, requestNow())} />
               ))}
             </Suspense>
           }

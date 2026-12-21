@@ -14,6 +14,7 @@ import {
   SessionListPage,
   sessionsHeader,
 } from "@/components/console/traces-sessions/SessionListPage";
+import { requestNow } from "@/lib/console/request-now";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { legacyWindowSearch } from "@/lib/synthesis/traces/v2/time-range";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
@@ -48,7 +49,7 @@ export default function ScopedTracesPage({ params, searchParams }: ScopedTracesP
           actions={
             <Suspense fallback={<TracesActionsSkeleton />}>
               {address.then(([{ projectId }, query]) => (
-                <TracesHeaderActions {...sessionsHeader(projectId, query, new Date())} />
+                <TracesHeaderActions {...sessionsHeader(projectId, query, requestNow())} />
               ))}
             </Suspense>
           }

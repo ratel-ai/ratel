@@ -2,6 +2,7 @@ import { SpansView } from "@/components/console/traces/SpansView";
 import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { requestNow } from "@/lib/console/request-now";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
@@ -65,7 +66,7 @@ export async function SpansPageV2({
   // The project layout already guarded the id against the session.
   const project = { id: projectId };
 
-  const now = new Date();
+  const now = requestNow();
   const params: TraceListSearchParams = { ...searchParams, peek: undefined };
   // The exact dimension filters of a group's drill-down. Not part of the
   // cursor's context: the list links carry them beside it.

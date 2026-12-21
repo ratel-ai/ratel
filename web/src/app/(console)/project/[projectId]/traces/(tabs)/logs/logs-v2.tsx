@@ -1,5 +1,6 @@
 import { LogsView } from "@/components/console/traces/LogsView";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
+import { requestNow } from "@/lib/console/request-now";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { listProjectEvents } from "@/lib/synthesis/traces/events-queries";
@@ -30,7 +31,7 @@ export async function LogsPageV2({
   // The project layout already guarded the id against the session.
   const project = { id: projectId };
 
-  const now = new Date();
+  const now = requestNow();
   const params: EventListSearchParams = { ...searchParams, peek: undefined };
   const name = params.name ?? params.eventName;
   const view = resolveEventListView({ ...params, eventName: name }, now);

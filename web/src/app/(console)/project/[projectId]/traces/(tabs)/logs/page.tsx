@@ -10,6 +10,7 @@ import {
   TRACES_TITLE,
   TracesActionsSkeleton,
 } from "@/components/console/traces/TracesSkeletons";
+import { requestNow } from "@/lib/console/request-now";
 import type { EventListSearchParams } from "@/lib/synthesis/traces/events-view";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { legacyWindowSearch } from "@/lib/synthesis/traces/v2/time-range";
@@ -38,7 +39,7 @@ export default function ScopedTraceLogsPage({ params, searchParams }: ScopedTrac
           actions={
             <Suspense fallback={<TracesActionsSkeleton />}>
               {address.then(([{ projectId }, query]) => (
-                <TracesHeaderActions {...logsHeader(projectId, query, new Date())} />
+                <TracesHeaderActions {...logsHeader(projectId, query, requestNow())} />
               ))}
             </Suspense>
           }
