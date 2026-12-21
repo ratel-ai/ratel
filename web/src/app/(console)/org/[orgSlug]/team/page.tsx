@@ -1,5 +1,5 @@
 import { Page, PageBody } from "@ratel/design-system/page-header";
-import { Callout } from "@ratel/design-system/states";
+import { Callout, Skeleton } from "@ratel/design-system/states";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { LocalMembers } from "@/components/console/org/LocalMembers";
@@ -19,13 +19,23 @@ type OrganizationMembersPageProps = {
  * Who is in the organization: the edition's page where it has one (Cloud), the open-source
  * login's Members (ADR-0027) in the open-source edition, and a 404 otherwise.
  *
- * Synchronous: the page draws its header, then the members in a Suspense, so a click shows the
- * header before any read.
+ * Synchronous: the page draws its header (the edition's actions in a small Suspense), then the
+ * members in a Suspense, so a click shows the header before any read. The edition's page draws only
+ * the body.
  */
 export default function OrganizationMembersPage({ params }: OrganizationMembersPageProps) {
   return (
     <Page>
-      <ConsoleHeader title="Members" />
+      <ConsoleHeader
+        title="Members"
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-36" />}>
+            {params.then(({ orgSlug }) => (
+              <MembersActions slug={orgSlug} />
+            ))}
+          </Suspense>
+        }
+      />
       <Suspense fallback={<OrgSkeleton variant="members" body />}>
         {params.then(({ orgSlug }) => (
           <MembersBody slug={orgSlug} />
@@ -33,6 +43,11 @@ export default function OrganizationMembersPage({ params }: OrganizationMembersP
       </Suspense>
     </Page>
   );
+}
+
+async function MembersActions({ slug }: { slug: string }) {
+  const Actions = (await composition.ui?.())?.MembersPageActions;
+  return Actions ? <Actions slug={slug} /> : null;
 }
 
 async function MembersBody({ slug: orgSlug }: { slug: string }) {

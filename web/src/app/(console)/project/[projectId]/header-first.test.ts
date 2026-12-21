@@ -21,6 +21,8 @@ import * as taskSessionPage from "@/app/(console)/project/[projectId]/health/tas
 import * as flowsPage from "@/app/(console)/project/[projectId]/intents/flows/page";
 import * as mapPage from "@/app/(console)/project/[projectId]/intents/map/page";
 import * as intentsPage from "@/app/(console)/project/[projectId]/intents/page";
+import { EditionProjectSkeleton } from "@/app/(console)/project/[projectId]/models/[page]/edition-page";
+import * as editionProjectPage from "@/app/(console)/project/[projectId]/models/[page]/page";
 import * as qualityDescriptionsPage from "@/app/(console)/project/[projectId]/quality/descriptions/page";
 import * as qualityExperimentsPage from "@/app/(console)/project/[projectId]/quality/experiments/page";
 import * as qualityPage from "@/app/(console)/project/[projectId]/quality/page";
@@ -171,6 +173,21 @@ for (const [name, page, Skeleton] of HEADER_PAGES) {
     assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
   });
 }
+
+test("an edition's project page draws its header outside its Suspense, the edition's body skeleton inside", () => {
+  assert.equal("instant" in editionProjectPage, false);
+  // The edition's page draws only its body: the title, sentence and actions are the route's.
+  const tree = editionProjectPage.default(props) as ReactElement;
+  assert.equal(tree.type, PageFrame);
+  const { outside, boundaries } = walk(tree, { outside: [], boundaries: [] });
+  assert.ok(outside.some((element) => element.type === ConsoleHeader));
+  assert.ok(
+    boundaries.some(
+      (boundary) =>
+        (boundary.props as { fallback: ReactElement }).fallback.type === EditionProjectSkeleton,
+    ),
+  );
+});
 
 /** The h1 a skeleton draws, tags stripped, and whether a crumb is plain text before it. */
 function title(element: ReactElement): string {

@@ -11,6 +11,7 @@ import {
 } from "@/components/console/settings/skeleton-parts";
 
 export type OrgSkeletonVariant =
+  | "organizations"
   | "projects"
   | "members"
   | "billing"
@@ -36,6 +37,7 @@ const MCP_DESCRIPTION = (
  */
 const HEADERS: Record<HeaderVariant, { title: string; description?: ReactNode; button?: string }> =
   {
+    organizations: { title: "Organizations", button: "w-40" },
     projects: { title: "Projects", button: "w-32" },
     members: { title: "Members", button: "w-36" },
     billing: {
@@ -89,6 +91,16 @@ export function OrgSkeleton({
 
 function OrgSkeletonBody({ variant }: { variant: OrgSkeletonVariant }) {
   switch (variant) {
+    case "organizations":
+      return (
+        <SkeletonSection>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 3 }, (_, index) => (
+              <Skeleton key={index} className="h-28 rounded-xl" />
+            ))}
+          </div>
+        </SkeletonSection>
+      );
     case "projects":
       return (
         <div className="flex flex-col gap-3">

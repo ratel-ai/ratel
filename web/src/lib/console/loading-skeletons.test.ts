@@ -351,7 +351,6 @@ const HEADER_IN_SKELETON: readonly string[] = [
   "project/[projectId]/mcp-setup/page.tsx",
   "project/[projectId]/mcp/[server]/page.tsx",
   "project/[projectId]/mcp/page.tsx",
-  "project/[projectId]/models/[page]/page.tsx",
   "project/[projectId]/page.tsx",
   "project/[projectId]/playground/page.tsx",
   "project/[projectId]/quality/descriptions/page.tsx",

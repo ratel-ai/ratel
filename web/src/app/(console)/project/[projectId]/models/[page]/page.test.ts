@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isValidElement, type ReactElement, Suspense } from "react";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { composition } from "@/lib/composition";
 import type { EditionUi } from "@/lib/contracts/composition";
 import CompactionPage from "../compaction/page";
 import {
+  EditionPageActions,
+  EditionPageDescription,
+  EditionPageTitle,
   EditionProjectContent,
   EditionProjectSkeleton as EditionProjectPageLoading,
 } from "./edition-page";
@@ -20,6 +24,10 @@ function Embeddings() {
 }
 
 function ApiSkeleton() {
+  return null;
+}
+
+function DocsLink() {
   return null;
 }
 
@@ -63,11 +71,45 @@ test("compaction keeps its own route: a redirect to the context split", async ()
   );
 });
 
-test("the route renders the edition's skeleton before it reads the key", () => {
+test("the edition page's title, sentence and actions fill the header; none for an unknown key", async () => {
+  await withUi(
+    {
+      ProjectPages: {
+        embeddings: {
+          title: "Embeddings",
+          description: "Turn text into vectors.",
+          Actions: DocsLink,
+          Page: Embeddings,
+        },
+        bare: { title: "Bare", Page: Embeddings },
+      },
+    },
+    async () => {
+      assert.equal(await EditionPageTitle({ params: params("embeddings") }), "Embeddings");
+      assert.equal(
+        await EditionPageDescription({ params: params("embeddings") }),
+        "Turn text into vectors.",
+      );
+      const actions = await EditionPageActions({ params: params("embeddings") });
+      assert.ok(isValidElement(actions));
+      assert.equal(actions.type, DocsLink);
+      assert.deepEqual(actions.props, { projectId: "p1" });
+      assert.equal(await EditionPageDescription({ params: params("bare") }), null);
+      assert.equal(await EditionPageActions({ params: params("bare") }), null);
+      assert.equal(await EditionPageTitle({ params: params("constructor") }), null);
+    },
+  );
+});
+
+test("the route draws its header before it reads the key, then the edition's skeleton", () => {
   const never = new Promise<never>(() => {});
-  const tree = EditionProjectPage({ params: never }) as ReactElement<{ fallback: ReactElement }>;
-  assert.equal(tree.type, Suspense);
-  assert.equal(tree.props.fallback.type, EditionProjectPageLoading);
+  const tree = EditionProjectPage({ params: never }) as ReactElement<{
+    children: ReactElement<{ fallback?: ReactElement }>[];
+  }>;
+  const [header, body] = tree.props.children;
+  assert.equal(header?.type, ConsoleHeader);
+  assert.equal(body?.type, Suspense);
+  assert.equal(body?.props.fallback?.type, EditionProjectPageLoading);
 });
 
 test("while an edition page loads, the route shows the edition's skeleton, not the project Overview's", async () => {
