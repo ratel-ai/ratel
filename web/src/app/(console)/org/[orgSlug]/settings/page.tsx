@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { OrgGeneralSettings } from "@/components/console/org/OrgGeneralSettings";
 import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { composition } from "@/lib/composition";
 import { dbConfigured } from "@/lib/platform/db/request";
 
@@ -23,9 +23,9 @@ export default function OrganizationSettingsPage(props: OrganizationSettingsPage
 async function OrganizationSettingsPageContent({ params }: OrganizationSettingsPageProps) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         Organization settings become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
   const [{ orgSlug }, ui] = await Promise.all([params, composition.ui?.()]);

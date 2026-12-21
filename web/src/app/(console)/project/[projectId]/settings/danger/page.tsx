@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { DangerSettings } from "@/components/console/settings/DangerSettings";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 
 export const metadata = { title: "Danger zone" };
@@ -22,9 +22,9 @@ export default function ScopedProjectDangerPage(props: ScopedProjectDangerPagePr
 async function ScopedProjectDangerPageContent({ params }: ScopedProjectDangerPageProps) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         Settings become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
   const { projectId } = await params;

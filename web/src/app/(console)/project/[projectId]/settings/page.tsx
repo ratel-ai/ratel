@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { GeneralSettings } from "@/components/console/settings/GeneralSettings";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { composition } from "@/lib/composition";
 import { dbConfigured } from "@/lib/platform/db/request";
 
@@ -23,9 +23,9 @@ export default function ProjectSettingsPage(props: ProjectSettingsPageProps) {
 async function ProjectSettingsPageContent({ params }: ProjectSettingsPageProps) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         Settings become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
   const [{ projectId }, ui] = await Promise.all([params, composition.ui?.()]);

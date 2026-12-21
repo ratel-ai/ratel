@@ -1,9 +1,12 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { AlertsList } from "@/components/console/alerts/AlertsList";
+import { AlertsList, CreateAlertLink } from "@/components/console/alerts/AlertsList";
 import { AlertsListSkeleton } from "@/components/console/alerts/AlertsSkeletons";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { listAlertRules } from "@/lib/views/alerts/store";
-import { resolveAlertsPage } from "./context";
+import { ALERTS_DESCRIPTION } from "@/components/console/alerts/alerts-copy";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { alertItem, readAlerts } from "./reads";
 
 export const metadata = { title: "Alerts" };
 
@@ -12,33 +15,53 @@ type AlertsPageProps = { params: Promise<{ projectId: string }> };
 /**
  * A project's alerts and their state.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header, then the list in a Suspense, so the prefetched App
+ * Shell carries the header and a click shows it at once. Create alert shows once the page knows
+ * there are alerts (the empty list offers it itself).
  */
-export default function AlertsPage(props: AlertsPageProps) {
+export default function AlertsPage({ params }: AlertsPageProps) {
   return (
-    <Suspense fallback={<AlertsListSkeleton />}>
-      <AlertsPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title="Alerts"
+        description={ALERTS_DESCRIPTION}
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-28" />}>
+            {params.then(({ projectId }) => (
+              <CreateAlertAction projectId={projectId} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody wide>
+        <Suspense fallback={<AlertsListSkeleton />}>
+          {params.then(({ projectId }) => (
+            <AlertsBody projectId={projectId} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function AlertsPageContent({ params }: AlertsPageProps) {
-  const page = await resolveAlertsPage((await params).projectId);
-  if (!page)
+async function CreateAlertAction({ projectId }: { projectId: string }) {
+  const read = await readAlerts(projectId);
+  return read && read.rules.length > 0 ? <CreateAlertLink projectId={read.page.projectId} /> : null;
+}
+
+async function AlertsBody({ projectId }: { projectId: string }) {
+  const read = await readAlerts(projectId);
+  if (!read)
     return (
-      <DatabaseUnavailable title="Alerts">
+      <DatabaseUnavailableNotice>
         Alerts need a database. Set DATABASE_URL to connect one.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
-  const rules = await listAlertRules(page.projectId);
   return (
     <AlertsList
-      projectId={page.projectId}
+      projectId={read.page.projectId}
       now={new Date().toISOString()}
-      alerts={rules.map(({ stateChangedAt, ...rule }) => ({
-        ...rule,
-        stateChangedAt: stateChangedAt?.toISOString() ?? null,
-      }))}
+      alerts={read.rules.map(alertItem)}
     />
   );
 }

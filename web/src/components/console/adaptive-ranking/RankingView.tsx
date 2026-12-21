@@ -8,8 +8,7 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { ToolsSkillsTabs } from "@/components/console/catalog/ToolsSkillsTabs";
 import { GraphPicker } from "@/components/console/intents/GraphPicker";
-import { catalogCrumbs, type NavCrumb } from "@/lib/console/crumbs";
-import { projectRoot } from "@/lib/console/navigation";
+import { catalogCrumbs, type NavCrumb, projectCrumb } from "@/lib/console/crumbs";
 import type {
   ChecklistStep,
   CurvePoint,
@@ -31,13 +30,10 @@ export const RANKING_DESCRIPTION =
  * skeleton) the crumbs read as plain text, like every crumbs helper's.
  */
 export function adaptiveRankingCrumbs(projectId?: string): NavCrumb[] {
-  const root = projectId ? projectRoot(projectId) : null;
-  const crumb = (label: string, path: string): NavCrumb =>
-    root ? { label, href: `${root}${path}` } : { label };
   return [
     ...catalogCrumbs(projectId),
-    crumb("Tools & Skills", "/catalogs/tools"),
-    crumb("Adaptive Ranking", "/improvement/adaptive-ranking"),
+    projectCrumb("Tools & Skills", projectId, "/catalogs/tools"),
+    projectCrumb("Adaptive Ranking", projectId, "/improvement/adaptive-ranking"),
   ];
 }
 

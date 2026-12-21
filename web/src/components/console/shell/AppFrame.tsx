@@ -36,6 +36,7 @@ import {
 import { shellEntries, shellRail, shellScope } from "@/lib/console/shell-view";
 import { serializeSidebarCollapsedCookie } from "@/lib/console/sidebar-cookie";
 import { type CommandAction, CommandMenu } from "./CommandMenu";
+import { ConsoleLocationProvider } from "./console-location";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { SidebarContent } from "./Sidebar";
 import type { ShellData, ShellSession, ShellStatics, ShellSwitches } from "./types";
@@ -249,18 +250,23 @@ export function AppFrame({
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page
   // in view that an interactive message carries. Mounted around every project page; it starts
   // once the shell knows the project.
-  return projectId ? (
-    <AgentPageProvider projectId={projectId}>
-      <AgentAsksProvider
-        projectId={projectId}
-        userId={settled?.session.account?.id ?? null}
-        enabled={Boolean(shell?.scope.project)}
-      >
-        {frame}
-      </AgentAsksProvider>
-    </AgentPageProvider>
-  ) : (
-    frame
+  // The address's project, for the page headers' crumbs (`console-location.tsx`).
+  return (
+    <ConsoleLocationProvider pathname={pathname} projectId={projectId}>
+      {projectId ? (
+        <AgentPageProvider projectId={projectId}>
+          <AgentAsksProvider
+            projectId={projectId}
+            userId={settled?.session.account?.id ?? null}
+            enabled={Boolean(shell?.scope.project)}
+          >
+            {frame}
+          </AgentAsksProvider>
+        </AgentPageProvider>
+      ) : (
+        frame
+      )}
+    </ConsoleLocationProvider>
   );
 }
 

@@ -256,11 +256,10 @@ shared time-window control.
 primary action, an optional docs link. An empty widget (`home/focused/WidgetEmpty`) is still and
 never a `Skeleton`: a gray picture or an icon, why it is empty, and what fills it. A failed read is red.
 
-**Loading.** `Skeleton` for sections, `Button` with `loading` for actions. A page's skeleton draws
-the page's real header (its crumbs, title, description and tab row, the same constants the page
-uses) and a `TextPlaceholder` only where the words are data (a fix's name, a share), so the header
-holds still from the first frame to the last. A crumb without `href` reads as plain text: a
-skeleton's, before the page knows its project. A skeleton draws tabs with `TabNavSkeleton`, and a
+**Loading.** `Skeleton` for sections, `Button` with `loading` for actions. A page draws its header
+(its crumbs, title, description and tab row) before any read, and a `TextPlaceholder` only where
+the words are data (an alert's name, a fix's name), so the header holds still from the first frame
+to the last; the skeleton holds the body's place. A crumb without `href` reads as plain text. A skeleton draws tabs with `TabNavSkeleton`, and a
 tab's count that is empty or still streaming takes no gap. A clicked tab, side-nav item or rail
 link takes the selection at once, while its page loads (`link-selection.ts`, `LinkPending`);
 `aria-current` moves when the page lands.

@@ -119,6 +119,31 @@ export function organizationSettingsTabs(
   return tabs;
 }
 
+/** A section's path under its settings root ("" for General, "/api-keys"). */
+function underSettings(path: string): string | null {
+  const at = path.indexOf("/settings");
+  if (at < 0) return null;
+  const rest = path.slice(at + "/settings".length).split(/[?#]/)[0] ?? "";
+  return rest === "/" ? "" : rest;
+}
+
+/**
+ * The section the address opens, matched by its path under the settings root, so the sections may
+ * be built before the page knows its project or organization (`projectSettingsTabs("")`).
+ */
+export function currentSettingsSection(
+  sections: readonly SettingsSection[],
+  pathname: string,
+): SettingsSection | undefined {
+  const here = underSettings(pathname);
+  if (here === null) return undefined;
+  return sections.find((section) => {
+    const path = underSettings(section.href);
+    if (path === null) return false;
+    return section.exact ? here === path : here === path || here.startsWith(`${path}/`);
+  });
+}
+
 export type SearchParamsRecord = Record<string, string | readonly string[] | undefined>;
 
 /**

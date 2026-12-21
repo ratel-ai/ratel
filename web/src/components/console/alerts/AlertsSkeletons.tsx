@@ -1,7 +1,4 @@
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
-import { alertsCrumbs } from "@/lib/console/crumbs";
-import { ALERTS_DESCRIPTION, NewAlertFrame } from "./NewAlertFrame";
+import { Skeleton } from "@ratel/design-system/states";
 
 /** Keys for n placeholders that never move. */
 function slots(count: number): string[] {
@@ -9,8 +6,8 @@ function slots(count: number): string[] {
 }
 
 /**
- * The Alerts pages while they load (DESIGN.md, Loading): each page's real header, a placeholder
- * only where the alert decides the words, then the body's shape.
+ * The Alerts pages' bodies while they load (DESIGN.md, Loading): the body's shape. Each page draws
+ * its real header itself, outside its Suspense, so a skeleton never draws one.
  */
 
 function Status() {
@@ -46,44 +43,35 @@ function FormFields() {
   );
 }
 
-/** Alerts: the title and what an alert is, then the list. */
+/** Alerts' body: the list. */
 export function AlertsListSkeleton() {
   return (
-    <Page>
+    <div>
       <Status />
-      <PageHeader title="Alerts" description={ALERTS_DESCRIPTION} />
-      <PageBody wide>
-        <Rows count={6} />
-      </PageBody>
-    </Page>
+      <Rows count={6} />
+    </div>
   );
 }
 
-/** One alert: the crumb to Alerts, its name and condition waiting, then its form and history. */
+/** One alert's body: its form and its history. */
 export function AlertSkeleton() {
   return (
-    <Page>
-      <Status />
-      <PageHeader
-        crumbs={alertsCrumbs()}
-        title={<TextPlaceholder className="w-56" />}
-        description={<TextPlaceholder className="w-80" />}
-        actions={<Skeleton className="h-7 w-28" />}
-      />
-      <PageBody>
+    <>
+      <div>
+        <Status />
         <FormFields />
-        <Rows count={4} />
-      </PageBody>
-    </Page>
+      </div>
+      <Rows count={4} />
+    </>
   );
 }
 
-/** New alert: its whole header is known, the form waits on the metrics and properties. */
+/** New alert's body: the form waits on the metrics and properties. */
 export function NewAlertSkeleton() {
   return (
-    <NewAlertFrame>
+    <div>
       <Status />
       <FormFields />
-    </NewAlertFrame>
+    </div>
   );
 }
