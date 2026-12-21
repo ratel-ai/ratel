@@ -24,7 +24,6 @@ import {
   SUMMARY_HEADER_TYPE,
   SUMMARY_TITLE,
   summaryDescription,
-  summaryState,
   taskLookups,
 } from "@/components/console/health/v2/summary-model";
 import { ToolSpansBlock } from "@/components/console/health/v2/ToolSpansBlock";
@@ -51,7 +50,7 @@ import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/ra
 import type { ImportIssue } from "@/lib/views/health/import-issues";
 import { issueRows, issuesLine } from "@/lib/views/health/issue-rows";
 import { lowConfidenceCopy } from "@/lib/views/health/low-confidence-copy";
-import { type HealthPageState, stateReadiness } from "@/lib/views/health/page-state";
+import { type HealthPageState, stateReadiness, summaryState } from "@/lib/views/health/page-state";
 import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-list";
