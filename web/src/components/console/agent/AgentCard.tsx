@@ -10,11 +10,12 @@ import { ArrowLeft, ArrowRight, CalendarClock } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
+import { GitHubLogo } from "@/components/console/onboarding/flow/steps/brand-logos";
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
 import { type CardBadgeTone, cardFace, resolutionWord } from "@/lib/views/home/card-buttons";
 import { cardTopic } from "@/lib/views/home/card-topic";
-import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import type { NeedsYouCard, NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { AgentCardDetails, cardFixId, hasCardDetails } from "./AgentCardDetails";
 import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
 import { FIX_STAGE_TONE, FixCardFace } from "./FixCardFace";
@@ -45,6 +46,11 @@ import { FIX_STAGE_TONE, FixCardFace } from "./FixCardFace";
  * the page that does it, and a quiet Dismiss stands apart from it. No agent made it, so it has no
  * Copy prompt, no Reply and no time.
  */
+
+/** The mark of the service a card of Ratel's own connects, on its button. */
+const SETUP_ICON: Record<NeedsYouSetup["id"], ReactNode> = {
+  connect_github: <GitHubLogo />,
+};
 
 export type StackSize = "large" | "compact";
 
@@ -377,6 +383,7 @@ export function AgentCard({
             )}
             data-card-setup={card.setup.id}
           >
+            {SETUP_ICON[card.setup.id]}
             {card.setup.label}
           </Link>
         </footer>
