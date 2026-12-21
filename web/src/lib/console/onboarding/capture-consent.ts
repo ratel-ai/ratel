@@ -8,7 +8,7 @@
  * engines are called.
  */
 
-export type ReadSourceId = "runtime-events" | "content-capture" | "local-relay";
+export type ReadSourceId = "runtime-events" | "content-capture";
 
 export interface ReadSource {
   id: ReadSourceId;
@@ -18,8 +18,8 @@ export interface ReadSource {
   status: string;
   /** What leaves the customer's process. */
   sends: string;
-  /** What reading it lets us tell them. Null when the row lists levels instead. */
-  unlocks: string | null;
+  /** What reading it lets us tell them. */
+  unlocks: string;
 }
 
 export const READ_SOURCES: readonly ReadSource[] = [
@@ -41,18 +41,7 @@ export const READ_SOURCES: readonly ReadSource[] = [
     unlocks:
       "Which requests travel together, where detours cluster, look-alike tools your agent mixes up, and junk that crowds your result lists.",
   },
-  {
-    id: "local-relay",
-    name: "ratel-local relay",
-    status: "You pick the level",
-    sends:
-      "Running the local relay instead? Its privacy setting decides what leaves your machine. Tool details or Full content unlocks what content capture does.",
-    unlocks: null,
-  },
 ];
-
-/** The relay's privacy levels, least to most, as the relay itself names them. */
-export const RELAY_PRIVACY_LEVELS = ["Off", "Redacted", "Tool details", "Full content"] as const;
 
 export const CAPTURE_TOGGLE_LABEL = "Include content capture";
 
