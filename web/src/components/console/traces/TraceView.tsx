@@ -9,7 +9,15 @@ import { Callout } from "@ratel/design-system/states";
 import { Tabs } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useAgentHintOnOpen } from "@/components/console/agent/PageContext";
 import { tracesCrumbs } from "@/lib/console/crumbs";
 import {
@@ -58,6 +66,7 @@ import { type LifecycleRecord, TraceRanking } from "./TraceRanking";
 import { TraceRunMetrics } from "./TraceRunMetrics";
 import { TraceSessionBar } from "./TraceSessionBar";
 import { TraceTimeline } from "./TraceTimeline";
+import { traceDescription } from "./trace-description";
 import { TRACE_TAB_LABELS } from "./trace-tabs";
 
 export type TraceTab = "timeline" | "conversation" | "run" | "details" | "ranking";
@@ -89,6 +98,11 @@ export interface TraceViewProps {
   runtimeEventsRoot: string | null;
   /** Inside another page (the session replay's Trace view): no page frame, a heading row instead. */
   embedded?: boolean;
+  /**
+   * The page draws the header itself, outside its Suspense (the trace page): only the body here.
+   * The header's actions read the raw spans this view fetches through `TraceRawProvider`.
+   */
+  bodyOnly?: boolean;
   /** The session this turn is part of, and its turns (RC-472). */
   session?: TraceSession | null;
   /** The scorers' results of this trace, under its numbers. */
@@ -204,6 +218,9 @@ export function TraceView(props: TraceViewProps) {
   );
 
   const raw = useTraceRaw(props.projectId, props.traceId, props.fetchRaw !== false);
+  // The page's header shows the download once the raw spans are in.
+  const publishRaw = useContext(TraceRaw)?.publish;
+  useEffect(() => publishRaw?.(raw), [publishRaw, raw]);
   // RC-501: a wrapper step shows its nearest model call's content, and links to it.
   const descendants = useMemo(() => {
     const out = [];
@@ -248,26 +265,14 @@ export function TraceView(props: TraceViewProps) {
 
   const kindSummary = useMemo(() => summarizeKinds(rows.map((row) => stepKind(row.span))), [rows]);
 
-  const description = `Started ${formatTimestamp(props.startedAt)}${props.service ? ` in ${props.service}` : ""}`;
+  const description = traceDescription(props.startedAt, props.service);
   const actions = (
-    <>
-      <CopyButton text={props.traceId} label="Copy trace ID" />
-      {raw.state === "ready" && raw.spans.size > 0 ? (
-        <a
-          href={`${rawUrl(props.projectId, props.traceId)}?format=otlp`}
-          download
-          className={buttonVariants({ variant: "secondary", size: "sm" })}
-        >
-          Download OTLP JSON
-        </a>
-      ) : null}
-      <Link
-        href={props.compareHref}
-        className={buttonVariants({ variant: "secondary", size: "sm" })}
-      >
-        Compare
-      </Link>
-    </>
+    <TraceActions
+      projectId={props.projectId}
+      traceId={props.traceId}
+      compareHref={props.compareHref}
+      raw={raw}
+    />
   );
   const body = (
     <>
@@ -439,6 +444,15 @@ export function TraceView(props: TraceViewProps) {
       </div>
     );
   }
+  const pageBody = (
+    <PageBody wide className="gap-6">
+      {props.session ? (
+        <TraceSessionBar projectId={props.projectId} session={props.session} />
+      ) : null}
+      {body}
+    </PageBody>
+  );
+  if (props.bodyOnly) return pageBody;
   return (
     <Page>
       <PageHeader
@@ -448,14 +462,66 @@ export function TraceView(props: TraceViewProps) {
         description={description}
         actions={actions}
       />
-      <PageBody wide className="gap-6">
-        {props.session ? (
-          <TraceSessionBar projectId={props.projectId} session={props.session} />
-        ) : null}
-        {body}
-      </PageBody>
+      {pageBody}
     </Page>
   );
+}
+
+type RawResult = { state: RawState; spans: ReadonlyMap<string, RawSpanView> };
+
+/** A trace's header actions: copy its id, download its raw spans once they are in, compare it. */
+function TraceActions({
+  projectId,
+  traceId,
+  compareHref,
+  raw,
+}: {
+  projectId: string;
+  traceId: string;
+  compareHref: string;
+  raw: RawResult | null;
+}) {
+  return (
+    <>
+      <CopyButton text={traceId} label="Copy trace ID" />
+      {raw?.state === "ready" && raw.spans.size > 0 ? (
+        <a
+          href={`${rawUrl(projectId, traceId)}?format=otlp`}
+          download
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
+        >
+          Download OTLP JSON
+        </a>
+      ) : null}
+      <Link href={compareHref} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+        Compare
+      </Link>
+    </>
+  );
+}
+
+const TraceRaw = createContext<{
+  raw: RawResult | null;
+  publish: (raw: RawResult) => void;
+} | null>(null);
+
+/**
+ * Around a trace page's header and body: the body's view (`bodyOnly`) fetches the run's raw
+ * spans, and the header's actions (`TracePageActions`) read them here.
+ */
+export function TraceRawProvider({ children }: { children: ReactNode }) {
+  const [raw, publish] = useState<RawResult | null>(null);
+  const value = useMemo(() => ({ raw, publish }), [raw]);
+  return <TraceRaw value={value}>{children}</TraceRaw>;
+}
+
+/** A trace page's header actions, drawn by the page beside the body's `TraceView`. */
+export function TracePageActions(props: {
+  projectId: string;
+  traceId: string;
+  compareHref: string;
+}) {
+  return <TraceActions {...props} raw={useContext(TraceRaw)?.raw ?? null} />;
 }
 
 /**

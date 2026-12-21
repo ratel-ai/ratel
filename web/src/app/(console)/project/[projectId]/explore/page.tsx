@@ -1,10 +1,20 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
 import { TaskNamesProvider } from "@/components/console/dashboards/TaskNamesProvider";
-import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
+import {
+  ExploreActionsSkeleton,
+  ExploreSkeleton,
+} from "@/components/console/explore/ExploreSkeleton";
 import { ExploreView } from "@/components/console/explore/ExploreView";
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import {
+  HeaderActions,
+  HeaderActionsProvider,
+  HeaderActionsSlot,
+} from "@/components/console/shell/HeaderActionsSlot";
 import type { TimeWindow } from "@/components/console/traces/TracesHeader";
 import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -33,18 +43,35 @@ type ScopedExplorePageProps = {
  * logs one `explore_page_load` line: the organization, the project, the panels that failed, the
  * status and the time.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header, then the panels in a Suspense, so a click shows the
+ * header before any read. The header's actions (the time window, Add panel) act on the panels the
+ * body holds: the body draws them into the header's slot once it has loaded.
  */
-export default function ScopedExplorePage(props: ScopedExplorePageProps) {
+export default function ScopedExplorePage({ params, searchParams }: ScopedExplorePageProps) {
   return (
-    <Suspense fallback={<ExploreSkeleton />}>
-      <ScopedExplorePageContent {...props} />
-    </Suspense>
+    <Page>
+      <HeaderActionsProvider>
+        <ConsoleHeader
+          title="Explore"
+          actions={<HeaderActionsSlot fallback={<ExploreActionsSkeleton />} />}
+        />
+        <Suspense fallback={<ExploreSkeleton />}>
+          {params.then(({ projectId }) => (
+            <ExploreBody projectId={projectId} searchParams={searchParams} />
+          ))}
+        </Suspense>
+      </HeaderActionsProvider>
+    </Page>
   );
 }
 
-async function ScopedExplorePageContent({ params, searchParams }: ScopedExplorePageProps) {
-  const { projectId } = await params;
+async function ExploreBody({
+  projectId,
+  searchParams,
+}: {
+  projectId: string;
+  searchParams: Promise<TraceListSearchParams>;
+}) {
   return withProjectLogContext(projectId, () =>
     logTimed(
       "explore_page_load",
@@ -64,9 +91,13 @@ async function renderExplorePage(
     return {
       outcome: { panels: 0, database: false },
       page: (
-        <DatabaseUnavailable title="Explore">
-          Explore becomes available once setup finishes.
-        </DatabaseUnavailable>
+        <PageBody wide>
+          {/* No panels to act on: the header's slot drops its placeholder. */}
+          <HeaderActions>{null}</HeaderActions>
+          <DatabaseUnavailableNotice>
+            Explore becomes available once setup finishes.
+          </DatabaseUnavailableNotice>
+        </PageBody>
       ),
     };
   const { projectId } = page;

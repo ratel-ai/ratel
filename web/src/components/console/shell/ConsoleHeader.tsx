@@ -22,9 +22,9 @@ export function ConsoleHeader({
   /** A crumb after `crumbs` whose words are data: a small Suspense, its fallback a placeholder. */
   dataCrumb?: ReactNode;
 }) {
-  const { projectId } = useConsoleLocation();
+  const { projectId, search } = useConsoleLocation();
   const trail = [
-    ...(crumbs ? resolveCrumbs(crumbs, projectId) : []),
+    ...(crumbs ? resolveCrumbs(crumbs, projectId, search) : []),
     ...(dataCrumb ? [{ label: dataCrumb }] : []),
   ];
   return <PageHeader {...header} crumbs={trail.length > 0 ? trail : undefined} />;

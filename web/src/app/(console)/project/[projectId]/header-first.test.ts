@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { Page as PageFrame } from "@ratel/design-system/page-header";
 import { createElement, type ReactElement, type ReactNode, Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as sentimentPage from "@/app/(console)/(sentiment-gate)/project/[projectId]/traces/sentiment/page";
 import * as agentMemoryPage from "@/app/(console)/project/[projectId]/agent/memory/page";
 import * as agentChatPage from "@/app/(console)/project/[projectId]/agent/page";
 import * as agentRoutinesPage from "@/app/(console)/project/[projectId]/agent/routines/page";
@@ -49,7 +50,6 @@ import * as tracesSpansPage from "@/app/(console)/project/[projectId]/traces/(ta
 import * as tracesTurnsPage from "@/app/(console)/project/[projectId]/traces/(tabs)/turns/page";
 import * as tracePage from "@/app/(console)/project/[projectId]/traces/[traceId]/page";
 import * as comparePage from "@/app/(console)/project/[projectId]/traces/compare/page";
-import * as sentimentPage from "@/app/(console)/project/[projectId]/traces/sentiment/page";
 import * as turnPage from "@/app/(console)/project/[projectId]/traces/turns/[turnId]/page";
 import * as workflowDetailPage from "@/app/(console)/project/[projectId]/workflows/[agent]/page";
 import * as workflowsPage from "@/app/(console)/project/[projectId]/workflows/page";
@@ -93,12 +93,14 @@ import { SentimentSkeleton } from "@/components/console/sentiment/SentimentSkele
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { SessionSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
+import { TraceCompareHeader } from "@/components/console/traces/compare/TraceCompareView";
 import {
   ListSkeleton,
   RunsSkeleton,
   TraceSkeleton,
   TurnSkeleton,
 } from "@/components/console/traces/TracesSkeletons";
+import { TurnHeader } from "@/components/console/traces/TurnDetailView";
 
 /**
  * L5, the observe side of the console: each page draws its own header at once. The page is
@@ -116,14 +118,6 @@ const never = new Promise<never>(() => {});
 const props = { params: never, searchParams: never } as never;
 
 const PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
-  ["Traces, Sessions", tracesPage, RunsSkeleton],
-  ["Traces, Turns", tracesTurnsPage, RunsSkeleton],
-  ["Traces, Spans", tracesSpansPage, ListSkeleton],
-  ["Traces, Logs", tracesLogsPage, ListSkeleton],
-  ["Trace", tracePage, TraceSkeleton],
-  ["Compare traces", comparePage, TraceCompareSkeleton],
-  ["Sentiment analysis", sentimentPage, SentimentSkeleton],
-  ["Turn", turnPage, TurnSkeleton],
   ["Calibration", calibrationPage, CalibrationDetailSkeleton],
   ["Calibration mismatches", mismatchesPage, MismatchesSkeleton],
   ["Selection inspector", selectionPage, SelectionSkeleton],
@@ -134,7 +128,6 @@ const PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
   ["Hallucinations", hallucinationsPage, HallucinationsSkeleton],
   ["Task session", taskSessionPage, SessionSkeleton],
   ["Self-corrections", selfCorrectionsPage, SelfCorrectionsSkeleton],
-  ["Explore", explorePage, ExploreSkeleton],
   ["Dashboard", dashboardPage, DashboardSkeleton],
 ];
 
@@ -170,6 +163,27 @@ const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode, object?
   ["Dashboard templates", templatesPage, TemplatesSkeleton],
   ["Scorers", scorersPage, ScorersListSkeleton],
   ["Scorer", scorerPage, ScorerSkeleton],
+  ["Traces, Sessions", tracesPage, RunsSkeleton],
+  ["Traces, Turns", tracesTurnsPage, RunsSkeleton],
+  ["Traces, Spans", tracesSpansPage, ListSkeleton],
+  ["Traces, Logs", tracesLogsPage, ListSkeleton],
+  ["Trace", tracePage, TraceSkeleton],
+  ["Sentiment analysis", sentimentPage, SentimentSkeleton],
+  ["Explore", explorePage, ExploreSkeleton],
+];
+
+/**
+ * Pages whose header is still their area's older one (an eyebrow and a display title, not
+ * `ConsoleHeader`): each draws it outside its Suspense all the same, its body skeleton inside.
+ */
+const OWN_HEADER_PAGES: readonly [
+  string,
+  Page,
+  (props: never) => ReactNode,
+  (props: never) => ReactNode,
+][] = [
+  ["Compare traces", comparePage, TraceCompareHeader, TraceCompareSkeleton],
+  ["Turn", turnPage, TurnHeader, TurnSkeleton],
 ];
 
 /** The skeleton a fallback draws: itself, or the one inside a fragment beside a status line. */
@@ -245,22 +259,32 @@ test("the Agent chat draws its header row outside its Suspense, its body skeleto
   assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
 });
 
-/** The h1 a skeleton draws, tags stripped, and whether a crumb is plain text before it. */
-function title(element: ReactElement): string {
-  const html = renderToStaticMarkup(element);
-  const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? "";
-  return h1.replace(/<[^>]+>/g, "").trim();
+for (const [name, page, Header, Skeleton] of OWN_HEADER_PAGES) {
+  test(`${name} draws its own header outside its Suspense, its body skeleton inside`, () => {
+    assert.equal("instant" in page, false, "validated, not opted out of Cache Components");
+    const tree = page.default(props) as ReactElement;
+    const { outside, boundaries } = walk(tree, { outside: [], boundaries: [] });
+    assert.ok(
+      outside.some((element) => element.type === Header),
+      "the header is the page's, outside any Suspense",
+    );
+    const fallbacks = boundaries.map(
+      (boundary) => (boundary.props as { fallback: ReactElement }).fallback,
+    );
+    assert.ok(
+      fallbacks.some((fallback) => skeletonOf(fallback) === Skeleton),
+      "the body's skeleton",
+    );
+    const html = renderToStaticMarkup(createElement(Skeleton as () => ReactNode));
+    assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
+  });
 }
 
-test("the new skeletons draw their page's real title, a placeholder where it is data", () => {
-  assert.equal(title(createElement(ExploreSkeleton)), "Explore");
-  // A dashboard's and a turn's names are data: the h1 holds a placeholder.
-  for (const Skeleton of [DashboardSkeleton, TurnSkeleton]) {
-    const html = renderToStaticMarkup(createElement(Skeleton));
-    assert.match(html, /<h1[^>]*>[\s\S]*animate-pulse[\s\S]*<\/h1>/);
-  }
+test("a skeleton that still draws its header has a placeholder where the title is data", () => {
+  // A dashboard's name is data: the h1 holds a placeholder.
+  const html = renderToStaticMarkup(createElement(DashboardSkeleton));
+  assert.match(html, /<h1[^>]*>[\s\S]*animate-pulse[\s\S]*<\/h1>/);
   assert.match(renderToStaticMarkup(createElement(DashboardSkeleton)), />Dashboards</);
-  assert.match(renderToStaticMarkup(createElement(TurnSkeleton)), /Traces · Turn/);
 });
 
 const PROJECT = import.meta.dirname;

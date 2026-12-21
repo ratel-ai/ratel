@@ -12,6 +12,7 @@ import {
   insightsCrumbs,
   intentsCrumbs,
   resolveCrumbs,
+  traceListCrumbs,
   tracesCrumbs,
 } from "./crumbs";
 import { consoleNav, flattenNav } from "./navigation";
@@ -72,6 +73,22 @@ test("a crumb that already links keeps its link", () => {
   assert.deepEqual(resolveCrumbs([{ label: "Fix", href: "/x" }], P1), [
     { label: "Fix", href: "/x" },
   ]);
+});
+
+test("a crumb back to a list carries the address's query, without the page's own keys", () => {
+  const [crumb] = traceListCrumbs();
+  assert.equal(crumb?.label, "Traces");
+  assert.deepEqual(
+    resolveCrumbs(traceListCrumbs(), P1, "?range=7d&span=s1&tab=details&status=failed"),
+    [{ label: "Traces", href: `/project/${P1}/traces/turns?range=7d&status=failed` }],
+  );
+  assert.deepEqual(resolveCrumbs(traceListCrumbs(), P1, "?span=s1&peek=t1&compare=t2&project=x"), [
+    { label: "Traces", href: `/project/${P1}/traces/turns` },
+  ]);
+  assert.deepEqual(resolveCrumbs(traceListCrumbs(), P1), [
+    { label: "Traces", href: `/project/${P1}/traces/turns` },
+  ]);
+  assert.deepEqual(resolveCrumbs(traceListCrumbs(), undefined, "?range=7d"), [{ label: "Traces" }]);
 });
 
 test("the project id is encoded in a crumb's link", () => {

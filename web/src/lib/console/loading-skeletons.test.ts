@@ -92,47 +92,31 @@ test("the Catalog skeletons draw only the body: each page draws its header outsi
   }
 });
 
-test("Test a search's skeleton draws the real header, the search box and the first-run panel", () => {
+test("Test a search's skeleton draws the search box and the first-run panel under the page's header", () => {
   const html = markup(createElement(PlaygroundSkeleton));
-  assert.deepEqual(header(html), { crumbs: ["Context"], title: "Test a search" });
-  assert.match(html, /See which tools your agent finds for an ask, and why\./);
+  assert.doesNotMatch(html, /<h1|<header/, "the page draws its header");
   assert.match(html, /border-line-strong bg-raised/, "the search box's frame");
   assert.match(html, />Try</, "the suggested asks' row");
   assert.match(html, /See which tools your agent would find/, "the first-run panel");
 });
 
-test("the Traces skeletons draw the real title and tabs, the current one selected", () => {
-  const tabs = (html: string) =>
-    [...html.matchAll(/<span class="([^"]*)">(Sessions|Turns|Spans|Logs)<\/span>/g)].map(
-      (match) => `${match[2]}${match[1]?.includes("bg-selected") ? "*" : ""}`,
-    );
-  const sessions = markup(createElement(RunsSkeleton));
-  assert.equal(header(sessions).title, "Traces");
-  assert.deepEqual(tabs(sessions), ["Sessions*", "Turns", "Spans", "Logs"]);
-  assert.deepEqual(tabs(markup(createElement(RunsSkeleton, { tab: "turns" }))), [
-    "Sessions",
-    "Turns*",
-    "Spans",
-    "Logs",
-  ]);
-  assert.deepEqual(tabs(markup(createElement(ListSkeleton, { tab: "logs" }))), [
-    "Sessions",
-    "Turns",
-    "Spans",
-    "Logs*",
-  ]);
+test("the Traces skeletons draw only the body: the page draws the title, the tabs and the trace's header", () => {
+  for (const skeleton of [RunsSkeleton, ListSkeleton, TraceSkeleton]) {
+    const html = markup(createElement(skeleton));
+    assert.match(html, /role="status"/);
+    assert.doesNotMatch(html, /<h1|<header|Traces sections/, "no header, no tabs");
+  }
   const trace = markup(createElement(TraceSkeleton));
-  assert.deepEqual(header(trace).crumbs, ["Traces"]);
   assert.match(trace, />Timeline</);
-  assert.match(trace, /Started /);
+  assert.doesNotMatch(trace, /Started /, "the start is the header's");
 });
 
-test("Ship and a session draw their real headers while they load", () => {
+test("Ship draws its real header while it loads; a session's skeleton draws only the body", () => {
   const ship = markup(createElement(ShipSkeleton));
   assert.deepEqual(header(ship), { crumbs: [], title: "Shipped" });
   assert.match(ship, /What went live, and the fix each change came from\./);
   assert.match(ship, />Change<\/th>/);
-  assert.deepEqual(header(markup(createElement(SessionSkeleton))).crumbs, ["Sessions"]);
+  assert.doesNotMatch(markup(createElement(SessionSkeleton)), /<h1|<header|data-slot="breadcrumb"/);
 });
 
 /** The older detail pages' header: the back link, the eyebrow and the h1, as the skeleton draws them. */
@@ -148,16 +132,9 @@ function detailHeader(html: string): { back: string; eyebrow: string; title: str
   };
 }
 
-test("trace compare and the calibration pages draw their real header while they load, no link yet", () => {
+test("the calibration pages draw their real header while they load, no link yet; compare's skeleton is its body", () => {
   const compare = markup(createElement(TraceCompareSkeleton));
-  assert.deepEqual(detailHeader(compare), {
-    back: "All traces",
-    eyebrow: "Trace comparison",
-    title: "Compare traces",
-  });
-  assert.match(compare, />Trace A</);
-  assert.match(compare, />Trace B</);
-  assert.match(compare, /Compare trace-level telemetry across two selected runs\./);
+  assert.doesNotMatch(compare, /<h1|<header/, "the page draws its header");
   assert.deepEqual(detailHeader(markup(createElement(CalibrationDetailSkeleton))), {
     back: "All calibration experiments",
     eyebrow: "…",
@@ -311,13 +288,11 @@ const HEADER_IN_SKELETON: readonly string[] = [
   "(sandbox-gate)/project/[projectId]/sandboxes/[name]/secrets/page.tsx",
   "(sandbox-gate)/project/[projectId]/sandboxes/[name]/versions/page.tsx",
   "(sandbox-gate)/project/[projectId]/sandboxes/page.tsx",
-  "(session-replay)/project/[projectId]/sessions/[sessionId]/page.tsx",
   "(stage-spine)/project/[projectId]/ship/page.tsx",
   "(stage-spine)/project/[projectId]/tasks/[taskId]/page.tsx",
   "(stage-spine)/project/[projectId]/tasks/[taskId]/simulations/[fixId]/page.tsx",
   "(stage-spine)/project/[projectId]/tasks/[taskId]/simulations/page.tsx",
   "(stage-spine)/project/[projectId]/tasks/page.tsx",
-  "connect/page.tsx",
   "org/[orgSlug]/billing/page.tsx",
   "org/[orgSlug]/mcp/page.tsx",
   "org/[orgSlug]/page.tsx",
@@ -326,7 +301,6 @@ const HEADER_IN_SKELETON: readonly string[] = [
   "project/[projectId]/calibration/[name]/page.tsx",
   "project/[projectId]/calibration/[name]/selection/[selectionId]/page.tsx",
   "project/[projectId]/dashboards/[dashboardId]/page.tsx",
-  "project/[projectId]/explore/page.tsx",
   "project/[projectId]/health/hallucinations/page.tsx",
   "project/[projectId]/health/page.tsx",
   "project/[projectId]/health/session-issues/page.tsx",
@@ -338,20 +312,10 @@ const HEADER_IN_SKELETON: readonly string[] = [
   "project/[projectId]/improvement/fixes/page.tsx",
   "project/[projectId]/improvement/page.tsx",
   "project/[projectId]/models/[page]/page.tsx",
-  "project/[projectId]/playground/page.tsx",
   "project/[projectId]/quality/descriptions/page.tsx",
   "project/[projectId]/quality/experiments/page.tsx",
   "project/[projectId]/quality/page.tsx",
   "project/[projectId]/self-corrections/page.tsx",
-  "project/[projectId]/systems/page.tsx",
-  "project/[projectId]/traces/(tabs)/logs/page.tsx",
-  "project/[projectId]/traces/(tabs)/page.tsx",
-  "project/[projectId]/traces/(tabs)/spans/page.tsx",
-  "project/[projectId]/traces/(tabs)/turns/page.tsx",
-  "project/[projectId]/traces/[traceId]/page.tsx",
-  "project/[projectId]/traces/compare/page.tsx",
-  "project/[projectId]/traces/sentiment/page.tsx",
-  "project/[projectId]/traces/turns/[turnId]/page.tsx",
 ];
 
 test("every console page draws its header outside its Suspense, or only redirects", () => {

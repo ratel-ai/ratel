@@ -1,7 +1,17 @@
+import { Page } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
-import { RunsSkeleton } from "@/components/console/traces/TracesSkeletons";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { TraceNavigationProvider } from "@/components/console/traces/navigation";
+import { TracesHeaderActions, TracesTabs } from "@/components/console/traces/TracesHeader";
+import {
+  RunsSkeleton,
+  TRACES_HEADER_CLASS,
+  TRACES_TITLE,
+  TracesActionsSkeleton,
+} from "@/components/console/traces/TracesSkeletons";
+import { requestNow } from "@/lib/console/request-now";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
-import { RunsPageV2 } from "../runs-v2";
+import { RunsPageV2, runsHeader } from "../runs-v2";
 
 export const metadata = { title: "Turns" };
 
@@ -11,19 +21,33 @@ type TracesTurnsTabPageProps = {
 };
 
 /**
- * Traces, Turns tab (RC-503): the second tab, after Sessions. Synchronous, so the prefetched
- * App Shell carries the tab's skeleton and a click shows it at once; see `../page.tsx` for why
- * a Suspense boundary and not a route `loading.tsx`.
+ * Traces, Turns tab (RC-503): the second tab, after Sessions. Synchronous: the page draws the
+ * Traces header, then the list in its own Suspense; see `../page.tsx` for why a Suspense boundary
+ * and not a route `loading.tsx`.
  */
-export default function TracesTurnsTabPage(props: TracesTurnsTabPageProps) {
+export default function TracesTurnsTabPage({ params, searchParams }: TracesTurnsTabPageProps) {
+  const address = Promise.all([params, searchParams]);
   return (
-    <Suspense fallback={<RunsSkeleton tab="turns" />}>
-      <TracesTurnsTabPageContent {...props} />
-    </Suspense>
+    <Page>
+      <TraceNavigationProvider>
+        <ConsoleHeader
+          title={TRACES_TITLE}
+          className={TRACES_HEADER_CLASS}
+          tabs={<TracesTabs tab="turns" />}
+          actions={
+            <Suspense fallback={<TracesActionsSkeleton />}>
+              {address.then(([{ projectId }, query]) => (
+                <TracesHeaderActions {...runsHeader(projectId, query, requestNow())} />
+              ))}
+            </Suspense>
+          }
+        />
+        <Suspense fallback={<RunsSkeleton />}>
+          {address.then(([{ projectId }, query]) => (
+            <RunsPageV2 projectId={projectId} searchParams={query} />
+          ))}
+        </Suspense>
+      </TraceNavigationProvider>
+    </Page>
   );
-}
-
-async function TracesTurnsTabPageContent({ params, searchParams }: TracesTurnsTabPageProps) {
-  const { projectId } = await params;
-  return <RunsPageV2 projectId={projectId} searchParams={await searchParams} />;
 }
