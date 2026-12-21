@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
 import { sealSecret } from "@/lib/platform/secret-box";
 import { traceFilterFromSearch } from "@/lib/synthesis/traces/v2/filters";
-import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
+import { formOf } from "@/lib/views/dashboards/widget";
 import { changeDestination, type DestinationActionDeps } from "./destination-actions";
 import type { AlertNotice } from "./notifier";
 import { alertFormQuery } from "./parse-rule";
@@ -41,6 +41,7 @@ const NOTICE: AlertNotice = {
   value: 0.667,
   at: new Date("2026-11-24T10:00:00Z"),
   sentTo: [],
+  incidentId: "77777777-7777-4777-8777-777777777777",
 };
 
 type Answer = (request: IncomingMessage, response: ServerResponse) => void;
@@ -83,7 +84,7 @@ after(() => {
   server.close();
 });
 
-test("a fire and a recovery post the rule, the numbers and the link", async () => {
+test("a fire and a recovery post the rule, the numbers and the links: the incident first", async () => {
   const notifier = slack();
   assert.deepEqual(await notifier.send(NOTICE), { sentTo: [ID], error: null });
   await notifier.send({ ...NOTICE, kind: "recovery", value: 0.1 });
@@ -96,7 +97,8 @@ test("a fire and a recovery post the rule, the numbers and the link", async () =
     fire,
     ":rotating_light: Alert: *Errors &lt;!channel&gt; &amp; more* (Agent)\n" +
       "Value 66.7%. Alert when Error rate is above 50% over 5 minutes.\n" +
-      `<${tracesOf(fire)}|See the traces> · ` +
+      `<https://ratel.test/project/${PROJECT}/alerts/incidents/${NOTICE.incidentId}|Open the incident> · ` +
+      `<${tracesOf(fire)}|See the matching traces> · ` +
       `<https://ratel.test/project/${PROJECT}/alerts/rule-1|Open the alert>`,
   );
   const traces = new URL(tracesOf(fire));
@@ -116,6 +118,11 @@ test("a fire and a recovery post the rule, the numbers and the link", async () =
   );
   assert.deepEqual(traceFilterFromSearch(traces.search), { status: "failed" });
   assert.match(recovery, /^:white_check_mark: Recovered: .*\nValue 10%\./);
+  // A recovery links the incident too, then every trace of its window.
+  assert.match(
+    recovery.split("\n")[2],
+    /^<[^|]+\/alerts\/incidents\/7{8}-[^|]+\|Open the incident> · <[^|]+\|See the traces> · /,
+  );
   assert.deepEqual(traceFilterFromSearch(new URL(tracesOf(recovery)).search), {});
 });
 
@@ -126,12 +133,16 @@ test("RTL-2424: a fire of a latency rule links to the traces at or over its thre
   assert.deepEqual(traceFilterFromSearch(new URL(tracesOf(fire)).search), { minDurationMs: 2000 });
 });
 
-test("a rule with no traces link keeps only the link to the alert", () => {
-  const message = slackMessage(
-    { ...NOTICE, query: sqlWidgetQuery("select 1") },
-    { alert: "https://ratel.test/a", traces: null },
-  ).text;
-  assert.equal(message.split("\n").at(-1), "<https://ratel.test/a|Open the alert>");
+test("a message without an incident or a traces link keeps the others", () => {
+  const message = (links: { traces: string | null; incident: string | null }) =>
+    slackMessage(NOTICE, { alert: "https://ratel.test/a", ...links })
+      .text.split("\n")
+      .at(-1);
+  assert.equal(message({ traces: null, incident: null }), "<https://ratel.test/a|Open the alert>");
+  assert.equal(
+    message({ traces: null, incident: "https://ratel.test/i" }),
+    "<https://ratel.test/i|Open the incident> · <https://ratel.test/a|Open the alert>",
+  );
 });
 
 test("a name is one line of plain text in a message: no line of its own and no formatting", () => {
@@ -141,7 +152,7 @@ test("a name is one line of plain text in a message: no line of its own and no f
       ruleName: "Errors\n*Recovered* _now_ ~not~ `x`\u0000\u202E",
       projectName: "A\r\n*B*",
     },
-    { alert: "https://ratel.test/a", traces: null },
+    { alert: "https://ratel.test/a", traces: null, incident: null },
   ).text;
   const lines = message.split("\n");
   assert.equal(lines.length, 3);
@@ -433,7 +444,7 @@ function tracesOf(message: string): string {
   const link = message
     .split("\n")
     .at(-1)
-    ?.match(/^<([^|>]+)\|See the traces>/)?.[1];
+    ?.match(/<([^|>]+)\|See the (?:matching )?traces>/)?.[1];
   assert.ok(link, message);
   return link;
 }

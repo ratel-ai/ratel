@@ -34,6 +34,7 @@ import {
   alertMatchingRql,
   alertsHref,
   alertTracesHref,
+  incidentHref,
 } from "@/lib/views/alerts/links";
 import * as store from "@/lib/views/alerts/store";
 import { alertTraceCheck } from "@/lib/views/alerts/trace-check";
@@ -44,7 +45,8 @@ import {
   type AlertRule,
   MAX_PINNED_DASHBOARDS,
 } from "@/lib/views/alerts/types";
-import { getIncident, listIncidents } from "@/lib/views/incidents/store";
+import { readIncident } from "@/lib/views/incidents/page";
+import { listIncidents } from "@/lib/views/incidents/store";
 import type { AlertIncident } from "@/lib/views/incidents/types";
 import { deploymentOrigin } from "@/lib/views/slack/app";
 import { disconnectSlack, readChannels } from "@/lib/views/slack/connection-actions";
@@ -233,14 +235,20 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       domain: "improvement",
       title: "List incidents",
       description:
-        "The project's alert incidents, the open ones first, then the newest: one per fire of an alert rule, open until the rule recovers (or is deleted). Each has the rule's condition at the fire, when it opened and resolved, the value that fired and the worst value while open. get_incident reads one with its related dashboards.",
+        "The project's alert incidents, the open ones first, then the newest: one per fire of an alert rule, open until the rule recovers (or is deleted). Each has the rule's condition at the fire, when it opened and resolved, the value that fired, the worst value while open and its console page. alertId keeps one alert's. get_incident reads one as its page shows it.",
       keywords: ["incidents", "what fired", "open incidents", "alert history"],
       scope: "project",
       mutates: false,
-      params: z.object({ ...projectScoped, limit: limitParam }),
+      params: z.object({
+        ...projectScoped,
+        alertId: alertIdParam
+          .optional()
+          .describe("Only this alert's incidents, as its page lists them."),
+        limit: limitParam,
+      }),
       async execute(ctx, params) {
         const { projectId } = ctx;
-        const incidents = await listIncidents(projectId, deps.db());
+        const incidents = await listIncidents(projectId, deps.db(), { ruleId: params.alertId });
         const open = incidents.filter(({ resolvedAt }) => resolvedAt === null).length;
         const tracker = new TruncationTracker();
         return {
@@ -254,7 +262,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
           hint:
             incidents.length === 0
               ? "No incident yet: an alert that fires opens one."
-              : "get_incident reads one with its related dashboards and its traces link.",
+              : "get_incident reads one with its timeline, its traces links and its related dashboards.",
         };
       },
     }),
@@ -263,18 +271,17 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       domain: "improvement",
       title: "Get an incident",
       description:
-        "One alert incident: the rule's condition at the fire, when it opened and resolved and why, the value that fired, the worst value while open, the link to the traces of the fire when a trace filter says the rule, and the related dashboards: those pinned on the rule, then those with a widget on the rule's measure and no narrower filters. Find incident ids with list_incidents.",
+        "One alert incident, as its console page shows it: the rule's condition at the fire, its value and peak, when it opened and resolved, its timeline and its window (since, until). Links over that window: its traces, the traces that fail the rule's check (with matchingRql for run_rql), the rule's measure in Explore, and the related dashboards. Find incident ids with list_incidents.",
       keywords: ["incident", "why did it fire", "incident dashboards"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped, incidentId: incidentIdParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
-        const incident = await getIncident(projectId, params.incidentId, deps.db(), {
-          related: true,
-        });
-        if (!incident) throw notFound("incident");
-        const { related = [] } = incident;
+        const page = await readIncident(projectId, params.incidentId, { db: deps.db() });
+        if (!page) throw notFound("incident");
+        const { incident, links, related, timeline } = page;
+        const unit = unitOf(incident.query);
         return {
           data: {
             summary: `${saidIncident(incident)}. ${countOf(
@@ -285,18 +292,24 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
             incident: {
               ...listedIncident(incident),
               query: incident.query,
-              tracesHref: alertTracesHref(projectId, {
-                query: incident.query,
-                operator: incident.operator,
-                threshold: incident.threshold,
-                windowMinutes: incident.windowMinutes,
-                at: incident.openedAt,
-                kind: "fire",
-              }),
+              since: page.window.from,
+              until: page.window.to,
+              check: links.check,
+              tracesHref: links.traces,
+              tracesExploreHref: links.tracesExplore,
+              matchingTracesHref: links.matching,
+              matchingExploreHref: links.matchingExplore,
+              matchingRql: links.matchingRql,
+              exploreHref: links.explore,
             },
+            timeline: timeline.map(({ kind, at, value }) => ({
+              kind,
+              at: at.toISOString(),
+              valueText: value === null ? null : measuredText(value, unit),
+            })),
             related,
           },
-          hint: "query_monitoring reads the rule's query over any window; get_dashboard reads a related dashboard.",
+          hint: "run_rql runs matchingRql with this since and until; query_monitoring reads the rule's query over any window; get_dashboard reads a related dashboard.",
         };
       },
     }),
@@ -702,6 +715,7 @@ function listedIncident(incident: AlertIncident) {
     peakValue: incident.peakValue,
     peakValueText: measuredText(incident.peakValue, unit),
     peakAt: incident.peakAt.toISOString(),
+    href: incidentHref(incident.projectId, incident.id),
     alertHref: incident.ruleId ? alertHref(incident.projectId, incident.ruleId) : null,
   };
 }

@@ -24,6 +24,11 @@
 #   --alerts     also make an alert rule through MCP (p95 latency above 500 ms over a day), call
 #                get_alert_traces, run its RQL, wait for the rule to fire, and screenshot the alert
 #                page, its matching traces on the Traces page and in Explore (RTL-2424)
+#   --incident   also make an alert that fires (p95 latency above 500 ms over a day, a dashboard
+#                pinned), check list_incidents and get_incident, screenshot the open incident on the
+#                alert page, the incident page and its Open in Explore, then make the rule recover,
+#                print the Slack text of the fire and the recovery, and screenshot the resolved
+#                incident (RTL-2425, RTL-2426)
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
 #   VERIFY_RQL   the RQL text to run (default: traces by has_error)
 set -euo pipefail
@@ -287,19 +292,21 @@ if [[ $SANDBOX == 1 ]]; then
 fi
 
 if [[ $INCIDENT == 1 ]]; then
-  # An alert that fires on the seed opens an incident; the next drain tick evaluates it.
+  # An alert that fires on the seed opens an incident; the next drain tick evaluates it. The p95
+  # latency of a day is over 500 ms on the seed, and the rule's check keeps the traces of 500 ms or
+  # more: the incident's matching traces.
   echo "  list_dashboards {}"
   mcp_call list_dashboards '{}'
   DASHBOARD_ID=$(jq -r '.data.dashboards[0].id' "$OUT/mcp-list_dashboards.json")
   [[ $DASHBOARD_ID != null ]] || fail "list_dashboards gave no dashboard to pin"
-  echo "  change_alert create: traces above 1 over a day, pinning $(jq -r '.data.dashboards[0].name' "$OUT/mcp-list_dashboards.json")"
-  mcp_call change_alert "$(jq -nc --arg d "$DASHBOARD_ID" '{action:"create",alert:{name:"Verify: traces",
-    query:{version:1,kind:"metric",measures:[{measure:"trace_count",aggregation:"count"}]},
-    operator:"above",threshold:1,windowMinutes:1440,dashboardIds:[$d]}}')"
-  ALERT_ID=$(jq -r '.data.alertId' "$OUT/mcp-change_alert.json")
+  echo "  change_alert create: p95 latency above 500 ms over a day, pinning $(jq -r '.data.dashboards[0].name' "$OUT/mcp-list_dashboards.json")"
+  mcp_call change_alert "$(jq -nc --arg d "$DASHBOARD_ID" '{action:"create",alert:{name:"Verify: slow turns",
+    query:{version:1,kind:"metric",measures:[{measure:"latency",aggregation:"p95"}]},
+    operator:"above",threshold:500,windowMinutes:1440,dashboardIds:[$d]}}')"
+  INCIDENT_ALERT_ID=$(jq -r '.data.alertId' "$OUT/mcp-change_alert.json")
   echo "  waiting for the evaluator (one drain tick a minute)"
   for _ in $(seq 1 60); do
-    mcp_call list_incidents '{}'
+    mcp_call list_incidents "$(jq -nc --arg id "$INCIDENT_ALERT_ID" '{alertId:$id}')"
     [[ $(jq '.data.open' "$OUT/mcp-list_incidents.json") -ge 1 ]] && break
     sleep 5
   done
@@ -307,23 +314,19 @@ if [[ $INCIDENT == 1 ]]; then
   INCIDENT_ID=$(jq -r '.data.incidents[0].id' "$OUT/mcp-list_incidents.json")
   jq -r '.data.summary | "    " + .' "$OUT/mcp-list_incidents.json"
   mcp_call get_incident "$(jq -nc --arg id "$INCIDENT_ID" '{incidentId:$id}')"
+  cp "$OUT/mcp-get_incident.json" "$OUT/mcp-get_incident-open.json"
   jq -r '.data.incident | "    status \(.status), fired at \(.fireValueText), peak \(.peakValueText), opened \(.openedAt)",
-    "    traces link \(.tracesHref)"' "$OUT/mcp-get_incident.json"
-  jq -r '.data.related[] | "    related dashboard: \(.name) (\(.reason))"' "$OUT/mcp-get_incident.json"
+    "    window \(.since) to \(.until)", "    page     \(.href)", "    matching \(.matchingTracesHref)",
+    "    explore  \(.exploreHref)"' "$OUT/mcp-get_incident.json"
+  jq -r '.data.timeline[] | "    timeline: \(.kind) at \(.at) \(.valueText // "")"' "$OUT/mcp-get_incident.json"
+  jq -r '.data.related[] | "    related dashboard: \(.name) (\(.reason)): \(.href)"' "$OUT/mcp-get_incident.json"
   [[ $(jq -r '.data.related[0].id' "$OUT/mcp-get_incident.json") == "$DASHBOARD_ID" ]] ||
     fail "get_incident does not show the pinned dashboard first"
-  ok "an alert that fires opens an incident"
-  echo "  change_alert update: threshold 1000000, so the rule recovers"
-  mcp_call change_alert "$(jq -nc --arg id "$ALERT_ID" '{action:"update",alertId:$id,alert:{threshold:1000000}}')"
-  for _ in $(seq 1 60); do
-    mcp_call get_incident "$(jq -nc --arg id "$INCIDENT_ID" '{incidentId:$id}')"
-    [[ $(jq -r '.data.incident.status' "$OUT/mcp-get_incident.json") == Resolved ]] && break
-    sleep 5
-  done
-  jq -r '.data.incident | "    status \(.status) (\(.resolution)), resolved \(.resolvedAt)"' "$OUT/mcp-get_incident.json"
-  [[ $(jq -r '.data.incident.resolution' "$OUT/mcp-get_incident.json") == recovered ]] ||
-    fail "the recovery did not resolve the incident"
-  ok "its recovery resolves it"
+  [[ $(jq -r '.data.incident.matchingTracesHref' "$OUT/mcp-get_incident.json") == *minDurationMs=500* ]] ||
+    fail "get_incident: the matching traces do not keep the traces of 500 ms or more"
+  [[ $(jq -r '.data.related[0].href' "$OUT/mcp-get_incident.json") == *range=exact* ]] ||
+    fail "get_incident: a related dashboard does not open on the incident's window"
+  ok "an alert that fires opens an incident, with its page, its links and its pinned dashboard first"
 fi
 
 if [[ $ALERTS == 1 ]]; then
@@ -424,6 +427,34 @@ if [[ $ALERTS == 1 ]]; then
   ok "Explore with the matching traces -> $OUT/alert-explore.png"
 fi
 
+if [[ $INCIDENT == 1 ]]; then
+  # RTL-2426: the open incident on the alert page, its page, and the rule's measure in Explore. The
+  # click path is recorded when ffmpeg is there (`incident-click-path.mp4`).
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/alerts/$INCIDENT_ALERT_ID" >/dev/null || fail "open the alert"
+  RECORDING=0
+  command -v ffmpeg >/dev/null && ab record start "$OUT/incident-click-path.mp4" --cursor >/dev/null 2>&1 && RECORDING=1
+  ab wait --text "Incident open since" >/dev/null || fail "the alert page shows no open incident"
+  ab wait --load networkidle >/dev/null || true
+  ab screenshot "$OUT/incident-alert-banner.png" >/dev/null || fail "alert banner screenshot"
+  ab screenshot --full "$OUT/incident-alert-page.png" >/dev/null || fail "alert page screenshot"
+  ok "the alert page shows its open incident -> $OUT/incident-alert-banner.png"
+  ab find first 'main a[href*="/alerts/incidents/"]' click >/dev/null || fail "click Open the incident"
+  ab wait --fn 'location.pathname.includes("/alerts/incidents/")' >/dev/null || fail "Open the incident opens no incident"
+  ab wait --text "Related dashboards" >/dev/null || fail "the incident page shows no related dashboards"
+  ab wait 'main [role="listbox"]' >/dev/null || fail "the incident page shows no chart"
+  ab wait --load networkidle >/dev/null || true
+  ab screenshot "$OUT/incident-page.png" >/dev/null || fail "incident screenshot"
+  ab screenshot --full "$OUT/incident-page-full.png" >/dev/null || fail "incident screenshot"
+  ok "the incident page -> $OUT/incident-page.png"
+  ab find first 'header a[href*="/explore"]' click >/dev/null || fail "click Open in Explore"
+  ab wait --fn 'location.pathname.endsWith("/explore")' >/dev/null || fail "Open in Explore opens no Explore"
+  ab wait --text "Verify: slow turns" >/dev/null || fail "Explore shows no panel of the rule"
+  ab wait --load networkidle >/dev/null || true
+  ab screenshot "$OUT/incident-explore.png" >/dev/null || fail "Explore screenshot"
+  [[ $RECORDING == 1 ]] && { ab record stop >/dev/null || fail "stop the recording"; }
+  ok "Open in Explore: the rule's measure over the incident's window -> $OUT/incident-explore.png"
+fi
+
 if [[ $SANDBOX == 1 ]]; then
   # The Playground names each version by its branch and pull request number, then its commit.
   ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/sandboxes/$SANDBOX_NAME" >/dev/null ||
@@ -484,6 +515,43 @@ if [[ $SANDBOX == 1 ]]; then
 fi
 else
   step 7/8 "Browser: skipped (--no-browser)"
+fi
+
+if [[ $INCIDENT == 1 ]]; then
+  # The recovery resolves the incident; the Slack text of the fire and of the recovery links it.
+  echo "  change_alert update: threshold 1000000, so the rule recovers"
+  mcp_call change_alert "$(jq -nc --arg id "$INCIDENT_ALERT_ID" '{action:"update",alertId:$id,alert:{threshold:1000000}}')"
+  for _ in $(seq 1 60); do
+    mcp_call get_incident "$(jq -nc --arg id "$INCIDENT_ID" '{incidentId:$id}')"
+    [[ $(jq -r '.data.incident.status' "$OUT/mcp-get_incident.json") == Resolved ]] && break
+    sleep 5
+  done
+  jq -r '.data.incident | "    status \(.status) (\(.resolution)), resolved \(.resolvedAt)"' "$OUT/mcp-get_incident.json"
+  jq -r '.data.timeline[] | "    timeline: \(.kind) at \(.at) \(.valueText // "")"' "$OUT/mcp-get_incident.json"
+  [[ $(jq -r '.data.incident.resolution' "$OUT/mcp-get_incident.json") == recovered ]] ||
+    fail "the recovery did not resolve the incident"
+  ok "its recovery resolves it"
+  # The app's drain may claim a message first: then the next try sets both pending again.
+  for _ in 1 2 3; do
+    psql_at "update alert_events set delivery = 'pending', attempts = 0, claimed_at = null
+      where rule_id = '$INCIDENT_ALERT_ID' and notice is not null" >/dev/null
+    (cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/slack-text.mts" "$INCIDENT_ALERT_ID" "http://localhost:$WEB_PORT") \
+      >"$OUT/slack-text.txt" 2>>"$OUT/slack-text.log" || fail "slack text (see $OUT/slack-text.log)"
+    [[ $(grep -c "|Open the incident>" "$OUT/slack-text.txt") -eq 2 ]] && break
+    sleep 2
+  done
+  sed 's/^/    /' "$OUT/slack-text.txt"
+  [[ $(grep -c "alerts/incidents/$INCIDENT_ID|Open the incident" "$OUT/slack-text.txt") -eq 2 ]] ||
+    fail "the fire and the recovery messages do not both link the incident"
+  grep -q "|See the matching traces>" "$OUT/slack-text.txt" || fail "the fire message does not link its matching traces"
+  ok "the Slack fire and recovery messages link the incident first -> $OUT/slack-text.txt"
+  if [[ $BROWSER == 1 ]]; then
+    ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/alerts/incidents/$INCIDENT_ID" >/dev/null || fail "open the incident"
+    ab wait --text "Recovered" >/dev/null || fail "the incident page shows no recovery"
+    ab wait --load networkidle >/dev/null || true
+    ab screenshot "$OUT/incident-page-resolved.png" >/dev/null || fail "resolved incident screenshot"
+    ok "the resolved incident -> $OUT/incident-page-resolved.png"
+  fi
 fi
 
 # ---- 8. the trace data is in ClickHouse alone -------------------------------------------------

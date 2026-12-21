@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { storedQuery } from "@/lib/views/alerts/parse-rule";
-import { alertRuleDashboards } from "@/lib/views/alerts/schema";
+import { alertEvents, alertRuleDashboards, alertRules } from "@/lib/views/alerts/schema";
 import type { AlertOperator, AlertWindow } from "@/lib/views/alerts/types";
 import { relatedDashboards } from "@/lib/views/incidents/related";
 import { type AlertIncidentRow, alertIncidents } from "@/lib/views/incidents/schema";
@@ -12,25 +12,33 @@ import {
   MAX_INCIDENTS_LISTED,
   type RelatedDashboard,
 } from "@/lib/views/incidents/types";
+import type { IncidentEvent } from "@/lib/views/incidents/view";
 
 export type IncidentsDb = Pick<
   ReturnType<typeof getDb>,
   "select" | "insert" | "update" | "delete" | "execute"
 >;
 
+/** The state changes an incident's timeline reads at most: a rule flapping to no data and back. */
+const MAX_INCIDENT_EVENTS = 200;
 /** Rows one prune deletes at most, so a long backlog never makes one long statement. */
 const PRUNE_LIMIT = 5_000;
 
-/** The project's incidents: the open ones first, then the newest. */
+/** The project's incidents, or one rule's: the open ones first, then the newest. */
 export async function listIncidents(
   projectId: string,
   db: Pick<IncidentsDb, "select"> = getDb(),
-  limit: number = MAX_INCIDENTS_LISTED,
+  { limit = MAX_INCIDENTS_LISTED, ruleId }: { limit?: number; ruleId?: string } = {},
 ): Promise<AlertIncident[]> {
   const rows = await db
     .select()
     .from(alertIncidents)
-    .where(eq(alertIncidents.projectId, projectId))
+    .where(
+      and(
+        eq(alertIncidents.projectId, projectId),
+        ruleId === undefined ? undefined : eq(alertIncidents.ruleId, ruleId),
+      ),
+    )
     .orderBy(
       sql`${alertIncidents.resolvedAt} is null desc`,
       desc(alertIncidents.openedAt),
@@ -69,6 +77,37 @@ export async function getIncident(
       db,
     ),
   };
+}
+
+/**
+ * The rule's state changes from the incident's fire to its resolution (or now), oldest first, at
+ * most `MAX_INCIDENT_EVENTS`. None once the rule is deleted: its history goes with it.
+ */
+export async function incidentEvents(
+  incident: Pick<AlertIncident, "projectId" | "ruleId" | "openedAt" | "resolvedAt">,
+  db: Pick<IncidentsDb, "select"> = getDb(),
+): Promise<IncidentEvent[]> {
+  if (!incident.ruleId) return [];
+  return db
+    .select({
+      at: alertEvents.at,
+      fromState: alertEvents.fromState,
+      toState: alertEvents.toState,
+      value: alertEvents.value,
+      notice: alertEvents.notice,
+    })
+    .from(alertEvents)
+    .innerJoin(alertRules, eq(alertRules.id, alertEvents.ruleId))
+    .where(
+      and(
+        eq(alertRules.projectId, incident.projectId),
+        eq(alertEvents.ruleId, incident.ruleId),
+        gte(alertEvents.at, incident.openedAt),
+        incident.resolvedAt ? lte(alertEvents.at, incident.resolvedAt) : undefined,
+      ),
+    )
+    .orderBy(asc(alertEvents.at), asc(alertEvents.id))
+    .limit(MAX_INCIDENT_EVENTS);
 }
 
 /** What a fire tells of its rule. */

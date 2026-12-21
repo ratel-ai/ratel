@@ -27,6 +27,7 @@ import type { AlertDraft } from "@/lib/views/alerts/types";
 import { formQuery } from "@/lib/views/dashboards/metric-rql";
 import { createDashboard } from "@/lib/views/dashboards/store";
 import { formOf } from "@/lib/views/dashboards/widget";
+import { loadIncidentChart, loadIncidentMatches, readIncident } from "@/lib/views/incidents/page";
 import { incidentsPruneStep } from "@/lib/views/incidents/register";
 import { getIncident, listIncidents, pruneIncidents } from "@/lib/views/incidents/store";
 
@@ -149,6 +150,34 @@ test("a fire opens one incident with the condition of the fire; the peak follows
     ["feature.alerts.incident_opened", "feature.alerts.incident_resolved"],
   );
 
+  // Its page: what fired, when it peaked, the silence and the recovery, over its window.
+  const page = await readIncident(PROJECT, opened.id, { db, now });
+  assert.ok(page);
+  const minute = (m: number) => new Date(START.getTime() + m * 60_000);
+  assert.deepEqual(
+    page.timeline.map(({ kind, at, value }) => [kind, at, value === null ? null : round(value)]),
+    [
+      ["fire", minute(1), 67],
+      ["peak", minute(2), 86],
+      ["no_data", minute(8), null],
+      ["recovery", minute(9), 0],
+    ],
+  );
+  assert.deepEqual(page.window, {
+    preset: "exact",
+    from: minute(-9).toISOString(),
+    to: minute(9).toISOString(),
+  });
+  assert.equal(page.links.alert, `/project/${PROJECT}/alerts/${id}`);
+  assert.equal(page.links.check, "Failed traces");
+  assert.equal(await readIncident(OTHER, opened.id, { db, now }), null);
+  // Its matching traces are the failed ones of its window; its chart is the error rate by the hour.
+  const matches = await loadIncidentMatches(page);
+  assert.equal(matches?.rows.length, 6);
+  const chart = await loadIncidentChart(page.incident, now);
+  assert.equal(chart?.result.bucket, "hour");
+  assert.ok(chart?.result.series[0].values.some((value) => (value ?? 0) > 0.5));
+
   // The next fire is a new incident, listed first while it is open.
   later(6);
   await traces(0, 3);
@@ -160,6 +189,9 @@ test("a fire opens one incident with the condition of the fire; the peak follows
   );
   assert.deepEqual(await listIncidents(OTHER, db), []);
   assert.equal(await getIncident(OTHER, opened.id, db), null);
+  // The alert page lists its rule's incidents only.
+  assert.equal((await listIncidents(PROJECT, db, { ruleId: id })).length, 2);
+  assert.deepEqual(await listIncidents(PROJECT, db, { ruleId: OTHER }), []);
 });
 
 test("after an edit of its query, operator or window, the rule's values no longer move the peak", async () => {
