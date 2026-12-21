@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { sealSecret } from "@/lib/platform/secret-box";
-import { slackCaller } from "./api";
-import { SLACK_BOT_SCOPES, SLACK_DM_SCOPES } from "./app";
+import { slackCaller, slackUploader } from "./api";
+import { SLACK_BOT_SCOPES, SLACK_DM_SCOPES, SLACK_FILE_SCOPES } from "./app";
 import {
   channelAccess,
   directMessageTarget,
@@ -12,6 +12,7 @@ import {
   postToUser,
   type SlackWorkspaceDeps,
   updateMessage,
+  uploadToChannel,
 } from "./channels";
 import { disconnectSlack } from "./connection-actions";
 import { isChannelError, isLostConnection, slackErrorText } from "./errors";
@@ -29,10 +30,16 @@ const CONNECTION: SealedSlackConnection = {
   teamName: "Acme",
   lost: false,
   sealedToken: sealSecret(TOKEN, `slack_connections:${ORG}`, KEY),
-  scopes: [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES],
+  scopes: [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES, ...SLACK_FILE_SCOPES],
 };
 const EMAIL = "ana@acme.example";
 const TARGET = { organizationId: ORG, teamId: "T1", channelId: "C0000001" };
+const FILE = {
+  filename: "alert.png",
+  bytes: new Uint8Array([1, 2, 3, 4]),
+  title: "Error rate",
+  altText: "A chart",
+};
 const INVITE = "This app is not in the channel: invite it with /invite.";
 
 let slack: Awaited<ReturnType<typeof fakeSlack>>;
@@ -43,6 +50,8 @@ before(async () => {
 });
 beforeEach(() => {
   slack.received = [];
+  slack.uploads = [];
+  slack.uploadStatus = 200;
   lost = 0;
 });
 after(() => slack.close());
@@ -300,6 +309,105 @@ test("only an admin disconnects", async () => {
   assert.deepEqual(calls, [`revoke ${ORG}`, `remove ${ORG}`]);
 });
 
+test("a file goes to the channel by Slack's upload flow: an upload URL, the bytes, then the share", async () => {
+  slack.answer = uploadAnswers({ is_member: true });
+  assert.deepEqual(await uploadToChannel(TARGET, FILE, deps()), { ok: true });
+  assert.deepEqual(
+    slack.received.map(({ path, authorization, params }) => [path, authorization, params]),
+    [
+      ["/api/conversations.info", `Bearer ${TOKEN}`, { channel: "C0000001" }],
+      [
+        "/api/files.getUploadURLExternal",
+        `Bearer ${TOKEN}`,
+        { filename: "alert.png", length: "4", alt_txt: "A chart" },
+      ],
+      [
+        "/api/files.completeUploadExternal",
+        `Bearer ${TOKEN}`,
+        {
+          files: JSON.stringify([{ id: "F0000001", title: "Error rate" }]),
+          channel_id: "C0000001",
+        },
+      ],
+    ],
+  );
+  // The upload URL is the permission: the token never goes there.
+  assert.deepEqual(slack.uploads, [
+    { path: "/upload/v1/abc", authorization: "", type: "image/png", bytes: [1, 2, 3, 4] },
+  ]);
+});
+
+test("a file: the app joins a public channel it is not in; a private one, or no channels:join, gets nothing", async () => {
+  slack.answer = uploadAnswers({ is_member: false, is_private: false });
+  assert.deepEqual(await uploadToChannel(TARGET, FILE, deps()), { ok: true });
+  assert.deepEqual(slack.received.map(({ path }) => path).slice(0, 2), [
+    "/api/conversations.info",
+    "/api/conversations.join",
+  ]);
+  assert.equal(slack.uploads.length, 1);
+  slack.received = [];
+  slack.uploads = [];
+  const noJoin = {
+    ...deps(),
+    connection: async () => ({ ...CONNECTION, scopes: [...SLACK_BOT_SCOPES, "files:write"] }),
+  };
+  assert.deepEqual(await uploadToChannel(TARGET, FILE, noJoin), {
+    ok: false,
+    code: "not_in_channel",
+  });
+  slack.answer = uploadAnswers({ is_member: false, is_private: true });
+  assert.deepEqual(await uploadToChannel(TARGET, FILE, deps()), {
+    ok: false,
+    code: "not_in_channel",
+  });
+  assert.deepEqual(
+    slack.received.map(({ path }) => path),
+    ["/api/conversations.info", "/api/conversations.info"],
+  );
+  assert.deepEqual(slack.uploads, []);
+});
+
+test("a file: missing_scope without files:write; a failed upload shares nothing", async () => {
+  const without = (scopes: string[] | null) => ({
+    ...deps(),
+    connection: async () => ({ ...CONNECTION, scopes }),
+  });
+  assert.deepEqual(await uploadToChannel(TARGET, FILE, without([...SLACK_BOT_SCOPES])), {
+    ok: false,
+    code: "missing_scope",
+  });
+  assert.deepEqual(await uploadToChannel(TARGET, FILE, without(null)), {
+    ok: false,
+    code: "missing_scope",
+  });
+  assert.deepEqual(slack.received, []);
+  slack.answer = uploadAnswers({ is_member: true }, { ok: false, error: "missing_scope" });
+  assert.deepEqual(await uploadToChannel(TARGET, FILE, deps()), {
+    ok: false,
+    code: "missing_scope",
+  });
+  slack.answer = uploadAnswers({ is_member: true });
+  slack.uploadStatus = 500;
+  assert.deepEqual(await uploadToChannel(TARGET, FILE, deps()), {
+    ok: false,
+    code: "upload_failed",
+  });
+  slack.answer = uploadAnswers(
+    { is_member: true },
+    { ok: true, upload_url: "file:///etc/passwd", file_id: "F0000001" },
+  );
+  assert.deepEqual(await uploadToChannel(TARGET, FILE, deps()), {
+    ok: false,
+    code: "bad_answer",
+  });
+  assert.equal(slack.uploads.length, 1);
+  assert.deepEqual(
+    slack.received.map(({ path }) => path).filter((path) => path !== "/api/conversations.info"),
+    Array(3).fill("/api/files.getUploadURLExternal"),
+  );
+  assert.equal(lost, 0);
+});
+
 test("the page tells only an outcome this module knows", () => {
   assert.deepEqual(installNotice({ slack: "connected" }), {
     ok: true,
@@ -317,6 +425,20 @@ test("the page tells only an outcome this module knows", () => {
     assert.equal(installNotice({ slack: slackValue }), null);
 });
 
+/** Slack's answers of the upload flow, for a channel as `conversations.info` shows it. */
+function uploadAnswers(
+  channel: Record<string, boolean>,
+  uploadUrl: unknown = { ok: true, upload_url: `${slack.url}/upload/v1/abc`, file_id: "F0000001" },
+): typeof slack.answer {
+  return ({ path }, response) => {
+    const answers: Record<string, unknown> = {
+      "/api/conversations.info": { ok: true, channel: { id: "C0000001", ...channel } },
+      "/api/files.getUploadURLExternal": uploadUrl,
+    };
+    response.end(JSON.stringify(answers[path] ?? { ok: true, files: [{ id: "F0000001" }] }));
+  };
+}
+
 function deps(): SlackWorkspaceDeps {
   return {
     connection: async () => CONNECTION,
@@ -324,6 +446,7 @@ function deps(): SlackWorkspaceDeps {
       lost += 1;
     },
     call: slackCaller(slack.url, 2_000),
+    upload: slackUploader(slack.url, 2_000),
     key: KEY,
   };
 }

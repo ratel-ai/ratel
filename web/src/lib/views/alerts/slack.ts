@@ -1,3 +1,5 @@
+import { getLogger } from "@/lib/platform/logger";
+import { type AlertChartImage, alertChartImage } from "@/lib/views/alerts/chart";
 import {
   recordAccess,
   type SealedChannel,
@@ -10,7 +12,11 @@ import type { AlertNotice, AlertNotifier } from "@/lib/views/alerts/notifier";
 import { slackNoticeMessage } from "@/lib/views/alerts/slack-message";
 import { type PostResult, type PostWebhook, postWebhook } from "@/lib/views/alerts/webhook-post";
 import { deploymentOrigin } from "@/lib/views/slack/app";
-import { postToChannel, type SlackWorkspaceDeps } from "@/lib/views/slack/channels";
+import {
+  postToChannel,
+  type SlackWorkspaceDeps,
+  uploadToChannel,
+} from "@/lib/views/slack/channels";
 import { isChannelError, slackErrorText } from "@/lib/views/slack/errors";
 import { slackWorkspace } from "@/lib/views/slack/workspace";
 
@@ -18,7 +24,16 @@ export interface SlackDeps extends PostDeps {
   destinationsOf(ruleId: string): Promise<SealedDestination[]>;
   /** This deployment's origin, for the link. */
   baseUrl: string;
+  /** The chart of a fired rule of the form, or null. */
+  chart(notice: AlertNotice): Promise<AlertChartImage | null>;
+  /** The longest wait for a chart's upload, after its text: `CHART_UPLOAD_MS` by default. */
+  chartUploadMs?: number;
 }
+
+/** A chart's upload holds the delivery this long at most, for each channel. */
+const CHART_UPLOAD_MS = 6_000;
+
+const logger = getLogger("alerts/slack");
 
 /** How a message leaves: by webhook, or by the organization's Slack app. */
 export interface PostDeps {
@@ -30,7 +45,11 @@ export interface PostDeps {
   key?: string;
 }
 
-/** The notifier that posts to the Slack destinations of the rule, each on its own. */
+/**
+ * The notifier that posts to the Slack destinations of the rule, each on its own. A channel of the
+ * app gets the text first; the chart of a fire is its follow-up, which the delivery runs after it
+ * kept `sentTo`. A retry skips a channel that has the text, so it never repeats either.
+ */
 export function slackNotifier(deps?: SlackDeps): AlertNotifier {
   return {
     async send(notice: AlertNotice) {
@@ -39,15 +58,37 @@ export function slackNotifier(deps?: SlackDeps): AlertNotifier {
       const message = slackNoticeMessage(notice, all.baseUrl);
       const sentTo = [...notice.sentTo];
       const errors: string[] = [];
+      const charted: SealedChannel[] = [];
+      const pending = destinations.filter(({ id }) => !notice.sentTo.includes(id));
+      // Read beside the texts, once for every channel; a webhook takes no file.
+      const chart =
+        notice.kind === "fire" && pending.some(({ kind }) => kind === "slack_channel")
+          ? all.chart(notice).catch(() => null)
+          : Promise.resolve(null);
       await Promise.all(
-        destinations.map(async (destination) => {
-          if (notice.sentTo.includes(destination.id)) return;
+        pending.map(async (destination) => {
           const result = await postTo(destination, message, all);
-          if (result.ok) sentTo.push(destination.id);
-          else errors.push(`${destination.name}: ${result.error}`);
+          if (!result.ok) {
+            errors.push(`${destination.name}: ${result.error}`);
+            return;
+          }
+          sentTo.push(destination.id);
+          if (destination.kind === "slack_channel") charted.push(destination);
         }),
       );
-      return { sentTo, error: errors.length > 0 ? errors.join(" ") : null };
+      const error = errors.length > 0 ? errors.join(" ") : null;
+      if (charted.length === 0) return { sentTo, error };
+      // After the delivery kept `sentTo`: the chart never repeats the text.
+      const followUp = async () => {
+        const image = await chart;
+        if (!image) return;
+        await Promise.all(
+          charted.map((destination) =>
+            postChart(destination, image, notice, all, all.chartUploadMs),
+          ),
+        );
+      };
+      return { sentTo, error, followUp };
     },
   };
 }
@@ -61,6 +102,41 @@ export async function postTo(
   return destination.kind === "webhook"
     ? postToWebhook(destination, message, deps)
     : postByApp(destination, message, deps);
+}
+
+/**
+ * The chart after its text, at best: a failure is logged and the message stays sent. A channel's
+ * `access_error` stays the text's: the text arrived.
+ */
+async function postChart(
+  destination: SealedChannel,
+  image: AlertChartImage,
+  notice: AlertNotice,
+  deps: PostDeps,
+  timeoutMs: number = CHART_UPLOAD_MS,
+): Promise<void> {
+  const { png, filename, title, altText } = image;
+  const file = { bytes: png, filename, title, altText };
+  let timer: NodeJS.Timeout | undefined;
+  let code: string | null;
+  try {
+    const result = await Promise.race([
+      uploadToChannel(destination, file, deps.workspace),
+      new Promise<{ ok: false; code: string }>((resolve) => {
+        timer = setTimeout(() => resolve({ ok: false, code: "timeout" }), timeoutMs);
+      }),
+    ]);
+    code = result.ok ? null : result.code;
+  } catch (error) {
+    code = error instanceof Error ? error.name : "unknown";
+  } finally {
+    clearTimeout(timer);
+  }
+  if (code !== null)
+    logger.warn(
+      { rule_id: notice.ruleId, destination_id: destination.id, code },
+      "alert chart not posted",
+    );
 }
 
 async function postByApp(
@@ -116,5 +192,6 @@ function defaultDeps(): SlackDeps {
     ...defaultPost(),
     destinationsOf: (ruleId) => sealedDestinationsOfRule(ruleId),
     baseUrl: deploymentOrigin(),
+    chart: (notice) => alertChartImage(notice),
   };
 }

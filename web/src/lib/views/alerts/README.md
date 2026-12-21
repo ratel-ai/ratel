@@ -20,14 +20,16 @@ without dimensions), an operator, a threshold and a window. Core-owned.
 | `store.ts` | the reads and writes of rules and their history; `deleteAlertRule` resolves the rule's open incident (`rule_deleted`) in its transaction; `pruneAlertEvents`: the retention; `listAlertingRules`: the rules that alert now, for the Overview; `listAddedAlertRules`: the rules added lately that do not, which the setup Overview keeps in view |
 | `evaluate.ts` | `evaluateAlerts`: the due rules under an advisory lock, one transaction each, one rule of each project in turn, and at most `PROJECT_TIME_BUDGET_MS` (5 s) of a tick for one project's rules. Every rule reads its RQL value before its transaction, on the alert path; a refusal sets `last_error` (failing: no state change, no message) and the next read clears it. In the rule's transaction, a fire opens an incident, a recovery resolves it, and a value while it is open may be its peak (`../incidents`) |
 | `deliver.ts` | `deliverAlerts`: claims and sends the pending messages; each notice names the incident its fire opened or its recovery resolved (`incidentId`, by the event ids the incident keeps) |
-| `notifier.ts` | the `AlertNotifier` port, with `memoryNotifier` for tests |
+| `notifier.ts` | the `AlertNotifier` port, with `memoryNotifier` for tests; a send's outcome may carry a `followUp`, run after the record |
 | `actions.ts` | `changeAlert`: one change by a person, after membership and a support-session check |
 | `destinations.ts` | the reads and writes of destinations; only `webhookOf` opens a URL |
 | `draft-actions.ts` | `draftAlert`: one alert drafted from a sentence, or from a description of the agent, on the project agent's model (`alert_draft`), under the limits of Ask in words (`views/ask/agent-draft.ts`); it saves nothing |
 | `words.ts` | The pure part of `draftAlert`: the request (a closed set of trace measures) and the check of the answer; the query is built from the metric, never written by the model |
 | `destination-actions.ts` | `changeDestination`: add a channel or a webhook, test and remove, after the same checks as `changeAlert` |
 | `slack-url.ts` | `parseSlackWebhook`: the one address check, on save and again before each send |
-| `slack.ts` | `slackNotifier`, the notifier the step uses, and `postTo`: by the Slack app (`../slack`) or by webhook |
+| `slack.ts` | `slackNotifier`, the notifier the step uses, and `postTo`: by the Slack app (`../slack`) or by webhook. A channel of the app gets the text of a fire, then its chart (`chart.ts`) as a file |
+| `chart.ts` | `alertChartImage`: the PNG of a fired rule of the metric form, its metric before the fire with the threshold and the fire point; `loadAlertSeries`: its buckets, read as the text of the form's selection by buckets of the step, on the reserved alert path; `renderChartPng`: SVG to PNG with resvg (`@resvg/resvg-js`, a native addon outside the server bundle) and the Geist files of `@ratel/brand` (a server image has no system fonts; without them it throws, and the message goes without a chart) |
+| `chart-scene.ts` | the pure part of the chart: `chartFrame` (6 windows before the fire, an hour at least, a day at most, in buckets of 5, 15 or 60 minutes), `chartPoints` (the rolling total of a window for a count or a sum, the bucket's value otherwise), `chartScene` (where each mark and label goes, in the metric's unit) and `sceneSvg` |
 | `slack-message.ts` | the fire, recovery and test messages; `slackNoticeMessage` builds a notice's links on the deployment's origin. The last line links to the incident first (`Open the incident`, when the notice names one), then to the traces (a fire: `See the matching traces`; a recovery: `See the traces`, `alertTracesHref`), then to the alert (`Open the alert`). A name is plain text on one line there: `&`, `<` and `>` are escaped, `*`, `_`, `~` and a backtick are shown as characters that look like them (Slack has no escape for them), and a line break is a space |
 | `webhook-post.ts` | one POST with a deadline and no redirect, on `node:https`: a `fetch` span carries the URL |
 | `trace-check.ts` | `alertTraceCheck`: a rule's per-trace check, which traces (or scorer results) of a window fail it, as the Traces filter clause, as an RQL condition and in words; pure. Above an error rate: the failed traces. Above a latency (p50, p95), a time to first token, or an average, p50 or p95 of cost or tokens: the traces at or over the threshold (`minDurationMs`, `minTtftMs`, `minCostUsd`, `minTokens`). A scorer's pass rate: its failed results (passed ones for a rule above); a scorer's average: its results under (over) the threshold; a scorer's count: all its results. A count, a sum, the tool calls and steps, the context measures, a rule below and Custom text: every trace of the window. Null for a malformed query |
@@ -57,6 +59,15 @@ Rules:
 - A fire and a recovery are one message each. `no_data` sends nothing and keeps `firing`, so an
   alert that loses its data neither fires twice nor loses its recovery.
 - A rule is evaluated each tick (60 seconds), about every 5 minutes for a window of a day.
+- The chart of a fire (Slack app channels only; a webhook and RQL text get the text only): its
+  read waits 3 seconds at most, on the reserved alert path, by the start of a trace as the form's
+  chart. The text goes first. The chart is the send's follow-up (`NoticeOutcome.followUp`), which
+  `deliverAlerts` runs after it kept `sent_to`: a process that dies during it never repeats the
+  text. It goes once, at best, and holds the delivery 6 seconds at most for each channel
+  (`CHART_UPLOAD_MS`): no chart, a slow or failed read, a failed render, an install without
+  `files:write` (`missing_scope`, no call), a channel the app cannot join (`not_in_channel`), a slow
+  or failed upload is a log line, and the message stays sent. A retry skips a channel that has the
+  text, so it repeats neither. A chart's failure never sets the channel's `access_error`.
 - A message still pending after a day expires unsent (`failed`, with a log): a message that late says nothing of now.
 - A message is tried 4 times at most (the first and 3 more), one per tick. `sent_to` keeps a retry
   from repeating it where it arrived. A process that dies between a send and its record can repeat

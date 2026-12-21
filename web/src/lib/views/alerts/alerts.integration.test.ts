@@ -19,6 +19,8 @@ import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 import { listIncidents } from "@/lib/views/incidents/store";
 import { scorersReader } from "@/lib/views/scorers/clickhouse-write";
 import { type AlertActionDeps, changeAlert } from "./actions";
+import { loadAlertSeries } from "./chart";
+import { chartFrame } from "./chart-scene";
 import { deliverAlerts, MAX_ATTEMPTS } from "./deliver";
 import {
   createChannelDestination,
@@ -282,6 +284,44 @@ test("every rule reads on the alert path: the alert gate, never the interactive 
   }
 });
 
+test("the chart of a fire reads the form's metric on the alert path, by buckets of its step", async () => {
+  await trace(true);
+  await trace(false);
+  await later(10);
+  await trace(true);
+  const entered: string[] = [];
+  const spy = (name: string, gate = createRqlGate(1)): RqlGate => ({
+    enter: (project) => (entered.push(name), gate.enter(project)),
+    wait: (project, ms) => (entered.push(name), gate.wait(project, ms)),
+  });
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor: rql.executor,
+      gate: spy("interactive"),
+      observe: async () => {},
+      organizationOf: async () => ORG,
+    },
+    alertGate: spy("alert"),
+  });
+  try {
+    const form = metric("error_rate", "rate").form;
+    assert.ok(form);
+    const series = await loadAlertSeries(PROJECT, form, chartFrame(5, now));
+    assert.deepEqual(
+      series
+        ?.map(({ at, value }) => [at.toISOString(), value])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+      [
+        ["2026-11-24T09:55:00.000Z", 0.5],
+        ["2026-11-24T10:05:00.000Z", 1],
+      ],
+    );
+    assert.deepEqual(entered, ["alert"]);
+  } finally {
+    useRql();
+  }
+});
+
 test("a rule is not evaluated twice in one tick, nor while it is paused", async () => {
   const id = await rule();
   await trace(true);
@@ -398,6 +438,28 @@ test("a failed message is tried again, 3 times at most, and never in two ticks a
     (await store.listAlertEvents(PROJECT, id, db))[0].error ?? "",
     /hooks\.slack/,
   );
+});
+
+test("a message's follow-up (its chart) runs after its sent_to is kept, and its failure changes nothing", async () => {
+  const id = await rule();
+  await trace(true);
+  await evaluate();
+  const seen: unknown[] = [];
+  const notifier: AlertNotifier = {
+    send: async () => ({
+      sentTo: ["channel-1"],
+      error: null,
+      followUp: async () => {
+        const [event] = await store.listAlertEvents(PROJECT, id, db);
+        seen.push([event.delivery, event.sentTo]);
+        throw new Error("upload");
+      },
+    }),
+  };
+  assert.equal((await deliverAlerts(notifier, { now: () => now }, db)).sent, 1);
+  assert.deepEqual(seen, [["sent", ["channel-1"]]]);
+  const [event] = await store.listAlertEvents(PROJECT, id, db);
+  assert.deepEqual([event.delivery, event.error], ["sent", null]);
 });
 
 test("F446-3: a message still pending after a day expires, with a log", async () => {

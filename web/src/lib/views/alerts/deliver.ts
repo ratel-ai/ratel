@@ -73,6 +73,7 @@ export async function deliverAlerts(
         .update(alertEvents)
         .set({ delivery, claimedAt: null, sentTo: outcome.sentTo, error: outcome.error })
         .where(eq(alertEvents.id, notice.eventId));
+      if (outcome.followUp) await followUp(outcome.followUp, notice);
       if (delivery === "sent") result.sent += 1;
       else if (delivery === "pending") result.retrying += 1;
       else result.failures.push({ projectId: notice.projectId, ruleId: notice.ruleId, attempts });
@@ -166,6 +167,17 @@ async function attempt(
     const error = err instanceof Error ? err.name : "unknown";
     logger.error({ error, rule_id: notice.ruleId, attempts }, "alert message failed");
     return { sentTo: [...notice.sentTo], error: "The message could not be sent." };
+  }
+}
+
+/** After the record: a failure is a log line, and the message stays as it was recorded. */
+async function followUp(run: () => Promise<void>, notice: AlertNotice): Promise<void> {
+  try {
+    await run();
+  } catch (err) {
+    // The type only, as for a send.
+    const error = err instanceof Error ? err.name : "unknown";
+    logger.warn({ error, rule_id: notice.ruleId }, "alert follow-up failed");
   }
 }
 

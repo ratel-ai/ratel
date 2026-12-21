@@ -23,6 +23,12 @@ export interface NoticeOutcome {
   sentTo: string[];
   /** Why a destination does not have it, or null. Never holds a secret. */
   error: string | null;
+  /**
+   * What follows the message where it arrived (the chart of a fire), at best: the delivery runs it
+   * after it kept `sentTo`, so a process that dies during it never repeats the message. Never
+   * holds the message back, and its failure changes nothing.
+   */
+  followUp?: () => Promise<void>;
 }
 
 /** The way out of an alert. */
