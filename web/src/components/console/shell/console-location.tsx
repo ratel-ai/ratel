@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 
 /**
@@ -19,7 +20,13 @@ export type ConsoleLocation = {
   search?: string;
 };
 
-const Location = createContext<ConsoleLocation>({});
+const Location = createContext<Omit<ConsoleLocation, "search">>({});
+/**
+ * The query, in a context of its own that the shell provides around the page only
+ * (`ConsoleSearchProvider`): a change of query (a filter, Explore's panels, a `replaceState`)
+ * re-renders what reads it, not the rail, the command menu or the shell's providers.
+ */
+const Search = createContext<string | undefined>(undefined);
 
 export function ConsoleLocationProvider({
   pathname,
@@ -29,13 +36,26 @@ export function ConsoleLocationProvider({
 }: {
   pathname: string;
   projectId: string | undefined;
+  /** The query for a test; the shell gives it through `ConsoleSearchProvider` instead. */
   search?: string;
   children: ReactNode;
 }) {
-  const value = useMemo(() => ({ pathname, projectId, search }), [pathname, projectId, search]);
-  return <Location value={value}>{children}</Location>;
+  const value = useMemo(() => ({ pathname, projectId }), [pathname, projectId]);
+  return (
+    <Location value={value}>
+      {search === undefined ? children : <Search value={search}>{children}</Search>}
+    </Location>
+  );
+}
+
+/** Around the page, in the shell: the address's query, for the crumbs and tabs that carry it. */
+export function ConsoleSearchProvider({ children }: { children: ReactNode }) {
+  const query = useSearchParams()?.toString() ?? "";
+  return <Search value={query ? `?${query}` : ""}>{children}</Search>;
 }
 
 export function useConsoleLocation(): ConsoleLocation {
-  return useContext(Location);
+  const location = useContext(Location);
+  const search = useContext(Search);
+  return useMemo(() => ({ ...location, search }), [location, search]);
 }
