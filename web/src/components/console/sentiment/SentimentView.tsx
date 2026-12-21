@@ -1,13 +1,9 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
-import {
-  plural,
-  READ_BY_MEANING,
-  SENTIMENT_DESCRIPTION,
-} from "@/components/console/sentiment/copy";
+import { plural, READ_BY_MEANING } from "@/components/console/sentiment/copy";
 import { DailyTrend } from "@/components/console/sentiment/DailyTrend";
 import { DissatisfactionPareto } from "@/components/console/sentiment/DissatisfactionPareto";
 import { RootCauses } from "@/components/console/sentiment/RootCauses";
@@ -15,9 +11,7 @@ import { SatisfactionBreakdown } from "@/components/console/sentiment/Satisfacti
 import { SatisfactionByStatus } from "@/components/console/sentiment/SatisfactionByStatus";
 import { SatisfactionScore } from "@/components/console/sentiment/SatisfactionScore";
 import { SentimentFilters } from "@/components/console/sentiment/SentimentFilters";
-import { LinkSwitch, type LinkSwitchOption } from "@/components/console/settings/LinkSwitch";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
-import { insightsCrumbs } from "@/lib/console/crumbs";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { agentHealthHref, windowPhrase } from "@/lib/readings/trace-signals/view";
 import { CAUSE_PEEK } from "@/lib/views/traces/sentiment/cause-peek";
@@ -42,14 +36,11 @@ import {
  */
 export function SentimentView({
   model,
-  windows,
   now,
   turn = null,
   rootCauses = null,
 }: {
   model: SentimentPageModel;
-  /** The time windows the plan allows, as links. */
-  windows: readonly LinkSwitchOption[];
   /** The request's time, so relative times match between server and client. */
   now: string;
   /** The turn the address opens in the Panel, with what Traces shows of it. */
@@ -68,17 +59,9 @@ export function SentimentView({
       now={now}
       turn={turn}
     >
-      <Page>
-        <PageHeader
-          title="Sentiment"
-          crumbs={insightsCrumbs(model.projectId)}
-          description={SENTIMENT_DESCRIPTION}
-          actions={windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
-        />
-        <PageBody wide>
-          <Body model={model} links={links} now={now} turn={turn} />
-        </PageBody>
-      </Page>
+      <PageBody wide>
+        <Body model={model} links={links} now={now} turn={turn} />
+      </PageBody>
     </RootCauses>
   );
 }

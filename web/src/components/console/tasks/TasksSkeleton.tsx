@@ -1,14 +1,11 @@
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
-import { SESSION_DESCRIPTION, SESSION_TITLE } from "@/components/console/tasks/SessionView";
-import { TASKS_TITLE } from "@/components/console/tasks/TasksView";
-import { agentHealthCrumbs } from "@/lib/console/crumbs";
 
 /**
  * The task pages' bodies while they load: the numbers and the rows (a name
  * over its step pins) or the pipeline they will hold, so nothing moves when
  * the data lands (DESIGN.md, Loading). Each task page draws its real header
- * itself, outside its Suspense. A session still draws its header here.
+ * itself, outside its Suspense, and so do the session pages.
  */
 
 function Stats({ count }: { count: number }) {
@@ -100,43 +97,39 @@ export function TaskSkeleton() {
   );
 }
 
-/** A session while it loads: its header (Agent health / Tasks / Session) and a few turns of steps. */
+/**
+ * A session's body while it loads (the task session and the issue session pages draw their
+ * header themselves): the section's title and line, then its turns.
+ */
 export function SessionSkeleton() {
   return (
-    <Page>
+    <>
       <span role="status" className="sr-only">
         Loading the session…
       </span>
-      <PageHeader
-        title={SESSION_TITLE}
-        crumbs={[...agentHealthCrumbs(), { label: TASKS_TITLE }]}
-        description={SESSION_DESCRIPTION}
-      />
-      <PageBody>
-        <div aria-hidden className="flex flex-col gap-1.5">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-3 w-64" />
-        </div>
-        <div aria-hidden className="flex flex-col">
-          {Array.from({ length: 5 }, (_, index) => (
-            <div
-              key={index}
-              className="grid grid-cols-[7rem_minmax(0,1fr)] items-start gap-4 border-b border-line py-3"
-            >
-              <div className="flex flex-col gap-1.5">
-                <Skeleton className="h-3 w-12" />
-                <Skeleton className="h-3 w-16" />
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {Array.from({ length: 3 + (index % 3) }, (_, step) => (
-                  <Skeleton key={step} className="h-6 w-24" />
-                ))}
-              </div>
+      <div aria-hidden className="flex flex-col gap-1.5">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-3 w-64" />
+      </div>
+      <div aria-hidden className="flex flex-col">
+        {Array.from({ length: 5 }, (_, index) => (
+          <div
+            key={index}
+            className="grid grid-cols-[7rem_minmax(0,1fr)] items-start gap-4 border-b border-line py-3"
+          >
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-3 w-12" />
+              <Skeleton className="h-3 w-16" />
             </div>
-          ))}
-        </div>
-      </PageBody>
-    </Page>
+            <div className="flex flex-wrap gap-1.5">
+              {Array.from({ length: 3 + (index % 3) }, (_, step) => (
+                <Skeleton key={step} className="h-6 w-24" />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

@@ -1,9 +1,10 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
+import { Skeleton } from "@ratel/design-system/states";
 
 /**
- * The Agents and MCP servers pages while they load (DESIGN.md, Loading): the page's real header,
- * the window control held, a placeholder only where the agent or server names the page.
+ * The Agents, Workflows and All Systems pages while they load (DESIGN.md, Loading). All Systems
+ * still draws the page's real header in its skeleton (the window control held); the Agents and
+ * Workflows pages draw their header first and use the body skeletons.
  */
 
 /** Keys for n placeholders that never move. */
@@ -36,32 +37,45 @@ export function EntityListSkeleton({ title }: { title: string }) {
   );
 }
 
-/** One agent or server: the crumb to its list, its name waiting, then its numbers and tables. */
-export function EntityDetailSkeleton({ list }: { list: string }) {
+/** A list page's body while it loads, under the header its page draws: the rows. */
+export function EntityListBodySkeleton() {
   return (
-    <Page>
+    <>
       <span role="status" className="sr-only">
         Loading…
       </span>
-      <PageHeader
-        crumbs={[{ label: list }]}
-        title={<TextPlaceholder className="w-56" />}
-        actions={<Skeleton className="h-7 w-32" />}
-      />
-      <PageBody wide>
-        <div
-          aria-hidden
-          className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding lg:grid-cols-4"
-        >
-          {slots(4).map((slot) => (
-            <div key={slot} className="flex h-24 flex-col gap-2 bg-app p-4">
-              <Skeleton className="h-3 w-16" />
-              <Skeleton className="h-7 w-20" />
-            </div>
-          ))}
-        </div>
-        <Rows count={5} />
-      </PageBody>
-    </Page>
+      <Rows count={6} />
+    </>
+  );
+}
+
+/** One agent's body while it loads, under the header its page draws: its numbers and tables. */
+export function EntityDetailBodySkeleton() {
+  return (
+    <>
+      <span role="status" className="sr-only">
+        Loading…
+      </span>
+      <DetailRows />
+    </>
+  );
+}
+
+function DetailRows() {
+  return (
+    <>
+      <div
+        aria-hidden
+        className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding lg:grid-cols-4"
+      >
+        {slots(4).map((slot) => (
+          <div key={slot} className="flex h-24 flex-col gap-2 bg-app p-4">
+            <Skeleton className="h-3 w-16" />
+            <Skeleton className="h-7 w-20" />
+          </div>
+        ))}
+      </div>
+      <Rows count={5} />
+    </>
   );
 }

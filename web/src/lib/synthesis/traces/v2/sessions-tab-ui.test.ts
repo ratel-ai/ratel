@@ -10,13 +10,14 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RunsTable } from "@/components/console/traces/RunsTable";
 import { TraceSessionBar } from "@/components/console/traces/TraceSessionBar";
-import { TracesHeader } from "@/components/console/traces/TracesHeader";
+import { TracesTabs } from "@/components/console/traces/TracesHeader";
 import {
   SessionListPanelBody,
   SessionListTable,
   SessionListView,
   type SessionListViewProps,
 } from "@/components/console/traces-sessions/SessionListView";
+import { underShell } from "@/lib/console/tests/traces-page";
 import type { RunRow } from "@/lib/synthesis/traces/v2/runs";
 import type { SessionListRow } from "@/lib/synthesis/traces/v2/sessions-list";
 import { type AskCopy, askCopy } from "@/lib/views/project-profile/copy";
@@ -47,10 +48,10 @@ function inRouter(pathname: string, children: ReactNode): ReactElement {
 }
 
 function tabs(): string[] {
-  const header = createElement(TracesHeader, {
-    projectId: PROJECT,
-    search: "",
-  });
+  const header = underShell(
+    { pathname: ROOT, projectId: PROJECT, search: "" },
+    createElement(TracesTabs, { tab: "sessions" }),
+  );
   const html = renderToStaticMarkup(inRouter(ROOT, header));
   return [...html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([^<]+)</g)].map(
     ([, href, label]) => `${label} ${href.replace(ROOT, "") || "/"}`,

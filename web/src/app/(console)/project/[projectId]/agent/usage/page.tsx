@@ -1,16 +1,19 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { TextPlaceholder } from "@ratel/design-system/states";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { AgentSectionTabs } from "@/components/console/agent/AgentSectionTabs";
 import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { AgentUsageView } from "@/components/console/agent/AgentUsage";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { agentSectionLinks } from "@/lib/agents/sections";
+import { AGENT_TITLE, usageDescription } from "@/components/console/agent/agent-copy";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { readAgentUsage } from "@/lib/agents/usage/actions";
 import { agentUsageByAgent } from "@/lib/agents/usage/store";
 import { composition } from "@/lib/composition";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
-import { dbConfigured } from "@/lib/platform/db/request";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
+import { readAgentScope } from "../reads";
 
 export const metadata = { title: "Agent usage" };
 
@@ -22,29 +25,57 @@ type AgentUsagePageProps = {
 /**
  * The agents' tokens and cost per agent (admins), and the limit state with the edition's upsell.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (the title and the tabs at once, the description in a small Suspense)
+ * and the usage in its own, so a click shows the header before any read.
  */
-export default function AgentUsagePage(props: AgentUsagePageProps) {
+export default function AgentUsagePage({ params, searchParams }: AgentUsagePageProps) {
   return (
-    <Suspense fallback={<AgentSectionSkeleton section="usage" />}>
-      <AgentUsagePageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title={AGENT_TITLE}
+        description={
+          <Suspense fallback={<TextPlaceholder className="w-96" />}>
+            {params.then(({ projectId }) => (
+              <UsageDescription projectId={projectId} />
+            ))}
+          </Suspense>
+        }
+        tabs={<AgentSectionTabs section="usage" />}
+      />
+      <PageBody>
+        <Suspense fallback={<AgentSectionSkeleton />}>
+          {Promise.all([params, searchParams]).then(([{ projectId }, query]) => (
+            <AgentUsageBody projectId={projectId} windowDays={query.window === "30" ? 30 : 7} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function AgentUsagePageContent({ params, searchParams }: AgentUsagePageProps) {
-  const [{ projectId }, query] = await Promise.all([params, searchParams]);
-  if (!(await dbConfigured())) {
+async function UsageDescription({ projectId }: { projectId: string }) {
+  const scope = await readAgentScope(projectId);
+  return scope ? usageDescription(scope.project.name) : null;
+}
+
+async function AgentUsageBody({
+  projectId,
+  windowDays,
+}: {
+  projectId: string;
+  windowDays: 7 | 30;
+}) {
+  const scope = await readAgentScope(projectId);
+  if (!scope) {
     return (
-      <DatabaseUnavailable title="Agent">
+      <DatabaseUnavailableNotice>
         The agent needs a database. Set DATABASE_URL to connect one.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
-  const scope = await requireProjectScope(projectId);
   const [read, ui] = await Promise.all([
     readAgentUsage(
-      { projectId: scope.project.id, windowDays: query.window === "30" ? 30 : 7 },
+      { projectId: scope.project.id, windowDays },
       {
         getSession: async () => ({ user: scope.user }),
         findProjectScope: async () => ({
@@ -68,8 +99,6 @@ async function AgentUsagePageContent({ params, searchParams }: AgentUsagePagePro
   return (
     <AgentUsageView
       projectId={scope.project.id}
-      projectName={scope.project.name}
-      sections={agentSectionLinks(scope.project.id)}
       windowDays={read.windowDays}
       limit={limit}
       usage={read.usage}

@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { HALLUCINATIONS_DESCRIPTION } from "@/components/console/hallucinations/copy";
 import { GroupDonut } from "@/components/console/hallucinations/GroupDonut";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import { ringArcs } from "@/components/console/health/v2/ring";
@@ -101,12 +100,11 @@ test("the rings' arcs: each starts where the ones before it end, less a gap betw
 
 // First: lets node load the components' stylesheet imports, and gives the router contexts.
 
-test("the page's skeleton has its shape: three numbers, the ring beside its groups, then the table", () => {
+test("the page's skeleton has its body's shape: three numbers, the ring beside its groups, then the table", () => {
   const html = render(createElement(HallucinationsSkeleton), {
     pathname: "/project/p1/health/hallucinations",
   });
-  assert.match(html, />Hallucinations</);
-  assert.ok(html.includes(HALLUCINATIONS_DESCRIPTION.replaceAll("'", "&#x27;")));
+  assert.doesNotMatch(html, /<h1|<header/, "the page draws its header itself");
   assert.equal((html.match(/data-skeleton-stat=""/g) ?? []).length, 3);
   assert.match(html, /data-skeleton-ring=""/);
   assert.equal((html.match(/data-skeleton-group=""/g) ?? []).length, 3);

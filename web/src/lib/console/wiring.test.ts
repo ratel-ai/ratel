@@ -166,13 +166,12 @@ test("every job that works on one project runs in the project log context", () =
 });
 
 test('the playground page is headed "Test a search", under Catalog', () => {
-  // The page and its skeleton share the title and the Catalog crumb.
+  // The page draws the title and the Catalog crumb before it reads; its skeleton draws the body.
   const page = source("app/(console)/project/[projectId]/playground/page.tsx");
   assert.match(page, /title=\{PLAYGROUND_TITLE\}/);
-  assert.match(page, /crumbs=\{catalogCrumbs\(project\.id\)\}/);
+  assert.match(page, /crumbs=\{catalogCrumbs\(\)\}/);
   const skeleton = source("components/console/playground/PlaygroundSkeleton.tsx");
   assert.match(skeleton, /export const PLAYGROUND_TITLE = "Test a search";/);
-  assert.match(skeleton, /crumbs=\{catalogCrumbs\(\)\}/);
 });
 
 test("the shell hands the edition's overlays and palette actions to the frame, which mounts the overlays after the shortcuts dialog", () => {
@@ -251,7 +250,7 @@ test("the shell decides hallucinationDetection per organization and the rail rea
 test("Sentiment analysis and Root cause analysis's old address are not found unless sentimentPageScope gives a project", () => {
   // The decision itself is tested in `views/traces/sentiment/page-scope.test.ts`.
   for (const page of [
-    "app/(console)/project/[projectId]/traces/sentiment/page.tsx",
+    "app/(console)/(sentiment-gate)/project/[projectId]/sentiment-scope.ts",
     "app/(console)/project/[projectId]/health/root-causes/page.tsx",
   ]) {
     const text = source(page);

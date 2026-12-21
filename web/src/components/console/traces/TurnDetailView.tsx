@@ -65,6 +65,8 @@ export interface TurnDetailViewProps {
   afterSearch?: AfterSearch | null;
   /** Inside a Panel: without the page's own navigation, which would leave the list. */
   embedded?: boolean;
+  /** The page draws the header (`TurnHeader`) outside its Suspense: only what is under it here. */
+  bodyOnly?: boolean;
 }
 
 export function TurnDetailView({
@@ -76,6 +78,7 @@ export function TurnDetailView({
   hallucinations = [],
   afterSearch = null,
   embedded = false,
+  bodyOnly = false,
 }: TurnDetailViewProps) {
   // A false "done" (either completion kind) is about the reply: it shows there, when the reply is on the
   // page; else on the call it was stored on.
@@ -83,61 +86,17 @@ export function TurnDetailView({
     ? hallucinations.filter((marker) => GROUP_OF[marker.kind] === "completion")
     : [];
   const onCalls = hallucinations.filter((marker) => !onReply.includes(marker));
-  const started = new Date(turn.startedAt);
-  const spanMs = Math.max(0, new Date(turn.endedAt).getTime() - started.getTime());
-  const errors = turn.calls.filter((call) => call.outcome === "error").length;
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6" data-turn-detail={turn.id}>
-      <header className="pixel-header flex flex-wrap items-end justify-between gap-4 border-b border-forest-300 pb-6">
-        <div className="min-w-0">
-          {embedded ? null : <div className="eyebrow">Traces · Turn</div>}
-          <h1
-            className={cn(
-              "mt-1 font-display font-bold tracking-tight text-cream",
-              embedded ? "text-lg" : "text-2xl",
-            )}
-          >
-            A turn on {DAY.format(started)}, {TIME.format(started)} UTC
-          </h1>
-          <p className="mt-2 text-sm text-warm-muted">
-            {turn.calls.length} {turn.calls.length === 1 ? "call" : "calls"} over{" "}
-            {formatDuration(spanMs)}
-            {errors > 0 && (
-              <span className="text-accent-mark">
-                {" "}
-                · {errors} {errors === 1 ? "error" : "errors"}
-              </span>
-            )}
-            {" · "}
-            {SOURCE_TEXT[turn.turnSource] ?? "Turn"}
-          </p>
-          <p className="mt-1 text-[12px] text-warm-muted">
-            Session{" "}
-            <span className="font-mono text-cream-dim [overflow-wrap:anywhere]">
-              {turn.sessionId}
-            </span>
-          </p>
-        </div>
-        <nav aria-label="Turn navigation" className="flex flex-wrap items-center gap-2 text-[12px]">
-          {embedded ? null : (
-            <>
-              <NavLink href={agentHealthHref(projectId)}>
-                <HeartPulse className="size-3.5" aria-hidden />
-                Agent health
-              </NavLink>
-              <NavLink href={`/project/${encodeURIComponent(projectId)}/traces`}>
-                All traces
-              </NavLink>
-            </>
-          )}
-          {sessionHref && (
-            <NavLink href={sessionHref}>
-              <History className="size-3.5" aria-hidden />
-              Replay session
-            </NavLink>
-          )}
-        </nav>
-      </header>
+      {bodyOnly ? null : (
+        <TurnHeader
+          embedded={embedded}
+          title={turnTitle(turn)}
+          summary={<TurnSummary turn={turn} />}
+          session={turn.sessionId}
+          nav={<TurnNavLinks projectId={projectId} sessionHref={sessionHref} embedded={embedded} />}
+        />
+      )}
 
       {turn.linked && <TurnLinkedPanel linked={turn.linked} hideAsked={conversation != null} />}
       {conversation && (
@@ -205,6 +164,117 @@ export function TurnDetailView({
   );
 }
 
+/**
+ * A turn's header: the eyebrow, the title, what the turn did, its session, and the page's
+ * navigation. Drawn by the turn page outside its Suspense, each part that is data in a small
+ * Suspense of its own; and by `TurnDetailView` in a Panel.
+ */
+export function TurnHeader({
+  title,
+  summary,
+  session,
+  nav,
+  embedded = false,
+}: {
+  title: ReactNode;
+  summary: ReactNode;
+  session: ReactNode;
+  nav: ReactNode;
+  embedded?: boolean;
+}) {
+  return (
+    <header className="pixel-header flex flex-wrap items-end justify-between gap-4 border-b border-forest-300 pb-6">
+      <div className="min-w-0">
+        {embedded ? null : <div className="eyebrow">Traces · Turn</div>}
+        <h1
+          className={cn(
+            "mt-1 font-display font-bold tracking-tight text-cream",
+            embedded ? "text-lg" : "text-2xl",
+          )}
+        >
+          {title}
+        </h1>
+        <p className="mt-2 text-sm text-warm-muted">{summary}</p>
+        <p className="mt-1 text-[12px] text-warm-muted">
+          Session{" "}
+          <span className="font-mono text-cream-dim [overflow-wrap:anywhere]">{session}</span>
+        </p>
+      </div>
+      <nav aria-label="Turn navigation" className="flex flex-wrap items-center gap-2 text-[12px]">
+        {nav}
+      </nav>
+    </header>
+  );
+}
+
+/** "A turn on Oct 9, 11:02:13 UTC". */
+export function turnTitle(turn: TurnDetail): string {
+  const started = new Date(turn.startedAt);
+  return `A turn on ${DAY.format(started)}, ${TIME.format(started)} UTC`;
+}
+
+/** "4 calls over 2.1 s · 1 error · Turn declared by the SDK". */
+export function TurnSummary({ turn }: { turn: TurnDetail }) {
+  const started = new Date(turn.startedAt);
+  const spanMs = Math.max(0, new Date(turn.endedAt).getTime() - started.getTime());
+  const errors = turn.calls.filter((call) => call.outcome === "error").length;
+  return (
+    <>
+      {turn.calls.length} {turn.calls.length === 1 ? "call" : "calls"} over {formatDuration(spanMs)}
+      {errors > 0 && (
+        <span className="text-accent-mark">
+          {" "}
+          · {errors} {errors === 1 ? "error" : "errors"}
+        </span>
+      )}
+      {" · "}
+      {SOURCE_TEXT[turn.turnSource] ?? "Turn"}
+    </>
+  );
+}
+
+/**
+ * The turn page's navigation: Agent health and All traces (not in a Panel, where they would leave
+ * the list), the session's replay, then the page's actions. Without a project yet (the page's
+ * placeholder) the same pills as plain text.
+ */
+export function TurnNavLinks({
+  projectId,
+  sessionHref = null,
+  embedded = false,
+  actions,
+}: {
+  projectId?: string;
+  sessionHref?: string | null;
+  embedded?: boolean;
+  actions?: ReactNode;
+}) {
+  return (
+    <>
+      {embedded ? null : (
+        <>
+          <NavLink href={projectId ? agentHealthHref(projectId) : undefined}>
+            <HeartPulse className="size-3.5" aria-hidden />
+            Agent health
+          </NavLink>
+          <NavLink
+            href={projectId ? `/project/${encodeURIComponent(projectId)}/traces` : undefined}
+          >
+            All traces
+          </NavLink>
+        </>
+      )}
+      {sessionHref && (
+        <NavLink href={sessionHref}>
+          <History className="size-3.5" aria-hidden />
+          Replay session
+        </NavLink>
+      )}
+      {actions}
+    </>
+  );
+}
+
 /** One hallucination, where it happened: the kind, what the trace shows, and the way to every case of it. */
 function HallucinationMarker({ marker, seeAll }: { marker: TurnMarker; seeAll: boolean }) {
   return (
@@ -233,11 +303,19 @@ function HallucinationMarker({ marker, seeAll }: { marker: TurnMarker; seeAll: b
   );
 }
 
-function NavLink({ href, children }: { href: string; children: ReactNode }) {
+const NAV_PILL =
+  "inline-flex items-center gap-1.5 rounded-md border border-forest-300 px-2.5 py-1.5 text-cream-dim";
+
+/** A pill to another page; without `href` (before the page knows its project) the same pill as text. */
+function NavLink({ href, children }: { href?: string; children: ReactNode }) {
+  if (!href) return <span className={NAV_PILL}>{children}</span>;
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-1.5 rounded-md border border-forest-300 px-2.5 py-1.5 text-cream-dim outline-none transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
+      className={cn(
+        NAV_PILL,
+        "outline-none transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60",
+      )}
     >
       {children}
       <LinkPending reach="page" />

@@ -16,6 +16,11 @@ export type NavCrumb = {
   href?: string;
   /** The page's path under its project ("/alerts"), for a crumb drawn before the page knows it. */
   path?: string;
+  /**
+   * A crumb back to a list: the link carries the address's query (its window and filters), less
+   * these keys, the page's own ("span", "tab").
+   */
+  carrySearch?: { without: readonly string[] };
 };
 
 /** One crumb to a page of the project: linked with the project id, else carrying its path. */
@@ -32,12 +37,24 @@ const crumb = projectCrumb;
 export function resolveCrumbs(
   crumbs: readonly NavCrumb[],
   projectId: string | undefined,
+  search = "",
 ): { label: ReactNode; href?: string }[] {
-  return crumbs.map(({ label, href, path }) => {
+  return crumbs.map(({ label, href, path, carrySearch }) => {
     if (href) return { label, href };
-    if (path && projectId) return { label, href: `${projectRoot(projectId)}${path}` };
+    if (path && projectId)
+      return {
+        label,
+        href: `${projectRoot(projectId)}${path}${carrySearch ? carried(search, carrySearch.without) : ""}`,
+      };
     return { label };
   });
+}
+
+function carried(search: string, without: readonly string[]): string {
+  const query = new URLSearchParams(search.replace(/^\?/, ""));
+  for (const key of without) query.delete(key);
+  const text = query.toString();
+  return text ? `?${text}` : "";
 }
 
 /**
@@ -69,9 +86,41 @@ export function catalogCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Context", projectId, "/catalogs")];
 }
 
+/**
+ * Agents: above one agent, back to the list on the agent's window and environment (the detail's
+ * query is the list's).
+ */
+export function agentsCrumbs(projectId?: string): NavCrumb[] {
+  return [{ ...crumb("Agents", projectId, "/agents"), carrySearch: { without: [] } }];
+}
+
+/** Workflows: above one workflow, back to the list on its window and environment. */
+export function workflowsCrumbs(projectId?: string): NavCrumb[] {
+  return [{ ...crumb("Workflows", projectId, "/workflows"), carrySearch: { without: [] } }];
+}
+
+/** MCP servers: above one server, back to the list on its window and environment; its role stays. */
+export function mcpServersCrumbs(projectId?: string): NavCrumb[] {
+  return [{ ...crumb("MCP servers", projectId, "/mcp"), carrySearch: { without: ["role"] } }];
+}
+
 /** Traces: above a trace, a turn, Compare. */
 export function tracesCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Traces", projectId, "/traces")];
+}
+
+/**
+ * One trace: back to the Turns list it was opened from (RC-503: Traces opens on Sessions), with
+ * the list's window and filters; the trace's own step, tab, peek and pick stay behind.
+ */
+export function traceListCrumbs(): NavCrumb[] {
+  return [
+    {
+      label: "Traces",
+      path: "/traces/turns",
+      carrySearch: { without: ["span", "tab", "peek", "compare", "project"] },
+    },
+  ];
 }
 
 /** Dashboards: above one dashboard and the templates. */
@@ -82,6 +131,11 @@ export function dashboardsCrumbs(projectId?: string): NavCrumb[] {
 /** Alerts: above one alert and a new one. */
 export function alertsCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Alerts", projectId, "/alerts")];
+}
+
+/** Scorers: above one scorer. */
+export function scorersCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Scorers", projectId, "/scorers")];
 }
 
 /** Evals: above an eval, its runs and their trials. */

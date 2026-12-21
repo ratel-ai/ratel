@@ -2,9 +2,7 @@ import { Badge } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
 import { LinkPending } from "@ratel/design-system/link-pending";
 import { SELECTION_SCOPE, selectionLink } from "@ratel/design-system/link-selection";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
-import { TabNav } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { AgentUsageResult } from "@/lib/agents/usage/actions";
@@ -22,20 +20,17 @@ const whole = new Intl.NumberFormat("en-US");
 
 /**
  * The Agent tab's Usage section: the limit state for the reader, the edition's upsell beside it
- * when a cap warns or refused, and (for organization admins) tokens and cost per agent.
+ * when a cap warns or refused, and (for organization admins) tokens and cost per agent. The page
+ * draws the header (title, tabs); this is the body.
  */
 export function AgentUsageView({
   projectId,
-  projectName,
-  sections,
   windowDays,
   limit,
   usage,
   upsell,
 }: {
   projectId: string;
-  projectName: string;
-  sections: readonly { id: string; label: string; href: string; exact: boolean }[];
   windowDays: 7 | 30;
   limit: AgentBudgetAnswer;
   usage: Usage;
@@ -43,54 +38,47 @@ export function AgentUsageView({
 }) {
   const base = `/project/${projectId}/agent/usage`;
   return (
-    <Page>
-      <PageHeader
-        title="Agent"
-        description={`The ${projectName} project's agent answers with the project's data.`}
-        tabs={<TabNav label="Agent sections" tabs={sections} />}
-      />
-      <PageBody>
-        <section className="flex flex-col gap-3" aria-label="Limit">
-          <h2 className="text-base font-semibold text-fg">Limit</h2>
-          <LimitState limit={limit} />
-          {upsell}
-        </section>
-        <section
-          className={cn("mt-8 flex flex-col gap-3", PENDING_REGION)}
-          aria-label="Usage per agent"
-        >
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-base font-semibold text-fg">Usage per agent</h2>
-            <nav className={cn("flex gap-1 text-ui", SELECTION_SCOPE)} aria-label="Window">
-              {([7, 30] as const).map((days) => (
-                <Link
-                  key={days}
-                  href={days === 7 ? base : `${base}?window=30`}
-                  aria-current={days === windowDays ? "page" : undefined}
-                  className={cn(
-                    "rounded-md px-2 py-1 text-fg-muted hover:bg-hover",
-                    days === windowDays && "bg-selected text-fg",
-                    selectionLink(days === windowDays),
-                  )}
-                >
-                  {days} days
-                  <LinkPending reach="region" />
-                </Link>
-              ))}
-            </nav>
+    <>
+      <section className="flex flex-col gap-3" aria-label="Limit">
+        <h2 className="text-base font-semibold text-fg">Limit</h2>
+        <LimitState limit={limit} />
+        {upsell}
+      </section>
+      <section
+        className={cn("mt-8 flex flex-col gap-3", PENDING_REGION)}
+        aria-label="Usage per agent"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-base font-semibold text-fg">Usage per agent</h2>
+          <nav className={cn("flex gap-1 text-ui", SELECTION_SCOPE)} aria-label="Window">
+            {([7, 30] as const).map((days) => (
+              <Link
+                key={days}
+                href={days === 7 ? base : `${base}?window=30`}
+                aria-current={days === windowDays ? "page" : undefined}
+                className={cn(
+                  "rounded-md px-2 py-1 text-fg-muted hover:bg-hover",
+                  days === windowDays && "bg-selected text-fg",
+                  selectionLink(days === windowDays),
+                )}
+              >
+                {days} days
+                <LinkPending reach="region" />
+              </Link>
+            ))}
+          </nav>
+        </div>
+        {usage ? (
+          <div className={DIM_FOR_REGION}>
+            <UsageTable usage={usage} />
           </div>
-          {usage ? (
-            <div className={DIM_FOR_REGION}>
-              <UsageTable usage={usage} />
-            </div>
-          ) : (
-            <p className="text-ui text-fg-muted">
-              Tokens and cost per agent are for organization admins.
-            </p>
-          )}
-        </section>
-      </PageBody>
-    </Page>
+        ) : (
+          <p className="text-ui text-fg-muted">
+            Tokens and cost per agent are for organization admins.
+          </p>
+        )}
+      </section>
+    </>
   );
 }
 

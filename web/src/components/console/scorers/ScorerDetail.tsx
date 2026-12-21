@@ -5,7 +5,6 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { Menu, MenuContent, MenuLinkItem, MenuTrigger } from "@ratel/design-system/menu";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { EmptyState } from "@ratel/design-system/states";
@@ -31,25 +30,24 @@ export interface LatestRow extends TraceScore {
   scoredAt: string;
 }
 
-/** One scorer: its numbers, its trend, and its latest results, each a link to the trace. */
+/**
+ * One scorer's body: its numbers, its trend, and its latest results, each a link to the trace. The
+ * page draws the header (its name, summary and `ScorerHeaderActions`) and the `PageBody`.
+ */
 export function ScorerDetail({
   projectId,
-  dashboards,
   scorer,
   trend,
   latest,
   now,
 }: {
   projectId: string;
-  /** The project's dashboards. */
-  dashboards: readonly { id: string; name: string }[];
   scorer: ScorerItem;
   trend: readonly TrendDay[];
   latest: readonly LatestRow[];
   now: string;
 }) {
   const router = useRouter();
-  const [editing, setEditing] = useState(false);
   const columns: Column<LatestRow>[] = [
     {
       id: "trace",
@@ -87,88 +85,99 @@ export function ScorerDetail({
     },
   ];
   return (
-    <Page>
-      <PageHeader
-        crumbs={[{ label: "Scorers", href: scorersHref(projectId) }]}
-        title={scorer.name}
-        description={scorer.summary}
-        actions={
-          <>
-            <EnabledSwitch projectId={projectId} scorer={scorer} label="On" />
-            <AddToDashboard projectId={projectId} scorerId={scorer.id} dashboards={dashboards} />
-            <Button onClick={() => setEditing(true)}>Edit</Button>
-            <DeleteScorer projectId={projectId} scorer={scorer} />
-            <ScorerPanel
-              target={editing ? { scorerId: scorer.id } : null}
-              onClose={() => setEditing(false)}
-              onSaved={() => router.refresh()}
-            />
-          </>
-        }
+    <>
+      <StatRow
+        stats={[
+          {
+            label: scorer.verdict ? "Pass rate, 7 days" : "Average, 7 days",
+            value: summaryValue(scorer),
+          },
+          { label: "Traces scored, 7 days", value: formatInteger(scorer.week?.scored ?? 0) },
+          { label: "Sample", value: `${scorer.sampleRate}%` },
+          { label: "Kind", value: KIND_LABELS[scorer.kind] },
+          {
+            label: "Tasks",
+            value: scorer.tasks?.length
+              ? formatInteger(scorer.tasks.length)
+              : tasksLabel(scorer.tasks),
+          },
+        ]}
       />
-      <PageBody wide>
-        <StatRow
-          stats={[
-            {
-              label: scorer.verdict ? "Pass rate, 7 days" : "Average, 7 days",
-              value: summaryValue(scorer),
-            },
-            { label: "Traces scored, 7 days", value: formatInteger(scorer.week?.scored ?? 0) },
-            { label: "Sample", value: `${scorer.sampleRate}%` },
-            { label: "Kind", value: KIND_LABELS[scorer.kind] },
-            {
-              label: "Tasks",
-              value: scorer.tasks?.length
-                ? formatInteger(scorer.tasks.length)
-                : tasksLabel(scorer.tasks),
-            },
-          ]}
+      <Section title={scorer.verdict ? "Pass rate by day" : "Average by day"}>
+        <ScoreTrend days={trend} verdict={scorer.verdict} />
+      </Section>
+      {scorer.tasks?.length ? (
+        <Section title="Tasks">
+          <ul className="flex flex-col gap-1 text-sm">
+            {scorer.tasks.map((task) => (
+              <li key={task.id}>
+                <Link
+                  href={topLevelTasksHref(projectId, task.id)}
+                  className="text-fg hover:underline"
+                >
+                  {task.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+      <Section title="Latest results">
+        <DataTable
+          caption="Latest results"
+          columns={columns}
+          rows={latest}
+          rowKey={(row) => row.traceId}
+          onRowOpen={(row) => router.push(traceHref(projectId, row.traceId))}
+          empty={
+            <EmptyState
+              emblem
+              title="No results yet"
+              description={
+                !scorer.enabled
+                  ? "This scorer is off. Turn it on to score new traces."
+                  : scorer.tasks === null
+                    ? "New matching traces get a result about two minutes after their last span."
+                    : scorer.tasks.length === 0
+                      ? "This scorer has no task. Attach it to a task to score its new traces."
+                      : "New traces of its tasks get a result after the next Agent health reading, which runs once a day."
+              }
+            />
+          }
         />
-        <Section title={scorer.verdict ? "Pass rate by day" : "Average by day"}>
-          <ScoreTrend days={trend} verdict={scorer.verdict} />
-        </Section>
-        {scorer.tasks?.length ? (
-          <Section title="Tasks">
-            <ul className="flex flex-col gap-1 text-sm">
-              {scorer.tasks.map((task) => (
-                <li key={task.id}>
-                  <Link
-                    href={topLevelTasksHref(projectId, task.id)}
-                    className="text-fg hover:underline"
-                  >
-                    {task.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Section>
-        ) : null}
-        <Section title="Latest results">
-          <DataTable
-            caption="Latest results"
-            columns={columns}
-            rows={latest}
-            rowKey={(row) => row.traceId}
-            onRowOpen={(row) => router.push(traceHref(projectId, row.traceId))}
-            empty={
-              <EmptyState
-                emblem
-                title="No results yet"
-                description={
-                  !scorer.enabled
-                    ? "This scorer is off. Turn it on to score new traces."
-                    : scorer.tasks === null
-                      ? "New matching traces get a result about two minutes after their last span."
-                      : scorer.tasks.length === 0
-                        ? "This scorer has no task. Attach it to a task to score its new traces."
-                        : "New traces of its tasks get a result after the next Agent health reading, which runs once a day."
-                }
-              />
-            }
-          />
-        </Section>
-      </PageBody>
-    </Page>
+      </Section>
+    </>
+  );
+}
+
+/**
+ * The scorer's header actions: On, Add to dashboard, Edit (in a Panel, inside the page's
+ * `ScorerPickerProvider`) and Delete. The page draws them in its header, in a Suspense of their own.
+ */
+export function ScorerHeaderActions({
+  projectId,
+  dashboards,
+  scorer,
+}: {
+  projectId: string;
+  /** The project's dashboards. */
+  dashboards: readonly { id: string; name: string }[];
+  scorer: ScorerItem;
+}) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  return (
+    <>
+      <EnabledSwitch projectId={projectId} scorer={scorer} label="On" />
+      <AddToDashboard projectId={projectId} scorerId={scorer.id} dashboards={dashboards} />
+      <Button onClick={() => setEditing(true)}>Edit</Button>
+      <DeleteScorer projectId={projectId} scorer={scorer} />
+      <ScorerPanel
+        target={editing ? { scorerId: scorer.id } : null}
+        onClose={() => setEditing(false)}
+        onSaved={() => router.refresh()}
+      />
+    </>
   );
 }
 

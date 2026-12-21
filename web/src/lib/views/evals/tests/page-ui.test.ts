@@ -65,7 +65,7 @@ test("the turn page shows the action behind the flag, and the pages are under th
   const page = source("project/[projectId]/traces/turns/[turnId]/page.tsx");
   assert.match(
     page,
-    /evalsEnabledForProject\(project\.id\)\) &&\s*!\(await isRestrictedBySupportSession\(\)\) &&\s*\(await contentOptIn\(project\.id\)\);\s*const saveAction = canSave \? \(?\s*<SaveAsEvalCase/,
+    /evalsEnabledForProject\(projectId\)\) &&\s*!\(await isRestrictedBySupportSession\(\)\) &&\s*\(await contentOptIn\(projectId\)\);[\s\S]*?\{canSave \? \(\s*<SaveAsEvalCase/,
   );
   assert.match(source("(evals-gate)/project/[projectId]/layout.tsx"), /notFound\(\)/);
 });

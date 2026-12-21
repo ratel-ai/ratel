@@ -7,7 +7,7 @@ import { CodeBlock } from "@ratel/design-system/code";
 import { type Column, DataTable, type SortDirection } from "@ratel/design-system/data-table";
 import { FilterBar, FilterChip, SearchInput } from "@ratel/design-system/filter-bar";
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuTrigger } from "@ratel/design-system/menu";
-import { PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
 import { stepIndex } from "@ratel/design-system/peek";
 import { Section } from "@ratel/design-system/section";
@@ -45,13 +45,11 @@ import {
   sortToolsCatalogRows,
   type ToolsCatalogSortKey,
 } from "@/lib/console/catalog/table-view";
-import { catalogCrumbs } from "@/lib/console/crumbs";
 import { CATALOG_STALE_DAYS } from "@/lib/ingest/catalogs/vocabulary";
 import { APP_NAME } from "@/lib/platform/app-config";
 import { CatalogItemDetail } from "./CatalogItemDetail";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { TablePager } from "./TablePager";
-import { ToolsSkillsTabs } from "./ToolsSkillsTabs";
 import { useCatalogStore } from "./use-catalog-store";
 import { useSearchParamState, useUrlWriter } from "./use-url-param";
 
@@ -238,11 +236,6 @@ export function ToolsCatalog({
 
   return (
     <>
-      <PageHeader
-        crumbs={catalogCrumbs(projectId)}
-        title="Tools & Skills"
-        tabs={<ToolsSkillsTabs projectId={projectId} />}
-      />
       <PageBody wide>
         {totals.tools === 0 ? (
           <div className="flex flex-col items-center gap-4">

@@ -108,91 +108,138 @@ export function leftOut(summary: TopicsSummary, capped: boolean): string {
   return parts.join(" · ");
 }
 
+type TopicsLoads = {
+  loadExamples: ExamplesLoad;
+  loadLeads: LeadsLoad;
+  loadRows: RowsLoad;
+  loadDetail: IntentDetailLoad;
+  requestReading: ReadingRequest;
+};
+
+/** The reading with intents to list, or null. */
+function readyReading(reading: IntentsReading) {
+  return reading.status === "ready" && reading.view.topics.length > 0 ? reading : null;
+}
+
+/**
+ * The Intents pages' header status: "Updating" while the jobs behind the page run, else the
+ * reading's age. A data part of the header: the page draws it in its own Suspense.
+ */
+export function IntentsReadingStatus({
+  projectId,
+  reading,
+}: {
+  projectId: string;
+  reading: IntentsReading;
+}) {
+  return (
+    <AnalysisStatus projectId={projectId} section="intents">
+      <ReadingAge reading={reading} />
+    </AnalysisStatus>
+  );
+}
+
+/** All intents' line: the legend, with its numbers once a reading has intents. */
+export function TopicsDescription({
+  projectId,
+  reading,
+}: {
+  projectId: string;
+  reading: IntentsReading;
+}) {
+  const summary = readyReading(reading)?.view.summary;
+  return (
+    <IntentsLegend
+      projectId={projectId}
+      counts={
+        summary ? { asks: summary.turns, intents: summary.topics, tasks: summary.tasks } : undefined
+      }
+    />
+  );
+}
+
 /**
  * Intents › All intents (DESIGN.md: "What do people want, and how does it
  * go?"). The header's one line is the legend (asks, intents, tasks); then
  * every intent as a row, its example ask under its name; a row opens its
  * panel. Before the first reading the page says what fills it and offers to
  * read now.
+ *
+ * The page in one piece. The route draws the header first and these parts in their own
+ * Suspense (`TopicsDescription`, `IntentsReadingStatus`, `TopicsBody`).
  */
 export function TopicsView({
   projectId,
+  reading,
+  sourcePicker,
+  ...loads
+}: TopicsLoads & {
+  projectId: string;
+  reading: IntentsReading;
+  /** The source picker (FCI-85), in the header; absent hides it. */
+  sourcePicker?: ReactNode;
+}) {
+  return (
+    <Page>
+      <PageHeader
+        crumbs={intentsCrumbs(projectId)}
+        title={INTENTS_TITLE}
+        description={<TopicsDescription projectId={projectId} reading={reading} />}
+        actions={
+          <>
+            {sourcePicker ?? null}
+            <IntentsReadingStatus projectId={projectId} reading={reading} />
+          </>
+        }
+      />
+      <TopicsBody reading={reading} {...loads} />
+    </Page>
+  );
+}
+
+/** All intents' body: every intent as a row, or what fills the page before a reading. */
+export function TopicsBody({
   reading,
   loadExamples,
   loadLeads,
   loadRows,
   loadDetail,
   requestReading,
-  sourcePicker,
-}: {
-  projectId: string;
-  reading: IntentsReading;
-  /** The source picker (FCI-85), in the header; absent hides it. */
-  sourcePicker?: ReactNode;
-  loadExamples: ExamplesLoad;
-  loadLeads: LeadsLoad;
-  loadRows: RowsLoad;
-  loadDetail: IntentDetailLoad;
-  requestReading: ReadingRequest;
-}) {
-  const ready = reading.status === "ready" && reading.view.topics.length > 0 ? reading : null;
+}: TopicsLoads & { reading: IntentsReading }) {
+  const ready = readyReading(reading);
   const summary = ready?.view.summary;
   return (
-    <Page>
-      <PageHeader
-        crumbs={intentsCrumbs(projectId)}
-        title={INTENTS_TITLE}
-        description={
-          <IntentsLegend
-            projectId={projectId}
-            counts={
-              summary
-                ? { asks: summary.turns, intents: summary.topics, tasks: summary.tasks }
-                : undefined
-            }
+    <PageBody wide className={ready && summary ? undefined : "flex-1"}>
+      {reading.status === "failed" ? (
+        <IntentsReadFailed />
+      ) : reading.status === "none" ? (
+        <IntentsNoReading inFlight={reading.inFlight} request={requestReading} />
+      ) : !ready || !summary ? (
+        <IntentsNothingToGroup turns={reading.turns} request={requestReading} />
+      ) : (
+        <section aria-label="Intents" className="flex flex-col gap-3">
+          <TopicsTable
+            topics={ready.view.topics}
+            sentimentRead={summary.sentimentRead}
+            loadExamples={loadExamples}
+            loadLeads={loadLeads}
+            loadRows={loadRows}
+            loadDetail={loadDetail}
           />
-        }
-        actions={
-          <>
-            {sourcePicker ?? null}
-            <AnalysisStatus projectId={projectId} section="intents">
-              <ReadingAge reading={reading} />
-            </AnalysisStatus>
-          </>
-        }
-      />
-      <PageBody wide className={ready && summary ? undefined : "flex-1"}>
-        {reading.status === "failed" ? (
-          <IntentsReadFailed />
-        ) : reading.status === "none" ? (
-          <IntentsNoReading inFlight={reading.inFlight} request={requestReading} />
-        ) : !ready || !summary ? (
-          <IntentsNothingToGroup turns={reading.turns} request={requestReading} />
-        ) : (
-          <section aria-label="Intents" className="flex flex-col gap-3">
-            <TopicsTable
-              topics={ready.view.topics}
-              sentimentRead={summary.sentimentRead}
-              loadExamples={loadExamples}
-              loadLeads={loadLeads}
-              loadRows={loadRows}
-              loadDetail={loadDetail}
-            />
-            <div className="flex items-center gap-1.5 text-xs text-fg-subtle tabular-nums">
-              <AskIcon className="size-3 text-fg-faint" />
-              <p>{leftOut(summary, ready.view.capped)}</p>
-              {summary.noAsk > 0 || !summary.sentimentMeasured ? (
-                <InfoMark label="What needs people's own words">
-                  <div className="flex flex-col gap-1.5">
-                    <p className="font-medium text-fg">Needs people&apos;s own words</p>
-                    <p>{CAPTURE_NEEDED}</p>
-                  </div>
-                </InfoMark>
-              ) : null}
-            </div>
-          </section>
-        )}
-      </PageBody>
-    </Page>
+          <div className="flex items-center gap-1.5 text-xs text-fg-subtle tabular-nums">
+            <AskIcon className="size-3 text-fg-faint" />
+            <p>{leftOut(summary, ready.view.capped)}</p>
+            {summary.noAsk > 0 || !summary.sentimentMeasured ? (
+              <InfoMark label="What needs people's own words">
+                <div className="flex flex-col gap-1.5">
+                  <p className="font-medium text-fg">Needs people&apos;s own words</p>
+                  <p>{CAPTURE_NEEDED}</p>
+                </div>
+              </InfoMark>
+            ) : null}
+          </div>
+        </section>
+      )}
+    </PageBody>
   );
 }

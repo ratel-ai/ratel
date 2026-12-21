@@ -12,7 +12,7 @@ import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { EmptyState } from "@ratel/design-system/states";
 import { BookOpen } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { TabSummary } from "@/components/console/traces-sessions/TabSummary";
 import { TRACES_DOCS } from "@/lib/console/docs-links";
 import { formatAttributeValue } from "@/lib/synthesis/traces/format";
@@ -28,7 +28,6 @@ import { ListFooter } from "./RunsTable";
 import { SpanAttributesList } from "./SpanInspector";
 import { TraceFilterBar } from "./TraceFilterBar";
 import { TracesTabLayout } from "./TracesTabLayout";
-import { TracesTimePicker } from "./TracesTimePicker";
 
 /** A log row as the page sends it: dates as ISO strings. */
 export interface LogRow {
@@ -48,8 +47,6 @@ export interface LogRow {
 
 export interface LogsViewProps {
   projectId: string;
-  /** The header's right side: Explore. */
-  actions?: ReactNode;
   now: string;
   timeWindow: TraceTimeWindow;
   logs: readonly LogRow[];
@@ -134,10 +131,6 @@ export function LogsView(props: LogsViewProps) {
 
   return (
     <TracesTabLayout
-      projectId={projectId}
-      search={search}
-      explore={props.actions}
-      timePicker={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
       summary={<TabSummary projectId={projectId} tab="logs" timeWindow={timeWindow} />}
       filters={
         <TraceFilterBar

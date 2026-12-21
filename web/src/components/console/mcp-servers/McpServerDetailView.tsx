@@ -5,7 +5,7 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { LinkPending } from "@ratel/design-system/link-pending";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowRight } from "lucide-react";
@@ -88,94 +88,111 @@ export type McpServerDetailModel = {
 };
 
 /**
- * One MCP server (RC-777, the approved RP-25 design): its status, the KPIs (the error rate says
- * which tool fails; a small sample says its size), its tools by errors with the top error and
- * the callers, the calling agents, and its recent errors with their traces.
+ * The server's name in the page's header, with its status and version once they are read. A data
+ * part of the header: the page draws it in its own Suspense.
  */
-export function McpServerDetailView({
+export function McpServerTitle({
   title,
-  listHref,
   detail,
-  filters,
-  failed,
-  now,
-  sourceViews,
 }: {
   title: string;
-  listHref: string;
   detail: McpServerDetailModel | null;
-  filters: EntityFilterState;
-  failed: boolean;
-  now: string;
-  /** Health, Tasks and Intents for this source alone (FCI-85); absent hides the links. */
-  sourceViews?: { health: string; tasks: string; intents: string };
 }) {
   const server = detail?.server;
   const status = server ? mcpStatus(server.errorRate) : null;
+  return (
+    <span className="inline-flex items-center gap-2">
+      {title}
+      {status ? <StatusChip status={status} /> : null}
+      {server?.version ? <Badge>v{server.version}</Badge> : null}
+    </span>
+  );
+}
+
+/**
+ * The header's actions: this source's own Health, Tasks and Intents, the environment, Traces and
+ * the Catalog, then the window. A data part of the header: the page draws it in its own Suspense.
+ */
+export function McpServerActions({
+  detail,
+  filters,
+  sourceViews,
+}: {
+  detail: McpServerDetailModel | null;
+  filters: EntityFilterState;
+  /** Health, Tasks and Intents for this source alone (FCI-85); absent hides the links. */
+  sourceViews?: { health: string; tasks: string; intents: string };
+}) {
   const ghost = buttonVariants({ variant: "ghost", size: "md" });
   return (
-    <Page>
-      <PageHeader
-        crumbs={[{ label: "MCP servers", href: listHref }]}
-        title={
-          <span className="inline-flex items-center gap-2">
-            {title}
-            {status ? <StatusChip status={status} /> : null}
-            {server?.version ? <Badge>v{server.version}</Badge> : null}
-          </span>
-        }
-        actions={
-          <>
-            {sourceViews ? <SourceViewLinks hrefs={sourceViews} /> : null}
-            <EnvironmentSelect filters={filters} />
-            {detail ? (
-              <>
-                <Link href={detail.links.traces} className={cn(ghost, "border-line-strong")}>
-                  Open in Traces
-                </Link>
-                <Link href={detail.links.catalog} className={ghost}>
-                  Catalog
-                </Link>
-              </>
-            ) : null}
-            <WindowControl filters={filters} />
-          </>
-        }
-      />
-      <PageBody wide>
-        {failed ? (
-          <Callout tone="danger" title="The server could not be loaded">
-            The read failed. Reload the page to try again.
-          </Callout>
-        ) : !detail || !server ? (
-          <EmptyState
-            title="No calls in this window"
-            description="This server had no MCP call in the window and environment. Try a longer window."
-          />
-        ) : (
-          <>
-            {detail.roles.length > 1 ? <RoleSwitch detail={detail} /> : null}
-            <ServerKpis detail={detail} now={now} />
-            <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
-              <div className="min-w-0 flex-1">
-                <ToolsTable tools={detail.tools} />
-              </div>
-              <div className="flex w-full shrink-0 flex-col gap-4 xl:w-[22rem]">
-                <CallingAgents agents={detail.agents} total={server.calls} />
-                {detail.callers.length > 0 ? (
-                  <Callers callers={detail.callers} total={server.calls} />
-                ) : null}
-                <RecentErrors
-                  errors={detail.recentErrors}
-                  allHref={detail.links.failures}
-                  now={now}
-                />
-              </div>
+    <>
+      {sourceViews ? <SourceViewLinks hrefs={sourceViews} /> : null}
+      <EnvironmentSelect filters={filters} />
+      {detail ? (
+        <>
+          <Link href={detail.links.traces} className={cn(ghost, "border-line-strong")}>
+            Open in Traces
+          </Link>
+          <Link href={detail.links.catalog} className={ghost}>
+            Catalog
+          </Link>
+        </>
+      ) : null}
+      <WindowControl filters={filters} />
+    </>
+  );
+}
+
+/**
+ * One MCP server (RC-777, the approved RP-25 design): its status, the KPIs (the error rate says
+ * which tool fails; a small sample says its size), its tools by errors with the top error and
+ * the callers, the calling agents, and its recent errors with their traces. The page's body: the
+ * route draws the header (`McpServerTitle`, `McpServerActions`).
+ */
+export function McpServerDetailView({
+  detail,
+  failed,
+  now,
+}: {
+  detail: McpServerDetailModel | null;
+  failed: boolean;
+  now: string;
+}) {
+  const server = detail?.server;
+  return (
+    <PageBody wide>
+      {failed ? (
+        <Callout tone="danger" title="The server could not be loaded">
+          The read failed. Reload the page to try again.
+        </Callout>
+      ) : !detail || !server ? (
+        <EmptyState
+          title="No calls in this window"
+          description="This server had no MCP call in the window and environment. Try a longer window."
+        />
+      ) : (
+        <>
+          {detail.roles.length > 1 ? <RoleSwitch detail={detail} /> : null}
+          <ServerKpis detail={detail} now={now} />
+          <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
+            <div className="min-w-0 flex-1">
+              <ToolsTable tools={detail.tools} />
             </div>
-          </>
-        )}
-      </PageBody>
-    </Page>
+            <div className="flex w-full shrink-0 flex-col gap-4 xl:w-[22rem]">
+              <CallingAgents agents={detail.agents} total={server.calls} />
+              {detail.callers.length > 0 ? (
+                <Callers callers={detail.callers} total={server.calls} />
+              ) : null}
+              <RecentErrors
+                errors={detail.recentErrors}
+                allHref={detail.links.failures}
+                now={now}
+              />
+            </div>
+          </div>
+        </>
+      )}
+    </PageBody>
   );
 }
 

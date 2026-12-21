@@ -83,62 +83,40 @@ function header(html: string): { crumbs: string[]; title: string } {
   };
 }
 
-test("each Catalog skeleton draws its page's real header, crumbs unlinked", () => {
-  const home = markup(createElement(CatalogSkeleton, { page: "home" }));
-  assert.deepEqual(header(home), { crumbs: [], title: "Context" });
-  assert.match(home, /Every tool and skill your agent can use/);
-  for (const [page, title] of [
-    ["tools", "Tools & Skills"],
-    ["skills", "Tools & Skills"],
-  ] as const) {
+test("the Catalog skeletons draw only the body: each page draws its header outside", () => {
+  for (const page of ["home", "tools", "skills", "prompts", "models"] as const) {
     const html = markup(createElement(CatalogSkeleton, { page }));
-    assert.deepEqual(header(html), { crumbs: ["Context"], title });
-    assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
+    assert.deepEqual(header(html), { crumbs: [], title: "" }, page);
+    assert.doesNotMatch(html, /<header|<h1/, `${page}: no header in the skeleton`);
+    assert.doesNotMatch(html, /data-page/, `${page}: it sits in the page's frame`);
   }
 });
 
-test("Test a search's skeleton draws the real header, the search box and the first-run panel", () => {
+test("Test a search's skeleton draws the search box and the first-run panel under the page's header", () => {
   const html = markup(createElement(PlaygroundSkeleton));
-  assert.deepEqual(header(html), { crumbs: ["Context"], title: "Test a search" });
-  assert.match(html, /See which tools your agent finds for an ask, and why\./);
+  assert.doesNotMatch(html, /<h1|<header/, "the page draws its header");
   assert.match(html, /border-line-strong bg-raised/, "the search box's frame");
   assert.match(html, />Try</, "the suggested asks' row");
   assert.match(html, /See which tools your agent would find/, "the first-run panel");
 });
 
-test("the Traces skeletons draw the real title and tabs, the current one selected", () => {
-  const tabs = (html: string) =>
-    [...html.matchAll(/<span class="([^"]*)">(Sessions|Turns|Spans|Logs)<\/span>/g)].map(
-      (match) => `${match[2]}${match[1]?.includes("bg-selected") ? "*" : ""}`,
-    );
-  const sessions = markup(createElement(RunsSkeleton));
-  assert.equal(header(sessions).title, "Traces");
-  assert.deepEqual(tabs(sessions), ["Sessions*", "Turns", "Spans", "Logs"]);
-  assert.deepEqual(tabs(markup(createElement(RunsSkeleton, { tab: "turns" }))), [
-    "Sessions",
-    "Turns*",
-    "Spans",
-    "Logs",
-  ]);
-  assert.deepEqual(tabs(markup(createElement(ListSkeleton, { tab: "logs" }))), [
-    "Sessions",
-    "Turns",
-    "Spans",
-    "Logs*",
-  ]);
+test("the Traces skeletons draw only the body: the page draws the title, the tabs and the trace's header", () => {
+  for (const skeleton of [RunsSkeleton, ListSkeleton, TraceSkeleton]) {
+    const html = markup(createElement(skeleton));
+    assert.match(html, /role="status"/);
+    assert.doesNotMatch(html, /<h1|<header|Traces sections/, "no header, no tabs");
+  }
   const trace = markup(createElement(TraceSkeleton));
-  assert.deepEqual(header(trace).crumbs, ["Traces"]);
   assert.match(trace, />Timeline</);
-  assert.match(trace, /Started /);
+  assert.doesNotMatch(trace, /Started /, "the start is the header's");
 });
 
-test("Ship's body and a session's header draw while they load", () => {
-  // The Ship page draws its header itself: its skeleton is the body's.
+test("Ship's and a session's skeletons draw only the body: the pages draw their header", () => {
   const ship = markup(createElement(ShipSkeleton));
   assert.doesNotMatch(ship, /<h1|<header/);
   assert.match(ship, /Loading shipped changes…/);
   assert.match(ship, />Change<\/th>/);
-  assert.deepEqual(header(markup(createElement(SessionSkeleton))).crumbs, ["Sessions"]);
+  assert.doesNotMatch(markup(createElement(SessionSkeleton)), /<h1|<header|data-slot="breadcrumb"/);
 });
 
 /** The older detail pages' header: the back link, the eyebrow and the h1, as the skeleton draws them. */
@@ -154,41 +132,26 @@ function detailHeader(html: string): { back: string; eyebrow: string; title: str
   };
 }
 
-test("trace compare and the calibration pages draw their real header while they load, no link yet", () => {
+test("trace compare's skeleton draws only the body: the page draws its header", () => {
   const compare = markup(createElement(TraceCompareSkeleton));
-  assert.deepEqual(detailHeader(compare), {
-    back: "All traces",
-    eyebrow: "Trace comparison",
-    title: "Compare traces",
-  });
-  assert.match(compare, />Trace A</);
-  assert.match(compare, />Trace B</);
-  assert.match(compare, /Compare trace-level telemetry across two selected runs\./);
-  assert.deepEqual(detailHeader(markup(createElement(CalibrationDetailSkeleton))), {
-    back: "All calibration experiments",
-    eyebrow: "…",
-    title: "…",
-  });
-  assert.deepEqual(detailHeader(markup(createElement(MismatchesSkeleton))), {
-    back: "Back to …",
-    eyebrow: "Calibration mismatches",
-    title: "…",
-  });
-  assert.deepEqual(detailHeader(markup(createElement(SelectionSkeleton))), {
-    back: "Back to …",
-    eyebrow: "Selection inspector",
-    title: "…",
-  });
-  for (const skeleton of [
-    TraceCompareSkeleton,
-    CalibrationDetailSkeleton,
-    MismatchesSkeleton,
-    SelectionSkeleton,
-  ]) {
+  assert.doesNotMatch(compare, /<h1|<header/, "the page draws its header");
+  assert.doesNotMatch(compare, /<a /, "no link before the page knows its project");
+  assert.doesNotMatch(compare, /card-enter/, "the body holds still when the page lands");
+});
+
+test("the calibration skeletons draw only the body: each page draws its header itself", () => {
+  for (const skeleton of [CalibrationDetailSkeleton, MismatchesSkeleton, SelectionSkeleton]) {
     const html = markup(createElement(skeleton));
-    assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
-    assert.doesNotMatch(html, /card-enter/, "the header holds still when the page lands");
+    assert.match(html, /role="status"/);
+    assert.deepEqual(detailHeader(html), { back: "", eyebrow: "", title: "" }, "no header");
+    assert.doesNotMatch(html, /<a /, "no link");
   }
+  assert.match(
+    markup(createElement(MismatchesSkeleton)),
+    /grid-cols-\[minmax\(10rem,1fr\)/,
+    "rows",
+  );
+  assert.match(markup(createElement(SelectionSkeleton)), /h-\[30rem\]/, "the panels");
 });
 
 /** Every page under the console. */
@@ -314,62 +277,7 @@ function layoutHeaderAbove(file: string): boolean {
  * this list; the guard fails a page left on it once it draws its header outside.
  */
 const HEADER_IN_SKELETON: readonly string[] = [
-  "(session-replay)/project/[projectId]/sessions/[sessionId]/page.tsx",
-  "connect/page.tsx",
-  "project/[projectId]/agent/memory/page.tsx",
-  "project/[projectId]/agent/page.tsx",
-  "project/[projectId]/agent/routines/page.tsx",
-  "project/[projectId]/agent/usage/page.tsx",
-  "project/[projectId]/agents/[agent]/page.tsx",
-  "project/[projectId]/agents/page.tsx",
-  "project/[projectId]/alerts/incidents/[incidentId]/page.tsx",
-  "project/[projectId]/calibration/[name]/mismatches/page.tsx",
-  "project/[projectId]/calibration/[name]/page.tsx",
-  "project/[projectId]/calibration/[name]/selection/[selectionId]/page.tsx",
-  "project/[projectId]/catalogs/models/page.tsx",
-  "project/[projectId]/catalogs/page.tsx",
-  "project/[projectId]/catalogs/prompts/page.tsx",
-  "project/[projectId]/catalogs/skills/page.tsx",
-  "project/[projectId]/catalogs/tools/page.tsx",
   "project/[projectId]/dashboards/[dashboardId]/page.tsx",
-  "project/[projectId]/dashboards/page.tsx",
-  "project/[projectId]/dashboards/templates/page.tsx",
-  "project/[projectId]/explore/page.tsx",
-  "project/[projectId]/health/hallucinations/page.tsx",
-  "project/[projectId]/health/page.tsx",
-  "project/[projectId]/health/session-issues/page.tsx",
-  "project/[projectId]/health/session-issues/sessions/[sessionId]/page.tsx",
-  "project/[projectId]/health/tasks/sessions/[sessionId]/page.tsx",
-  "project/[projectId]/improvement/adaptive-ranking/[graphKey]/page.tsx",
-  "project/[projectId]/improvement/adaptive-ranking/page.tsx",
-  "project/[projectId]/improvement/fixes/[fixId]/eval/page.tsx",
-  "project/[projectId]/improvement/fixes/page.tsx",
-  "project/[projectId]/improvement/page.tsx",
-  "project/[projectId]/intents/flows/page.tsx",
-  "project/[projectId]/intents/map/page.tsx",
-  "project/[projectId]/intents/page.tsx",
-  "project/[projectId]/mcp-setup/page.tsx",
-  "project/[projectId]/mcp/[server]/page.tsx",
-  "project/[projectId]/mcp/page.tsx",
-  "project/[projectId]/page.tsx",
-  "project/[projectId]/playground/page.tsx",
-  "project/[projectId]/quality/descriptions/page.tsx",
-  "project/[projectId]/quality/experiments/page.tsx",
-  "project/[projectId]/quality/page.tsx",
-  "project/[projectId]/scorers/[scorerId]/page.tsx",
-  "project/[projectId]/scorers/page.tsx",
-  "project/[projectId]/self-corrections/page.tsx",
-  "project/[projectId]/systems/page.tsx",
-  "project/[projectId]/traces/(tabs)/logs/page.tsx",
-  "project/[projectId]/traces/(tabs)/page.tsx",
-  "project/[projectId]/traces/(tabs)/spans/page.tsx",
-  "project/[projectId]/traces/(tabs)/turns/page.tsx",
-  "project/[projectId]/traces/[traceId]/page.tsx",
-  "project/[projectId]/traces/compare/page.tsx",
-  "project/[projectId]/traces/sentiment/page.tsx",
-  "project/[projectId]/traces/turns/[turnId]/page.tsx",
-  "project/[projectId]/workflows/[agent]/page.tsx",
-  "project/[projectId]/workflows/page.tsx",
 ];
 
 test("every console page draws its header outside its Suspense, or only redirects", () => {

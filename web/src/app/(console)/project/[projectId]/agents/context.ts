@@ -69,11 +69,7 @@ async function buildAgentsPageContext(
   if (!session) redirect("/");
   const { project, organization, role } = await deps.getProjectScope(projectId, session.user.id);
 
-  const range = resolveRange({
-    range: text(searchParams.range),
-    from: text(searchParams.from),
-    to: text(searchParams.to),
-  });
+  const range = agentsRange(searchParams);
   const environment = text(searchParams[AGENTS_ENVIRONMENT_PARAM])?.trim() || null;
   return {
     project,
@@ -90,6 +86,15 @@ async function buildAgentsPageContext(
     canEdit: role === "admin",
     showHidden: text(searchParams[AGENTS_SHOW_HIDDEN_PARAM]) === "1",
   };
+}
+
+/** The window the address asks for (`range`, `from`, `to`; 30 days by default). Reads nothing. */
+export function agentsRange(searchParams: AgentsSearchParams): ResolvedRange {
+  return resolveRange({
+    range: text(searchParams.range),
+    from: text(searchParams.from),
+    to: text(searchParams.to),
+  });
 }
 
 function text(value: string | string[] | undefined): string | undefined {

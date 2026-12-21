@@ -1,13 +1,20 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { TextPlaceholder } from "@ratel/design-system/states";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { RankingSkeleton } from "@/components/console/adaptive-ranking/RankingSkeleton";
+import {
+  RankingActionsSkeleton,
+  RankingSkeleton,
+} from "@/components/console/adaptive-ranking/RankingSkeleton";
 import {
   adaptiveRankingCrumbs,
-  RankingView,
+  RANKING_DESCRIPTION,
+  RankingActions,
+  RankingBody,
 } from "@/components/console/adaptive-ranking/RankingView";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { loadRanking } from "../data";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { readRanking } from "../data";
 
 export const metadata = { title: "Intent graph" };
 
@@ -21,38 +28,79 @@ function decodeGraphKey(segment: string): string | null {
 
 type Props = { params: Promise<{ projectId: string; graphKey: string }> };
 
-/** Synchronous, so the page draws its own skeleton at once while the reading loads. */
-export default function IntentGraphDetailPage(props: Props) {
+type GraphIds = { projectId: string; graphKey: string };
+
+/** The project and the graph the path names; not found for a key that is no key. */
+function graphIds(params: Props["params"]): Promise<GraphIds> {
+  return params.then(({ projectId, graphKey: raw }) => {
+    const graphKey = decodeGraphKey(raw);
+    if (graphKey === null || graphKey.length === 0) notFound();
+    return { projectId, graphKey };
+  });
+}
+
+/**
+ * One graph's ranking alone; its map is in Intents, not here.
+ *
+ * Synchronous: the header (the crumbs and the one line at once, the graph's name and its actions
+ * each in a small Suspense) and the body in its own, so a click shows the header before any read.
+ */
+export default function IntentGraphDetailPage({ params }: Props) {
   return (
-    <Suspense fallback={<RankingSkeleton graph />}>
-      <IntentGraphDetailContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title={
+          <Suspense fallback={<TextPlaceholder className="w-56" />}>
+            {graphIds(params).then((ids) => (
+              <GraphName {...ids} />
+            ))}
+          </Suspense>
+        }
+        crumbs={adaptiveRankingCrumbs()}
+        description={RANKING_DESCRIPTION}
+        actions={
+          <Suspense fallback={<RankingActionsSkeleton />}>
+            {graphIds(params).then((ids) => (
+              <GraphActions {...ids} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody>
+        <Suspense fallback={<RankingSkeleton />}>
+          {graphIds(params).then((ids) => (
+            <GraphBody {...ids} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function IntentGraphDetailContent({ params }: Props) {
-  if (!(await dbConfigured())) {
-    return (
-      <DatabaseUnavailable title="Adaptive ranking">
-        Adaptive ranking becomes available once setup finishes.
-      </DatabaseUnavailable>
-    );
-  }
+async function GraphName({ projectId, graphKey }: GraphIds) {
+  const data = await readRanking(projectId, graphKey, true);
+  return data?.graph?.choice.label ?? (data ? graphKey : "Adaptive ranking");
+}
 
-  const { projectId, graphKey: rawGraphKey } = await params;
-  const graphKey = decodeGraphKey(rawGraphKey);
-  if (graphKey === null || graphKey.length === 0) notFound();
-  // This graph's ranking alone; its map is in Intents, not here.
-  const data = await loadRanking({ projectId, graphKey, fromPath: true });
-  return (
-    <RankingView
-      title={data.graph?.choice.label ?? graphKey}
-      crumbs={adaptiveRankingCrumbs(data.projectId)}
+async function GraphActions({ projectId, graphKey }: GraphIds) {
+  const data = await readRanking(projectId, graphKey, true);
+  return data ? (
+    <RankingActions
       choices={[]}
       defaultKey={data.defaultKey}
       graph={data.graph}
       intentsHref={data.intentsHref}
-      emptyChecklist={data.emptyChecklist}
     />
-  );
+  ) : null;
+}
+
+async function GraphBody({ projectId, graphKey }: GraphIds) {
+  const data = await readRanking(projectId, graphKey, true);
+  if (!data)
+    return (
+      <DatabaseUnavailableNotice>
+        Adaptive ranking becomes available once setup finishes.
+      </DatabaseUnavailableNotice>
+    );
+  return <RankingBody graph={data.graph} emptyChecklist={data.emptyChecklist} />;
 }

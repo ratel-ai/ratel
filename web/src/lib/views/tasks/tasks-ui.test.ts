@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { SessionView } from "@/components/console/tasks/SessionView";
+import { SessionTimeline, sessionDescription } from "@/components/console/tasks/SessionView";
 import { TaskGone } from "@/components/console/tasks/TaskGone";
 import { TaskStatusBadge } from "@/components/console/tasks/TaskMarks";
 import { IssuePanelBody, StepPanelBody } from "@/components/console/tasks/TaskPanels";
@@ -558,15 +558,11 @@ test("a conversation: its turns with the task's steps marked, each opening in Tr
       ...over,
     }) as unknown as TraceTurnStepRow;
   const html = render(
-    createElement(SessionView, {
+    createElement(SessionTimeline, {
       projectId: PROJECT_ID,
       sessionId: "s1",
       names: { find: "Find task" },
       highlight: ["find"],
-      crumbs: [
-        { label: "Agent health", href: `${ROOT}/health` },
-        { label: "Tasks", href: `${ROOT}/health/tasks` },
-      ],
       backHref: `${ROOT}/health/tasks/wf-release`,
       backLabel: "Back to the task",
       turns: [
@@ -582,18 +578,17 @@ test("a conversation: its turns with the task's steps marked, each opening in Tr
     }),
   );
   assertHouseStyle(html, "session");
-  assert.match(html, /<h1[^>]*>Session<\/h1>/);
-  assert.match(html, /the task&#x27;s steps are marked/);
+  assert.match(sessionDescription(["find"]), /the task's steps are marked/);
+  assert.doesNotMatch(sessionDescription([]), /marked/);
   assert.match(html, /data-step-marked="true"[^>]*>[^]*Find task/);
   assert.match(html, /data-step-outcome="error"[^]*, failed/);
   assert.match(html, new RegExp(`href="${ROOT}/traces/turns/t2"[^>]*>Open in Traces`));
   const empty = render(
-    createElement(SessionView, {
+    createElement(SessionTimeline, {
       projectId: PROJECT_ID,
       sessionId: "none",
       names: {},
       turns: [],
-      crumbs: [],
       backHref: `${ROOT}/health/tasks`,
       backLabel: "Back to Tasks",
     }),
@@ -617,7 +612,7 @@ test("a task the reading no longer finds is said in place, with the way back; lo
   );
 });
 
-test("the task skeletons draw each body (the pages draw their header); a session's its header", () => {
+test("the task and session skeletons draw only the body: the pages draw their header", () => {
   for (const skeleton of [
     render(createElement(TasksSkeleton)),
     render(TasksSkeleton({ topLevel: true })),
@@ -625,8 +620,8 @@ test("the task skeletons draw each body (the pages draw their header); a session
   ])
     assert.doesNotMatch(skeleton, /<h1|<header|Agent Health/);
   const session = render(createElement(SessionSkeleton));
-  assert.match(session, /Agent Health[^]*Tasks[^]*<h1[^>]*>Session<\/h1>/);
-  assert.match(session, /Every closed turn of this session/);
+  assert.doesNotMatch(session, /<h1|<header/);
+  assert.match(session, /Loading the session…/);
 });
 
 test("run conversion controls require eval data and identify existing cases", () => {
