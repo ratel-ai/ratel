@@ -1,3 +1,9 @@
+-- The alert investigations (ADR-0033). alert_incidents gets an index on opened_at for the
+-- investigations' read of the last day's incidents. alert_incidents is a few rows per fire, so the
+-- index builds at once. On a large database, run before the deploy, outside a transaction (psql
+-- autocommit):
+--   CREATE INDEX CONCURRENTLY IF NOT EXISTS "alert_incidents_opened_idx" ON "alert_incidents" USING btree ("opened_at");
+-- If a build fails, it leaves an invalid index: drop it (DROP INDEX CONCURRENTLY), then run it again.
 CREATE TABLE "alert_slack_messages" (
 	"event_id" uuid NOT NULL,
 	"destination_id" uuid NOT NULL,
@@ -49,4 +55,4 @@ CREATE INDEX "alert_incident_investigations_thread_idx" ON "alert_incident_inves
 CREATE INDEX "alert_incident_investigations_status_idx" ON "alert_incident_investigations" USING btree ("status","created_at");--> statement-breakpoint
 CREATE INDEX "alert_incident_investigations_finished_idx" ON "alert_incident_investigations" USING btree ("finished_at") WHERE "alert_incident_investigations"."finished_at" is not null;--> statement-breakpoint
 CREATE INDEX "alert_investigation_replies_destination_idx" ON "alert_investigation_replies" USING btree ("destination_id");--> statement-breakpoint
-CREATE INDEX "alert_incidents_opened_idx" ON "alert_incidents" USING btree ("opened_at");
+CREATE INDEX IF NOT EXISTS "alert_incidents_opened_idx" ON "alert_incidents" USING btree ("opened_at");
