@@ -6,40 +6,41 @@ import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { composition } from "@/lib/composition";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Blocking, the redirect of an edition without a directory answers 307 before anything streams.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Organizations" };
 
 /**
  * The edition's organizations directory, where it has several; with one organization the
- * organizations list is the console's entry.
+ * organizations list is the console's entry. Without the edition's directory (the open-source
+ * edition), the address redirects to that entry.
  *
- * Synchronous: the page draws its header (the edition's actions in a small Suspense), then the
- * edition's body in a Suspense, so a click shows the header before any read.
+ * With it, the page draws its header (the edition's actions in a small Suspense), then the
+ * edition's body in a Suspense, so the header shows before any read of the body.
  */
-export default function OrganizationsRoute() {
+export default async function OrganizationsPage() {
+  const ui = await composition.ui?.();
+  const Organizations = ui?.OrganizationsPage;
+  if (!Organizations) redirect("/");
+  const Actions = ui?.OrganizationsPageActions;
   return (
     <Page>
       <ConsoleHeader
         title="Organizations"
         actions={
-          <Suspense fallback={<Skeleton className="h-8 w-40" />}>
-            <OrganizationsActions />
-          </Suspense>
+          Actions ? (
+            <Suspense fallback={<Skeleton className="h-8 w-40" />}>
+              <Actions />
+            </Suspense>
+          ) : null
         }
       />
       <Suspense fallback={<OrgSkeleton variant="organizations" body />}>
-        <OrganizationsBody />
+        <Organizations />
       </Suspense>
     </Page>
   );
-}
-
-async function OrganizationsActions() {
-  const Actions = (await composition.ui?.())?.OrganizationsPageActions;
-  return Actions ? <Actions /> : null;
-}
-
-async function OrganizationsBody() {
-  const Organizations = (await composition.ui?.())?.OrganizationsPage;
-  if (!Organizations) redirect("/");
-  return <Organizations />;
 }

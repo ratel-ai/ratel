@@ -84,19 +84,24 @@ export default function TasksPage({ params, searchParams }: TasksPageProps) {
   );
 }
 
-/** The project and where the analysis behind tasks stands, once per request; null without a database. */
+/** The project, once per request; null without a database. */
 const readTasksScope = cache(async (projectId: string) => {
   if (!(await dbConfigured())) return null;
-  const scope = await requireProjectScope(projectId);
-  return { ...scope, progress: await loadPageProgress(scope.project.id, "tasks") };
+  return requireProjectScope(projectId);
 });
+
+/** Where the analysis behind tasks stands, once per request: read beside the other reads. */
+const readTasksProgress = cache((projectId: string) => loadPageProgress(projectId, "tasks"));
 
 /** By tools / By steps beside the source picker, then the analysis status. */
 async function TasksActions({ projectId, view, source }: TasksQuery) {
   const scope = await readTasksScope(projectId);
   if (!scope) return null;
-  const { project, progress } = scope;
-  const sources = await loadPickerSources(project.id);
+  const { project } = scope;
+  const [progress, sources] = await Promise.all([
+    readTasksProgress(project.id),
+    loadPickerSources(project.id),
+  ]);
   const viewSwitch = (
     <div className="flex items-center gap-2">
       <SourcePicker sources={sources} />
@@ -130,9 +135,10 @@ async function TasksBody({ projectId, view, source: sourceParam, seq }: TasksQue
         </DatabaseUnavailableNotice>
       </PageBody>
     );
-  const { project, organization, progress } = scope;
+  const { project, organization } = scope;
   const source = parseSourceParam(sourceParam);
-  const [inputs, fixes, steps] = await Promise.all([
+  const [progress, inputs, fixes, steps] = await Promise.all([
+    readTasksProgress(project.id),
     loadTasksInputs(project.id, { selfCorrectionsTile: true, ...(source ? { source } : {}) }),
     loadTaskFixes(project.id, organization),
     view === "steps"

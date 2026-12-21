@@ -262,12 +262,13 @@ nothing follows the shortcuts.
 `ProjectPages` fills `/project/<id>/models/<key>` by key, `{ title, description?, Actions?, Page }`;
 any other key is a 404. The route draws the header from `title`, `description` and `Actions`, and
 `Page`, given the project id, draws only the body. `ProjectPageSkeleton` is the body's skeleton
-while such a page loads, so the project Overview's skeleton never flashes first.
+while such a page loads, so the project Overview's skeleton never flashes first. Its rail entries
+come from `composition.projectNav`. The open-source edition has none of them.
 
 The edition's console pages draw only their body: the console page draws the header. So
 `OrganizationsPage`, `MembersPage` and `OrganizationBillingPage` are bodies, and the data parts of
 their headers are slots of their own: `OrganizationsPageActions`, `MembersPageActions` and
-`OrganizationBillingDescription`, each in a small Suspense of the header. Its rail entries come from `composition.projectNav`. The open-source edition has none of them.
+`OrganizationBillingDescription`, each in a small Suspense of the header. The open-source edition has none of them.
 
 `linkPreview` gives the root layout the canonical origin, the words a shared link unfurls into and, optionally, its social card image
 (`metadataBase`, OpenGraph, Twitter card); without it they name this deployment (`APP_NAME`,
