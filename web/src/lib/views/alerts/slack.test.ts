@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
 import { sealSecret } from "@/lib/platform/secret-box";
-import { formOf } from "@/lib/views/dashboards/widget";
+import { traceFilterFromSearch } from "@/lib/synthesis/traces/v2/filters";
+import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 import { changeDestination, type DestinationActionDeps } from "./destination-actions";
 import type { AlertNotice } from "./notifier";
 import { alertFormQuery } from "./parse-rule";
@@ -95,9 +96,35 @@ test("a fire and a recovery post the rule, the numbers and the link", async () =
     fire,
     ":rotating_light: Alert: *Errors &lt;!channel&gt; &amp; more* (Agent)\n" +
       "Value 66.7%. Alert when Error rate is above 50% over 5 minutes.\n" +
+      `<${tracesOf(fire)}|See the traces> · ` +
       `<https://ratel.test/project/${PROJECT}/alerts/rule-1|Open the alert>`,
   );
+  const traces = new URL(tracesOf(fire));
+  assert.deepEqual(
+    [
+      traces.origin,
+      traces.pathname,
+      ...["range", "from", "to"].map((name) => traces.searchParams.get(name)),
+    ],
+    [
+      "https://ratel.test",
+      `/project/${PROJECT}/traces/turns`,
+      "exact",
+      "2026-11-24T09:50:00.000Z",
+      "2026-11-24T10:00:00.000Z",
+    ],
+  );
+  assert.deepEqual(traceFilterFromSearch(traces.search), { status: "failed" });
   assert.match(recovery, /^:white_check_mark: Recovered: .*\nValue 10%\./);
+  assert.deepEqual(traceFilterFromSearch(new URL(tracesOf(recovery)).search), {});
+});
+
+test("a rule with no traces link keeps only the link to the alert", () => {
+  const message = slackMessage(
+    { ...NOTICE, query: sqlWidgetQuery("select 1") },
+    { alert: "https://ratel.test/a", traces: null },
+  ).text;
+  assert.equal(message.split("\n").at(-1), "<https://ratel.test/a|Open the alert>");
 });
 
 test("a name is one line of plain text in a message: no line of its own and no formatting", () => {
@@ -107,7 +134,7 @@ test("a name is one line of plain text in a message: no line of its own and no f
       ruleName: "Errors\n*Recovered* _now_ ~not~ `x`\u0000\u202E",
       projectName: "A\r\n*B*",
     },
-    "https://ratel.test/a",
+    { alert: "https://ratel.test/a", traces: null },
   ).text;
   const lines = message.split("\n");
   assert.equal(lines.length, 3);
@@ -392,4 +419,14 @@ function actionDeps(
       seen.push(fields);
     },
   };
+}
+
+/** The traces address of a message: the first link of its last line. */
+function tracesOf(message: string): string {
+  const link = message
+    .split("\n")
+    .at(-1)
+    ?.match(/^<([^|>]+)\|See the traces>/)?.[1];
+  assert.ok(link, message);
+  return link;
 }

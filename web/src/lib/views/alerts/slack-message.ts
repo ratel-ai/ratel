@@ -2,8 +2,14 @@ import { asOneLine } from "@/lib/contracts/json-text";
 import { conditionText, measuredText, unitOf } from "@/lib/views/alerts/format";
 import type { AlertNotice } from "@/lib/views/alerts/notifier";
 
-/** The body of one Slack post: short, with the numbers and the way to the alert. */
-export function slackMessage(notice: AlertNotice, alertUrl: string): { text: string } {
+/** Where a message leads: the alert, and its traces when a trace filter says the rule. */
+export interface SlackMessageLinks {
+  alert: string;
+  traces: string | null;
+}
+
+/** The body of one Slack post: short, with the numbers, the way to the traces and to the alert. */
+export function slackMessage(notice: AlertNotice, links: SlackMessageLinks): { text: string } {
   const unit = unitOf(notice.query);
   const title = notice.kind === "fire" ? ":rotating_light: Alert" : ":white_check_mark: Recovered";
   const value = notice.value === null ? "no data" : measuredText(notice.value, unit);
@@ -11,7 +17,7 @@ export function slackMessage(notice: AlertNotice, alertUrl: string): { text: str
     text: [
       `${title}: *${escaped(notice.ruleName)}* (${escaped(notice.projectName)})`,
       escaped(`Value ${value}. Alert when ${conditionText(notice, notice)}.`),
-      `<${alertUrl}|Open the alert>`,
+      linksLine(links),
     ].join("\n"),
   };
 }
@@ -20,6 +26,12 @@ export function slackTestMessage(destinationName: string, projectName: string): 
   return {
     text: `Test message from Ratel: *${escaped(destinationName)}* (${escaped(projectName)}) receives alerts here.`,
   };
+}
+
+/** The traces first: they say at once what happens. */
+function linksLine({ alert, traces }: SlackMessageLinks): string {
+  const open = `<${alert}|Open the alert>`;
+  return traces ? `<${traces}|See the traces> · ${open}` : open;
 }
 
 /** Slack has no escape for its formatting marks: each one is shown as a character that looks like it. */

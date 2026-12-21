@@ -1,7 +1,12 @@
 import { MAX_FILTER_BYTES } from "@/lib/contracts/filter-budget";
-import type { MetricQuery } from "@/lib/contracts/query";
+import { MEASURES, type MetricQuery } from "@/lib/contracts/query";
 import { pack, unpack } from "@/lib/synthesis/traces/compact-json";
+import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
+import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
+import type { AlertNotice } from "@/lib/views/alerts/notifier";
 import { MAX_SEARCH_CHARS } from "@/lib/views/dashboards/filters";
+import { EXACT_RANGE, widgetTracesHref } from "@/lib/views/dashboards/links";
+import { queryFilter } from "@/lib/views/dashboards/widget";
 
 /** The Alerts pages' addresses. */
 
@@ -16,6 +21,35 @@ export function alertsHref(projectId: string): string {
 
 export function alertHref(projectId: string, ruleId: string): string {
   return `${alertsHref(projectId)}/${ruleId}`;
+}
+
+/** How much earlier than its window the Traces link starts, at most: an hour. */
+const MAX_EARLIER_MS = 60 * 60_000;
+
+/** What the Traces link of a message reads of it. */
+export type AlertTracesRule = Pick<
+  AlertNotice,
+  "query" | "operator" | "threshold" | "windowMinutes" | "at" | "kind"
+>;
+
+/**
+ * The Traces page of a message: the rule's filter, ending at the message. The alert counts a trace
+ * when it is known, after it ends; the page lists it by its start. So the page starts one window
+ * earlier (an hour at most), and a slow trace that pushed the value over is on it. A fire above
+ * keeps the traces that pushed the value over where the filter can say it. Null: no trace filter
+ * says the rule (Custom text, a malformed query, or a scorer's results).
+ */
+export function alertTracesHref(projectId: string, rule: AlertTracesRule): string | null {
+  const { query, windowMinutes, at } = rule;
+  const measure = query?.form?.measures[0]?.measure;
+  if (!query || !measure || MEASURES[measure].byScorer) return null;
+  const windowMs = windowMinutes * 60_000;
+  const from = new Date(at.getTime() - windowMs - Math.min(windowMs, MAX_EARLIER_MS));
+  return widgetTracesHref(projectId, withClause(queryFilter(query), narrowing(rule)), {
+    preset: EXACT_RANGE,
+    from: from.toISOString(),
+    to: at.toISOString(),
+  });
 }
 
 /** The parameter's value while the query is in the fragment, which no request carries. */
@@ -43,4 +77,15 @@ export function alertQueryOf(value: string): unknown {
   } catch {
     return null;
   }
+}
+
+/** The clause that keeps the traces that pushed a fire above over its threshold, or none. */
+function narrowing({ query, operator, threshold, kind }: AlertTracesRule): TraceFilter | undefined {
+  const measure = query?.form?.measures[0];
+  if (kind !== "fire" || operator !== "above" || !measure) return undefined;
+  if (measure.measure === "error_rate") return { status: "failed" };
+  if (measure.aggregation !== "avg") return undefined;
+  if (measure.measure === "cost") return { minCostUsd: threshold };
+  if (measure.measure === "tokens") return { minTokens: threshold };
+  return undefined;
 }
