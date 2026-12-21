@@ -6,7 +6,8 @@ here rather than in the design system.
 A page draws its header itself with `shell/ConsoleHeader`, outside its Suspense, and its skeleton
 draws only the body (Alerts, Settings). The crumbs come from `lib/console/crumbs.ts`, called
 without a project id: `ConsoleHeader` links them from the shell's `console-location` context, so
-they are links at once. The pages not converted yet (`HEADER_IN_SKELETON` in
+they are links at once. A crumb whose address is data (the eval gate's Improvements) is its
+`dataCrumb`, a `shell/CrumbLink` in a Suspense of its own. The pages not converted yet (`HEADER_IN_SKELETON` in
 `lib/console/loading-skeletons.test.ts`) still draw their header in their skeleton: its crumbs,
 title, description and tab row (`TabNavSkeleton`), with a `TextPlaceholder` only where the words
 are data. No `loading.tsx`.

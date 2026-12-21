@@ -285,6 +285,19 @@ test("the Agent chat draws its header row outside its Suspense, its body skeleto
   assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
 });
 
+test("the eval gate draws its Improvements crumb as text at once, a link once the fix is read", () => {
+  const tree = fixEvalPage.default(props) as ReactElement;
+  const { outside } = walk(tree, { outside: [], boundaries: [] });
+  const header = outside.find((element) => element.type === ConsoleHeader) as
+    | ReactElement<{ crumbs?: unknown; dataCrumb?: ReactElement<{ fallback: ReactNode }> }>
+    | undefined;
+  assert.ok(header, "the page's header");
+  // Its address is data: the open fix in the list, else the list (`fixesCrumbs`).
+  assert.equal(header.props.crumbs, undefined, "no crumb before it");
+  assert.equal(header.props.dataCrumb?.type, Suspense, "its own small Suspense");
+  assert.equal(header.props.dataCrumb?.props.fallback, "Improvements");
+});
+
 for (const [name, page, Header, Skeleton] of OWN_HEADER_PAGES) {
   test(`${name} draws its own header outside its Suspense, its body skeleton inside`, () => {
     assert.equal("instant" in page, false, "validated, not opted out of Cache Components");

@@ -43,6 +43,7 @@ test("the Improvements crumb above a fix opens that fix in the list when it is s
   const fix = `${root}/improvement/fixes?peek=f1`;
   assert.deepEqual(fixesCrumbs(P1, fix), [{ label: "Improvements", href: fix }]);
   assert.deepEqual(fixesCrumbs(P1, null), fixesCrumbs(P1));
+  assert.deepEqual(fixesCrumbs(P1, undefined), fixesCrumbs(P1), "a fix no longer open");
 });
 
 test("crumbs drawn before the page knows its project carry the same words, no link and their path", () => {
