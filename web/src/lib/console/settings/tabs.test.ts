@@ -118,4 +118,13 @@ test("the current section is found from the address, the sections built without 
   const org = organizationSettingsTabs("", { danger: true });
   assert.equal(currentSettingsSection(org, "/org/acme/settings/danger")?.label, "Danger zone");
   assert.equal(currentSettingsSection(org, "/org/acme/settings")?.label, "General");
+  // The settings segment follows the root: a slug or an id that starts with "settings" is no section.
+  assert.equal(currentSettingsSection(org, "/org/settings-team/settings")?.label, "General");
+  assert.equal(
+    currentSettingsSection(org, "/org/settings-team/settings/danger")?.label,
+    "Danger zone",
+  );
+  assert.equal(label("/project/settings/settings/api-keys#keys"), "API keys");
+  assert.equal(currentSettingsSection(org, "/org/settings-team/members"), undefined);
+  assert.equal(label("/project/p1/settingsx"), undefined);
 });
