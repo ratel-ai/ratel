@@ -56,6 +56,16 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   recovered`), prints the Slack text of the fire and the recovery to `slack-text.txt`
   (`slack-text.mts`: the real delivery with a notifier that keeps the text; no Slack is called)
   and checks that both link the incident first, and takes `incident-page-resolved.png`.
+- `--investigation`: the `--incident` flow with `FF_ALERT_INVESTIGATION=1` (ADR-0033). Before step 5,
+  `fake-services.py` starts a fake Anthropic Messages API and a fake Slack Web API on one local port
+  (`ANTHROPIC_BASE_URL`, `SLACK_URL`, a fake key and token: the shell's model keys never reach the
+  app), and `seed-slack.mts` connects the local organization to the fake workspace and adds the
+  channel destination `#verify-alerts`, which the alert posts to. After the incident opens, step 6
+  waits for the event triage run (its trigger window is 5 minutes, so this adds about 6 minutes),
+  checks with `get_incident` that the investigation is `done` with the fake model's finding and one
+  card, and checks in the fake Slack's log (`fake-slack.json`) that the finding is one reply in the
+  thread of the alert message (`thread_ts` is the alert message's `ts`). Do not combine it with
+  `--slack-chart`: each one starts its own fake Slack.
 - `--slack-chart`: the Slack chart of an alert. Before step 5, `fake-slack.mjs` starts a local
   server in Slack's place (`SLACK_URL`; it answers `chat.postMessage`, `conversations.info` (a
   public channel the app is not in), `conversations.join`, `files.getUploadURLExternal`, the upload
