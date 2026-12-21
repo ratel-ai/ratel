@@ -1,11 +1,11 @@
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
-import { TabNavSkeleton } from "@ratel/design-system/tabs";
+import { PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
 import type { SandboxSection } from "@/lib/views/sandboxes/paths";
 
 /**
- * The Sandboxes pages while they load (DESIGN.md, Loading): each page's real header, a placeholder
- * only where the sandbox, build or builder decides the words, then the body's shape.
+ * The Sandboxes pages' bodies while they load (DESIGN.md, Loading): the body's shape. Each page
+ * draws its real header itself, or a sandbox's layout draws it for its sections, outside the
+ * Suspense, so a skeleton never draws one.
  */
 
 /** A sandbox's sections, in tab order. */
@@ -19,8 +19,6 @@ export const SANDBOX_SECTIONS: ReadonlyArray<{ section: SandboxSection; label: s
 
 /** Under the Sandboxes title. */
 export const SANDBOXES_DESCRIPTION = "The agents you pushed. Open one to try it in its Playground.";
-
-const SANDBOXES_CRUMBS = [{ label: "Sandboxes" }];
 
 /** Keys for n placeholders that never move. */
 function slots(count: number): string[] {
@@ -45,63 +43,37 @@ function Rows({ count }: { count: number }) {
   );
 }
 
-/** Sandboxes: the title, then the list. */
+/** Sandboxes' body: the list. */
 export function SandboxesListSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader
-        title="Sandboxes"
-        description={SANDBOXES_DESCRIPTION}
-        actions={<Skeleton className="h-8 w-32" />}
-      />
-      <PageBody wide>
-        <Rows count={5} />
-      </PageBody>
-    </Page>
+      <Rows count={5} />
+    </>
   );
 }
 
 /**
- * One sandbox: the crumb to Sandboxes, its name waiting, and its tabs, this section selected. The
- * tabs every sandbox has; Pull requests too when that is the section asked for.
+ * One sandbox's section while it loads, under the header and tabs the sandbox's layout draws: the
+ * section's controls, then its content.
  */
-export function SandboxSkeleton({ section }: { section: SandboxSection }) {
-  const tabs = SANDBOX_SECTIONS.filter(
-    (tab) => tab.section !== "pull-requests" || section === "pull-requests",
-  );
+export function SandboxSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader
-        title={<TextPlaceholder className="w-48" />}
-        crumbs={SANDBOXES_CRUMBS}
-        tabs={
-          <TabNavSkeleton
-            label="Sandbox sections"
-            labels={tabs.map(({ label }) => label)}
-            active={tabs.findIndex((tab) => tab.section === section)}
-          />
-        }
-      />
-      <PageBody>
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-72 w-full" />
-      </PageBody>
-    </Page>
+      <Skeleton className="h-8 w-64" />
+      <Skeleton className="h-72 w-full" />
+    </>
   );
 }
 
-/** A build, or the wizard that starts one: the crumb to Sandboxes, its title waiting, its stages. */
+/** A build, or the wizard that starts one: its stages. */
 export function SandboxBuildSkeleton() {
   return (
-    <Page>
+    <PageBody>
       <Status />
-      <PageHeader title={<TextPlaceholder className="w-56" />} crumbs={SANDBOXES_CRUMBS} />
-      <PageBody>
-        <Rows count={4} />
-        <Skeleton className="h-40 w-full" />
-      </PageBody>
-    </Page>
+      <Rows count={4} />
+      <Skeleton className="h-40 w-full" />
+    </PageBody>
   );
 }

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { SandboxSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
-import { sandboxSectionPage } from "../../sandbox-pages";
+import { SandboxSectionBody } from "../../sandbox-pages";
 
 export const metadata = { title: "Secrets · Sandboxes" };
 
@@ -8,16 +8,16 @@ type SandboxSecretsPageProps = {
   params: Promise<{ projectId: string; name: string }>;
 };
 
-/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
-export default function SandboxSecretsPage(props: SandboxSecretsPageProps) {
+/**
+ * Synchronous: the sandbox's layout draws the header and the tabs; the section loads in its own
+ * Suspense.
+ */
+export default function SandboxSecretsPage({ params }: SandboxSecretsPageProps) {
   return (
-    <Suspense fallback={<SandboxSkeleton section="secrets" />}>
-      <SandboxSecretsPageContent {...props} />
+    <Suspense fallback={<SandboxSkeleton />}>
+      {params.then(({ projectId, name }) => (
+        <SandboxSectionBody projectId={projectId} name={name} section="secrets" />
+      ))}
     </Suspense>
   );
-}
-
-async function SandboxSecretsPageContent({ params }: SandboxSecretsPageProps) {
-  const { projectId, name } = await params;
-  return sandboxSectionPage(projectId, name, "secrets");
 }

@@ -1,15 +1,24 @@
-import { Suspense } from "react";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
+import { cache, Suspense } from "react";
 import { RunStepsView } from "@/components/console/run-steps/RunStepsView";
 import { LinkSwitch } from "@/components/console/settings/LinkSwitch";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { SourcePicker } from "@/components/console/sources/SourcePicker";
 import { TasksSkeleton } from "@/components/console/tasks/TasksSkeleton";
-import { TasksNoDatabase, TasksView } from "@/components/console/tasks/TasksView";
+import { TASKS_TITLE, TasksHeaderActions, TasksView } from "@/components/console/tasks/TasksView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadPageProgress } from "@/lib/views/freshness/page";
 import { loadRunSteps } from "@/lib/views/run-steps/load";
-import { parseSequenceIndex, parseTasksView, tasksHref } from "@/lib/views/run-steps/paths";
+import {
+  parseSequenceIndex,
+  parseTasksView,
+  type TasksViewMode,
+  tasksHref,
+} from "@/lib/views/run-steps/paths";
 import { loadPickerSources } from "@/lib/views/sources/load";
 import {
   parseSourceParam,
@@ -27,35 +36,105 @@ type TasksPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
+/** The page's address, read inside its Suspense boundaries: the view, the source, the sequence. */
+type TasksQuery = {
+  projectId: string;
+  view: TasksViewMode;
+  /** The `source` parameter (FCI-85): one agent or MCP server of the project; null, all of it. */
+  source: string | null;
+  seq: string | string[] | undefined;
+};
+
 /**
  * Tasks at the project level. Owned (ADR-0004): the project comes from the console scope.
  *
  * Two views (ADR-0020): By tools, the tasks, and By steps (`?view=steps`), every turn grouped by
  * all the steps its trace shows.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header, the view switch and the analysis status in a small
+ * Suspense, then the body in its own, so a click shows the header before any read.
  */
-export default function TasksPage(props: TasksPageProps) {
+export default function TasksPage({ params, searchParams }: TasksPageProps) {
+  const query = Promise.all([params, searchParams]).then(
+    ([{ projectId }, search]): TasksQuery => ({
+      projectId,
+      view: parseTasksView(search.view),
+      source: sourceParamOf(parseSourceParam(search[SOURCE_PARAM])),
+      seq: search.seq,
+    }),
+  );
   return (
-    <Suspense fallback={<TasksSkeleton topLevel />}>
-      <TasksPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title={TASKS_TITLE}
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-72" />}>
+            {query.then((read) => (
+              <TasksActions {...read} />
+            ))}
+          </Suspense>
+        }
+      />
+      <Suspense fallback={<TasksSkeleton topLevel />}>
+        {query.then((read) => (
+          <TasksBody {...read} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function TasksPageContent({ params, searchParams }: TasksPageProps) {
-  if (!(await dbConfigured())) return <TasksNoDatabase />;
-  const { projectId } = await params;
-  const { project, organization } = await requireProjectScope(projectId);
-  const search = await searchParams;
-  const view = parseTasksView(search.view);
-  // One agent or MCP server of the project (FCI-85); absent, the whole project.
-  const source = parseSourceParam(search[SOURCE_PARAM]);
-  const sourceParam = sourceParamOf(source);
-  const [inputs, fixes, progress, steps, sources] = await Promise.all([
+/** The project and where the analysis behind tasks stands, once per request; null without a database. */
+const readTasksScope = cache(async (projectId: string) => {
+  if (!(await dbConfigured())) return null;
+  const scope = await requireProjectScope(projectId);
+  return { ...scope, progress: await loadPageProgress(scope.project.id, "tasks") };
+});
+
+/** By tools / By steps beside the source picker, then the analysis status. */
+async function TasksActions({ projectId, view, source }: TasksQuery) {
+  const scope = await readTasksScope(projectId);
+  if (!scope) return null;
+  const { project, progress } = scope;
+  const sources = await loadPickerSources(project.id);
+  const viewSwitch = (
+    <div className="flex items-center gap-2">
+      <SourcePicker sources={sources} />
+      <LinkSwitch
+        label="Tasks by"
+        options={[
+          {
+            href: withSourceParam(tasksHref(project.id, "tools"), source),
+            label: "By tools",
+            active: view === "tools",
+          },
+          {
+            href: withSourceParam(tasksHref(project.id, "steps"), source),
+            label: "By steps",
+            active: view === "steps",
+          },
+        ]}
+      />
+    </div>
+  );
+  return <TasksHeaderActions projectId={project.id} progress={progress} viewSwitch={viewSwitch} />;
+}
+
+async function TasksBody({ projectId, view, source: sourceParam, seq }: TasksQuery) {
+  const scope = await readTasksScope(projectId);
+  if (!scope)
+    return (
+      <PageBody wide>
+        <DatabaseUnavailableNotice>
+          Tasks become available once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
+    );
+  const { project, organization, progress } = scope;
+  const source = parseSourceParam(sourceParam);
+  const [inputs, fixes, steps] = await Promise.all([
     loadTasksInputs(project.id, { selfCorrectionsTile: true, ...(source ? { source } : {}) }),
     loadTaskFixes(project.id, organization),
-    loadPageProgress(project.id, "tasks"),
     view === "steps"
       ? loadOrFallback({
           operation: "tasks_run_steps",
@@ -64,34 +143,13 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
           load: () => loadRunSteps(project.id),
         })
       : Promise.resolve(null),
-    loadPickerSources(project.id),
   ]);
   const model = buildTaskList(inputs, { fixes });
-  const viewSwitch = (
-    <div className="flex items-center gap-2">
-      <SourcePicker sources={sources} />
-      <LinkSwitch
-        label="Tasks by"
-        options={[
-          {
-            href: withSourceParam(tasksHref(project.id, "tools"), sourceParam),
-            label: "By tools",
-            active: view === "tools",
-          },
-          {
-            href: withSourceParam(tasksHref(project.id, "steps"), sourceParam),
-            label: "By steps",
-            active: view === "steps",
-          },
-        ]}
-      />
-    </div>
-  );
   const stepsView = steps ? (
     <RunStepsView
       model={steps}
       now={new Date().toISOString()}
-      selected={parseSequenceIndex(search.seq, steps.state === "ready" ? steps.shapes.length : 0)}
+      selected={parseSequenceIndex(seq, steps.state === "ready" ? steps.shapes.length : 0)}
     />
   ) : undefined;
   return (
@@ -101,7 +159,6 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
       now={new Date()}
       topLevel
       progress={progress}
-      viewSwitch={viewSwitch}
       stepsView={stepsView}
     />
   );

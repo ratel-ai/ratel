@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { projectRoot } from "./navigation";
 
 /**
@@ -6,10 +7,12 @@ import { projectRoot } from "./navigation";
  * by its skeleton, so the two cannot drift and the header does not move when the page lands.
  * Without a project id a crumb carries its label and its path in the project: `ConsoleHeader`
  * links it from the address the shell has (`resolveCrumbs`), so a page draws its crumbs before it
- * reads anything; `PageHeader` alone draws it as plain text.
+ * reads anything; `PageHeader` alone draws it as plain text. A crumb whose words or address are
+ * data (an eval's name above its run) carries a label that is its own small Suspense, a
+ * `CrumbLink` once it lands.
  */
 export type NavCrumb = {
-  label: string;
+  label: ReactNode;
   href?: string;
   /** The page's path under its project ("/alerts"), for a crumb drawn before the page knows it. */
   path?: string;
@@ -29,7 +32,7 @@ const crumb = projectCrumb;
 export function resolveCrumbs(
   crumbs: readonly NavCrumb[],
   projectId: string | undefined,
-): { label: string; href?: string }[] {
+): { label: ReactNode; href?: string }[] {
   return crumbs.map(({ label, href, path }) => {
     if (href) return { label, href };
     if (path && projectId) return { label, href: `${projectRoot(projectId)}${path}` };
@@ -89,4 +92,14 @@ export function evalsCrumbs(projectId?: string): NavCrumb[] {
 /** Datasets: above a dataset. */
 export function datasetsCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Datasets", projectId, "/datasets")];
+}
+
+/** Sandboxes: above a sandbox, a build and the wizard that starts one. */
+export function sandboxesCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Sandboxes", projectId, "/sandboxes")];
+}
+
+/** Tasks: above a task. */
+export function tasksCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Tasks", projectId, "/tasks")];
 }

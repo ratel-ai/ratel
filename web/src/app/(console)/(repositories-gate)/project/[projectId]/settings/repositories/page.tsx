@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { RepositoriesSettings } from "@/components/console/repositories/RepositoriesSettings";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { getConfig } from "@/config";
 import { COMMIT_DOCS, TRACES_DOCS } from "@/lib/console/docs-links";
 import { projectRoot } from "@/lib/console/navigation";
@@ -48,26 +48,34 @@ type RepositoriesSettingsPageProps = {
  * which a person corrects here, and the GitHub connection. The URL holds the open pane. Builds and
  * pull request checks live in Sandboxes; this page only offers the wizard before the first build.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the project settings layout draws the header and the frame; the section loads in
+ * its own Suspense.
  */
-export default function RepositoriesSettingsPage(props: RepositoriesSettingsPageProps) {
+export default function RepositoriesSettingsPage({
+  params,
+  searchParams,
+}: RepositoriesSettingsPageProps) {
   return (
     <Suspense fallback={<SettingsSkeleton variant="repositories" />}>
-      <RepositoriesSettingsPageContent {...props} />
+      {Promise.all([params, searchParams]).then(([{ projectId }, search]) => (
+        <RepositoriesSettingsBody projectId={projectId} search={search} />
+      ))}
     </Suspense>
   );
 }
 
-async function RepositoriesSettingsPageContent({
-  params,
-  searchParams,
-}: RepositoriesSettingsPageProps) {
-  const [{ projectId }, search] = await Promise.all([params, searchParams]);
+async function RepositoriesSettingsBody({
+  projectId,
+  search,
+}: {
+  projectId: string;
+  search: SearchParamsRecord;
+}) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         Repositories become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
   const scope = await requireProjectScope(projectId);

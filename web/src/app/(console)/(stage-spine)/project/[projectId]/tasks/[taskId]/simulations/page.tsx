@@ -1,5 +1,8 @@
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { CrumbLink } from "@/components/console/shell/CrumbLink";
 import {
   TASK_SIMULATIONS_DESCRIPTION,
   TASK_SIMULATIONS_TITLE,
@@ -16,29 +19,51 @@ type TaskSimulationsPageProps = {
   params: Promise<{ projectId: string; taskId: string }>;
 };
 
-/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
-export default function TaskSimulationsPage(props: TaskSimulationsPageProps) {
-  return (
-    <Suspense fallback={<TaskSimulationsSkeleton />}>
-      <TaskSimulationsPageContent {...props} />
-    </Suspense>
-  );
-}
+type TaskIds = { projectId: string; taskId: string };
 
-async function TaskSimulationsPageContent({ params }: TaskSimulationsPageProps) {
-  const { projectId, taskId } = await params;
-  const { project, task, fixes } = await simulationPageContext(projectId, taskId);
-  const rows = await taskSimulationListFor(project.id, taskId, fixes);
+/**
+ * A task's simulations.
+ *
+ * Synchronous: the header (the title and the line at once, the crumb to the task in a small
+ * Suspense) and the body in its own, so a click shows the header before any read.
+ */
+export default function TaskSimulationsPage({ params }: TaskSimulationsPageProps) {
   return (
     <Page>
-      <PageHeader
+      <ConsoleHeader
         title={TASK_SIMULATIONS_TITLE}
-        crumbs={[{ label: task.name, href: topLevelTasksHref(project.id, taskId) }]}
+        crumbs={[
+          {
+            label: (
+              <Suspense fallback={<TextPlaceholder className="w-40" />}>
+                {params.then((ids) => (
+                  <TaskCrumb {...ids} />
+                ))}
+              </Suspense>
+            ),
+          },
+        ]}
         description={TASK_SIMULATIONS_DESCRIPTION}
       />
       <PageBody wide>
-        <SimulationList projectId={project.id} taskId={taskId} rows={rows} />
+        <Suspense fallback={<TaskSimulationsSkeleton />}>
+          {params.then((ids) => (
+            <SimulationsBody {...ids} />
+          ))}
+        </Suspense>
       </PageBody>
     </Page>
   );
+}
+
+/** The crumb to the task, by its name. */
+async function TaskCrumb({ projectId, taskId }: TaskIds) {
+  const { project, task } = await simulationPageContext(projectId, taskId);
+  return <CrumbLink href={topLevelTasksHref(project.id, taskId)}>{task.name}</CrumbLink>;
+}
+
+async function SimulationsBody({ projectId, taskId }: TaskIds) {
+  const { project, fixes } = await simulationPageContext(projectId, taskId);
+  const rows = await taskSimulationListFor(project.id, taskId, fixes);
+  return <SimulationList projectId={project.id} taskId={taskId} rows={rows} />;
 }

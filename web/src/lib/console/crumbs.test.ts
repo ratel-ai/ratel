@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
 import { adaptiveRankingCrumbs } from "@/components/console/adaptive-ranking/RankingView";
 import { alertsHref } from "@/lib/views/alerts/links";
 import { dashboardsHref } from "@/lib/views/dashboards/links";
@@ -8,10 +9,14 @@ import {
   alertsCrumbs,
   catalogCrumbs,
   dashboardsCrumbs,
+  datasetsCrumbs,
+  evalsCrumbs,
   fixesCrumbs,
   insightsCrumbs,
   intentsCrumbs,
   resolveCrumbs,
+  sandboxesCrumbs,
+  tasksCrumbs,
   tracesCrumbs,
 } from "./crumbs";
 import { consoleNav, flattenNav } from "./navigation";
@@ -52,6 +57,10 @@ test("crumbs drawn before the page knows its project carry the same words, no li
     [tracesCrumbs(P1), tracesCrumbs()],
     [dashboardsCrumbs(P1), dashboardsCrumbs()],
     [alertsCrumbs(P1), alertsCrumbs()],
+    [evalsCrumbs(P1), evalsCrumbs()],
+    [datasetsCrumbs(P1), datasetsCrumbs()],
+    [sandboxesCrumbs(P1), sandboxesCrumbs()],
+    [tasksCrumbs(P1), tasksCrumbs()],
   ]) {
     assert.deepEqual(
       without.map(({ label }) => label),
@@ -71,6 +80,14 @@ test("crumbs drawn before the page knows its project carry the same words, no li
 test("a crumb that already links keeps its link", () => {
   assert.deepEqual(resolveCrumbs([{ label: "Fix", href: "/x" }], P1), [
     { label: "Fix", href: "/x" },
+  ]);
+});
+
+test("a crumb whose words are data keeps its label, a Suspense of its own", () => {
+  const label = createElement("span", null, "Eval");
+  assert.deepEqual(resolveCrumbs([...evalsCrumbs(), { label }], P1), [
+    { label: "Evals", href: `${root}/evals` },
+    { label },
   ]);
 });
 

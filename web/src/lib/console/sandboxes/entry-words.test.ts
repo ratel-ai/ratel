@@ -4,7 +4,10 @@ import { createElement } from "react";
 import { RepositoriesSettings } from "@/components/console/repositories/RepositoriesSettings";
 import { BuildStep } from "@/components/console/sandboxes/create/BuildStep";
 import { RepositoryStep } from "@/components/console/sandboxes/create/RepositoryStep";
-import { NewSandboxChoice } from "@/components/console/sandboxes/NewSandboxDialog";
+import {
+  NewSandboxChoice,
+  NewSandboxDialog,
+} from "@/components/console/sandboxes/NewSandboxDialog";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
 import type { SandboxListModel } from "@/lib/views/sandboxes/page-model";
 import { renderWithRouter } from "../settings/test-support";
@@ -26,17 +29,17 @@ const visible = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, 
 
 const WIZARD = "/project/p1/sandbox-builds/new/repository";
 
+/** The list page: its header's New sandbox (the page draws it), then the list's body. */
 function listHtml(builderAvailable: boolean, entry = true): string {
-  return renderWithRouter(
-    createElement(SandboxesList, {
-      model: MODEL,
-      projectName: "Agent",
-      ratelUrl: "https://ratel.example",
-      now: "2026-12-01T10:00:00.000Z",
-      create: entry ? { kind: "wizard", href: WIZARD } : null,
-      words: sandboxEntryWords(builderAvailable),
-    }),
-  );
+  const create = entry ? ({ kind: "wizard", href: WIZARD } as const) : null;
+  const words = sandboxEntryWords(builderAvailable);
+  const shared = { projectName: "Agent", ratelUrl: "https://ratel.example", create, words };
+  return [
+    renderWithRouter(createElement(NewSandboxDialog, { projectId: MODEL.projectId, ...shared })),
+    renderWithRouter(
+      createElement(SandboxesList, { model: MODEL, now: "2026-12-01T10:00:00.000Z", ...shared }),
+    ),
+  ].join("");
 }
 
 function choice(builderAvailable: boolean): string {

@@ -73,7 +73,7 @@ test("with the flag off each Sandboxes page itself loads nothing: Next renders i
         searchParams: Promise<Record<string, string>>;
       }) => ReactNode;
     };
-    // The page draws its skeleton at once (L5): its Suspense child is what reads.
+    // The page draws its header at once; its Suspense child reads and shows the notice as its body.
     await assert.rejects(
       pageContent(
         Page({
@@ -116,7 +116,7 @@ test("the old address of the sandbox page answers 307 to the Sandboxes list, and
 });
 
 test("left unset on an open-source install, each Sandboxes page says what to set, and loads nothing", async () => {
-  const { FeatureOff } = await import("@/components/console/shell/FeatureOff");
+  const { FeatureOffNotice } = await import("@/components/console/shell/FeatureOff");
   delete process.env.FF_EVALS;
   resetConfigForTests();
   for (const page of PAGES) {
@@ -126,14 +126,14 @@ test("left unset on an open-source install, each Sandboxes page says what to set
         searchParams: Promise<Record<string, string>>;
       }) => ReactNode;
     };
-    // The page draws its skeleton at once (L5): its Suspense child is what reads.
+    // The page draws its header at once; its Suspense child reads and shows the notice as its body.
     const shown = (await pageContent(
       Page({
         params: Promise.resolve({ projectId: PROJECT_ID, name: "support-demo" }),
         searchParams: Promise.resolve({}),
       }),
     )) as { type?: unknown; props?: { flag?: string } };
-    assert.equal(shown?.type, FeatureOff, page);
+    assert.equal(shown?.type, FeatureOffNotice, page);
     assert.equal(shown?.props?.flag, "evals", page);
   }
 });

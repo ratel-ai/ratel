@@ -17,16 +17,23 @@ export const TURN_ON: Partial<Record<CoreFlag, { title: string; set: string; nee
  * open-source edition only (`showsTurnOnState`).
  */
 export function FeatureOff({ flag, title }: { flag: CoreFlag; title?: string }) {
-  const turnOn = TURN_ON[flag];
   return (
     <Page>
-      <PageHeader title={title ?? turnOn?.title ?? flag} />
+      <PageHeader title={title ?? TURN_ON[flag]?.title ?? flag} />
       <PageBody>
-        <Callout title="Off on this install">
-          Set {turnOn?.set ?? flag} in the environment, then restart. {turnOn?.needs}{" "}
-          docs/settings.md lists every setting.
-        </Callout>
+        <FeatureOffNotice flag={flag} />
       </PageBody>
     </Page>
+  );
+}
+
+/** The same notice in a body whose page already draws its header. */
+export function FeatureOffNotice({ flag }: { flag: CoreFlag }) {
+  const turnOn = TURN_ON[flag];
+  return (
+    <Callout title="Off on this install">
+      Set {turnOn?.set ?? flag} in the environment, then restart. {turnOn?.needs} docs/settings.md
+      lists every setting.
+    </Callout>
   );
 }

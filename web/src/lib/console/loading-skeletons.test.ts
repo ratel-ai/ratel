@@ -132,10 +132,11 @@ test("the Traces skeletons draw the real title and tabs, the current one selecte
   assert.match(trace, /Started /);
 });
 
-test("Ship and a session draw their real headers while they load", () => {
+test("Ship's body and a session's header draw while they load", () => {
+  // The Ship page draws its header itself: its skeleton is the body's.
   const ship = markup(createElement(ShipSkeleton));
-  assert.deepEqual(header(ship), { crumbs: [], title: "Shipped" });
-  assert.match(ship, /What went live, and the fix each change came from\./);
+  assert.doesNotMatch(ship, /<h1|<header/);
+  assert.match(ship, /Loading shipped changes…/);
   assert.match(ship, />Change<\/th>/);
   assert.deepEqual(header(markup(createElement(SessionSkeleton))).crumbs, ["Sessions"]);
 });
@@ -283,14 +284,26 @@ export function headerOutsideProblem(source: string, layoutHeader = false): stri
   return "draws no header outside its Suspense: draw it in the page, or in the layout the pages share";
 }
 
+/**
+ * Whether a layout draws the header of its pages: itself, or through a layout it renders (a route
+ * group that takes another area's layout, as Settings > Repositories takes the settings layout).
+ */
+function layoutDrawsHeader(layout: string): boolean {
+  const source = readFileSync(layout, "utf8");
+  const body = defaultFunction(source);
+  if (!body || /export default async function/.test(body)) return false;
+  if (drawsHeaderOutside(body)) return true;
+  return [...source.matchAll(/^import (\w+) from "@\/app\/(.+\/layout)";$/gm)].some(
+    ([, name, path]) =>
+      new RegExp(`<${name}\\b`).test(body) && layoutDrawsHeader(join(APP, "..", `${path}.tsx`)),
+  );
+}
+
 /** Whether a layout between the page and the console's root draws the header of its pages. */
 function layoutHeaderAbove(file: string): boolean {
   for (let dir = dirname(file); dir.startsWith(APP); dir = dirname(dir)) {
     const layout = join(dir, "layout.tsx");
-    if (!existsSync(layout)) continue;
-    const body = defaultFunction(readFileSync(layout, "utf8"));
-    if (body && !/export default async function/.test(body) && drawsHeaderOutside(body))
-      return true;
+    if (existsSync(layout) && layoutDrawsHeader(layout)) return true;
   }
   return false;
 }
@@ -301,32 +314,8 @@ function layoutHeaderAbove(file: string): boolean {
  * this list; the guard fails a page left on it once it draws its header outside.
  */
 const HEADER_IN_SKELETON: readonly string[] = [
-  "(evals-gate)/project/[projectId]/datasets/[datasetId]/page.tsx",
-  "(evals-gate)/project/[projectId]/datasets/page.tsx",
-  "(evals-gate)/project/[projectId]/evals/[evalId]/page.tsx",
-  "(evals-gate)/project/[projectId]/evals/[evalId]/runs/[runId]/page.tsx",
-  "(evals-gate)/project/[projectId]/evals/[evalId]/runs/[runId]/trials/[trialId]/page.tsx",
-  "(evals-gate)/project/[projectId]/evals/page.tsx",
-  "(repositories-gate)/project/[projectId]/settings/repositories/page.tsx",
-  "(sandbox-gate)/project/[projectId]/sandbox-builds/[buildId]/page.tsx",
-  "(sandbox-gate)/project/[projectId]/sandbox-builds/new/[step]/page.tsx",
-  "(sandbox-gate)/project/[projectId]/sandboxes/[name]/configuration/page.tsx",
-  "(sandbox-gate)/project/[projectId]/sandboxes/[name]/page.tsx",
-  "(sandbox-gate)/project/[projectId]/sandboxes/[name]/pull-requests/page.tsx",
-  "(sandbox-gate)/project/[projectId]/sandboxes/[name]/secrets/page.tsx",
-  "(sandbox-gate)/project/[projectId]/sandboxes/[name]/versions/page.tsx",
-  "(sandbox-gate)/project/[projectId]/sandboxes/page.tsx",
   "(session-replay)/project/[projectId]/sessions/[sessionId]/page.tsx",
-  "(stage-spine)/project/[projectId]/ship/page.tsx",
-  "(stage-spine)/project/[projectId]/tasks/[taskId]/page.tsx",
-  "(stage-spine)/project/[projectId]/tasks/[taskId]/simulations/[fixId]/page.tsx",
-  "(stage-spine)/project/[projectId]/tasks/[taskId]/simulations/page.tsx",
-  "(stage-spine)/project/[projectId]/tasks/page.tsx",
   "connect/page.tsx",
-  "org/[orgSlug]/billing/page.tsx",
-  "org/[orgSlug]/mcp/page.tsx",
-  "org/[orgSlug]/page.tsx",
-  "org/[orgSlug]/team/page.tsx",
   "project/[projectId]/agent/memory/page.tsx",
   "project/[projectId]/agent/page.tsx",
   "project/[projectId]/agent/routines/page.tsx",
