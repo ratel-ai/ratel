@@ -22,6 +22,7 @@ const NOTICE: AlertNotice = {
   value: 0.667,
   at: new Date("2026-11-24T10:00:00Z"),
   sentTo: [],
+  incidentId: null,
 };
 
 test("a fired rule of the form is a PNG of its metric before the fire", async () => {
