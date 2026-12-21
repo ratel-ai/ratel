@@ -1,7 +1,6 @@
 import { Page } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
-import { notFound } from "next/navigation";
-import { cache, Suspense } from "react";
+import { Suspense } from "react";
 import { SENTIMENT_DESCRIPTION } from "@/components/console/sentiment/copy";
 import { SentimentSkeleton } from "@/components/console/sentiment/SentimentSkeleton";
 import { SentimentView } from "@/components/console/sentiment/SentimentView";
@@ -20,7 +19,7 @@ import {
   parseSentimentWindow,
   sentimentHref,
 } from "@/lib/views/traces/sentiment/page-paths";
-import { sentimentPageScope } from "@/lib/views/traces/sentiment/page-scope";
+import { readSentimentScope } from "../../sentiment-scope";
 
 export const metadata = { title: "Sentiment" };
 
@@ -31,8 +30,9 @@ type SentimentAnalysisPageProps = {
 
 /**
  * Traces, Sentiment analysis (RC-357): how people took the agent's work, by
- * task status, cause, intent and day. 404 unless `sentimentAnalysis`
- * is on for the project's organization. Window and filters live in the URL.
+ * task status, cause, intent and day. Not found unless `sentimentAnalysis`
+ * is on for the project's organization: the route group's layout decides before this header
+ * draws, and the page reads the same scope for its data. Window and filters live in the URL.
  *
  * Owned (ADR-0004): the project comes from the console scope, and the switch is
  * the core's `sentimentAnalysis` (`FF_SENTIMENT_ANALYSIS`), off by default.
@@ -75,13 +75,6 @@ type SentimentAddress = {
   search: Record<string, string | string[] | undefined>;
 };
 
-/** The project and its organization, once per request (React `cache`); not found while off. */
-const readScope = cache(async (projectId: string) => {
-  const scope = await sentimentPageScope(projectId);
-  if (!scope) notFound();
-  return scope;
-});
-
 /** The page's window and filters, from the address and the plan's limits. */
 function windowOf(
   organization: Parameters<typeof getAgentHealthLimits>[0],
@@ -97,7 +90,7 @@ function windowOf(
 
 /** The time windows the plan allows, as links; none to pick from with one. */
 async function SentimentWindows({ projectId, search }: SentimentAddress) {
-  const { project, organization } = await readScope(projectId);
+  const { project, organization } = await readSentimentScope(projectId);
   const { limits, windowDays, query } = windowOf(organization, search);
   const windows = windowOptionsForPlan(limits.agentHealthWindowDays)
     .filter((option) => !option.locked)
@@ -114,7 +107,7 @@ async function SentimentWindows({ projectId, search }: SentimentAddress) {
 }
 
 async function SentimentBody({ projectId, search }: SentimentAddress) {
-  const { project, organization } = await readScope(projectId);
+  const { project, organization } = await readSentimentScope(projectId);
   const { windowDays, query } = windowOf(organization, search);
   const now = new Date();
 

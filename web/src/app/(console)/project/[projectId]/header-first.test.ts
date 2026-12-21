@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { Page as PageFrame } from "@ratel/design-system/page-header";
 import { createElement, type ReactElement, type ReactNode, Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as sentimentPage from "@/app/(console)/(sentiment-gate)/project/[projectId]/traces/sentiment/page";
 import * as alertPage from "@/app/(console)/project/[projectId]/alerts/[ruleId]/page";
 import * as newAlertPage from "@/app/(console)/project/[projectId]/alerts/new/page";
 import * as alertsPage from "@/app/(console)/project/[projectId]/alerts/page";
@@ -31,7 +32,6 @@ import * as tracesSpansPage from "@/app/(console)/project/[projectId]/traces/(ta
 import * as tracesTurnsPage from "@/app/(console)/project/[projectId]/traces/(tabs)/turns/page";
 import * as tracePage from "@/app/(console)/project/[projectId]/traces/[traceId]/page";
 import * as comparePage from "@/app/(console)/project/[projectId]/traces/compare/page";
-import * as sentimentPage from "@/app/(console)/project/[projectId]/traces/sentiment/page";
 import * as turnPage from "@/app/(console)/project/[projectId]/traces/turns/[turnId]/page";
 import {
   AlertSkeleton,

@@ -197,8 +197,9 @@ shows only after its check on the traces passes.
 Cloud ignores it and reads
 each flag on its own. Evals and Datasets live in the route group `app/(console)/(evals-gate)`,
 whose layout calls `notFound()` with the feature off. Sandboxes live in `(console)/(sandbox-gate)` and
-Settings › Repositories in `(console)/(repositories-gate)`, each gated the same way under the
-console shell. Everything else is on for everyone, with no flag: the eval gate,
+Settings › Repositories in `(console)/(repositories-gate)`, Sentiment analysis in
+`(console)/(sentiment-gate)` and `/connect` in `(console)/(connect-gate)`, each gated the same way
+under the console shell. Everything else is on for everyone, with no flag: the eval gate,
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on

@@ -12,7 +12,7 @@ import {
   approveDeviceAction,
   createProjectAndApproveDeviceAction,
   denyDeviceAction,
-} from "@/app/(console)/connect/actions";
+} from "@/app/(console)/(connect-gate)/connect/actions";
 import type { PendingDeviceView } from "@/lib/console/connect/console";
 import { initialProjectChoice, NEW_PROJECT } from "@/lib/console/connect/project-choice";
 

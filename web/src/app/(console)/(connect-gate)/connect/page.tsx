@@ -1,5 +1,4 @@
 import { Page, PageBody } from "@ratel/design-system/page-header";
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ConnectDevicePanel } from "@/components/console/connect/ConnectDevicePanel";
 import { ConnectSkeleton } from "@/components/console/connect/ConnectSkeleton";
@@ -9,10 +8,8 @@ import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUn
 import { parseProjectName } from "@/lib/console/connect/codes";
 import { readPendingDevice } from "@/lib/console/connect/console";
 import { connectConsoleDeps } from "@/lib/console/connect/wiring";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { organizationIdsWithFeature } from "@/lib/platform/experimental-features";
 import { listProjectsForOrganizations } from "@/lib/platform/projects/queries";
-import { getSessionContext } from "@/lib/platform/session";
+import { readConnectAccess } from "./access";
 
 export const metadata = { title: CONNECT_PAGE_TITLE };
 
@@ -28,7 +25,8 @@ type ConnectPageProps = {
  * /connect: the device flow's approval (`ratel connect` without a code). The person checks the code
  * their terminal shows, picks a project or names a new one (prefilled with the `name` the CLI
  * suggests), and approves or denies. Off (`agentConnect`) for all of
- * the person's organizations, it is the console's not-found page.
+ * the person's organizations, it is the console's not-found page: the route group's layout
+ * (`./layout.tsx`) decides before this header draws.
  *
  * Synchronous: the page draws its header, then the request in a Suspense, so a click shows the
  * header before any read.
@@ -53,7 +51,9 @@ async function ConnectPageContent({
 }: {
   params: Awaited<ConnectPageProps["searchParams"]>;
 }) {
-  if (!(await dbConfigured())) {
+  // The layout read it first (not found while off); a page streams beside its layouts.
+  const access = await readConnectAccess();
+  if (!access.database) {
     return (
       <PageBody>
         <DatabaseUnavailableNotice>
@@ -62,11 +62,7 @@ async function ConnectPageContent({
       </PageBody>
     );
   }
-  const session = await getSessionContext();
-  if (!session) notFound();
-  const organizations = session.memberships.map((membership) => membership.organization);
-  const enabled = await organizationIdsWithFeature("agentConnect", organizations);
-  if (enabled.length === 0) notFound();
+  const { organizations, enabled } = access;
 
   const code = one(params.code) ?? "";
   const [projects, device] = await Promise.all([
