@@ -590,7 +590,9 @@ export async function computeProjectTraceSignals(
     }
     logger.info(fields, "trace signal run completed");
     // An early reading's score is provisional: the change and the trend compare full readings only.
-    if (!earlyReading) {
+    // A reading of no turns has no score: nothing it read could cost points, so it would store a
+    // near-100 that the next reading's change and the trend compare with.
+    if (!earlyReading && result.turnsScanned > 0) {
       // The measured half reads what this run stored, over its own window, as the page does.
       const daily = dailyFor(result.summary.daily);
       const scoreWindow = { end: window.end, days };
