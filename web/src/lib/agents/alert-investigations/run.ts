@@ -2,7 +2,6 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { CardStore } from "@/lib/agents/cards/store";
 import type { RunEvent } from "@/lib/agents/routines/types";
 import { agentEvents } from "@/lib/agents/schema";
-import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import {
@@ -12,15 +11,12 @@ import {
   startInvestigations,
 } from "@/lib/views/incidents/investigations";
 import type { InvestigationCard } from "@/lib/views/incidents/types";
-import { alertInvestigationEnabled } from "./gate";
 
 /**
- * The event triage's run of an alert fire, tied to the fire's incident (`alertInvestigation`,
- * ADR-0033). At its start, each incident that a fire of the run opened is `running` with the run;
+ * The event triage's run of an alert fire, tied to the fire's incident (ADR-0033). At its start, each incident that a fire of the run opened is `running` with the run;
  * at its end, it keeps how the run ended: the run's last answer as the finding, the triage's
  * reason when the cheap model saw no need, or why it failed or stopped. The cards the run opened
  * or updated are linked. The run itself (its triage, model, budget and tools) does not change.
- * With the flag off, nothing here runs.
  */
 
 /** The system routine whose runs investigate alert fires. */
@@ -51,7 +47,6 @@ export interface AlertRun {
 
 /** Owned (ADR-0004): every read and write is injectable. */
 export interface AlertRunDeps {
-  enabled(subject: FlagSubject): Promise<boolean>;
   /** The `alert_events` ids of the run's outbox events (`agent_events` ids) that are fires. */
   alertEventIds(projectId: string, agentEventIds: readonly string[]): Promise<string[]>;
   incidentsFiredBy(projectId: string, alertEventIds: readonly string[]): Promise<string[]>;
@@ -61,7 +56,6 @@ export interface AlertRunDeps {
 }
 
 export const defaultAlertRunDeps: AlertRunDeps = {
-  enabled: (subject) => alertInvestigationEnabled(subject),
   alertEventIds: (projectId, ids) => alertEventIdsOf(projectId, ids),
   incidentsFiredBy: (projectId, ids) => incidentsFiredBy(projectId, ids),
   start: (input) => startInvestigations(input, new Date()),
@@ -70,8 +64,8 @@ export const defaultAlertRunDeps: AlertRunDeps = {
 };
 
 /**
- * The tie of a routine's run to the incidents of its alert fires, or null: another routine, the
- * flag off, no fire with an incident, or a failed write (the run goes on, untied).
+ * The tie of a routine's run to the incidents of its alert fires, or null: another routine, no
+ * fire with an incident, or a failed write (the run goes on, untied).
  */
 export async function alertInvestigationRun(
   input: {
@@ -87,8 +81,6 @@ export async function alertInvestigationRun(
   const fires = events.filter(({ source, type }) => source === "alerts" && type === "alert.fired");
   if (fires.length === 0) return null;
   try {
-    const subject = { projectId: thread.projectId, organizationId: thread.organizationId };
-    if (!(await deps.enabled(subject))) return null;
     const alertEventIds = await deps.alertEventIds(
       thread.projectId,
       fires.map(({ id }) => id),

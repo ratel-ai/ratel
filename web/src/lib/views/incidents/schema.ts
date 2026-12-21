@@ -77,7 +77,7 @@ export const alertIncidents = pgTable(
 export type AlertIncidentRow = typeof alertIncidents.$inferSelect;
 
 /**
- * What the project agent found about an incident (`alertInvestigation`, migration 0161): one row
+ * What the project agent found about an incident (ADR-0033, migration 0161): one row
  * per incident, from its fire. `pending` until the event triage run of the fire starts, `running`
  * while it works, then `done` (its finding), `failed` (the run failed or stopped) or `skipped`
  * (why in `skip_reason`). The run's thread, routine run and cards are kept by id: the agents own

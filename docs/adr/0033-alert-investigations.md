@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (RTL-2428, epic RTL-2423). Behind the `alertInvestigation` flag (`FF_ALERT_INVESTIGATION`).
+Accepted (RTL-2428, epic RTL-2423). It shipped behind the `alertInvestigation` flag (`FF_ALERT_INVESTIGATION`), now removed: it is on for every project with a model. Decisions 6 and 7 describe the flag period.
 
 ## Context
 

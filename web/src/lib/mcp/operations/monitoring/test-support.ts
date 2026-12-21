@@ -68,8 +68,6 @@ export interface Monitoring {
     channels: Awaited<ReturnType<MonitoringDeps["slack"]["listChannels"]>>;
     access: Awaited<ReturnType<MonitoringDeps["slack"]["channelAccess"]>>;
     post: Awaited<ReturnType<MonitoringDeps["slack"]["post"]>>;
-    /** `alertInvestigation`, off unless a test turns it on. */
-    investigation: boolean;
   };
   posted: { destination: SealedDestination; text: string }[];
   events: { event: string; fields: Record<string, unknown> }[];
@@ -94,7 +92,6 @@ export async function monitoring(
     channels: { ok: true, channels: [], partial: false },
     access: { ok: true, teamId: "T1", name: "alerts" },
     post: { ok: true },
-    investigation: false,
   };
   const events: Monitoring["events"] = [];
   const posted: Monitoring["posted"] = [];
@@ -133,7 +130,6 @@ export async function monitoring(
       events.push({ event, fields: fields ?? {} });
     },
     now: () => NOW,
-    investigationEnabled: async () => set.investigation,
   };
   await runRqlOn(db);
   const registry = buildRegistry(operationsOf(deps));

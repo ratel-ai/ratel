@@ -1,5 +1,3 @@
-import { alertInvestigationEnabled } from "@/lib/agents/alert-investigations/gate";
-import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import { isGrouped, type Query } from "@/lib/contracts/query";
 import { forbidden, invalidParams, type McpErrorCode, McpOperationError } from "@/lib/mcp/errors";
 import { mcpActor, mcpEventContext, mcpSessionDeps } from "@/lib/mcp/operations/loop/tasks";
@@ -48,8 +46,6 @@ export interface MonitoringDeps {
   };
   trackServerEvent: typeof trackServerEvent;
   now(): Date;
-  /** `alertInvestigation`: an incident shows the agent's investigation. */
-  investigationEnabled(subject: FlagSubject): Promise<boolean>;
 }
 
 export const defaultMonitoringDeps: MonitoringDeps = {
@@ -77,7 +73,6 @@ export const defaultMonitoringDeps: MonitoringDeps = {
   },
   trackServerEvent,
   now: () => new Date(),
-  investigationEnabled: (subject) => alertInvestigationEnabled(subject),
 };
 
 /** Who acts. */

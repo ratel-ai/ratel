@@ -275,7 +275,6 @@ test("each flag has its own env var and file key", () => {
     FF_AGENT_CONNECT: "1",
     FF_ISOMETRIC_MAP: "1",
     FF_FIX_REQUESTS: "1",
-    FF_ALERT_INVESTIGATION: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -305,7 +304,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "agentConnect",
       "isometricMap",
       "fixRequests",
-      "alertInvestigation",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());

@@ -284,25 +284,17 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
         if (!page) throw notFound("incident");
         const { incident, links, related, timeline } = page;
         const unit = unitOf(incident.query);
-        // Behind `alertInvestigation`: with it off, the incident reads as before.
-        const investigated = (await deps.investigationEnabled({
+        const investigation = investigationOutput(
           projectId,
-          organizationId: monitoringCaller(ctx).organizationId,
-        }))
-          ? {
-              investigation: investigationOutput(
-                projectId,
-                await getInvestigation(incident.id, deps.db()),
-              ),
-            }
-          : null;
+          await getInvestigation(incident.id, deps.db()),
+        );
         return {
           data: {
             summary: `${saidIncident(incident)}. ${countOf(
               related.length,
               "related dashboard",
               related.map(({ name }) => name),
-            )}${investigated?.investigation ? ` ${saidInvestigation(investigated.investigation)}` : ""}`,
+            )}${investigation ? ` ${saidInvestigation(investigation)}` : ""}`,
             incident: {
               ...listedIncident(incident),
               query: incident.query,
@@ -322,7 +314,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               valueText: value === null ? null : measuredText(value, unit),
             })),
             related,
-            ...investigated,
+            investigation,
           },
           hint: "run_rql runs matchingRql with this since and until; query_monitoring reads the rule's query over any window; get_dashboard reads a related dashboard.",
         };
@@ -751,7 +743,7 @@ function shownDestination(destination: AlertDestination) {
 }
 
 /**
- * What the project agent found about an incident (`alertInvestigation`): its status, its finding
+ * What the project agent found about an incident (ADR-0033): its status, its finding
  * in Markdown, and the cards its run opened, each with the thread where the run proposed it.
  */
 function investigationOutput(projectId: string, investigation: IncidentInvestigation | null) {

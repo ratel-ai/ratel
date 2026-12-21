@@ -354,7 +354,7 @@ describe("registry root", () => {
         "after:quality_snapshot_refresh",
         "after:match_quality_sweep",
         "after:agent_events_prune",
-        // RTL-2428: an incident's investigation and its Slack reply, behind `alertInvestigation`.
+        // RTL-2428: an incident's investigation and its Slack reply.
         "after:alert_investigations",
         // RTL-2304: ends the sandbox tests of fixes whose two eval runs ended.
         "after:fix_tests",

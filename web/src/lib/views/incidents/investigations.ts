@@ -17,7 +17,7 @@ import type {
 } from "@/lib/views/incidents/types";
 
 /**
- * What the project agent found about each incident (`alertInvestigation`, ADR-0033): the rows of
+ * What the project agent found about each incident (ADR-0033): the rows of
  * `alert_incident_investigations` and the Slack replies of `alert_investigation_replies`. The
  * agents write them (`lib/agents/alert-investigations`); the incident's reads show them.
  */

@@ -557,11 +557,9 @@ test("an alert pins dashboards; its incidents are listed open first and read wit
   );
   const other = await m.call("get_incident", { incidentId: openId, projectId: OTHER });
   assert.equal(!other.ok && other.error, "forbidden");
-  // With `alertInvestigation` off, the incident reads as before: no investigation.
-  assert.equal("investigation" in read, false);
 });
 
-test("with alertInvestigation on, an incident shows the agent's finding and its cards", async () => {
+test("an incident shows the agent's finding and its cards", async () => {
   const { alertId } = await m.data<{ alertId: string }>("change_alert", {
     action: "create",
     alert: ALERT,
@@ -575,8 +573,7 @@ test("with alertInvestigation on, an incident shows the agent's finding and its 
      values ($1, $2, 'Errors', $3, 'above', 0.05, 15, $4, 0.3, 0.4, $4) returning id`,
     [PROJECT, alertId, JSON.stringify(rule?.query), NOW],
   );
-  m.set.investigation = true;
-  try {
+  {
     type Read = {
       summary: string;
       investigation: {
@@ -615,8 +612,6 @@ test("with alertInvestigation on, an incident shows the agent's finding and its 
       },
     ]);
     assert.match(read.summary, /The agent investigated: done\./);
-  } finally {
-    m.set.investigation = false;
   }
 });
 

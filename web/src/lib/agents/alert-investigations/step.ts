@@ -1,9 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { agentRoutines } from "@/lib/agents/schema";
-import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import type { DrainStep } from "@/lib/contracts/registry";
 import { getDb } from "@/lib/platform/db/client";
-import { featureOffForAll } from "@/lib/platform/experimental-features";
 import { getLogger } from "@/lib/platform/logger";
 import {
   claimReply,
@@ -17,14 +15,13 @@ import {
 import { deploymentOrigin } from "@/lib/views/slack/app";
 import { replyInThread, type SlackWorkspaceDeps } from "@/lib/views/slack/channels";
 import { slackWorkspace } from "@/lib/views/slack/workspace";
-import { ALERT_INVESTIGATION_FLAG, alertInvestigationEnabled } from "./gate";
 import { investigationReply } from "./reply";
 import { ALERT_TRIAGE_ROUTINE } from "./run";
 
 /**
- * The `alert_investigations` drain step (`alertInvestigation`, ADR-0033), for the projects with
- * the flag on: each new incident gets its investigation, `pending` until the event triage's run of
- * its fire starts (`run.ts`), or `skipped` at once when the project's event triage routine is off;
+ * The `alert_investigations` drain step (ADR-0033): each new incident gets its investigation,
+ * `pending` until the event triage's run of its fire starts (`run.ts`), or `skipped` at once when
+ * the project's event triage routine is off;
  * what waited too long ends; and each finding is replied once in the Slack thread of the alert
  * message, at every channel destination the app posted it to. A webhook's message has no thread:
  * nothing more goes there. Like every agents step, it is idle while the deployment has no model.
@@ -34,9 +31,6 @@ import { ALERT_TRIAGE_ROUTINE } from "./run";
 export interface AlertInvestigationsStepDeps {
   db(): ReturnType<typeof getDb>;
   now(): Date;
-  /** True when no organization can have the flag on: the step reads nothing. */
-  offForAll(): boolean;
-  enabled(subject: FlagSubject): Promise<boolean>;
   /** This deployment's origin, for the links. */
   origin(): string;
   workspace(): SlackWorkspaceDeps;
@@ -45,21 +39,11 @@ export interface AlertInvestigationsStepDeps {
 export const defaultAlertInvestigationsStepDeps: AlertInvestigationsStepDeps = {
   db: () => getDb(),
   now: () => new Date(),
-  offForAll: () => featureOffForAll(ALERT_INVESTIGATION_FLAG),
-  enabled: (subject) => alertInvestigationEnabled(subject),
   origin: () => deploymentOrigin(),
   workspace: () => slackWorkspace(),
 };
 
 const log = getLogger("agents.alert-investigations");
-
-const NOTHING = {
-  alertInvestigationsOpened: 0,
-  alertInvestigationsSkipped: 0,
-  alertInvestigationsExpired: 0,
-  alertInvestigationRepliesPosted: 0,
-  alertInvestigationRepliesFailed: 0,
-};
 
 export function alertInvestigationsStep(
   deps: AlertInvestigationsStepDeps = defaultAlertInvestigationsStepDeps,
@@ -73,15 +57,14 @@ export function alertInvestigationsStep(
 
 /**
  * One tick of the step: what it opened, skipped, ended and replied. The projects with work come
- * first, and the flag is decided for each, so the reads take the flag-on projects' rows only.
+ * first; the reads take their rows only.
  */
 export async function runAlertInvestigations(
   deps: AlertInvestigationsStepDeps = defaultAlertInvestigationsStepDeps,
-): Promise<typeof NOTHING> {
-  if (deps.offForAll()) return NOTHING;
+): Promise<Record<string, number>> {
   const db = deps.db();
   const now = deps.now();
-  const on = await projectsOn(await recentProjects(now, db), deps);
+  const on = (await recentProjects(now, db)).map(({ projectId }) => projectId);
   const opened = await openNew(db, now, on);
   const expired = await expireInvestigations(now, db);
   const replies = await reply(db, now, on, deps);
@@ -92,19 +75,6 @@ export async function runAlertInvestigations(
     alertInvestigationRepliesPosted: replies.posted,
     alertInvestigationRepliesFailed: replies.failed,
   };
-}
-
-/** The projects with the flag on; a failed decision is off. */
-async function projectsOn(
-  candidates: readonly { projectId: string; organizationId: string }[],
-  deps: AlertInvestigationsStepDeps,
-): Promise<string[]> {
-  const decided = await Promise.all(
-    candidates.map(async ({ projectId, organizationId }) =>
-      (await deps.enabled({ projectId, organizationId }).catch(() => false)) ? [projectId] : [],
-    ),
-  );
-  return decided.flat();
 }
 
 async function openNew(

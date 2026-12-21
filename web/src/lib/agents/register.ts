@@ -42,7 +42,7 @@ export const agentsRegistration: Registration = {
       routinesDueStep(),
       routinesTriggeredStep(),
       eventsPruneStep(),
-      // Behind `alertInvestigation`: an incident's investigation and its Slack reply.
+      // An incident's investigation and its Slack reply (ADR-0033).
       alertInvestigationsStep(),
     ]);
     return drainStepsBuilt;

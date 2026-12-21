@@ -148,7 +148,6 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
 | `FF_ISOMETRIC_MAP` | `flags.isometricMap` | unset | The isometric map of the Overview in place of the flat agent flow map. Values: `true`, `1`, `false` or `0`. |
 | `FF_FIX_REQUESTS` | `flags.fixRequests` | unset | A fix that needs a person opens one request, with one card linked to the fix. Values: `true`, `1`, `false` or `0`. |
-| `FF_ALERT_INVESTIGATION` | `flags.alertInvestigation` | unset | The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
