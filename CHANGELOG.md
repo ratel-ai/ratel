@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/ratel-ai/ratel/compare/v0.20.0...v0.20.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* drop placeholder Anthropic key from .env.example ([#883](https://github.com/ratel-ai/ratel/issues/883)) ([e61f684](https://github.com/ratel-ai/ratel/commit/e61f68492773a3aa201c44e0dd9a17811461a0f4))
+
 ## [0.20.0](https://github.com/ratel-ai/ratel/compare/v0.19.0...v0.20.0) (2026-12-21)
 
 
