@@ -1,10 +1,22 @@
+import { cn } from "@ratel/design-system/cn";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Suspense } from "react";
-import { TemplatesSkeleton } from "@/components/console/dashboards/DashboardsSkeletons";
+import {
+  TEMPLATES_DESCRIPTION,
+  TemplatesSkeleton,
+} from "@/components/console/dashboards/DashboardsSkeletons";
 import { TemplatesPage } from "@/components/console/dashboards/TemplatesPage";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { dashboardsCrumbs } from "@/lib/console/crumbs";
 import { getDb } from "@/lib/platform/db/client";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { browseTemplates, parseBrowseQuery } from "@/lib/views/dashboards/templates/browse";
+import {
+  type BrowseUrlQuery,
+  browseTemplates,
+  parseBrowseQuery,
+} from "@/lib/views/dashboards/templates/browse";
 import { loadTemplateFacts, templateCards } from "@/lib/views/dashboards/templates/data";
 import { dashboardsScope } from "../context";
 
@@ -19,29 +31,38 @@ type DashboardTemplatesPageProps = {
  * The dashboard templates of the project (decision `templates-page`): search, category, page size
  * and page come from the URL, so a reload and Back keep them.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the whole header is known, so it draws at once; the templates wait in a Suspense.
  */
-export default function DashboardTemplatesPage(props: DashboardTemplatesPageProps) {
-  return (
-    <Suspense fallback={<TemplatesSkeleton />}>
-      <DashboardTemplatesPageContent {...props} />
-    </Suspense>
-  );
-}
-
-async function DashboardTemplatesPageContent({
+export default function DashboardTemplatesPage({
   params,
   searchParams,
 }: DashboardTemplatesPageProps) {
-  const { projectId } = await params;
+  return (
+    <Page>
+      <ConsoleHeader
+        title="Templates"
+        crumbs={dashboardsCrumbs()}
+        description={TEMPLATES_DESCRIPTION}
+      />
+      <PageBody className={cn("gap-5", PENDING_REGION)}>
+        <Suspense fallback={<TemplatesSkeleton />}>
+          {Promise.all([params, searchParams]).then(([{ projectId }, search]) => (
+            <TemplatesBody projectId={projectId} query={parseBrowseQuery(search)} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
+  );
+}
+
+async function TemplatesBody({ projectId, query }: { projectId: string; query: BrowseUrlQuery }) {
   const scope = await dashboardsScope(projectId);
   if (!scope)
     return (
-      <DatabaseUnavailable title="Dashboard templates">
+      <DatabaseUnavailableNotice>
         Dashboard templates become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
-  const query = parseBrowseQuery(await searchParams);
   const [facts, restricted] = await Promise.all([
     loadTemplateFacts(scope.project.id, getDb()),
     isRestrictedBySupportSession(),

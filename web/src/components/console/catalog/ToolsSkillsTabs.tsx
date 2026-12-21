@@ -1,4 +1,5 @@
 import { TabNav, TabNavSkeleton } from "@ratel/design-system/tabs";
+import { ProjectTabs } from "@/components/console/shell/ProjectTabs";
 import { projectRoot } from "@/lib/console/navigation";
 
 /** The tabs of Tools & Skills, in order: each page and its skeleton draw the same strip. */
@@ -16,6 +17,20 @@ export function ToolsSkillsTabs({ projectId }: { projectId: string }) {
     <TabNav
       label="Tools & Skills"
       tabs={TABS.map(({ label, path }) => ({ label, href: `${root}${path}` }))}
+    />
+  );
+}
+
+/**
+ * The strip in a page header drawn before any read: links once the shell knows the project,
+ * the same labels with `active` selected before that (`ProjectTabs`).
+ */
+export function ToolsSkillsHeaderTabs({ active }: { active: ToolsSkillsTab }) {
+  return (
+    <ProjectTabs
+      label="Tools & Skills"
+      tabs={TABS}
+      active={TABS.findIndex(({ label }) => label === active)}
     />
   );
 }

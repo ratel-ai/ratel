@@ -1,11 +1,13 @@
-import { notFound } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
-import { SkillsV2Page } from "@/components/console/catalog/CatalogPages";
+import { SkillsCatalogBody } from "@/components/console/catalog/CatalogPages";
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { getProjectById } from "@/lib/platform/projects/queries";
-import { getSessionContext } from "@/lib/platform/session";
+import { NewItemButton } from "@/components/console/catalog/NewItemButton";
+import { ToolsSkillsHeaderTabs } from "@/components/console/catalog/ToolsSkillsTabs";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { catalogCrumbs } from "@/lib/console/crumbs";
+import { readCatalogScope } from "../reads";
 
 export const metadata = { title: "Skills" };
 
@@ -13,29 +15,37 @@ type ScopedSkillsCatalogPageProps = {
   params: Promise<{ projectId: string }>;
 };
 
-/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
-export default function ScopedSkillsCatalogPage(props: ScopedSkillsCatalogPageProps) {
+/**
+ * `/catalogs/skills`. Synchronous: the header (crumb, title, tabs, New skill) draws at once, the
+ * table in its Suspense.
+ */
+export default function ScopedSkillsCatalogPage({ params }: ScopedSkillsCatalogPageProps) {
   return (
-    <Suspense fallback={<CatalogSkeleton page="skills" />}>
-      <ScopedSkillsCatalogPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={catalogCrumbs()}
+        title="Tools & Skills"
+        tabs={<ToolsSkillsHeaderTabs active="Skills" />}
+        actions={<NewItemButton noun="skill" />}
+      />
+      <Suspense fallback={<CatalogSkeleton page="skills" />}>
+        {params.then(({ projectId }) => (
+          <SkillsBody projectId={projectId} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function ScopedSkillsCatalogPageContent({ params }: ScopedSkillsCatalogPageProps) {
-  if (!(await dbConfigured())) {
+async function SkillsBody({ projectId }: { projectId: string }) {
+  const scope = await readCatalogScope(projectId);
+  if (!scope)
     return (
-      <DatabaseUnavailable title="Skills">
-        Skills become available once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          Skills become available once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
-  }
-  const { projectId } = await params;
-  const context = await getSessionContext();
-  if (!context) notFound();
-  // The project layout already checked the reader may see the project (a member of its organization).
-  const project = await getProjectById(projectId);
-  if (!project) notFound();
-  const { organization } = context;
-  return <SkillsV2Page project={project} organization={organization} />;
+  return <SkillsCatalogBody project={scope.project} organization={scope.organization} />;
 }

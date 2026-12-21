@@ -1,11 +1,15 @@
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import {
+  AgentDetailActions,
+  AgentDetailBody,
   type AgentDetailModel,
-  AgentDetailView,
+  type AgentDetailProps,
+  AgentDetailTitle,
   type FlowAgent,
 } from "@/components/console/agents/AgentDetailView";
 
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -51,20 +55,61 @@ export type AgentPageProps = {
 /** The list the detail page sits under: its route, not the window's data, decides it. */
 export type SystemList = "agents" | "workflows";
 
-export async function AgentPageContent({
-  params,
-  searchParams,
-  list,
-}: AgentPageProps & { list: SystemList }) {
-  const { projectId, agent: segment } = await params;
-  if (!(await dbConfigured())) {
+/** What a detail page's Suspense boundaries read by: the address and the list it sits under. */
+export type SystemRead = {
+  projectId: string;
+  agent: string;
+  search: AgentsSearchParams;
+  list: SystemList;
+};
+
+/** The header's title: the agent's name and its chips. */
+export async function SystemName({ projectId, agent, search, list }: SystemRead) {
+  const props = await readAgentDetail(projectId, agent, search, list);
+  return props ? <AgentDetailTitle {...props} /> : list === "workflows" ? "Workflow" : "Agent";
+}
+
+/** The header's actions. */
+export async function SystemActions({ projectId, agent, search, list }: SystemRead) {
+  const props = await readAgentDetail(projectId, agent, search, list);
+  return props ? <AgentDetailActions {...props} /> : null;
+}
+
+/** The page's body, or the notice without a database. */
+export async function SystemBody({ projectId, agent, search, list }: SystemRead) {
+  const props = await readAgentDetail(projectId, agent, search, list);
+  if (!props)
     return (
-      <DatabaseUnavailable title="Agent">
+      <DatabaseUnavailableNotice>
         Agents become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
-  }
-  const context = await resolveAgentsPageContext(projectId, await searchParams);
+  return <AgentDetailBody {...props} />;
+}
+
+/**
+ * One agent's page, read once per request (React `cache`): a page that draws its header first
+ * reads it in each Suspense of the header and in the body. Null without a database.
+ */
+export const readAgentDetail = cache(
+  async (
+    projectId: string,
+    segment: string,
+    search: AgentsSearchParams,
+    list: SystemList,
+  ): Promise<AgentDetailProps | null> => {
+    if (!(await dbConfigured())) return null;
+    return loadAgentDetail(projectId, segment, search, list);
+  },
+);
+
+async function loadAgentDetail(
+  projectId: string,
+  segment: string,
+  search: AgentsSearchParams,
+  list: SystemList,
+): Promise<AgentDetailProps> {
+  const context = await resolveAgentsPageContext(projectId, search);
   const { project, organization, range, environment, window, query, canEdit } = context;
   const key = parseAgentKey(segment);
 
@@ -165,22 +210,20 @@ export async function AgentPageContent({
       }
     : null;
 
-  return (
-    <AgentDetailView
-      title={detail?.agent.displayName ?? key}
-      sourceViews={sourceViewHrefs(project.id, { agentKey: key })}
-      listLabel={list === "workflows" ? "Workflows" : "Agents"}
-      listHref={agentsHref(project.id, { ...query, workflow: list === "workflows" })}
-      now={new Date().toISOString()}
-      detail={model}
-      failed={loaded === null}
-      filters={{
-        environments: loaded?.environments ?? [],
-        environment,
-        range: { preset: range.preset, from: range.from, to: range.to },
-      }}
-    />
-  );
+  return {
+    title: detail?.agent.displayName ?? key,
+    sourceViews: sourceViewHrefs(project.id, { agentKey: key }),
+    listLabel: list === "workflows" ? "Workflows" : "Agents",
+    listHref: agentsHref(project.id, { ...query, workflow: list === "workflows" }),
+    now: new Date().toISOString(),
+    detail: model,
+    failed: loaded === null,
+    filters: {
+      environments: loaded?.environments ?? [],
+      environment,
+      range: { preset: range.preset, from: range.from, to: range.to },
+    },
+  };
 }
 
 /** The failed calls of each tool row, keyed as the table finds them (`toolFailureKey`), newest first. */

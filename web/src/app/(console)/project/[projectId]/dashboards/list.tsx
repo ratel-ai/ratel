@@ -1,25 +1,18 @@
 import { DashboardsListView } from "@/components/console/dashboards/DashboardsListView";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { askConfigured } from "@/lib/views/ask/model";
-import { listDashboards } from "@/lib/views/dashboards/store";
-import { ensureDefaultDashboards } from "@/lib/views/dashboards/templates/store";
-import { dashboardsScope } from "./context";
+import { readDashboards } from "./reads";
 
-/** The project's dashboards: what `page.tsx` shows. */
+/** The project's dashboards: the body `page.tsx` shows under its header. */
 export async function DashboardsList({ projectId }: { projectId: string }) {
-  const scope = await dashboardsScope(projectId);
-  if (!scope)
+  const read = await readDashboards(projectId);
+  if (!read)
     return (
-      <DatabaseUnavailable title="Dashboards">
+      <DatabaseUnavailableNotice>
         Dashboards become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
-  const restricted = await isRestrictedBySupportSession();
-  // A project gets Tools, Cost and Reliability one time, where its list is read. A support session
-  // may look but not change, so it makes none.
-  if (!restricted) await ensureDefaultDashboards(scope.project.id);
-  const dashboards = await listDashboards(scope.project.id);
+  const { scope, restricted, dashboards } = read;
   return (
     <DashboardsListView
       projectId={scope.project.id}

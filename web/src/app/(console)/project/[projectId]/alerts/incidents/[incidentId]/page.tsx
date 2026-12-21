@@ -1,22 +1,29 @@
-import { notFound } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
 import { IncidentChart } from "@/components/console/incidents/IncidentChart";
-import { IncidentDetail, IncidentReadFailed } from "@/components/console/incidents/IncidentDetail";
+import {
+  IncidentActions,
+  IncidentDetail,
+  IncidentReadFailed,
+  IncidentRuleCrumb,
+} from "@/components/console/incidents/IncidentDetail";
 import { IncidentMatches } from "@/components/console/incidents/IncidentMatches";
 import {
   IncidentPartSkeleton,
   IncidentSkeleton,
 } from "@/components/console/incidents/IncidentSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { alertsCrumbs } from "@/lib/console/crumbs";
 import { getLogger } from "@/lib/platform/logger";
-import { parseProjectUuid } from "@/lib/platform/projects/queries";
+import { conditionText } from "@/lib/views/alerts/format";
 import {
   type IncidentPage as IncidentPageData,
   loadIncidentChart,
   loadIncidentMatches,
-  readIncident,
 } from "@/lib/views/incidents/page";
-import { resolveAlertsPage } from "../../context";
+import { readIncidentPage } from "../../reads";
 
 export const metadata = { title: "Incident" };
 
@@ -26,36 +33,96 @@ type IncidentPageProps = {
   params: Promise<{ projectId: string; incidentId: string }>;
 };
 
+type IncidentIds = { projectId: string; incidentId: string };
+
 /**
  * One incident of an alert rule (RTL-2426): what fired, the measure around it, its matching
  * traces, its timeline and its related dashboards. `get_incident` reads the same.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (the crumb to Alerts at once; the alert's crumb, the title, the
+ * condition and the actions each in a small Suspense) and the body in its own, so a click shows
+ * the header before any read.
  */
-export default function IncidentPage(props: IncidentPageProps) {
+export default function IncidentPage({ params }: IncidentPageProps) {
   return (
-    <Suspense fallback={<IncidentSkeleton />}>
-      <IncidentPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={alertsCrumbs()}
+        dataCrumb={
+          <Suspense fallback={<TextPlaceholder className="w-32" />}>
+            {params.then((ids) => (
+              <RuleCrumb {...ids} />
+            ))}
+          </Suspense>
+        }
+        title={
+          <Suspense fallback={<TextPlaceholder className="w-64" />}>
+            {params.then((ids) => (
+              <IncidentTitle {...ids} />
+            ))}
+          </Suspense>
+        }
+        description={
+          <Suspense fallback={<TextPlaceholder className="w-80" />}>
+            {params.then((ids) => (
+              <IncidentCondition {...ids} />
+            ))}
+          </Suspense>
+        }
+        actions={
+          <Suspense fallback={<Skeleton className="h-7 w-32" />}>
+            {params.then((ids) => (
+              <IncidentHeaderActions {...ids} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody wide>
+        <Suspense fallback={<IncidentSkeleton />}>
+          {params.then((ids) => (
+            <IncidentBody {...ids} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function IncidentPageContent({ params }: IncidentPageProps) {
-  const { projectId, incidentId } = await params;
-  const page = await resolveAlertsPage(projectId);
-  if (!page)
+async function RuleCrumb({ projectId, incidentId }: IncidentIds) {
+  const read = await readIncidentPage(projectId, incidentId);
+  if (!read) return "Alert";
+  const { incident, links } = read.incident;
+  return <IncidentRuleCrumb name={incident.ruleName} href={links.alert} />;
+}
+
+async function IncidentTitle({ projectId, incidentId }: IncidentIds) {
+  const read = await readIncidentPage(projectId, incidentId);
+  return read ? `Incident: ${read.incident.incident.ruleName}` : "Incident";
+}
+
+async function IncidentCondition({ projectId, incidentId }: IncidentIds) {
+  const read = await readIncidentPage(projectId, incidentId);
+  if (!read) return null;
+  const { incident } = read.incident;
+  return conditionText(incident, incident);
+}
+
+async function IncidentHeaderActions({ projectId, incidentId }: IncidentIds) {
+  const read = await readIncidentPage(projectId, incidentId);
+  return read ? <IncidentActions links={read.incident.links} /> : null;
+}
+
+async function IncidentBody({ projectId, incidentId }: IncidentIds) {
+  const read = await readIncidentPage(projectId, incidentId);
+  if (!read)
     return (
-      <DatabaseUnavailable title="Incident">
+      <DatabaseUnavailableNotice>
         Alerts need a database. Set DATABASE_URL to connect one.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
-  const id = parseProjectUuid(incidentId);
-  const now = new Date();
-  const incident = id ? await readIncident(page.projectId, id, { now }) : null;
-  if (!incident) notFound();
+  const { incident, now } = read;
   return (
     <IncidentDetail
-      projectId={page.projectId}
       page={incident}
       now={now.toISOString()}
       chart={

@@ -1,13 +1,13 @@
-import { Page } from "@ratel/design-system/page-header";
-import { notFound } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
 import { ModelsCatalog } from "@/components/console/catalog/agent-config/ConfigPages";
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { getProjectById } from "@/lib/platform/projects/queries";
-import { getSessionContext } from "@/lib/platform/session";
+import { NewItemButton } from "@/components/console/catalog/NewItemButton";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import { loadModelsPage } from "@/lib/views/agent-config/load";
+import { readCatalogScope } from "../reads";
 
 export const metadata = { title: "Models" };
 
@@ -18,33 +18,35 @@ type ModelsCatalogPageProps = {
 /**
  * `/catalogs/models`: the project's model settings (ADR-0019).
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (crumb, title, New model) draws at once, the table in its Suspense.
  */
-export default function ModelsCatalogPage(props: ModelsCatalogPageProps) {
+export default function ModelsCatalogPage({ params }: ModelsCatalogPageProps) {
   return (
-    <Suspense fallback={<CatalogSkeleton page="models" />}>
-      <ModelsCatalogPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={catalogCrumbs()}
+        title="Models"
+        actions={<NewItemButton noun="model" />}
+      />
+      <Suspense fallback={<CatalogSkeleton page="models" />}>
+        {params.then(({ projectId }) => (
+          <ModelsBody projectId={projectId} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function ModelsCatalogPageContent({ params }: ModelsCatalogPageProps) {
-  if (!(await dbConfigured())) {
+async function ModelsBody({ projectId }: { projectId: string }) {
+  const scope = await readCatalogScope(projectId);
+  if (!scope)
     return (
-      <DatabaseUnavailable title="Models">
-        Models become available once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          Models become available once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
-  }
-  const { projectId } = await params;
-  if (!(await getSessionContext())) notFound();
-  // The project layout already checked the reader may see the project (a member of its organization).
-  const project = await getProjectById(projectId);
-  if (!project) notFound();
-  const data = await loadModelsPage(project.id);
-  return (
-    <Page>
-      <ModelsCatalog projectId={project.id} now={new Date().toISOString()} data={data} />
-    </Page>
-  );
+  const data = await loadModelsPage(scope.project.id);
+  return <ModelsCatalog projectId={scope.project.id} now={new Date().toISOString()} data={data} />;
 }

@@ -1,18 +1,17 @@
 import { Suspense } from "react";
+import { AgentChatFrame, AgentChatHeader } from "@/components/console/agent/AgentChatFrame";
 import { AgentChatSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { AgentTab } from "@/components/console/agent/AgentTab";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentModelNotice } from "@/lib/agents/config";
-import { agentSectionLinks } from "@/lib/agents/sections";
 import { listAgentThreads, readAgentThread } from "@/lib/agents/threads/actions";
 import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
 import { messageDto, threadDto } from "@/lib/agents/threads/dto";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
-import { dbConfigured } from "@/lib/platform/db/request";
+import { readAgentScope } from "./reads";
 
 export const metadata = { title: "Agent" };
 
@@ -25,26 +24,33 @@ type AgentPageProps = {
  * The project's agent as a triage chat (ADR-0016): the member's threads, those of their waiting
  * cards first, and one chat column. Off, it does not exist.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the frame draws its header row (the title, the sections) at once, and the threads
+ * and the chat in a Suspense, so a click shows the header before any read.
  */
-export default function AgentPage(props: AgentPageProps) {
+export default function AgentPage({ params, searchParams }: AgentPageProps) {
   return (
-    <Suspense fallback={<AgentChatSkeleton />}>
-      <AgentPageContent {...props} />
-    </Suspense>
+    <AgentChatFrame>
+      <AgentChatHeader />
+      <Suspense fallback={<AgentChatSkeleton />}>
+        {Promise.all([params, searchParams]).then(([{ projectId }, query]) => (
+          <AgentChatBody projectId={projectId} thread={query.thread} />
+        ))}
+      </Suspense>
+    </AgentChatFrame>
   );
 }
 
-async function AgentPageContent({ params, searchParams }: AgentPageProps) {
-  const [{ projectId }, query] = await Promise.all([params, searchParams]);
-  if (!(await dbConfigured())) {
+async function AgentChatBody({ projectId, thread }: { projectId: string; thread?: string }) {
+  const scope = await readAgentScope(projectId);
+  if (!scope) {
     return (
-      <DatabaseUnavailable title="Agent">
-        The agent needs a database. Set DATABASE_URL to connect one.
-      </DatabaseUnavailable>
+      <div className="col-span-2 px-6 py-6">
+        <DatabaseUnavailableNotice>
+          The agent needs a database. Set DATABASE_URL to connect one.
+        </DatabaseUnavailableNotice>
+      </div>
     );
   }
-  const scope = await requireProjectScope(projectId);
   const deps = {
     getSession: async () => ({ user: scope.user }),
     findProjectScope: async () => ({ project: scope.project, organization: scope.organization }),
@@ -55,9 +61,7 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
   };
   const [listed, opened, cards] = await Promise.all([
     listAgentThreads({ projectId: scope.project.id }, deps),
-    query.thread
-      ? readAgentThread({ projectId: scope.project.id, threadId: query.thread }, deps)
-      : null,
+    thread ? readAgentThread({ projectId: scope.project.id, threadId: thread }, deps) : null,
     memberCards(
       createDrizzleCardStore(getDb()),
       scope.project.id,
@@ -71,7 +75,6 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
       projectId={scope.project.id}
       projectName={scope.project.name}
       viewerId={scope.user.externalId}
-      sections={agentSectionLinks(scope.project.id)}
       threads={listed.ok ? listed.threads.map(threadDto) : []}
       cardThreadIds={cards.cards.flatMap((card) =>
         card.actions.length > 0 && card.threadId ? [card.threadId] : [],

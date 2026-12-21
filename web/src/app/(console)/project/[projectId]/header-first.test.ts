@@ -5,12 +5,24 @@ import { test } from "node:test";
 import { Page as PageFrame } from "@ratel/design-system/page-header";
 import { createElement, type ReactElement, type ReactNode, Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as agentMemoryPage from "@/app/(console)/project/[projectId]/agent/memory/page";
+import * as agentChatPage from "@/app/(console)/project/[projectId]/agent/page";
+import * as agentRoutinesPage from "@/app/(console)/project/[projectId]/agent/routines/page";
+import * as agentUsagePage from "@/app/(console)/project/[projectId]/agent/usage/page";
+import * as agentDetailPage from "@/app/(console)/project/[projectId]/agents/[agent]/page";
+import * as agentsPage from "@/app/(console)/project/[projectId]/agents/page";
 import * as alertPage from "@/app/(console)/project/[projectId]/alerts/[ruleId]/page";
+import * as incidentPage from "@/app/(console)/project/[projectId]/alerts/incidents/[incidentId]/page";
 import * as newAlertPage from "@/app/(console)/project/[projectId]/alerts/new/page";
 import * as alertsPage from "@/app/(console)/project/[projectId]/alerts/page";
 import * as mismatchesPage from "@/app/(console)/project/[projectId]/calibration/[name]/mismatches/page";
 import * as calibrationPage from "@/app/(console)/project/[projectId]/calibration/[name]/page";
 import * as selectionPage from "@/app/(console)/project/[projectId]/calibration/[name]/selection/[selectionId]/page";
+import * as catalogModelsPage from "@/app/(console)/project/[projectId]/catalogs/models/page";
+import * as catalogsPage from "@/app/(console)/project/[projectId]/catalogs/page";
+import * as catalogPromptsPage from "@/app/(console)/project/[projectId]/catalogs/prompts/page";
+import * as catalogSkillsPage from "@/app/(console)/project/[projectId]/catalogs/skills/page";
+import * as catalogToolsPage from "@/app/(console)/project/[projectId]/catalogs/tools/page";
 import * as dashboardPage from "@/app/(console)/project/[projectId]/dashboards/[dashboardId]/page";
 import * as dashboardsPage from "@/app/(console)/project/[projectId]/dashboards/page";
 import * as templatesPage from "@/app/(console)/project/[projectId]/dashboards/templates/page";
@@ -21,9 +33,15 @@ import * as taskSessionPage from "@/app/(console)/project/[projectId]/health/tas
 import * as flowsPage from "@/app/(console)/project/[projectId]/intents/flows/page";
 import * as mapPage from "@/app/(console)/project/[projectId]/intents/map/page";
 import * as intentsPage from "@/app/(console)/project/[projectId]/intents/page";
+import * as mcpServerPage from "@/app/(console)/project/[projectId]/mcp/[server]/page";
+import * as mcpServersPage from "@/app/(console)/project/[projectId]/mcp/page";
+import * as mcpSetupPage from "@/app/(console)/project/[projectId]/mcp-setup/page";
+import * as overviewPage from "@/app/(console)/project/[projectId]/page";
 import * as qualityDescriptionsPage from "@/app/(console)/project/[projectId]/quality/descriptions/page";
 import * as qualityExperimentsPage from "@/app/(console)/project/[projectId]/quality/experiments/page";
 import * as qualityPage from "@/app/(console)/project/[projectId]/quality/page";
+import * as scorerPage from "@/app/(console)/project/[projectId]/scorers/[scorerId]/page";
+import * as scorersPage from "@/app/(console)/project/[projectId]/scorers/page";
 import * as selfCorrectionsPage from "@/app/(console)/project/[projectId]/self-corrections/page";
 import * as tracesLogsPage from "@/app/(console)/project/[projectId]/traces/(tabs)/logs/page";
 import * as tracesPage from "@/app/(console)/project/[projectId]/traces/(tabs)/page";
@@ -33,6 +51,14 @@ import * as tracePage from "@/app/(console)/project/[projectId]/traces/[traceId]
 import * as comparePage from "@/app/(console)/project/[projectId]/traces/compare/page";
 import * as sentimentPage from "@/app/(console)/project/[projectId]/traces/sentiment/page";
 import * as turnPage from "@/app/(console)/project/[projectId]/traces/turns/[turnId]/page";
+import * as workflowDetailPage from "@/app/(console)/project/[projectId]/workflows/[agent]/page";
+import * as workflowsPage from "@/app/(console)/project/[projectId]/workflows/page";
+import { AgentChatFrame, AgentChatHeader } from "@/components/console/agent/AgentChatFrame";
+import { AgentChatSkeleton, AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
+import {
+  EntityDetailBodySkeleton,
+  EntityListBodySkeleton,
+} from "@/components/console/agents/AgentsSkeletons";
 import {
   AlertSkeleton,
   AlertsListSkeleton,
@@ -43,6 +69,7 @@ import {
   MismatchesSkeleton,
   SelectionSkeleton,
 } from "@/components/console/calibration/CalibrationSkeletons";
+import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import {
   DashboardSkeleton,
   DashboardsListSkeleton,
@@ -51,8 +78,16 @@ import {
 import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
+import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
+import { IncidentSkeleton } from "@/components/console/incidents/IncidentSkeleton";
 import { IntentsSkeleton } from "@/components/console/intents/IntentsSkeleton";
+import {
+  McpServerSkeleton,
+  McpServersSkeleton,
+} from "@/components/console/mcp-servers/McpServersSkeletons";
+import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
 import { QualitySkeleton } from "@/components/console/quality/QualitySkeleton";
+import { ScorerSkeleton, ScorersListSkeleton } from "@/components/console/scorers/ScorerSkeleton";
 import { SelfCorrectionsSkeleton } from "@/components/console/self-corrections/SelfCorrectionsSkeleton";
 import { SentimentSkeleton } from "@/components/console/sentiment/SentimentSkeleton";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
@@ -98,21 +133,43 @@ const PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
   ["Agent health", healthPage, SummarySkeleton],
   ["Hallucinations", hallucinationsPage, HallucinationsSkeleton],
   ["Task session", taskSessionPage, SessionSkeleton],
-  ["All intents", intentsPage, IntentsSkeleton],
-  ["Flows", flowsPage, IntentsSkeleton],
-  ["Map", mapPage, IntentsSkeleton],
   ["Self-corrections", selfCorrectionsPage, SelfCorrectionsSkeleton],
   ["Explore", explorePage, ExploreSkeleton],
-  ["Dashboards", dashboardsPage, DashboardsListSkeleton],
   ["Dashboard", dashboardPage, DashboardSkeleton],
-  ["Dashboard templates", templatesPage, TemplatesSkeleton],
 ];
 
-/** Pages that draw their header themselves, outside their Suspense: each with its body skeleton. */
-const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
+/**
+ * Pages that draw their header themselves, outside their Suspense: each with its body skeleton, and
+ * the props the page gives it.
+ */
+const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode, object?][] = [
   ["Alerts", alertsPage, AlertsListSkeleton],
   ["Alert", alertPage, AlertSkeleton],
   ["New alert", newAlertPage, NewAlertSkeleton],
+  ["Incident", incidentPage, IncidentSkeleton],
+  ["Overview", overviewPage, OverviewSkeleton],
+  ["Agent routines", agentRoutinesPage, AgentSectionSkeleton],
+  ["Agent memory", agentMemoryPage, AgentSectionSkeleton],
+  ["Agent usage", agentUsagePage, AgentSectionSkeleton],
+  ["Agents", agentsPage, EntityListBodySkeleton],
+  ["Agent", agentDetailPage, EntityDetailBodySkeleton],
+  ["Workflows", workflowsPage, EntityListBodySkeleton],
+  ["Workflow", workflowDetailPage, EntityDetailBodySkeleton],
+  ["MCP servers", mcpServersPage, McpServersSkeleton],
+  ["MCP server", mcpServerPage, McpServerSkeleton],
+  ["MCP", mcpSetupPage, OrgSkeleton, { variant: "mcp", body: true }],
+  ["Context", catalogsPage, CatalogSkeleton, { page: "home" }],
+  ["Tools", catalogToolsPage, CatalogSkeleton, { page: "tools" }],
+  ["Skills", catalogSkillsPage, CatalogSkeleton, { page: "skills" }],
+  ["Prompts", catalogPromptsPage, CatalogSkeleton, { page: "prompts" }],
+  ["Models", catalogModelsPage, CatalogSkeleton, { page: "models" }],
+  ["All intents", intentsPage, IntentsSkeleton],
+  ["Flows", flowsPage, IntentsSkeleton],
+  ["Map", mapPage, IntentsSkeleton],
+  ["Dashboards", dashboardsPage, DashboardsListSkeleton],
+  ["Dashboard templates", templatesPage, TemplatesSkeleton],
+  ["Scorers", scorersPage, ScorersListSkeleton],
+  ["Scorer", scorerPage, ScorerSkeleton],
 ];
 
 /** The skeleton a fallback draws: itself, or the one inside a fragment beside a status line. */
@@ -149,7 +206,7 @@ function walk(node: ReactNode, out: { outside: ReactElement[]; boundaries: React
   return out;
 }
 
-for (const [name, page, Skeleton] of HEADER_PAGES) {
+for (const [name, page, Skeleton, skeletonProps] of HEADER_PAGES) {
   test(`${name} draws its header outside its Suspense, its body skeleton inside`, () => {
     assert.equal("instant" in page, false, "validated, not opted out of Cache Components");
     // Synchronous: params that never resolve still give the header and the boundaries.
@@ -167,10 +224,26 @@ for (const [name, page, Skeleton] of HEADER_PAGES) {
       fallbacks.some((fallback) => skeletonOf(fallback) === Skeleton),
       "the body's skeleton",
     );
-    const html = renderToStaticMarkup(createElement(Skeleton as () => ReactNode));
+    const html = renderToStaticMarkup(
+      createElement(Skeleton as (props: object) => ReactNode, skeletonProps ?? {}),
+    );
     assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
   });
 }
+
+test("the Agent chat draws its header row outside its Suspense, its body skeleton inside", () => {
+  assert.equal("instant" in agentChatPage, false, "validated, not opted out of Cache Components");
+  const tree = agentChatPage.default(props as never) as ReactElement;
+  assert.equal(tree.type, AgentChatFrame);
+  const { outside, boundaries } = walk(tree, { outside: [], boundaries: [] });
+  assert.ok(outside.some((element) => element.type === AgentChatHeader));
+  const fallbacks = boundaries.map(
+    (boundary) => (boundary.props as { fallback: ReactElement }).fallback,
+  );
+  assert.ok(fallbacks.some((fallback) => skeletonOf(fallback) === AgentChatSkeleton));
+  const html = renderToStaticMarkup(createElement(AgentChatSkeleton));
+  assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
+});
 
 /** The h1 a skeleton draws, tags stripped, and whether a crumb is plain text before it. */
 function title(element: ReactElement): string {
@@ -181,8 +254,6 @@ function title(element: ReactElement): string {
 
 test("the new skeletons draw their page's real title, a placeholder where it is data", () => {
   assert.equal(title(createElement(ExploreSkeleton)), "Explore");
-  assert.equal(title(createElement(DashboardsListSkeleton)), "Dashboards");
-  assert.equal(title(createElement(TemplatesSkeleton)), "Templates");
   // A dashboard's and a turn's names are data: the h1 holds a placeholder.
   for (const Skeleton of [DashboardSkeleton, TurnSkeleton]) {
     const html = renderToStaticMarkup(createElement(Skeleton));

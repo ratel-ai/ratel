@@ -1,13 +1,17 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
 import { AgentMemoryView } from "@/components/console/agent/AgentMemory";
+import { AgentSectionTabs } from "@/components/console/agent/AgentSectionTabs";
 import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { AGENT_TITLE, memoryDescription } from "@/components/console/agent/agent-copy";
+import { NewFormButton, NewFormProvider } from "@/components/console/agent/NewForm";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { memoryItemDto } from "@/lib/agents/memory/dto";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
-import { agentSectionLinks } from "@/lib/agents/sections";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
-import { dbConfigured } from "@/lib/platform/db/request";
+import { readAgentScope } from "../reads";
 
 export const metadata = { title: "Agent memory" };
 
@@ -18,38 +22,65 @@ type AgentMemoryPageProps = {
 /**
  * What the agent remembers: the project's items and the member's own (spec 7).
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (the title and the tabs at once, the description and New item each in a
+ * small Suspense) and the items in their own, so a click shows the header before any read.
  */
-export default function AgentMemoryPage(props: AgentMemoryPageProps) {
+export default function AgentMemoryPage({ params }: AgentMemoryPageProps) {
   return (
-    <Suspense fallback={<AgentSectionSkeleton section="memory" />}>
-      <AgentMemoryPageContent {...props} />
-    </Suspense>
+    <Page>
+      <NewFormProvider>
+        <ConsoleHeader
+          title={AGENT_TITLE}
+          description={
+            <Suspense fallback={<TextPlaceholder className="w-96" />}>
+              {params.then(({ projectId }) => (
+                <MemoryDescription projectId={projectId} />
+              ))}
+            </Suspense>
+          }
+          tabs={<AgentSectionTabs section="memory" />}
+          actions={
+            <Suspense fallback={<Skeleton className="h-8 w-24" />}>
+              {params.then(({ projectId }) => (
+                <NewItemAction projectId={projectId} />
+              ))}
+            </Suspense>
+          }
+        />
+        <PageBody>
+          <Suspense fallback={<AgentSectionSkeleton />}>
+            {params.then(({ projectId }) => (
+              <AgentMemoryBody projectId={projectId} />
+            ))}
+          </Suspense>
+        </PageBody>
+      </NewFormProvider>
+    </Page>
   );
 }
 
-async function AgentMemoryPageContent({ params }: AgentMemoryPageProps) {
-  const { projectId } = await params;
-  if (!(await dbConfigured())) {
+async function MemoryDescription({ projectId }: { projectId: string }) {
+  const scope = await readAgentScope(projectId);
+  return scope ? memoryDescription(scope.project.name) : null;
+}
+
+async function NewItemAction({ projectId }: { projectId: string }) {
+  return (await readAgentScope(projectId)) ? <NewFormButton>New item</NewFormButton> : null;
+}
+
+async function AgentMemoryBody({ projectId }: { projectId: string }) {
+  const scope = await readAgentScope(projectId);
+  if (!scope) {
     return (
-      <DatabaseUnavailable title="Agent">
+      <DatabaseUnavailableNotice>
         The agent needs a database. Set DATABASE_URL to connect one.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
-  const scope = await requireProjectScope(projectId);
   const items = await createDrizzleMemoryStore(getDb()).list(
     scope.project.id,
     scope.user.externalId,
     new Date(),
   );
-
-  return (
-    <AgentMemoryView
-      projectId={scope.project.id}
-      projectName={scope.project.name}
-      sections={agentSectionLinks(scope.project.id)}
-      items={items.map(memoryItemDto)}
-    />
-  );
+  return <AgentMemoryView projectId={scope.project.id} items={items.map(memoryItemDto)} />;
 }

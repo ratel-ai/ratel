@@ -5,7 +5,7 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { type Column, DataTable, type SortDirection } from "@ratel/design-system/data-table";
 import { FilterBar, FilterChip, SearchInput } from "@ratel/design-system/filter-bar";
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuTrigger } from "@ratel/design-system/menu";
-import { PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
 import { stepIndex } from "@ratel/design-system/peek";
 import { StatRow } from "@ratel/design-system/stat-row";
@@ -43,7 +43,6 @@ import {
   skillUpdatedAt,
   sortSkillItems,
 } from "@/lib/console/catalog/skills-view";
-import { catalogCrumbs } from "@/lib/console/crumbs";
 import { createSkill, editSkill } from "@/lib/console/explore/client";
 import { explainMutationError } from "@/lib/console/explore/errors";
 import type { CreateSkillBody, EditSkillBody } from "@/lib/console/explore/forms";
@@ -51,7 +50,6 @@ import { CatalogItemDetail } from "./CatalogItemDetail";
 import { ProvenanceBadge, SkillStatusDot } from "./ProvenanceBadge";
 import { SkillActions } from "./SkillActions";
 import { TablePager } from "./TablePager";
-import { ToolsSkillsTabs } from "./ToolsSkillsTabs";
 import { useCatalogStore } from "./use-catalog-store";
 import { useSearchParamState, useUrlWriter } from "./use-url-param";
 
@@ -128,6 +126,13 @@ export function SkillsCatalog({
   const [formTouched, setFormTouched] = useState(false);
   const [discardArmed, setDiscardArmed] = useState(false);
   const root = `/project/${encodeURIComponent(projectId)}`;
+  // The page header's New skill (`NewItemButton`) opens the form through the address: it starts
+  // clean, as one opened here does.
+  const [wasCreating, setWasCreating] = useState(creating);
+  if (wasCreating !== creating) {
+    setWasCreating(creating);
+    if (creating) resetForm();
+  }
 
   const byPeekId = useMemo(
     () => new Map(store.skillItems.map((item) => [peekIdOf(item), item])),
@@ -366,12 +371,6 @@ export function SkillsCatalog({
 
   return (
     <>
-      <PageHeader
-        crumbs={catalogCrumbs(projectId)}
-        title="Tools & Skills"
-        tabs={<ToolsSkillsTabs projectId={projectId} />}
-        actions={newSkill}
-      />
       <PageBody wide>
         {counts.total === 0 ? (
           <EmptyState

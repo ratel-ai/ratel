@@ -3,7 +3,6 @@
 import { Badge } from "@ratel/design-system/badge";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowRight, ArrowUpRight, ChevronRight, Wrench } from "lucide-react";
@@ -73,18 +72,10 @@ export type AgentDetailModel = {
 /**
  * One agent (RC-775, the approved RP-25 design): the header with its role and status and the
  * admin's Edit agent menu, the KPIs with a way to its failures, the flow strip (who hands it work,
- * whom it hands work to), and its tools grouped by MCP server, then the built-in ones.
+ * whom it hands work to), and its tools grouped by MCP server, then the built-in ones. The page
+ * draws its header before its read, with the parts below in its Suspense boundaries.
  */
-export function AgentDetailView({
-  title,
-  listLabel,
-  listHref,
-  detail,
-  filters,
-  failed,
-  now,
-  sourceViews,
-}: {
+export type AgentDetailProps = {
   title: string;
   /** The crumb back to the list: Agents or Workflows. */
   listLabel: string;
@@ -96,113 +87,114 @@ export function AgentDetailView({
   now: string;
   /** Health, Tasks and Intents for this source alone (FCI-85); absent hides the links. */
   sourceViews?: { health: string; tasks: string; intents: string };
-}) {
+};
+
+/** The header's title: the agent's name, its role, its error pill, hidden. */
+export function AgentDetailTitle({ title, detail }: AgentDetailProps) {
   const agent = detail?.agent;
   const pill = agent ? agentErrorPill(agent.errorRate) : false;
   return (
-    <Page>
-      <PageHeader
-        crumbs={[{ label: listLabel, href: listHref }]}
-        title={
-          <span className="inline-flex items-center gap-2">
-            {title}
-            {detail?.role ? (
-              <Badge tone={detail.role === "entry" ? "info" : "neutral"}>{detail.role}</Badge>
-            ) : null}
-            {agent && pill ? (
-              <Badge tone="danger">{formatPercent(agent.errorRate)} errors</Badge>
-            ) : null}
-            {agent?.hidden ? <Badge>hidden</Badge> : null}
-          </span>
-        }
-        actions={
-          <>
-            {sourceViews ? <SourceViewLinks hrefs={sourceViews} /> : null}
-            <EnvironmentSelect filters={filters} />
-            {detail ? (
-              <Link
-                href={detail.links.traces}
-                className={buttonVariants({ variant: "secondary", size: "md" })}
-              >
-                Open in Traces
-              </Link>
-            ) : null}
-            {detail?.edit && agent ? (
-              <AgentEditMenu
-                edit={detail.edit}
-                agentKey={agent.key}
-                hidden={agent.hidden}
-                mergedKeys={agent.mergedKeys}
-              />
-            ) : null}
-            <WindowControl filters={filters} />
-          </>
-        }
+    <span className="inline-flex items-center gap-2">
+      {title}
+      {detail?.role ? (
+        <Badge tone={detail.role === "entry" ? "info" : "neutral"}>{detail.role}</Badge>
+      ) : null}
+      {agent && pill ? <Badge tone="danger">{formatPercent(agent.errorRate)} errors</Badge> : null}
+      {agent?.hidden ? <Badge>hidden</Badge> : null}
+    </span>
+  );
+}
+
+/** The header's actions: the source views, the environment, Open in Traces, Edit and the window. */
+export function AgentDetailActions({ detail, filters, sourceViews }: AgentDetailProps) {
+  const agent = detail?.agent;
+  return (
+    <>
+      {sourceViews ? <SourceViewLinks hrefs={sourceViews} /> : null}
+      <EnvironmentSelect filters={filters} />
+      {detail ? (
+        <Link
+          href={detail.links.traces}
+          className={buttonVariants({ variant: "secondary", size: "md" })}
+        >
+          Open in Traces
+        </Link>
+      ) : null}
+      {detail?.edit && agent ? (
+        <AgentEditMenu
+          edit={detail.edit}
+          agentKey={agent.key}
+          hidden={agent.hidden}
+          mergedKeys={agent.mergedKeys}
+        />
+      ) : null}
+      <WindowControl filters={filters} />
+    </>
+  );
+}
+
+/** The page's body: its numbers, its flow and its tools. */
+export function AgentDetailBody({ detail, failed, now }: AgentDetailProps) {
+  const agent = detail?.agent;
+  const pill = agent ? agentErrorPill(agent.errorRate) : false;
+  return failed ? (
+    <Callout tone="danger" title="The agent could not be loaded">
+      The read failed. Reload the page to try again.
+    </Callout>
+  ) : !detail || !agent ? (
+    <EmptyState
+      title="No runs in this window"
+      description="This agent ran no span in the window and environment. Try a longer window."
+    />
+  ) : (
+    <>
+      <StatRow
+        stats={[
+          { label: "Runs", value: formatInteger(agent.calls) },
+          {
+            label: "Cost",
+            value: formatMoney(agent.costUsd),
+            hint:
+              agent.calls > 0 ? (
+                <Toned mono>{formatMoney(agent.costUsd / agent.calls)} / run</Toned>
+              ) : undefined,
+          },
+          {
+            label: "Error rate",
+            value: (
+              <Toned tone={pill ? "danger" : undefined}>{formatPercent(agent.errorRate)}</Toned>
+            ),
+            hint:
+              agent.errors > 0 ? (
+                <Toned mono tone="danger">
+                  {formatInteger(agent.errors)} failed ·{" "}
+                  <Link
+                    href={detail.links.failures}
+                    className="relative z-10 underline-offset-2 hover:underline"
+                  >
+                    view failures →
+                  </Link>
+                </Toned>
+              ) : (
+                <Toned mono>no failed run</Toned>
+              ),
+          },
+          { label: "p95 run", value: formatDuration(agent.p95Ms) },
+          {
+            label: "Last seen",
+            value: formatRelativeTime(agent.lastSeenAt, now),
+            hint: <Toned mono>first seen {formatRelativeTime(agent.firstSeenAt, now)}</Toned>,
+          },
+        ]}
       />
-      <PageBody wide>
-        {failed ? (
-          <Callout tone="danger" title="The agent could not be loaded">
-            The read failed. Reload the page to try again.
-          </Callout>
-        ) : !detail || !agent ? (
-          <EmptyState
-            title="No runs in this window"
-            description="This agent ran no span in the window and environment. Try a longer window."
-          />
-        ) : (
-          <>
-            <StatRow
-              stats={[
-                { label: "Runs", value: formatInteger(agent.calls) },
-                {
-                  label: "Cost",
-                  value: formatMoney(agent.costUsd),
-                  hint:
-                    agent.calls > 0 ? (
-                      <Toned mono>{formatMoney(agent.costUsd / agent.calls)} / run</Toned>
-                    ) : undefined,
-                },
-                {
-                  label: "Error rate",
-                  value: (
-                    <Toned tone={pill ? "danger" : undefined}>
-                      {formatPercent(agent.errorRate)}
-                    </Toned>
-                  ),
-                  hint:
-                    agent.errors > 0 ? (
-                      <Toned mono tone="danger">
-                        {formatInteger(agent.errors)} failed ·{" "}
-                        <Link
-                          href={detail.links.failures}
-                          className="relative z-10 underline-offset-2 hover:underline"
-                        >
-                          view failures →
-                        </Link>
-                      </Toned>
-                    ) : (
-                      <Toned mono>no failed run</Toned>
-                    ),
-                },
-                { label: "p95 run", value: formatDuration(agent.p95Ms) },
-                {
-                  label: "Last seen",
-                  value: formatRelativeTime(agent.lastSeenAt, now),
-                  hint: <Toned mono>first seen {formatRelativeTime(agent.firstSeenAt, now)}</Toned>,
-                },
-              ]}
-            />
-            <FlowStrip detail={detail} />
-            <ToolsSection
-              groups={detail.tools}
-              serverHrefs={detail.serverHrefs}
-              failures={detail.failures}
-              now={now}
-            />
-          </>
-        )}
-      </PageBody>
-    </Page>
+      <FlowStrip detail={detail} />
+      <ToolsSection
+        groups={detail.tools}
+        serverHrefs={detail.serverHrefs}
+        failures={detail.failures}
+        now={now}
+      />
+    </>
   );
 }
 

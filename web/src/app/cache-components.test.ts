@@ -4,9 +4,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { type ReactElement, Suspense } from "react";
 import * as healthPage from "@/app/(console)/project/[projectId]/health/page";
-import * as overviewPage from "@/app/(console)/project/[projectId]/page";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
-import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
 import nextConfig from "../../next.config";
 
 const WEB = join(import.meta.dirname, "..", "..");
@@ -41,10 +39,7 @@ const props = {
   searchParams: new Promise<Record<string, string | string[] | undefined>>(() => {}),
 };
 
-for (const [name, page, Skeleton] of [
-  ["Agent health", healthPage, SummarySkeleton],
-  ["Overview", overviewPage, OverviewSkeleton],
-] as const) {
+for (const [name, page, Skeleton] of [["Agent health", healthPage, SummarySkeleton]] as const) {
   test(`${name} renders its skeleton before any read, so the App Shell carries it`, () => {
     assert.equal("instant" in page, false, "the pilot is validated, not opted out");
     // Synchronous: params that never resolve still give the boundary and its fallback.

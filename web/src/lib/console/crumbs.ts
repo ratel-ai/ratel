@@ -66,6 +66,21 @@ export function catalogCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Context", projectId, "/catalogs")];
 }
 
+/** Agents: above one agent. */
+export function agentsCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Agents", projectId, "/agents")];
+}
+
+/** Workflows: above one workflow. */
+export function workflowsCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Workflows", projectId, "/workflows")];
+}
+
+/** MCP servers: above one server. */
+export function mcpServersCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("MCP servers", projectId, "/mcp")];
+}
+
 /** Traces: above a trace, a turn, Compare. */
 export function tracesCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Traces", projectId, "/traces")];
@@ -79,6 +94,11 @@ export function dashboardsCrumbs(projectId?: string): NavCrumb[] {
 /** Alerts: above one alert and a new one. */
 export function alertsCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Alerts", projectId, "/alerts")];
+}
+
+/** Scorers: above one scorer. */
+export function scorersCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Scorers", projectId, "/scorers")];
 }
 
 /** Evals: above an eval, its runs and their trials. */

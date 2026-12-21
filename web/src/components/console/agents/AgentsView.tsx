@@ -4,7 +4,6 @@ import { Badge } from "@ratel/design-system/badge";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable, type SortDirection } from "@ratel/design-system/data-table";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Pending } from "@ratel/design-system/pending";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
@@ -34,7 +33,7 @@ import {
   sortAgentRows,
 } from "@/lib/views/project-entities/agents-model";
 import { AgentHandoffMap } from "./AgentHandoffMap";
-import { EntityFilters, WindowControl } from "./EntityFilters";
+import { EntityFilters } from "./EntityFilters";
 import { type EntityFilterState, ErrorPill, ShareMeter, Toned, Trend } from "./EntityParts";
 
 /** An agent row as the page sends it: dates as ISO strings, its page, its runs per day. */
@@ -50,21 +49,12 @@ export type AgentListItem = AgentListEntry & {
 
 type Row = AgentTreeRow<AgentListItem>;
 
-/**
- * The Agents list (RC-775, the approved RP-25 design): which agents run, what they cost, which
- * one fails, and who hands work to whom. A KPI band, the filter row, the table nested by handoff
- * (a sort by a column flattens it), and the handoff map beside it.
- */
-export function AgentsView({
-  workflows = false,
-  agents,
-  handoffs,
-  filters,
-  hiddenCount,
-  canEdit,
-  showHidden,
-  now,
-}: {
+/** The list's title: Agents, or Workflows. */
+function agentsTitle(workflows = false): string {
+  return workflows ? "Workflows" : "Agents";
+}
+
+export type AgentsViewProps = {
   workflows?: boolean;
   /** Null: the read failed. */
   agents: AgentListItem[] | null;
@@ -75,7 +65,24 @@ export function AgentsView({
   canEdit: boolean;
   showHidden: boolean;
   now: string;
-}) {
+};
+
+/**
+ * The Agents list (RC-775, the approved RP-25 design): which agents run, what they cost, which
+ * one fails, and who hands work to whom. A KPI band, the filter row, the table nested by handoff
+ * (a sort by a column flattens it), and the handoff map beside it.
+ * The page draws the header first; this is the body.
+ */
+export function AgentsBody({
+  workflows = false,
+  agents,
+  handoffs,
+  filters,
+  hiddenCount,
+  canEdit,
+  showHidden,
+  now,
+}: AgentsViewProps) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<AgentSort | null>(null);
@@ -94,18 +101,12 @@ export function AgentsView({
   }, [tree, sort, search]);
   const totalCost = (agents ?? []).reduce((sum, agent) => sum + agent.costUsd, 0);
 
-  const title = workflows ? "Workflows" : "Agents";
-  const header = <PageHeader title={title} actions={<WindowControl filters={filters} />} />;
+  const title = agentsTitle(workflows);
   if (agents === null) {
     return (
-      <Page>
-        {header}
-        <PageBody wide>
-          <Callout tone="danger" title={`${title} could not be loaded`}>
-            The read failed. Reload the page to try again.
-          </Callout>
-        </PageBody>
-      </Page>
+      <Callout tone="danger" title={`${title} could not be loaded`}>
+        The read failed. Reload the page to try again.
+      </Callout>
     );
   }
 
@@ -188,79 +189,76 @@ export function AgentsView({
   ];
 
   return (
-    <Page>
-      {header}
-      <PageBody wide>
-        {agents.length > 0 ? <AgentsKpis title={title} tree={tree} handoffs={handoffs} /> : null}
-        <div className="flex flex-col gap-4">
-          <EntityFilters
-            search={search}
-            onSearch={setSearch}
-            placeholder={workflows ? "Filter workflows…" : "Filter agents…"}
-            filters={filters}
-            end={
-              <>
-                {sort ? (
-                  <button
-                    type="button"
-                    className={buttonVariants({ variant: "ghost", size: "sm" })}
-                    onClick={() => setSort(null)}
-                  >
-                    Show as tree
-                  </button>
-                ) : null}
-                {canEdit ? <HiddenToggle count={hiddenCount} on={showHidden} /> : null}
-              </>
-            }
-          />
-          {/*
-           * The map is beside the table where both fit, else under it: the table is never narrower
-           * than its columns, so the row wraps. Beside it, the table takes the room that is left.
-           */}
-          <div className="flex flex-col gap-6 lg:flex-row lg:flex-wrap lg:items-start">
-            <div className="max-lg:min-w-0 lg:grow-999 lg:basis-0">
-              <DataTable
-                caption={title}
-                // Under lg the sidebar leaves less than the columns need: the table scrolls.
-                className="max-lg:overflow-x-auto"
-                columns={columns}
-                rows={rows}
-                rowKey={(row) => row.agent.key}
-                sort={sort ?? undefined}
-                onRowOpen={(row) => router.push(row.agent.href)}
-                empty={
-                  <EmptyState
-                    icon={Bot}
-                    title={
-                      workflows
-                        ? search
-                          ? "No workflow matches"
-                          : "No workflows in this window"
-                        : search
-                          ? "No agent matches"
-                          : "No agents in this window"
-                    }
-                    description={
-                      search
-                        ? "Clear the search to see all results."
-                        : workflows
-                          ? "Workflows appear when a trace reports an invoke_workflow operation."
-                          : "Agents show once spans name them (gen_ai.agent.name) or a handoff is seen. Try a longer window."
-                    }
-                  />
-                }
-              />
-            </div>
-            {map.nodes.length > 0 ? (
-              <AgentHandoffMap
-                layout={map}
-                hrefs={Object.fromEntries(tree.map((row) => [row.agent.key, row.agent.href]))}
-              />
-            ) : null}
+    <>
+      {agents.length > 0 ? <AgentsKpis title={title} tree={tree} handoffs={handoffs} /> : null}
+      <div className="flex flex-col gap-4">
+        <EntityFilters
+          search={search}
+          onSearch={setSearch}
+          placeholder={workflows ? "Filter workflows…" : "Filter agents…"}
+          filters={filters}
+          end={
+            <>
+              {sort ? (
+                <button
+                  type="button"
+                  className={buttonVariants({ variant: "ghost", size: "sm" })}
+                  onClick={() => setSort(null)}
+                >
+                  Show as tree
+                </button>
+              ) : null}
+              {canEdit ? <HiddenToggle count={hiddenCount} on={showHidden} /> : null}
+            </>
+          }
+        />
+        {/*
+         * The map is beside the table where both fit, else under it: the table is never narrower
+         * than its columns, so the row wraps. Beside it, the table takes the room that is left.
+         */}
+        <div className="flex flex-col gap-6 lg:flex-row lg:flex-wrap lg:items-start">
+          <div className="max-lg:min-w-0 lg:grow-999 lg:basis-0">
+            <DataTable
+              caption={title}
+              // Under lg the sidebar leaves less than the columns need: the table scrolls.
+              className="max-lg:overflow-x-auto"
+              columns={columns}
+              rows={rows}
+              rowKey={(row) => row.agent.key}
+              sort={sort ?? undefined}
+              onRowOpen={(row) => router.push(row.agent.href)}
+              empty={
+                <EmptyState
+                  icon={Bot}
+                  title={
+                    workflows
+                      ? search
+                        ? "No workflow matches"
+                        : "No workflows in this window"
+                      : search
+                        ? "No agent matches"
+                        : "No agents in this window"
+                  }
+                  description={
+                    search
+                      ? "Clear the search to see all results."
+                      : workflows
+                        ? "Workflows appear when a trace reports an invoke_workflow operation."
+                        : "Agents show once spans name them (gen_ai.agent.name) or a handoff is seen. Try a longer window."
+                  }
+                />
+              }
+            />
           </div>
+          {map.nodes.length > 0 ? (
+            <AgentHandoffMap
+              layout={map}
+              hrefs={Object.fromEntries(tree.map((row) => [row.agent.key, row.agent.href]))}
+            />
+          ) : null}
         </div>
-      </PageBody>
-    </Page>
+      </div>
+    </>
   );
 }
 
