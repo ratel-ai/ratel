@@ -18,8 +18,11 @@ import { useConsoleLocation } from "@/components/console/shell/console-location"
 import { agentHref } from "@/lib/agents/paths";
 import { AGENT_SECTIONS } from "@/lib/agents/sections";
 
-/** What the chat tells the header: the open thread's title, and how to start a new chat. */
-type ChatHeading = { title: string; newChat: () => void };
+/**
+ * What the chat tells the header: the open thread's title, and how to start a new chat; `"none"`
+ * where no chat mounts (no database), so the header shows neither.
+ */
+type ChatHeading = { title: string; newChat: () => void } | "none";
 
 const ChatHeadingContext = createContext<{
   heading: ChatHeading | null;
@@ -49,7 +52,8 @@ export function AgentChatFrame({ children }: { children: ReactNode }) {
 
 /**
  * The chat's header row. The title and the sections draw at once; New and the thread's title wait
- * for the chat (`usePublishChatHeading`), with placeholders of their size.
+ * for the chat (`usePublishChatHeading`), with placeholders of their size, and are left out where
+ * the body has no chat (`NoChatHeading`).
  */
 export function AgentChatHeader() {
   const heading = useContext(ChatHeadingContext)?.heading ?? null;
@@ -59,7 +63,7 @@ export function AgentChatHeader() {
     <>
       <div className="flex items-center justify-between gap-2 border-r border-line px-4 pt-4 pb-2">
         <h1 className="text-lg font-semibold text-fg">Agent</h1>
-        {heading ? (
+        {heading === "none" ? null : heading ? (
           <Button size="sm" onClick={heading.newChat}>
             <Plus className="size-4" aria-hidden />
             New
@@ -69,7 +73,9 @@ export function AgentChatHeader() {
         )}
       </div>
       <header className="flex h-12 items-center justify-between gap-4 self-start border-b border-line px-6">
-        {heading ? (
+        {heading === "none" ? (
+          <span />
+        ) : heading ? (
           <h2 className="truncate text-ui font-medium text-fg">{heading.title}</h2>
         ) : (
           <TextPlaceholder className="w-40" />
@@ -106,4 +112,14 @@ export function usePublishChatHeading(title: string, newChat: () => void) {
     publish?.({ title, newChat: stableNew });
   }, [publish, title, stableNew]);
   useEffect(() => () => publish?.(null), [publish]);
+}
+
+/** Where the body has no chat (no database): the header drops New and the thread's title. */
+export function NoChatHeading() {
+  const publish = useContext(ChatHeadingContext)?.publish;
+  useEffect(() => {
+    publish?.("none");
+    return () => publish?.(null);
+  }, [publish]);
+  return null;
 }

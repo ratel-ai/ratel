@@ -1,5 +1,9 @@
 import { Suspense } from "react";
-import { AgentChatFrame, AgentChatHeader } from "@/components/console/agent/AgentChatFrame";
+import {
+  AgentChatFrame,
+  AgentChatHeader,
+  NoChatHeading,
+} from "@/components/console/agent/AgentChatFrame";
 import { AgentChatSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { AgentTab } from "@/components/console/agent/AgentTab";
 import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
@@ -45,6 +49,7 @@ async function AgentChatBody({ projectId, thread }: { projectId: string; thread?
   if (!scope) {
     return (
       <div className="col-span-2 px-6 py-6">
+        <NoChatHeading />
         <DatabaseUnavailableNotice>
           The agent needs a database. Set DATABASE_URL to connect one.
         </DatabaseUnavailableNotice>
