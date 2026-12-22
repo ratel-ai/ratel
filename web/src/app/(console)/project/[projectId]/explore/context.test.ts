@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isValidElement } from "react";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { PageBody } from "@ratel/design-system/page-header";
+import { isValidElement, type ReactElement } from "react";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { HeaderActions } from "@/components/console/shell/HeaderActionsSlot";
 import { resetConfigForTests } from "@/config";
 import { pageContent } from "@/lib/console/tests/page-content";
 import type { FeaturePageDeps } from "../feature-page";
@@ -37,7 +39,13 @@ for (const [name, render] of PAGES) {
     withoutDatabase(async () => {
       const page = await render();
       assert.ok(isValidElement(page));
-      assert.equal(page.type, DatabaseUnavailable);
+      // The page draws its header; the body says there is no database.
+      assert.equal(page.type, PageBody);
+      const [actions, notice] = (page.props as { children: [ReactElement, ReactElement] }).children;
+      // Nothing to act on: the header drops its placeholder.
+      assert.equal(actions.type, HeaderActions);
+      assert.equal((actions.props as { children: unknown }).children, null);
+      assert.equal(notice.type, DatabaseUnavailableNotice);
     }));
 }
 

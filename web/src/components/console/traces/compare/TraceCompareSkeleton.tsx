@@ -1,27 +1,27 @@
-import { TextPlaceholder } from "@ratel/design-system/states";
-import { ProjectRouteSkeleton } from "@/components/console/calibration/ProjectRouteSkeleton";
-import { BackLink } from "@/components/console/traces/compare/BackLink";
-import {
-  TRACE_COMPARE_BACK_LABEL,
-  TraceCompareHeader,
-} from "@/components/console/traces/compare/TraceCompareView";
-
-const identity = () => ({
-  name: <TextPlaceholder className="w-48" />,
-  traceId: <TextPlaceholder className="w-40" />,
-});
-
-/** Compare while it loads: the back link and the page's real header, each trace's name and id waiting. */
+/**
+ * Compare's body while it loads, under the header the page draws: the properties table and the
+ * spans' comparison.
+ */
 export function TraceCompareSkeleton() {
   return (
-    <ProjectRouteSkeleton
-      variant="detail"
-      header={
-        <div className="flex flex-col gap-5">
-          <BackLink>{TRACE_COMPARE_BACK_LABEL}</BackLink>
-          <TraceCompareHeader enter={false} left={identity()} right={identity()} />
+    <div role="status" aria-busy="true" className="flex flex-col gap-5">
+      <span className="sr-only">Loading the comparison…</span>
+      <div aria-hidden className="flex flex-col gap-5 motion-safe:animate-pulse">
+        <div className="overflow-hidden rounded-xl border border-forest-300 bg-forest-600/30">
+          <div className="h-10 border-b border-forest-300 bg-base-deep/30" />
+          {Array.from({ length: 8 }, (_, index) => (
+            <div
+              key={index}
+              className="grid h-11 grid-cols-3 items-center gap-4 border-b border-forest-300/60 px-4 last:border-b-0"
+            >
+              <div className="h-2.5 w-24 rounded bg-forest-300/45" />
+              <div className="h-2.5 w-32 rounded bg-forest-300/35" />
+              <div className="h-2.5 w-32 rounded bg-forest-300/35" />
+            </div>
+          ))}
         </div>
-      }
-    />
+        <div className="h-64 rounded-xl border border-forest-300 bg-forest-600/30" />
+      </div>
+    </div>
   );
 }

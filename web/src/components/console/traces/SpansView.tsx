@@ -9,7 +9,6 @@ import { Select } from "@ratel/design-system/select";
 import { EmptyState } from "@ratel/design-system/states";
 import { Layers } from "lucide-react";
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
 import { TabSummary } from "@/components/console/traces-sessions/TabSummary";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import {
@@ -45,14 +44,11 @@ import { type SpanSort, spanColumns } from "./span-columns";
 import { TraceFilterBar } from "./TraceFilterBar";
 import { TracesEmpty, type TracesEmptyKind } from "./TracesEmpty";
 import { TracesTabLayout } from "./TracesTabLayout";
-import { TracesTimePicker } from "./TracesTimePicker";
 
 export type OperationSortId = "key" | "count" | "errorRate" | "p50" | "p95" | "cost" | "tokens";
 
 export interface SpansViewProps {
   projectId: string;
-  /** The header's right side: Explore. */
-  actions?: ReactNode;
   now: string;
   timeWindow: TraceTimeWindow;
   facets: Pick<
@@ -118,10 +114,6 @@ export function SpansView(props: SpansViewProps) {
 
   return (
     <TracesTabLayout
-      projectId={projectId}
-      search={search}
-      explore={props.actions}
-      timePicker={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
       summary={<TabSummary projectId={projectId} tab="spans" timeWindow={timeWindow} />}
       filters={
         <TraceFilterBar
