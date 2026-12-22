@@ -1,185 +1,109 @@
-import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 import { ArmComparisonGrid } from "@/components/console/calibration/ArmComparisonGrid";
 import { CapabilityRankDiffTable } from "@/components/console/calibration/CapabilityRankDiffTable";
 import { DateRangeControl } from "@/components/console/calibration/DateRangeControl";
-import {
-  CALIBRATION_BACK_LABEL,
-  DetailHeader,
-} from "@/components/console/calibration/DetailHeader";
 import { ExperimentConversionPanel } from "@/components/console/calibration/ExperimentConversionPanel";
 import { ExperimentIssuesPanel } from "@/components/console/calibration/ExperimentIssuesPanel";
 import { ExperimentLifecyclePanels } from "@/components/console/calibration/ExperimentLifecyclePanels";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
 import { createExperimentService } from "@/lib/synthesis/experiments/service";
 import { loadExperimentDetailSurface } from "@/lib/synthesis/experiments/surface-loaders";
+import type { ExperimentComparison } from "@/lib/synthesis/experiments/types";
 import { createExperimentQueries } from "@/lib/synthesis/traces/experiment-queries";
-import {
-  experimentNameFromPathSegment,
-  selectVisibleArms,
-} from "@/lib/synthesis/traces/experiment-view";
-import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesis/traces/view";
-
-type ExperimentDetailSurface = "experiments" | "calibration";
-
-const SURFACE_COPY: Record<
-  ExperimentDetailSurface,
-  {
-    backLabel: string;
-    eyebrow: string;
-    unavailable: string;
-  }
-> = {
-  experiments: {
-    backLabel: "All experiments",
-    eyebrow: "Experiment comparison",
-    unavailable:
-      "No database connected yet. Experiment comparison becomes available once setup finishes.",
-  },
-  calibration: {
-    backLabel: CALIBRATION_BACK_LABEL,
-    eyebrow: "Calibration experiment",
-    unavailable:
-      "No database connected yet. Calibration comparison becomes available once setup finishes.",
-  },
-};
-
-export const metadata = { title: "Experiment comparison" };
+import { selectVisibleArms } from "@/lib/synthesis/traces/experiment-view";
+import type { TraceListView } from "@/lib/synthesis/traces/view";
 
 /**
  * The span-aggregate experiment comparison: arms against the baseline, findings,
  * shadow reliability, conversion and the capability rank diff. The calibration
- * detail renders it for experiments without comparison records.
- *
- * Owned (ADR-0004): the project comes from the guarded route, a 404 outside the
- * organization. Upstream also mounts this under its organization-wide
- * Experiments page, which is not part of this edition, so a project is always
- * given.
+ * detail renders it for experiments without comparison records; the page draws the
+ * header (`DetailHeader`) with this layout's counts and controls.
  */
-export default async function ExperimentDetailContent({
-  params,
-  searchParams,
-  projectId,
-  surface = "experiments",
-}: {
-  params: Promise<{ name: string }>;
-  searchParams: Promise<TraceListSearchParams>;
-  projectId: string;
-  surface?: ExperimentDetailSurface;
-}) {
-  const copy = SURFACE_COPY[surface];
 
-  if (!(await dbConfigured())) {
-    return (
-      <p className="rounded-lg border border-accent-mark/40 bg-accent-mark/10 p-3 font-mono text-xs text-cream-dim">
-        {copy.unavailable}
-      </p>
-    );
-  }
-
-  const [{ name: nameSegment }, query] = await Promise.all([params, searchParams]);
-  const name = experimentNameFromPathSegment(nameSegment);
-  const { project } = await requireProjectScope(projectId);
-  const scopedParams = { ...query, project: project.slug };
-  const view = resolveTraceListView(scopedParams);
-  const window = {
-    since: view.range.since,
-    until: view.range.until,
-  };
+/** The comparison, its lifecycle and conversion; null when the experiment has no spans. */
+export function loadExperimentComparison(
+  projectId: string,
+  name: string,
+  window: { since: Date; until: Date },
+): Promise<ExperimentComparison | null> {
   const supplementaryTimeoutMs = supplementaryReadTimeoutMs();
-  const comparison = await loadExperimentDetailSurface(
-    { distinctId: `project:${project.id}` },
+  const service = (db: Parameters<typeof createExperimentQueries>[0]) =>
+    createExperimentService(createExperimentQueries(db));
+  return loadExperimentDetailSurface(
+    { distinctId: `project:${projectId}` },
     {
       loadComparison: () =>
-        withStatementTimeout(
-          (db) =>
-            createExperimentService(createExperimentQueries(db)).getExperimentComparison(
-              project.id,
-              name,
-              window,
-            ),
-          { operation: "experiment_comparison" },
-        ),
+        withStatementTimeout((db) => service(db).getExperimentComparison(projectId, name, window), {
+          operation: "experiment_comparison",
+        }),
       loadLifecycle: () =>
-        withStatementTimeout(
-          (db) =>
-            createExperimentService(createExperimentQueries(db)).getExperimentLifecycle(
-              project.id,
-              name,
-              window,
-            ),
-          {
-            operation: "experiment_lifecycle",
-            timeoutMs: supplementaryTimeoutMs,
-          },
-        ),
+        withStatementTimeout((db) => service(db).getExperimentLifecycle(projectId, name, window), {
+          operation: "experiment_lifecycle",
+          timeoutMs: supplementaryTimeoutMs,
+        }),
       loadConversion: () =>
-        withStatementTimeout(
-          (db) =>
-            createExperimentService(createExperimentQueries(db)).getExperimentConversion(
-              project.id,
-              name,
-              window,
-            ),
-          {
-            operation: "experiment_conversion",
-            timeoutMs: supplementaryTimeoutMs,
-          },
-        ),
+        withStatementTimeout((db) => service(db).getExperimentConversion(projectId, name, window), {
+          operation: "experiment_conversion",
+          timeoutMs: supplementaryTimeoutMs,
+        }),
     },
   );
-  if (!comparison) notFound();
+}
 
-  const experimentIndexHref = experimentsHref(
-    project.slug,
-    view.range.preset,
-    view.range.from,
-    view.range.to,
-    projectId ? `/project/${project.id}/calibration` : "/experiments",
+/** The header's line of counts: the baseline, the arms, the findings. */
+export function experimentComparisonSummary(comparison: ExperimentComparison): ReactNode {
+  return (
+    <>
+      Baseline{" "}
+      <span className="font-mono text-cream-dim [overflow-wrap:anywhere]">
+        {comparison.baselineArm}
+      </span>
+      {" · "}
+      {comparison.arms.length} arm
+      {comparison.arms.length === 1 ? "" : "s"}
+      {" · "}
+      {comparison.issues.length} finding
+      {comparison.issues.length === 1 ? "" : "s"}
+    </>
   );
-  const traceRoot = projectId ? `/project/${project.id}/traces` : "/traces";
+}
+
+/** The header's controls: the window. */
+export function ExperimentComparisonActions({ view }: { view: TraceListView }) {
+  return (
+    <DateRangeControl
+      reach="page"
+      preset={view.range.preset}
+      from={view.range.from}
+      to={view.range.to}
+      unified
+    />
+  );
+}
+
+/**
+ * The comparison's body. No mode tag beside the eyebrow: it named the execution mode and nothing
+ * else. Where the mode changes how these numbers should be read, the page says so in words: the
+ * notice above Arm comparison, the mixed-execution warning below, and whether Shadow agreement
+ * renders at all.
+ */
+export function ExperimentComparisonBody({
+  comparison,
+  project,
+  view,
+}: {
+  comparison: ExperimentComparison;
+  project: { id: string; slug: string };
+  view: TraceListView;
+}) {
+  const traceRoot = `/project/${project.id}/traces`;
   const visibleArms = selectVisibleArms(comparison.arms, comparison.baselineArm);
 
   return (
     <div className="flex flex-col gap-6">
-      {/* No mode tag beside the eyebrow. It named the execution mode and
-          nothing else — where the mode changes how these numbers should be
-          read, the page says so in words: the notice above Arm comparison,
-          the mixed-execution warning below, and whether Shadow agreement
-          renders at all. */}
-      <DetailHeader
-        back={{ label: copy.backLabel, href: experimentIndexHref }}
-        eyebrow={copy.eyebrow}
-        title={comparison.name}
-        summary={
-          <>
-            Baseline{" "}
-            <span className="font-mono text-cream-dim [overflow-wrap:anywhere]">
-              {comparison.baselineArm}
-            </span>
-            {" · "}
-            {comparison.arms.length} arm
-            {comparison.arms.length === 1 ? "" : "s"}
-            {" · "}
-            {comparison.issues.length} finding
-            {comparison.issues.length === 1 ? "" : "s"}
-          </>
-        }
-        actions={
-          <DateRangeControl
-            reach="page"
-            preset={view.range.preset}
-            from={view.range.from}
-            to={view.range.to}
-            unified={Boolean(projectId)}
-          />
-        }
-      />
-
       {comparison.mode === "mixed" && (
         <div className="rounded-xl border border-accent-mark/25 bg-accent-mark/[0.055] px-4 py-3 text-xs leading-relaxed text-cream-dim">
           <span className="font-mono text-[10px] uppercase tracking-wide text-accent-mark">
@@ -237,19 +161,4 @@ export default async function ExperimentDetailContent({
       />
     </div>
   );
-}
-
-function experimentsHref(
-  projectSlug: string,
-  range: string,
-  from: string,
-  to: string,
-  basePath: string,
-): string {
-  const search = new URLSearchParams({ project: projectSlug, range });
-  if (range === "custom") {
-    search.set("from", from);
-    search.set("to", to);
-  }
-  return `${basePath}?${search.toString()}`;
 }

@@ -28,6 +28,29 @@ export function ProjectRouteSkeleton({ variant = "table", header }: ProjectRoute
   );
 }
 
+/**
+ * The body alone, for a page that draws its real header itself outside its Suspense: the same
+ * shapes, pulsing, under a status line.
+ */
+export function ProjectRouteBodySkeleton({
+  variant = "table",
+}: {
+  variant?: Exclude<ProjectRouteSkeletonProps["variant"], undefined>;
+}) {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-6">
+      <span className="sr-only">Loading page…</span>
+      <div aria-hidden className="flex flex-col gap-6 motion-safe:animate-pulse">
+        {variant === "overview" && <OverviewBody />}
+        {variant === "table" && <TableBody />}
+        {variant === "detail" && <DetailBody />}
+        {variant === "settings" && <SettingsBody />}
+        {variant === "teaser" && <TeaserBody />}
+      </div>
+    </div>
+  );
+}
+
 function SkeletonHeader() {
   return (
     <div className="pixel-header flex flex-wrap items-end justify-between gap-4 border-b border-forest-300 pb-7">

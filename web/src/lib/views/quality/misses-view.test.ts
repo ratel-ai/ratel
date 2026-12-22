@@ -8,27 +8,30 @@ import { DotSpark } from "@ratel/design-system/dot-matrix";
 import { createElement } from "react";
 import { MissDetail } from "@/components/console/quality/MissesList";
 import { MissesView } from "@/components/console/quality/MissesView";
-import { HeadlineLine, QualityFrame } from "@/components/console/quality/QualityFrame";
+import { HeadlineLine, QualityTabs } from "@/components/console/quality/QualityFrame";
 import { QualitySkeleton } from "@/components/console/quality/QualitySkeleton";
+import { QualityTabsSkeleton } from "@/components/console/quality/QualityTabsSkeleton";
 import type { EvidenceSourceLabel, Headline } from "./headline";
 import { evidence, missRow, missRowsFixture, NOW, ROOT, render, visibleText } from "./test-support";
 
 function frame(pathname: string, search = "") {
   return render(
-    createElement(QualityFrame, {
-      projectId: "p1",
-      tabs: ["misses", "descriptions", "experiments"],
-      search,
-      meta: { misses: 20, descriptions: 4 },
-      headline: createElement(HeadlineLine, {
+    createElement(
+      "div",
+      null,
+      createElement(HeadlineLine, {
         headline: evidence().headline,
         source: { kind: "telemetry" },
         windowPhrase: "the last 7 days",
         versusPhrase: "vs the previous 7 days",
       }),
-      actions: createElement("span", { "data-testid": "actions" }),
-      children: createElement("div", { "data-testid": "body" }),
-    }),
+      createElement(QualityTabs, {
+        projectId: "p1",
+        tabs: ["misses", "descriptions", "experiments"],
+        search,
+        meta: { misses: 20, descriptions: 4 },
+      }),
+    ),
     { pathname },
   );
 }
@@ -51,11 +54,8 @@ function headline(
   );
 }
 
-test("one h1, the headline with its tier, change and trend, and the tabs as links", () => {
+test("the headline with its tier, change and trend, and the tabs as links", () => {
   const html = frame(`${ROOT}/quality/experiments`, "?range=30d");
-  assert.match(html, /<h1[^>]*>Quality<\/h1>/);
-  assert.equal(html.match(/<h1/g)?.length, 1);
-  assert.match(html, /data-page="v2"/);
   assert.match(html, /data-headline="right-tool-first" data-tier="judged"/);
   assert.match(html, /Right tool first/);
   assert.match(html, />63%</);
@@ -79,8 +79,6 @@ test("one h1, the headline with its tier, change and trend, and the tabs as link
     /<a(?=[^>]*href="\/project\/p1\/quality\/experiments\?range=30d")(?=[^>]*aria-current="page")[^>]*>Experiments/,
     "a tab carrying the window is still the current one",
   );
-  assert.match(html, /data-testid="actions"/);
-  assert.match(html, /data-testid="body"/);
 });
 
 test("without judged searches there is no number, only the next step", () => {
@@ -344,9 +342,20 @@ test("the panel body: the right tool and its outcome, how we know, the ranking, 
   assert.doesNotMatch(missing, /Open trace/);
 });
 
-test("the loading skeleton mirrors the page and announces itself", () => {
+test("the loading skeleton draws the body only and announces itself", () => {
   const html = render(createElement(QualitySkeleton));
   assert.match(html, /role="status" aria-busy="true"/);
   assert.match(html, /Loading quality…/);
-  assert.match(html, /data-page="v2"/);
+  assert.doesNotMatch(html, /<h1|<header|data-page/, "the page draws its header itself");
+});
+
+test("the tabs' placeholder selects the page's own tab", () => {
+  const tabs = (current: "misses" | "descriptions" | "experiments") =>
+    [
+      ...render(createElement(QualityTabsSkeleton, { current })).matchAll(
+        /<span class="([^"]*)">(Misses|Descriptions|Experiments)<\/span>/g,
+      ),
+    ].map((match) => `${match[2]}${match[1]?.includes("bg-selected") ? "*" : ""}`);
+  assert.deepEqual(tabs("misses"), ["Misses*", "Descriptions", "Experiments"]);
+  assert.deepEqual(tabs("experiments"), ["Misses", "Descriptions", "Experiments*"]);
 });
