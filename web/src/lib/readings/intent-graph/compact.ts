@@ -110,6 +110,14 @@ export function compactIntentGraph(
   graph: IntentGraphDocument,
   options: CompactionOptions = {},
 ): CompactionResult {
+  return runNow(compactIntentGraphSteps(graph, options));
+}
+
+/** {@link compactIntentGraph} in steps (`platform/paced.ts`). */
+export function* compactIntentGraphSteps(
+  graph: IntentGraphDocument,
+  options: CompactionOptions = {},
+): Steps<CompactionResult> {
   const intents = graph.intents;
   const merged: CompactedIntents<IntentGraphIntent> = {
     intents: [...intents],
@@ -118,7 +126,7 @@ export function compactIntentGraph(
   };
   const passes = options.pressure === true ? PRESSURE_PASSES : 1;
   for (let pass = 0; pass < passes; pass += 1) {
-    const next = compactIntents(merged.intents, graph.built_from_ts, options);
+    const next = yield* compactIntentsSteps(merged.intents, graph.built_from_ts, options);
     if (next.groups.length === 0) break;
     merged.intents = next.intents;
     merged.groups.push(...next.groups);
@@ -135,9 +143,12 @@ export function compactIntentGraph(
   // and terms. Only those two come back from it: the wire contract is additive
   // and an older SDK drops fields it does not know (`surfaced_*` on 0.12), so
   // the stored document stays the merged one with the labels grafted on.
-  const relabelled = JSON.parse(
-    IntentGraph.fromJson(JSON.stringify(compacted)).toJson(),
-  ) as IntentGraphDocument;
+  yield;
+  const checked = IntentGraph.fromJson(JSON.stringify(compacted));
+  yield;
+  const relabelledJson = checked.toJson();
+  yield;
+  const relabelled = JSON.parse(relabelledJson) as IntentGraphDocument;
   const labels = new Map(relabelled.intents.map((it) => [it.id, it]));
   const graphOut: IntentGraphDocument = {
     ...compacted,
