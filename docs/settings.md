@@ -71,6 +71,7 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `DATABASE_SSL` | `database.ssl` | unset | `disable` turns TLS off; unset, TLS except for a localhost URL. |
 | `DATABASE_POOL_MAX` | `database.poolMax` | `10` | Connections of each process's pool. |
 | `DATABASE_CONNECT_TIMEOUT_MS` | `database.connectTimeoutMs` | `15000` | How long a new connection may take. |
+| `DATABASE_IDLE_TIMEOUT_MS` | `database.idleTimeoutMs` | `60000` | How long the pool keeps a connection that nothing uses. 0 keeps it for ever. |
 | `DATABASE_QUERY_TIMEOUT_MS` | `database.queryTimeoutMs` | `120000` | How long one query may wait for its answer, on the client side. |
 | `DATABASE_READ_TIMEOUT_MS` | `database.readTimeoutMs` | `15000` | The statement timeout of a page's reads. 0 turns the timeout off. |
 | `DATABASE_SUPPLEMENTARY_READ_TIMEOUT_MS` | `database.supplementaryReadTimeoutMs` | `5000` | The statement timeout of a page's optional reads, which the page shows without when they are slow. |

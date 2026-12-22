@@ -55,7 +55,8 @@ export async function finishOnboardingTourAction(
   });
   // Every project's Overview offers the tour while it is not done. The edition keeps the status
   // in its database, where no cookie write clears the browser's cache.
-  revalidatePath("/project/[projectId]", "page");
+  // With a type, Next needs the route file's path, route groups included.
+  revalidatePath("/(console)/project/[projectId]", "page");
   logger.info(
     {
       userId: context.user.id,

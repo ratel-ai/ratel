@@ -9,7 +9,7 @@
 <p align="center">
   <a href="#get-started"><img src="docs/assets/readme/btn-get-started.svg" height="40" alt="Get started" align="absmiddle"></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://www.ratel.sh/docs?utm_source=github&utm_campaign=repo&utm_content=readme_docs"><img src="docs/assets/readme/logo-docs.svg" height="16" alt="" align="absmiddle"> Docs</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://discord.gg/75vAPdjYqT"><img src="docs/assets/readme/logo-discord.svg" height="16" alt="" align="absmiddle"> Discord</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://app.slack.com/t/ratelclub/join/Wn5w68JcbVc"><img src="docs/assets/readme/logo-slack.svg" height="16" alt="" align="absmiddle"> Slack</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://x.com/ratelai"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-x-dark.svg"><img src="docs/assets/readme/logo-x-light.svg" height="15" alt="" align="absmiddle"></picture> Follow on X</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://www.linkedin.com/company/110589471/"><img src="docs/assets/readme/logo-linkedin.svg" height="16" alt="" align="absmiddle"> LinkedIn</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://www.youtube.com/@ratel_sh"><img src="docs/assets/readme/logo-youtube.svg" height="16" alt="" align="absmiddle"> YouTube</a>
@@ -19,7 +19,7 @@
   <a href="https://github.com/ratel-ai/ratel/releases/latest"><img src="https://img.shields.io/github/v/release/ratel-ai/ratel?label=release&color=ed5126" alt="Latest release"></a>
   <a href="https://hub.docker.com/r/ratelai/ratel"><img src="https://img.shields.io/badge/docker-ratelai%2Fratel-023a2e?logo=docker&logoColor=white" alt="Docker image"></a>
   <a href="https://github.com/ratel-ai/ratel/actions/workflows/nightly.yml"><img src="https://github.com/ratel-ai/ratel/actions/workflows/nightly.yml/badge.svg?branch=main" alt="Nightly tests"></a>
-  <a href="https://discord.gg/75vAPdjYqT"><img src="https://img.shields.io/discord/1478702964003705015?label=Discord&logo=discord&logoColor=white&color=5865F2" alt="Discord"></a>
+  <a href="https://app.slack.com/t/ratelclub/join/Wn5w68JcbVc"><img src="https://img.shields.io/badge/Slack-join-4A154B?logo=slack&logoColor=white" alt="Slack"></a>
   <a href="#license"><img src="https://img.shields.io/badge/license-Apache--2.0-023a2e" alt="License"></a>
 </p>
 
@@ -211,7 +211,7 @@ The console's **Integrations** page has the setup for each client. [How the MCP 
 
 ## Contributing
 
-We'd love your help. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (it also maps the repository), and [AGENTS.md](AGENTS.md) if a coding agent does the work. To report a vulnerability, see [SECURITY.md](SECURITY.md). Questions and ideas are welcome on [Discord](https://discord.gg/75vAPdjYqT).
+We'd love your help. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (it also maps the repository), and [AGENTS.md](AGENTS.md) if a coding agent does the work. To report a vulnerability, see [SECURITY.md](SECURITY.md). Questions and ideas are welcome on [Slack](https://app.slack.com/t/ratelclub/join/Wn5w68JcbVc).
 
 <p align="center">
   <a href="https://star-history.com/#ratel-ai/ratel&Date">

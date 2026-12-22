@@ -40,6 +40,7 @@ test("defaults when nothing is set", () => {
   assert.equal(config.app.role, "all");
   assert.equal(config.database.url, undefined);
   assert.equal(config.database.poolMax, 10);
+  assert.equal(config.database.idleTimeoutMs, 60_000);
   assert.equal(config.database.readTimeoutMs, 15_000);
   assert.equal(config.jobs.runningPerProject, 1);
   assert.equal(config.ingest.queue, "direct");
