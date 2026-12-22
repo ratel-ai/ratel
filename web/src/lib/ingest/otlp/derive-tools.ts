@@ -68,6 +68,9 @@ const MAX_ERROR_TYPE = 256;
 const STATUS_ERROR = 2;
 const KIND_SERVER = 2;
 const KIND_CLIENT = 3;
+const CLAUDE_TOOL = "claude_code.tool";
+/** Claude Code reports a tool's failure on this child span, not on `claude_code.tool`. */
+const CLAUDE_TOOL_EXECUTION = "claude_code.tool.execution";
 
 /** Strings a tool returns when it found nothing. */
 const EMPTY_TEXT =
@@ -98,23 +101,52 @@ function isBlankContentPart(part: unknown): boolean {
 
 /** The tool call's error type, or null when it succeeded. */
 export function toolErrorType(span: DecodedSpan): string | null {
+  return toolErrorTypeOf(span, false);
+}
+
+/**
+ * The tool call's error type. `error_class` names the failure only on a Claude
+ * Code tool's execution child, below its own named error or exception.
+ */
+function toolErrorTypeOf(span: DecodedSpan, includeErrorClass: boolean): string | null {
   const errorType = attrString(span.attributes, "error.type")?.trim();
   const status = attrString(span.attributes, "gen_ai.tool.status")?.toLowerCase();
   const failedFlag = attrBool(span.attributes, "success") === false;
   const exception = span.events.find((e) => e.name === "exception");
+  const errorClass = includeErrorClass ? attrString(span.attributes, "error_class") : undefined;
   const failed =
     span.statusCode === STATUS_ERROR ||
     Boolean(errorType) ||
     (status !== undefined && status !== "success" && status !== "ok") ||
     failedFlag ||
-    Boolean(exception);
+    Boolean(exception) ||
+    Boolean(errorClass);
   if (!failed) return null;
   const named =
     errorType ||
     attrString(span.attributes, "error_type") ||
     (exception ? attrString(exception.attributes, "exception.type") : undefined) ||
+    errorClass ||
     (status && status !== "success" ? status : undefined);
   return cutText(named ?? "error", MAX_ERROR_TYPE);
+}
+
+/**
+ * A Claude Code tool span's failure is reported by its direct execution child.
+ * Only spans of the same batch are seen, as in `attr-resolve.ts` and
+ * `dimensions/index.ts`: a child exported in another batch is not joined here.
+ */
+function childToolError(
+  span: DecodedSpan,
+  childrenOf: ReadonlyMap<string, readonly DecodedSpan[]>,
+): string | null {
+  if (span.name !== CLAUDE_TOOL) return null;
+  for (const child of childrenOf.get(span.spanId) ?? []) {
+    if (child.name !== CLAUDE_TOOL_EXECUTION) continue;
+    const errorType = toolErrorTypeOf(child, true);
+    if (errorType) return errorType;
+  }
+  return null;
 }
 
 /** A result cut short (an import keeps a few kilobytes) still opens like this when it failed. */
@@ -398,6 +430,7 @@ export function deriveToolInvocations(
     const row = toolRow(
       span,
       byId,
+      childrenOf,
       dialect,
       toolId,
       callSpan,
@@ -418,6 +451,7 @@ export function deriveToolInvocations(
 function toolRow(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
+  childrenOf: ReadonlyMap<string, readonly DecodedSpan[]>,
   dialect: ToolDialect,
   toolId: string,
   callSpan: string,
@@ -427,7 +461,10 @@ function toolRow(
   sessionKeys: readonly string[],
 ): ParsedTraceEvent {
   // A call can fail without saying so on the span: its result says it instead.
-  const errorType = toolErrorType(span) ?? resultFailure(span);
+  const childError = childToolError(span, childrenOf);
+  const errorType =
+    toolErrorType(span) ??
+    (childError && childError !== "error" ? childError : (resultFailure(span) ?? childError));
   const type = errorType ? "invoke_error" : "invoke_end";
   const session = sessionOfSpan(span, byId, sessionKeys)?.id;
   // The trace's root is this tool call: the trace holds no other one (a

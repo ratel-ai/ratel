@@ -702,3 +702,159 @@ test("a Skill tool row carries the skill's name", () => {
   assert.equal(row.skillId, "pr-review");
   assert.equal(row.server, null);
 });
+
+test("a Claude Code tool sees the error on its claude_code.tool.execution child", () => {
+  const parent = span({
+    spanId: "1".repeat(16),
+    name: "claude_code.tool",
+    attributes: {
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "Bash",
+      "gen_ai.tool.call.id": "toolu_1",
+    },
+  });
+  const failed = span({
+    spanId: "2".repeat(16),
+    parentSpanId: parent.spanId,
+    name: "claude_code.tool.execution",
+    statusCode: 2,
+    attributes: { success: false, error_class: "ShellError" },
+  });
+  const [row] = deriveToolInvocations([parent, failed]);
+  assert.equal(row.type, "invoke_error");
+  assert.equal(row.errorMessage, "ShellError");
+  assert.equal(row.payload.error_type, "ShellError");
+
+  const [ok] = deriveToolInvocations([
+    parent,
+    span({
+      spanId: "3".repeat(16),
+      parentSpanId: parent.spanId,
+      name: "claude_code.tool.execution",
+      statusCode: 1,
+      attributes: { success: true },
+    }),
+  ]);
+  assert.equal(ok.type, "invoke_end");
+  assert.equal(ok.errorMessage, null);
+
+  // error_class is only a Claude Code tool child's name: another span's is ignored.
+  assert.equal(
+    toolErrorType(span({ statusCode: 2, attributes: { error_class: "ShellError" } })),
+    "error",
+  );
+
+  // A named exception still wins over error_class on the child.
+  const [named] = deriveToolInvocations([
+    parent,
+    span({
+      spanId: "4".repeat(16),
+      parentSpanId: parent.spanId,
+      name: "claude_code.tool.execution",
+      statusCode: 2,
+      attributes: { success: false, error_class: "ShellError" },
+      events: [
+        { name: "exception", timeUnixMs: T0, attributes: { "exception.type": "ValueError" } },
+      ],
+    }),
+  ]);
+  assert.equal(named.type, "invoke_error");
+  assert.equal(named.errorMessage, "ValueError");
+
+  // A parent's own exception also wins over the child's error_class.
+  const [parentError] = deriveToolInvocations([
+    span({
+      ...parent,
+      events: [
+        { name: "exception", timeUnixMs: T0, attributes: { "exception.type": "TypeError" } },
+      ],
+    }),
+    failed,
+  ]);
+  assert.equal(parentError.type, "invoke_error");
+  assert.equal(parentError.errorMessage, "TypeError");
+
+  // Inside the batch, the execution span is the parent's child, never a second row;
+  // without its parent in the batch it still behaves as before and becomes a row.
+  const execution = span({
+    spanId: "5".repeat(16),
+    parentSpanId: parent.spanId,
+    name: "claude_code.tool.execution",
+    statusCode: 2,
+    attributes: {
+      success: false,
+      error_class: "ShellError",
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "Bash",
+      "gen_ai.tool.call.id": "toolu_1",
+    },
+  });
+  assert.equal(deriveToolInvocations([execution]).length, 1);
+  assert.equal(deriveToolInvocations([parent, execution]).length, 1);
+});
+
+test("a generic error on a Claude Code execution child does not hide a failed result", () => {
+  const parent = span({
+    spanId: "6".repeat(16),
+    name: "claude_code.tool",
+    attributes: {
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "Bash",
+      "gen_ai.tool.call.result": JSON.stringify({
+        ok: false,
+        error: 'denied (HTTP 403): {"ok":false,"error":"tool_not_declared"}',
+      }),
+    },
+  });
+  const genericChild = span({
+    spanId: "7".repeat(16),
+    parentSpanId: parent.spanId,
+    name: "claude_code.tool.execution",
+    statusCode: 2,
+  });
+  const [specific] = deriveToolInvocations([parent, genericChild]);
+  assert.equal(specific.type, "invoke_error");
+  assert.equal(specific.errorMessage, "result:http_403:tool_not_declared");
+
+  const okParent = span({
+    spanId: "8".repeat(16),
+    name: "claude_code.tool",
+    attributes: {
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "Bash",
+    },
+  });
+  const [generic] = deriveToolInvocations([
+    okParent,
+    span({
+      spanId: "9".repeat(16),
+      parentSpanId: okParent.spanId,
+      name: "claude_code.tool.execution",
+      statusCode: 2,
+    }),
+  ]);
+  assert.equal(generic.type, "invoke_error");
+  assert.equal(generic.errorMessage, "error");
+});
+
+test("only a claude_code.tool parent reads its execution child", () => {
+  const parent = span({
+    spanId: "b".repeat(16),
+    name: "execute_tool Bash",
+    attributes: {
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "Bash",
+      "gen_ai.tool.call.id": "toolu_2",
+    },
+  });
+  const failed = span({
+    spanId: "c".repeat(16),
+    parentSpanId: parent.spanId,
+    name: "claude_code.tool.execution",
+    statusCode: 2,
+    attributes: { success: false, error_class: "ShellError" },
+  });
+  const [row] = deriveToolInvocations([parent, failed]);
+  assert.equal(row.type, "invoke_end");
+  assert.equal(row.errorMessage, null);
+});
