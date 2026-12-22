@@ -8,7 +8,7 @@ import { Reply } from "@/components/console/sandboxes/playground/Reply";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
 import { sandboxAddress } from "@/components/console/sandboxes/SandboxHeader";
 import { SandboxView } from "@/components/console/sandboxes/SandboxView";
-import { ConsoleLocationProvider } from "@/components/console/shell/console-location";
+import { underShell } from "@/components/console/traces/tests/traces-page";
 import { resolveConfig } from "@/config";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
@@ -315,13 +315,7 @@ test("the New sandbox dialog starts with ratel init and points to the adapter of
 const layout = (pathname: string | null, children: ReactNode = null) => {
   const frame = SandboxLayout({ children });
   return render(
-    pathname === null
-      ? frame
-      : createElement(ConsoleLocationProvider, {
-          pathname,
-          projectId: PROJECT_ID,
-          children: frame,
-        }),
+    pathname === null ? frame : underShell({ pathname, projectId: PROJECT_ID }, frame),
     { pathname: pathname ?? "/" },
   );
 };
