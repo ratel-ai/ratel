@@ -202,9 +202,14 @@ test("a stored batch reports how long it held its connection, by phase", async (
   for (const ms of [timing.waitMs, timing.holdMs, timing.totalMs, ...phases])
     assert.ok(Number.isFinite(ms) && ms >= 0, `a time in ms, got ${ms}`);
   assert.ok(timing.writeMs > 0, "the ClickHouse write took time");
+  // Each time is rounded on its own, to 0.1 ms: a sum of them can pass the whole by a little.
+  const rounding = 0.5;
   const inPhases = phases.reduce((sum, ms) => sum + ms, 0);
-  assert.ok(timing.holdMs >= inPhases, "the phases are inside the hold");
-  assert.ok(timing.totalMs >= timing.waitMs + timing.holdMs, "the hold is inside the total");
+  assert.ok(timing.holdMs + rounding >= inPhases, "the phases are inside the hold");
+  assert.ok(
+    timing.totalMs + rounding >= timing.waitMs + timing.holdMs,
+    "the hold is inside the total",
+  );
 });
 
 test("a batch that fails reports the phase it failed in, and still throws", async () => {
