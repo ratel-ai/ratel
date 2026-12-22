@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import type { TraceBatchTiming } from "./consolidate";
 import { parseTraceEvents } from "./parse";
 import { insertTraceEvents } from "./queries";
 
@@ -185,4 +186,41 @@ test("a replayed batch changes nothing and learn defaults to true when absent", 
       observed_at: BASE + 7,
     },
   ]);
+});
+
+test("a stored batch reports how long it held its connection, by phase", async () => {
+  const { db } = await setup();
+  const timings: TraceBatchTiming[] = [];
+  await insertTraceEvents(PROJECT_ID, parsed(), db, { onTiming: (timing) => timings.push(timing) });
+  assert.equal(timings.length, 1);
+  const [timing] = timings;
+  assert.equal(timing.projectId, PROJECT_ID);
+  assert.equal(timing.events, 1);
+  assert.equal(timing.accepted, 1);
+  assert.equal(timing.failedIn, undefined);
+  const phases = [timing.lockMs, timing.readMs, timing.postgresMs, timing.writeMs];
+  for (const ms of [timing.waitMs, timing.holdMs, timing.totalMs, ...phases])
+    assert.ok(Number.isFinite(ms) && ms >= 0, `a time in ms, got ${ms}`);
+  assert.ok(timing.writeMs > 0, "the ClickHouse write took time");
+  const inPhases = phases.reduce((sum, ms) => sum + ms, 0);
+  assert.ok(timing.holdMs >= inPhases, "the phases are inside the hold");
+  assert.ok(timing.totalMs >= timing.waitMs + timing.holdMs, "the hold is inside the total");
+});
+
+test("a batch that fails reports the phase it failed in, and still throws", async () => {
+  const { db } = await setup();
+  const timings: TraceBatchTiming[] = [];
+  await assert.rejects(
+    insertTraceEvents(PROJECT_ID, parsed(), db, {
+      intentGraphRuntimeStatus: true,
+      syncIntentGraphLive: async () => {
+        throw new Error("live sync failed");
+      },
+      onTiming: (timing) => timings.push(timing),
+    }),
+    /live sync failed/,
+  );
+  assert.equal(timings.length, 1);
+  assert.equal(timings[0].failedIn, "postgres");
+  assert.equal(timings[0].accepted, 0);
 });
