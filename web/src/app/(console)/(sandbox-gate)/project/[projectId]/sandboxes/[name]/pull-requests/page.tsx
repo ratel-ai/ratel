@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { SandboxSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
-import { sandboxSectionPage } from "../../sandbox-pages";
+import { SandboxSectionBody } from "../../sandbox-pages";
 
 export const metadata = { title: "Pull requests · Sandboxes" };
 
@@ -11,17 +11,15 @@ type SandboxPullRequestsPageProps = {
 /**
  * The pull request checks that ran on this sandbox.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the sandbox's layout draws the header and the tabs; the section loads in its own
+ * Suspense.
  */
-export default function SandboxPullRequestsPage(props: SandboxPullRequestsPageProps) {
+export default function SandboxPullRequestsPage({ params }: SandboxPullRequestsPageProps) {
   return (
-    <Suspense fallback={<SandboxSkeleton section="pull-requests" />}>
-      <SandboxPullRequestsPageContent {...props} />
+    <Suspense fallback={<SandboxSkeleton />}>
+      {params.then(({ projectId, name }) => (
+        <SandboxSectionBody projectId={projectId} name={name} section="pull-requests" />
+      ))}
     </Suspense>
   );
-}
-
-async function SandboxPullRequestsPageContent({ params }: SandboxPullRequestsPageProps) {
-  const { projectId, name } = await params;
-  return sandboxSectionPage(projectId, name, "pull-requests");
 }

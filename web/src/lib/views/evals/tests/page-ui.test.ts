@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { judgeSettings } from "@/app/(console)/(evals-gate)/project/[projectId]/evals-pages";
 import { DatasetsList } from "@/components/console/evals/DatasetsList";
-import { DatasetView } from "@/components/console/evals/DatasetView";
+import { DatasetActions, DatasetView } from "@/components/console/evals/DatasetView";
 import { EvalDialog } from "@/components/console/evals/EvalDialog";
-import { EvalsList } from "@/components/console/evals/EvalsList";
+import { EvalsList, NewEvalButton } from "@/components/console/evals/EvalsList";
+import { NewDatasetDialog } from "@/components/console/evals/NewDatasetDialog";
 import { RunView } from "@/components/console/evals/RunView";
 import { SaveAsEvalCase } from "@/components/console/evals/SaveAsEvalCase";
 import { ScoreChart } from "@/components/console/evals/ScoreChart";
@@ -122,28 +123,32 @@ test("the Evals page is a chart and a table of four columns, with New eval and a
           },
         ],
       },
-      dialog: DIALOG,
       canEdit: true,
-      openNew: false,
     }),
   );
   const text = visibleText(html);
   for (const header of ["Name", "Cases", "Scorers", "Baseline score"])
     assert.ok(text.includes(header), header);
-  assert.match(text, /New eval/);
+  // The page draws "New eval" in its header, for a reader who can edit.
+  assert.match(
+    visibleText(
+      render(
+        createElement(NewEvalButton, { projectId: PROJECT_ID, dialog: DIALOG, openNew: false }),
+      ),
+    ),
+    /New eval/,
+  );
   assert.match(html, /Filter evals/);
   assert.match(text, /Refunds\s+75%/, "the legend names the line with its newest score");
   for (const gone of ["Run suite", "Start run", "Cases of", "Experiments"]) {
     assert.ok(!text.includes(gone), `${gone} is not on the Evals page`);
   }
-  // A support session sees no action.
+  // A support session is not told to use New eval.
   const readOnly = visibleText(
     render(
       createElement(EvalsList, {
         model: { projectId: PROJECT_ID, chart, rows: [] },
-        dialog: DIALOG,
         canEdit: false,
-        openNew: false,
       }),
     ),
   );
@@ -166,9 +171,7 @@ test("the Evals page draws the judge settings of an edition at its foot, and not
         EvalsList,
         {
           model: { projectId: PROJECT_ID, chart: scoreChart([]), rows: [] },
-          dialog: DIALOG,
           canEdit: true,
-          openNew: false,
         },
         slot,
       ),
@@ -244,15 +247,19 @@ test("the Datasets page and a dataset: kinds, rows, trace links and the frozen-r
             },
           ],
         },
-        tasks: [],
         canEdit: true,
         now: NOW,
       }),
     ),
   );
-  for (const header of ["Name", "Kind", "Cases or query", "Updated", "Used by", "New dataset"]) {
+  for (const header of ["Name", "Kind", "Cases or query", "Updated", "Used by"]) {
     assert.ok(list.includes(header), header);
   }
+  // The page draws "New dataset" in its header.
+  assert.match(
+    visibleText(render(createElement(NewDatasetDialog, { projectId: PROJECT_ID, tasks: [] }))),
+    /New dataset/,
+  );
   const base = {
     projectId: PROJECT_ID,
     datasetId: "d1",
@@ -262,33 +269,33 @@ test("the Datasets page and a dataset: kinds, rows, trace links and the frozen-r
     updatedAt: NOW,
     contentWithheld: false,
   };
-  const fixed = render(
-    createElement(DatasetView, {
-      model: {
-        ...base,
-        kind: "fixed",
-        kindLabel: "Fixed rows",
-        query: null,
-        rows: [
-          {
-            rowId: "r1",
-            name: "Turn a1111111",
-            kind: "trace",
-            input: '{"message":"refund A200"}',
-            expectedOutput: null,
-            traceHref: `/project/${PROJECT_ID}/traces/turns/t1`,
-            version: 1,
-            updatedAt: NOW,
-          },
-        ],
+  const fixedModel = {
+    ...base,
+    kind: "fixed" as const,
+    kindLabel: "Fixed rows",
+    query: null,
+    rows: [
+      {
+        rowId: "r1",
+        name: "Turn a1111111",
+        kind: "trace" as const,
+        input: '{"message":"refund A200"}',
+        expectedOutput: null,
+        traceHref: `/project/${PROJECT_ID}/traces/turns/t1`,
+        version: 1,
+        updatedAt: NOW,
       },
-      tasks: [],
-      canEdit: true,
-      now: NOW,
-    }),
-  );
+    ],
+  };
+  const fixed = render(createElement(DatasetView, { model: fixedModel, canEdit: true, now: NOW }));
   assert.match(fixed, new RegExp(`/project/${PROJECT_ID}/traces/turns/t1`));
-  assert.match(visibleText(fixed), /Add rows/);
+  // The page draws the dataset's actions in its header.
+  assert.match(
+    visibleText(
+      render(createElement(DatasetActions, { model: fixedModel, tasks: [], canEdit: true })),
+    ),
+    /Fixed rows[\s\S]*Add rows/,
+  );
   assert.match(fixed, /Remove Turn a1111111/);
   const query = visibleText(
     render(
@@ -305,7 +312,6 @@ test("the Datasets page and a dataset: kinds, rows, trace links and the frozen-r
           },
           rows: [],
         },
-        tasks: [],
         canEdit: true,
         now: NOW,
       }),

@@ -1,5 +1,5 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { Rocket } from "lucide-react";
@@ -11,7 +11,8 @@ import {
   SHIP_TITLE,
   ShipSkeleton,
 } from "@/components/console/lineage/ShipSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
@@ -30,34 +31,46 @@ export const metadata = { title: "Shipped" };
  * and shipments recorded through lineage; RC-53 brings releases. Owned (ADR-0004): the
  * project comes from the console scope, and the eval gate is read from the environment.
  *
- * Synchronous, so the page's own skeleton (its real header) shows while the shipments load.
+ * Synchronous: the page draws its header (none of it waits on data), then the shipments in a
+ * Suspense, so a click shows the header before any read.
  */
-export default function ShipPage(props: Parameters<typeof ShipPageContent>[0]) {
-  return (
-    <Suspense fallback={<ShipSkeleton />}>
-      <ShipPageContent {...props} />
-    </Suspense>
-  );
-}
-
-async function ShipPageContent({
+export default function ShipPage({
   params,
   searchParams,
 }: {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  return (
+    <Page>
+      <ConsoleHeader title={SHIP_TITLE} description={SHIP_DESCRIPTION} />
+      <PageBody>
+        <Suspense fallback={<ShipSkeleton />}>
+          {Promise.all([params, searchParams]).then(([{ projectId }, { peek }]) => (
+            <ShipBody projectId={projectId} rawPeek={peek} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
+  );
+}
+
+async function ShipBody({
+  projectId,
+  rawPeek,
+}: {
+  projectId: string;
+  rawPeek: string | string[] | undefined;
+}) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title={SHIP_TITLE}>
+      <DatabaseUnavailableNotice>
         Shipped changes appear once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
-  const { projectId } = await params;
   const { project, organization } = await requireProjectScope(projectId);
   const distinctId = `project:${project.id}`;
-  const rawPeek = (await searchParams).peek;
   const peek = typeof rawPeek === "string" && rawPeek.length > 0 ? rawPeek : null;
 
   const shipments = await loadOrFallback<ShipmentRow[] | null>({
@@ -91,49 +104,40 @@ async function ShipPageContent({
     : null;
   const fixes = fixHref(project.id);
 
-  return (
-    <Page>
-      <PageHeader title={SHIP_TITLE} description={SHIP_DESCRIPTION} />
-      <PageBody>
-        {shipments === null ? (
-          <Callout
-            tone="danger"
-            title="Shipped changes did not load"
-            action={
-              <Link
-                href={`/project/${encodeURIComponent(project.id)}/ship`}
-                className={buttonVariants({ variant: "secondary", size: "sm" })}
-              >
-                Try again
-              </Link>
-            }
-          >
-            Reading them took too long. The rest of the console still works.
-          </Callout>
-        ) : shipments.length === 0 ? (
-          <EmptyState
-            icon={Rocket}
-            title="Nothing shipped yet"
-            description="A fix you apply or mark as shipped shows up here, linked to the fix it came from."
-            action={
-              <Link href={fixes} className={buttonVariants({ variant: "primary" })}>
-                Open fixes
-              </Link>
-            }
-          />
-        ) : (
-          <Section
-            title={`${shipments.length} shipped ${shipments.length === 1 ? "change" : "changes"}`}
-          >
-            <ShipmentsTable
-              projectId={project.id}
-              rows={shipments}
-              now={new Date().toISOString()}
-              opened={trail}
-            />
-          </Section>
-        )}
-      </PageBody>
-    </Page>
+  return shipments === null ? (
+    <Callout
+      tone="danger"
+      title="Shipped changes did not load"
+      action={
+        <Link
+          href={`/project/${encodeURIComponent(project.id)}/ship`}
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
+        >
+          Try again
+        </Link>
+      }
+    >
+      Reading them took too long. The rest of the console still works.
+    </Callout>
+  ) : shipments.length === 0 ? (
+    <EmptyState
+      icon={Rocket}
+      title="Nothing shipped yet"
+      description="A fix you apply or mark as shipped shows up here, linked to the fix it came from."
+      action={
+        <Link href={fixes} className={buttonVariants({ variant: "primary" })}>
+          Open fixes
+        </Link>
+      }
+    />
+  ) : (
+    <Section title={`${shipments.length} shipped ${shipments.length === 1 ? "change" : "changes"}`}>
+      <ShipmentsTable
+        projectId={project.id}
+        rows={shipments}
+        now={new Date().toISOString()}
+        opened={trail}
+      />
+    </Section>
   );
 }

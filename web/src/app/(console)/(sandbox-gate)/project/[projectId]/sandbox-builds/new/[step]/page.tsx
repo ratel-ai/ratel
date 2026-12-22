@@ -1,14 +1,17 @@
-import { Page, PageHeader } from "@ratel/design-system/page-header";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { TextPlaceholder } from "@ratel/design-system/states";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { AgentStep } from "@/components/console/sandboxes/create/AgentStep";
 import { BuildStep } from "@/components/console/sandboxes/create/BuildStep";
 import { RepositoryStep } from "@/components/console/sandboxes/create/RepositoryStep";
 import { SandboxStep } from "@/components/console/sandboxes/create/SandboxStep";
 import { SandboxBuildSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { FeatureOff } from "@/components/console/shell/FeatureOff";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOffNotice } from "@/components/console/shell/FeatureOff";
+import { sandboxesCrumbs } from "@/lib/console/crumbs";
 import {
   parseChoices,
   parseStep,
@@ -35,11 +38,15 @@ import {
 import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 
+/** The wizard's title, once per request: it follows the project's builder. */
+const wizardTitle = cache(async (projectId: string) => {
+  const offer = await simulatedOffer(projectId).catch(() => "none" as const);
+  return sandboxEntryWords(offer !== "none").wizardTitle;
+});
+
 /** The title follows the project's builder: without one no page offers a simulated agent. */
 export async function generateMetadata({ params }: { params: Promise<{ projectId: string }> }) {
-  const { projectId } = await params;
-  const offer = await simulatedOffer(projectId).catch(() => "none" as const);
-  return { title: `${sandboxEntryWords(offer !== "none").wizardTitle} · Sandboxes` };
+  return { title: `${await wizardTitle((await params).projectId)} · Sandboxes` };
 }
 
 type CreateSimulatedAgentPageProps = {
@@ -52,34 +59,60 @@ type CreateSimulatedAgentPageProps = {
  * Build. Its words follow the edition's builder (`sandboxEntryWords`). The step is in the path and the choices in the query; a step whose earlier choice is
  * missing redirects to that step.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (the crumb to Sandboxes at once, the title that follows the builder in a
+ * small Suspense) and the step in its own, so a click shows the header before any read.
  */
-export default function CreateSimulatedAgentPage(props: CreateSimulatedAgentPageProps) {
-  return (
-    <Suspense fallback={<SandboxBuildSkeleton />}>
-      <CreateSimulatedAgentPageContent {...props} />
-    </Suspense>
-  );
-}
-
-async function CreateSimulatedAgentPageContent({
+export default function CreateSimulatedAgentPage({
   params,
   searchParams,
 }: CreateSimulatedAgentPageProps) {
-  const [{ projectId, step: segment }, search] = await Promise.all([params, searchParams]);
+  return (
+    <Page>
+      <ConsoleHeader
+        crumbs={sandboxesCrumbs()}
+        title={
+          <Suspense fallback={<TextPlaceholder className="w-56" />}>
+            {params.then(({ projectId }) => wizardTitle(projectId))}
+          </Suspense>
+        }
+      />
+      <Suspense fallback={<SandboxBuildSkeleton />}>
+        {Promise.all([params, searchParams]).then(([{ projectId, step }, search]) => (
+          <WizardStepBody projectId={projectId} segment={step} search={search} />
+        ))}
+      </Suspense>
+    </Page>
+  );
+}
+
+async function WizardStepBody({
+  projectId,
+  segment,
+  search,
+}: {
+  projectId: string;
+  segment: string;
+  search: Record<string, string | string[] | undefined>;
+}) {
   const step = parseStep(segment);
   if (!step) notFound();
   // The gate layout's notFound() streams after the shell while this page renders beside it, so
   // the page checks the gate itself before it loads anything.
   if (!(await sandboxesEnabledForProject(projectId).catch(() => false))) {
     if (!showsTurnOnState("evals")) notFound();
-    return <FeatureOff flag="evals" />;
+    return (
+      <PageBody>
+        <FeatureOffNotice flag="evals" />
+      </PageBody>
+    );
   }
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Sandboxes">
-        Sandboxes become available once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          Sandboxes become available once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
   }
   const choices = parseChoices(search);
@@ -174,13 +207,5 @@ async function CreateSimulatedAgentPageContent({
       />
     );
   }
-  return (
-    <Page>
-      <PageHeader
-        title={sandboxEntryWords(offer !== "none").wizardTitle}
-        crumbs={[{ label: "Sandboxes", href: sandboxesHref(id) }]}
-      />
-      {body}
-    </Page>
-  );
+  return body;
 }

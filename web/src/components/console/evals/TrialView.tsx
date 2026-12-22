@@ -1,6 +1,5 @@
 "use client";
 
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { EmptyState } from "@ratel/design-system/states";
 import { Tabs } from "@ratel/design-system/tabs";
@@ -10,21 +9,19 @@ import type { ReactNode } from "react";
 import { SessionTimeline } from "@/components/console/session-replay/SessionTimeline";
 import { TraceView } from "@/components/console/traces/TraceView";
 import type { TrialSide } from "@/lib/views/evals/pages-load";
-import { evalHref, evalsHref, runHref } from "@/lib/views/evals/paths";
+import { runHref } from "@/lib/views/evals/paths";
 import type { TrialViews } from "@/lib/views/evals/trial-views";
-import { TRIAL_DESCRIPTION } from "./EvalsSkeletons";
 import { TrialPanel } from "./TrialPanel";
 
 /**
  * One trial, next to the trial of the same row, variant and number in the pinned baseline run of
  * the eval: the output, the tool calls, the scorer reasons and the logs, then a tab with the trace
- * view and a tab with the session replay of each.
+ * view and a tab with the session replay of each. This is the page's body: the page draws the
+ * header (`trialTitle`).
  */
 export function TrialView({
   projectId,
   evalId,
-  evalName,
-  caseName,
   candidate,
   baseline,
   views,
@@ -32,68 +29,54 @@ export function TrialView({
 }: {
   projectId: string;
   evalId: string;
-  evalName: string;
-  caseName: string;
   candidate: TrialSide;
   baseline: TrialSide | null;
   views: TrialViews;
   baselineViews: TrialViews | null;
 }) {
-  const crumbs = [
-    { label: "Evals", href: evalsHref(projectId) },
-    { label: evalName, href: evalHref(projectId, evalId) },
-    { label: "Run", href: runHref(projectId, evalId, candidate.runId) },
-  ];
   return (
-    <Page>
-      <PageHeader
-        title={`${caseName} · trial ${candidate.trial.index + 1}`}
-        description={TRIAL_DESCRIPTION}
-        crumbs={crumbs}
+    <>
+      <Pair
+        left={<Side projectId={projectId} evalId={evalId} side={candidate} title="This run" />}
+        right={
+          baseline ? (
+            <Side projectId={projectId} evalId={evalId} side={baseline} title="Baseline" />
+          ) : (
+            <NoBaseline />
+          )
+        }
       />
-      <PageBody wide>
-        <Pair
-          left={<Side projectId={projectId} evalId={evalId} side={candidate} title="This run" />}
-          right={
-            baseline ? (
-              <Side projectId={projectId} evalId={evalId} side={baseline} title="Baseline" />
-            ) : (
-              <NoBaseline />
-            )
-          }
-        />
-        <Tabs
-          items={[
-            {
-              value: "trace",
-              label: "Trace",
-              content: (
-                <Pair
-                  left={<TraceTab views={views} />}
-                  right={baseline ? <TraceTab views={baselineViews} /> : <NoBaseline />}
-                />
-              ),
-            },
-            {
-              value: "replay",
-              label: "Session replay",
-              content: (
-                <Pair
-                  left={<ReplayTab projectId={projectId} views={views} />}
-                  right={
-                    baseline ? (
-                      <ReplayTab projectId={projectId} views={baselineViews} />
-                    ) : (
-                      <NoBaseline />
-                    )
-                  }
-                />
-              ),
-            },
-          ]}
-        />
-      </PageBody>
-    </Page>
+      <Tabs
+        items={[
+          {
+            value: "trace",
+            label: "Trace",
+            content: (
+              <Pair
+                left={<TraceTab views={views} />}
+                right={baseline ? <TraceTab views={baselineViews} /> : <NoBaseline />}
+              />
+            ),
+          },
+          {
+            value: "replay",
+            label: "Session replay",
+            content: (
+              <Pair
+                left={<ReplayTab projectId={projectId} views={views} />}
+                right={
+                  baseline ? (
+                    <ReplayTab projectId={projectId} views={baselineViews} />
+                  ) : (
+                    <NoBaseline />
+                  )
+                }
+              />
+            ),
+          },
+        ]}
+      />
+    </>
   );
 }
 

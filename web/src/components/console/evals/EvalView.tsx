@@ -3,7 +3,6 @@
 import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { Tooltip } from "@ratel/design-system/tooltip";
@@ -16,7 +15,6 @@ import type { RunDefaults } from "@/lib/views/evals/eval-form";
 import type { EvalPageModel, EvalRunView } from "@/lib/views/evals/eval-page";
 import { paramsText } from "@/lib/views/evals/eval-page";
 import type { DialogData, EditDraft } from "@/lib/views/evals/pages-load";
-import { evalsHref } from "@/lib/views/evals/paths";
 import { percent, points } from "@/lib/views/evals/score-chart";
 import { EvalDialog } from "./EvalDialog";
 import { RunDialog } from "./RunDialog";
@@ -24,101 +22,100 @@ import { evalsApi, send } from "./request";
 import { ScoreChart } from "./ScoreChart";
 
 /**
- * One eval (decision `runs-per-eval`): what it runs, how each scorer moved over its runs, then
- * every run with what it used, its score and its delta against the pinned baseline. "New run"
- * starts a run with the defaults or with changes for that run only; "Edit" changes the eval.
+ * One eval's body (decision `runs-per-eval`): what it runs, how each scorer moved over its runs,
+ * then every run with what it used, its score and its delta against the pinned baseline. The page
+ * draws the header: the eval's name and `EvalActions`.
  */
 export function EvalView({
+  model,
+  canEdit,
+  now,
+}: {
+  model: EvalPageModel;
+  canEdit: boolean;
+  now: string;
+}) {
+  const router = useRouter();
+  const { definition } = model;
+  return (
+    <>
+      <dl className="grid gap-x-8 gap-y-3 rounded-lg border border-line bg-raised px-4 py-3 text-ui sm:grid-cols-2 xl:grid-cols-4">
+        <Term label="Dataset">
+          <Link href={definition.dataset.href} className="text-fg hover:underline">
+            {definition.dataset.name}
+          </Link>
+          {definition.dataset.kindLabel ? (
+            <span className="text-fg-subtle"> · {definition.dataset.kindLabel}</span>
+          ) : null}
+        </Term>
+        <Term label="Runtime">{definition.runtime.text}</Term>
+        <Term label="Scorers">
+          {definition.scorers.length === 0
+            ? "None"
+            : definition.scorers.map((scorer) => scorer.name).join(", ")}
+        </Term>
+        <Term label="Trials and params">
+          {definition.trials} {definition.trials === 1 ? "trial" : "trials"} of each row
+          {definition.combinations > 0
+            ? ` · matrix (${definition.combinations})`
+            : Object.keys(definition.params).length > 0
+              ? ` · ${paramsText(definition.params)}`
+              : ""}
+        </Term>
+      </dl>
+      <ScoreChart
+        chart={model.chart}
+        label={`Pass rate of each scorer of ${model.name}`}
+        emptyTitle="No run yet"
+        emptyDescription="A line shows how each scorer moves over the runs. Start a run with New run."
+      />
+      <RunsTable model={model} canEdit={canEdit} now={now} onOpen={(href) => router.push(href)} />
+    </>
+  );
+}
+
+/**
+ * The header's actions of an eval, for a reader who can edit: "Edit" changes the eval, "New run"
+ * starts a run with the defaults or with changes for that run only.
+ */
+export function EvalActions({
   model,
   dialog,
   defaults,
   edit,
-  canEdit,
-  now,
 }: {
   model: EvalPageModel;
   dialog: DialogData;
   defaults: RunDefaults;
   edit: EditDraft;
-  canEdit: boolean;
-  now: string;
 }) {
-  const router = useRouter();
   const [running, setRunning] = useState(false);
   const [editing, setEditing] = useState(false);
-  const { definition } = model;
   return (
-    <Page>
-      <PageHeader
-        title={model.name}
-        crumbs={[{ label: "Evals", href: evalsHref(model.projectId) }]}
-        actions={
-          canEdit ? (
-            <>
-              <Button onClick={() => setEditing(true)}>Edit</Button>
-              <Button variant="primary" onClick={() => setRunning(true)}>
-                New run
-              </Button>
-            </>
-          ) : null
-        }
+    <>
+      <Button onClick={() => setEditing(true)}>Edit</Button>
+      <Button variant="primary" onClick={() => setRunning(true)}>
+        New run
+      </Button>
+      <RunDialog
+        key={running ? "run-open" : "run-closed"}
+        projectId={model.projectId}
+        evalId={model.evalId}
+        evalName={model.name}
+        defaults={defaults}
+        dialog={dialog}
+        open={running}
+        onOpenChange={setRunning}
       />
-      <PageBody wide>
-        <dl className="grid gap-x-8 gap-y-3 rounded-lg border border-line bg-raised px-4 py-3 text-ui sm:grid-cols-2 xl:grid-cols-4">
-          <Term label="Dataset">
-            <Link href={definition.dataset.href} className="text-fg hover:underline">
-              {definition.dataset.name}
-            </Link>
-            {definition.dataset.kindLabel ? (
-              <span className="text-fg-subtle"> · {definition.dataset.kindLabel}</span>
-            ) : null}
-          </Term>
-          <Term label="Runtime">{definition.runtime.text}</Term>
-          <Term label="Scorers">
-            {definition.scorers.length === 0
-              ? "None"
-              : definition.scorers.map((scorer) => scorer.name).join(", ")}
-          </Term>
-          <Term label="Trials and params">
-            {definition.trials} {definition.trials === 1 ? "trial" : "trials"} of each row
-            {definition.combinations > 0
-              ? ` · matrix (${definition.combinations})`
-              : Object.keys(definition.params).length > 0
-                ? ` · ${paramsText(definition.params)}`
-                : ""}
-          </Term>
-        </dl>
-        <ScoreChart
-          chart={model.chart}
-          label={`Pass rate of each scorer of ${model.name}`}
-          emptyTitle="No run yet"
-          emptyDescription="A line shows how each scorer moves over the runs. Start a run with New run."
-        />
-        <RunsTable model={model} canEdit={canEdit} now={now} onOpen={(href) => router.push(href)} />
-      </PageBody>
-      {canEdit ? (
-        <>
-          <RunDialog
-            key={running ? "run-open" : "run-closed"}
-            projectId={model.projectId}
-            evalId={model.evalId}
-            evalName={model.name}
-            defaults={defaults}
-            dialog={dialog}
-            open={running}
-            onOpenChange={setRunning}
-          />
-          <EvalDialog
-            key={editing ? "edit-open" : "edit-closed"}
-            projectId={model.projectId}
-            dialog={dialog}
-            edit={edit}
-            open={editing}
-            onOpenChange={setEditing}
-          />
-        </>
-      ) : null}
-    </Page>
+      <EvalDialog
+        key={editing ? "edit-open" : "edit-closed"}
+        projectId={model.projectId}
+        dialog={dialog}
+        edit={edit}
+        open={editing}
+        onOpenChange={setEditing}
+      />
+    </>
   );
 }
 

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { SessionTimeline, sessionDescription } from "@/components/console/tasks/SessionView";
 import { TaskGone } from "@/components/console/tasks/TaskGone";
+import { TaskStatusBadge } from "@/components/console/tasks/TaskMarks";
 import { IssuePanelBody, StepPanelBody } from "@/components/console/tasks/TaskPanels";
 import {
   SessionSkeleton,
@@ -12,7 +13,7 @@ import {
   TasksSkeleton,
 } from "@/components/console/tasks/TasksSkeleton";
 import { TasksView } from "@/components/console/tasks/TasksView";
-import { TaskView } from "@/components/console/tasks/TaskView";
+import { TaskTitle, TaskView } from "@/components/console/tasks/TaskView";
 import type { TraceTurnRow, TraceTurnStepRow } from "@/lib/ledger/schema";
 import { createWorkflowCollector } from "@/lib/readings/trace-signals/signals/workflow-run";
 import { many, wfTurn } from "@/lib/readings/trace-signals/workflows/test-fixtures";
@@ -136,12 +137,7 @@ test("Tasks: one header, four numbers, then every task over its steps as pins, w
   );
   assertHouseStyle(html, "list");
   assert.doesNotMatch(visibleText(html), /\brequests?\b/i, "an ask, never a request");
-  assert.equal(html.match(/<h1/g)?.length, 1);
-  assert.match(
-    html,
-    new RegExp(`href="${ROOT}/health"[^>]*>Agent Health</a>[^]*<h1[^>]*>Tasks</h1>`),
-    "Agent Health is the crumb",
-  );
+  assert.doesNotMatch(html, /<h1|<header/, "the page draws the header, the view its body");
   assert.doesNotMatch(
     html,
     /the tools it runs, in order/,
@@ -335,14 +331,16 @@ test("a task's page: a header in its color, its numbers, its steps as a drawing"
     { pathname: `${ROOT}/health/tasks/wf-release` },
   );
   assertHouseStyle(html, "task");
+  // The page draws the header: the title wears the task's color, the status beside it.
   assert.match(
-    html,
-    new RegExp(
-      `href="${ROOT}/health/tasks"[^>]*>Tasks</a>[^]*<h1[^>]*>[^]*?data-task-color="chart-5" class="[^"]*bg-chart-5[^]*?Ship a release`,
-    ),
-    "the crumb leads back; the title wears its color",
+    render(createElement(TaskTitle, { task: detail })),
+    /data-task-color="chart-5" class="[^"]*bg-chart-5[^]*?Ship a release/,
+    "the title wears its color",
   );
-  assert.match(html, /data-task-status="failing"/);
+  assert.match(
+    render(createElement(TaskStatusBadge, { status: detail.status })),
+    /data-task-status="failing"/,
+  );
   for (const label of ["Runs", "Finish rate", "Typical run"])
     assert.match(html, new RegExp(`<dt[^>]*>${label}</dt>`));
   assert.match(
@@ -614,15 +612,13 @@ test("a task the reading no longer finds is said in place, with the way back; lo
   );
 });
 
-test("the task skeletons draw each page's real header: crumbs as text, placeholders only for data", () => {
-  const list = render(createElement(TasksSkeleton));
-  assert.match(list, /<span[^>]*>Agent Health<\/span>[^]*<h1[^>]*>Tasks<\/h1>/);
-  assert.doesNotMatch(list, /<a [^>]*>Agent Health/, "a skeleton's crumb is not a link yet");
-  const topLevel = render(TasksSkeleton({ topLevel: true }));
-  assert.doesNotMatch(topLevel, /Agent Health/, "the top-level Tasks page has no crumb");
-  assert.match(topLevel, /<h1[^>]*>Tasks<\/h1>/);
-  assert.match(render(createElement(TaskSkeleton)), /<span[^>]*>Tasks<\/span>[^]*<h1/);
-  // The session pages draw their header themselves: their skeleton is the body's.
+test("the task and session skeletons draw only the body: the pages draw their header", () => {
+  for (const skeleton of [
+    render(createElement(TasksSkeleton)),
+    render(TasksSkeleton({ topLevel: true })),
+    render(createElement(TaskSkeleton)),
+  ])
+    assert.doesNotMatch(skeleton, /<h1|<header|Agent Health/);
   const session = render(createElement(SessionSkeleton));
   assert.doesNotMatch(session, /<h1|<header/);
   assert.match(session, /Loading the session…/);
