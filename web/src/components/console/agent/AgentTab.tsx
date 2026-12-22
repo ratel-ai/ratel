@@ -14,11 +14,14 @@ import {
 } from "@/app/(console)/project/[projectId]/agent/actions";
 import type { AgentModelNotice } from "@/lib/agents/config";
 import type { MessageDto, ThreadDto } from "@/lib/agents/threads/dto";
-import { backgroundRead, orUnreachable } from "@/lib/console/background-read";
+import { backgroundRead, orUnreachable, UNREACHABLE } from "@/lib/console/background-read";
 import { orderThreads } from "@/lib/views/agent-chat/turns";
 import { AgentComposer } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
 import { AgentNoModelNotice } from "./AgentNoModelNotice";
+
+/** The message is on the server, but its thread could not be read: a second send would repeat it. */
+const SENT_NOT_READ = "Your message was sent. Reload the page to see the answer.";
 
 /** How often the chat reads the thread while the agent works. */
 const POLL_MS = 1_500;
@@ -64,14 +67,14 @@ export function AgentTab({
     if (listed?.ok) setThreads(listed.threads);
   }, [projectId]);
 
+  // False when there is no network: the caller knows if that needs words.
   const openThread = useCallback(
-    async (threadId: string, how: "asked" | "poll" = "asked") => {
-      const request = () => readAgentThreadAction({ projectId, threadId });
-      const read = await (how === "poll" ? backgroundRead(request) : orUnreachable(request));
-      if (!read) return;
+    async (threadId: string): Promise<boolean> => {
+      const read = await backgroundRead(() => readAgentThreadAction({ projectId, threadId }));
+      if (!read) return false;
       if (!read.ok) {
         setError(read.error);
-        return;
+        return true;
       }
       setOpened({ thread: read.thread, messages: read.messages });
       setThreads((current) =>
@@ -80,6 +83,7 @@ export function AgentTab({
           : [read.thread, ...current],
       );
       window.history.replaceState(null, "", `?thread=${threadId}`);
+      return true;
     },
     [projectId],
   );
@@ -90,7 +94,7 @@ export function AgentTab({
     if (!working || !openedId) return;
     // While the run works, and only while the page is seen.
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void openThread(openedId, "poll");
+      if (document.visibilityState === "visible") void openThread(openedId);
     }, POLL_MS);
     return () => window.clearInterval(timer);
   }, [working, openedId, openThread]);
@@ -115,9 +119,14 @@ export function AgentTab({
       setError(sent.error);
       return false;
     }
-    await openThread(sent.threadId);
+    if (!(await openThread(sent.threadId))) setError(SENT_NOT_READ);
     void refreshThreads();
     return true;
+  };
+
+  const pickThread = async (threadId: string) => {
+    setError(null);
+    if (!(await openThread(threadId))) setError(UNREACHABLE);
   };
 
   const newChat = () => {
@@ -150,10 +159,7 @@ export function AgentTab({
               <li key={thread.id}>
                 <button
                   type="button"
-                  onClick={() => {
-                    setError(null);
-                    void openThread(thread.id);
-                  }}
+                  onClick={() => void pickThread(thread.id)}
                   aria-current={thread.id === openedId ? "true" : undefined}
                   className={cn(
                     "flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus",

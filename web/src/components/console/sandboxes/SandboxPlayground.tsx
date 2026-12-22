@@ -6,6 +6,7 @@ import { cn } from "@ratel/design-system/cn";
 import { Section } from "@ratel/design-system/section";
 import { Plus, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { backgroundRead } from "@/lib/console/background-read";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { RunRow, VersionRow } from "@/lib/views/sandboxes/page-model";
 import {
@@ -105,12 +106,12 @@ export function SandboxPlayground({
     if (!activeIds) return;
     const timer = setInterval(async () => {
       const fetched = await Promise.all(
-        activeIds.split(",").map(async (runId) => {
-          const response = await fetch(`/api/projects/${projectId}/sandboxes/runs/${runId}`).catch(
-            () => null,
-          );
-          return response?.ok ? ((await response.json()) as RunRow) : null;
-        }),
+        activeIds.split(",").map((runId) =>
+          backgroundRead(async () => {
+            const response = await fetch(`/api/projects/${projectId}/sandboxes/runs/${runId}`);
+            return response.ok ? ((await response.json()) as RunRow) : null;
+          }),
+        ),
       );
       setById((current) => {
         const next = { ...current };

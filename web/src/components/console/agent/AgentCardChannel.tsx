@@ -9,6 +9,7 @@ import { useEffect, useState, useTransition } from "react";
 import { slackChannelsAction } from "@/app/(console)/project/[projectId]/settings/notifications/actions";
 import { setCardChannelAction } from "@/app/(console)/project/[projectId]/settings/notifications/card-channel-actions";
 import type { CardChannel } from "@/lib/agents/slack/store";
+import { orUnreachable } from "@/lib/console/background-read";
 import type { ChannelsResult } from "@/lib/views/slack/connection-actions";
 
 /**
@@ -33,7 +34,7 @@ export function AgentCardChannel({
   useEffect(() => {
     if (!isAdmin) return;
     let current = true;
-    void slackChannelsAction(projectId).then((result) => {
+    void orUnreachable(() => slackChannelsAction(projectId)).then((result) => {
       if (current) setList(result);
     });
     return () => {
