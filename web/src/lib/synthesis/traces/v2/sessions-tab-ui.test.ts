@@ -11,13 +11,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RunsTable } from "@/components/console/traces/RunsTable";
 import { TraceSessionBar } from "@/components/console/traces/TraceSessionBar";
 import { TracesTabs } from "@/components/console/traces/TracesHeader";
+import { underShell } from "@/components/console/traces/tests/traces-page";
 import {
   SessionListPanelBody,
   SessionListTable,
   SessionListView,
   type SessionListViewProps,
 } from "@/components/console/traces-sessions/SessionListView";
-import { underShell } from "@/lib/console/tests/traces-page";
 import type { RunRow } from "@/lib/synthesis/traces/v2/runs";
 import type { SessionListRow } from "@/lib/synthesis/traces/v2/sessions-list";
 import { type AskCopy, askCopy } from "@/lib/views/project-profile/copy";

@@ -11,13 +11,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { LogsView } from "@/components/console/traces/LogsView";
 import { RunsView } from "@/components/console/traces/RunsView";
 import { SpansView } from "@/components/console/traces/SpansView";
+import { tracesPage } from "@/components/console/traces/tests/traces-page";
 import { MINI_VOLUME_HEIGHT } from "@/components/console/traces-sessions/MiniVolume";
 import { SessionListView } from "@/components/console/traces-sessions/SessionListView";
 import {
   type TabSummaryState,
   TabSummaryView,
 } from "@/components/console/traces-sessions/TabSummary";
-import { tracesPage } from "@/lib/console/tests/traces-page";
 import { EMPTY_TRACE_AGGREGATE, EMPTY_TRACE_FACETS } from "@/lib/synthesis/traces/queries";
 import { runStats } from "@/lib/synthesis/traces/v2/runs";
 import { buildVolumeModel } from "@/lib/synthesis/traces/v2/volume";
