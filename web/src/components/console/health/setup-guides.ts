@@ -262,7 +262,7 @@ const GUIDES: Readonly<Record<SetupKey, readonly SetupGuide[]>> = {
         "",
         `attach(r, { baseUrl: "${apiUrl()}" }); // Reads RATEL_API_KEY.`,
       ),
-      note: "Each search sends its query once attached. Using ratel-local? Set privacy to Tool details or Full content.",
+      note: "Each search sends its query once attached.",
     },
   ],
   sdk_turn_ids: [
