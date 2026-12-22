@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.20.1](https://github.com/ratel-ai/ratel/compare/v0.20.0...v0.20.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* drop placeholder Anthropic key from .env.example ([#883](https://github.com/ratel-ai/ratel/issues/883)) ([e61f684](https://github.com/ratel-ai/ratel/commit/e61f68492773a3aa201c44e0dd9a17811461a0f4))
+
+## [0.20.0](https://github.com/ratel-ai/ratel/compare/v0.19.0...v0.20.0) (2026-12-21)
+
+
+### Features
+
+* **agent:** ask to connect GitHub with a card ([#853](https://github.com/ratel-ai/ratel/issues/853)) ([d4d7961](https://github.com/ratel-ai/ratel/commit/d4d7961ec33782ef3ff23c4d848420c49bfddb7f))
+* **agents:** investigate fired alerts behind a flag ([#864](https://github.com/ratel-ai/ratel/issues/864)) ([38f08c4](https://github.com/ratel-ai/ratel/commit/38f08c4487ede6472c051b0aa914047e63536e20))
+* **alerts:** chart of the metric in the Slack alert ([#862](https://github.com/ratel-ai/ratel/issues/862)) ([d2820c4](https://github.com/ratel-ai/ratel/commit/d2820c49668e2f8f83d06c4f7efdcde58c1643d2))
+* **alerts:** incident page, linked from alerts, Explore and Slack ([#863](https://github.com/ratel-ai/ratel/issues/863)) ([e8a988e](https://github.com/ratel-ai/ratel/commit/e8a988ea80eab4f7e5a5df0334456ec1a8e8d170))
+* **alerts:** link Slack alerts to their traces ([#859](https://github.com/ratel-ai/ratel/issues/859)) ([98cf0e6](https://github.com/ratel-ai/ratel/commit/98cf0e6645f89b6636c14879a966530f38097ecd))
+* **alerts:** open an incident when an alert fires ([#860](https://github.com/ratel-ai/ratel/issues/860)) ([43e10f5](https://github.com/ratel-ai/ratel/commit/43e10f5db275a7aba12da16a01bfab36f37511b7))
+* **alerts:** show the traces that failed a rule's check ([#861](https://github.com/ratel-ai/ratel/issues/861)) ([9b1d8ab](https://github.com/ratel-ai/ratel/commit/9b1d8abcba5b812d3dcc2258c4f694bb85aaf86c))
+
+
+### Bug Fixes
+
+* **health:** no score in the show card while the page shows no reading ([#876](https://github.com/ratel-ai/ratel/issues/876)) ([b49ffed](https://github.com/ratel-ai/ratel/commit/b49ffed154db1a34d940f18f2b9d1c3ec8057403))
+
 ## [0.19.0](https://github.com/ratel-ai/ratel/compare/v0.18.0...v0.19.0) (2026-12-18)
 
 

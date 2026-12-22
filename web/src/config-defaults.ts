@@ -26,6 +26,7 @@ export const CONFIG_DEFAULTS = {
   database: {
     poolMax: 10,
     connectTimeoutMs: 15_000,
+    idleTimeoutMs: 60_000,
     queryTimeoutMs: 120_000,
     readTimeoutMs: 15_000,
     supplementaryReadTimeoutMs: 5_000,

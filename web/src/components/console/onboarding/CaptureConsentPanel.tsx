@@ -9,7 +9,6 @@ import {
   FIRST_READING_PROMISE,
   KEEP_BACK_NOTE,
   READ_SOURCES,
-  RELAY_PRIVACY_LEVELS,
   type ReadSource,
 } from "@/lib/console/onboarding/capture-consent";
 
@@ -105,25 +104,10 @@ function ReadSourceRow({ source }: { source: ReadSource }) {
         <span className="text-fg-faint"> · {source.status}</span>
       </p>
       <p className="mt-0.5 text-pretty text-fg-subtle">{source.sends}</p>
-      {source.unlocks ? (
-        <p className="mt-0.5 text-pretty text-fg-subtle">
-          <span className="text-fg-muted">Unlocks: </span>
-          {source.unlocks}
-        </p>
-      ) : (
-        <ol aria-label="Privacy levels" className="mt-1 flex flex-wrap gap-x-1.5 text-fg-muted">
-          {RELAY_PRIVACY_LEVELS.map((level, index) => (
-            <li key={level} className="flex items-center gap-1.5">
-              {index > 0 && (
-                <span aria-hidden className="text-fg-faint">
-                  →
-                </span>
-              )}
-              <span>{level}</span>
-            </li>
-          ))}
-        </ol>
-      )}
+      <p className="mt-0.5 text-pretty text-fg-subtle">
+        <span className="text-fg-muted">Unlocks: </span>
+        {source.unlocks}
+      </p>
     </li>
   );
 }
