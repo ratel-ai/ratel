@@ -16,7 +16,6 @@ import {
   PROJECT_ID,
   SECRET_KEY,
   SECRET_KEY_ID,
-  testKafkaClientKind,
   testKafkaClients,
 } from "../test-support";
 
@@ -102,7 +101,6 @@ if (!brokers || !server) {
       INGEST_QUEUE: "kafka",
       INGEST_KAFKA_BROKERS: brokers,
       INGEST_KAFKA_SECURITY: "plaintext",
-      INGEST_KAFKA_CLIENT: testKafkaClientKind(),
       INGEST_KAFKA_TOPICS: topic,
       INGEST_KAFKA_GROUP_ID: `ratel-ingest-${database}`,
       INGEST_KAFKA_DEAD_LETTER_TOPIC: `${topic}-dead-letters`,

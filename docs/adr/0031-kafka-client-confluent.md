@@ -130,9 +130,31 @@ Going back at any step is `INGEST_KAFKA_CLIENT=kafkajs` and a restart.
 - The images carry a native binary. The package downloads its prebuilt librdkafka in its install
   script, so pnpm must allow that script (`onlyBuiltDependencies`), and the image must be glibc
   (`node:24-trixie-slim` is). Prebuilt binaries exist for linux x64 and arm64.
-- Next.js must keep the package out of the bundle (`serverExternalPackages`), as it does for KafkaJS.
+- Next.js must keep the package out of the bundle (`serverExternalPackages`).
 - Until KafkaJS is removed, the Kafka code has two paths. The same integration tests prove both.
+  Now removed (below): one path.
 - librdkafka writes its own logs and errors. The level mapping of PR #752 needs a twin for the new
   client.
 - Heartbeats no longer depend on the event loop. A slow handler still holds its partition, as ADR-0010
   says, but no longer costs the group its membership.
+
+## KafkaJS removed
+
+After a week in production on the new client with no rollback, KafkaJS goes (step 4 of the rollout).
+What goes with it:
+
+- `INGEST_KAFKA_CLIENT`. A deployment that still sets it starts and ignores it.
+- The KafkaJS producer and consumer, the shared assigner, the heartbeat timer during a handler, and
+  the KafkaJS log mapping in `log-level.ts`. The librdkafka mapping stays.
+- `mixed-group.integration.test.ts`, and the second leg of the CI job `kafka-ingest`: the Kafka
+  suites run once. `partitioner.integration.test.ts` now checks each project's partition against the
+  Java client's murmur2 hash, the one the gateway uses, instead of against KafkaJS.
+- The test harness (`testKafkaClients`) and the replay script read and create topics with the new
+  client's admin, producer and consumer.
+
+`kafkajs` stays in `ee/package.json` only: the Cloud edition's migration tools (outside this
+repository) still import it. It goes from there when they move to the new client.
+
+A KafkaJS worker from before this record offers only `RoundRobinAssigner`. While one is in a group, a
+new worker waits to join (`Inconsistent group protocol`). `docs/self-hosting/kafka.md` says how to
+upgrade.

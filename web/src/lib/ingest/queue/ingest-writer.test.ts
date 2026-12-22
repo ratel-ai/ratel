@@ -120,7 +120,7 @@ for (const env of WRITER_OFF) {
         assert.equal(await batchesQueued(target), 0);
         assert.ok((await stored(target)) > 0);
       }
-      assert.equal(loaded("kafkajs"), false);
+      assert.equal(loaded("@confluentinc/kafka-javascript"), false);
     });
   }
 }
@@ -168,6 +168,6 @@ for (const lane of ["0", "1"]) {
     }
     assert.equal(await stored(target), 0);
     assert.equal(await batchesQueued(target), 0, "no fallback to ADR-0009's lane");
-    assert.equal(loaded("kafkajs"), true, "the switch loads the driver");
+    assert.equal(loaded("@confluentinc/kafka-javascript"), true, "the switch loads the driver");
   });
 }

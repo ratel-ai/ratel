@@ -26,20 +26,14 @@ test("MSK IAM needs a region", async () => {
   );
 });
 
-test("the client is kafkajs unless confluent is named", async () => {
-  const brokers = ["localhost:9092"];
-  assert.equal((await createKafkaClient({ brokers, security: "plaintext" })).kind, "kafkajs");
-  assert.equal(
-    (await createKafkaClient({ brokers, security: "plaintext", client: "kafkajs" })).kind,
-    "kafkajs",
-  );
+test("the client builds for each security", async () => {
+  const { KafkaJS } = await import("@confluentinc/kafka-javascript");
   for (const security of ["plaintext", "tls", "iam"] as const) {
     const client = await createKafkaClient({
-      brokers,
+      brokers: ["localhost:9092"],
       security,
       region: "eu-west-1",
-      client: "confluent",
     });
-    assert.equal(client.kind, "confluent", security);
+    assert.ok(client instanceof KafkaJS.Kafka, security);
   }
 });

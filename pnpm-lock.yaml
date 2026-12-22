@@ -419,9 +419,6 @@ importers:
       google-auth-library:
         specifier: ^10.9.1
         version: 10.9.1
-      kafkajs:
-        specifier: 2.2.4
-        version: 2.2.4
       libsodium-wrappers:
         specifier: ^0.8.4
         version: 0.8.4
