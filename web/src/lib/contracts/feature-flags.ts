@@ -50,6 +50,10 @@ export const CORE_FLAGS = [
   // triage run is tied to the incident, its finding is stored on the incident and posted in the
   // Slack thread of the alert message. Remove once it is on for every organization.
   "alertInvestigation",
+  // Owner: mghiozzi. An experiment: the Catalog and project Settings pages render from private
+  // caches and the rail prefetches them, so the browser reuses a page for up to a minute. Remove
+  // with its code if the experiment is dropped, or once it is on for every organization.
+  "clientCache",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

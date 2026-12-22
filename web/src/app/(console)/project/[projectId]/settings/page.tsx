@@ -1,9 +1,17 @@
-import { Suspense } from "react";
+import { cacheLife } from "next/cache";
+import { type ReactNode, Suspense } from "react";
+import {
+  EditionGeneralSettings,
+  EditionGeneralSettingsOnNavigation,
+} from "@/components/console/settings/EditionGeneralSettings";
 import { GeneralSettings } from "@/components/console/settings/GeneralSettings";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { composition } from "@/lib/composition";
+import { CLIENT_CACHE_LIFE, clientCacheOn } from "@/lib/console/client-cache";
 import { dbConfigured } from "@/lib/platform/db/request";
+
+/** Partial Prefetching for this page alone: a `<Link prefetch>` to it carries its content. */
+export const prefetch = "partial";
 
 export const metadata = { title: "Project settings" };
 
@@ -21,6 +29,41 @@ export default function ProjectSettingsPage(props: ProjectSettingsPageProps) {
 }
 
 async function ProjectSettingsPageContent({ params }: ProjectSettingsPageProps) {
+  const { projectId } = await params;
+  if (await clientCacheOn({ projectId })) {
+    return (
+      <PrivateGeneralSettings projectId={projectId}>
+        <EditionGeneralSettingsOnNavigation projectId={projectId} />
+      </PrivateGeneralSettings>
+    );
+  }
+  return (
+    <ProjectGeneralSettings projectId={projectId}>
+      <EditionGeneralSettings projectId={projectId} />
+    </ProjectGeneralSettings>
+  );
+}
+
+/** The page from a private cache (`clientCache`): a prefetch carries it, the browser reuses it. */
+async function PrivateGeneralSettings({
+  projectId,
+  children,
+}: {
+  projectId: string;
+  children: ReactNode;
+}) {
+  "use cache: private";
+  cacheLife(CLIENT_CACHE_LIFE);
+  return <ProjectGeneralSettings projectId={projectId}>{children}</ProjectGeneralSettings>;
+}
+
+async function ProjectGeneralSettings({
+  projectId,
+  children,
+}: {
+  projectId: string;
+  children: ReactNode;
+}) {
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Settings">
@@ -28,11 +71,5 @@ async function ProjectSettingsPageContent({ params }: ProjectSettingsPageProps) 
       </DatabaseUnavailable>
     );
   }
-  const [{ projectId }, ui] = await Promise.all([params, composition.ui?.()]);
-  const EditionSettings = ui?.ProjectGeneralSettings;
-  return (
-    <GeneralSettings projectId={projectId}>
-      {EditionSettings ? <EditionSettings projectId={projectId} /> : null}
-    </GeneralSettings>
-  );
+  return <GeneralSettings projectId={projectId}>{children}</GeneralSettings>;
 }

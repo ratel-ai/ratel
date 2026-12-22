@@ -12,6 +12,7 @@ import {
 } from "@/lib/console/sidebar-cookie";
 import { getThemeChoice } from "@/lib/console/theme/server";
 import type { EditionUi } from "@/lib/contracts/composition";
+import { organizationIdsWithFeature } from "@/lib/platform/experimental-features";
 import { productName } from "@/lib/platform/product-name";
 import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
@@ -107,12 +108,14 @@ async function readSwitches(
     sentimentOrganizations,
     hallucinationOrganizations,
     hiddenOrganizationNav,
+    clientCacheOrganizations,
   ] = await Promise.all([
     sandboxOrganizationIds(organizations),
     evalsOrganizationIds(organizations),
     sentimentOrganizationIds(organizations).catch(() => []),
     hallucinationOrganizationIds(organizations).catch(() => []),
     hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
+    organizationIdsWithFeature("clientCache", organizations),
   ]);
   return {
     hiddenOrganizationNav,
@@ -120,6 +123,7 @@ async function readSwitches(
     evalsOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
+    clientCacheOrganizations,
   };
 }
 
