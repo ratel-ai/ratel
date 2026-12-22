@@ -876,10 +876,38 @@ export async function testKafkaClients(
   // loads (ingest-writer.test.ts) must not load one through it.
   const { createKafkaClient } = await import("@/lib/ingest/queue/kafka/client");
   const connection = { brokers, security: "plaintext" } as const;
-  return {
-    client: await createKafkaClient(connection),
-    kafka: await createKafkaClient(connection),
-  };
+  const kafka = await createKafkaClient(connection);
+  coordinatorReady ??= waitForCoordinator(kafka);
+  await coordinatorReady;
+  return { client: await createKafkaClient(connection), kafka };
+}
+
+let coordinatorReady: Promise<void> | undefined;
+
+/**
+ * Waits until a consumer has joined a group. `fetchOffsets` and `describeGroups` of the client's admin
+ * (1.11.1) end the process with a segmentation fault while a broker that just started still places its
+ * group coordinator. A consumer waits for the coordinator without that fault.
+ */
+async function waitForCoordinator(kafka: KafkaClient): Promise<void> {
+  const topic = `coordinator-${randomUUID()}`;
+  const admin = kafka.admin();
+  await admin.connect();
+  await admin.createTopics({ topics: [{ topic, numPartitions: 1 }] });
+  await admin.disconnect();
+  const consumer = kafka.consumer({ kafkaJS: { groupId: topic, autoCommit: false } });
+  await consumer.connect();
+  try {
+    await consumer.subscribe({ topics: [topic] });
+    await consumer.run({ eachMessage: async () => undefined });
+    const deadline = Date.now() + 60_000;
+    while (consumer.assignment().length === 0) {
+      assert.ok(Date.now() < deadline, "no group coordinator within 60 s");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  } finally {
+    await consumer.disconnect();
+  }
 }
 
 /** One record of a topic, as `readKafkaRecords` gives it. */
@@ -939,9 +967,8 @@ export async function readKafkaRecords(
 
 /**
  * The offsets a group has committed on a topic, summed over its partitions: 0 before its first
- * commit (the client's admin lists no partition then). On a broker that just started, the group's
- * coordinator is still being placed, so a fetch that the client marks retriable, or that times out,
- * is tried again.
+ * commit (the client's admin lists no partition then). A fetch that the client marks retriable, or
+ * that times out, is tried again.
  */
 export async function committedOffsets(
   admin: ReturnType<KafkaClient["admin"]>,

@@ -67,22 +67,33 @@ function laneOf(target: Deployment): IngestQueueAcceptDeps {
   };
 }
 
+/** One request per signal, one after another. */
 async function send(target: Deployment) {
+  const answers: Response[] = [];
+  for (const request of requests(target)) answers.push(await request());
+  return answers;
+}
+
+function requests(target: Deployment): (() => Promise<Response>)[] {
   const ingestWriter = ingestWriterRouteDeps();
   const ingestQueue = laneOf(target);
-  const traces = await handleTracesRequest(
-    ingestRequest("traces", modelCallBody()),
-    tracesRouteDeps(target, { ingestWriter, ingestQueue }),
-  );
-  const logs = await handleLogsRequest(
-    ingestRequest("logs", logsBody()),
-    logsRouteDeps(target, { ingestWriter, ingestQueue }),
-  );
-  const events = await handleRuntimeEventsRequest(
-    ingestRequest("events", eventsBody(Date.now() - 60_000)),
-    eventsRouteDeps(target, { ingestWriter, ingestQueue }),
-  );
-  return [traces, logs, events];
+  return [
+    () =>
+      handleTracesRequest(
+        ingestRequest("traces", modelCallBody()),
+        tracesRouteDeps(target, { ingestWriter, ingestQueue }),
+      ),
+    () =>
+      handleLogsRequest(
+        ingestRequest("logs", logsBody()),
+        logsRouteDeps(target, { ingestWriter, ingestQueue }),
+      ),
+    () =>
+      handleRuntimeEventsRequest(
+        ingestRequest("events", eventsBody(Date.now() - 60_000)),
+        eventsRouteDeps(target, { ingestWriter, ingestQueue }),
+      ),
+  ];
 }
 
 async function batchesQueued({ client }: Deployment): Promise<number> {
@@ -161,7 +172,8 @@ for (const lane of ["0", "1"]) {
       EXPERIMENTAL_INGEST_QUEUE: lane,
     });
     const target = await deployment();
-    for (const answer of await send(target)) {
+    // At once: each waits for the 9 s in which the client may connect.
+    for (const answer of await Promise.all(requests(target).map((request) => request()))) {
       assert.equal(answer.status, 503);
       assert.equal(answer.headers.get("retry-after"), "5");
       assert.deepEqual(await answer.json(), { error: UNAVAILABLE_MESSAGE });

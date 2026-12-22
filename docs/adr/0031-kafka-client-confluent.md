@@ -152,6 +152,11 @@ What goes with it:
 - The test harness (`testKafkaClients`) and the replay script read and create topics with the new
   client's admin, producer and consumer.
 
+**Do not call the admin's group functions right after a broker starts.** In client 1.11.1,
+`fetchOffsets` and `describeGroups` end the process with a segmentation fault while the broker still
+places its group coordinator. The app makes no such call. The test harness waits until a consumer has
+joined a group first. The producer, the consumer and the topic calls do not have this fault.
+
 `kafkajs` stays in `ee/package.json` only: the Cloud edition's migration tools (outside this
 repository) still import it. It goes from there when they move to the new client.
 
