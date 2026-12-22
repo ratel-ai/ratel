@@ -14,6 +14,7 @@ import {
 } from "@/app/(console)/project/[projectId]/agent/actions";
 import type { AgentModelNotice } from "@/lib/agents/config";
 import type { MessageDto, ThreadDto } from "@/lib/agents/threads/dto";
+import { backgroundRead, orUnreachable } from "@/lib/console/background-read";
 import { orderThreads } from "@/lib/views/agent-chat/turns";
 import { AgentComposer } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
@@ -59,13 +60,15 @@ export function AgentTab({
   const bottom = useRef<HTMLDivElement>(null);
 
   const refreshThreads = useCallback(async () => {
-    const listed = await listAgentThreadsAction({ projectId });
-    if (listed.ok) setThreads(listed.threads);
+    const listed = await backgroundRead(() => listAgentThreadsAction({ projectId }));
+    if (listed?.ok) setThreads(listed.threads);
   }, [projectId]);
 
   const openThread = useCallback(
-    async (threadId: string) => {
-      const read = await readAgentThreadAction({ projectId, threadId });
+    async (threadId: string, how: "asked" | "poll" = "asked") => {
+      const request = () => readAgentThreadAction({ projectId, threadId });
+      const read = await (how === "poll" ? backgroundRead(request) : orUnreachable(request));
+      if (!read) return;
       if (!read.ok) {
         setError(read.error);
         return;
@@ -87,7 +90,7 @@ export function AgentTab({
     if (!working || !openedId) return;
     // While the run works, and only while the page is seen.
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void openThread(openedId);
+      if (document.visibilityState === "visible") void openThread(openedId, "poll");
     }, POLL_MS);
     return () => window.clearInterval(timer);
   }, [working, openedId, openThread]);
@@ -101,12 +104,13 @@ export function AgentTab({
     if (sending) return false;
     setSending(true);
     setError(null);
-    const sent = await sendAgentMessageAction({
-      projectId,
-      text,
-      ...(opened ? { threadId: opened.thread.id } : {}),
-    });
-    setSending(false);
+    const sent = await orUnreachable(() =>
+      sendAgentMessageAction({
+        projectId,
+        text,
+        ...(opened ? { threadId: opened.thread.id } : {}),
+      }),
+    ).finally(() => setSending(false));
     if (!sent.ok) {
       setError(sent.error);
       return false;
@@ -146,7 +150,10 @@ export function AgentTab({
               <li key={thread.id}>
                 <button
                   type="button"
-                  onClick={() => void openThread(thread.id)}
+                  onClick={() => {
+                    setError(null);
+                    void openThread(thread.id);
+                  }}
                   aria-current={thread.id === openedId ? "true" : undefined}
                   className={cn(
                     "flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus",

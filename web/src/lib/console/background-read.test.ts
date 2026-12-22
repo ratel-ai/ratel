@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { backgroundRead, isNetworkError } from "@/lib/console/background-read";
+import {
+  backgroundRead,
+  isNetworkError,
+  orUnreachable,
+  UNREACHABLE,
+} from "@/lib/console/background-read";
 
 const NETWORK_ERRORS = [
   "Failed to fetch", // Chromium
@@ -37,6 +42,23 @@ test("a background read still fails on every other error", async () => {
   for (const error of FAULTS) {
     const seen = await backgroundRead(() => Promise.reject(error)).then(
       () => assert.fail("the read must fail"),
+      (reason: unknown) => reason,
+    );
+    assert.equal(seen, error);
+  }
+});
+
+test("an action a person starts answers why it failed while the network is gone", async () => {
+  assert.deepEqual(await orUnreachable(async () => ({ ok: true as const })), { ok: true });
+  for (const error of NETWORK_ERRORS) {
+    assert.deepEqual(await orUnreachable(() => Promise.reject(error)), {
+      ok: false,
+      error: UNREACHABLE,
+    });
+  }
+  for (const error of FAULTS) {
+    const seen = await orUnreachable(() => Promise.reject(error)).then(
+      () => assert.fail("the action must fail"),
       (reason: unknown) => reason,
     );
     assert.equal(seen, error);
