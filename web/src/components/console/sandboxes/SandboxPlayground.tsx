@@ -108,8 +108,10 @@ export function SandboxPlayground({
       const fetched = await Promise.all(
         activeIds.split(",").map((runId) =>
           backgroundRead(async () => {
-            const response = await fetch(`/api/projects/${projectId}/sandboxes/runs/${runId}`);
-            return response.ok ? ((await response.json()) as RunRow) : null;
+            const response = await fetch(
+              `/api/projects/${projectId}/sandboxes/runs/${runId}`,
+            ).catch(() => null);
+            return response?.ok ? ((await response.json()) as RunRow) : null;
           }),
         ),
       );

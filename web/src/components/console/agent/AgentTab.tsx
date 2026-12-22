@@ -77,6 +77,7 @@ export function AgentTab({
         return true;
       }
       setOpened({ thread: read.thread, messages: read.messages });
+      setError((current) => (current === SENT_NOT_READ ? null : current));
       setThreads((current) =>
         current.some((thread) => thread.id === read.thread.id)
           ? current.map((thread) => (thread.id === read.thread.id ? read.thread : thread))
@@ -119,7 +120,11 @@ export function AgentTab({
       setError(sent.error);
       return false;
     }
-    if (!(await openThread(sent.threadId))) setError(SENT_NOT_READ);
+    if (!(await openThread(sent.threadId))) {
+      setError(SENT_NOT_READ);
+      // The reload opens the thread.
+      window.history.replaceState(null, "", `?thread=${sent.threadId}`);
+    }
     void refreshThreads();
     return true;
   };
