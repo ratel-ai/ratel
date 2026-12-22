@@ -1,4 +1,5 @@
 import { IntentGraph } from "@ratel-ai/sdk";
+import { runNow, type Steps } from "@/lib/platform/paced";
 import type { IntentGraphDocument, IntentGraphIntent } from "@/lib/readings/intent-types/wire";
 
 /**
@@ -176,6 +177,15 @@ export function compactIntents<T extends IntentGraphIntent>(
   builtFromTs: number,
   options: CompactionOptions = {},
 ): CompactedIntents<T> {
+  return runNow(compactIntentsSteps(intents, builtFromTs, options));
+}
+
+/** {@link compactIntents} in steps (`platform/paced.ts`). */
+export function* compactIntentsSteps<T extends IntentGraphIntent>(
+  intents: readonly T[],
+  builtFromTs: number,
+  options: CompactionOptions = {},
+): Steps<CompactedIntents<T>> {
   const settleMs = options.settleMs ?? COMPACT_SETTLE_MS;
   const settledBefore = builtFromTs - settleMs;
   const pressure = options.pressure === true;
@@ -185,7 +195,11 @@ export function compactIntents<T extends IntentGraphIntent>(
   const noop = (): CompactedIntents<T> => ({ intents: [...intents], groups: [], absorbed: 0 });
   if (intents.length < 2) return noop();
 
-  const views = intents.map((intent, index) => viewOf(intent, index));
+  const views: IntentView[] = [];
+  for (const [index, intent] of intents.entries()) {
+    views.push(viewOf(intent, index));
+    yield;
+  }
   const byTop = new Map<string, IntentView[]>();
   for (const view of views) {
     if (view.top === null) continue;
@@ -207,6 +221,7 @@ export function compactIntents<T extends IntentGraphIntent>(
     if (group.length < 2) continue;
     const ordered = group.slice().sort(bySurvivorPreference);
     for (const survivor of ordered) {
+      yield;
       if (assigned.has(survivor.index)) continue;
       // A dense boundary belongs to the model that drew it: never absorbs, never absorbed.
       if (survivor.hasCentroid) {
