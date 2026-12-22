@@ -27,6 +27,7 @@ import {
   projectPagePath,
 } from "@/lib/agents/page/context";
 import { pagePollDelay } from "@/lib/agents/page/poll";
+import { backgroundRead } from "@/lib/console/background-read";
 import type { HintSubject } from "@/lib/views/agent-widget/hint-prompts";
 import type { HintKind } from "@/lib/views/agent-widget/notes";
 
@@ -250,18 +251,20 @@ export function usePageCommandRunner(
       if (document.visibilityState !== "visible") return;
       busy = true;
       try {
-        const taken = await takePageCommandsAction({ projectId, threadId });
-        idle = taken.ok && taken.commands.length > 0 ? 0 : idle + 1;
-        for (const command of taken.ok ? taken.commands : []) {
-          const outcome = await runCommand(command, registry, (path) => router.push(path));
-          await finishPageCommandAction({
-            projectId,
-            threadId,
-            commandId: command.id,
-            ...outcome,
-            page: registry.context(),
-          });
-        }
+        await backgroundRead(async () => {
+          const taken = await takePageCommandsAction({ projectId, threadId });
+          idle = taken.ok && taken.commands.length > 0 ? 0 : idle + 1;
+          for (const command of taken.ok ? taken.commands : []) {
+            const outcome = await runCommand(command, registry, (path) => router.push(path));
+            await finishPageCommandAction({
+              projectId,
+              threadId,
+              commandId: command.id,
+              ...outcome,
+              page: registry.context(),
+            });
+          }
+        });
       } finally {
         busy = false;
         plan();

@@ -17,6 +17,7 @@ import {
   disconnectSlackAction,
   slackChannelsAction,
 } from "@/app/(console)/project/[projectId]/settings/notifications/actions";
+import { orUnreachable, UNREACHABLE } from "@/lib/console/background-read";
 import type { ChannelsResult } from "@/lib/views/slack/connection-actions";
 import { CANNOT_STORE, SLACK_UNAVAILABLE, type SlackConnection } from "@/lib/views/slack/types";
 
@@ -139,11 +140,11 @@ function ChannelPicker({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     let current = true;
-    void slackChannelsAction(projectId).then((result) => {
+    void orUnreachable(() => slackChannelsAction(projectId)).then((result) => {
       if (!current) return;
       setList(result);
       // A token that Slack refuses is found here: the page then says so.
-      if (!result.ok) router.refresh();
+      if (!result.ok && result.error !== UNREACHABLE) router.refresh();
     });
     return () => {
       current = false;
