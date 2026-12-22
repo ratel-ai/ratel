@@ -29,7 +29,6 @@ export async function openKafkaQueue(
     brokers,
     security: kafka.security,
     region: kafka.region,
-    client: kafka.client,
   });
   return (perTopic ? createPerTopicKafkaQueue : createKafkaQueue)(client, {
     topics: async () => [...new Set([...configured, ...(await editionTopics())])],
@@ -46,7 +45,6 @@ export async function openKafkaWriter({ kafka }: Config["ingest"]): Promise<Kafk
     brokers,
     security: kafka.security,
     region: kafka.region,
-    client: kafka.client,
   });
   return createKafkaWriter(client);
 }

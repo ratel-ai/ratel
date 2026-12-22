@@ -107,7 +107,6 @@
     "fflate": "0.8.3",
     "geist": "^1.9.2",
     "google-auth-library": "^10.9.1",
-    "kafkajs": "2.2.4",
     "libsodium-wrappers": "^0.8.4",
     "lucide-react": "^1.77.0",
     "mmdb-lib": "3.0.5",

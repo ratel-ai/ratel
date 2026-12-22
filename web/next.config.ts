@@ -88,7 +88,7 @@ const nextConfig: NextConfig = {
   // lib/mcp/apps/load.ts through the package's VIEWS_PATH. Turbopack copies that file into
   // .next/server/assets (it is a `new URL(..., import.meta.url)`); the include keeps it in the
   // standalone output for a build that does not bundle the package.
-  // `@confluentinc/kafka-javascript` (INGEST_KAFKA_CLIENT=confluent, ADR-0031) loads its librdkafka
+  // `@confluentinc/kafka-javascript` (the Kafka client, ADR-0031) loads its librdkafka
   // addon through `bindings`, which the trace does not follow. On Linux the addon is one file with
   // librdkafka linked in (it needs only glibc and libstdc++). The package sits at the root with the
   // image's hoisted install, and under .pnpm with the workspace's own; scripts/check-kafka-client.mjs
@@ -176,7 +176,6 @@ const nextConfig: NextConfig = {
     "@resvg/resvg-js-linux-x64-gnu",
     "aws-msk-iam-sasl-signer-js",
     "pgsql-ast-parser",
-    "kafkajs",
     "@confluentinc/kafka-javascript",
     "@clickhouse/client",
     "@opentelemetry/context-async-hooks",

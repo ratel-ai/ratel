@@ -334,7 +334,6 @@ Model overrides; unset, each job uses its own default.
 | `INGEST_KAFKA_BROKERS` | `ingest.kafka.brokers` | unset | Comma-separated `host:port`. |
 | `INGEST_KAFKA_SECURITY` | `ingest.kafka.security` | `plaintext` | `iam`: Amazon MSK's IAM login over TLS, with the AWS credential chain. Values: `plaintext`, `tls`, `iam`. |
 | `INGEST_KAFKA_REGION` | `ingest.kafka.region` | unset | The AWS region of Amazon MSK, for `security` = `iam`. |
-| `INGEST_KAFKA_CLIENT` | `ingest.kafka.client` | `kafkajs` | The Kafka client of the reader and the writer (ADR-0031). `kafkajs` (the default) or `confluent` (`@confluentinc/kafka-javascript`). Both use the same groups and offsets, so a switch is this setting and a restart. Values: `kafkajs`, `confluent`. |
 | `INGEST_KAFKA_TOPICS` | `ingest.kafka.topics` | unset | The topics that the worker consumes, comma-separated: a list, never a pattern. |
 | `INGEST_KAFKA_GROUP_ID` | `ingest.kafka.groupId` | `ratel-ingest` | With `{topic}` here and in `deadLetterTopic`, each topic has a group of its own. |
 | `INGEST_KAFKA_DEAD_LETTER_TOPIC` | `ingest.kafka.deadLetterTopic` | `ratel-ingest-dead-letters` | Where a record that cannot be stored goes. |

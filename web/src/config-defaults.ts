@@ -56,7 +56,6 @@ export const CONFIG_DEFAULTS = {
     kafka: {
       write: false,
       security: "plaintext",
-      client: "kafkajs",
       groupId: "ratel-ingest",
       deadLetterTopic: "ratel-ingest-dead-letters",
     },

@@ -177,16 +177,13 @@ function fakeConfluent(ends: Ends = { high: 0, committed: -1001 }) {
 }
 
 function queueOf(fake: { kafka: Confluent.Kafka }, over: { stallMs?: number } = {}) {
-  return createKafkaQueue(
-    { kind: "confluent", kafka: fake.kafka },
-    {
-      topics: async () => ["t"],
-      groupId: "g",
-      deadLetterTopic: "t-dead",
-      topicsRefreshMs: 60_000,
-      ...over,
-    },
-  );
+  return createKafkaQueue(fake.kafka, {
+    topics: async () => ["t"],
+    groupId: "g",
+    deadLetterTopic: "t-dead",
+    topicsRefreshMs: 60_000,
+    ...over,
+  });
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { loadFixture } from "@/lib/ledger/turns/real-fixtures";
 import type { EnvelopeHandler } from "../port/envelope-queue";
 import {
+  committedOffsets,
   type Deployment,
   deploymentOver,
   drainLane,
@@ -117,11 +118,7 @@ async function broker(servers: string[]) {
       policy: FAST_POLICY,
     });
   const high = async (name: string) => Number((await admin.fetchTopicOffsets(name))[0]?.high ?? 0);
-  const committed = async () =>
-    Math.max(
-      0,
-      Number((await admin.fetchOffsets({ groupId, topics: [topic] }))[0].partitions[0].offset),
-    );
+  const committed = () => committedOffsets(admin, groupId, topic);
   return { admin, topic, open, high, committed };
 }
 
