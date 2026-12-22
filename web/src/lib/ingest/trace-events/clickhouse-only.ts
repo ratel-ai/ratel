@@ -28,6 +28,9 @@ import type { getDb } from "@/lib/platform/db/client";
  *   Postgres transaction of the batch ({@link ClickHousePlan.write}): a failed write throws, the
  *   counters and sources of the batch roll back, and the queue tries the batch again. Hits and tool
  *   calls are written before their events, so a batch that failed half way writes them again.
+ * - Calls that do not depend on each other run at the same time ({@link together}): the two reads
+ *   of the plan, the three deletes, and the hits with the tool calls. The batch holds a pooled
+ *   Postgres connection for as long as it waits for ClickHouse.
  * - The transaction records its write stamp in `trace_event_commits` ({@link stampTraceEventWrite}).
  *   A stored event whose stamp has no row there was written by a transaction that did not commit
  *   (killed at the commit): the plan stores and counts it again, so the retry equals a clean run.
@@ -174,6 +177,19 @@ async function uncommittedStamps(
   return new Set(recent.filter((stamp) => !done.has(stamp)));
 }
 
+/**
+ * Runs calls that do not depend on each other at the same time: the batch holds its Postgres
+ * connection while it waits for ClickHouse, so it waits for the slowest call, not for their sum.
+ * It waits for every call to end before it throws the first failure: no call still writes when the
+ * transaction of the batch rolls back.
+ */
+export async function together<T>(calls: readonly (() => Promise<T>)[]): Promise<T[]> {
+  const results = await Promise.allSettled(calls.map((call) => call()));
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+  return results.map((result) => (result as PromiseFulfilledResult<T>).value);
+}
+
 /** Runs a ClickHouse read, tried three times; then it throws and fails the batch. */
 function read<T>(
   table: OnlyTable,
@@ -224,6 +240,8 @@ type StoredHit = {
   score: number | null;
 };
 
+type StoredEvent = { id: string; ingest_source: string | null; stamp: string };
+
 /**
  * Reads what ClickHouse holds for these events and decides what the batch stores. `supersede` are
  * the `event_id`s of the batch's SDK events: the OTLP events with one of them are deleted (none when
@@ -240,30 +258,33 @@ export async function planTraceEventsInClickHouse(
   }: { appendOnly: boolean; supersede: readonly string[]; db?: SelectDb },
 ): Promise<ClickHousePlan> {
   const ids = candidates.map(({ row }) => row.id);
-  const replaced =
-    appendOnly || supersede.length === 0
-      ? []
-      : await read("trace_events", projectId, supersede.length, (client) =>
-          rowsOf<{ id: string }>(
-            client,
-            `SELECT DISTINCT id FROM trace_events FINAL
-              WHERE project_id = {projectId:String} AND ingest_source = 'otlp'
-                AND event_id IN {eventIds:Array(String)} AND is_deleted = 0`,
-            { projectId, eventIds: [...new Set(supersede)] },
+  // The two reads do not depend on each other: at the same time ({@link together}).
+  const [replaced, stored] = (await together<{ id: string }[]>([
+    async () =>
+      appendOnly || supersede.length === 0
+        ? []
+        : read("trace_events", projectId, supersede.length, (client) =>
+            rowsOf<{ id: string }>(
+              client,
+              `SELECT DISTINCT id FROM trace_events FINAL
+                WHERE project_id = {projectId:String} AND ingest_source = 'otlp'
+                  AND event_id IN {eventIds:Array(String)} AND is_deleted = 0`,
+              { projectId, eventIds: [...new Set(supersede)] },
+            ),
           ),
-        );
-  const deleted = new Set(replaced.map((row) => row.id));
-  const storedRows = (
-    await read("trace_events", projectId, ids.length, (client) =>
-      rowsOf<{ id: string; ingest_source: string | null; stamp: string }>(
-        client,
-        `SELECT id, ingest_source, toString(received_at) AS stamp
-          FROM trace_events FINAL
-          WHERE project_id = {projectId:String} AND id IN {ids:Array(String)} AND is_deleted = 0`,
-        { projectId, ids },
+    () =>
+      read("trace_events", projectId, ids.length, (client) =>
+        rowsOf<StoredEvent>(
+          client,
+          `SELECT id, ingest_source, toString(received_at) AS stamp
+            FROM trace_events FINAL
+            WHERE project_id = {projectId:String} AND id IN {ids:Array(String)} AND is_deleted = 0`,
+          { projectId, ids },
+        ),
       ),
-    )
-  ).filter((row) => !deleted.has(row.id));
+  ])) as [{ id: string }[], StoredEvent[]];
+  const deleted = new Set(replaced.map((row) => row.id));
+  const storedRows = stored.filter((row) => !deleted.has(row.id));
   const storedSource = new Map(storedRows.map((row) => [row.id, row.ingest_source]));
   // Written by a transaction that did not commit: stored again, as if absent, with its hits.
   const uncommitted = db
@@ -321,9 +342,11 @@ export async function planTraceEventsInClickHouse(
       const gone = [...deleted];
       // A rewritten event that is no tool call now has none.
       const noToolCall = rewritten.filter(({ row }) => !isToolCall(row)).map(({ row }) => row.id);
-      await remove(EVENTS, projectId, gone, deleteVersion);
-      await remove(HITS, projectId, gone, deleteVersion);
-      await remove(TOOL_CALLS, projectId, [...gone, ...noToolCall], deleteVersion);
+      await together([
+        () => remove(EVENTS, projectId, gone, deleteVersion),
+        () => remove(HITS, projectId, gone, deleteVersion),
+        () => remove(TOOL_CALLS, projectId, [...gone, ...noToolCall], deleteVersion),
+      ]);
 
       const version = writeVersion();
       const hits: BuiltRow[] = [];
@@ -362,8 +385,11 @@ export async function planTraceEventsInClickHouse(
         if (toolCall) toolCalls.push(toolCall);
         events.push(buildTraceEventRow(row, version, receivedAt));
       }
-      await writeClickHouseRows(null, HITS, projectId, hits, { now: true });
-      await writeClickHouseRows(null, TOOL_CALLS, projectId, toolCalls, { now: true });
+      // The hits and the tool calls together; the events only once both are stored.
+      await together([
+        () => writeClickHouseRows(null, HITS, projectId, hits, { now: true }),
+        () => writeClickHouseRows(null, TOOL_CALLS, projectId, toolCalls, { now: true }),
+      ]);
       await writeClickHouseRows(null, EVENTS, projectId, events, { now: true });
     },
   };
