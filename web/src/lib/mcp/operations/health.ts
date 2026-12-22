@@ -87,7 +87,11 @@ import {
 } from "@/lib/views/health/issue-judge/shown";
 import { type IssueRow, issueRows, issuesLine } from "@/lib/views/health/issue-rows";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
-import { type HealthPageState, READING_REQUEST_COOLDOWN_MS } from "@/lib/views/health/page-state";
+import {
+  type HealthPageState,
+  READING_REQUEST_COOLDOWN_MS,
+  summaryState,
+} from "@/lib/views/health/page-state";
 import { healthStateCopy } from "@/lib/views/health/page-state-copy";
 import { loadHealthPageState, type PageStateInput } from "@/lib/views/health/page-state-load";
 import { requestHealthReading } from "@/lib/views/health/reading-request";
@@ -566,11 +570,27 @@ export interface HealthScoreViewData {
  * cannot disagree: a gap in the data hides the run-based issues and the score
  * over them, issues group by kind, and a row is worth what fixing all of it
  * wins back. Tasks and fixes only add links to a row, which the card leaves out.
+ * While the page shows a state instead of a reading (`notReady`, its words), the
+ * view has no score and no rows either, and its line is the state's.
  */
 function healthScoreViewData(
   projectId: string,
   model: HealthPageModel,
+  notReady: { title: string; body: string } | null,
 ): HealthScoreViewData & Record<string, unknown> {
+  if (notReady)
+    return {
+      kind: "health_score",
+      score: null,
+      points: {},
+      rows: [],
+      line: [notReady.title, notReady.body]
+        .filter(Boolean)
+        .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`))
+        .join(" "),
+      early: false,
+      progress: null,
+    };
   const gap = pageGap(model);
   const score = gap ? null : (model.score ?? null);
   const signals = signalsForGap(model.signals, gap);
@@ -995,8 +1015,24 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           ...(source ? { source } : {}),
         });
         const openIssues = model.signals.length + model.lockedCount;
-        // The Health score and the page's rows go to the view alone.
-        const view = ctx.forView ? healthScoreViewData(ctx.projectId, model) : null;
+        // The Health score and the page's rows go to the view alone, and only where the page shows a reading.
+        const pageState = summaryState(state, model);
+        const view = ctx.forView
+          ? healthScoreViewData(
+              ctx.projectId,
+              model,
+              pageState.kind === "ready"
+                ? null
+                : stateView(
+                    pageState,
+                    windowDays,
+                    deps.now(),
+                    billingSelfServe(organization),
+                    sourceLabel,
+                    model.runSpans === true,
+                  ),
+            )
+          : null;
         const issues = tracker.take(capRows(model.signals, params.limit));
         // Every figure names what it stands on (RP-1800).
         const basis = model.figureBasis ?? null;

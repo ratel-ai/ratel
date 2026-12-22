@@ -227,6 +227,8 @@ export const CONFIG_SCHEMA = schema({
       nonNegativeInt,
       D.database.connectTimeoutMs,
     ),
+    /** How long the pool keeps a connection that nothing uses. 0 keeps it for ever. */
+    idleTimeoutMs: setting("DATABASE_IDLE_TIMEOUT_MS", nonNegativeInt, D.database.idleTimeoutMs),
     /** How long one query may wait for its answer, on the client side. */
     queryTimeoutMs: setting("DATABASE_QUERY_TIMEOUT_MS", nonNegativeInt, D.database.queryTimeoutMs),
     /** The statement timeout of a page's reads. 0 turns the timeout off. */
