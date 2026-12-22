@@ -2,7 +2,7 @@
 
 import { Badge } from "@ratel/design-system/badge";
 import { type Column, DataTable, type SortDirection } from "@ratel/design-system/data-table";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { Select } from "@ratel/design-system/select";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
@@ -10,7 +10,7 @@ import { Server } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { EntityFilters, WindowControl } from "@/components/console/agents/EntityFilters";
+import { EntityFilters } from "@/components/console/agents/EntityFilters";
 import {
   type EntityFilterState,
   ErrorRate,
@@ -67,7 +67,7 @@ type StatusFilter = (typeof STATUS_FILTERS)[number];
 /**
  * The MCP servers list (RC-777, the approved RP-25 design): which servers the agents call, which
  * one fails, and how far each reaches. A KPI band, the filter row, then one row per server side,
- * failing first.
+ * failing first. The page's body: the route draws the header and its window control.
  */
 export function McpServersView({
   servers,
@@ -95,17 +95,13 @@ export function McpServersView({
     return sort ? sortBy(kept, sort) : sortMcpServers(kept);
   }, [servers, search, status, sort]);
 
-  const header = <PageHeader title="MCP servers" actions={<WindowControl filters={filters} />} />;
   if (servers === null) {
     return (
-      <Page>
-        {header}
-        <PageBody wide>
-          <Callout tone="danger" title="MCP servers could not be loaded">
-            The read failed. Reload the page to try again.
-          </Callout>
-        </PageBody>
-      </Page>
+      <PageBody wide>
+        <Callout tone="danger" title="MCP servers could not be loaded">
+          The read failed. Reload the page to try again.
+        </Callout>
+      </PageBody>
     );
   }
 
@@ -216,58 +212,55 @@ export function McpServersView({
   ];
 
   return (
-    <Page>
-      {header}
-      <PageBody wide>
-        {servers.length > 0 ? <McpKpis servers={servers} /> : null}
-        <div className="flex flex-col gap-4">
-          <EntityFilters
-            search={search}
-            onSearch={setSearch}
-            placeholder="Filter servers…"
-            filters={filters}
-            end={
-              sort ? (
-                <button
-                  type="button"
-                  className="text-ui text-fg-muted hover:text-fg"
-                  onClick={() => setSort(null)}
-                >
-                  Sort by status
-                </button>
-              ) : undefined
-            }
-          >
-            <Select
-              aria-label="Status"
-              className="w-auto"
-              value={status}
-              onValueChange={(value) => setStatus(value as StatusFilter)}
-              options={STATUS_FILTERS.map((value) => ({ value, label: `Status: ${value}` }))}
-            />
-          </EntityFilters>
-          <DataTable
-            caption="MCP servers"
-            columns={columns}
-            rows={rows}
-            rowKey={(row) => `${row.key}|${row.role}`}
-            sort={sort ?? undefined}
-            onRowOpen={(row) => router.push(row.href)}
-            empty={
-              <EmptyState
-                icon={Server}
-                title={servers.length === 0 ? "No MCP calls in this window" : "No server matches"}
-                description={
-                  servers.length === 0
-                    ? "A server shows once an agent calls one of its tools (an MCP client span) or the server exports its own spans. Try a longer window."
-                    : "Clear the search or the status filter to see every server."
-                }
-              />
-            }
+    <PageBody wide>
+      {servers.length > 0 ? <McpKpis servers={servers} /> : null}
+      <div className="flex flex-col gap-4">
+        <EntityFilters
+          search={search}
+          onSearch={setSearch}
+          placeholder="Filter servers…"
+          filters={filters}
+          end={
+            sort ? (
+              <button
+                type="button"
+                className="text-ui text-fg-muted hover:text-fg"
+                onClick={() => setSort(null)}
+              >
+                Sort by status
+              </button>
+            ) : undefined
+          }
+        >
+          <Select
+            aria-label="Status"
+            className="w-auto"
+            value={status}
+            onValueChange={(value) => setStatus(value as StatusFilter)}
+            options={STATUS_FILTERS.map((value) => ({ value, label: `Status: ${value}` }))}
           />
-        </div>
-      </PageBody>
-    </Page>
+        </EntityFilters>
+        <DataTable
+          caption="MCP servers"
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => `${row.key}|${row.role}`}
+          sort={sort ?? undefined}
+          onRowOpen={(row) => router.push(row.href)}
+          empty={
+            <EmptyState
+              icon={Server}
+              title={servers.length === 0 ? "No MCP calls in this window" : "No server matches"}
+              description={
+                servers.length === 0
+                  ? "A server shows once an agent calls one of its tools (an MCP client span) or the server exports its own spans. Try a longer window."
+                  : "Clear the search or the status filter to see every server."
+              }
+            />
+          }
+        />
+      </div>
+    </PageBody>
   );
 }
 

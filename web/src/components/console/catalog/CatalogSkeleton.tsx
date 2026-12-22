@@ -1,62 +1,22 @@
-import { PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
-import { catalogCrumbs } from "@/lib/console/crumbs";
-import { type ToolsSkillsTab, ToolsSkillsTabsSkeleton } from "./ToolsSkillsTabs";
 
-/** The Catalog's one line, the same in the page and its skeleton. */
+/** The Catalog's one line without Prompts and Models. */
 export const CATALOG_DESCRIPTION =
   "Every tool and skill your agent can use, and how each one is found.";
 
-/** The header each Catalog page draws while it loads: its own, its buttons' places held. */
-const HEADERS: Record<
-  "home" | "tools" | "skills" | "prompts" | "models",
-  {
-    title: string;
-    crumbs: ReturnType<typeof catalogCrumbs> | undefined;
-    description: string | undefined;
-    buttons: number;
-    tab?: ToolsSkillsTab;
-  }
-> = {
-  home: { title: "Context", crumbs: undefined, description: CATALOG_DESCRIPTION, buttons: 1 },
-  tools: {
-    title: "Tools & Skills",
-    crumbs: catalogCrumbs(),
-    description: undefined,
-    buttons: 0,
-    tab: "Tools",
-  },
-  skills: {
-    title: "Tools & Skills",
-    crumbs: catalogCrumbs(),
-    description: undefined,
-    buttons: 1,
-    tab: "Skills",
-  },
-  prompts: { title: "Prompts", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
-  models: { title: "Models", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
-};
-
 /**
- * Catalog while it loads, in its own shape: the page's real header (nothing in it waits on data;
- * its buttons' places are held), then the tree beside the detail, or the numbers above a table.
+ * A Catalog page's body while it loads, in its own shape: the tree beside the detail (the home),
+ * or the numbers above a table. The page draws its header itself, outside its Suspense.
  */
-export function CatalogSkeleton({ page }: { page: keyof typeof HEADERS }) {
-  const variant = page === "home" ? "explorer" : "table";
-  const header = HEADERS[page];
+export function CatalogSkeleton({
+  page,
+}: {
+  page: "home" | "tools" | "skills" | "prompts" | "models";
+}) {
   return (
-    <div data-page="v2" role="status" aria-busy="true" className="flex min-h-full flex-col">
+    <div role="status" aria-busy="true" className="flex min-h-0 flex-1 flex-col">
       <span className="sr-only">Loading catalog…</span>
-      <PageHeader
-        title={header.title}
-        crumbs={header.crumbs}
-        description={header.description}
-        tabs={header.tab ? <ToolsSkillsTabsSkeleton active={header.tab} /> : undefined}
-        actions={Array.from({ length: header.buttons }, (_, index) => (
-          <Skeleton key={index} className="h-8 w-28" />
-        ))}
-      />
-      {variant === "explorer" ? (
+      {page === "home" ? (
         <div aria-hidden className="flex min-h-0 flex-1">
           <div className="flex w-80 shrink-0 flex-col gap-2 border-r border-line p-3 max-md:hidden">
             <Skeleton className="h-8 w-full" />

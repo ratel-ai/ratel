@@ -2,9 +2,6 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
-import { type ReactElement, Suspense } from "react";
-import * as overviewPage from "@/app/(console)/project/[projectId]/page";
-import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
 import nextConfig from "../../next.config";
 
 const WEB = join(import.meta.dirname, "..", "..");
@@ -34,18 +31,4 @@ test("no route exports a segment config Cache Components rejects", () => {
   assert.deepEqual(offenders, []);
 });
 
-const props = {
-  params: new Promise<{ projectId: string }>(() => {}),
-  searchParams: new Promise<Record<string, string | string[] | undefined>>(() => {}),
-};
-
-// Agent health draws its header first now: `project/[projectId]/header-first.test.ts` covers it.
-for (const [name, page, Skeleton] of [["Overview", overviewPage, OverviewSkeleton]] as const) {
-  test(`${name} renders its skeleton before any read, so the App Shell carries it`, () => {
-    assert.equal("instant" in page, false, "the pilot is validated, not opted out");
-    // Synchronous: params that never resolve still give the boundary and its fallback.
-    const tree = page.default(props) as ReactElement<{ fallback: ReactElement }>;
-    assert.equal(tree.type, Suspense);
-    assert.equal(tree.props.fallback.type, Skeleton);
-  });
-}
+// Agent health and Overview draw their header first: `header-first.test.ts` covers them.

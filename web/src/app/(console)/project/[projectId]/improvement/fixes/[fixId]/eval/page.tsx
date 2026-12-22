@@ -9,6 +9,7 @@ import {
 } from "@/components/console/eval-gate/EvalGatePage";
 import { FixEvalSkeleton } from "@/components/console/eval-gate/EvalGateSkeleton";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { CrumbLink } from "@/components/console/shell/CrumbLink";
 import { fixesCrumbs } from "@/lib/console/crumbs";
 import { readFixEval } from "./reads";
 
@@ -25,15 +26,22 @@ type FixEvalIds = { projectId: string; fixId: string };
  * each should do, and before and after. Owned (ADR-0004): the project comes from the console
  * scope.
  *
- * Synchronous: the header (the crumb to Fixes and the one line at once, the fix's name and "Run
+ * Synchronous: the header (the one line at once; the Improvements crumb, the fix's name and "Run
  * simulation" each in a small Suspense) and the body in its own, so a click shows the header
- * before any read.
+ * before any read. The crumb is text until the fix is read, then opens the fix in the list while
+ * it is still open, the list otherwise.
  */
 export default function FixEvalRoute({ params }: FixEvalRouteProps) {
   return (
     <Page>
       <ConsoleHeader
-        crumbs={fixesCrumbs()}
+        dataCrumb={
+          <Suspense fallback="Improvements">
+            {params.then((ids) => (
+              <FixEvalCrumb {...ids} />
+            ))}
+          </Suspense>
+        }
         title={
           <Suspense fallback={<TextPlaceholder className="w-72" />}>
             {params.then((ids) => (
@@ -59,6 +67,12 @@ export default function FixEvalRoute({ params }: FixEvalRouteProps) {
       </PageBody>
     </Page>
   );
+}
+
+async function FixEvalCrumb({ projectId, fixId }: FixEvalIds) {
+  const model = await readFixEval(projectId, fixId);
+  const [crumb] = fixesCrumbs(model.projectId, model.fix?.href);
+  return crumb?.href ? <CrumbLink href={crumb.href}>{crumb.label}</CrumbLink> : crumb?.label;
 }
 
 async function FixEvalTitle({ projectId, fixId }: FixEvalIds) {

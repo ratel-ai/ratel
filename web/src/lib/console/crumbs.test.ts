@@ -5,15 +5,18 @@ import { alertsHref } from "@/lib/views/alerts/links";
 import { dashboardsHref } from "@/lib/views/dashboards/links";
 import {
   agentHealthCrumbs,
+  agentsCrumbs,
   alertsCrumbs,
   catalogCrumbs,
   dashboardsCrumbs,
   fixesCrumbs,
   insightsCrumbs,
   intentsCrumbs,
+  mcpServersCrumbs,
   resolveCrumbs,
   traceListCrumbs,
   tracesCrumbs,
+  workflowsCrumbs,
 } from "./crumbs";
 import { consoleNav, flattenNav } from "./navigation";
 
@@ -40,6 +43,7 @@ test("the Improvements crumb above a fix opens that fix in the list when it is s
   const fix = `${root}/improvement/fixes?peek=f1`;
   assert.deepEqual(fixesCrumbs(P1, fix), [{ label: "Improvements", href: fix }]);
   assert.deepEqual(fixesCrumbs(P1, null), fixesCrumbs(P1));
+  assert.deepEqual(fixesCrumbs(P1, undefined), fixesCrumbs(P1), "a fix no longer open");
 });
 
 test("crumbs drawn before the page knows its project carry the same words, no link and their path", () => {
@@ -89,6 +93,17 @@ test("a crumb back to a list carries the address's query, without the page's own
     { label: "Traces", href: `/project/${P1}/traces/turns` },
   ]);
   assert.deepEqual(resolveCrumbs(traceListCrumbs(), undefined, "?range=7d"), [{ label: "Traces" }]);
+  // An agent, a workflow or an MCP server: back to its list on the same window and environment.
+  const window = "?range=custom&from=2026-01-01&to=2026-01-07&facetEnvironment=prod";
+  assert.deepEqual(resolveCrumbs(agentsCrumbs(), P1, window), [
+    { label: "Agents", href: `/project/${P1}/agents${window}` },
+  ]);
+  assert.deepEqual(resolveCrumbs(workflowsCrumbs(), P1, window), [
+    { label: "Workflows", href: `/project/${P1}/workflows${window}` },
+  ]);
+  assert.deepEqual(resolveCrumbs(mcpServersCrumbs(), P1, `${window}&role=client`), [
+    { label: "MCP servers", href: `/project/${P1}/mcp${window}` },
+  ]);
 });
 
 test("the project id is encoded in a crumb's link", () => {

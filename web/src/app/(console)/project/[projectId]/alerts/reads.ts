@@ -4,6 +4,7 @@ import type { AlertItem } from "@/components/console/alerts/parts";
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
 import { getAlertRule, listAlertRules } from "@/lib/views/alerts/store";
 import type { AlertRule } from "@/lib/views/alerts/types";
+import { readIncident } from "@/lib/views/incidents/page";
 import { resolveAlertsPage } from "./context";
 
 /**
@@ -31,4 +32,18 @@ export const readAlert = cache(async (projectId: string, ruleId: string) => {
   const rule = id ? await getAlertRule(page.projectId, id) : null;
   if (!rule) notFound();
   return { page, rule };
+});
+
+/**
+ * One incident as its page shows it, and the request's time it was read at; null without a
+ * database; not found for an id that names no incident of the project.
+ */
+export const readIncidentPage = cache(async (projectId: string, incidentId: string) => {
+  const page = await resolveAlertsPage(projectId);
+  if (!page) return null;
+  const id = parseProjectUuid(incidentId);
+  const now = new Date();
+  const incident = id ? await readIncident(page.projectId, id, { now }) : null;
+  if (!incident) notFound();
+  return { incident, now };
 });

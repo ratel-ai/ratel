@@ -1,11 +1,8 @@
 "use client";
 
 import { Badge } from "@ratel/design-system/badge";
-import { Button } from "@ratel/design-system/button";
-import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { Bot, Lock, MousePointerClick, Plus } from "lucide-react";
-import Link from "next/link";
+import { Bot, Lock, MousePointerClick } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   listAgentThreadsAction,
@@ -15,6 +12,7 @@ import {
 import type { AgentModelNotice } from "@/lib/agents/config";
 import type { MessageDto, ThreadDto } from "@/lib/agents/threads/dto";
 import { orderThreads } from "@/lib/views/agent-chat/turns";
+import { usePublishChatHeading } from "./AgentChatFrame";
 import { AgentComposer } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
 import { AgentNoModelNotice } from "./AgentNoModelNotice";
@@ -25,17 +23,16 @@ const POLL_MS = 1_500;
 type Opened = { thread: ThreadDto & { traceId: string | null }; messages: MessageDto[] };
 
 /**
- * The Agent page as a triage chat (plan decision agent-ui-quiet): on the left the threads with
- * New, the threads of the member's waiting cards first; on the right a header with the thread's
- * title and the links to Routines, Memory and Usage, then one centered chat column with the
- * composer at the bottom. A new chat is ready at once. While the agent works the chat reads the
+ * The Agent page as a triage chat (plan decision agent-ui-quiet): on the left the threads, those
+ * of the member's waiting cards first; on the right one centered chat column with the composer at
+ * the bottom. The page's frame draws the header row above them (`AgentChatFrame`: New, the
+ * thread's title, the links to Routines, Memory and Usage); the chat tells it the title. A new chat is ready at once. While the agent works the chat reads the
  * thread every 1.5 seconds and shows one Thinking row.
  */
 export function AgentTab({
   projectId,
   projectName,
   viewerId,
-  sections,
   threads: initialThreads,
   opened: initialOpened,
   cardThreadIds,
@@ -44,7 +41,6 @@ export function AgentTab({
   projectId: string;
   projectName: string;
   viewerId: string;
-  sections: readonly { id: string; label: string; href: string; exact: boolean }[];
   threads: ThreadDto[];
   opened: Opened | null;
   /** The threads of the member's waiting cards: they lead the list. */
@@ -124,20 +120,12 @@ export function AgentTab({
 
   const cards = useMemo(() => new Set(cardThreadIds), [cardThreadIds]);
   const listed = useMemo(() => orderThreads(threads, cards), [threads, cards]);
-  const links = sections.filter((section) => section.id !== "chat");
+  usePublishChatHeading(opened ? opened.thread.title : "New chat", newChat);
 
   return (
-    // A full-height page (`data-page`): the thread list and the chat scroll on their own, so the
-    // composer stays at the bottom.
-    <div data-page className="flex h-[calc(100dvh-var(--support-bar,0px))] min-h-0">
-      <aside className="flex w-72 shrink-0 flex-col border-r border-line" aria-label="Threads">
-        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
-          <h1 className="text-lg font-semibold text-fg">Agent</h1>
-          <Button size="sm" onClick={newChat}>
-            <Plus className="size-4" aria-hidden />
-            New
-          </Button>
-        </div>
+    // The lower row of the page's frame (`AgentChatFrame`), which draws the header row.
+    <>
+      <aside className="flex min-h-0 flex-col border-r border-line" aria-label="Threads">
         <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {listed.length === 0 ? (
             <li className="px-2 py-6 text-center text-ui text-fg-subtle">No thread yet.</li>
@@ -184,23 +172,7 @@ export function AgentTab({
           )}
         </ul>
       </aside>
-      <section className="flex min-w-0 flex-1 flex-col" aria-label="Chat">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-line px-6">
-          <h2 className="truncate text-ui font-medium text-fg">
-            {opened ? opened.thread.title : "New chat"}
-          </h2>
-          <nav aria-label="Agent sections" className="flex items-center gap-1">
-            {links.map((link) => (
-              <Link
-                key={link.id}
-                href={link.href}
-                className={buttonVariants({ variant: "ghost", size: "sm" })}
-              >
-                {link.label}
-              </Link>
-            ))}
-          </nav>
-        </header>
+      <section className="flex min-h-0 min-w-0 flex-col" aria-label="Chat">
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
           <div className="mx-auto max-w-3xl">
             {modelNotice ? <AgentNoModelNotice notice={modelNotice} /> : null}
@@ -239,7 +211,7 @@ export function AgentTab({
           />
         </div>
       </section>
-    </div>
+    </>
   );
 }
 

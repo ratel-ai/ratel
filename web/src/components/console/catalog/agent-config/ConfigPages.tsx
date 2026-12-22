@@ -57,7 +57,6 @@ export function PromptsCatalog({
       projectId={projectId}
       now={now}
       records={prompts}
-      title="Prompts"
       noun="prompt"
       createSubtitle="Instructions your agent fetches through the SDK."
       emptyDescription="A prompt is the instructions your agent sends the model, such as its system prompt. Keep it here, publish it, and your agent fetches it through the SDK: you change it without a deploy."
@@ -130,7 +129,6 @@ export function ModelsCatalog({
       projectId={projectId}
       now={now}
       records={data.models}
-      title="Models"
       noun="model"
       createSubtitle="The model and settings your agent fetches through the SDK."
       emptyDescription="A model is the provider, the model id and the settings your agent calls with. Keep it here, publish it, and your agent fetches it through the SDK: you switch models without a deploy. Your code keeps the key."

@@ -1,11 +1,38 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
-import { AgentsPageContent, type AgentsPageProps } from "../agents/list";
+import { EntityListBodySkeleton } from "@/components/console/agents/AgentsSkeletons";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { type AgentsPageProps, SystemsListBody, SystemsWindow } from "../agents/list";
+
 export const metadata = { title: "Workflows" };
-export default function Page(props: AgentsPageProps) {
+
+/**
+ * A project's workflows: systems whose runs start at an `invoke_workflow` span.
+ *
+ * Synchronous: the header (the title at once, the window control once the address is read) and
+ * the list in a Suspense, so a click shows the header before any read.
+ */
+export default function WorkflowsPage({ params, searchParams }: AgentsPageProps) {
   return (
-    <Suspense fallback={<EntityListSkeleton title={metadata.title} />}>
-      <AgentsPageContent {...props} workflows={true} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title={metadata.title}
+        actions={
+          <Suspense fallback={<Skeleton className="h-7 w-32" />}>
+            {searchParams.then((search) => (
+              <SystemsWindow search={search} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody wide>
+        <Suspense fallback={<EntityListBodySkeleton />}>
+          {Promise.all([params, searchParams]).then(([{ projectId }, search]) => (
+            <SystemsListBody projectId={projectId} search={search} workflows={true} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }

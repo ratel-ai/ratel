@@ -7,7 +7,10 @@ import { type ReactNode, useCallback, useRef } from "react";
 import { EditModeBar, focusSoon, InertHeader } from "@/components/console/grid/EditBar";
 import { DashboardWidgetPicker } from "@/components/console/home/focused/DashboardWidgetPicker";
 import { HISTORY_ID } from "@/components/console/home/focused/edit-mode";
-import { useOverviewLayout } from "@/components/console/home/focused/OverviewLayout";
+import {
+  useOverviewLayout,
+  useOverviewLayoutIfAny,
+} from "@/components/console/home/focused/OverviewLayout";
 import { offeredTo, WIDGETS } from "@/components/console/home/focused/widgets";
 import {
   defaultLayout,
@@ -24,8 +27,9 @@ export const ADD_ID = "overview-add-widget";
  * telemetry; a page that streams knows that on the server before the layout's provider does.
  */
 export function EditButton({ id = EDIT_ID }: { id?: string }) {
-  const { offered, setEditing } = useOverviewLayout();
-  if (!offered) return null;
+  const state = useOverviewLayoutIfAny();
+  if (!state?.offered) return null;
+  const { setEditing } = state;
   return (
     <Button
       id={id}
@@ -44,14 +48,24 @@ export function EditButton({ id = EDIT_ID }: { id?: string }) {
 
 /** The page's header, out of reach while the edit bar is over it. */
 export function HeaderInEditMode({ children }: { children: ReactNode }) {
-  const { editing } = useOverviewLayout();
+  const editing = useOverviewLayoutIfAny()?.editing ?? false;
   return <InertHeader editing={editing}>{children}</InertHeader>;
 }
 
 /** Undo, History, Reset, Add widget and Done, over the header. It takes no room, so nothing moves when it comes, and it stays in reach when the page scrolls. */
 export function EditBar() {
+  const state = useOverviewLayoutIfAny();
+  // Before the layout lands (the page draws its header first) nothing edits.
+  return state ? <LayoutEditBar state={state} /> : null;
+}
+
+function LayoutEditBar({
+  state,
+}: {
+  state: NonNullable<ReturnType<typeof useOverviewLayoutIfAny>>;
+}) {
   const { editing, setEditing, layout, change, undoable, undo, saving, setAdding, setBrowsing } =
-    useOverviewLayout();
+    state;
   const leave = useCallback(() => {
     setEditing(false);
     focusSoon(EDIT_ID);

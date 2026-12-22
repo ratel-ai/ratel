@@ -96,10 +96,10 @@ test("organization skeletons announce themselves; full pages own their edges and
   }
 });
 
-test("the Overview skeleton draws the page's header, a placeholder for the project's name", () => {
+test("the Overview skeleton draws the body only: the page draws its header first", () => {
   const html = render(createElement(OverviewSkeleton));
-  assert.match(html, /<header/);
-  assert.match(html, /<h1[^>]*><span aria-hidden="true" class="[^"]*animate-pulse/);
+  assert.doesNotMatch(html, /<header|<h1/);
+  assert.match(html, /data-skeleton="recap"/);
 });
 
 test("the Overview skeleton's widgets stay inside their cells, as the streamed grid's do", () => {

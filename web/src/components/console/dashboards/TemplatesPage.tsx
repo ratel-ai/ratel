@@ -10,17 +10,15 @@ import {
   selectionBorder,
   selectionLink,
 } from "@ratel/design-system/link-selection";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
 import { Pending } from "@ratel/design-system/pending";
-import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
+import { DIM_FOR_REGION } from "@ratel/design-system/pending-reach";
 import { Select } from "@ratel/design-system/select";
 import { EmptyState } from "@ratel/design-system/states";
 import { ChevronLeft, ChevronRight, CircleAlert, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
-import { dashboardsCrumbs } from "@/lib/console/crumbs";
 import { dashboardHref, dashboardTemplatesHref } from "@/lib/views/dashboards/links";
 import {
   BROWSE_PAGE_SIZES,
@@ -31,7 +29,6 @@ import {
   searchedUrlQuery,
 } from "@/lib/views/dashboards/templates/browse";
 import type { TemplateCard } from "@/lib/views/dashboards/templates/types";
-import { TEMPLATES_DESCRIPTION } from "./DashboardsSkeletons";
 import { ChartIcon, ChartKinds, chartLabel } from "./TemplateChartKinds";
 import { useDashboardAction } from "./use-dashboard-action";
 
@@ -133,125 +130,120 @@ export function TemplatesPage({
   const first = (result.page - 1) * result.pageSize + 1;
 
   return (
-    <Page>
-      <PageHeader
-        title="Templates"
-        crumbs={dashboardsCrumbs(projectId)}
-        description={TEMPLATES_DESCRIPTION}
-      />
-      <PageBody className={cn("gap-5", PENDING_REGION)}>
-        <Pending when={browsing} reach="region" />
-        <Pending when={opening} reach="page" />
-        <div className="flex flex-col gap-3">
-          <SearchInput
-            value={text}
-            onValueChange={setText}
-            label="Search templates"
-            placeholder="Search by name, widget or topic"
-            className="max-w-md"
+    // The page draws the header and the body's region (`PageBody` with `PENDING_REGION`) around
+    // this, so it draws at once while the templates load.
+    <>
+      <Pending when={browsing} reach="region" />
+      <Pending when={opening} reach="page" />
+      <div className="flex flex-col gap-3">
+        <SearchInput
+          value={text}
+          onValueChange={setText}
+          label="Search templates"
+          placeholder="Search by name, widget or topic"
+          className="max-w-md"
+        />
+        <nav aria-label="Categories" className={cn("flex flex-wrap gap-1.5", SELECTION_SCOPE)}>
+          <CategoryChip
+            href={href({ category: null })}
+            label="All"
+            count={result.categories.reduce((sum, { count }) => sum + count, 0)}
+            current={query.category === null}
           />
-          <nav aria-label="Categories" className={cn("flex flex-wrap gap-1.5", SELECTION_SCOPE)}>
+          {result.categories.map(({ category, count }) => (
             <CategoryChip
-              href={href({ category: null })}
-              label="All"
-              count={result.categories.reduce((sum, { count }) => sum + count, 0)}
-              current={query.category === null}
+              key={category}
+              href={href({ category })}
+              label={category}
+              count={count}
+              current={query.category === category}
             />
-            {result.categories.map(({ category, count }) => (
-              <CategoryChip
-                key={category}
-                href={href({ category })}
-                label={category}
-                count={count}
-                current={query.category === category}
-              />
-            ))}
-          </nav>
-        </div>
+          ))}
+        </nav>
+      </div>
 
-        {result.total === 0 ? (
-          <EmptyState
-            icon={SearchX}
-            title="No template matches"
-            description={`Nothing matches “${query.search}”${query.category ? ` in ${query.category}` : ""}.`}
-            action={
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setText("");
-                  startBrowsing(() =>
-                    router.push(href({ search: "", category: null }), { scroll: false }),
-                  );
-                }}
+      {result.total === 0 ? (
+        <EmptyState
+          icon={SearchX}
+          title="No template matches"
+          description={`Nothing matches “${query.search}”${query.category ? ` in ${query.category}` : ""}.`}
+          action={
+            <Button
+              variant="primary"
+              onClick={() => {
+                setText("");
+                startBrowsing(() =>
+                  router.push(href({ search: "", category: null }), { scroll: false }),
+                );
+              }}
+            >
+              Clear filters
+            </Button>
+          }
+          className={cn("rounded-lg border border-dashed border-line", DIM_FOR_REGION)}
+        />
+      ) : (
+        <ul
+          aria-label="Templates"
+          className={cn("grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3", DIM_FOR_REGION)}
+        >
+          {result.items.map((template) => (
+            <li key={template.id} className="flex">
+              <TemplateCardButton
+                template={template}
+                selected={preview.id === template.id}
+                disabled={saving}
+                onOpen={() => preview.open(template.id)}
+                onUse={() => void use(template)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {result.total > 0 ? (
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-ui text-fg-muted">
+          <span className="tabular-nums">
+            {first}–{first + result.items.length - 1} of {result.total}
+          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <Select
+              aria-label="Templates per page"
+              className="w-32"
+              options={BROWSE_PAGE_SIZES.map((size) => ({
+                value: String(size),
+                label: `${size} per page`,
+              }))}
+              value={String(pageSize)}
+              onValueChange={(size) =>
+                startBrowsing(() => {
+                  showPageSize(Number(size));
+                  router.push(href({ pageSize: Number(size) }), { scroll: false });
+                })
+              }
+            />
+            <nav aria-label="Pages" className="flex items-center gap-1">
+              <PageLink
+                href={href({ page: result.page - 1 })}
+                disabled={result.page <= 1}
+                label="Previous page"
               >
-                Clear filters
-              </Button>
-            }
-            className={cn("rounded-lg border border-dashed border-line", DIM_FOR_REGION)}
-          />
-        ) : (
-          <ul
-            aria-label="Templates"
-            className={cn("grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3", DIM_FOR_REGION)}
-          >
-            {result.items.map((template) => (
-              <li key={template.id} className="flex">
-                <TemplateCardButton
-                  template={template}
-                  selected={preview.id === template.id}
-                  disabled={saving}
-                  onOpen={() => preview.open(template.id)}
-                  onUse={() => void use(template)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {result.total > 0 ? (
-          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-ui text-fg-muted">
-            <span className="tabular-nums">
-              {first}–{first + result.items.length - 1} of {result.total}
-            </span>
-            <div className="flex flex-wrap items-center gap-3">
-              <Select
-                aria-label="Templates per page"
-                className="w-32"
-                options={BROWSE_PAGE_SIZES.map((size) => ({
-                  value: String(size),
-                  label: `${size} per page`,
-                }))}
-                value={String(pageSize)}
-                onValueChange={(size) =>
-                  startBrowsing(() => {
-                    showPageSize(Number(size));
-                    router.push(href({ pageSize: Number(size) }), { scroll: false });
-                  })
-                }
-              />
-              <nav aria-label="Pages" className="flex items-center gap-1">
-                <PageLink
-                  href={href({ page: result.page - 1 })}
-                  disabled={result.page <= 1}
-                  label="Previous page"
-                >
-                  <ChevronLeft className="size-4" aria-hidden />
-                </PageLink>
-                <span className="min-w-20 text-center tabular-nums">
-                  Page {result.page} of {result.pageCount}
-                </span>
-                <PageLink
-                  href={href({ page: result.page + 1 })}
-                  disabled={result.page >= result.pageCount}
-                  label="Next page"
-                >
-                  <ChevronRight className="size-4" aria-hidden />
-                </PageLink>
-              </nav>
-            </div>
-          </footer>
-        ) : null}
-      </PageBody>
+                <ChevronLeft className="size-4" aria-hidden />
+              </PageLink>
+              <span className="min-w-20 text-center tabular-nums">
+                Page {result.page} of {result.pageCount}
+              </span>
+              <PageLink
+                href={href({ page: result.page + 1 })}
+                disabled={result.page >= result.pageCount}
+                label="Next page"
+              >
+                <ChevronRight className="size-4" aria-hidden />
+              </PageLink>
+            </nav>
+          </div>
+        </footer>
+      ) : null}
 
       <Panel
         open={open !== null}
@@ -275,7 +267,7 @@ export function TemplatesPage({
           />
         ) : null}
       </Panel>
-    </Page>
+    </>
   );
 }
 

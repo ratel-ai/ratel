@@ -83,17 +83,12 @@ function header(html: string): { crumbs: string[]; title: string } {
   };
 }
 
-test("each Catalog skeleton draws its page's real header, crumbs unlinked", () => {
-  const home = markup(createElement(CatalogSkeleton, { page: "home" }));
-  assert.deepEqual(header(home), { crumbs: [], title: "Context" });
-  assert.match(home, /Every tool and skill your agent can use/);
-  for (const [page, title] of [
-    ["tools", "Tools & Skills"],
-    ["skills", "Tools & Skills"],
-  ] as const) {
+test("the Catalog skeletons draw only the body: each page draws its header outside", () => {
+  for (const page of ["home", "tools", "skills", "prompts", "models"] as const) {
     const html = markup(createElement(CatalogSkeleton, { page }));
-    assert.deepEqual(header(html), { crumbs: ["Context"], title });
-    assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
+    assert.deepEqual(header(html), { crumbs: [], title: "" }, page);
+    assert.doesNotMatch(html, /<header|<h1/, `${page}: no header in the skeleton`);
+    assert.doesNotMatch(html, /data-page/, `${page}: it sits in the page's frame`);
   }
 });
 
@@ -294,33 +289,8 @@ const HEADER_IN_SKELETON: readonly string[] = [
   "org/[orgSlug]/mcp/page.tsx",
   "org/[orgSlug]/page.tsx",
   "org/[orgSlug]/team/page.tsx",
-  "project/[projectId]/agent/memory/page.tsx",
-  "project/[projectId]/agent/page.tsx",
-  "project/[projectId]/agent/routines/page.tsx",
-  "project/[projectId]/agent/usage/page.tsx",
-  "project/[projectId]/agents/[agent]/page.tsx",
-  "project/[projectId]/agents/page.tsx",
-  "project/[projectId]/alerts/incidents/[incidentId]/page.tsx",
-  "project/[projectId]/catalogs/models/page.tsx",
-  "project/[projectId]/catalogs/page.tsx",
-  "project/[projectId]/catalogs/prompts/page.tsx",
-  "project/[projectId]/catalogs/skills/page.tsx",
-  "project/[projectId]/catalogs/tools/page.tsx",
   "project/[projectId]/dashboards/[dashboardId]/page.tsx",
-  "project/[projectId]/dashboards/page.tsx",
-  "project/[projectId]/dashboards/templates/page.tsx",
-  "project/[projectId]/intents/flows/page.tsx",
-  "project/[projectId]/intents/map/page.tsx",
-  "project/[projectId]/intents/page.tsx",
-  "project/[projectId]/mcp-setup/page.tsx",
-  "project/[projectId]/mcp/[server]/page.tsx",
-  "project/[projectId]/mcp/page.tsx",
   "project/[projectId]/models/[page]/page.tsx",
-  "project/[projectId]/page.tsx",
-  "project/[projectId]/scorers/[scorerId]/page.tsx",
-  "project/[projectId]/scorers/page.tsx",
-  "project/[projectId]/workflows/[agent]/page.tsx",
-  "project/[projectId]/workflows/page.tsx",
 ];
 
 test("every console page draws its header outside its Suspense, or only redirects", () => {

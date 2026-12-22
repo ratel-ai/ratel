@@ -83,6 +83,24 @@ interface LayoutState {
 
 const LayoutContext = createContext<LayoutState | null>(null);
 
+/** The page's host: the provider in the body tells it its state, for the header the page drew. */
+const HostContext = createContext<{
+  state: LayoutState | null;
+  publish: (state: LayoutState | null) => void;
+} | null>(null);
+
+/**
+ * Where the page's header meets the layout. The Overview page draws its header (the title, Edit,
+ * the edit bar over it) before any read, and the layout's provider sits in the body, which waits on
+ * the layout: the provider tells the host its state, and the header reads it here
+ * (`useOverviewLayoutIfAny`). Until the body lands the header is in view mode, without Edit.
+ */
+export function OverviewLayoutHost({ children }: { children: ReactNode }) {
+  const [state, publish] = useState<LayoutState | null>(null);
+  const value = useMemo(() => ({ state, publish }), [state]);
+  return <HostContext value={value}>{children}</HostContext>;
+}
+
 /**
  * The layout as this page shows it, and whether the person edits it. A change is drawn at once and
  * saved once; saves run one after another, each on the revision of the one before it. A save that
@@ -242,6 +260,12 @@ export function OverviewLayoutProvider({
       said,
     ],
   );
+  // The page's header, drawn outside this provider, reads the same state through the host.
+  const publish = useContext(HostContext)?.publish;
+  useEffect(() => {
+    publish?.(state);
+  }, [publish, state]);
+  useEffect(() => () => publish?.(null), [publish]);
   return (
     <LayoutContext.Provider value={state}>
       {children}
@@ -250,6 +274,16 @@ export function OverviewLayoutProvider({
       </span>
     </LayoutContext.Provider>
   );
+}
+
+/**
+ * The layout's state inside its provider, or the one the provider told the page's host; null
+ * before the body lands (the header the page draws first).
+ */
+export function useOverviewLayoutIfAny(): LayoutState | null {
+  const state = useContext(LayoutContext);
+  const host = useContext(HostContext);
+  return state ?? host?.state ?? null;
 }
 
 export function useOverviewLayout(): LayoutState {
