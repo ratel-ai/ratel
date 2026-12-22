@@ -48,6 +48,18 @@ test("poolConfig reads the settings, 0 turns a timeout off, a typo fails the con
   );
 });
 
+test("poolConfig keeps an idle connection for a minute, and 0 keeps it for ever", () => {
+  assert.equal(poolConfig("postgres://db/app", false, resolveConfig()).idleTimeoutMillis, 60_000);
+  const config = (value: string) =>
+    poolConfig(
+      "postgres://db/app",
+      false,
+      resolveConfig({ env: { DATABASE_IDLE_TIMEOUT_MS: value } }),
+    );
+  assert.equal(config("5000").idleTimeoutMillis, 5_000);
+  assert.equal(config("0").idleTimeoutMillis, 0);
+});
+
 /**
  * Just enough of the Postgres wire protocol for pg: trust auth on startup, and
  * an empty answer to each query. A connection in `silent` goes quiet after
