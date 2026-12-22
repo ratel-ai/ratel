@@ -18,6 +18,7 @@ const NOW = 1_790_000_000_000;
 const THINGS = ["invoice", "ticket", "report", "contract", "shipment", "meeting"];
 
 function clusters(served: boolean): EngineCluster[] {
+  const tools: Record<string, number> = served ? { one_tool: 1 } : {};
   return Array.from({ length: N }, (_, i) => ({
     uuid: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
     id: `intent_${i}`,
@@ -29,7 +30,7 @@ function clusters(served: boolean): EngineCluster[] {
     asks: 1,
     first_ts: 1,
     last_ts: 1,
-    tools: served ? { one_tool: 1 } : {},
+    tools: { ...tools },
     skills: {},
     usage: {},
     sources: {},
