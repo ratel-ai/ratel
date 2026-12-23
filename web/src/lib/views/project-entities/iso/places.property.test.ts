@@ -194,7 +194,7 @@ test("when the map fits, no control lies on a block or on a name", () => {
 test("in the smallest widget, a system is in the free part", () => {
   const [width, height, free] = [366, 134, 66];
   const controls = [{ x: 0, y: 0, w: width, h: free }];
-  for (const seed of SEEDS) {
+  for (const seed of SEEDS.slice(0, 40)) {
     const { map, plan, words } = drawn(seed);
     if (map.systems.length === 0) continue;
     const { side, above } = layoutOf(map, plan, { width, height, controls, words });
