@@ -56,7 +56,7 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   recovered`), prints the Slack text of the fire and the recovery to `slack-text.txt`
   (`slack-text.mts`: the real delivery with a notifier that keeps the text; no Slack is called)
   and checks that both link the incident first, and takes `incident-page-resolved.png`.
-- `--investigation`: the `--incident` flow with `FF_ALERT_INVESTIGATION=1` (ADR-0033). Before step 5,
+- `--investigation`: the `--incident` flow with the agent's investigation (ADR-0033). Before step 5,
   `fake-services.py` starts a fake Anthropic Messages API and a fake Slack Web API on one local port
   (`ANTHROPIC_BASE_URL`, `SLACK_URL`, a fake key and token: the shell's model keys never reach the
   app), and `seed-slack.mts` connects the local organization to the fake workspace and adds the

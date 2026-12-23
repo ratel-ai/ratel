@@ -59,60 +59,6 @@ after(async () => {
   await client.close();
 });
 
-test("with the flag off, the step writes nothing and posts nothing", async () => {
-  await triageRoutine(PROJECT, true);
-  const { incidentId, eventId } = await fire(RULE, PROJECT);
-  await slackMessage(eventId);
-  // A finished investigation from before the switch went off is not replied either.
-  await startInvestigations(
-    { projectId: PROJECT, incidentIds: [incidentId], routineRunId: RUN, threadId: THREAD },
-    NOW,
-    db,
-  );
-  await finishInvestigations(THREAD, { status: "done", summary: "Found.", cards: [] }, NOW, db);
-  const fresh = await fire(RULE, PROJECT, new Date(NOW.getTime() + 1));
-  const result = await runAlertInvestigations(deps({ enabled: async () => false }));
-  assert.equal(await getInvestigation(fresh.incidentId, db), null);
-  assert.equal(slack.received.length, 0);
-  assert.deepEqual(result, {
-    alertInvestigationsOpened: 0,
-    alertInvestigationsSkipped: 0,
-    alertInvestigationsExpired: 0,
-    alertInvestigationRepliesPosted: 0,
-    alertInvestigationRepliesFailed: 0,
-  });
-});
-
-test("with the flag off for every organization, the step reads nothing", async () => {
-  let asked = 0;
-  const result = await runAlertInvestigations(
-    deps({
-      offForAll: () => true,
-      db: () => {
-        asked += 1;
-        return db;
-      },
-    }),
-  );
-  assert.equal(asked, 0);
-  assert.equal(result.alertInvestigationsOpened, 0);
-});
-
-test("the incidents of flag-off projects never hold back a flag-on project's", async () => {
-  await triageRoutine(PROJECT, true);
-  // More new incidents in a flag-off project than one tick reads.
-  await client.query(
-    `insert into alert_incidents (project_id, rule_id, rule_name, query, operator, threshold, window_minutes,
-       opened_at, resolved_at, resolution, fire_value, peak_value, peak_at)
-     select $1, $2, 'Errors', '{}', 'above', 0.5, 5, $3::timestamptz - (n || ' seconds')::interval, $3, 'recovered', 0.7, 0.7, $3
-     from generate_series(1, 600) n`,
-    [OFF, OFF_RULE, new Date(NOW.getTime() - 3_600_000)],
-  );
-  const on = await fire(RULE, PROJECT);
-  await runAlertInvestigations(deps({ enabled: async ({ projectId }) => projectId === PROJECT }));
-  assert.equal((await getInvestigation(on.incidentId, db))?.status, "pending");
-});
-
 test("a fire waits for its run, or is skipped when the project's triage is off", async () => {
   await triageRoutine(PROJECT, true);
   await triageRoutine(OFF, false);
@@ -195,8 +141,6 @@ function deps(over: Partial<AlertInvestigationsStepDeps> = {}): AlertInvestigati
   return {
     db: () => db,
     now: () => NOW,
-    offForAll: () => false,
-    enabled: async () => true,
     origin: () => "https://ratel.test",
     workspace: () => ({
       connection: async () => ({

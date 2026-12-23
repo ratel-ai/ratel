@@ -46,10 +46,6 @@ export const CORE_FLAGS = [
   // that is ready or blocked opens one request, linked to the fix and to its card. Remove once it
   // is on for every organization.
   "fixRequests",
-  // Owner: rstagi (RTL-2428). The project agent investigates each alert that fires: the event
-  // triage run is tied to the incident, its finding is stored on the incident and posted in the
-  // Slack thread of the alert message. Remove once it is on for every organization.
-  "alertInvestigation",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

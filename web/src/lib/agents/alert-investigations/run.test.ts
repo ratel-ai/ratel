@@ -28,7 +28,6 @@ function fakeDeps(over: Partial<AlertRunDeps> = {}): { deps: AlertRunDeps; calls
   return {
     calls,
     deps: {
-      enabled: async () => true,
       alertEventIds: async (_, ids) => (ids.includes(FIRE.id) ? ["alert-event-1"] : []),
       incidentsFiredBy: async (_, ids) => (ids.includes("alert-event-1") ? ["incident-1"] : []),
       start: async (input) => {
@@ -53,19 +52,6 @@ function input(over: Partial<Parameters<typeof alertInvestigationRun>[0]> = {}) 
     ...over,
   };
 }
-
-test("with the flag off, a run of the event triage is as before: no hook, nothing written", async () => {
-  let asked = 0;
-  const { deps, calls } = fakeDeps({
-    enabled: async () => false,
-    alertEventIds: async () => {
-      asked += 1;
-      return [];
-    },
-  });
-  assert.equal(await alertInvestigationRun(input(), deps), null);
-  assert.deepEqual([calls.started, calls.finished, asked], [[], [], 0]);
-});
 
 test("only the event triage's run of an alert fire with an incident is tied to it", async () => {
   const { deps, calls } = fakeDeps();

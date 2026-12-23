@@ -100,7 +100,7 @@ export async function agentRunJob(
       await userAgentRunDeps(runThread, shared, settings.runBudgetUsd, { routineRun: !!routine }),
     );
   }
-  // An alert fire's triage run is tied to the fire's incident (`alertInvestigation`); null otherwise.
+  // An alert fire's triage run is tied to the fire's incident (ADR-0033); null otherwise.
   const alertRun =
     routine && runThread
       ? await alertInvestigationRun({

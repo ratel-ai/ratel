@@ -70,7 +70,7 @@ while [[ $# -gt 0 ]]; do
     --sandboxes) SANDBOXES=1; shift ;;
     --sandbox) SANDBOX=1; shift ;;
     --incident) INCIDENT=1; shift ;;
-    # The agent's investigation of the incident (FF_ALERT_INVESTIGATION), on a fake model and Slack.
+    # The agent's investigation of the incident, on a fake model and Slack.
     --investigation) INCIDENT=1; INVESTIGATION=1; shift ;;
     --alerts) ALERTS=1; shift ;;
     --slack-chart) SLACK_CHART=1; shift ;;
@@ -266,10 +266,9 @@ if [[ $INVESTIGATION == 1 ]]; then
   export ANTHROPIC_BASE_URL="http://127.0.0.1:$FAKE_PORT/v1"
   export SLACK_URL="http://127.0.0.1:$FAKE_PORT"
   export RATEL_SECRET_KEY="$(openssl rand -hex 32)"
-  export FF_ALERT_INVESTIGATION=1
   DESTINATION_ID=$(cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/seed-slack.mts" "$SLUG" 2>>"$OUT/seed-slack.log" | tail -1)
   [[ $DESTINATION_ID =~ ^[0-9a-f-]{36}$ ]] || fail "no Slack destination seeded (see $OUT/seed-slack.log)"
-  ok "fake model and Slack on 127.0.0.1:$FAKE_PORT, FF_ALERT_INVESTIGATION=1, destination #verify-alerts"
+  ok "fake model and Slack on 127.0.0.1:$FAKE_PORT, destination #verify-alerts"
 fi
 
 # ---- 5. app -----------------------------------------------------------------------------------

@@ -49,7 +49,7 @@ export const MAX_INCIDENTS_LISTED = 100;
 /** How long a resolved incident is kept, as the alert history (the owner's choice). */
 export const INCIDENT_HISTORY_DAYS = 90;
 
-/** Where an investigation is (`alertInvestigation`): see `alert_incident_investigations`. */
+/** Where an investigation is (ADR-0033): see `alert_incident_investigations`. */
 export const INVESTIGATION_STATUSES = ["pending", "running", "done", "failed", "skipped"] as const;
 export type InvestigationStatus = (typeof INVESTIGATION_STATUSES)[number];
 
