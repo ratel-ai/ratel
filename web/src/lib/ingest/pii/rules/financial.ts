@@ -5,6 +5,7 @@ import {
   iban,
   ibanLength,
   maestroOnly,
+  nanoChecksum,
 } from "@/lib/ingest/pii/rules/checksums";
 import {
   CHECKED,
@@ -183,8 +184,9 @@ export const FINANCIAL_RULES: readonly PiiRule[] = [
     id: "NANO_ADDRESS",
     type: "CRYPTO_ADDRESS",
     // Nano (XNO): `nano_` (or the older `xrb_`), then 60 characters of its own base32 alphabet,
-    // which has no 0, 2, l or v. The prefix is what an id does not carry.
+    // which has no 0, 2, l or v. The last 8 characters are a BLAKE2b digest of the key: checked.
     re: /(?<![A-Za-z0-9_])(?:nano|xrb)_[13][13-9a-km-uw-z]{59}(?![A-Za-z0-9])/g,
+    validate: nanoChecksum,
     digits: true,
     confidence: SHAPED,
   },
