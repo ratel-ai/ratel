@@ -54,15 +54,19 @@ const SEEN = 22;
 /** The least space between two parts, from the side and from above, in px. */
 const APART = { side: 24, above: 60 } as const;
 /** The map moves at most this far away from the controls, in px. */
-const AWAY = 40;
+export const AWAY = 40;
 
-export function firstView(layout: (zoom: number) => Layout, widget: Widget): View {
+export function firstView(
+  layout: (zoom: number) => Layout,
+  widget: Widget,
+  away: number = AWAY,
+): View {
   const { width, height } = widget;
   const inWidget = ({ box }: Arranged) => box.w <= width - 2 * EDGE && box.h <= height - 2 * EDGE;
   if (inWidget(arranged(layout(ZOOMS.at(-1)!), widget)))
     for (const zoom of ZOOMS) {
       const view = arranged(layout(zoom), widget);
-      const place = inWidget(view) ? clearOfControls(view, widget) : null;
+      const place = inWidget(view) ? clearOfControls(view, widget, away) : null;
       if (place) return viewOf(view, place, true);
     }
   const view = arranged(layout(READABLE), widget);
@@ -169,7 +173,7 @@ function nearest(taken: readonly Shape[], shapes: readonly Shape[]): number {
  * The map in the middle of the widget, moved away from the controls only as far as it must. Null
  * when no place near the middle is free.
  */
-function clearOfControls({ shapes, box }: Arranged, widget: Widget): Point | null {
+function clearOfControls({ shapes, box }: Arranged, widget: Widget, away: number): Point | null {
   const { width, height, controls } = widget;
   const middle = {
     x: Math.round((width - box.w) / 2 - box.x),
@@ -192,8 +196,8 @@ function clearOfControls({ shapes, box }: Arranged, widget: Widget): Point | nul
     });
   let best: Point | null = null;
   let least = Number.POSITIVE_INFINITY;
-  for (let dy = -AWAY; dy <= AWAY; dy += 2)
-    for (let dx = -AWAY; dx <= AWAY; dx += 2) {
+  for (let dy = -away; dy <= away; dy += 2)
+    for (let dx = -away; dx <= away; dx += 2) {
       const far = dx * dx + dy * dy;
       if (far >= least || !isFree(middle.x + dx, middle.y + dy)) continue;
       best = { x: middle.x + dx, y: middle.y + dy };

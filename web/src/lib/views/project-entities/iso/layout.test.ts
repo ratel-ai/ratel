@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { layoutOf } from "./layout";
 import { systemsMap } from "./model";
-import { rowsAt } from "./names";
+import { type Box, rowsAt } from "./names";
 import { planOf } from "./plan";
 import { edge, graphOf, node, widthsOf } from "./test-support";
 
@@ -27,12 +27,12 @@ function graphWith(count: number) {
   );
 }
 
-function firstRows(height: number) {
+function firstRows(height: number, controls: Box[] = []) {
   const map = systemsMap(graphWith(5));
   const { above, allRowsFrom } = layoutOf(map, planOf(map), {
     width: 1374,
     height,
-    controls: [],
+    controls,
     words: widthsOf(map.systems),
   });
   const rows = (needsLook: boolean, zoom = above.zoom) => rowsAt(zoom, needsLook, allRowsFrom);
@@ -45,6 +45,13 @@ test("from above, each system has its second row when the full map fits with it"
   assert.deepEqual([rows(true), rows(false)], [2, 2]);
   // The user zooms out: only the reasons stay.
   assert.deepEqual([rows(true, 0.5), rows(false, 0.5)], [2, 1]);
+});
+
+test("from above, the map goes away from a control before it hides a number", () => {
+  const find = { x: 0, y: 0, w: 404, h: 76 };
+  const { above, rows } = firstRows(380, [find]);
+  assert.ok(above.fits);
+  assert.equal(rows(false), 2);
 });
 
 test("from above, only a system that needs a look has its second row when the map does not fit", () => {

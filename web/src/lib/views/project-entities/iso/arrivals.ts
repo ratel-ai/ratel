@@ -26,22 +26,26 @@ export interface Goal {
 const TURN = 2 * STREET.least;
 /** A last system moves at most this far. */
 const FAR = 60;
+/** A straight line that arrives this far from the middle still looks right. */
+const NEAR = 16;
 const SAME = 0.01;
 
 /** Changes the places of the goals and of the arrivals where a line has a kink. `goals` are in the order of their v. */
 export function withoutKinks(goals: readonly Goal[], apart: number): void {
+  const now = goals.map((goal) => arrivedAt(goal, goal.v));
+  if (goals.every(({ arrivals }, at) => isSmooth(arrivals, now[at]!))) {
+    for (const [at, goal] of goals.entries()) settle(goal, goal.v, now[at]!);
+    return;
+  }
+  if (moveTogether(goals)) return;
   let least = Number.NEGATIVE_INFINITY;
   for (const goal of goals) {
     const start = Math.max(goal.v, least);
     for (let step = 0; step <= 2 * FAR; step += 1) {
-      // Some steps to the back, the same to the front, then further.
-      const v = start + (step % 2 ? -1 : 1) * Math.ceil(step / 2);
+      const v = start + stepOf(step);
       const places = v < least ? null : placesAt(goal, v);
       if (!places) continue;
-      goal.v = v;
-      goal.arrivals.forEach((arrival, at) => {
-        arrival.arrive = places[at]!;
-      });
+      settle(goal, v, places);
       break;
     }
     // No place is without a kink: it only keeps its distance.
@@ -55,20 +59,62 @@ export function withoutKinks(goals: readonly Goal[], apart: number): void {
 
 // — Helpers ——————————————————————————————————————————————————————————————————
 
-/** Where each line arrives when the system stands at `v`; null when one of them has a kink there. */
-function placesAt({ v: was, half, arrivals }: Goal, v: number): number[] | null {
-  const smooth = (places: readonly number[]) =>
-    arrivals.every((arrival, at) => {
-      const far = Math.abs(places[at]! - arrival.v);
-      return far < SAME || (far >= TURN && !arrival.straight);
-    });
-  const asBefore = arrivals.map(({ arrive, v: from }) => {
+/**
+ * Moves all goals by the same distance, so that no line has a kink. As many lines as possible are
+ * straight and arrive near the middle, and then as near as they can. False when there is no such
+ * distance.
+ */
+function moveTogether(goals: readonly Goal[]): boolean {
+  let best: { by: number; near: number; off: number; places: number[][] } | null = null;
+  for (let step = 0; step <= 2 * TURN; step += 1) {
+    const by = stepOf(step);
+    const places = goals.map((goal) => placesAt(goal, goal.v + by));
+    if (!places.every((own) => own !== null)) continue;
+    const offs = goals.flatMap(({ v, arrivals }, at) =>
+      arrivals.flatMap((arrival, own) =>
+        places[at]![own] === arrival.v ? [Math.abs(arrival.v - v - by)] : [],
+      ),
+    );
+    const near = offs.filter((off) => off <= NEAR).length;
+    const off = Math.max(0, ...offs);
+    if (!best || near > best.near || (near === best.near && off < best.off - SAME))
+      best = { by, near, off, places };
+  }
+  if (!best) return false;
+  for (const [at, goal] of goals.entries()) settle(goal, goal.v + best.by, best.places[at]!);
+  return true;
+}
+
+function settle(goal: Goal, v: number, places: readonly number[]): void {
+  goal.v = v;
+  goal.arrivals.forEach((arrival, at) => {
+    arrival.arrive = places[at]!;
+  });
+}
+
+/** Some steps to the back, the same to the front, then further: 0, -1, 1, -2, 2. */
+const stepOf = (step: number): number => (step % 2 ? -1 : 1) * Math.ceil(step / 2);
+
+const isSmooth = (arrivals: readonly Arrival[], places: readonly number[]): boolean =>
+  arrivals.every(({ v, straight }, at) => {
+    const far = Math.abs(places[at]! - v);
+    return far < SAME || (far >= TURN && !straight);
+  });
+
+/** Where the lines arrive when they go with their system to `v`. */
+const arrivedAt = ({ v: was, arrivals }: Goal, v: number): number[] =>
+  arrivals.map(({ arrive, v: from }) => {
     const place = arrive + v - was;
     return Math.abs(place - from) < SAME ? from : place;
   });
-  if (smooth(asBefore)) return asBefore;
 
-  // The lines that come from behind the block go straight on, and the others stand next to them.
+/** Where each line arrives when the system stands at `v`; null when one of them has a kink there. */
+function placesAt(goal: Goal, v: number): number[] | null {
+  const { half, arrivals } = goal;
+  const asBefore = arrivedAt(goal, v);
+  if (isSmooth(arrivals, asBefore)) return asBefore;
+
+  // The lines that come from behind the block go straight on, and the near stand next to them.
   const isUnder = (place: number, width: number) => Math.abs(place - v) + width / 2 <= half;
   const under = arrivals.map((arrival) => isUnder(arrival.v, arrival.width));
   const [first, last] = [under.indexOf(true), under.lastIndexOf(true)];
@@ -86,5 +132,5 @@ function placesAt({ v: was, half, arrivals }: Goal, v: number): number[] | null 
       (before === undefined || place - before >= next(at, at - 1) - LINE.gap - SAME)
     );
   });
-  return fits && smooth(places) ? places : null;
+  return fits && isSmooth(arrivals, places) ? places : null;
 }

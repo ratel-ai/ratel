@@ -136,6 +136,17 @@ test("a line bends with a radius of 12 or more, and its full width ends under it
   });
 });
 
+test("some agents with a server each have straight lines, all near the middle of their server", () => {
+  for (const count of [2, 3, 4]) {
+    const [part] = drawn(count, ownServers(count)).side;
+    for (const { corners, to } of part!.lines) {
+      const server = part!.blocks.find((block) => block.id === to)!;
+      assert.deepEqual(bendsOf(corners), [], `${count} ${to}`);
+      assert.ok(Math.abs(corners.at(-1)!.v - server.v) <= 12, `${count} ${to}`);
+    }
+  }
+});
+
 test("last systems stand 112 apart or more", () => {
   for (const seed of SEEDS)
     for (const { blocks } of drawn(seed).side) {
