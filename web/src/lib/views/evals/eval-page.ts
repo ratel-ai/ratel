@@ -40,7 +40,8 @@ export type EvalRunView = {
   at: string;
   state: "running" | "completed";
   dataset: { id: string | null; name: string; href: string | null; rows: number };
-  runtime: { sandboxName: string; versionId: string; commit: string };
+  /** `sandboxName` is null for a run of an MCP server. */
+  runtime: { sandboxName: string | null; versionId: string; commit: string };
   scorers: string[];
   /** "matrix (4)", the params that differ from nothing ("tone=formal"), or "Defaults". */
   params: string;

@@ -25,6 +25,7 @@ import {
   type RunChanges,
   type Variant,
 } from "./domain/experiment";
+import { isMcpTarget } from "./domain/target";
 import {
   type ExperimentDeps,
   missingSecrets,
@@ -94,9 +95,11 @@ export async function startEvalRun(
   );
   if (!definition) return refused("not_found", `There is no eval named "${wanted}".`);
   const version = currentVersion(definition);
-  const runtime = await findRuntime(projectId, version, changes, deps);
+  const runtime = await findRuntime(subject, version, changes, deps);
   if (!runtime.ok) return runtime;
-  const unset = await missingSecrets(projectId, runtime.version, deps);
+  const unset = isMcpTarget(version.target)
+    ? null
+    : await missingSecrets(projectId, runtime.version, deps);
   if (unset) return unset;
   // The scorers of one run follow the rules of the scorers of an eval: unique ids, few judges.
   const asked = changes.scorers ? evalScorersSchema.safeParse(changes.scorers) : null;
@@ -148,8 +151,9 @@ export async function startEvalRun(
       datasetId,
       variants: variants.variants,
       changes: changesOf(changes, datasetId),
+      target: version.target,
       sandboxVersionId: runtime.version.id,
-      sandboxName: runtime.version.name,
+      sandboxName: isMcpTarget(version.target) ? null : runtime.version.name,
       name: name ?? null,
       labelFilter: null,
       gitCommit: runtime.version.git?.commit ?? "",
@@ -212,8 +216,9 @@ export async function startEachEvalRun(
   }
   const runs: EachRunPart[] = [];
   for (const definition of chosen.evals) {
-    const own = currentVersion(definition).sandboxName;
-    const other = version !== null && own !== null && own !== version.name;
+    const { target, sandboxName: own } = currentVersion(definition);
+    const server = isMcpTarget(target);
+    const other = version !== null && (server || (own !== null && own !== version.name));
     const result = await startEvalRun(
       subject,
       {
@@ -227,7 +232,7 @@ export async function startEachEvalRun(
     );
     const part = { eval: definition.name, evalId: definition.id };
     const note = other
-      ? `The version ${version.id} is of the sandbox ${version.name}. This eval runs on ${own}, so it took its own runtime.`
+      ? `The version ${version.id} is of the sandbox ${version.name}. This eval runs on ${server ? "an MCP server" : own}, so it took its own runtime.`
       : null;
     runs.push(
       result.ok
@@ -245,8 +250,9 @@ function chooseEach(
 ): { ok: true; evals: EvalDefinition[] } | Refusal {
   if (names === undefined) {
     const ofSandbox = (one: EvalDefinition) => {
-      const own = currentVersion(one).sandboxName;
-      return sandbox === undefined || own === null || own === sandbox;
+      const { target, sandboxName: own } = currentVersion(one);
+      if (sandbox === undefined) return true;
+      return !isMcpTarget(target) && (own === null || own === sandbox);
     };
     return { ok: true, evals: all.filter(ofSandbox) };
   }
@@ -269,11 +275,18 @@ function withoutVersion(changes: StartEachEvalRun["changes"] & object) {
  * else the newest ready version of the sandbox of the eval.
  */
 async function findRuntime(
-  projectId: string,
+  subject: UsageSubject,
   version: EvalVersion,
   { sandboxVersion: asked, sandbox }: Pick<EvalRunChanges, "sandboxVersion" | "sandbox">,
-  { sandboxes }: ExperimentDeps,
+  { sandboxes, mcpServers }: ExperimentDeps,
 ): Promise<{ ok: true; version: SandboxVersionSummary } | Refusal> {
+  const { projectId } = subject;
+  if (isMcpTarget(version.target)) {
+    return (
+      (await mcpServers?.runtime(subject, version.target, asked)) ??
+      refused("not_ready", "Evals of MCP servers are not available here.")
+    );
+  }
   const wanted = asked ?? version.sandboxVersionId ?? "latest";
   const sandboxName = version.sandboxName ?? sandbox ?? null;
   if (wanted === "latest") {

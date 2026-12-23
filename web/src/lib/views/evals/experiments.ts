@@ -25,6 +25,7 @@ import {
   unscored,
 } from "./domain/experiment";
 import { type JudgeOutcome, scoreTrial, type TrialRecord } from "./domain/score";
+import { isMcpTarget, type McpTarget, SANDBOX_TARGET } from "./domain/target";
 import { type JudgeDeps, judgeTrial } from "./judge";
 import type { CaseStore } from "./ports/case-store";
 import type { DatasetStore } from "./ports/dataset-store";
@@ -51,6 +52,22 @@ export type SandboxPort = {
   missingSecrets?: (projectId: string, version: SandboxVersionSummary) => Promise<string[]>;
 };
 
+/**
+ * How the runs of an MCP server start and end. It has the shape of {@link SandboxPort} where an
+ * experiment uses it, so the trials, the scorers and the limits are the same.
+ */
+export type McpServerPort = {
+  /** The version of the image that a run of the server takes, or why it cannot run. */
+  runtime(
+    subject: UsageSubject,
+    target: McpTarget,
+    asked: string | undefined,
+  ): Promise<
+    { ok: true; version: SandboxVersionSummary } | Extract<StartExperimentResult, { ok: false }>
+  >;
+  runs(target: McpTarget): Pick<SandboxPort, "startRun" | "getRun">;
+};
+
 export type ExperimentDeps = {
   experiments: ExperimentStore;
   cases: Pick<CaseStore, "list">;
@@ -60,6 +77,8 @@ export type ExperimentDeps = {
   /** The traces that a query dataset resolves when a run starts. */
   traces: TraceSource;
   sandboxes: SandboxPort;
+  /** Absent: no eval of an MCP server runs. */
+  mcpServers?: McpServerPort;
   judge: JudgeDeps;
   now: () => Date;
 };
@@ -213,6 +232,7 @@ export async function startExperiment(
     datasetId: null,
     variants: [],
     changes: {},
+    target: SANDBOX_TARGET,
     sandboxVersionId: version.id,
     sandboxName: version.name,
     name: name ?? null,
@@ -371,7 +391,7 @@ async function startTrial(
     const version = await deps.experiments.caseVersion(trial.caseVersionId);
     if (!version) throw new Error("the case version is missing");
     // The earlier turns are part of the input, not of the params.
-    const started = await deps.sandboxes.startRun(
+    const started = await runsOf(experiment, deps).startRun(
       experiment.sandboxVersionId,
       runInputOf(version),
       {
@@ -424,6 +444,16 @@ async function startTrial(
   }
 }
 
+/** Where the trials of an experiment run. */
+function runsOf(
+  { target }: Pick<Experiment, "target">,
+  deps: Pick<ExperimentDeps, "sandboxes" | "mcpServers">,
+): Pick<SandboxPort, "startRun" | "getRun"> {
+  if (!isMcpTarget(target)) return deps.sandboxes;
+  if (!deps.mcpServers) throw new Error("evals of MCP servers are not wired");
+  return deps.mcpServers.runs(target);
+}
+
 /** Scores a trial whose run ended. False when the run has not ended, or another process has it. */
 async function finishTrial(
   experiment: Experiment,
@@ -432,7 +462,7 @@ async function finishTrial(
 ): Promise<boolean> {
   const { projectId } = experiment;
   const run = trial.sandboxRunId
-    ? await deps.sandboxes.getRun(projectId, trial.sandboxRunId)
+    ? await runsOf(experiment, deps).getRun(projectId, trial.sandboxRunId)
     : null;
   if (run?.status === "queued" || run?.status === "running") return false;
   if (!(await deps.experiments.claimScoring(trial.id, deps.now()))) return false;
@@ -486,14 +516,20 @@ function chooseEvals(
   sandboxName: string,
 ): { ok: true; evals: EvalDefinition[] } | Extract<StartExperimentResult, { ok: false }> {
   const ofSandbox = (one: EvalDefinition) => {
-    const wanted = currentVersion(one).sandboxName;
-    return wanted === null || wanted === sandboxName;
+    const { target, sandboxName: wanted } = currentVersion(one);
+    return !isMcpTarget(target) && (wanted === null || wanted === sandboxName);
   };
   if (names === undefined) return { ok: true, evals: all.filter(ofSandbox) };
   const evals: EvalDefinition[] = [];
   for (const wanted of new Set(names)) {
     const found = all.find((one) => one.name === wanted || one.id === wanted);
     if (!found) return refused("not_found", `There is no eval named "${wanted}".`);
+    if (isMcpTarget(currentVersion(found).target)) {
+      return refused(
+        "wrong_sandbox",
+        `The eval "${found.name}" runs an MCP server, not a sandbox. Start a run of that eval.`,
+      );
+    }
     if (!ofSandbox(found)) {
       const other = currentVersion(found).sandboxName;
       return refused(

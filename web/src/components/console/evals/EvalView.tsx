@@ -219,7 +219,7 @@ function RunsTable({
       hiddenBelow: "lg",
       cell: (run) => (
         <span className="flex flex-col">
-          <span className="truncate text-fg">{run.runtime.sandboxName}</span>
+          <span className="truncate text-fg">{run.runtime.sandboxName ?? "MCP server"}</span>
           <code className="font-mono text-xs text-fg-subtle">
             {run.runtime.commit || run.runtime.versionId.slice(0, 8)}
           </code>

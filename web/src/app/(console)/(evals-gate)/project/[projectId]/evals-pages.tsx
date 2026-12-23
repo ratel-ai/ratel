@@ -114,9 +114,11 @@ export async function runPage(
     loadRunPage(project.id, evalId, runId, { against: against ?? undefined }),
   );
   if (!loaded) notFound();
-  const playground = loaded.comparison
-    ? playgroundHref(project.id, loaded.run.sandboxName, loaded.run)
-    : null;
+  // A run of an MCP server has no playground: its trials run no agent of the project.
+  const playground =
+    loaded.comparison && loaded.run.sandboxName !== null
+      ? playgroundHref(project.id, loaded.run.sandboxName, loaded.run)
+      : null;
   return (
     <RunView
       model={loaded.model}

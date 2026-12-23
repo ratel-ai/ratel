@@ -8,6 +8,7 @@ import {
   type EvalVersion,
   sameContent,
 } from "../domain/eval";
+import { SANDBOX_TARGET, targetColumns, targetOf } from "../domain/target";
 import type { EvalStore } from "../ports/eval-store";
 import { evalDatasets, evalDefinitions, evalDefinitionVersions } from "../schema";
 
@@ -113,6 +114,8 @@ export function createDrizzleEvalStore(db: Db): EvalStore {
                 ? newest.sandboxVersionId
                 : content.sandboxVersionId,
             matrix: content.matrix ?? newest.matrix,
+            // An eval keeps its target: its rows and its history are of that target.
+            target: targetOf(newest),
           };
           if (!sameContent(storable({ ...kept, datasetId }), toVersion(newest))) {
             await tx.insert(evalDefinitionVersions).values({
@@ -177,10 +180,27 @@ async function withVersions(db: Pick<Db, "select">, row: EvalRow): Promise<EvalD
 }
 
 function columns(
-  { sandboxName, sandboxVersionId, matrix, params, trials, scorers }: EvalContent,
+  {
+    target = SANDBOX_TARGET,
+    sandboxName,
+    sandboxVersionId,
+    matrix,
+    params,
+    trials,
+    scorers,
+  }: EvalContent,
   datasetId: string,
 ) {
-  return storable({ datasetId, sandboxName, sandboxVersionId, matrix, params, trials, scorers });
+  return storable({
+    ...targetColumns(target),
+    datasetId,
+    sandboxName,
+    sandboxVersionId,
+    matrix,
+    params,
+    trials,
+    scorers,
+  });
 }
 
 function toEval(row: EvalRow, versions: VersionRow[]): EvalDefinition {
@@ -196,6 +216,7 @@ function toVersion(row: VersionRow): EvalVersion {
     evalId,
     number,
     datasetId,
+    target: targetOf(row),
     sandboxName,
     sandboxVersionId,
     matrix,

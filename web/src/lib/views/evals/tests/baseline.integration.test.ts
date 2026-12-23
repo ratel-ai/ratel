@@ -91,6 +91,7 @@ async function setup() {
         datasetId: null,
         variants: [],
         changes: {},
+        target: { kind: "sandbox" },
         sandboxVersionId: crypto.randomUUID(),
         sandboxName: "support-demo",
         name: null,
