@@ -191,6 +191,10 @@ export const traceTurnSteps = pgTable(
     index("trace_turn_steps_project_target_idx").on(t.projectId, t.targetType, t.targetId),
     // The turns a trace's events are steps of: the tasks of a trace in RQL (migration 0065).
     index("trace_turn_steps_project_event_idx").on(t.projectId, t.traceEventId),
+    // The tools each topic's turns ran (`lib/views/fixes/topics.ts`), read from the index alone.
+    index("trace_turn_steps_tool_calls_idx")
+      .on(t.projectId, t.turnId, t.targetId)
+      .where(sql`${t.kind} = 'invoke' and ${t.targetType} = 'tool' and ${t.targetId} is not null`),
   ],
 );
 
