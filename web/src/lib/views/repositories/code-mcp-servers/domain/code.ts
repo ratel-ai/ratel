@@ -80,7 +80,7 @@ export function nameBefore(skeleton: string, at: number): { name: string; start:
 function skeletonBuilder(): Lexed & {
   code(char: string): void;
   string(quote: string, content: string): void;
-  /** The last character that is no space. */
+  /** The last character that is no space; both of `++` and `--`. */
   last(): string;
   /** The word that ends the skeleton, spaces after it left out. */
   lastWord(): string;
@@ -111,8 +111,8 @@ function skeletonBuilder(): Lexed & {
       }
       const wordChar = /[\w$]/.test(char);
       if (space || !wordChar) word = "";
+      last = (char === "+" || char === "-") && last === char && !space ? char + char : char;
       flush();
-      last = char;
       if (wordChar) {
         if (word.length >= MAX_WORD) return;
         word += char;
@@ -190,7 +190,24 @@ function stringEnd(text: string, from: number, quote: string): number {
   return text.length;
 }
 
-/** Where a template ends: `${…}` can hold strings and more templates. */
+/**
+ * In the code of a template, the last character of the comment or regular expression that a slash
+ * opens; the slash itself when it divides.
+ */
+function slashEnd(text: string, at: number): number {
+  if (text[at + 1] === "/") return lineEnd(text, at) - 1;
+  if (text[at + 1] === "*") {
+    const end = text.indexOf("*/", at + 2);
+    return end < 0 ? text.length : end + 1;
+  }
+  const before = text.slice(Math.max(0, at - 50), at).trimEnd();
+  const last = /(\+\+|--)$/.exec(before)?.[1] ?? before.slice(-1);
+  if (!opensRegex(last, /[\w$]*$/.exec(before)?.[0] ?? "")) return at;
+  const end = regexEnd(text, at + 1);
+  return end < 0 ? at : end;
+}
+
+/** Where a template ends: `${…}` can hold strings, regular expressions and more templates. */
 function templateEnd(text: string, from: number): number {
   /** What is open, innermost last: a template, or the braces of a `${…}`. */
   const open: ("`" | "{")[] = ["`"];
@@ -205,7 +222,8 @@ function templateEnd(text: string, from: number): number {
         open.push("{");
         i++;
       }
-    } else if (char === "`") open.push("`");
+    } else if (char === "/") i = slashEnd(text, i);
+    else if (char === "`") open.push("`");
     else if (char === "{") open.push("{");
     else if (char === "}") open.pop();
     else if (char === '"' || char === "'") {

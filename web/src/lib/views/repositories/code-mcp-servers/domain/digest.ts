@@ -1,5 +1,5 @@
 import { getLogger } from "@/lib/platform/logger";
-import { cutText } from "@/lib/platform/storable";
+import { cutText, storable } from "@/lib/platform/storable";
 import { ownerOf, projectsOf, type TreeFile } from "../../code-agents/domain/candidates";
 import type { Language } from "../../code-agents/domain/frameworks";
 import { localImports } from "../../code-agents/domain/imports";
@@ -74,6 +74,7 @@ const TOOL_PARTS = [
   "run",
 ] as const;
 const MAX_CONSTANT = 128;
+const MAX_SERVER_BINDINGS = 30;
 const PACKAGE_NAME = /^[ \t]*name[ \t]*=[ \t]*["']([^"'\n]{1,200})["']/m;
 
 /** Reads the sources of a repository one by one, and keeps only their digests. */
@@ -166,6 +167,7 @@ function nameReader(
   constants: Readonly<Record<string, string>>,
 ): NameReader {
   let variables: Set<string> | null = null;
+  const imports = new Map(bindings.map((binding) => [binding.local, binding.exported]));
   return (at) => {
     const text = code.stringAt(at);
     if (text !== null) return { text };
@@ -174,8 +176,8 @@ function nameReader(
     variables ??= variablesOf(code);
     if (variables.has(word[1])) return null;
     if (Object.hasOwn(constants, word[1])) return { text: constants[word[1]] };
-    const imported = bindings.find((binding) => binding.local === word[1]);
-    return imported ? { imported: imported.exported } : null;
+    const imported = imports.get(word[1]);
+    return imported ? { imported } : null;
   };
 }
 
@@ -237,8 +239,9 @@ function serverOf(
 ): FileDigest["server"] {
   for (const rule of SERVER_RULES) {
     if (rule.language !== language) continue;
-    for (const binding of bindings) {
-      if (!rule.module.test(binding.module)) continue;
+    // Each one is a search of the file: a real file imports a few.
+    const candidates = bindings.filter(({ module }) => rule.module.test(module));
+    for (const binding of candidates.slice(0, MAX_SERVER_BINDINGS)) {
       const local =
         binding.exported === "*"
           ? rule.exports.map((name) => `${binding.local}.${name}`)
@@ -544,5 +547,5 @@ function packageNameOf(path: string, text: string): string | null {
     name = PACKAGE_NAME.exec(text)?.[1];
   }
   if (typeof name !== "string" || !name) return null;
-  return cutText(name.slice(name.lastIndexOf("/") + 1), MAX_NAME);
+  return cutText(storable(name.slice(name.lastIndexOf("/") + 1)), MAX_NAME);
 }

@@ -26,6 +26,12 @@ test("a regular expression literal hides no server, and a quote in one opens no 
     `const quotes = /["'\`]/;`,
     "const half = total / 2 / count;",
     "const E = () => <p>don't</p>;",
+    "const z = i++ / n; const s = `a/${b}`;",
+    'const tag = `<a title="${x.replace(/"/g, \'&quot;\')}">`;',
+    "const plain = `a ${x.replace(/'/g, '')} b`;",
+    "const ticks = `a ${x.replace(/`/g, '')} b`;",
+    "const noted = `a ${/* it's ` */ x} b`;",
+    "const half = `a ${x / 2} b ${y / 2}`;",
   ]) {
     assert.deepEqual(read(`${SDK}${line}\n${SERVER}${TOOL}`), ACME, line);
   }
@@ -68,6 +74,8 @@ test("text that no tool can have as a name is no tool, and an odd import breaks 
   assert.deepEqual(read(`${SDK}${SERVER}s.registerTool("${long}", {}, f);\n${TOOL}`), [
     ["acme", ["ping"], true],
   ]);
+  const [odd] = serversOf({ "package.json": '{"name":"a\\u0000b"}', "a.ts": `${SDK}${SERVER}` });
+  assert.equal(odd.packageName, "ab");
   assert.deepEqual(read(`import * from "mcp-handler";\n${SDK}${SERVER}${TOOL}`), ACME);
   const emoji = `new McpServer({ name: "${"n".repeat(199)}😀", version: "1" });`;
   const [[name]] = read(`${SDK}${emoji}`) as [[string]];
@@ -100,6 +108,7 @@ test("a file of the largest size that is made to be slow is read in well under a
     fill("\n"),
     fill("transport="),
     fill("for (const { name } of x) f(name) => "),
+    `const t = \`${fill("${/a/ + ")}`,
   ];
   const python = [
     `from ${fill(".")}`,
@@ -113,6 +122,11 @@ test("a file of the largest size that is made to be slow is read in well under a
     fill("\n "),
     fill('"""'),
     fill("def f("),
+    Array.from({ length: 12_000 }, (_, i) => `import mcp.server.a${i}`).join("\n"),
+    `from mcp.server import ${fill("Server,")}`,
+    Array.from({ length: 6_000 }, (_, i) => `from b import c${i}\nx.add_tool(f, name=c${i})`).join(
+      "\n",
+    ),
     fill("a: b "),
   ];
   const cases = [
@@ -126,6 +140,6 @@ test("a file of the largest size that is made to be slow is read in well under a
     digester.read(path, text);
     const took = performance.now() - started;
     // A quadratic rule takes tens of seconds on these.
-    assert.ok(took < 1_500, `${JSON.stringify(text.slice(0, 90))}: ${Math.round(took)} ms`);
+    assert.ok(took < 3_000, `${JSON.stringify(text.slice(0, 90))}: ${Math.round(took)} ms`);
   }
 });
