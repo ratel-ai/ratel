@@ -2,6 +2,7 @@ import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { listClosedTurnsPage, TURN_PAGE_SIZE } from "@/lib/ledger/closed-turns";
 import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import { loadTurnContents } from "@/lib/readings/trace-signals/hallucinations/content-queries";
 import {
   type AskDeps,
   askQuestions,
@@ -140,6 +141,7 @@ export function outcomeRunDeps(
     loadBasis: async (projectId, window) =>
       chooseRunBasis(await loadRunBasisCounts(projectId, window)),
     loadErrors: (projectId, eventIds) => loadErrorMessages(projectId, eventIds),
+    loadTurnContents: (projectId, turns) => loadTurnContents(projectId, turns),
     loadRunEndings: (projectId, traceIds) => loadRunEndings(projectId, traceIds),
     loadRunToolCalls: (projectId, traceIds) => loadRunToolCalls(projectId, traceIds),
     endingsSwitch: (projectId) => noAnswerCompletionEnabled(projectId),

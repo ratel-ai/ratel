@@ -5,6 +5,8 @@ import type { StepDraft } from "@/lib/ledger/types";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
+import type { TurnContent } from "@/lib/readings/trace-signals/hallucinations/content-rules";
+import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/content-steps";
 import type { OutcomeAsk, OutcomeVerdict } from "@/lib/readings/trace-signals/outcomes/ask";
 import {
   type EndingReader,
@@ -15,6 +17,7 @@ import {
 import { loopOfSteps } from "@/lib/readings/trace-signals/outcomes/endings/looped-out";
 import { createCauseTally, readError } from "@/lib/readings/trace-signals/outcomes/error-cause";
 import { sessionOutcome, turnResult } from "@/lib/readings/trace-signals/outcomes/fusion";
+import { referenceWasGiven } from "@/lib/readings/trace-signals/outcomes/given-reference";
 import {
   FAILURE_FOLLOWED,
   type FailureFollowed,
@@ -119,6 +122,11 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * The answer goes on the turn's row as `reply_reaction`, and the session and
  * task folds read it where the person's own reaction is missing.
  *
+ * A RECORD A TOOL GAVE. A call that did not find a record it was given by an
+ * earlier call of the session is the tools' fault, not a wrong reference
+ * (`given-reference.ts`): read after the walk, for those calls alone, where
+ * the project sends arguments and results. It changes a cause, never a result.
+ *
  * SILENT FAILURES. With `sessionIssues` on (`endingsSwitch`), the window's
  * turns are read for a silent failure after the walk, in one pass: the
  * OpenTelemetry runs' model calls are loaded once, so the window decides once
@@ -205,6 +213,11 @@ export interface OutcomeRunDeps {
     projectId: string,
     eventIds: readonly string[],
   ) => Promise<ReadonlyMap<string, string>>;
+  /** The calls of these turns with their arguments and results, by turn id, where content is captured. Absent: a cause is read from the error message alone. */
+  loadTurnContents?: (
+    projectId: string,
+    turns: ReadonlyArray<readonly [turnId: string, eventIds: readonly string[]]>,
+  ) => Promise<ReadonlyMap<string, TurnContent>>;
   /** The words of these searches, by event id; absent where they were not sent. Absent: none are read. */
   loadSearchQueries?: (
     projectId: string,
@@ -411,6 +424,8 @@ export async function recordOutcomes(
   const stepEvents = new Map<string, string[]>();
   // Each turn with its OpenTelemetry run (`otlp:<trace id>`), for the silent-failure readers. Ids only.
   const endingTurns: EndingTurn[] = [];
+  // The turns with a call that did not find a record: whose fault it was is read after the walk.
+  const notFound: NotFoundTurn[] = [];
 
   const readPage = async (turns: readonly SignalTurn[]) => {
     const events = turns.flatMap((turn) => failedCalls(turn.steps).map(errorEventOf));
@@ -426,8 +441,11 @@ export async function recordOutcomes(
         tally.add(reading);
         causeAt.set(step.ordinal, reading.cause);
       }
-      const row = turnOutcomeRow(turn, readTurnOutcome(turn.steps, context), causeAt);
+      const outcome = readTurnOutcome(turn.steps, context);
+      const row = turnOutcomeRow(turn, outcome, causeAt);
       rows.push(row);
+      if (deps.loadTurnContents && [...causeAt.values()].includes("wrong_reference"))
+        notFound.push({ turn, causeAt, row, reread: () => turnOutcomeRow(turn, outcome, causeAt) });
       endingTurns.push({
         turnId: turn.id,
         sessionId: turn.sessionId,
@@ -439,7 +457,7 @@ export async function recordOutcomes(
           step.outcome === "ok" ? [node] : [],
         ),
       });
-      if (deps.loadReplyTexts)
+      if (deps.loadReplyTexts || deps.loadTurnContents)
         stepEvents.set(
           turn.id,
           turn.steps.slice(0, 3).map((step) => step.traceEventId),
@@ -465,6 +483,17 @@ export async function recordOutcomes(
         if (read.length > 0) await readPage(read);
       },
     );
+  }
+
+  for (const { row, reread, given } of await givenReferences(
+    projectId,
+    notFound,
+    trust.sessions ? rows : [],
+    stepEvents,
+    deps,
+  )) {
+    tally.move("wrong_reference", "tool_fault", given);
+    Object.assign(row, reread());
   }
 
   const at = deps.now();
@@ -662,6 +691,67 @@ export async function recordOutcomes(
       ...(questionsOff ? { questionsOff } : {}),
     },
   };
+}
+
+/** A turn with a call that did not find a record, and its row built again from its causes. */
+interface NotFoundTurn {
+  turn: SignalTurn;
+  causeAt: Map<number, OutcomeCause>;
+  row: TurnOutcomeRowDraft;
+  reread: () => TurnOutcomeRowDraft;
+}
+
+/**
+ * The turns whose missing record an earlier call of the session had given the
+ * agent (`given-reference.ts`), with how many such calls each has; their
+ * `causeAt` says `tool_fault` for them. The session's earlier turns come from
+ * `rows` (empty where a session is not one person's: then only the turn's own
+ * calls count). Empty when content is not captured or could not be read: the
+ * causes then stay the message's own. Never throws. PRIVACY: arguments and
+ * results are read in memory and dropped.
+ */
+async function givenReferences(
+  projectId: string,
+  notFound: readonly NotFoundTurn[],
+  rows: readonly TurnOutcomeRowDraft[],
+  stepEvents: ReadonlyMap<string, readonly string[]>,
+  deps: Pick<OutcomeRunDeps, "loadTurnContents">,
+): Promise<Array<NotFoundTurn & { given: number }>> {
+  if (!deps.loadTurnContents || notFound.length === 0) return [];
+  const sessions = new Set(notFound.map(({ turn }) => turn.sessionId));
+  const before = rows
+    .filter((row) => sessions.has(row.sessionId))
+    .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+  const ids = new Set([...before, ...notFound.map(({ row }) => row)].map((row) => row.turnId));
+  let contents: ReadonlyMap<string, TurnContent>;
+  try {
+    contents = await deps.loadTurnContents(
+      projectId,
+      [...ids].map((id) => [id, stepEvents.get(id) ?? []] as const),
+    );
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "outcome call contents failed");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_contents" });
+    return [];
+  }
+  return notFound.flatMap((one) => {
+    const { turn, causeAt } = one;
+    const content = contents.get(turn.id);
+    if (!content) return [];
+    const earlier = before
+      .filter((row) => row.sessionId === turn.sessionId && row.startedAt < turn.startedAt)
+      .flatMap((row) => contents.get(row.turnId)?.calls ?? []);
+    let given = 0;
+    for (const [ordinal, cause] of causeAt) {
+      const index = cause === "wrong_reference" ? callOfStep(turn.steps, content, ordinal) : null;
+      if (index === null) continue;
+      if (!referenceWasGiven(content.calls[index]!, [...earlier, ...content.calls.slice(0, index)]))
+        continue;
+      causeAt.set(ordinal, "tool_fault");
+      given += 1;
+    }
+    return given > 0 ? [{ ...one, given }] : [];
+  });
 }
 
 /**

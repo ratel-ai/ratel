@@ -193,6 +193,7 @@ export function outcomeTestDeps(
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
     loadBasis: async (p, w) => chooseRunBasis(await loadRunBasisCounts(p, w, db)),
     loadErrors: (p, ids) => loadErrorMessages(p, ids),
+    loadTurnContents: (p, turns) => loadTurnContents(p, turns, db),
     loadSearchQueries: (p, ids) => loadSearchQueries(p, ids),
     loadLastCalls: (p, ids) => loadLastCalls(p, ids, db),
     replaceTurnRows: (p, range, rows, at) => replaceTurnOutcomes(p, range, rows, at, db),

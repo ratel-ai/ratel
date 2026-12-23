@@ -447,3 +447,51 @@ test("an apology for the reply's own failed call says nothing of the turn before
     "corrects",
   );
 });
+
+// ---- A record an earlier turn's tool gave --------------------------
+
+test("a record listed on an earlier turn and then not found is a tool fault; without content the cause stays", async () => {
+  const first = fresh({ session: "chat" }).invoke("list_tickets");
+  const second = fresh({ after: first, gapMs: 3_600_000 }).invoke("get_ticket").error("get_ticket");
+  const turns = signalTurns([first, second]);
+  const errors = messages(turns, { get_ticket: "404 Not Found: no T-104" });
+  const [listing, lookup] = turns.map((turn) => turn.id);
+  const contents = new Map([
+    [
+      listing!,
+      {
+        ask: "",
+        asks: [],
+        reply: null,
+        calls: [{ name: "list_tickets", args: {}, result: '{"tickets":[{"number":"T-104"}]}' }],
+      },
+    ],
+    [
+      lookup!,
+      {
+        ask: "",
+        asks: [],
+        reply: null,
+        calls: [{ name: "get_ticket", args: { number: "T-104" }, result: null }],
+      },
+    ],
+  ]);
+  const read = async (over: Partial<OutcomeRunDeps> & { basis?: Partial<RunBasis> }) => {
+    const { store, run } = harness(turns, { errors, ...over });
+    const { stored } = await run();
+    const row = store.turnRows.get(lookup!)!;
+    return [row.cause, row.failures[0]?.cause, stored.causes.tool_fault, stored.fusion.results];
+  };
+  const results = { completed: 1, completed_wrong: 0, failed: 1, refused: 0 };
+  const loadTurnContents = async () => contents;
+  assert.deepEqual(await read({ loadTurnContents }), ["tool_fault", "tool_fault", 1, results]);
+  const blamed = ["wrong_reference", "wrong_reference", 0, results];
+  assert.deepEqual(await read({}), blamed);
+  assert.deepEqual(await read({ loadTurnContents: async () => new Map() }), blamed);
+  assert.deepEqual(
+    await read({ loadTurnContents: async () => Promise.reject(new Error("read timed out")) }),
+    blamed,
+  );
+  // Sessions that mix people: another turn's listing was not given to this agent run.
+  assert.deepEqual(await read({ loadTurnContents, basis: { mixed: true } }), blamed);
+});
