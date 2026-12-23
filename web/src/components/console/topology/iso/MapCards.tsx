@@ -38,11 +38,11 @@ export function SystemCard({
         </span>
       </p>
       {system.folded ? (
-        <p className="mt-1 break-words text-fg-subtle">
+        <p className="iso-sentence mt-1 break-words text-fg-subtle">
           {system.folded.map((node) => node.name).join(", ")}
         </p>
       ) : null}
-      {reason ? <p className="mt-1 text-pretty text-fg-subtle">{reason}</p> : null}
+      {reason ? <p className="iso-sentence mt-1 text-pretty text-fg-subtle">{reason}</p> : null}
       {facts.length > 0 ? (
         <dl className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2">
           {facts.map((fact) => (

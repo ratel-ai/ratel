@@ -108,75 +108,82 @@ export function IsoCanvas({
   const line = card === null ? undefined : map.line(card);
 
   return (
-    <div
-      ref={root}
-      {...pointer}
-      className={cn(
-        "iso-map relative h-[40rem] shrink-0 select-none overflow-clip bg-app lg:h-auto lg:min-h-0 lg:flex-1",
-        dragging ? "cursor-grabbing" : focus ? "cursor-pointer" : "cursor-grab",
-      )}
-      style={{ touchAction: "pan-y" }}
-      data-iso-map={flat ? "flat" : "iso"}
-      data-ready={layout ? "" : undefined}
-    >
-      <svg aria-hidden className="iso-layer">
-        <defs>
-          <pattern
-            id={`${gradients}-grid`}
-            width={GRID.step}
-            height={GRID.step}
-            patternUnits="userSpaceOnUse"
-          >
-            <circle className="iso-grid" cx={GRID.step / 2} cy={GRID.step / 2} r={GRID.radius} />
-          </pattern>
-        </defs>
-        <rect
-          data-grid=""
-          x={-GRID.far}
-          y={-GRID.far}
-          width={2 * GRID.far}
-          height={2 * GRID.far}
-          opacity={0}
-          fill={`url(#${gradients}-grid)`}
-        />
-      </svg>
-      <div className="iso-layer iso-fade" />
-      <svg aria-hidden className="iso-layer" data-drawing="">
-        {layout ? <IsoDrawing map={layout.map} parts={layout.side.parts} id={gradients} /> : null}
-      </svg>
-      <svg aria-hidden className="iso-layer iso-dots" data-dots="" />
-      <div ref={names} className="iso-layer">
-        {order.map((system) => (
-          <Fragment key={system.id}>
-            <Name system={system} open={picked === system.id} engine={engine} onFocus={setFocus} />
-            {card === system.id ? (
-              <SystemCard
-                system={system}
-                link={picked === system.id ? links[system.id] : undefined}
-                kept={picked === system.id}
-              />
-            ) : null}
-          </Fragment>
-        ))}
-        {line ? (
-          <LineCard
-            line={line}
-            from={map.system(line.from)?.name ?? ""}
-            to={map.system(line.to)?.name ?? ""}
+    <div className="iso-frame relative flex flex-col lg:min-h-0 lg:flex-1">
+      <div
+        ref={root}
+        {...pointer}
+        className={cn(
+          "iso-map relative h-[40rem] shrink-0 select-none overflow-clip bg-app lg:h-auto lg:min-h-0 lg:flex-1",
+          dragging ? "cursor-grabbing" : focus ? "cursor-pointer" : "cursor-grab",
+        )}
+        style={{ touchAction: "pan-y" }}
+        data-iso-map={flat ? "flat" : "iso"}
+        data-ready={layout ? "" : undefined}
+      >
+        <svg aria-hidden className="iso-layer">
+          <defs>
+            <pattern
+              id={`${gradients}-grid`}
+              width={GRID.step}
+              height={GRID.step}
+              patternUnits="userSpaceOnUse"
+            >
+              <circle className="iso-grid" cx={GRID.step / 2} cy={GRID.step / 2} r={GRID.radius} />
+            </pattern>
+          </defs>
+          <rect
+            data-grid=""
+            x={-GRID.far}
+            y={-GRID.far}
+            width={2 * GRID.far}
+            height={2 * GRID.far}
+            opacity={0}
+            fill={`url(#${gradients}-grid)`}
           />
-        ) : null}
+        </svg>
+        <div className="iso-layer iso-fade" />
+        <svg aria-hidden className="iso-layer" data-drawing="">
+          {layout ? <IsoDrawing map={layout.map} parts={layout.side.parts} id={gradients} /> : null}
+        </svg>
+        <svg aria-hidden className="iso-layer iso-dots" data-dots="" />
+        <div ref={names} className="iso-layer">
+          {order.map((system) => (
+            <Fragment key={system.id}>
+              <Name
+                system={system}
+                open={picked === system.id}
+                engine={engine}
+                onFocus={setFocus}
+              />
+              {card === system.id ? (
+                <SystemCard
+                  system={system}
+                  link={picked === system.id ? links[system.id] : undefined}
+                  kept={picked === system.id}
+                />
+              ) : null}
+            </Fragment>
+          ))}
+          {line ? (
+            <LineCard
+              line={line}
+              from={map.system(line.from)?.name ?? ""}
+              to={map.system(line.to)?.name ?? ""}
+            />
+          ) : null}
+        </div>
+        <div className="iso-layer iso-edge" />
+        <IsoControls
+          query={query}
+          matches={matches.length}
+          onQuery={setQuery}
+          onFind={() => matches[0] && show(matches[0].id)}
+          flat={flat}
+          onZoom={(direction) => engine.current?.zoomStep(direction)}
+          onFit={() => engine.current?.fit()}
+          onTurn={() => setFlat(!flat)}
+        />
       </div>
-      <div className="iso-layer iso-edge" />
-      <IsoControls
-        query={query}
-        matches={matches.length}
-        onQuery={setQuery}
-        onFind={() => matches[0] && show(matches[0].id)}
-        flat={flat}
-        onZoom={(direction) => engine.current?.zoomStep(direction)}
-        onFit={() => engine.current?.fit()}
-        onTurn={() => setFlat(!flat)}
-      />
       <IsoLegend systems={map.systems} />
     </div>
   );

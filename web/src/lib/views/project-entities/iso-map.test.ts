@@ -45,14 +45,14 @@ const GRAPH: Topology = {
       p95Ms: 14_200,
       evals: { correct: 0.88, cases: 35 },
     }),
-    node("workflow:nightly", "workflow", "draft_fix", 25, {
+    node("workflow:nightly", "workflow", "note_writer", 25, {
       repo: "acme/app",
       errorRate: 0.16,
       failing: true,
       unhealthy: true,
       p95Ms: 41_700,
     }),
-    node("mcp:board", "mcp", "Ratel MCP", 1311, { repo: "acme/app", p95Ms: 320 }),
+    node("mcp:board", "mcp", "Orders MCP", 1311, { repo: "acme/app", p95Ms: 320 }),
     node("llm:anthropic", "llm", "Anthropic API", 415, { costUsd: 31.6 }),
     node("client:codex", "client", "codex-mcp-client", 84),
   ],
@@ -81,8 +81,8 @@ test("the names say what each system does, and the list says all of it, in desig
   assert.deepEqual(names, [
     "codex-mcp-client, 84 calls",
     "Project agent, 1,270 runs",
-    "Ratel MCP, 1,311 calls",
-    "draft_fix, 16% failed, needs a look",
+    "Orders MCP, 1,311 calls",
+    "note_writer, 16% failed, needs a look",
     "Anthropic API, 415 calls",
   ]);
   const html = map(GRAPH);
@@ -92,8 +92,8 @@ test("the names say what each system does, and the list says all of it, in desig
     "Agent Workflow MCP server LLM provider MCP client Needs a look More calls",
     "Not drawn: 3 agents and 1 LLM provider with less traffic.",
     "Agent Project agent: 1,270 runs, 2.1% with an error",
-    "Project agent calls Ratel MCP: 825 calls, 3 errors",
-    "codex-mcp-client calls Ratel MCP: 84 calls, 0 errors",
+    "Project agent calls Orders MCP: 825 calls, 3 errors",
+    "codex-mcp-client calls Orders MCP: 84 calls, 0 errors",
   ])
     assert.ok(text.includes(words), words);
   assert.ok(html.includes('placeholder="Find a system"'), "the search box");
@@ -108,7 +108,7 @@ test("the open card has the facts, the reason and the link; a card under the poi
     render(createElement(SystemCard, { system, link: kept ? link : undefined, kept }));
   assert.equal(
     visibleText(card(true)).trim(),
-    "draft_fix 25 runs 16% of 25 runs failed. The line is 5%. Failures 16% Cost – p95 time 41.7s Evals – Open agent",
+    "note_writer 25 runs 16% of 25 runs failed. The line is 5%. Failures 16% Cost – p95 time 41.7s Evals – Open agent",
   );
   assert.ok(!card(false).includes("href="));
 });

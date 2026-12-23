@@ -149,45 +149,46 @@ test("the quiet systems of a large plate fold, and a full plate keeps the busies
 });
 
 test("the second row says why a system needs a look, and the third has the other facts", () => {
-  const failing = node("agent:a", 43, { errorRate: 0.14, p95Ms: 9_600, costUsd: 5.5 });
-  const slow = node("agent:b", 1240, { errorRate: 0.051, p95Ms: 51_200 });
-  const wrong = node("agent:c", 128, { evals: { correct: 0.7, cases: 20 } });
-  const fine = node("agent:d", 1, { costUsd: 112.78, p95Ms: 12_500 });
-  const client = node("client:e", 84);
+  const failing = node("agent:a", 62, { errorRate: 0.16, p95Ms: 8_700, costUsd: 3.4 });
+  const slow = node("agent:b", 7310, { errorRate: 0.037, p95Ms: 42_600 });
+  const wrong = node("agent:c", 215, { evals: { correct: 0.72, cases: 25 } });
+  const fine = node("agent:d", 1, { costUsd: 64.35, p95Ms: 11_900 });
+  const client = node("client:e", 96);
   const map = systemsMap(graphOf([failing, slow, wrong, fine, client]));
   const says = (id: string) => {
     const system = map.system(id)!;
     return [valueText(system), factsText(system), reasonSentence(system)];
   };
   assert.deepEqual(says("agent:a"), [
-    "14% failed",
-    "43 runs · $5.50 · 9.6s",
-    "14% of 43 runs failed. The line is 5%.",
+    "16% failed",
+    "62 runs · $3.40 · 8.7s",
+    "16% of 62 runs failed. The line is 5%.",
   ]);
   assert.deepEqual(says("agent:b"), [
-    "51.2s",
-    "1,240 runs · 5.1% failed",
-    "The slowest 5% take 51.2s or more. The line is 30s.",
+    "42.6s",
+    "7,310 runs · 3.7% failed",
+    "The slowest 5% take 42.6s or more. The line is 30s.",
   ]);
   assert.deepEqual(says("agent:c"), [
-    "70% of evals pass",
-    "128 runs · 0% failed",
-    "70% of 20 evals pass. The line is 75%.",
+    "72% of evals pass",
+    "215 runs · 0% failed",
+    "72% of 25 evals pass. The line is 75%.",
   ]);
-  assert.deepEqual(says("agent:d"), ["1 run", "$112.78 · 12.5s · 0% failed", null]);
-  assert.deepEqual(says("client:e"), ["84 calls", "", null]);
-  assert.equal(accessibleName(map.system("agent:a")!), "a, 14% failed, needs a look");
+  assert.deepEqual(says("agent:d"), ["1 run", "$64.35 · 11.9s · 0% failed", null]);
+  assert.deepEqual(says("client:e"), ["96 calls", "", null]);
+  assert.equal(accessibleName(map.system("agent:a")!), "a, 16% failed, needs a look");
   assert.deepEqual(
-    cardFacts(map.system("agent:c")!).map(({ text, tone }) => `${text} ${tone}`),
-    ["0% plain", "– none", "– none", "70% · 20 cases look"],
+    cardFacts(map.system("agent:c")!).map(({ label, text, tone }) => `${label}: ${text} ${tone}`),
+    ["Failures: 0% plain", "Cost: – none", "p95 time: – none", "25 evals: 72% look"],
   );
+  assert.equal(cardFacts(map.system("agent:d")!).at(-1)?.label, "Evals");
 });
 
 test("find looks inside +N more, and a line says its calls or its handoffs", () => {
   const names = Array.from({ length: 6 }, (_, at) => node(`agent:busy${at}`, 1000, app));
   const graph = graphOf(
     [...names, node("agent:tiny_one", 2, app), node("agent:tiny_two", 1, app), node("mcp:x", 9)],
-    [edge("agent:busy0", "mcp:x", 1), edge("agent:busy0", "agent:busy1", 128)],
+    [edge("agent:busy0", "mcp:x", 1), edge("agent:busy0", "agent:busy1", 75)],
   );
   const map = systemsMap(graph);
   assert.deepEqual(
@@ -195,7 +196,7 @@ test("find looks inside +N more, and a line says its calls or its handoffs", () 
     ["+2 more"],
   );
   assert.deepEqual(matchingSystems(map, "  "), []);
-  assert.deepEqual(map.lines.map(lineText), ["128 handoffs", "1 call, 0 errors"]);
+  assert.deepEqual(map.lines.map(lineText), ["75 handoffs", "1 call, 0 errors"]);
   assert.deepEqual([...map.path("agent:busy1")].sort(), [
     "agent:busy0",
     "agent:busy0>agent:busy1",

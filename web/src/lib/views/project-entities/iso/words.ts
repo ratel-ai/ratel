@@ -70,9 +70,8 @@ export function cardFacts(system: MapSystem): CardFact[] {
     fact("Cost", costUsd === null ? null : formatMoney(costUsd)),
     fact("p95 time", p95Ms === null ? null : msText(p95Ms), p95Tone(p95Ms) === "failing"),
     fact(
-      "Evals",
-      evals &&
-        `${formatPercent(evals.correct)} · ${formatInteger(evals.cases)} case${evals.cases === 1 ? "" : "s"}`,
+      evals ? counted(evals.cases, "eval") : "Evals",
+      evals && formatPercent(evals.correct),
       evalTone(evals) === "failing",
     ),
   ];

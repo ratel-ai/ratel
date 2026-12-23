@@ -43,7 +43,7 @@ export function useMapLayout({
     find();
     const observer = new ResizeObserver(find);
     observer.observe(widget);
-    for (const control of widget.querySelectorAll("[data-control]")) observer.observe(control);
+    for (const control of controlsOf(widget)) observer.observe(control);
     // The words are wider or narrower in the font of the page.
     let gone = false;
     if (document.fonts.status !== "loaded")
@@ -87,12 +87,16 @@ function wordsIn(names: HTMLElement): Words {
   return words;
 }
 
-/** The controls, with the space around them. One in a corner takes the full corner. */
+/** The legend is a control too, and stands next to the map in its frame. */
+const controlsOf = (widget: HTMLElement) =>
+  widget.parentElement?.querySelectorAll<HTMLElement>("[data-control]") ?? [];
+
+/** The controls on the map, with the space around them. One in a corner takes the full corner. */
 function controlsIn(widget: HTMLElement): Box[] {
   const outer = widget.getBoundingClientRect();
-  return [...widget.querySelectorAll("[data-control]")].flatMap((control) => {
+  return [...controlsOf(widget)].flatMap((control) => {
     const { left, top, right, bottom, width, height } = control.getBoundingClientRect();
-    if (width === 0 || height === 0) return [];
+    if (width === 0 || height === 0 || top >= outer.bottom) return [];
     const [x, y] = [left - outer.left, top - outer.top];
     const start = { x: x < AROUND * 2 ? 0 : x - AROUND, y: y < AROUND * 2 ? 0 : y - AROUND };
     const end = { x: right - outer.left + AROUND, y: bottom - outer.top + AROUND };

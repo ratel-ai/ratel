@@ -4,7 +4,7 @@
  * the values below. The animation loop writes `--lit` (1 on the path of the focus, less behind it),
  * `--plate-lit` (the same for the plate under a thing) and `--strong` (a line on the path).
  */
-.iso-map {
+.iso-frame {
   --iso-grid: color-mix(in oklab, var(--ds-app) 46%, var(--ds-selected));
   --iso-plate: color-mix(in oklab, var(--ds-app) 70%, var(--ds-selected));
   --iso-plate-left: color-mix(in oklab, var(--ds-app) 90%, var(--ds-mark-faint));
@@ -28,9 +28,18 @@
   --iso-dot-path: color-mix(in oklab, var(--ds-fg) 18%, var(--ds-mark));
   --iso-shadow: 0.5;
   --iso-edge: 20px;
+  container: iso-frame / inline-size;
+}
+/* From this width a widget has a height of its own. Below it, the height comes from the map. */
+@media (min-width: 64rem) {
+  .iso-frame {
+    container-type: size;
+  }
+}
+.iso-map {
   container: iso-map / size;
 }
-[data-theme="light"] .iso-map {
+[data-theme="light"] .iso-frame {
   --iso-grid: color-mix(in oklab, var(--ds-app) 36%, var(--ds-mark-track));
   --iso-plate: color-mix(in oklab, var(--ds-app) 56%, var(--ds-raised));
   --iso-plate-left: color-mix(in oklab, var(--ds-app) 52%, var(--ds-mark-track));
@@ -304,13 +313,16 @@
   .iso-range {
     display: none;
   }
+}
+/* A narrow map has no free corner for the legend, so it stands below the map. */
+@container iso-frame (width < 760px) {
   .iso-legend {
-    right: 16px;
-    left: 16px;
+    position: static;
+    padding: 12px 16px 4px;
   }
 }
 /* A low widget has no room for a legend. In a very low one, the zoom buttons stand in a row. */
-@container iso-map (height < 340px) {
+@container iso-frame (height < 340px) {
   .iso-legend {
     display: none;
   }
@@ -323,7 +335,7 @@
     flex-direction: row;
   }
 }
-@container iso-map (width < 480px) and (height < 440px) {
+@container iso-frame (width < 480px) and (height < 440px) {
   .iso-legend {
     display: none;
   }
@@ -336,8 +348,12 @@
   left: 0;
   z-index: 6;
   width: max-content;
-  max-width: min(284px, calc(100% - 24px));
+  /* Four facts with long figures need the full width. The sentences stay narrower. */
+  max-width: min(320px, calc(100% - 24px));
   pointer-events: none;
+}
+.iso-sentence {
+  max-width: 252px;
 }
 .iso-card[data-kept] {
   pointer-events: auto;
