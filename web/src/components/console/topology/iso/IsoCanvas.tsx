@@ -73,6 +73,21 @@ export function IsoCanvas({
   useEffect(() => engine.current?.turnTo(flat ? 1 : 0), [engine, flat]);
   const { dragging, ...pointer } = useMapPointer({ root, engine, setFocus, setPicked });
 
+  // On the document: a press on a block leaves the focus of the keyboard outside the map.
+  useEffect(() => {
+    if (card === null) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      const name = names.current?.querySelector<HTMLElement>(`[data-name="${CSS.escape(card)}"]`);
+      if (name?.nextElementSibling?.contains(document.activeElement)) name.focus();
+      setPicked(null);
+      setFocus(null);
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [card]);
+
   // A new graph can leave out the system whose card is open.
   useEffect(() => {
     if (picked !== null && !map.system(picked)) setPicked(null);
@@ -93,20 +108,9 @@ export function IsoCanvas({
   const line = card === null ? undefined : map.line(card);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the names on the map are buttons, and the zoom buttons do what the pointer does.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a key on a name makes a click.
     <div
       ref={root}
       {...pointer}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || card === null) return;
-        event.stopPropagation();
-        event.preventDefault();
-        const name = names.current?.querySelector<HTMLElement>(`[data-name="${CSS.escape(card)}"]`);
-        if (name?.nextElementSibling?.contains(document.activeElement)) name.focus();
-        setPicked(null);
-        setFocus(null);
-      }}
       className={cn(
         "iso-map relative h-[40rem] shrink-0 select-none overflow-clip bg-app lg:h-auto lg:min-h-0 lg:flex-1",
         dragging ? "cursor-grabbing" : focus ? "cursor-pointer" : "cursor-grab",
