@@ -109,8 +109,18 @@ export async function loadLinkCandidates(
   maxRows: number = MAX_LINK_ROWS,
   traceIds: readonly string[] = [],
 ): Promise<LinkCandidate[]> {
+  return (await readLinkCandidates(projectId, turns, maxRows, traceIds)).calls;
+}
+
+/** {@link loadLinkCandidates}, saying whether the read was cut at `maxRows` (calls past the cut are missing). */
+export async function readLinkCandidates(
+  projectId: string,
+  turns: readonly LinkSpanTurn[],
+  maxRows: number = MAX_LINK_ROWS,
+  traceIds: readonly string[] = [],
+): Promise<{ calls: LinkCandidate[]; truncated: boolean }> {
   const span = linkSpanOf(turns);
-  if (!span) return [];
+  if (!span) return { calls: [], truncated: false };
   const bySession = await readScope(
     projectId,
     span,
@@ -134,7 +144,7 @@ export async function loadLinkCandidates(
       { project_id: projectId, max_rows: maxRows },
       "linked model calls truncated for trace signals",
     );
-  return out;
+  return { calls: out, truncated };
 }
 
 const ID_CHUNK = 500;

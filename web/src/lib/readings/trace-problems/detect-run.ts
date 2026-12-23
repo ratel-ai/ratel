@@ -470,53 +470,111 @@ const CUT = {
 /** The single subject of the kind: one issue a project. */
 export const TIME_LIMIT_SUBJECT = "runs";
 
+/** One run as the time-limit rule reads it. */
+export interface LimitRun {
+  traceId: string;
+  /** Epoch ms the run started. */
+  at: number;
+  durationMs: number;
+  /** A span of the run ended with an error status. */
+  failed: boolean;
+  /** When the run last did something ({@link lastActivityAt}); null when none of its calls is known. */
+  lastActiveAt: number | null;
+  /** Its last model call gave no answer the traces can read: there is none, its output count is unknown, or it sent none. */
+  unanswered: boolean;
+}
+
+/** What the time-limit rule found over a window's runs. */
+export interface TimeLimitCuts {
+  /** The limit: the lowest end of the densest cluster of long runs. */
+  ceiling: number;
+  medianRunMs: number;
+  /** Runs that ended at the ceiling. */
+  atCeiling: number;
+  /** Of them, the ones that sat idle at their end: closed, not cut. */
+  idle: number;
+  /** Runs longer than the ceiling. */
+  longer: number;
+  /** The runs a time limit cut: at the ceiling, still working, and failed or unanswered. */
+  cut: LimitRun[];
+}
+
 /**
  * Runs cut at a time limit: run lengths gather at one ceiling, far over the
  * usual run, few runs pass it, and the runs there still worked at their end and
  * failed or ended without an answer the traces can read. Runs at the ceiling
- * that sat idle were closed, not cut: counted apart. No fix: no run passes the
- * limit, so the traces can't show what a longer one would do.
+ * that sat idle were closed, not cut. A window rule: the window's run lengths
+ * are the baseline, so too few runs read nothing. Agent health's
+ * `time_limit_cut` ({@link detectTimeLimitCut}) and task completion's
+ * `time_limit_cut` (`outcomes/endings/time-limit-cut.ts`) both read the cut
+ * runs from here. Null when the window holds no such limit.
  */
-export function detectTimeLimitCut(
-  runs: readonly RunSummary[],
-  timelines: readonly SessionTimeline[],
-): WindowFindings {
-  const none: WindowFindings = { instances: [], facts: new Map() };
-  if (runs.length < MIN_RUNS) return none;
+export function timeLimitCuts(runs: readonly LimitRun[]): TimeLimitCuts | null {
+  if (runs.length < MIN_RUNS) return null;
   const lengths = runs.map((run) => run.durationMs).sort((a, b) => a - b);
   const median = lengths[Math.floor((lengths.length - 1) / 2)] ?? 0;
   const p90 = lengths[Math.floor(0.9 * (lengths.length - 1))] ?? 0;
   const cluster = densestEnd(lengths.filter((ms) => ms >= p90));
   const ceiling = cluster.at;
   if (cluster.count < CUT.minRuns || ceiling < MIN_LIMIT_MS || ceiling < CUT.minRatio * median)
-    return none;
+    return null;
   const top = ceiling * LIMIT_SPREAD;
   const longer = runs.filter((run) => run.durationMs > top).length;
-  if (longer > CUT.maxLongerShare * cluster.count) return none;
-  const byRun = callsByRun(timelines);
+  if (longer > CUT.maxLongerShare * cluster.count) return null;
   const atCeiling = runs.filter((run) => run.durationMs >= ceiling && run.durationMs <= top);
   const read = atCeiling.map((run) => {
-    const entry = byRun.get(run.traceId) ?? null;
-    const end = run.at + run.durationMs;
     const working =
-      entry !== null &&
-      end - lastActivityAt(run, entry) <=
+      run.lastActiveAt !== null &&
+      run.at + run.durationMs - run.lastActiveAt <=
         Math.max(CUT.workingMs, CUT.workingShare * run.durationMs);
-    const last = entry ? inOrder(entry.models).at(-1) : undefined;
-    // No answer the traces can read: no model call, an unknown output count, or none sent.
-    const unanswered =
-      last === undefined || last.outputReported === false || last.outputTokens === 0;
-    return { run, entry, working, cut: working && (run.failed || unanswered) };
+    return { run, working, cut: working && (run.failed || run.unanswered) };
   });
-  const cut = read.filter((one) => one.cut && one.entry !== null);
-  if (cut.length < CUT.minRuns) return none;
-  const instances: ProblemInstance[] = cut.map(({ run, entry }) => {
-    const calls = [...entry!.calls].sort((a, b) => a.at - b.at);
+  const cut = read.filter((one) => one.cut).map((one) => one.run);
+  if (cut.length < CUT.minRuns) return null;
+  return {
+    ceiling,
+    medianRunMs: median,
+    atCeiling: atCeiling.length,
+    idle: read.filter((one) => !one.working).length,
+    longer,
+    cut,
+  };
+}
+
+/** A window run as {@link timeLimitCuts} reads it, from its summary and its calls. */
+function limitRunOf(run: RunSummary, entry: RunCalls | null): LimitRun {
+  const last = entry ? inOrder(entry.models).at(-1) : undefined;
+  return {
+    traceId: run.traceId,
+    at: run.at,
+    durationMs: run.durationMs,
+    failed: run.failed,
+    lastActiveAt: entry === null ? null : lastActivityAt(run, entry),
+    unanswered: last === undefined || last.outputReported === false || last.outputTokens === 0,
+  };
+}
+
+/**
+ * Runs cut at a time limit ({@link timeLimitCuts}), one occurrence each. No
+ * fix: no run passes the limit, so the traces can't show what a longer one
+ * would do.
+ */
+export function detectTimeLimitCut(
+  runs: readonly RunSummary[],
+  timelines: readonly SessionTimeline[],
+): WindowFindings {
+  const none: WindowFindings = { instances: [], facts: new Map() };
+  const byRun = callsByRun(timelines);
+  const found = timeLimitCuts(runs.map((run) => limitRunOf(run, byRun.get(run.traceId) ?? null)));
+  if (found === null) return none;
+  const instances: ProblemInstance[] = found.cut.map((run) => {
+    const entry = byRun.get(run.traceId)!;
+    const calls = [...entry.calls].sort((a, b) => a.at - b.at);
     return {
       kind: "time_limit_cut",
       subjectKey: TIME_LIMIT_SUBJECT,
       toolIds: [],
-      sessionId: entry!.sessionId,
+      sessionId: entry.sessionId,
       startAt: run.at,
       endAt: run.at + run.durationMs,
       calls: calls.length,
@@ -531,15 +589,15 @@ export function detectTimeLimitCut(
   });
   const facts: Record<string, ProblemMetric> = {
     runs: runs.length,
-    limitMs: ceiling,
-    medianRunMs: median,
-    atLimitRuns: atCeiling.length,
-    cutRuns: cut.length,
-    failedCutRuns: cut.filter((one) => one.run.failed).length,
-    idleRuns: read.filter((one) => !one.working).length,
-    longerRuns: longer,
-    cutRate: round(cut.length / runs.length),
-    lostMs: cut.reduce((total, one) => total + one.run.durationMs, 0),
+    limitMs: found.ceiling,
+    medianRunMs: found.medianRunMs,
+    atLimitRuns: found.atCeiling,
+    cutRuns: found.cut.length,
+    failedCutRuns: found.cut.filter((run) => run.failed).length,
+    idleRuns: found.idle,
+    longerRuns: found.longer,
+    cutRate: round(found.cut.length / runs.length),
+    lostMs: found.cut.reduce((total, run) => total + run.durationMs, 0),
     scopeSessions: new Set([...byRun.values()].map((entry) => entry.sessionId)).size,
   };
   return { instances, facts: new Map([[`time_limit_cut:${TIME_LIMIT_SUBJECT}`, facts]]) };

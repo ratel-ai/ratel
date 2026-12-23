@@ -1,0 +1,70 @@
+import type { StepDraft } from "@/lib/ledger/types";
+import {
+  DEFAULT_PROBLEM_THRESHOLDS,
+  type ProblemThresholds,
+} from "@/lib/readings/trace-problems/thresholds";
+import type { EndingReader } from "@/lib/readings/trace-signals/outcomes/endings/types";
+import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
+import { askedForTool, type RunModelCall } from "@/lib/readings/trace-signals/signals/cut-off";
+import { endedInLoop, type LoopEnd } from "@/lib/readings/trace-signals/signals/loops";
+
+/**
+ * The streak a turn's tool calls ended inside, read from its ledger steps by
+ * the rule Agent health's `repeated_call` and `call_circle` use
+ * (`signals/loops.ts`). Null when the calls end outside one.
+ */
+export function loopOfSteps(
+  steps: readonly StepDraft[],
+  t: ProblemThresholds = DEFAULT_PROBLEM_THRESHOLDS,
+): LoopEnd | null {
+  const calls = steps.flatMap((step) =>
+    step.kind === "invoke" && step.targetId !== null
+      ? [
+          {
+            toolId: step.targetId,
+            at: step.occurredAt.getTime(),
+            outcome: step.outcome,
+            tookMs: step.tookMs,
+          },
+        ]
+      : [],
+  );
+  return endedInLoop(calls, t);
+}
+
+/**
+ * Whether the run's model calls show that no answer came after its last tool
+ * call: its last model call came before it, failed, asked for another tool, or
+ * gave no output. A last call that reports neither a finish reason nor an
+ * output count shows nothing, so it is not proof.
+ */
+function endedUnanswered(calls: readonly RunModelCall[], lastToolAt: number): boolean {
+  const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
+  if (last === undefined) return false;
+  if (last.at <= lastToolAt || last.failed) return true;
+  const reason = last.finishReason?.trim() ?? "";
+  return reason.length > 0 ? askedForTool(last) : last.outputTokens === 0;
+}
+
+/**
+ * `looped_out`: the run ended inside a streak of the same call repeated, or of
+ * calls going in a circle, with no new call working after the streak began: a
+ * step cap ended it. Read only where the run's own model calls show that no
+ * answer followed. A turn with no OpenTelemetry run, or a run with no model
+ * call, may have answered, so its loop is left to Agent health's issues and
+ * never fails the task. A run with an error is a failure the rules already read.
+ */
+export const loopedOut: EndingReader = {
+  cause: "looped_out",
+  readable: (context) => [...context.runs.values()].some((run) => run.calls.length > 0),
+  read: async (turns, context) => {
+    const out = new Map<string, FusionCause>();
+    for (const turn of turns) {
+      if (!turn.loop || turn.runId === null) continue;
+      const run = context.runs.get(turn.runId);
+      if (!run || run.failed || !endedUnanswered(run.calls, turn.loop.lastAt)) continue;
+      out.set(turn.turnId, "looped_out");
+    }
+    return out;
+  },
+};

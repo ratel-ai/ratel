@@ -2,8 +2,10 @@ import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { listClosedTurnsPage, TURN_PAGE_SIZE } from "@/lib/ledger/closed-turns";
 import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import { loadTurnContents } from "@/lib/readings/trace-signals/hallucinations/content-queries";
 import {
   type AskDeps,
+  askQuestions,
   OUTCOME_MAX_ASK_TOKENS,
   OUTCOME_MAX_ASKS,
   outcomeReasoning,
@@ -22,6 +24,7 @@ import {
   noAnswerCompletionEnabled,
   sentimentQuestionsEnabled,
 } from "@/lib/readings/trace-signals/outcomes/questions-gate";
+import { loadQuietLastTurns } from "@/lib/readings/trace-signals/outcomes/quiet-sessions-queries";
 import {
   type OutcomeRunDeps,
   type OutcomeRunInput,
@@ -32,6 +35,7 @@ import {
   loadErrorMessages,
   loadLastCalls,
   loadRunEndings,
+  loadRunToolCalls,
   loadSessionTurns,
   loadTaskVerdicts,
   replaceSessionOutcomes,
@@ -42,6 +46,7 @@ import {
   writeTurnResults,
 } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import {
+  loadFollowUpTurns,
   loadNextScopeReplies,
   loadOtlpSessionPrompts,
   loadReplies,
@@ -49,6 +54,7 @@ import {
   loadSessionMessages,
   loadTurnReplies,
 } from "@/lib/readings/trace-signals/outcomes/text-queries";
+import { loadTurnCosts } from "@/lib/readings/trace-signals/outcomes/turn-cost";
 import { loadRunBasisCounts } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { chooseRunBasis } from "@/lib/readings/trace-signals/workflows/run-basis";
 
@@ -122,6 +128,8 @@ export function outcomeRunDeps(
           readModel: (projectId, turns, context) =>
             readModelLayer(projectId, turns, context, modelDeps(projectId)),
           writeTurnAnswers: (projectId, rows) => writeTurnAnswers(projectId, rows),
+          askQuestions: async (projectId, asks) =>
+            (await askQuestions(projectId, asks, modelDeps(projectId).ask)).verdicts,
           questionsSwitch,
         }
       : {
@@ -134,8 +142,13 @@ export function outcomeRunDeps(
     loadBasis: async (projectId, window) =>
       chooseRunBasis(await loadRunBasisCounts(projectId, window)),
     loadErrors: (projectId, eventIds) => loadErrorMessages(projectId, eventIds),
+    loadTurnContents: (projectId, turns) => loadTurnContents(projectId, turns),
     loadRunEndings: (projectId, traceIds) => loadRunEndings(projectId, traceIds),
-    noAnswerSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
+    loadRunToolCalls: (projectId, traceIds) => loadRunToolCalls(projectId, traceIds),
+    endingsSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
+    loadQuietLastTurns: (projectId, turnIds, quietBefore) =>
+      loadQuietLastTurns(projectId, turnIds, quietBefore),
+    loadRunReplies: (projectId, traceIds) => loadReplies(projectId, traceIds),
     loadSearchQueries: (projectId, eventIds) => loadSearchQueries(projectId, eventIds),
     loadLastCalls: (projectId, sessionIds) => loadLastCalls(projectId, sessionIds),
     replaceTurnRows: (projectId, range, rows, at) =>
@@ -145,6 +158,8 @@ export function outcomeRunDeps(
       replaceSessionOutcomes(projectId, sessionIds, rows, at),
     writeTurnResults: (projectId, rows) => writeTurnResults(projectId, rows),
     loadTaskVerdicts: (projectId, sessionIds) => loadTaskVerdicts(projectId, sessionIds),
+    loadFollowUpTurns: (projectId, sessionIds) => loadFollowUpTurns(projectId, sessionIds),
+    loadTurnCosts: (projectId, turnIds) => loadTurnCosts(projectId, turnIds),
     replaceTaskRows: (projectId, sessionIds, rows, at) =>
       replaceTaskOutcomes(projectId, sessionIds, rows, at),
     loadReplyTexts: (projectId, turns) => loadTurnReplies(projectId, turns),

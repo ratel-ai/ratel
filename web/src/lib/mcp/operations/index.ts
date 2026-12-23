@@ -73,11 +73,13 @@ import {
   ratelCloudSimulatedOperations,
 } from "@/lib/mcp/operations/ratel-cloud";
 import { repositoryOperations } from "@/lib/mcp/operations/repositories";
+import { rootCausesOperations } from "@/lib/mcp/operations/root-causes";
 import { runsOperations } from "@/lib/mcp/operations/runs";
 import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
 import { showOperations } from "@/lib/mcp/operations/show";
+import { taskEconomicsOperations } from "@/lib/mcp/operations/task-economics";
 import { toolCallOperations } from "@/lib/mcp/operations/tool-calls";
 import {
   toolCrafterOperations,
@@ -159,11 +161,14 @@ export function assembleOperations(
     ...agentConfigOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
+    // Always listed; refused at call time while `sentimentAnalysis` is off.
+    ...rootCausesOperations(),
     ...mcpServersOperations(),
     ...agentsOperations(),
     ...healthOperations().filter(
       (operation) => options.sessionIssues || operation.id !== SESSION_ISSUES_OPERATION,
     ),
+    ...taskEconomicsOperations(),
     ...(options.issueArchive ? archiveOperations() : []),
     ...(options.projectAgentToolset && options.sessionIssueAgent ? issueFindingOperations() : []),
     ...intentsOperations(),

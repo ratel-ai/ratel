@@ -42,21 +42,28 @@ const HANDOFF =
 const THANKS =
   /^\s*(you'?re (very )?welcome|glad (?:it|that|to)|happy to help|anytime|no problem|rica ederim|de nada|gern geschehen|bitte sehr)\b/i;
 const CONCEDE =
-  /\b(you'?re (?:absolutely )?right|my mistake|i was wrong|i misread|i stopped early|sorry about that|i apologi[sz]e)\b|haklısınız|tienes razón|perdón|entschuldig|du hast recht|sie haben recht/i;
+  /\b(you'?re (?:absolutely )?right|my mistake|i was wrong|i misread|i stopped early)\b|haklısınız|tienes razón|du hast recht|sie haben recht/i;
+/** Sorry, and no word on what for. */
+const APOLOGIZE = /\b(sorry about that|i apologi[sz]e)\b|perdón|entschuldig/i;
 const AGAIN = /\b(let me try (?:that )?again|trying again|retrying|one more time)\b/i;
 
-/** What a reply says outright about the message it answers; null when it says nothing a rule can read. */
-export function replyReactionByRule(reply: string | null | undefined): ReplyReaction | null {
+/**
+ * What a reply says outright about the message it answers; null when it says
+ * nothing a rule can read. `failedCall`: a tool call failed in the reply's own
+ * turn, so a plain apology ("I'm sorry, the service didn't respond") is about
+ * that call and says nothing of the turn before; a concession or an admission
+ * ("you're right", "I made a mistake") still does.
+ */
+export function replyReactionByRule(
+  reply: string | null | undefined,
+  { failedCall = false }: { failedCall?: boolean } = {},
+): ReplyReaction | null {
   if (!reply || reply.trim() === "") return null;
   if (HANDOFF.test(reply)) return "asks_human";
   if (CONCEDE.test(reply)) return "corrects";
   const phrases = classifyReply(reply).map((match) => match.category);
-  if (
-    phrases.some(
-      (category) => category === "apology" || category === "concession" || category === "admission",
-    )
-  )
-    return "corrects";
+  if (phrases.includes("concession") || phrases.includes("admission")) return "corrects";
+  if (!failedCall && (APOLOGIZE.test(reply) || phrases.includes("apology"))) return "corrects";
   if (AGAIN.test(reply) || phrases.includes("retry")) return "repeats";
   if (THANKS.test(reply)) return "satisfied";
   return null;

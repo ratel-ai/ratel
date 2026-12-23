@@ -57,7 +57,7 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   },
   {
     key: "sentimentAnalysis",
-    note: "The console's Sentiment analysis page under Traces, and task completion with its root causes on Agent health. No tool reads them yet.",
+    note: "The console's Sentiment analysis page under Traces, and task completion with its root causes on Agent health. get_root_causes reads the root causes, and get_turn says why a turn's task was not completed.",
   },
   {
     key: "hallucinationDetection",

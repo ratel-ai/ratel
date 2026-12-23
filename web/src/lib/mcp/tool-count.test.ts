@@ -67,6 +67,14 @@ test("one switch on adds only its own tools", async () => {
   assert.equal(count, await listedTools({ evals: true }));
 });
 
+test("get_root_causes is listed whether sentimentAnalysis is on or off", async () => {
+  const on = await agentToolCountFor(SUBJECT, oss({ flags: { sentimentAnalysis: true } }));
+  const off = await agentToolCountFor(SUBJECT, oss({ flags: { sentimentAnalysis: false } }));
+  assert.equal(on, off);
+  assert.equal(off, agentToolCount());
+  assert.ok(buildRequestRegistry({}).has("get_root_causes"));
+});
+
 test("the edition decides each switch for the page's subject", async () => {
   const asked: { flag: CoreFlag; projectId?: string; organizationId?: string }[] = [];
   const port: FeatureFlagsPort = {

@@ -92,15 +92,27 @@ test("each run comes back with its model calls in full and whether it holds an e
   assert.deepEqual(
     [...cut.calls].sort((a, b) => a.at - b.at),
     [
-      { at: AT, finishReason: "tool-calls", outputTokens: 40, failed: false },
-      { at: AT + 9_000, finishReason: null, outputTokens: null, failed: false },
+      {
+        at: AT,
+        finishReason: "tool-calls",
+        outputTokens: 40,
+        failed: false,
+        reasoningTokens: null,
+      },
+      {
+        at: AT + 9_000,
+        finishReason: null,
+        outputTokens: null,
+        failed: false,
+        reasoningTokens: null,
+      },
     ],
   );
   assert.equal(runs.get("trace-failed")!.failed, true);
   assert.equal(runs.get("trace-errored-call")!.calls[0]!.failed, true);
 });
 
-test("no_answer is written as a rule's cause; the false_success the fusion finds stays a model's", async () => {
+test("no_answer and answer_cut are written as a rule's cause; the false_success the fusion finds stays a model's", async () => {
   const { client, db } = await seeded();
   const turn = async () => {
     const id = randomUUID();
@@ -118,21 +130,24 @@ test("no_answer is written as a rule's cause; the false_success the fusion finds
     return id;
   };
   const cut = await turn();
+  const limit = await turn();
   const claimed = await turn();
   await writeTurnResults(
     PROJECT_ID,
     [
       { turnId: cut, result: "failed", source: "rule", cause: "no_answer" },
+      { turnId: limit, result: "failed", source: "rule", cause: "answer_cut" },
       { turnId: claimed, result: "failed", source: "model", cause: "false_success" },
     ],
     db,
   );
   const rows = await client.query<{ turn_id: string; cause: string; cause_source: string }>(
     `select turn_id, cause, cause_source from trace_turn_outcomes where turn_id = any($1::uuid[])`,
-    [[cut, claimed]],
+    [[cut, limit, claimed]],
   );
   const byTurn = new Map(rows.rows.map((row) => [row.turn_id, [row.cause, row.cause_source]]));
   assert.deepEqual(byTurn.get(cut), ["no_answer", "rule"]);
+  assert.deepEqual(byTurn.get(limit), ["answer_cut", "rule"]);
   assert.deepEqual(byTurn.get(claimed), ["false_success", "model"]);
 });
 

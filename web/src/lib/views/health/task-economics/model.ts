@@ -1,0 +1,265 @@
+import { taskFilterOf } from "@/lib/views/traces/sentiment/page-paths";
+
+/**
+ * Task economics: traffic, successful tasks, the success rate and the cost per
+ * successful task (ADR 0034). The definitions live here and nowhere else; the
+ * loader, Agent health, the Overview and MCP all read them.
+ *
+ * - Traffic: the tasks that ended in the window and have a result
+ *   (`completed`, `completed_after_friction`, `not_completed`). `unknown` tasks
+ *   are left out and counted in a note.
+ * - Successful: `completed` plus `completed_after_friction`. Friction keeps its own line.
+ * - Success rate: successful ÷ traffic.
+ * - Cost per successful task: the spend of every priced task, failed ones
+ *   included, ÷ the successful priced tasks. A task is priced when every model
+ *   call linked to it has a price. Unpriced tasks are left out of both sides,
+ *   and the coverage (priced ÷ traffic) shows beside it. No priced task or no
+ *   priced success gives null, never 0.
+ */
+
+/** Tasks of one UTC day and one stored result, summed in SQL. */
+export interface TaskGroup {
+  /** `YYYY-MM-DD`, UTC. */
+  day: string;
+  result: string;
+  tasks: number;
+  /** Of `tasks`, those with `priced = true`. */
+  pricedTasks: number;
+  /** The summed cost of the priced ones, in USD. */
+  costUsd: number;
+}
+
+export interface EconomicsNumbers {
+  /** Tasks with a result. */
+  traffic: number;
+  completed: number;
+  friction: number;
+  failed: number;
+  successful: number;
+  /** successful ÷ traffic; null with no traffic. */
+  successRate: number | null;
+  /** Tasks with no result, left out of every number above. */
+  unknown: number;
+  pricedTasks: number;
+  pricedSuccessful: number;
+  /** What the priced tasks cost; null with no priced task. */
+  spendUsd: number | null;
+  /** spendUsd ÷ pricedSuccessful; null with no priced task or no priced success. */
+  costPerSuccess: number | null;
+  /** pricedTasks ÷ traffic; null with no traffic. */
+  coverage: number | null;
+}
+
+/** The numbers of any set of task groups (pure). */
+export function taskEconomics(
+  groups: ReadonlyArray<Pick<TaskGroup, "result" | "tasks" | "pricedTasks" | "costUsd">>,
+): EconomicsNumbers {
+  let completed = 0;
+  let friction = 0;
+  let failed = 0;
+  let unknown = 0;
+  let pricedTasks = 0;
+  let pricedSuccessful = 0;
+  let spend = 0;
+  for (const group of groups) {
+    const filter = taskFilterOf(group);
+    if (!filter) {
+      unknown += group.tasks;
+      continue;
+    }
+    if (filter === "completed") completed += group.tasks;
+    else if (filter === "completed_after_friction") friction += group.tasks;
+    else failed += group.tasks;
+    pricedTasks += group.pricedTasks;
+    if (filter !== "not_completed") pricedSuccessful += group.pricedTasks;
+    if (group.pricedTasks > 0) spend += group.costUsd;
+  }
+  const traffic = completed + friction + failed;
+  const successful = completed + friction;
+  const spendUsd = pricedTasks > 0 ? spend : null;
+  return {
+    traffic,
+    completed,
+    friction,
+    failed,
+    successful,
+    successRate: traffic > 0 ? successful / traffic : null,
+    unknown,
+    pricedTasks,
+    pricedSuccessful,
+    spendUsd,
+    costPerSuccess: spendUsd !== null && pricedSuccessful > 0 ? spendUsd / pricedSuccessful : null,
+    coverage: traffic > 0 ? pricedTasks / traffic : null,
+  };
+}
+
+/** The window against the one before it. Counts and cost as a relative change, the rate in points. */
+export interface EconomicsChange {
+  traffic: number | null;
+  successRate: number | null;
+  successful: number | null;
+  costPerSuccess: number | null;
+}
+
+const relative = (now: number | null, before: number | null): number | null =>
+  now === null || before === null || before === 0 ? null : (now - before) / before;
+
+/**
+ * The change from the previous window of the same length, only when both
+ * windows have at least `minTasks` tasks; otherwise null (pure).
+ */
+export function economicsChange(
+  current: EconomicsNumbers,
+  previous: EconomicsNumbers,
+  minTasks: number,
+): EconomicsChange | null {
+  if (current.traffic < minTasks || previous.traffic < minTasks) return null;
+  return {
+    traffic: relative(current.traffic, previous.traffic),
+    successRate:
+      current.successRate === null || previous.successRate === null
+        ? null
+        : current.successRate - previous.successRate,
+    successful: relative(current.successful, previous.successful),
+    costPerSuccess: relative(current.costPerSuccess, previous.costPerSuccess),
+  };
+}
+
+const DAY_MS = 86_400_000;
+const utcDay = (at: Date) => at.toISOString().slice(0, 10);
+
+/** Every UTC day the window `[from, to)` touches, oldest first (pure). */
+export function windowDaysOf(from: Date, to: Date): string[] {
+  const days: string[] = [];
+  const last = utcDay(new Date(Math.max(from.getTime(), to.getTime() - 1)));
+  for (let at = Date.parse(utcDay(from)); ; at += DAY_MS) {
+    const day = utcDay(new Date(at));
+    days.push(day);
+    if (day >= last) break;
+  }
+  return days;
+}
+
+/** One task with a result, read for the intent split. */
+export interface IntentTask {
+  taskId: string;
+  result: string;
+  priced: boolean | null;
+  costUsd: number | null;
+}
+
+export type EconomicsNoteKind =
+  | "unknown_left_out"
+  | "unpriced_left_out"
+  | "intents_capped"
+  | "no_comparison";
+
+export interface EconomicsNote {
+  kind: EconomicsNoteKind;
+  text: string;
+}
+
+export interface TaskEconomicsReport {
+  windowDays: number;
+  from: Date;
+  to: Date;
+  totals: EconomicsNumbers;
+  /** The previous window of the same length; null when either window is too small to compare. */
+  previous: EconomicsNumbers | null;
+  change: EconomicsChange | null;
+  /** Every UTC day the window touches, oldest first. */
+  days: Array<EconomicsNumbers & { day: string }>;
+  /** By the intent of each task's first turn, most traffic first; `id: null` is "No intent". */
+  intents: Array<EconomicsNumbers & { id: string | null; label: string }>;
+  /** More tasks than the intent split reads: the intents cover the newest ones only. */
+  capped: boolean;
+  notes: EconomicsNote[];
+}
+
+export const NO_INTENT_LABEL = "No intent";
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** The whole report from what the loader read (pure). */
+export function taskEconomicsReport(input: {
+  windowDays: number;
+  from: Date;
+  to: Date;
+  groups: readonly TaskGroup[];
+  previousGroups: readonly TaskGroup[];
+  intentTasks: readonly IntentTask[];
+  intentOf: ReadonlyMap<string, { id: string; label: string }>;
+  capped: boolean;
+  minTasks: number;
+}): TaskEconomicsReport {
+  const totals = taskEconomics(input.groups);
+  const before = taskEconomics(input.previousGroups);
+  const change = economicsChange(totals, before, input.minTasks);
+
+  const byDay = new Map<string, TaskGroup[]>();
+  for (const group of input.groups) byDay.set(group.day, [...(byDay.get(group.day) ?? []), group]);
+  const days = windowDaysOf(input.from, input.to).map((day) => ({
+    day,
+    ...taskEconomics(byDay.get(day) ?? []),
+  }));
+
+  const byIntent = new Map<string, { id: string | null; label: string; groups: TaskGroup[] }>();
+  for (const task of input.intentTasks) {
+    if (!taskFilterOf(task)) continue;
+    const intent = input.intentOf.get(task.taskId);
+    const key = intent?.id ?? "";
+    const entry = byIntent.get(key) ?? {
+      id: intent?.id ?? null,
+      label: intent?.label ?? NO_INTENT_LABEL,
+      groups: [],
+    };
+    const priced = task.priced === true;
+    entry.groups.push({
+      day: "",
+      result: task.result,
+      tasks: 1,
+      pricedTasks: priced ? 1 : 0,
+      costUsd: priced ? (task.costUsd ?? 0) : 0,
+    });
+    byIntent.set(key, entry);
+  }
+  const intents = [...byIntent.values()]
+    .map(({ id, label, groups }) => ({ id, label, ...taskEconomics(groups) }))
+    .sort((a, b) => b.traffic - a.traffic || a.label.localeCompare(b.label));
+
+  const notes: EconomicsNote[] = [];
+  if (totals.unknown > 0)
+    notes.push({
+      kind: "unknown_left_out",
+      text: `${plural(totals.unknown, "task")} with no result left out of every number.`,
+    });
+  const unpriced = totals.traffic - totals.pricedTasks;
+  if (unpriced > 0)
+    notes.push({
+      kind: "unpriced_left_out",
+      text: `${plural(unpriced, "task")} with a model call that has no price left out of the cost per successful task.`,
+    });
+  if (input.capped)
+    notes.push({
+      kind: "intents_capped",
+      text: "More tasks than the intent split reads: the intents cover the newest tasks only.",
+    });
+  if (!change)
+    notes.push({
+      kind: "no_comparison",
+      text: `No comparison with the previous window: each window needs at least ${plural(input.minTasks, "task")}.`,
+    });
+
+  return {
+    windowDays: input.windowDays,
+    from: input.from,
+    to: input.to,
+    totals,
+    previous: change ? before : null,
+    change,
+    days,
+    intents,
+    capped: input.capped,
+    notes,
+  };
+}

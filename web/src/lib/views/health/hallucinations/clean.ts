@@ -21,6 +21,7 @@ export const NONE_FOUND = "No hallucinations found";
 const CHECKED_AS: Record<HallucinationGroup, string> = {
   tool: "tools",
   input: "inputs",
+  answer: "answers",
   completion: "completion claims",
 };
 

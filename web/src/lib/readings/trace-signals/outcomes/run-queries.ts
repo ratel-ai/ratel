@@ -3,7 +3,12 @@ import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
-import { eventsById, payloadText, TRACE_EVENTS } from "@/lib/readings/trace-event-reads";
+import {
+  EVENT_TIME_MS_INT,
+  eventsById,
+  payloadText,
+  TRACE_EVENTS,
+} from "@/lib/readings/trace-event-reads";
 import type {
   FusionCause,
   FusionSource,
@@ -11,6 +16,7 @@ import type {
   TurnResult,
 } from "@/lib/readings/trace-signals/outcomes/kinds";
 import {
+  FUSION_CAUSES,
   OUTCOME_QUESTION_VERSION,
   OUTCOME_RULE_VERSION,
   TASK_RULE_VERSION,
@@ -27,7 +33,11 @@ import {
   traceTaskOutcomes,
   traceTurnOutcomes,
 } from "@/lib/readings/trace-signals/schema";
-import type { RunModelCall } from "@/lib/readings/trace-signals/signals/cut-off";
+import type { ReasonedModelCall } from "@/lib/readings/trace-signals/signals/cut-off";
+import {
+  HIDDEN_ERROR_CLASSES,
+  type RunToolCall,
+} from "@/lib/readings/trace-signals/signals/hidden-error";
 
 /**
  * The database side of an outcome reading (`run.ts`): the error messages of
@@ -230,7 +240,7 @@ export interface TurnResultRow {
   source: FusionSource | null;
   /**
    * A cause the fusion found; written only where the rules left the cause
-   * open. `no_answer` is read from the trace, so it is kept as a rule's cause:
+   * open. A silent cause (`FUSION_CAUSES`) is read from the trace, so it is kept as a rule's cause:
    * the next reading replaces it, and writes it again only where it still holds.
    */
   cause: ModelCause | FusionCause | null;
@@ -247,6 +257,10 @@ export async function writeTurnResults(
   rows: readonly TurnResultRow[],
   db: OutcomesDb = getDb(),
 ): Promise<void> {
+  const ruleCauses = sql.join(
+    FUSION_CAUSES.map((cause) => sql`${cause}`),
+    sql`, `,
+  );
   for (const chunk of chunks(rows)) {
     const values = sql.join(
       chunk.map(
@@ -260,7 +274,7 @@ export async function writeTurnResults(
         result = case when o.result_source = 'model' and v.source is distinct from 'model' then o.result else v.result end,
         result_source = case when o.result_source = 'model' and v.source is distinct from 'model' then o.result_source else v.source end,
         cause = case when v.cause is not null and (o.cause is null or o.cause = 'other' or o.cause_source = 'model') then v.cause else o.cause end,
-        cause_source = case when v.cause is not null and (o.cause is null or o.cause = 'other' or o.cause_source = 'model') then (case when v.cause = 'no_answer' then 'rule' else 'model' end) else o.cause_source end
+        cause_source = case when v.cause is not null and (o.cause is null or o.cause = 'other' or o.cause_source = 'model') then (case when v.cause in (${ruleCauses}) then 'rule' else 'model' end) else o.cause_source end
       from (values ${values}) as v(turn_id, result, source, cause)
       where o.project_id = ${projectId} and o.turn_id = v.turn_id
     `);
@@ -430,6 +444,10 @@ export interface TaskOutcomeRowDraft {
   resultSource: string;
   answer: string | null;
   answerProbability: number | null;
+  /** The task's cost (`taskCostOf`); all null when the cost was not read. */
+  costUsd: number | null;
+  tokens: number | null;
+  priced: boolean | null;
 }
 
 /** The task question's stored answers of these sessions' tasks, by task id: a fold the question did not reach reuses them. */
@@ -534,14 +552,35 @@ export async function writeReplyReactions(
 
 /** One run's model calls, and whether a span of it ended on an error: what "ended without an answer" is read from. */
 export interface RunEndings {
-  calls: RunModelCall[];
+  /** With the reasoning tokens each call's span reported, where it did. */
+  calls: ReasonedModelCall[];
   failed: boolean;
+  /** When the run started, how long it took and when it last did something; absent without a run summary. */
+  span?: RunSpan;
 }
+
+/** A run's length, as the time-limit rule reads it (`timeLimitCuts`). */
+export interface RunSpan {
+  /** Epoch ms the run started. */
+  at: number;
+  durationMs: number;
+  /**
+   * The end of its last tool or model call, capped at the run's end; the run's end while a
+   * tool call is still open. Null when none of its calls is known.
+   */
+  lastActiveAt: number | null;
+}
+
+/** Tool-call event types: a start, and the ends that close it (`trace-problems/timeline.ts`). */
+const CALL_START = "invoke_start";
+const CALL_ENDS = ["invoke_end", "gateway_invoke", "skill_invoke", "invoke_error", "gateway_error"];
 
 /**
  * The model calls of these runs (OTel trace ids), by trace id, with whether each run's summary
- * holds an error, both from ClickHouse (ADR-0025). A run with no model call is absent. Counts and closed values only:
- * no message is read.
+ * holds an error, both from ClickHouse (ADR-0025). A run is absent when it has neither a model
+ * call nor a summary. With a summary comes its span: its length and when it last did something,
+ * each tool call read as the issue rules pair it (a start with its end, by invocation id). Counts
+ * and closed values only: no message is read.
  */
 export async function loadRunEndings(
   projectId: string,
@@ -554,6 +593,7 @@ export async function loadRunEndings(
   for (const ids of chunks([...new Set(traceIds)])) {
     type CallRow = {
       trace_id: string;
+      span_id: string | null;
       at_ms: string | number | null;
       output_tokens: number | null;
       finish_reason: string | null;
@@ -561,13 +601,27 @@ export async function loadRunEndings(
     };
     const calls = await chRows<CallRow>(
       client,
-      ch`SELECT trace_id,
+      ch`SELECT trace_id, span_id,
               if(occurred_at IS NULL, NULL,
                 intDiv(toUnixTimestamp64Micro(occurred_at) + 500, 1000)) AS at_ms,
               output_tokens, ${payloadText("finish_reason")} AS finish_reason,
               coalesce(error_message, ${payloadText("error")}) IS NOT NULL AS failed
             FROM ${TRACE_EVENTS}
             WHERE project_id = ${projectId} AND type = 'otlp_model_call' AND trace_id IN ${ids}`,
+    );
+    // The reasoning tokens are on the call's span, not on its event.
+    const reasoned = await chRows<{
+      trace_id: string;
+      span_id: string;
+      reasoning: string | number;
+    }>(
+      client,
+      ch`SELECT trace_id, span_id, reasoning_tokens AS reasoning
+            FROM spans FINAL
+            WHERE project_id = ${projectId} AND trace_id IN ${ids} AND reasoning_tokens IS NOT NULL`,
+    );
+    const reasoningOf = new Map(
+      reasoned.map((row) => [`${row.trace_id}:${row.span_id}`, Number(row.reasoning)]),
     );
     for (const row of calls) {
       const entry = out.get(row.trace_id) ?? { calls: [], failed: false };
@@ -576,17 +630,111 @@ export async function loadRunEndings(
         finishReason: row.finish_reason,
         outputTokens: row.output_tokens === null ? null : Number(row.output_tokens),
         failed: row.failed === true || row.failed === 1,
+        reasoningTokens:
+          row.span_id === null ? null : (reasoningOf.get(`${row.trace_id}:${row.span_id}`) ?? null),
       });
       out.set(row.trace_id, entry);
     }
-    const failed = await chRows<{ trace_id: string }>(
+    const activity = new Map<string, { lastMs: number; open: boolean }>();
+    const active = await chRows<{
+      trace_id: string;
+      last_ms: string | number;
+      open: boolean | number;
+    }>(
       client,
-      ch`SELECT trace_id FROM traces FINAL
-            WHERE project_id = ${projectId} AND has_error AND trace_id IN ${ids}`,
+      ch`SELECT trace_id, max(end_ms) AS last_ms, max(open) AS open
+            FROM (
+              SELECT trace_id,
+                if(countIf(type = ${CALL_START}) > 0, minIf(at_ms, type = ${CALL_START}), min(at_ms))
+                  + max(coalesce(took_ms, 0)) AS end_ms,
+                countIf(type = ${CALL_START}) > 0 AND countIf(type IN ${CALL_ENDS}) = 0 AS open
+              FROM (
+                SELECT trace_id, coalesce(invocation_id, id) AS call_key, type, took_ms,
+                  intDiv(toUnixTimestamp64Micro(occurred_at) + 500, 1000) AS at_ms
+                FROM ${TRACE_EVENTS}
+                WHERE project_id = ${projectId} AND trace_id IN ${ids} AND occurred_at IS NOT NULL
+                  AND (type = 'otlp_model_call' OR type = ${CALL_START} OR type IN ${CALL_ENDS})
+              )
+              GROUP BY trace_id, call_key
+            )
+            GROUP BY trace_id`,
     );
-    for (const row of failed) {
-      const entry = out.get(row.trace_id);
-      if (entry) entry.failed = true;
+    for (const row of active)
+      activity.set(row.trace_id, {
+        lastMs: Number(row.last_ms),
+        open: row.open === true || row.open === 1,
+      });
+    const summaries = await chRows<{
+      trace_id: string;
+      at_ms: string | number;
+      duration_ms: string | number;
+      has_error: boolean | number;
+    }>(
+      client,
+      ch`SELECT trace_id, intDiv(toUnixTimestamp64Micro(started_at) + 500, 1000) AS at_ms,
+              duration_ms, has_error
+            FROM traces FINAL
+            WHERE project_id = ${projectId} AND trace_id IN ${ids}`,
+    );
+    for (const row of summaries) {
+      const entry = out.get(row.trace_id) ?? { calls: [], failed: false };
+      const at = Number(row.at_ms);
+      const durationMs = Number(row.duration_ms);
+      const end = at + durationMs;
+      const seen = activity.get(row.trace_id);
+      entry.failed = row.has_error === true || row.has_error === 1;
+      entry.span = {
+        at,
+        durationMs,
+        lastActiveAt:
+          seen === undefined ? null : seen.open ? end : Math.min(end, Math.max(at, seen.lastMs)),
+      };
+      out.set(row.trace_id, entry);
+    }
+  }
+  return out;
+}
+
+/**
+ * The tool calls of these runs (OTel trace ids), each run's in time order: the
+ * tool id, when it started, whether it reported OK, and its `result_error` class when it is one
+ * of the closed classes ingest writes. PRIVACY: ids and closed values only; no
+ * result text is read. A run with no tool call is absent.
+ */
+export async function loadRunToolCalls(
+  projectId: string,
+  traceIds: readonly string[],
+): Promise<Map<string, RunToolCall[]>> {
+  const out = new Map<string, RunToolCall[]>();
+  const client = await telemetryReadClient();
+  for (const ids of chunks([...new Set(traceIds)])) {
+    const rows = await chRows<{
+      trace_id: string;
+      tool_id: string | null;
+      at_ms: string | number;
+      ok: boolean | number;
+      result_error: string | null;
+    }>(
+      client,
+      ch`SELECT trace_id, tool_id, ${EVENT_TIME_MS_INT} AS at_ms, type = 'invoke_end' AS ok,
+            if(${payloadText("result_error")} IN ${[...HIDDEN_ERROR_CLASSES]},
+              ${payloadText("result_error")}, NULL) AS result_error
+          FROM ${TRACE_EVENTS}
+          WHERE project_id = ${projectId} AND type IN ('invoke_end', 'invoke_error')
+            AND trace_id IN ${ids}
+          ORDER BY trace_id, ${EVENT_TIME_MS_INT}, id`,
+    );
+    for (const row of rows) {
+      if (row.tool_id === null) continue;
+      const calls = out.get(row.trace_id) ?? [];
+      calls.push({
+        toolId: row.tool_id,
+        traceId: row.trace_id,
+        at: Number(row.at_ms),
+        ok: row.ok === true || row.ok === 1,
+        resultError: row.result_error,
+      });
+      out.set(row.trace_id, calls);
     }
   }
   return out;

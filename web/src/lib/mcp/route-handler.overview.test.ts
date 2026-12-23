@@ -68,5 +68,7 @@ test("the tools are listed, with the widgets", async () => {
     "health",
     "attention",
     "alerts",
+    // Every widget there is: whether it is offered is decided per project.
+    "tasks",
   ]);
 });

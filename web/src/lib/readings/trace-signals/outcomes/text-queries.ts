@@ -3,6 +3,7 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { buildTraceContentView } from "@/lib/ingest/otlp/content-view";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { events } from "@/lib/ingest/otlp/schema";
+import { traceTurns } from "@/lib/ledger/schema";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
@@ -26,10 +27,14 @@ export function finalReplyOf(messages: unknown): string | null {
   return replyTextOf([messages[messages.length - 1]]);
 }
 
+import type { FollowUpTurn } from "@/lib/readings/trace-signals/outcomes/follow-ups";
 import {
+  mergeSessionMessages,
+  messageTurnId,
   OTLP_TURN_PREFIX,
   type SessionMessage,
 } from "@/lib/readings/trace-signals/outcomes/model-read";
+import { traceTurnOutcomes } from "@/lib/readings/trace-signals/schema";
 
 /**
  * The captured text the model layer reads (`model-read.ts`): the messages
@@ -148,6 +153,82 @@ export async function loadOtlpSessionPrompts(
         text,
         at: row.at,
       });
+    }
+  }
+  return out;
+}
+
+/**
+ * The turns of these sessions as the follow-up rules read them
+ * (`follow-ups.ts`): every stored turn row of a session with two or more, with
+ * the message that started it, where one was sent. A turn the ledger inferred
+ * after a silence is marked, unless a message of the session came in between.
+ */
+export async function loadFollowUpTurns(
+  projectId: string,
+  sessionIds: readonly string[],
+  db: TextDb = getDb(),
+): Promise<FollowUpTurn[]> {
+  const out: FollowUpTurn[] = [];
+  for (const ids of chunks([...new Set(sessionIds)])) {
+    const rows = await db
+      .select({
+        turnId: traceTurnOutcomes.turnId,
+        sessionId: traceTurnOutcomes.sessionId,
+        startedAt: traceTurnOutcomes.startedAt,
+        endedAt: traceTurnOutcomes.endedAt,
+        turnKey: traceTurns.turnKey,
+        inferred: sql<boolean>`${traceTurns.turnSource} = 'inferred'`,
+        endedBy: traceTurns.endedBy,
+        searches: traceTurns.searchCount,
+      })
+      .from(traceTurnOutcomes)
+      .innerJoin(traceTurns, eq(traceTurns.id, traceTurnOutcomes.turnId))
+      .where(
+        and(eq(traceTurnOutcomes.projectId, projectId), inArray(traceTurnOutcomes.sessionId, ids)),
+      )
+      .orderBy(asc(traceTurnOutcomes.startedAt), asc(traceTurnOutcomes.turnId));
+    const bySession = Map.groupBy(rows, (row) => row.sessionId);
+    const several = [...bySession].filter(([, turns]) => turns.length > 1);
+    if (several.length === 0) continue;
+    const talking = several.map(([sessionId]) => sessionId);
+    const times = several.flatMap(([, turns]) => turns.map((turn) => turn.startedAt.getTime()));
+    const range = {
+      from: new Date(times.reduce((a, b) => Math.min(a, b))),
+      to: new Date(times.reduce((a, b) => Math.max(a, b))),
+    };
+    const [scoped, prompts] = await Promise.all([
+      loadSessionMessages(projectId, talking, range),
+      loadOtlpSessionPrompts(projectId, talking, range),
+    ]);
+    const messages = Map.groupBy(
+      mergeSessionMessages(scoped, prompts),
+      (message) => message.sessionId,
+    );
+    for (const [sessionId, turns] of several) {
+      const said = messages.get(sessionId) ?? [];
+      const textOf = new Map(said.map((message) => [message.turnId, message.text]));
+      // A trace's prompt is dropped where its scope sent the message: found by the trace then.
+      for (const { traceId, text } of said)
+        if (traceId) textOf.set(`${OTLP_TURN_PREFIX}${traceId}`, text);
+      for (const [i, turn] of turns.entries()) {
+        const before = turns[i - 1];
+        const key = messageTurnId(turn.turnKey);
+        out.push({
+          turnId: turn.turnId,
+          sessionId,
+          startedAt: turn.startedAt,
+          endedAt: turn.endedAt,
+          message: key === null ? null : (textOf.get(key) ?? null),
+          afterPause:
+            before !== undefined &&
+            turn.inferred &&
+            before.inferred &&
+            before.endedBy === "gap" &&
+            !said.some((message) => message.at > before.startedAt && message.at <= turn.startedAt),
+          searches: turn.searches,
+        });
+      }
     }
   }
   return out;

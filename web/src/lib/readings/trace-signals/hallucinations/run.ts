@@ -1,8 +1,18 @@
 import type { ClosedTurnPage, listClosedTurnsPage } from "@/lib/ledger/closed-turns";
 import { walkClosedTurnPages } from "@/lib/ledger/turn-pages";
+import type { StepDraft } from "@/lib/ledger/types";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
 import { toolName } from "@/lib/readings/trace-signals/hallucinations/action-class";
-import { claimsCompletion } from "@/lib/readings/trace-signals/hallucinations/claims";
+import {
+  admitsFailure,
+  claimsCompletion,
+} from "@/lib/readings/trace-signals/hallucinations/claims";
+import {
+  contentFindings,
+  suppliedByPerson,
+  type TurnContent,
+} from "@/lib/readings/trace-signals/hallucinations/content-rules";
+import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/content-steps";
 import {
   detectHallucinations,
   type Finding,
@@ -92,6 +102,22 @@ export interface HallucinationRunDeps {
     projectId: string,
     range: { from: Date; to: Date },
   ) => Promise<ReadonlyMap<string, Date>>;
+  /**
+   * The conversation of each of these turns (turn id and its calls' event ids), where the project
+   * sends it (`content-queries.ts`). Absent: the content rules do not run.
+   */
+  loadTurnContents?: (
+    projectId: string,
+    turns: ReadonlyArray<readonly [string, readonly string[]]>,
+  ) => Promise<ReadonlyMap<string, TurnContent>>;
+  /**
+   * The window's turns whose answer the person corrected (the outcome reading's `reply_reaction`,
+   * which runs first in the same job). Absent: that evidence is not read.
+   */
+  loadCorrectedTurns?: (
+    projectId: string,
+    range: { from: Date; to: Date },
+  ) => Promise<ReadonlySet<string>>;
   replaceRows: (
     projectId: string,
     range: { from: Date; to: Date },
@@ -117,6 +143,27 @@ const callEvents = (turn: SignalTurn): string[] =>
   stepCalls(turn.steps).flatMap(({ step }) => stepEventIds(step));
 
 /**
+ * The step of a content call: the call's name, counted in order, among the turn's calls; the
+ * turn's last call when the names do not line up (a runtime that renames, a trace cut short).
+ */
+function stepOfCall(
+  steps: readonly StepDraft[],
+  content: TurnContent,
+  index: number,
+): StepDraft | null {
+  const calls = stepCalls(steps);
+  const name = content.calls[index]?.name;
+  if (name !== undefined) {
+    const nth = content.calls
+      .slice(0, index + 1)
+      .filter((call) => toolName(call.name) === toolName(name)).length;
+    const same = calls.filter(({ node }) => toolName(node) === toolName(name));
+    if (same[nth - 1]) return same[nth - 1]!.step;
+  }
+  return calls.at(-1)?.step ?? null;
+}
+
+/**
  * Run one reading for the window; null when the switch is off. Throws
  * `TimeBudgetError` on overrun, before anything is written.
  */
@@ -131,6 +178,7 @@ export async function recordHallucinations(
   const catalog = await deps.loadCatalog(projectId);
   const falseSuccess =
     (await deps.loadFalseSuccessTurns?.(projectId, range)) ?? new Map<string, Date>();
+  const corrected = (await deps.loadCorrectedTurns?.(projectId, range)) ?? new Set<string>();
   const found: Array<Finding & { turnId: string }> = [];
   /** Every tool that worked under its own name in the window (compared by name, and by id). */
   const ran = new Set<string>();
@@ -164,6 +212,15 @@ export async function recordHallucinations(
             ),
           )
         : new Map<string, string>();
+    // The conversation, for the turns with a call, where the project sends it.
+    const withCalls = page.filter((turn) => stepCalls(turn.steps).length > 0);
+    const contents =
+      deps.loadTurnContents && withCalls.length > 0
+        ? await deps.loadTurnContents(
+            projectId,
+            withCalls.map((turn) => [turn.id, callEvents(turn)] as const),
+          )
+        : new Map<string, TurnContent>();
     for (const turn of page) {
       turns += 1;
       for (const step of turn.steps) {
@@ -190,6 +247,7 @@ export async function recordHallucinations(
           pairs.set(key, pair);
         }
       }
+      const content = contents.get(turn.id);
       const findings = detectHallucinations({
         steps: turn.steps,
         errors: facts.errors,
@@ -197,7 +255,55 @@ export async function recordHallucinations(
         noSuchTool: facts.noSuchTool,
         catalog,
         reply: replies.get(turn.id) ?? null,
+      }).filter((finding) => {
+        // A record the person named that is not there is their typo, not the agent's invention.
+        if (finding.kind !== "unknown_reference" || !content) return true;
+        const index = callOfStep(turn.steps, content, finding.stepOrdinal);
+        return index === null || !suppliedByPerson(content, index);
       });
+      if (content)
+        for (const extra of contentFindings(content)) {
+          const step = stepOfCall(turn.steps, content, extra.callIndex);
+          const node = step ? nodeIdOf(step) : null;
+          if (!step || node === null) continue;
+          findings.push({
+            kind: extra.kind,
+            stepOrdinal: step.ordinal,
+            toolId: node,
+            requestedToolId: null,
+            evidence: extra.evidence,
+            repeats: 1,
+            worked: step.outcome === "ok",
+            occurredAt: step.occurredAt,
+          });
+        }
+      // The person corrected the answer on the next turn: on the last call, unless an answer or
+      // completion finding already says what was wrong. Only an answer: the call worked and the
+      // reply admits nothing ("Sorry, the service didn't respond" is not an answer to correct, and
+      // the next turn's apology for it again is not a concession).
+      const lastCall = stepCalls(turn.steps).at(-1)?.step;
+      const answer = content?.reply ?? replies.get(turn.id) ?? null;
+      if (
+        corrected.has(turn.id) &&
+        lastCall &&
+        lastCall.outcome === "ok" &&
+        answer !== null &&
+        !admitsFailure(answer) &&
+        !findings.some(
+          (finding) =>
+            GROUP_OF[finding.kind] === "answer" || GROUP_OF[finding.kind] === "completion",
+        )
+      )
+        findings.push({
+          kind: "corrected_by_person",
+          stepOrdinal: lastCall.ordinal,
+          toolId: nodeIdOf(lastCall)!,
+          requestedToolId: null,
+          evidence: "next_reply_concedes",
+          repeats: 1,
+          worked: lastCall.outcome === "ok",
+          occurredAt: lastCall.occurredAt,
+        });
       for (const finding of findings) found.push({ ...finding, turnId: turn.id });
       // The reply says "done", and the person's next message says it was not: on the turn's last call, unless the
       // rules already found a false "done" here. Without the reply nothing was claimed that can be shown false.

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { StoredFailureStreak } from "@/lib/readings/trace-signals/outcomes/kinds";
+import {
+  FUSION_CAUSES,
+  type StoredFailureStreak,
+} from "@/lib/readings/trace-signals/outcomes/kinds";
 import {
   buildSentimentPage,
   occurrencesOf,
@@ -176,6 +179,104 @@ test("a model's cause fills only the leading streak the rules left open", () => 
   assert.deepEqual(
     occurrencesOf(decided).map((o) => [o.cause, o.source]),
     [["tool_fault", "rule"]],
+  );
+});
+
+test("each silent cause is a root cause by name, read by a rule", () => {
+  for (const cause of FUSION_CAUSES) {
+    assert.deepEqual(
+      occurrencesOf(turn("s", { cause, causeSource: "rule" })).map((o) => [
+        o.cause,
+        o.tool,
+        o.source,
+        o.unresolved,
+      ]),
+      [[cause, null, "rule", true]],
+      cause,
+    );
+  }
+  // A rule's cause that is not a silent one still comes from the streaks only.
+  assert.deepEqual(occurrencesOf(turn("s", { cause: "tool_fault", causeSource: "rule" })), []);
+});
+
+test("a silent cause beside a failure streak: once per cause and tool, and its task once", () => {
+  // It fills the leading streak the rules left open, as a model's cause does.
+  const open = turn("s", {
+    cause: "looped_out",
+    causeSource: "rule",
+    failures: [streak("a", { cause: "other", recovered: false })],
+  });
+  assert.deepEqual(
+    occurrencesOf(open).map((o) => [o.cause, o.tool, o.source]),
+    [["looped_out", "a", "rule"]],
+  );
+  // Beside a streak the rules sorted, it stands as its own cause.
+  const sorted = turn("s", {
+    cause: "hidden_error",
+    causeSource: "rule",
+    failures: [streak("a"), streak("a", { ordinal: 2 })],
+  });
+  assert.deepEqual(
+    occurrencesOf(sorted).map((o) => [o.cause, o.tool, o.errors]),
+    [
+      ["bad_arguments", "a", 2],
+      ["hidden_error", null, 0],
+    ],
+  );
+  const task: PageTask = {
+    taskId: "task-1",
+    sessionId: "s",
+    turnIds: [sorted.turnId],
+    startedAt: sorted.startedAt,
+    endedAt: sorted.endedAt,
+    costUsd: null,
+    tokens: null,
+    friction: null,
+    tier: "rule",
+    goalSource: "rule",
+    result: "not_completed",
+    reason: "hidden_error",
+    cause: "hidden_error",
+    checked: true,
+  };
+  const page = buildSentimentPage(input([sorted], { tasks: [task] }), query());
+  assert.deepEqual(page.overview.reasons, [
+    { result: "not_completed", reason: "hidden_error", tasks: 1 },
+  ]);
+  const [group] = page.overview.groups;
+  assert.equal(group?.tasks, 1);
+  assert.deepEqual(group?.rows.map((row) => [row.cause, row.tool, row.readBy, row.tasks]).sort(), [
+    ["bad_arguments", "a", "rule", 1],
+    ["hidden_error", null, "rule", 1],
+  ]);
+  assert.deepEqual(page.overview.options.causes, [
+    { cause: "bad_arguments", tasks: 1 },
+    { cause: "hidden_error", tasks: 1 },
+  ]);
+});
+
+test("No cause found stays for a not completed task with no cause in its turns", () => {
+  const quiet = turn("s", { satisfaction: "neutral" });
+  const task: PageTask = {
+    taskId: "task-2",
+    sessionId: "s",
+    turnIds: [quiet.turnId],
+    startedAt: quiet.startedAt,
+    endedAt: quiet.endedAt,
+    costUsd: null,
+    tokens: null,
+    friction: null,
+    tier: "rule",
+    goalSource: "rule",
+    result: "not_completed",
+    reason: "gave_up",
+    cause: null,
+    checked: true,
+  };
+  const page = buildSentimentPage(input([quiet], { tasks: [task] }), query());
+  assert.deepEqual(
+    page.overview.groups.flatMap((group) => group.rows.map((row) => [row.cause, row.tasks])),
+    [[null, 1]],
   );
 });
 

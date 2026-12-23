@@ -4,7 +4,10 @@ import {
   isProbe,
   toolName,
 } from "@/lib/readings/trace-signals/hallucinations/action-class";
-import { claimsCompletion } from "@/lib/readings/trace-signals/hallucinations/claims";
+import {
+  claimsCompletion,
+  claimWithoutCall,
+} from "@/lib/readings/trace-signals/hallucinations/claims";
 import { errorShapeOf } from "@/lib/readings/trace-signals/hallucinations/error-shapes";
 import type {
   HallucinationEvidence,
@@ -28,7 +31,10 @@ import { stepCalls, stepEventIds } from "@/lib/readings/trace-signals/step-calls
  *   - a call that worked whose result said no such tool exists;
  *   - a reply that claims the work is done after an acting call (one that
  *     creates, changes or removes) failed and no later call of the same kind
- *     worked.
+ *     worked;
+ *   - else, a reply that claims an action of a kind no call of that kind
+ *     worked for (`claimWithoutCall`, the rule task completion's
+ *     `claimed_without_action` reads), on the turn's last call.
  *
  * Two guards need the whole window, so the caller applies them after its
  * walk (`run.ts`): a requested name that did run under its own name is an
@@ -117,6 +123,11 @@ export function unrecoveredActingFailure(steps: readonly StepDraft[]): FailureSt
       return streak;
   }
   return null;
+}
+
+/** The tool ids of the turn's calls that worked, in order. */
+export function okTools(steps: readonly StepDraft[]): string[] {
+  return stepCalls(steps).flatMap(({ step, node }) => (step.outcome === "ok" ? [node] : []));
 }
 
 export function detectHallucinations(input: DetectInput): Finding[] {
@@ -223,6 +234,20 @@ export function detectHallucinations(input: DetectInput): Finding[] {
       occurredAt: first.occurredAt,
     });
   }
+
+  // A claim no call of its kind made. One per turn, and only where the failure rule found nothing: it is the same claim.
+  const lastCall = calls.at(-1);
+  if (!undone && lastCall && claimWithoutCall(input.reply, okTools(steps)) !== null)
+    findings.push({
+      kind: "claimed_without_call",
+      stepOrdinal: lastCall.step.ordinal,
+      toolId: lastCall.node,
+      requestedToolId: null,
+      evidence: "claim_without_call",
+      repeats: 1,
+      worked: lastCall.step.outcome === "ok",
+      occurredAt: lastCall.step.occurredAt,
+    });
 
   return findings.sort((a, b) => a.stepOrdinal - b.stepOrdinal || a.kind.localeCompare(b.kind));
 }

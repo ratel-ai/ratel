@@ -22,8 +22,9 @@ const ROW = "flex h-8 items-center gap-2 text-ui";
 
 /**
  * What the window's tasks came to, beside the score: a bar where only what went wrong has a
- * color, the count of each status, and the hallucinations when detection is on. The statuses that
- * need explaining open Root cause analysis, a panel, narrowed to them.
+ * color, the count of each status, and the hallucinations when detection is on. "See more details"
+ * opens Task details, a panel with the numbers, the days, the intents and the root causes; a
+ * status that needs explaining opens it narrowed to that status.
  */
 export function TaskStrip({
   card,
@@ -63,10 +64,22 @@ function Tasks({ card }: { card: TaskCompletionCard }) {
           className={cn(LINK, "inline-flex items-center gap-1")}
           data-task-completion-open=""
         >
-          See root causes
+          See more details
           <ArrowRight aria-hidden className="size-3" />
         </RootCauseLink>
       </div>
+      <TaskStatusRows card={card} />
+    </div>
+  );
+}
+
+/**
+ * The bar where only what went wrong has a color, then one row per status. A status that needs
+ * explaining opens Task details narrowed to it; inside the panel it narrows Root cause analysis.
+ */
+export function TaskStatusRows({ card }: { card: TaskCompletionCard }) {
+  return (
+    <div data-task-status-rows="">
       <span
         role="img"
         aria-label={`Tasks by status: ${card.statuses.map((status) => `${TASK_FILTER_LABEL[status.filter]} ${percent(status.share)}`).join(", ")}`}
@@ -92,9 +105,9 @@ function Tasks({ card }: { card: TaskCompletionCard }) {
                 className={cn("size-2 shrink-0 rounded-[2px]", swatch(status.filter))}
               />
               <span className="min-w-0 flex-1 truncate">{TASK_FILTER_LABEL[status.filter]}</span>
-              <span className="font-medium text-fg tabular-nums">{formatCount(status.tasks)}</span>
-              <span className="w-10 text-right text-fg-subtle tabular-nums">
-                {percent(status.share)}
+              <span className="font-medium text-fg tabular-nums">{percent(status.share)}</span>
+              <span className="w-12 text-right text-xs text-fg-subtle tabular-nums">
+                {formatCount(status.tasks)}
               </span>
             </>
           );
@@ -119,9 +132,9 @@ function Tasks({ card }: { card: TaskCompletionCard }) {
   );
 }
 
-/** Normal is silent: a completed task is gray. */
+/** Each status in its own color: green completed, yellow after friction, red not completed. */
 function swatch(filter: TaskCompletionCard["statuses"][number]["filter"]): string {
-  return filter === "completed" ? "bg-mark" : STATUS_COLOR[filter].bg;
+  return STATUS_COLOR[filter].bg;
 }
 
 /** Hallucinations in words: the turns with one and their share, then what kind they were. */

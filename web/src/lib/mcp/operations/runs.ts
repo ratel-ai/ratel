@@ -21,6 +21,8 @@ import {
   windowParams,
 } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { getLogger } from "@/lib/platform/logger";
+import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import {
   readUnifiedRunStatus,
   type UnifiedRunStatusRead,
@@ -82,6 +84,7 @@ import {
 } from "@/lib/synthesis/traces/view";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";
 import { agentHealthEnabled } from "@/lib/views/health/agent-health-flag";
+import { loadTurnTaskOutcome, type TurnTaskOutcome } from "@/lib/views/traces/task-outcome";
 import { loadTurnDetail, type TurnDetail } from "@/lib/views/traces/turn-detail";
 
 /**
@@ -143,11 +146,22 @@ export interface RunsOperationDeps extends ContentAccessDeps {
   /** The `unifiedRunStatus` switch for the project; absent reads as off. */
   unifiedRunStatus?: UnifiedRunStatusRead;
   loadTurnDetail: (projectId: string, turnId: string) => Promise<TurnDetail | null>;
+  /**
+   * Why the turn's task was not completed, as the turn page shows it: null when
+   * it was completed, or Sentiment analysis is off. Absent reads as never.
+   */
+  loadTurnTaskOutcome?: (
+    projectId: string,
+    organizationId: string | null,
+    turn: TurnDetail,
+  ) => Promise<TurnTaskOutcome | null>;
   /** The turn page's gate. Retired to always-on, kept so the two cannot drift. */
   agentHealthEnabled: (projectId: string, organizationId: string | null) => Promise<boolean>;
   /** The trace's `events.payload` content, as the pages read it; null when nothing is stored or the read fails. */
   loadPayloadContent: (projectId: string, traceId: string) => Promise<PayloadContent | null>;
 }
+
+const logger = getLogger("mcp/runs");
 
 export const defaultRunsDeps: RunsOperationDeps = {
   getTraceSpansWithTruncation: (projectId, traceId) =>
@@ -176,6 +190,23 @@ export const defaultRunsDeps: RunsOperationDeps = {
       operation: "mcp_trace_turn_detail",
     }),
   agentHealthEnabled: (projectId, organizationId) => agentHealthEnabled(projectId, organizationId),
+  loadTurnTaskOutcome: async (projectId, organizationId, turn) => {
+    // Behind Sentiment analysis, as on the turn page.
+    if (
+      !organizationId ||
+      !(await sentimentAnalysisEnabled({ id: organizationId }).catch(() => false))
+    )
+      return null;
+    return withStatementTimeout((db) => loadTurnTaskOutcome(db, projectId, turn.id, turn.calls), {
+      operation: "mcp_turn_task_outcome",
+    }).catch((err) => {
+      logger.error(
+        { err, project_id: projectId },
+        "turn task outcome failed; get_turn answers without it",
+      );
+      return null;
+    });
+  },
   loadPayloadContent: (projectId, traceId) =>
     loadPayloadContentSafely(projectId, traceId, "mcp_trace_payload"),
   contentOptIn: readContentOptIn,
@@ -1127,7 +1158,10 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
         const turn = await deps.loadTurnDetail(ctx.projectId, params.turnId.trim());
         if (!turn) throw notFound("turn");
 
-        const content = await mayReadContent(ctx, deps);
+        const [content, taskOutcome] = await Promise.all([
+          mayReadContent(ctx, deps),
+          deps.loadTurnTaskOutcome?.(ctx.projectId, ctx.organizationId, turn) ?? null,
+        ]);
         const tracker = new TruncationTracker();
         const calls = tracker.take(capRows(turn.calls, params.limit));
         // The user's ask and every search's words are captured text.
@@ -1151,6 +1185,30 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
                     costUsd: round(turn.linked.costUsd, 6),
                     asked: text(turn.linked.asked, ATTRIBUTE_VALUE_CHARS),
                     searched: text(turn.linked.searched, ATTRIBUTE_VALUE_CHARS),
+                  },
+                }
+              : {}),
+            // Why the task was not completed, as the turn page's banner says it; absent when it was.
+            ...(taskOutcome
+              ? {
+                  task: {
+                    taskId: taskOutcome.taskId,
+                    result: taskOutcome.result,
+                    reason: taskOutcome.reason,
+                    reasonLabel: taskOutcome.reasonLabel,
+                    cause: taskOutcome.cause,
+                    causeLabel: taskOutcome.causeLabel,
+                    causeMeaning: taskOutcome.causeMeaning,
+                    turns: taskOutcome.turns,
+                    turnOrdinal: taskOutcome.ordinal,
+                    failing: taskOutcome.failing,
+                    failingTurnId: taskOutcome.failingTurnId,
+                    markedCalls: taskOutcome.marks.map((mark) => ({
+                      ordinal: mark.ordinal,
+                      kind: mark.kind,
+                      label: mark.label,
+                    })),
+                    endMark: taskOutcome.endMark,
                   },
                 }
               : {}),

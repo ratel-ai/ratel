@@ -1,3 +1,4 @@
+import { retriedAtOnce } from "@/lib/readings/trace-signals/signals/hidden-error";
 import type { WindowFindings } from "./detect-window";
 import type { ProblemInstance, ProblemMetric, SessionTimeline, ToolCall } from "./types";
 
@@ -12,14 +13,13 @@ import type { ProblemInstance, ProblemMetric, SessionTimeline, ToolCall } from "
  *
  * One issue a tool: the tool is where the error should be reported. Read only
  * on calls whose result was captured; events ingested before the flag existed
- * carry none, so the rule reads new events only. Pure.
+ * carry none, so the rule reads new events only. The retry test is the shared
+ * rule of `trace-signals/signals/hidden-error.ts`, which task completion
+ * reads too. Pure.
  */
 
 const round = (value: number, places = 4): number =>
   Math.round(value * 10 ** places) / 10 ** places;
-
-/** The agent called the same tool again within this many tool calls: it saw the error. */
-const RETRY_WITHIN = 1;
 
 /** Each hidden error the agent did not act on, one occurrence a call; and each tool's figures over the window. */
 export function detectHiddenErrors(timelines: readonly SessionTimeline[]): WindowFindings {
@@ -84,16 +84,6 @@ export function detectHiddenErrors(timelines: readonly SessionTimeline[]): Windo
     });
   }
   return { instances, facts };
-}
-
-/** The agent's next call in the same run is the same tool: it saw that the call failed. */
-function retriedAtOnce(calls: readonly ToolCall[], index: number): boolean {
-  const call = calls[index]!;
-  return calls
-    .slice(index + 1, index + 1 + RETRY_WITHIN)
-    .some(
-      (other) => (other.traceId ?? null) === (call.traceId ?? null) && other.toolId === call.toolId,
-    );
 }
 
 function instanceOf(timeline: SessionTimeline, call: ToolCall): ProblemInstance {

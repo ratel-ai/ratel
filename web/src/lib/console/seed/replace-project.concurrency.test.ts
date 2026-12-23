@@ -128,6 +128,9 @@ function taskRow() {
     resultSource: "rule",
     answer: null,
     answerProbability: null,
+    costUsd: null,
+    tokens: null,
+    priced: null,
   } as Parameters<typeof replaceTaskOutcomes>[2][number];
 }
 

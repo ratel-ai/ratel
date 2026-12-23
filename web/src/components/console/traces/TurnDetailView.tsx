@@ -25,6 +25,7 @@ import { formatDuration as formatLongDuration } from "@/lib/synthesis/traces/v2/
 import type { TurnMarker } from "@/lib/views/health/hallucinations/turn-markers";
 import type { AfterSearch, CallAfterSearch } from "@/lib/views/traces/after-search";
 import type { TurnConversation as Conversation } from "@/lib/views/traces/sentiment/example";
+import type { CallMark, TurnTaskOutcome } from "@/lib/views/traces/task-outcome";
 import type { TurnDetail, TurnDetailCall } from "@/lib/views/traces/turn-detail";
 
 /**
@@ -63,6 +64,8 @@ export interface TurnDetailViewProps {
   hallucinations?: readonly TurnMarker[];
   /** What the session ran next, when the turn ended on a search. */
   afterSearch?: AfterSearch | null;
+  /** Why the turn's task was not completed; null when it was, or nothing was read. */
+  taskOutcome?: TurnTaskOutcome | null;
   /** Inside a Panel: without the page's own navigation, which would leave the list. */
   embedded?: boolean;
 }
@@ -75,6 +78,7 @@ export function TurnDetailView({
   conversation = null,
   hallucinations = [],
   afterSearch = null,
+  taskOutcome = null,
   embedded = false,
 }: TurnDetailViewProps) {
   // A false "done" (either completion kind) is about the reply: it shows there, when the reply is on the
@@ -139,6 +143,8 @@ export function TurnDetailView({
         </nav>
       </header>
 
+      {taskOutcome && <TaskOutcomeBanner outcome={taskOutcome} />}
+
       {turn.linked && <TurnLinkedPanel linked={turn.linked} hideAsked={conversation != null} />}
       {conversation && (
         <TurnAsked conversation={conversation} fallback={turn.linked?.asked ?? null} />
@@ -154,9 +160,19 @@ export function TurnDetailView({
             markers={onCalls.filter((marker) => marker.stepOrdinal === call.ordinal)}
             afterSearch={afterSearch?.ordinal === call.ordinal ? afterSearch : null}
             seeAll={!embedded}
+            causeMarks={taskOutcome?.marks.filter((mark) => mark.ordinal === call.ordinal) ?? []}
           />
         ))}
       </ol>
+      {taskOutcome?.endMark && (
+        <p
+          className="flex items-start gap-2 rounded-lg border border-accent-mark/40 bg-accent-mark/5 px-3 py-2 text-[12px] leading-5 text-cream"
+          data-task-end-mark=""
+        >
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-accent-mark" aria-hidden />
+          {taskOutcome.endMark}
+        </p>
+      )}
       {turn.calls.length === 0 && (
         <p className="rounded-lg border border-dashed border-forest-300 px-4 py-6 text-center text-sm text-warm-muted">
           No calls were kept for this turn.
@@ -233,6 +249,61 @@ function HallucinationMarker({ marker, seeAll }: { marker: TurnMarker; seeAll: b
   );
 }
 
+/**
+ * Why the turn's task was not completed: its result, reason and cause with
+ * what the cause means. On the failing turn it says the calls are marked
+ * below; on any other turn it names the failing one and links to it.
+ */
+function TaskOutcomeBanner({ outcome }: { outcome: TurnTaskOutcome }) {
+  return (
+    <section
+      aria-label="Task outcome"
+      className="rounded-xl border border-accent-mark/50 bg-accent-mark/5 px-4 py-3.5 text-[13px] leading-5"
+      data-task-outcome={outcome.failing ? "failing" : "other"}
+    >
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="inline-flex items-center gap-1.5 font-medium text-accent-mark">
+          <TriangleAlert className="size-3.5" aria-hidden />
+          Task not completed
+        </span>
+        <span className="text-cream">{outcome.reasonLabel}</span>
+        {outcome.causeLabel && outcome.causeLabel !== outcome.reasonLabel ? (
+          <span className="text-cream-dim">· {outcome.causeLabel}</span>
+        ) : null}
+        <span className="ml-auto text-[12px] tabular-nums text-warm-muted">
+          Turn {outcome.ordinal} of {outcome.turns}
+        </span>
+      </p>
+      {outcome.causeMeaning || outcome.reasonMeaning ? (
+        <p className="mt-1 text-cream-dim" data-task-outcome-meaning="">
+          {outcome.causeMeaning ?? outcome.reasonMeaning}
+        </p>
+      ) : null}
+      <p className="mt-1.5 text-[12px] text-warm-muted">
+        {outcome.failing ? (
+          outcome.marks.length > 0 ? (
+            "It failed in this turn. The calls behind it are marked below."
+          ) : (
+            "It failed in this turn, at its end."
+          )
+        ) : (
+          <>
+            It failed in{" "}
+            <Link
+              href={outcome.failingHref}
+              className="rounded text-cream underline decoration-forest-300 underline-offset-4 outline-none hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
+              data-task-failing-turn={outcome.failingTurnId}
+            >
+              turn {outcome.failingOrdinal}
+            </Link>
+            .
+          </>
+        )}
+      </p>
+    </section>
+  );
+}
+
 function NavLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <Link
@@ -252,6 +323,7 @@ function CallRow({
   markers,
   afterSearch,
   seeAll,
+  causeMarks,
 }: {
   projectId: string;
   call: TurnDetailCall;
@@ -259,6 +331,8 @@ function CallRow({
   markers: readonly TurnMarker[];
   afterSearch: AfterSearch | null;
   seeAll: boolean;
+  /** Why the task failed, where this call is behind it. */
+  causeMarks: readonly CallMark[];
 }) {
   const glyph = call.kind === "search" ? "search" : call.targetType === "skill" ? "skill" : "tool";
   const failed = call.outcome === "error";
@@ -267,11 +341,14 @@ function CallRow({
       id={turnEventAnchor(call.eventId)}
       data-turn-call={call.ordinal}
       data-focused={focused ? "true" : undefined}
+      data-cause-mark={causeMarks[0]?.kind}
       className={cn(
         "scroll-mt-24 rounded-xl border bg-forest-600/40 px-4 py-3.5",
         focused
           ? "border-cream-dim/60 bg-forest-600/80 shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-cream)_6%,transparent)]"
-          : "border-forest-300",
+          : causeMarks.length > 0
+            ? "border-accent-mark/60"
+            : "border-forest-300",
       )}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -290,6 +367,15 @@ function CallRow({
           The call this example is about
         </p>
       )}
+      {causeMarks.map((mark) => (
+        <p
+          key={mark.kind}
+          className="mt-1.5 flex items-center gap-1.5 text-[12px] font-medium text-accent-mark"
+        >
+          <TriangleAlert className="size-3.5" aria-hidden />
+          {mark.label}
+        </p>
+      ))}
       {markers.length > 0 && (
         <ul className="mt-2 flex flex-col gap-2" aria-label="Hallucinations on this call">
           {markers.map((marker) => (

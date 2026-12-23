@@ -15,6 +15,7 @@ import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite, organizations } from "@/lib/platform/db/test-support";
+import { loadTurnContents } from "@/lib/readings/trace-signals/hallucinations/content-queries";
 import { recordHallucinations } from "@/lib/readings/trace-signals/hallucinations/run";
 import {
   hallucinationRunDeps,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
 import {
   loadCallFacts,
+  loadCorrectedTurns,
   loadFalseSuccessTurns,
   replaceHallucinations,
 } from "@/lib/readings/trace-signals/hallucinations/run-queries";
@@ -31,6 +33,7 @@ import {
   loadErrorMessages,
   loadLastCalls,
   loadRunEndings,
+  loadRunToolCalls,
   loadSessionTurns,
   loadTaskVerdicts,
   replaceSessionOutcomes,
@@ -40,10 +43,12 @@ import {
   writeTurnResults,
 } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import {
+  loadFollowUpTurns,
   loadNextScopeReplies,
   loadSearchQueries,
   loadTurnReplies,
 } from "@/lib/readings/trace-signals/outcomes/text-queries";
+import { loadTurnCosts } from "@/lib/readings/trace-signals/outcomes/turn-cost";
 import { recordSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
 import { selfCorrectionRunDeps } from "@/lib/readings/trace-signals/self-corrections/run-job";
 import {
@@ -189,6 +194,7 @@ export function outcomeTestDeps(
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
     loadBasis: async (p, w) => chooseRunBasis(await loadRunBasisCounts(p, w, db)),
     loadErrors: (p, ids) => loadErrorMessages(p, ids),
+    loadTurnContents: (p, turns) => loadTurnContents(p, turns, db),
     loadSearchQueries: (p, ids) => loadSearchQueries(p, ids),
     loadLastCalls: (p, ids) => loadLastCalls(p, ids, db),
     replaceTurnRows: (p, range, rows, at) => replaceTurnOutcomes(p, range, rows, at, db),
@@ -196,13 +202,16 @@ export function outcomeTestDeps(
     replaceSessionRows: (p, ids, rows, at) => replaceSessionOutcomes(p, ids, rows, at, db),
     loadTaskVerdicts: (p, ids) => loadTaskVerdicts(p, ids, db),
     replaceTaskRows: (p, ids, rows, at) => replaceTaskOutcomes(p, ids, rows, at, db),
+    loadFollowUpTurns: (p, ids) => loadFollowUpTurns(p, ids, db),
+    loadTurnCosts: (p, ids) => loadTurnCosts(p, ids, db),
     loadReplyTexts: (p, turns) => loadTurnReplies(p, turns, db),
     loadNextScopeReplies: (p, turns) => loadNextScopeReplies(p, turns, db),
     writeReplyReactions: (p, rows) => writeReplyReactions(p, rows, db),
     writeTurnResults: (p, rows) => writeTurnResults(p, rows, db),
     loadRunEndings: (p, ids) => loadRunEndings(p, ids),
+    loadRunToolCalls: (p, ids) => loadRunToolCalls(p, ids),
     // Off unless a test turns it on: the reading as it was before `sessionIssues`.
-    noAnswerSwitch: async () => false,
+    endingsSwitch: async () => false,
     ...over,
   };
 }
@@ -259,6 +268,8 @@ export function jobDeps(
         loadCatalog: (p) => loadCatalogIdentities(p, (id) => loadCatalogNames(id, db)),
         loadReplyTexts: (p, turns) => loadTurnReplies(p, turns, db),
         loadFalseSuccessTurns: (p, range) => loadFalseSuccessTurns(p, range, db),
+        loadTurnContents: (p, turns) => loadTurnContents(p, turns, db),
+        loadCorrectedTurns: (p, range) => loadCorrectedTurns(p, range, db),
         replaceRows: (p, range, rows) => replaceHallucinations(p, range, rows, db),
       }),
     // The topic and explorer readings are their own jobs with their own tests; here no

@@ -3,7 +3,9 @@
  * (`otel-facts.ts`) reads a run with it. Session issues' "Ended without an
  * answer" (`readings/trace-problems/detect-run.ts`) and task completion
  * (`outcomes/run.ts`, behind `sessionIssues`) read a run with
- * {@link runEndedWithoutAnswer}, so both say the same of the same run. Pure,
+ * {@link runEndedWithoutAnswer}, so both say the same of the same run. Task
+ * completion also reads an answer cut at the output limit ({@link runEnding}),
+ * by the rule Agent health's `answer_truncated` reads. Pure,
  * with no import, so the rules that run in the browser bundle can share it.
  */
 
@@ -51,6 +53,27 @@ export function modelCallCutOff(call: ModelCallEnding, reportsEndings: boolean):
   const reason = call.finishReason?.trim().toLowerCase() ?? "";
   if (reason.length > 0) return ABORT_FINISH_REASONS.has(reason);
   return reportsEndings && (call.outputTokens ?? 0) === 0;
+}
+
+/**
+ * Finish reasons that say the model reached its output limit (lower case):
+ * OpenAI and OTel `length`, Anthropic and Bedrock `max_tokens`, Gemini
+ * `MAX_TOKENS`.
+ */
+const LIMIT_FINISH_REASONS: ReadonlySet<string> = new Set([
+  "length",
+  "max_tokens",
+  "max_output_tokens",
+  "model_length",
+]);
+
+/**
+ * Whether a model call stopped at its output limit: the answer is cut, and
+ * the span still ends OK. Agent health's "Answer cut at the output limit"
+ * (`answer_truncated`) and task completion's `answer_cut` both read it.
+ */
+export function stoppedAtLimit(call: { finishReason?: string | null }): boolean {
+  return LIMIT_FINISH_REASONS.has(call.finishReason?.trim().toLowerCase() ?? "");
 }
 
 /** One model call of a run, in the order the run's calls are read. */
@@ -111,4 +134,96 @@ export function runEndedWithoutAnswer(
     reportsEndings ||= !call.failed && hasFinishReason(call) && (call.outputTokens ?? 0) > 0;
   }
   return aborted;
+}
+
+/**
+ * How a run ended without a whole answer, with no error to show for it:
+ * - `no_answer`: its last model call was cut off ({@link runEndedWithoutAnswer});
+ * - `answer_cut`: its last model call stopped at the output limit
+ *   ({@link stoppedAtLimit}), so the answer the person got is cut. A limit on
+ *   an earlier call the agent went on from is not read.
+ * Null when the run ended on a whole answer, or its last call failed: a
+ * failure is read as one of its own.
+ */
+export function runEnding(
+  calls: readonly RunModelCall[],
+  endings: EndingsRead,
+): "no_answer" | "answer_cut" | null {
+  if (runEndedWithoutAnswer(calls, endings)) return "no_answer";
+  const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
+  return last !== undefined && !last.failed && stoppedAtLimit(last) ? "answer_cut" : null;
+}
+
+/** A run's model call with the reasoning tokens it reported (null or absent: none reported). */
+export interface ReasonedModelCall extends RunModelCall {
+  reasoningTokens?: number | null;
+}
+
+/**
+ * Finish reasons that say the model ended its turn by itself (lower case):
+ * OpenAI and OTel `stop`, Gemini `STOP`, Anthropic `end_turn` and
+ * `stop_sequence`.
+ */
+const STOP_FINISH_REASONS: ReadonlySet<string> = new Set(["stop", "end_turn", "stop_sequence"]);
+
+/** Whether a model call ended its turn by itself ({@link STOP_FINISH_REASONS}). */
+export function stoppedByItself(call: { finishReason?: string | null }): boolean {
+  return STOP_FINISH_REASONS.has(call.finishReason?.trim().toLowerCase() ?? "");
+}
+
+/** Whether any call of the run reports its reasoning tokens: only then is "all output was reasoning" read. */
+export function reportsReasoning(calls: readonly ReasonedModelCall[]): boolean {
+  return calls.some((call) => call.reasoningTokens !== null && call.reasoningTokens !== undefined);
+}
+
+/**
+ * Whether a run ended on an empty answer: its last model call ended its turn
+ * by itself ({@link stoppedByItself}) and gave no visible text. Either it
+ * returned 0 output tokens, or, where the run's calls report reasoning tokens
+ * ({@link reportsReasoning}), every output token went to reasoning. A call
+ * that reported no output count is never read: no usage proves nothing. A
+ * call that failed is a failure of its own.
+ */
+export function runEndedEmpty(calls: readonly ReasonedModelCall[]): boolean {
+  const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
+  if (last === undefined || last.failed || !stoppedByItself(last)) return false;
+  if (last.outputTokens === null) return false;
+  if (last.outputTokens === 0) return true;
+  const reasoning = last.reasoningTokens ?? null;
+  return reportsReasoning(calls) && reasoning !== null && reasoning >= last.outputTokens;
+}
+
+/**
+ * Finish reasons that say the model asked for a tool (lower case): OTel and
+ * Ratel's ingest `tool_call`, OpenAI `tool_calls` and the older
+ * `function_call`, the Vercel AI SDK `tool-calls`, Anthropic `tool_use`.
+ */
+const TOOL_FINISH_REASONS: ReadonlySet<string> = new Set([
+  "tool_call",
+  "tool_calls",
+  "tool-calls",
+  "function_call",
+  "tool_use",
+]);
+
+/** Whether a model call ended by asking for a tool. */
+export function askedForTool(call: { finishReason?: string | null }): boolean {
+  return TOOL_FINISH_REASONS.has(call.finishReason?.trim().toLowerCase() ?? "");
+}
+
+/**
+ * Whether a run stopped with a tool call pending: its last model call asked
+ * for a tool ({@link askedForTool}) and no tool call of the run started at or
+ * after that call started. A step cap, a crash or a restart ended the run
+ * before the tool ran, so no answer came. `toolStarts` are the epoch ms the
+ * run's tool calls started. A last call that failed is a failure of its own,
+ * and a run with no model call is never read.
+ */
+export function runEndedOnPendingTool(
+  calls: readonly RunModelCall[],
+  toolStarts: readonly number[],
+): boolean {
+  const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
+  if (last === undefined || last.failed || !askedForTool(last)) return false;
+  return !toolStarts.some((at) => at >= last.at);
 }

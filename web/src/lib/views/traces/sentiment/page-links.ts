@@ -77,6 +77,8 @@ export interface StatusView {
 /** A task to open in Traces: each of its turns, in order. */
 export interface TaskExampleView extends TaskExample {
   turnHrefs: string[];
+  /** Every turn of the task in order, each opening in Traces; `failing` marks the one the cause happened in. */
+  turnLinks: Array<{ turnId: string; ordinal: number; href: string; failing: boolean }>;
   /** The turn the cause happened in, in Traces. */
   traceHref: string;
 }
@@ -99,6 +101,11 @@ export interface ReasonGroupView extends Omit<ReasonGroup, "rows"> {
   href: string;
   active: boolean;
   rows: ReasonRowView[];
+}
+
+/** The reason's one root cause, when it has exactly one: its heading opens it, there is nothing to pick. */
+export function soleRow(group: Pick<ReasonGroupView, "rows" | "moreRows">): ReasonRowView | null {
+  return group.rows.length === 1 && group.moreRows === 0 ? group.rows[0]! : null;
 }
 
 /** A choice above the reasons table: a status (null for every reason) or one reason, with the tasks it holds. */
@@ -247,14 +254,21 @@ export function sentimentLinks(
           toolName: entry?.id ?? null,
           toolKind: entry?.kind ?? "tool",
           catalogHref: row.tool ? catalogHref(projectId, row.tool) : null,
-          examples: row.examples.map((example) => ({
-            ...example,
-            turnHrefs: example.turnIds.map(
-              (turnId) =>
-                `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(turnId)}`,
-            ),
-            traceHref: `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(example.turnId)}`,
-          })),
+          examples: row.examples.map((example) => {
+            const turnHref = (turnId: string) =>
+              `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(turnId)}`;
+            return {
+              ...example,
+              turnHrefs: example.turnIds.map(turnHref),
+              turnLinks: example.turnIds.map((turnId, index) => ({
+                turnId,
+                ordinal: index + 1,
+                href: turnHref(turnId),
+                failing: turnId === example.turnId,
+              })),
+              traceHref: turnHref(example.turnId),
+            };
+          }),
         };
       }),
     };

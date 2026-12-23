@@ -61,6 +61,8 @@ export function RootCausesHost({
   now,
   turn,
   otherParam,
+  title = "Root cause analysis",
+  closeOnOutsideClick = false,
   children,
 }: {
   /** The analysis, read on the server; null while the address does not open it. */
@@ -71,6 +73,10 @@ export function RootCausesHost({
   turn: PanelTurn | null;
   /** The parameter of the host page's own panel. */
   otherParam: string;
+  /** The panel's name on its list: "Details of tasks" on Agent health. */
+  title?: string;
+  /** Close on a click on the page outside it (Escape always closes it). */
+  closeOnOutsideClick?: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname() ?? "";
@@ -90,11 +96,7 @@ export function RootCausesHost({
   );
   const index = entries.findIndex((entry) => entry.key === peekId);
   const entry = index >= 0 ? entries[index] : undefined;
-  const label = entry
-    ? entry.row.cause
-      ? CAUSE_LABEL[entry.row.cause]
-      : NO_CAUSE_LABEL
-    : "Root cause analysis";
+  const label = entry ? (entry.row.cause ? CAUSE_LABEL[entry.row.cause] : NO_CAUSE_LABEL) : title;
   const panel = useTurnPanel({ turn: open ? turn : null, openId: peekId, backLabel: label });
   const inTurn = open && panel.inTurn;
 
@@ -126,13 +128,14 @@ export function RootCausesHost({
           if (!next) close();
         }}
         size="wide"
+        closeOnOutsideClick={closeOnOutsideClick}
         title={
           inTurn ? (
             panel.title
           ) : entry ? (
             <span className="flex min-w-0 items-center gap-2">
               <IconButton
-                label="Back to Root cause analysis"
+                label={`Back to ${title}`}
                 size="icon-sm"
                 icon={<ArrowLeft />}
                 onClick={() => show(null)}
@@ -144,7 +147,7 @@ export function RootCausesHost({
             label
           )
         }
-        subtitle={inTurn || entry ? undefined : subtitle}
+        subtitle={inTurn || entry || !subtitle ? undefined : subtitle}
         actions={inTurn ? panel.actions : null}
         onPrevious={!inTurn && entry && index > 0 ? () => step(-1) : undefined}
         onNext={!inTurn && entry && index < entries.length - 1 ? () => step(1) : undefined}

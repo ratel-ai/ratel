@@ -1,0 +1,98 @@
+# 35. Task completion reads silent failures with the rules of the issues they match
+
+## Status
+
+Accepted 2026-12-17. Outcome rule version 4 and task rule version 5 of the outcome reading
+(`web/src/lib/readings/trace-signals/outcomes/endings/`).
+
+## Context
+
+Task completion called a turn completed when one of its calls worked. But a run can fail
+silently: its spans end OK, and the person still gets no whole answer, or the work does not happen.
+Rule version 3 read two such cases: `no_answer` and `answer_cut`. The code had seven more
+scenarios, and Agent health or Hallucination detection already named most of them as issues:
+
+- an error hidden in an OK tool result
+- a run stopped with a tool call pending
+- a reply that claims an action no call made
+- a loop ended by a step cap
+- a run cut at a time limit
+- an empty final answer
+- a clarifying question the person never answered
+
+A second copy of a rule in task completion would drift from the issue's rule. Then Agent health
+would name a run as a hidden error while task completion called the same run completed, or the
+reverse. The two pages would disagree about one trace.
+
+## Decision
+
+1. **One rule per scenario, shared.** Each silent cause calls the same pure function as the issue
+   or hallucination kind it matches. These functions live in the lowest module that both readers
+   can import (`signals/cut-off.ts`, `signals/hidden-error.ts`, `signals/loops.ts`,
+   `trace-problems/detect-run.ts`, `hallucinations/claims.ts`). A scenario with no issue yet
+   (`tool_pending`, `empty_answer`, `abandoned`) keeps its rule in the same place, so an issue can
+   share it later.
+2. **One reader per cause, one pass.** A reader in `outcomes/endings/` reads one cause and knows
+   nothing of the others. `readEndings` runs all readers over the window. When two readers find a
+   cause in one turn, the first in `ENDING_READERS` wins. The specific causes come first: a run that
+   a time limit, a step cap or a pending tool call stopped is named for that, not as the plain
+   `no_answer` it also is.
+3. **A cause fails the turn and the task.** A turn with a cause fails with that cause, whatever its
+   calls did. Its task is `not_completed` with the cause as its `reason`. A reply cannot overrule
+   the trace: a reply that says "done" over such a run is a false completion.
+4. **A reader reads only what the window holds.** When a reader cannot read the window (for
+   example, it needs replies and the project captures no content), it is not run. The run summary
+   lists its cause as unread (`endingsUnread`), so a zero is never read as "none".
+5. **Behind `sessionIssues`.** The silent causes are read only where the organization has
+   `sessionIssues` on, the same switch as the session issues they share their rules with.
+6. **The version bump re-reads old rows.** Raising `OUTCOME_RULE_VERSION` to 4 and
+   `TASK_RULE_VERSION` to 5 makes the next reading rewrite its window and drop older rows elsewhere.
+   No page shows a completion that the old rules decided.
+
+## Consequences
+
+- Agent health and task completion name the same runs for each shared scenario. On the
+  trace-problems bench, `completion-agreement.test.ts` holds this for `hidden_error`, `looped_out`
+  and `time_limit_cut`. `completion-measure.test.ts` holds that no clean control session turns
+  not-completed (15,618 sessions).
+- On the bench, the completion rate goes from 95.15 % to 94.01 %: 369 of 32,484 tasks change
+  (`hidden_error` 75, `looped_out` 258, `empty_answer` 36). On the Site Copilot demo nothing
+  changes: the seed plants no silent failures. Its 2 `claimed_without_action` turns are true and
+  were already failed by a failed call.
+- A change to an issue's rule also changes task completion. This is the point, but it means such
+  a change must raise the outcome rule version too.
+- `looped_out` needs proof that no answer came: the run's own model calls. A turn with no trace id,
+  or a run with no model call, stays completed, and its loop shows as an Agent health issue only.
+  We accept these missed failures, because a good task must not be marked failed. A trace whose
+  final model span is dropped or arrives late still looks unanswered. Watch it on the first
+  customer projects.
+- What a project must send for each cause is listed in the
+  [trace-signals README](../../web/src/lib/readings/trace-signals/README.md). A project that sends
+  no tool calls, no finish reasons or no content gets fewer causes, and the summary says which
+  ones were not read.
+
+## Changes on 2026-12-23: a bar for rules that fail a task
+
+Outcome rule version 5 and task rule version 7.
+
+1. **19 in 20.** A rule may make a task `not_completed` only when at least 19 of every 20 tasks it
+   fails really failed, on labelled cases (`outcomes/bench/`). A rule under the bar may give
+   `unknown`. We report the good tasks each rule wrongly fails. We accept missed failures.
+2. **`could_not_do`.** A reply that only says the agent cannot do it fails its task. The reply must
+   open with that and give nothing else, it must be about an act ("I can't book rentals") or a
+   missing tool or right, only lookups may have worked in the turn, and the ask must be known.
+   A reply that something was not found, seen or reached never fails a task: it is also the right
+   answer to a search, or to an ask for what is missing. A task that ends on one is `unknown`. On a
+   blind batch the first run failed 36 tasks, all of them rightly: it caught 36 of 80 plain refusals
+   and failed 0 of 80 good answers worded as a negative. It misses more than half of the refusals.
+   More phrases do not close that gap; a question to a model could.
+3. **Follow-ups stay in their task**, a "not found" for a record a tool just gave is a `tool_fault`,
+   and an apology for a failed call does not blame the turn before it.
+4. **A session that ends on searches alone is `unknown`.** No labelled case tells whether the agent
+   found its answer or gave up.
+
+On the Site Copilot demo, the shown success rate goes from 93.0 % to 89.6 %, and the true rate of the
+same tasks is 88.6 %. Good tasks marked failed go from 2 to 0. 18 failed tasks end on missing data
+and show as `unknown`. The 14 failed tasks still shown as
+completed are wrong answers that no rule reads. The trace-problems bench does not change: it sends
+no replies and no messages.

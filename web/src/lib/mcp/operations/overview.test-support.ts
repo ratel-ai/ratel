@@ -129,6 +129,7 @@ export const empty = ({ layout = DEFAULT_LAYOUT }: Parameters<typeof loadFocused
   health: null,
   attention: null,
   alerts: null,
+  tasks: null,
   needs_you: null,
   dashboards: null,
   context: null,

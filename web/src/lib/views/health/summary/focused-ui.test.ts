@@ -430,7 +430,7 @@ test("the score and what the window's tasks came to share one card", () => {
   assert.match(inCard, /data-health-task-completion="ready"/);
   assert.match(
     visibleText(inCard),
-    /329 tasks this week[^]*See root causes[^]*Completed\s*287\s*87%[^]*Not completed\s*22\s*7%/,
+    /329 tasks this week[^]*See more details[^]*Completed\s*87%\s*287[^]*Not completed\s*7%\s*22/,
   );
   assert.equal((html.match(/data-health-task-completion=/g) ?? []).length, 1, "shown once");
 });
