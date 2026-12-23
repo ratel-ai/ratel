@@ -112,7 +112,7 @@ function ServerFacts({ server }: { server: CodeMcpServerView }) {
         {facts.map(([label, value]) => (
           <Fragment key={label}>
             <dt className="text-fg-subtle">{label}</dt>
-            <dd translate="no" title={value} className="min-w-0 truncate text-fg">
+            <dd translate="no" title={value} className="line-clamp-3 min-w-0 break-words text-fg">
               {value}
             </dd>
           </Fragment>
