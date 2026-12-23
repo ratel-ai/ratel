@@ -146,7 +146,7 @@ limits of `ask.ts`, `question-content.ts` and `search-runs.ts` are `traceOutcome
 page files (`page-*`, `overview`, `example`, `completion-card`) are `lib/views/traces/sentiment`
 and `lib/views/health/root-causes`.
 
-**Silent causes (since outcome rule version 4 and task rule version 5, [ADR 0033](../../../../../docs/adr/0033-silent-causes-share-the-issue-rules.md)).**
+**Silent causes (since outcome rule version 4 and task rule version 5, [ADR 0035](../../../../../docs/adr/0035-silent-causes-share-the-issue-rules.md)).**
 A run can fail silently: its spans end OK, but the person got no whole answer, or the work did
 not happen. With `sessionIssues` on (`endingsSwitch`, `outcomes/questions-gate.ts`), each reader
 in `outcomes/endings/` reads the window's turns after the walk. When two readers find a cause in

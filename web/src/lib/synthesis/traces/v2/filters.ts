@@ -119,6 +119,8 @@ const packedClause = z.object({
   status: z.enum(["failed", "ok"]).optional(),
   minCostUsd: z.number().optional(),
   minTokens: z.number().optional(),
+  minDurationMs: z.number().optional(),
+  minTtftMs: z.number().optional(),
   properties: z.record(z.string(), z.array(z.string())).optional(),
   withoutProperties: packedValues,
 });
@@ -165,6 +167,9 @@ const ROLLUP_FILTER_PARAMS_LIST = [
   "facetEnvironment",
   "minCostUsd",
   "minTokens",
+  // RTL-2424: an alert's matching traces; no menu sets them.
+  "minDurationMs",
+  "minTtftMs",
   "facetUser",
   "facetSession",
   "facetTask",
@@ -310,6 +315,12 @@ export function filterChips(
       multi(params, NO_PROPERTY, "No value of"),
       measure(params, "Cost", "minCostUsd", "maxCostUsd", (value) => formatMoney(value)),
       measure(params, "Tokens", "minTokens", "maxTokens", (value) => formatInteger(value)),
+      measure(params, "Duration", "minDurationMs", "maxDurationMs", (value) =>
+        formatDuration(value),
+      ),
+      measure(params, "Time to first token", "minTtftMs", "maxTtftMs", (value) =>
+        formatDuration(value),
+      ),
       clausesChip(params, options),
     ]);
   }
@@ -641,6 +652,8 @@ export function traceFilterFromSearch(
   const status = rollupStatus(params) ?? undefined;
   const minCostUsd = numberParam(params.get("minCostUsd"));
   const minTokens = numberParam(params.get("minTokens"));
+  const minDurationMs = numberParam(params.get("minDurationMs"));
+  const minTtftMs = numberParam(params.get("minTtftMs"));
   const and = furtherClauses(params)
     .map((clause) => traceFilterFromSearch(clause, options))
     .filter((clause) => Object.keys(clause).length > 0);
@@ -658,6 +671,8 @@ export function traceFilterFromSearch(
     status,
     minCostUsd: minCostUsd ?? undefined,
     minTokens: minTokens ?? undefined,
+    minDurationMs: minDurationMs ?? undefined,
+    minTtftMs: minTtftMs ?? undefined,
     properties: propertiesOf(params, values),
     withoutProperties: values(NO_PROPERTY),
     and,
@@ -984,6 +999,8 @@ export function searchFromTraceFilter(filter: TraceFilter): string {
   if (filter.status) params.set("status", filter.status);
   if (filter.minCostUsd !== undefined) params.set("minCostUsd", String(filter.minCostUsd));
   if (filter.minTokens !== undefined) params.set("minTokens", String(filter.minTokens));
+  if (filter.minDurationMs !== undefined) params.set("minDurationMs", String(filter.minDurationMs));
+  if (filter.minTtftMs !== undefined) params.set("minTtftMs", String(filter.minTtftMs));
   for (const [name, values] of Object.entries(filter.properties ?? {}))
     for (const value of values) params.append(`${PROPERTY_PREFIX}${name}`, value);
   for (const name of filter.withoutProperties ?? []) params.append(NO_PROPERTY, name);

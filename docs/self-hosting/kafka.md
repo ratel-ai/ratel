@@ -121,82 +121,38 @@ in **Settings › Developer**, not in the answer.
 To turn Kafka off again, remove `INGEST_KAFKA_WRITE` first and restart `web`. Let the worker read
 the topic to its end, then remove `INGEST_QUEUE=kafka`.
 
-## 6. Choose the Kafka client, and go back
+## 6. The Kafka client
 
-`INGEST_KAFKA_CLIENT` picks the Kafka client of the writer and the reader
-([ADR 0031](../adr/0031-kafka-client-confluent.md)):
+The writer and the reader use `@confluentinc/kafka-javascript`, which runs librdkafka
+([ADR 0031](../adr/0031-kafka-client-confluent.md)). It puts a project's records in the partition of
+the Java client's hash, as the gateway does, so a project's records keep their order.
 
-| Value | Client |
-| --- | --- |
-| `kafkajs` (default) | KafkaJS |
-| `confluent` | `@confluentinc/kafka-javascript` (librdkafka) |
+### Upgrade from a release with KafkaJS
 
-Both clients use the same consumer groups, the same committed offsets and the same partitioner, so
-a project's records go to the same partition with either client. A switch changes no data. It is
-this setting and a restart of `web` and `worker`.
+Releases before ADR 0031 used KafkaJS, and up to this release the client was a setting,
+`INGEST_KAFKA_CLIENT`. That setting is gone: remove it from `.env` and from the `environment` of
+`web` and `worker`. A process that still has it ignores it.
 
-### Before the first switch: run a release where both clients can share a group
-
-A group runs one assignment protocol that all of its members support. KafkaJS calls its round robin
-`RoundRobinAssigner`. The new client calls it `roundrobin`. Older KafkaJS workers offer only
-`RoundRobinAssigner`, so while one of them is in the group, the broker refuses a `confluent`
-worker with `Inconsistent group protocol`. The refused worker retries and reads nothing until the
-last old worker leaves.
-
-Releases with ADR 0031's shared assigner let a KafkaJS worker offer both names. Such a worker
-shares a group with an older KafkaJS worker and with a `confluent` worker. So:
-
-1. Deploy that release with `INGEST_KAFKA_CLIENT=kafkajs` (or unset), and let every worker restart.
-2. Only then switch to `confluent`. With more than one worker, a rolling restart is safe: for a
-   while, old and new workers are in the same group and read together.
-
-To go back, set `kafkajs` on the same release. Don't go back to a release from before the shared
-assigner while a `confluent` worker is still running.
+The new client uses the same consumer groups and committed offsets, so the upgrade changes no data.
+A group runs one assignment protocol that all of its members support. A KafkaJS worker from before
+ADR 0031 offers only `RoundRobinAssigner`, and the new client offers `roundrobin`. While an old
+worker is in the group, the broker refuses a new worker with `Inconsistent group protocol`. The new
+worker tries again, and reads once the last old worker has left. Nothing is lost. To keep that wait
+short, stop the old workers before the new ones start, or come from a release with ADR 0031's shared
+assigner, whose KafkaJS workers offer both names.
 
 ### A long broker outage
 
-A `confluent` worker keeps its group session for 10 s without the broker (KafkaJS: 45 s). After a
-longer outage, the broker drops the old members, the group rebalances, and the worker reads on about
-10 s after the broker is back. A local test with a 90 s pause measured 11 s. With KafkaJS, each
-consumer crashes and restarts during the outage instead. Neither client loses or skips a record.
-Records written during the outage wait in the sender (the gateway or the SDK) and are sent again.
+A worker keeps its group session for 10 s without the broker. After a longer outage, the broker
+drops the old members, the group rebalances, and the worker reads on about 10 s after the broker is
+back. A local test with a 90 s pause measured 11 s. No record is lost or skipped. Records written
+during the outage wait in the sender (the gateway or the SDK) and are sent again.
 
-### Switch to the other client
+### Check it after an upgrade
 
-1. Set `INGEST_KAFKA_CLIENT` in `.env`, or in the `environment` of `web` and `worker`. To go back
-   to KafkaJS, set `INGEST_KAFKA_CLIENT=kafkajs` or remove the line.
-2. Restart the worker:
-
-   ```sh
-   docker compose up -d --no-deps --wait worker
-   ```
-
-   The worker that stops finishes the record in hand and commits it. The new worker joins the same
-   group and reads from the committed offset. At most the records in hand when the worker stopped
-   are stored again.
-3. Restart `web`:
-
-   ```sh
-   docker compose up -d --no-deps --wait web
-   ```
-
-   While `web` restarts, senders cannot connect for about a second. They send again, as they do for
-   a `503`.
-
-You can restart `web` and `worker` in either order. Each process uses its own client, and the
-broker sees no difference between them.
-
-### Check it after a switch
-
-1. Each process uses the client you set:
-
-   ```sh
-   docker compose exec worker printenv INGEST_KAFKA_CLIENT
-   docker compose exec web printenv INGEST_KAFKA_CLIENT
-   ```
-
-   The worker log also shows it. Only `confluent` writes lines with a `facility` field, such as
-   `"facility":"BINDING"` and `Received rebalance event ... 'Local: Assign partitions'`.
+1. The worker log shows librdkafka's lines, with a `facility` field, such as
+   `"facility":"BINDING"` and `Received rebalance event ... 'Local: Assign partitions'`. A line with
+   `Inconsistent group protocol` means that an old KafkaJS worker is still in the group.
 2. Send a test trace (section 5). It answers `202` and shows in the console.
 3. The consumer lag goes back to 0. `LAG` is the records not stored yet, per partition:
 

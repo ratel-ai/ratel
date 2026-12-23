@@ -147,6 +147,8 @@ export const SERVER_EVENT_NAMES = [
   "feature.alerts.recovered",
   "feature.alerts.delivery_failed",
   "feature.alerts.skipped",
+  "feature.alerts.incident_opened",
+  "feature.alerts.incident_resolved",
   "feature.rql.query_run",
   "feature.repositories.linked",
   "feature.repositories.unlinked",

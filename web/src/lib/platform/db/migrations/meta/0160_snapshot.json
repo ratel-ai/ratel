@@ -1,5 +1,5 @@
 {
-  "id": "85120002-6e9e-44c7-a430-bd9ff9a7adfd",
+  "id": "bcdc7d25-0783-4812-ab23-5571488bcfd4",
   "prevId": "2de5393f-669b-4dd2-9e06-06461e06c423",
   "version": "7",
   "dialect": "postgresql",
@@ -14244,24 +14244,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cost_usd": {
-          "name": "cost_usd",
-          "type": "numeric(12, 6)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tokens": {
-          "name": "tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "priced": {
-          "name": "priced",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
         "rule_version": {
           "name": "rule_version",
           "type": "integer",
@@ -16721,6 +16703,82 @@
           "value": "\"alert_events\".\"delivery\" in ('none', 'pending', 'sent', 'failed')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.alert_rule_dashboards": {
+      "name": "alert_rule_dashboards",
+      "schema": "",
+      "columns": {
+        "rule_id": {
+          "name": "rule_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dashboard_id": {
+          "name": "dashboard_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "alert_rule_dashboards_dashboard_idx": {
+          "name": "alert_rule_dashboards_dashboard_idx",
+          "columns": [
+            {
+              "expression": "dashboard_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "alert_rule_dashboards_rule_id_alert_rules_id_fk": {
+          "name": "alert_rule_dashboards_rule_id_alert_rules_id_fk",
+          "tableFrom": "alert_rule_dashboards",
+          "tableTo": "alert_rules",
+          "columnsFrom": [
+            "rule_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "alert_rule_dashboards_dashboard_id_dashboards_id_fk": {
+          "name": "alert_rule_dashboards_dashboard_id_dashboards_id_fk",
+          "tableFrom": "alert_rule_dashboards",
+          "tableTo": "dashboards",
+          "columnsFrom": [
+            "dashboard_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "alert_rule_dashboards_rule_id_dashboard_id_pk": {
+          "name": "alert_rule_dashboards_rule_id_dashboard_id_pk",
+          "columns": [
+            "rule_id",
+            "dashboard_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.alert_rule_destinations": {
@@ -20691,6 +20749,266 @@
         "session_issue_sweeps_status_check": {
           "name": "session_issue_sweeps_status_check",
           "value": "\"session_issue_sweeps\".\"status\" in ('open', 'done')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.alert_incidents": {
+      "name": "alert_incidents",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rule_id": {
+          "name": "rule_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rule_name": {
+          "name": "rule_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "query": {
+          "name": "query",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operator": {
+          "name": "operator",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "threshold": {
+          "name": "threshold",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_minutes": {
+          "name": "window_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolution": {
+          "name": "resolution",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fire_value": {
+          "name": "fire_value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "peak_value": {
+          "name": "peak_value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "peak_at": {
+          "name": "peak_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fire_event_id": {
+          "name": "fire_event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recovery_event_id": {
+          "name": "recovery_event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "alert_incidents_project_idx": {
+          "name": "alert_incidents_project_idx",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "opened_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "alert_incidents_open_rule_idx": {
+          "name": "alert_incidents_open_rule_idx",
+          "columns": [
+            {
+              "expression": "rule_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"alert_incidents\".\"resolved_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "alert_incidents_resolved_idx": {
+          "name": "alert_incidents_resolved_idx",
+          "columns": [
+            {
+              "expression": "resolved_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"alert_incidents\".\"resolved_at\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "alert_incidents_fire_event_idx": {
+          "name": "alert_incidents_fire_event_idx",
+          "columns": [
+            {
+              "expression": "fire_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "alert_incidents_recovery_event_idx": {
+          "name": "alert_incidents_recovery_event_idx",
+          "columns": [
+            {
+              "expression": "recovery_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "alert_incidents_project_id_projects_id_fk": {
+          "name": "alert_incidents_project_id_projects_id_fk",
+          "tableFrom": "alert_incidents",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "alert_incidents_rule_id_alert_rules_id_fk": {
+          "name": "alert_incidents_rule_id_alert_rules_id_fk",
+          "tableFrom": "alert_incidents",
+          "tableTo": "alert_rules",
+          "columnsFrom": [
+            "rule_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "alert_incidents_fire_event_id_alert_events_id_fk": {
+          "name": "alert_incidents_fire_event_id_alert_events_id_fk",
+          "tableFrom": "alert_incidents",
+          "tableTo": "alert_events",
+          "columnsFrom": [
+            "fire_event_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "alert_incidents_recovery_event_id_alert_events_id_fk": {
+          "name": "alert_incidents_recovery_event_id_alert_events_id_fk",
+          "tableFrom": "alert_incidents",
+          "tableTo": "alert_events",
+          "columnsFrom": [
+            "recovery_event_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "alert_incidents_operator_check": {
+          "name": "alert_incidents_operator_check",
+          "value": "\"alert_incidents\".\"operator\" in ('above', 'below')"
+        },
+        "alert_incidents_window_check": {
+          "name": "alert_incidents_window_check",
+          "value": "\"alert_incidents\".\"window_minutes\" in (5, 15, 60, 1440)"
+        },
+        "alert_incidents_resolution_check": {
+          "name": "alert_incidents_resolution_check",
+          "value": "(\"alert_incidents\".\"resolved_at\" is null and \"alert_incidents\".\"resolution\" is null) or (\"alert_incidents\".\"resolved_at\" is not null and \"alert_incidents\".\"resolution\" in ('recovered', 'rule_deleted'))"
         }
       },
       "isRLSEnabled": false

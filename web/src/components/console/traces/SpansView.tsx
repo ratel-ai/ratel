@@ -1,6 +1,5 @@
 "use client";
 
-import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable, type SortDirection } from "@ratel/design-system/data-table";
@@ -24,7 +23,6 @@ import type {
   OperationGroupBy,
   TraceFacets,
 } from "@/lib/synthesis/traces/queries";
-import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
 import {
   withCursor,
   withoutCursor,
@@ -37,22 +35,18 @@ import {
   formatInteger,
   formatMoney,
   formatPercent,
-  shortId,
 } from "@/lib/synthesis/traces/v2/format";
-import { TURN_NOUN } from "@/lib/synthesis/traces/v2/run-noun";
-import { STEP_KIND_LABEL, stepKind, stepTitle } from "@/lib/synthesis/traces/v2/span-kind";
 import type { TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import type { SpanSummaryView } from "@/lib/synthesis/traces/view";
-import { RelativeTime, TruncatedText } from "./cells";
-import { KIND_DOT } from "./kind";
+import { TruncatedText } from "./cells";
 import { useTraceNavigation } from "./navigation";
 import { ListFooter } from "./RunsTable";
+import { type SpanSort, spanColumns } from "./span-columns";
 import { TraceFilterBar } from "./TraceFilterBar";
 import { TracesEmpty, type TracesEmptyKind } from "./TracesEmpty";
 import { TracesTabLayout } from "./TracesTabLayout";
 import { TracesTimePicker } from "./TracesTimePicker";
 
-export type SpanSort = "started" | "duration" | "tokens" | "cost";
 export type OperationSortId = "key" | "count" | "errorRate" | "p50" | "p95" | "cost" | "tokens";
 
 export interface SpansViewProps {
@@ -247,87 +241,10 @@ function SpansTable({
   sortHref: (id: SpanSort) => (direction: SortDirection) => string;
   onOpen: (row: SpanSummaryView) => void;
 }) {
-  const noun = TURN_NOUN;
-  const columns: Column<SpanSummaryView>[] = [
-    {
-      id: "status",
-      header: "Status",
-      width: "7.5rem",
-      cell: (row) => (
-        <StatusDot
-          tone={row.statusCode === 2 ? "danger" : "success"}
-          label={row.statusCode === 2 ? "Failed" : "Completed"}
-        />
-      ),
-    },
-    {
-      id: "step",
-      header: "Step",
-      // Narrow screens scroll the table sideways rather than crush this column.
-      className: "w-full max-w-0 min-w-48",
-      cell: (row) => {
-        const named = {
-          ...row,
-          operationName: row.operationName,
-          attributes: row.toolName ? { "gen_ai.tool.name": row.toolName } : {},
-        };
-        const kind = stepKind(named);
-        return (
-          <span className="flex min-w-0 items-center gap-2">
-            <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", KIND_DOT[kind])} />
-            <span className="shrink-0 text-fg-subtle">{STEP_KIND_LABEL[kind]}</span>
-            <TruncatedText text={stepTitle(named)} className="text-fg" />
-          </span>
-        );
-      },
-    },
-    {
-      id: "run",
-      header: noun.one,
-      width: "9rem",
-      cell: (row) => (
-        <span className="font-mono text-xs whitespace-nowrap text-fg-muted">
-          {shortId(row.traceId)}
-        </span>
-      ),
-    },
-    {
-      id: "started",
-      header: "Started",
-      width: "8.5rem",
-      sortHref: sortHref("started"),
-      defaultDirection: "desc",
-      cell: (row) => <RelativeTime value={row.startedAt} now={now} />,
-    },
-    {
-      id: "duration",
-      header: "Duration",
-      align: "right",
-      width: "6.5rem",
-      sortHref: sortHref("duration"),
-      cell: (row) => formatDuration(row.durationMs),
-    },
-    {
-      id: "tokens",
-      header: "Tokens",
-      align: "right",
-      width: "6.5rem",
-      sortHref: sortHref("tokens"),
-      cell: (row) => formatInteger(row.totalTokens),
-    },
-    {
-      id: "cost",
-      header: "Cost",
-      align: "right",
-      width: "6rem",
-      sortHref: sortHref("cost"),
-      cell: (row) => costLabel(row.costUsd, row.unpriced ? 1 : 0),
-    },
-  ];
   return (
     <DataTable
       caption="Steps"
-      columns={columns}
+      columns={spanColumns({ now, sortHref })}
       rows={rows}
       rowKey={(row) => row.id}
       onRowOpen={onOpen}

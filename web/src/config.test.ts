@@ -40,6 +40,7 @@ test("defaults when nothing is set", () => {
   assert.equal(config.app.role, "all");
   assert.equal(config.database.url, undefined);
   assert.equal(config.database.poolMax, 10);
+  assert.equal(config.database.idleTimeoutMs, 60_000);
   assert.equal(config.database.readTimeoutMs, 15_000);
   assert.equal(config.jobs.runningPerProject, 1);
   assert.equal(config.ingest.queue, "direct");
@@ -88,20 +89,11 @@ test("the Kafka writer is off by default, and INGEST_QUEUE=kafka leaves it off",
   assert.equal(reading.ingest.kafka.writeTopic, undefined);
 });
 
-test("INGEST_KAFKA_CLIENT picks kafkajs or confluent, and defaults to kafkajs", () => {
-  assert.equal(resolveConfig().ingest.kafka.client, "kafkajs");
-  const client = (value: string) =>
-    resolveConfig({ env: { INGEST_KAFKA_CLIENT: value } }).ingest.kafka.client;
-  assert.equal(client("confluent"), "confluent");
-  assert.equal(client(" Confluent "), "confluent");
-  assert.equal(client("kafkajs"), "kafkajs");
-  for (const value of ["rdkafka", "franz-go"]) {
-    assert.match(configErrorOf(() => client(value)).message, /INGEST_KAFKA_CLIENT/);
+test("INGEST_KAFKA_CLIENT is gone: a deployment that still sets it starts", () => {
+  for (const value of ["kafkajs", "confluent"]) {
+    const kafka = resolveConfig({ env: { INGEST_KAFKA_CLIENT: value } }).ingest.kafka;
+    assert.equal("client" in kafka, false, value);
   }
-  const configPath = configFile("ingest-kafka-client.json", {
-    ingest: { kafka: { client: "confluent" } },
-  });
-  assert.equal(resolveConfig({ configPath }).ingest.kafka.client, "confluent");
 });
 
 test("INGEST_KAFKA_WRITE turns the writer on only with brokers and a topic", () => {
@@ -275,6 +267,7 @@ test("each flag has its own env var and file key", () => {
     FF_AGENT_CONNECT: "1",
     FF_ISOMETRIC_MAP: "1",
     FF_FIX_REQUESTS: "1",
+    FF_ALERT_INVESTIGATION: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -304,6 +297,7 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "agentConnect",
       "isometricMap",
       "fixRequests",
+      "alertInvestigation",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());

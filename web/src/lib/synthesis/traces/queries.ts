@@ -36,6 +36,8 @@ export interface SpanCursor {
 }
 
 export interface ListSpansOptions extends TraceFacetFilters, AgentDimensionFilters {
+  /** Only these spans, by the ids of a span. Without a window, wherever they are in time. */
+  spanKeys?: readonly { traceId: string; spanId: string }[];
   since?: Date;
   until?: Date;
   scope?: SpanScope;
@@ -215,6 +217,8 @@ export interface OperationAggregate {
 }
 
 export interface ListTracesOptions extends TraceFacetFilters, RunRuleOptions {
+  /** Only these traces. Without a window, each one whole, wherever it is in time. */
+  traceIds?: readonly string[];
   since?: Date;
   until?: Date;
   rootName?: string;

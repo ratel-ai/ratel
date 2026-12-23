@@ -9,6 +9,7 @@ import { BAR_RADIUS, barLayout } from "@/lib/synthesis/traces/v2/volume";
 import {
   axisTicks,
   bucketName,
+  bucketOffset,
   type ChartModel,
   type ChartSeries,
   formatMetric,
@@ -37,6 +38,18 @@ const SLOT_COLOR = [
   "var(--ds-chart-6)",
 ] as const;
 
+/** A moment drawn on the chart: a dashed vertical line with its word, as an incident's open and resolve. */
+export interface ChartMark {
+  at: Date;
+  label: string;
+  tone: "danger" | "success";
+}
+
+const MARK_COLOR = { danger: "var(--ds-danger)", success: "var(--ds-success)" } as const;
+const MARK_TEXT = { danger: "text-danger", success: "text-success" } as const;
+/** The width a mark's label needs, in px: a closer one goes on the next row. */
+const MARK_LABEL_ROOM = 72;
+
 /**
  * A metric over time, as lines or bars (DESIGN.md, Data visualization): 2 px lines, 4 px rounded
  * bar ends, one axis, colors in slot order. Hover or the arrow keys read a bucket. Times are UTC.
@@ -48,6 +61,8 @@ export function MetricChart({
   unit,
   label,
   threshold,
+  marks = [],
+  band,
   fill = false,
 }: {
   chart: "line" | "bar";
@@ -58,6 +73,10 @@ export function MetricChart({
   label: string;
   /** A dashed line at this value, within the scale. */
   threshold?: number;
+  /** Moments drawn as vertical lines; one outside the buckets is left out. */
+  marks?: readonly ChartMark[];
+  /** A span shaded behind the series, as an incident from its open to its end. */
+  band?: { from: Date; to: Date };
   /** Take the height of the place it is in, and redraw as that changes. */
   fill?: boolean;
 }) {
@@ -88,6 +107,26 @@ export function MetricChart({
   const yOf = (value: number) =>
     baseline - Math.min(1, scaleMax > 0 ? value / scaleMax : 0) * plotHeight;
   const active = hover ?? cursor;
+  const xOf = (at: Date) => {
+    const offset = bucketOffset(buckets, bucket, at);
+    return offset === null ? null : offset * layout.slot;
+  };
+  // A label close to the one before it goes on the row under it, so short incidents read both.
+  const placed = marks
+    .flatMap((mark) => {
+      const x = xOf(mark.at);
+      return x === null ? [] : [{ ...mark, x, row: 0 }];
+    })
+    .sort((a, b) => a.x - b.x)
+    .map((mark, index, all) => {
+      const before = all[index - 1];
+      mark.row = before && mark.x - before.x < MARK_LABEL_ROOM && before.row === 0 ? 1 : 0;
+      return mark;
+    });
+  // A band that starts before the buckets starts at the left edge; one that ends after them, at the right.
+  const first = buckets.length > 0 ? Date.parse(buckets[0]) : Number.POSITIVE_INFINITY;
+  const bandFrom = band ? (xOf(band.from) ?? (band.from.getTime() < first ? 0 : null)) : null;
+  const bandTo = band ? (xOf(band.to) ?? (band.to.getTime() >= first ? plotWidth : null)) : null;
   const named = series.length > 1 || series[0]?.label !== "";
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -153,6 +192,15 @@ export function MetricChart({
               strokeWidth={1}
             />
           ))}
+          {bandFrom !== null && bandTo !== null && bandTo > bandFrom ? (
+            <rect
+              x={bandFrom}
+              width={bandTo - bandFrom}
+              y={PLOT_TOP}
+              height={plotHeight}
+              fill="var(--ds-danger-subtle)"
+            />
+          ) : null}
           {active !== null ? (
             <rect
               x={active * layout.slot}
@@ -173,6 +221,18 @@ export function MetricChart({
               baseline={baseline}
             />
           )}
+          {placed.map((mark) => (
+            <line
+              key={`${mark.label}-${mark.x}`}
+              x1={mark.x}
+              x2={mark.x}
+              y1={PLOT_TOP}
+              y2={baseline}
+              stroke={MARK_COLOR[mark.tone]}
+              strokeWidth={1.5}
+              strokeDasharray="2 3"
+            />
+          ))}
           {threshold === undefined ? null : (
             <line
               x1={0}
@@ -194,6 +254,23 @@ export function MetricChart({
           />
         </svg>
 
+        {placed.map((mark) => {
+          const ratio = mark.x / plotWidth;
+          return (
+            <span
+              key={`${mark.label}-${mark.x}`}
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute bg-app px-1 text-xs leading-4 whitespace-nowrap",
+                MARK_TEXT[mark.tone],
+                ratio > 0.8 ? "-translate-x-full" : "",
+              )}
+              style={{ left: `${ratio * 100}%`, top: mark.row * 16 }}
+            >
+              {mark.label}
+            </span>
+          );
+        })}
         {threshold === undefined ? null : (
           <span
             aria-hidden

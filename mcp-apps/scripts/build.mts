@@ -75,6 +75,8 @@ const serverActions: Plugin = {
 const CONSOLE_ONLY: Readonly<Record<string, string>> = {
   // Owned (ADR-0004): a dashboard's clusters are a table in a view.
   [path.join(WEB_SRC, "components", "console", "dashboards", "ClustersBody")]: path.join(SHELL, "shims", "clusters-body.tsx"),
+  // The console's table of RQL rows links, sorts and reads the records of Traces: a view draws the cells.
+  [path.join(WEB_SRC, "components", "console", "dashboards", "RqlTable")]: path.join(SHELL, "shims", "rql-table.tsx"),
 };
 
 /**
@@ -122,7 +124,7 @@ const mapShapes: Plugin = {
 const consoleOnly: Plugin = {
   name: "console-only-shims",
   setup(build) {
-    build.onResolve({ filter: /(WhatIfPanel|ClustersBody)$/ }, (args) => {
+    build.onResolve({ filter: /(WhatIfPanel|ClustersBody|RqlTable)$/ }, (args) => {
       const target = args.path.startsWith("@/") ? path.join(WEB_SRC, args.path.slice(2)) : path.resolve(args.resolveDir, args.path);
       const shim = CONSOLE_ONLY[target];
       return shim ? { path: shim } : undefined;

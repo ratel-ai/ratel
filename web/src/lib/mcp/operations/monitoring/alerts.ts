@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentHref } from "@/lib/agents/paths";
 import type { OrgRole } from "@/lib/contracts/session";
 import { notFound } from "@/lib/mcp/errors";
 import {
@@ -27,14 +28,28 @@ import {
   sealedDestination,
 } from "@/lib/views/alerts/destinations";
 import { conditionText, measuredText, STATE_LABELS, unitOf } from "@/lib/views/alerts/format";
-import { alertHref, alertsHref } from "@/lib/views/alerts/links";
+import {
+  alertExploreHref,
+  alertHref,
+  alertMatchingRange,
+  alertMatchingRql,
+  alertsHref,
+  alertTracesHref,
+  incidentHref,
+} from "@/lib/views/alerts/links";
 import * as store from "@/lib/views/alerts/store";
+import { alertTraceCheck } from "@/lib/views/alerts/trace-check";
 import {
   ALERT_OPERATORS,
   ALERT_WINDOWS,
   type AlertDestination,
   type AlertRule,
+  MAX_PINNED_DASHBOARDS,
 } from "@/lib/views/alerts/types";
+import { getInvestigation } from "@/lib/views/incidents/investigations";
+import { readIncident } from "@/lib/views/incidents/page";
+import { listIncidents } from "@/lib/views/incidents/store";
+import type { AlertIncident, IncidentInvestigation } from "@/lib/views/incidents/types";
 import { deploymentOrigin } from "@/lib/views/slack/app";
 import { disconnectSlack, readChannels } from "@/lib/views/slack/connection-actions";
 import { slackErrorText } from "@/lib/views/slack/errors";
@@ -50,6 +65,7 @@ const KINDS = { webhook: "Webhook", slack_channel: "Slack channel" } as const;
 
 const alertIdParam = uuidParam().describe("An alert id from list_alerts.");
 const destinationIdParam = uuidParam().describe("From list_alert_destinations.");
+const incidentIdParam = uuidParam().describe("An incident id from list_incidents.");
 
 const ruleShape = z.strictObject({
   name: z.string().max(80),
@@ -69,6 +85,13 @@ const ruleShape = z.strictObject({
     .max(100)
     .optional()
     .describe("From list_alert_destinations. Empty: it notifies nobody."),
+  dashboardIds: z
+    .array(uuidParam())
+    .max(MAX_PINNED_DASHBOARDS)
+    .optional()
+    .describe(
+      "Dashboards pinned on the alert, from list_dashboards: get_incident shows them with each incident. Empty: none pinned.",
+    ),
 });
 
 export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps): McpOperation[] {
@@ -131,6 +154,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               ...listed(rule),
               query: rule.query,
               destinations: rule.destinationIds.map((id) => ({ id, name: nameOf(id) })),
+              dashboardIds: rule.dashboardIds,
             },
             history: tracker.take(capRows(events, params.limit)).map((event) => ({
               at: event.at.toISOString(),
@@ -144,10 +168,163 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               delivery: event.delivery,
               sentTo: event.sentTo.map(nameOf),
               error: event.error ? tracker.text(event.error, 300) : null,
+              /** A fire's matching traces: the traces of its window that fail the check. */
+              tracesHref:
+                event.notice === "fire"
+                  ? alertTracesHref(projectId, { ...event, query: rule.query, kind: "fire" })
+                  : null,
             })),
           },
           truncated: tracker.value,
-          hint: "change_alert changes it; query_monitoring reads the same query over any window.",
+          hint: "change_alert changes it; query_monitoring reads the same query over any window; get_alert_traces lists the traces that fail its check.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_alert_traces",
+      domain: "improvement",
+      title: "Get an alert's matching traces",
+      description:
+        "The traces of an alert's window that fail its per-trace check, as the alert page links them: failed traces for an error rate, traces at or over the threshold for latency, first token, average cost or tokens, a scorer's failing results, else every trace. Gives the Traces and Explore links and the RQL text for run_rql.",
+      keywords: [
+        "matching traces",
+        "which traces fired the alert",
+        "alert traces",
+        "failing traces",
+      ],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        alertId: alertIdParam,
+        at: z
+          .string()
+          .datetime({ offset: true })
+          .optional()
+          .describe("When the window ends, such as a fire's `at` from get_alert. Default: now."),
+      }),
+      async execute(ctx, params) {
+        const { projectId } = ctx;
+        const rule = await store.getAlertRule(projectId, params.alertId, deps.db());
+        if (!rule) throw notFound("alert");
+        const at = params.at ? new Date(params.at) : new Date();
+        const shown = { ...rule, at };
+        const check = alertTraceCheck(shown);
+        if (!check)
+          return {
+            data: {
+              summary: `${rule.name}: ${rule.problem ?? "its stored query needs attention."}`,
+            },
+            hint: "change_alert with a new query fixes it.",
+          };
+        const { from: since, to: until } = alertMatchingRange(shown);
+        return {
+          data: {
+            summary: `${rule.name} at ${until}: ${check.said}, ${since} to ${until}.`,
+            check: check.said,
+            since,
+            until,
+            tracesHref: alertTracesHref(projectId, shown),
+            exploreHref: alertExploreHref(projectId, shown),
+            rql: alertMatchingRql(shown),
+          },
+          hint: "run_rql runs the rql text with this since and until; get_trace opens one trace.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "list_incidents",
+      domain: "improvement",
+      title: "List incidents",
+      description:
+        "The project's alert incidents, the open ones first, then the newest: one per fire of an alert rule, open until the rule recovers (or is deleted). Each has the rule's condition at the fire, when it opened and resolved, the value that fired, the worst value while open and its console page. alertId keeps one alert's. get_incident reads one as its page shows it.",
+      keywords: ["incidents", "what fired", "open incidents", "alert history"],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        alertId: alertIdParam
+          .optional()
+          .describe("Only this alert's incidents, as its page lists them."),
+        limit: limitParam,
+      }),
+      async execute(ctx, params) {
+        const { projectId } = ctx;
+        const incidents = await listIncidents(projectId, deps.db(), { ruleId: params.alertId });
+        const open = incidents.filter(({ resolvedAt }) => resolvedAt === null).length;
+        const tracker = new TruncationTracker();
+        return {
+          data: {
+            summary: countOf(incidents.length, "incident", incidents.map(saidIncident)),
+            count: incidents.length,
+            open,
+            incidents: tracker.take(capRows(incidents, params.limit)).map(listedIncident),
+          },
+          truncated: tracker.value,
+          hint:
+            incidents.length === 0
+              ? "No incident yet: an alert that fires opens one."
+              : "get_incident reads one with its timeline, its traces links and its related dashboards.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_incident",
+      domain: "improvement",
+      title: "Get an incident",
+      description:
+        "One alert incident, as its console page shows it: the rule's condition at the fire, its value and peak, when it opened and resolved, its timeline and its window (since, until). Links over that window: its traces, the traces that fail the rule's check (with matchingRql for run_rql), the rule's measure in Explore, and the related dashboards. Find incident ids with list_incidents.",
+      keywords: ["incident", "why did it fire", "incident dashboards"],
+      scope: "project",
+      mutates: false,
+      params: z.object({ ...projectScoped, incidentId: incidentIdParam }),
+      async execute(ctx, params) {
+        const { projectId } = ctx;
+        const page = await readIncident(projectId, params.incidentId, { db: deps.db() });
+        if (!page) throw notFound("incident");
+        const { incident, links, related, timeline } = page;
+        const unit = unitOf(incident.query);
+        // Behind `alertInvestigation`: with it off, the incident reads as before.
+        const investigated = (await deps.investigationEnabled({
+          projectId,
+          organizationId: monitoringCaller(ctx).organizationId,
+        }))
+          ? {
+              investigation: investigationOutput(
+                projectId,
+                await getInvestigation(incident.id, deps.db()),
+              ),
+            }
+          : null;
+        return {
+          data: {
+            summary: `${saidIncident(incident)}. ${countOf(
+              related.length,
+              "related dashboard",
+              related.map(({ name }) => name),
+            )}${investigated?.investigation ? ` ${saidInvestigation(investigated.investigation)}` : ""}`,
+            incident: {
+              ...listedIncident(incident),
+              query: incident.query,
+              since: page.window.from,
+              until: page.window.to,
+              check: links.check,
+              tracesHref: links.traces,
+              tracesExploreHref: links.tracesExplore,
+              matchingTracesHref: links.matching,
+              matchingExploreHref: links.matchingExplore,
+              matchingRql: links.matchingRql,
+              exploreHref: links.explore,
+            },
+            timeline: timeline.map(({ kind, at, value }) => ({
+              kind,
+              at: at.toISOString(),
+              valueText: value === null ? null : measuredText(value, unit),
+            })),
+            related,
+            ...investigated,
+          },
+          hint: "run_rql runs matchingRql with this since and until; query_monitoring reads the rule's query over any window; get_dashboard reads a related dashboard.",
         };
       },
     }),
@@ -279,6 +456,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
               deleteAlertRule: (project, id) => store.deleteAlertRule(project, id, db),
             },
             observe: observeChange(deps, ctx, "feature.alerts.changed"),
+            observeIncidentResolved: observeChange(deps, ctx, "feature.alerts.incident_resolved"),
           },
         );
         if (!result.ok) throw refusal(result.error);
@@ -289,7 +467,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
             alertId: result.ruleId,
             ...(saved
               ? {
-                  alert: { ...listed(saved), query: saved.query },
+                  alert: { ...listed(saved), query: saved.query, dashboardIds: saved.dashboardIds },
                   destinationIds: saved.destinationIds,
                 }
               : {}),
@@ -403,8 +581,18 @@ async function changeOf(params: RuleParams, projectId: string, deps: MonitoringD
     const given = required(params.alert, "alert", action);
     const current = await store.getAlertRule(projectId, ruleId, deps.db());
     if (!current) throw notFound("alert");
-    const { name, query, operator, threshold, windowMinutes, destinationIds } = current;
-    const draft = { name, query, operator, threshold, windowMinutes, destinationIds, ...given };
+    const { name, query, operator, threshold, windowMinutes, destinationIds, dashboardIds } =
+      current;
+    const draft = {
+      name,
+      query,
+      operator,
+      threshold,
+      windowMinutes,
+      destinationIds,
+      dashboardIds,
+      ...given,
+    };
     return { action, ruleId, draft };
   }
   if (action === "delete") return { action, ruleId };
@@ -526,6 +714,33 @@ function said(rule: AlertRule): string {
   return `${name} (${lastValueText ? `${status}, ${lastValueText}` : status}): ${condition}`;
 }
 
+function listedIncident(incident: AlertIncident) {
+  const unit = unitOf(incident.query);
+  return {
+    id: incident.id,
+    ruleId: incident.ruleId,
+    ruleName: incident.ruleName,
+    status: incident.resolvedAt ? "Resolved" : "Open",
+    condition: conditionText(incident, incident),
+    openedAt: incident.openedAt.toISOString(),
+    resolvedAt: incident.resolvedAt?.toISOString() ?? null,
+    resolution: incident.resolution,
+    fireValue: incident.fireValue,
+    fireValueText: measuredText(incident.fireValue, unit),
+    peakValue: incident.peakValue,
+    peakValueText: measuredText(incident.peakValue, unit),
+    peakAt: incident.peakAt.toISOString(),
+    href: incidentHref(incident.projectId, incident.id),
+    alertHref: incident.ruleId ? alertHref(incident.projectId, incident.ruleId) : null,
+  };
+}
+
+/** "Errors (Open since 2026-11-24T12:00:00.000Z, peak 40%): Error rate is above 5% over 15 minutes" */
+function saidIncident(incident: AlertIncident): string {
+  const { status, openedAt, peakValueText, condition } = listedIncident(incident);
+  return `${incident.ruleName} (${status}, opened ${openedAt}, peak ${peakValueText}): ${condition}`;
+}
+
 /** As the Notifications page shows it. */
 function shownDestination(destination: AlertDestination) {
   const { id, name } = destination;
@@ -533,4 +748,30 @@ function shownDestination(destination: AlertDestination) {
     return { id, name, kind: destination.kind, lastFour: destination.lastFour };
   const { kind, channelId, accessError } = destination;
   return { id, name, kind, channelId, warning: accessError ? slackErrorText(accessError) : null };
+}
+
+/**
+ * What the project agent found about an incident (`alertInvestigation`): its status, its finding
+ * in Markdown, and the cards its run opened, each with the thread where the run proposed it.
+ */
+function investigationOutput(projectId: string, investigation: IncidentInvestigation | null) {
+  if (!investigation) return null;
+  const threadHref = investigation.threadId ? agentHref(projectId, investigation.threadId) : null;
+  return {
+    status: investigation.status,
+    skipReason: investigation.skipReason,
+    summary: investigation.summary,
+    error: investigation.error,
+    startedAt: investigation.startedAt,
+    finishedAt: investigation.finishedAt,
+    threadHref,
+    cards: investigation.cards.map((card) => ({ ...card, href: threadHref })),
+  };
+}
+
+function saidInvestigation({
+  status,
+  skipReason,
+}: NonNullable<ReturnType<typeof investigationOutput>>): string {
+  return `The agent investigated: ${status}${skipReason ? ` (${skipReason})` : ""}.`;
 }

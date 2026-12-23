@@ -10,6 +10,7 @@ import {
   fromChDateTime,
   join,
   or,
+  param,
   raw,
 } from "@/lib/platform/clickhouse/read-sql";
 import { isAgentDimension } from "../agent-dimensions";
@@ -55,15 +56,40 @@ import { type CommitTraces, traceFilterCondition } from "./trace-filter-sql";
  */
 
 type Db = ClickHouseClient;
-type Window = Pick<ListTracesOptions, "since" | "until" | "summaryWindow">;
+type Window = Pick<ListTracesOptions, "since" | "until" | "summaryWindow" | "traceIds">;
 
-/** The spans of a window: those that start in it, or all of the traces whose rollup does. */
-function spanWindow(projectId: string, { since, until, summaryWindow }: Window) {
+/**
+ * The spans of a window: those that start in it, or all of the traces whose rollup does. Of the
+ * named traces only, when the read names them.
+ */
+function spanWindow(projectId: string, { since, until, summaryWindow, traceIds }: Window) {
+  const named = namedTraces(traceIds);
   if (!summaryWindow || !since || !until) {
-    return and(since && ch`started_at >= ${since}`, until && ch`started_at < ${until}`);
+    return and(named, since && ch`started_at >= ${since}`, until && ch`started_at < ${until}`);
   }
-  return ch`trace_id IN (SELECT trace_id FROM traces FINAL
-    WHERE project_id = ${projectId} AND started_at >= ${since} AND started_at < ${until})`;
+  return and(
+    named,
+    ch`trace_id IN (SELECT trace_id FROM traces FINAL
+    WHERE project_id = ${projectId} AND started_at >= ${since} AND started_at < ${until})`,
+  );
+}
+
+function namedTraces(traceIds: readonly string[] | undefined) {
+  return traceIds && ch`trace_id IN ${param([...traceIds], "Array(String)")}`;
+}
+
+/** The spans with these ids: a pair, as a span id alone can repeat in another trace. */
+function namedSpans(keys: ListSpansOptions["spanKeys"]) {
+  if (!keys) return undefined;
+  const traceIds = param(
+    keys.map(({ traceId }) => traceId),
+    "Array(String)",
+  );
+  const spanIds = param(
+    keys.map(({ spanId }) => spanId),
+    "Array(String)",
+  );
+  return ch`trace_id IN ${traceIds} AND has(arrayZip(${traceIds}, ${spanIds}), (trace_id, span_id))`;
 }
 
 function timeWindow({ since, until }: { since?: Date; until?: Date }) {
@@ -99,7 +125,8 @@ function representatives(projectId: string, window: Window): ChSql {
       GROUP BY trace_id
     )
     WHERE roots > 0 OR trace_id NOT IN (
-      SELECT trace_id FROM spans FINAL WHERE project_id = ${projectId} AND parent_span_id IS NULL)`;
+      SELECT trace_id FROM spans FINAL WHERE project_id = ${projectId} AND parent_span_id IS NULL
+        AND ${all(namedTraces(window.traceIds))})`;
 }
 
 /** The membership conditions of `traceMembershipSubqueries` and `runMemberships`, on `trace_id`. */
@@ -585,7 +612,7 @@ export async function listSpanRows(
         duration_ms, status_code, service_name, operation_name, model, ${toolName} AS tool_name,
         input_tokens, output_tokens, toFloat64(cost_usd) AS cost_value, experiment_name
       FROM spans FINAL
-      WHERE project_id = ${projectId} AND ${all(spanFacetFilter(projectId, options), cursorFilter)}
+      WHERE project_id = ${projectId} AND ${all(namedSpans(options.spanKeys), spanFacetFilter(projectId, options), cursorFilter)}
       ORDER BY ${sortColumn} ${raw(direction)}, id ${raw(direction)}
       LIMIT ${raw(String(limit + 1))}`,
   );

@@ -4,11 +4,16 @@ import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
 import { sealSecret } from "@/lib/platform/secret-box";
-import { formOf } from "@/lib/views/dashboards/widget";
+import { traceFilterFromSearch } from "@/lib/synthesis/traces/v2/filters";
+import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
+import { slackCaller, slackUploader } from "@/lib/views/slack/api";
+import { SLACK_BOT_SCOPES, SLACK_FILE_SCOPES } from "@/lib/views/slack/app";
+import { fakeSlack } from "@/lib/views/slack/test-support";
+import type { AlertChartImage } from "./chart";
 import { changeDestination, type DestinationActionDeps } from "./destination-actions";
-import type { AlertNotice } from "./notifier";
+import type { AlertNotice, AlertNotifier } from "./notifier";
 import { alertFormQuery } from "./parse-rule";
-import { type SlackDeps, slackNotifier } from "./slack";
+import { slackNotifier as notifierOf, type SlackDeps } from "./slack";
 import { slackMessage, slackTestMessage } from "./slack-message";
 import { parseSlackWebhook } from "./slack-url";
 import { type PostWebhook, postWebhook } from "./webhook-post";
@@ -40,6 +45,14 @@ const NOTICE: AlertNotice = {
   value: 0.667,
   at: new Date("2026-11-24T10:00:00Z"),
   sentTo: [],
+  incidentId: "77777777-7777-4777-8777-777777777777",
+};
+
+const CHART: AlertChartImage = {
+  png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+  filename: "alert-rule-1.png",
+  title: "Error rate · last hour",
+  altText: "Error rate over the last hour.",
 };
 
 type Answer = (request: IncomingMessage, response: ServerResponse) => void;
@@ -82,7 +95,7 @@ after(() => {
   server.close();
 });
 
-test("a fire and a recovery post the rule, the numbers and the link", async () => {
+test("a fire and a recovery post the rule, the numbers and the links: the incident first", async () => {
   const notifier = slack();
   assert.deepEqual(await notifier.send(NOTICE), { sentTo: [ID], error: null });
   await notifier.send({ ...NOTICE, kind: "recovery", value: 0.1 });
@@ -95,9 +108,52 @@ test("a fire and a recovery post the rule, the numbers and the link", async () =
     fire,
     ":rotating_light: Alert: *Errors &lt;!channel&gt; &amp; more* (Agent)\n" +
       "Value 66.7%. Alert when Error rate is above 50% over 5 minutes.\n" +
+      `<https://ratel.test/project/${PROJECT}/alerts/incidents/${NOTICE.incidentId}|Open the incident> · ` +
+      `<${tracesOf(fire)}|See the matching traces> · ` +
       `<https://ratel.test/project/${PROJECT}/alerts/rule-1|Open the alert>`,
   );
+  const traces = new URL(tracesOf(fire));
+  assert.deepEqual(
+    [
+      traces.origin,
+      traces.pathname,
+      ...["range", "from", "to"].map((name) => traces.searchParams.get(name)),
+    ],
+    [
+      "https://ratel.test",
+      `/project/${PROJECT}/traces/turns`,
+      "exact",
+      "2026-11-24T09:50:00.000Z",
+      "2026-11-24T10:00:00.000Z",
+    ],
+  );
+  assert.deepEqual(traceFilterFromSearch(traces.search), { status: "failed" });
   assert.match(recovery, /^:white_check_mark: Recovered: .*\nValue 10%\./);
+  // A recovery links the incident too, then every trace of its window.
+  assert.match(
+    recovery.split("\n")[2],
+    /^<[^|]+\/alerts\/incidents\/7{8}-[^|]+\|Open the incident> · <[^|]+\|See the traces> · /,
+  );
+  assert.deepEqual(traceFilterFromSearch(new URL(tracesOf(recovery)).search), {});
+});
+
+test("RTL-2424: a fire of a latency rule links to the traces at or over its threshold", async () => {
+  const query = alertFormQuery(formOf(metricQuery("latency", "p95")));
+  await slack().send({ ...NOTICE, query, threshold: 2000 });
+  const fire = JSON.parse(received[0].body).text as string;
+  assert.deepEqual(traceFilterFromSearch(new URL(tracesOf(fire)).search), { minDurationMs: 2000 });
+});
+
+test("a message without an incident or a traces link keeps the others", () => {
+  const message = (links: { traces: string | null; incident: string | null }) =>
+    slackMessage(NOTICE, { alert: "https://ratel.test/a", ...links })
+      .text.split("\n")
+      .at(-1);
+  assert.equal(message({ traces: null, incident: null }), "<https://ratel.test/a|Open the alert>");
+  assert.equal(
+    message({ traces: null, incident: "https://ratel.test/i" }),
+    "<https://ratel.test/i|Open the incident> · <https://ratel.test/a|Open the alert>",
+  );
 });
 
 test("a name is one line of plain text in a message: no line of its own and no formatting", () => {
@@ -107,7 +163,7 @@ test("a name is one line of plain text in a message: no line of its own and no f
       ruleName: "Errors\n*Recovered* _now_ ~not~ `x`\u0000\u202E",
       projectName: "A\r\n*B*",
     },
-    "https://ratel.test/a",
+    { alert: "https://ratel.test/a", traces: null, incident: null },
   ).text;
   const lines = message.split("\n");
   assert.equal(lines.length, 3);
@@ -267,6 +323,40 @@ test("a channel goes by the app, beside a webhook; what the app could not do is 
   assert.deepEqual(kept, ["not_in_channel", null]);
 });
 
+test("a message the app posted keeps its channel and ts, for a reply in its thread", async () => {
+  const kept: unknown[] = [];
+  const send = (over: Partial<SlackDeps> = {}) =>
+    slackNotifier({
+      ...slackDeps(),
+      destinationsOf: async () => [sealedRow(), CHANNEL],
+      workspace: appWorkspace(async () => ({ ok: true, data: { ts: "1700000000.000100" } })),
+      recordMessage: async (message) => {
+        kept.push(message);
+      },
+      ...over,
+    }).send(NOTICE);
+  const sent = await send();
+  assert.deepEqual([sent.sentTo.sort(), sent.error], [[ID, CHANNEL.id], null]);
+  // A webhook has no thread: only the app's message is kept.
+  assert.deepEqual(kept, [
+    {
+      eventId: NOTICE.eventId,
+      destinationId: CHANNEL.id,
+      organizationId: "org",
+      teamId: "T1",
+      channelId: "C0000001",
+      ts: "1700000000.000100",
+    },
+  ]);
+  // A failed write does not fail a message that arrived.
+  const arrived = await send({
+    recordMessage: async () => {
+      throw new Error("db");
+    },
+  });
+  assert.deepEqual([arrived.sentTo.sort(), arrived.error], [[ID, CHANNEL.id], null]);
+});
+
 test("a database failure neither throws nor repeats a message that arrived", async () => {
   const broken = async () => {
     throw new Error("db");
@@ -339,6 +429,237 @@ test("a channel without access is saved with the invite; a lost connection saves
   assert.equal(created.length, 2);
 });
 
+test("a fire posts its text, then its chart, to a channel of the app; a recovery only its text", async () => {
+  const app = await appSlack();
+  try {
+    const charts: string[] = [];
+    const notifier = app.notifier({
+      chart: async (notice) => {
+        charts.push(notice.kind);
+        return notice.kind === "fire" ? CHART : null;
+      },
+    });
+    assert.deepEqual(await notifier.send(NOTICE), { sentTo: [CHANNEL.id], error: null });
+    assert.deepEqual(
+      app.slack.received.map(({ path }) => path),
+      [
+        "/api/chat.postMessage",
+        "/api/conversations.info",
+        "/api/files.getUploadURLExternal",
+        "/api/files.completeUploadExternal",
+      ],
+    );
+    assert.deepEqual(app.slack.received[3].params, {
+      files: JSON.stringify([{ id: "F0000001", title: CHART.title }]),
+      channel_id: CHANNEL.channelId,
+    });
+    assert.deepEqual(
+      app.slack.uploads.map(({ bytes }) => bytes),
+      [[...CHART.png]],
+    );
+    app.slack.received = [];
+    await notifier.send({ ...NOTICE, kind: "recovery", value: 0.1 });
+    assert.deepEqual(
+      app.slack.received.map(({ path }) => path),
+      ["/api/chat.postMessage"],
+    );
+    assert.deepEqual(charts, ["fire"]);
+  } finally {
+    app.slack.close();
+  }
+});
+
+test("the chart is the send's follow-up: the send posts the text only", async () => {
+  const app = await appSlack();
+  try {
+    const { followUp, ...outcome } = await notifierOf({
+      ...slackDeps(),
+      destinationsOf: async () => [CHANNEL],
+      chart: async () => CHART,
+      workspace: app.workspace(),
+    }).send(NOTICE);
+    assert.deepEqual(outcome, { sentTo: [CHANNEL.id], error: null });
+    assert.deepEqual(
+      app.slack.received.map(({ path }) => path),
+      ["/api/chat.postMessage"],
+    );
+    await followUp?.();
+    assert.equal(app.slack.received.at(-1)?.path, "/api/files.completeUploadExternal");
+  } finally {
+    app.slack.close();
+  }
+});
+
+test("a webhook keeps the text only: no chart is made", async () => {
+  let charts = 0;
+  const notifier = slackNotifier({
+    ...slackDeps(),
+    destinationsOf: async () => [sealedRow()],
+    chart: async () => {
+      charts += 1;
+      return CHART;
+    },
+  });
+  assert.deepEqual(await notifier.send(NOTICE), { sentTo: [ID], error: null });
+  assert.equal(received.length, 1);
+  assert.equal(charts, 0);
+});
+
+test("no chart, a failed chart, a failed upload or no files:write: the text arrives once", async () => {
+  const app = await appSlack();
+  try {
+    const paths = () => app.slack.received.map(({ path }) => path);
+    const send = async (over: Partial<SlackDeps>) => {
+      app.slack.received = [];
+      return app.notifier(over).send(NOTICE);
+    };
+    const sent = { sentTo: [CHANNEL.id], error: null };
+    assert.deepEqual(await send({ chart: async () => null }), sent);
+    assert.deepEqual(paths(), ["/api/chat.postMessage"]);
+    assert.deepEqual(
+      await send({
+        chart: async () => {
+          throw new Error("render");
+        },
+      }),
+      sent,
+    );
+    assert.deepEqual(paths(), ["/api/chat.postMessage"]);
+    app.slack.uploadStatus = 500;
+    assert.deepEqual(await send({}), sent);
+    assert.deepEqual(paths(), [
+      "/api/chat.postMessage",
+      "/api/conversations.info",
+      "/api/files.getUploadURLExternal",
+    ]);
+    app.slack.uploadStatus = 200;
+    app.scopes = [...SLACK_BOT_SCOPES];
+    assert.deepEqual(await send({}), sent);
+    assert.deepEqual(paths(), ["/api/chat.postMessage"]);
+    app.scopes = null;
+    assert.deepEqual(await send({}), sent);
+    assert.deepEqual(paths(), ["/api/chat.postMessage"]);
+    // Slack's own refusal of the scope: the text arrived, the channel keeps no error.
+    app.scopes = [...SLACK_BOT_SCOPES, ...SLACK_FILE_SCOPES];
+    app.refuseFiles = true;
+    assert.deepEqual(await send({}), sent);
+    assert.deepEqual(paths(), [
+      "/api/chat.postMessage",
+      "/api/conversations.info",
+      "/api/files.getUploadURLExternal",
+    ]);
+    assert.deepEqual(app.kept, []);
+  } finally {
+    app.slack.close();
+  }
+});
+
+test("a slow upload of the chart holds the message for its deadline at most", async () => {
+  const app = await appSlack();
+  try {
+    const answer = app.slack.answer;
+    // Slack never answers the upload URL request: the text is in, the chart hangs.
+    app.slack.answer = (request, response) => {
+      if (request.path !== "/api/files.getUploadURLExternal") answer(request, response);
+    };
+    const startedAt = Date.now();
+    assert.deepEqual(await app.notifier({ chartUploadMs: 100 }).send(NOTICE), {
+      sentTo: [CHANNEL.id],
+      error: null,
+    });
+    assert.ok(Date.now() - startedAt < 1_500, `${Date.now() - startedAt} ms`);
+  } finally {
+    app.slack.close();
+  }
+});
+
+test("a retry posts neither the text nor the chart again where the text arrived", async () => {
+  const app = await appSlack();
+  try {
+    let fail = true;
+    const notifier = app.notifier({
+      destinationsOf: async () => [sealedRow(), CHANNEL],
+      post: async (url, body) => (fail ? { ok: false, error: "down" } : toFake(url, body)),
+    });
+    const first = await notifier.send(NOTICE);
+    assert.deepEqual(first.sentTo, [CHANNEL.id]);
+    assert.equal(app.slack.uploads.length, 1);
+    fail = false;
+    app.slack.received = [];
+    assert.deepEqual(await notifier.send({ ...NOTICE, sentTo: first.sentTo }), {
+      sentTo: [CHANNEL.id, ID],
+      error: null,
+    });
+    assert.deepEqual(app.slack.received, []);
+    assert.equal(app.slack.uploads.length, 1);
+    assert.equal(received.length, 1);
+  } finally {
+    app.slack.close();
+  }
+});
+
+/** The app's channel on a fake Slack that takes files. */
+async function appSlack() {
+  const slackServer = await fakeSlack();
+  const app = {
+    slack: slackServer,
+    scopes: [...SLACK_BOT_SCOPES, ...SLACK_FILE_SCOPES] as string[] | null,
+    refuseFiles: false,
+    kept: [] as (string | null)[],
+    notifier: (over: Partial<SlackDeps>) =>
+      slackNotifier({
+        ...slackDeps(),
+        destinationsOf: async () => [CHANNEL],
+        chart: async () => CHART,
+        workspace: app.workspace(),
+        recordAccess: async (_, error) => {
+          app.kept.push(error);
+        },
+        ...over,
+      }),
+    workspace: () => ({
+      connection: async () => ({
+        organizationId: "org",
+        teamId: "T1",
+        teamName: "Acme",
+        lost: false,
+        sealedToken: sealSecret("xoxb-s3cret", "slack_connections:org", KEY),
+        scopes: app.scopes,
+      }),
+      markLost: async () => {},
+      call: slackCaller(slackServer.url, 2_000),
+      upload: slackUploader(slackServer.url, 2_000),
+      key: KEY,
+    }),
+  };
+  slackServer.answer = ({ path }, response) => {
+    if (path === "/api/files.getUploadURLExternal" && app.refuseFiles)
+      return response.end(JSON.stringify({ ok: false, error: "missing_scope" }));
+    if (path === "/api/conversations.info")
+      return response.end(JSON.stringify({ ok: true, channel: { is_member: true } }));
+    response.end(
+      JSON.stringify(
+        path === "/api/files.getUploadURLExternal"
+          ? { ok: true, upload_url: `${slackServer.url}/upload/v1/abc`, file_id: "F0000001" }
+          : { ok: true, ts: "1700000000.000100" },
+      ),
+    );
+  };
+  return app;
+}
+
+/** The notifier, with its follow-up (the chart) run after each send, as the delivery runs it. */
+function slackNotifier(deps: SlackDeps): AlertNotifier {
+  const notifier = notifierOf(deps);
+  return {
+    async send(notice) {
+      const { followUp, ...outcome } = await notifier.send(notice);
+      await followUp?.();
+      return outcome;
+    },
+  };
+}
+
 function slack(over: { sealedUrl?: string } = {}) {
   return slackNotifier({
     ...slackDeps(),
@@ -346,8 +667,25 @@ function slack(over: { sealedUrl?: string } = {}) {
   });
 }
 
+function appWorkspace(call: SlackDeps["workspace"]["call"]): SlackDeps["workspace"] {
+  return {
+    connection: async () => ({
+      organizationId: "org",
+      teamId: "T1",
+      teamName: "Acme",
+      lost: false,
+      sealedToken: sealSecret("xoxb-s3cret", "slack_connections:org", KEY),
+      scopes: null,
+    }),
+    markLost: async () => {},
+    call,
+    key: KEY,
+  };
+}
+
 function slackDeps(): SlackDeps {
   return {
+    recordMessage: async () => {},
     destinationsOf: async () => [],
     post: toFake,
     workspace: {
@@ -356,6 +694,7 @@ function slackDeps(): SlackDeps {
       call: async () => ({ ok: false, code: "unreachable" }),
     },
     recordAccess: async () => {},
+    chart: async () => null,
     baseUrl: "https://ratel.test",
     key: KEY,
   };
@@ -392,4 +731,14 @@ function actionDeps(
       seen.push(fields);
     },
   };
+}
+
+/** The traces address of a message: the first link of its last line. */
+function tracesOf(message: string): string {
+  const link = message
+    .split("\n")
+    .at(-1)
+    ?.match(/<([^|>]+)\|See the (?:matching )?traces>/)?.[1];
+  assert.ok(link, message);
+  return link;
 }

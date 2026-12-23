@@ -2,9 +2,10 @@ import { z } from "zod";
 import { cardDtos } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { memberSetupCard } from "@/lib/agents/cards/wiring";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
-import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext, membershipFor } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { mcpActor } from "@/lib/mcp/operations/health";
 import { cappedResult, headline } from "@/lib/mcp/operations/monitoring/results";
@@ -31,7 +32,7 @@ import {
   loadFocusedOverview,
   type MetricsData,
 } from "@/lib/views/home/focused-load";
-import type { NeedsYou, NeedsYouLoader } from "@/lib/views/home/needs-you";
+import { countedCards, type NeedsYou, type NeedsYouLoader } from "@/lib/views/home/needs-you";
 import { DEFAULT_OVERVIEW_WINDOW, overviewRangeParam } from "@/lib/views/home/overview-model";
 import {
   changeOverviewLayout,
@@ -123,8 +124,7 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
     offeredWidgets(await setupForCaller(projectId, auth), {
       tasks: await tasksOfferedTo(projectId),
     }),
-  needsYou: async (project, auth) =>
-    needsYouFor(auth) ? mcpNeedsYou(project.id, auth) : undefined,
+  needsYou: async (project, auth) => (needsYouFor(auth) ? mcpNeedsYou(project, auth) : undefined),
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   widgetData: WIDGET_DATA,
   restricted: isRestrictedBySupportSession,
@@ -392,11 +392,23 @@ function needsYouFor(auth: McpAuthContext): boolean {
 }
 
 /** The caller's cards, as the widget lists them. */
-function mcpNeedsYou(projectId: string, auth: McpAuthContext): NeedsYouLoader {
+function mcpNeedsYou(
+  { id: projectId, organizationId }: { id: string; organizationId: string },
+  auth: McpAuthContext,
+): NeedsYouLoader {
   return async () => {
     const actor = mcpActor(auth, projectId);
+    const setup = memberSetupCard(
+      async () => {
+        const role = auth.kind === "oauth" ? membershipFor(auth, organizationId)?.role : null;
+        return role ? { kind: "member", role } : null;
+      },
+      async () => false,
+    );
     const [listed, organization] = await Promise.all([
-      memberCards(createDrizzleCardStore(getDb()), projectId, actor, new Date()),
+      memberCards(createDrizzleCardStore(getDb()), projectId, actor, new Date(), () =>
+        setup.read({ projectId, organizationId, actor, name: actor }),
+      ),
       getOrganizationByProjectId(projectId),
     ]);
     // A project key has no person: only the organization's cap applies to it.
@@ -746,7 +758,7 @@ function healthView({ windowDays, href, card }: FocusedHealth) {
 function needsYouView(needsYou: NeedsYou | "failed") {
   if (needsYou === "failed") return { failed: true };
   return {
-    count: needsYou.cards.length,
+    count: countedCards(needsYou.cards).length,
     cards: needsYou.cards.map((card) => ({
       id: card.id,
       kind: card.kind,
@@ -759,7 +771,9 @@ function needsYouView(needsYou: NeedsYou | "failed") {
       // RTL-2306: a card about a fix shows its stage, live metric and eval results, as on Overview.
       ...(card.fix ? { fix: card.fix } : {}),
       actions: card.actions,
-      threadHref: card.threadHref,
+      ...(card.threadHref ? { threadHref: card.threadHref } : {}),
+      // Ratel's own card: what it offers to set up, and where a person does it.
+      ...(card.setup ? { setup: card.setup } : {}),
     })),
     limit: needsYou.limit,
     hint: needsYou.limit.allowed
@@ -827,13 +841,13 @@ function attentionRow(item: AttentionItem, root: string) {
   };
 }
 
-/** A person (not a project key) has the agent's block in their layout. */
 /** Successful tasks is offered while the project's organization has `sentimentAnalysis` on; a failed decision is off. */
 async function tasksOfferedTo(projectId: string): Promise<boolean> {
   const organization = await getOrganizationByProjectId(projectId).catch(() => null);
   return organization !== null && (await sentimentAnalysisEnabled(organization).catch(() => false));
 }
 
+/** A person (not a project key) has the agent's block in their layout. */
 async function setupForCaller(_projectId: string, auth: McpAuthContext): Promise<boolean> {
   return !isProjectBound(auth);
 }

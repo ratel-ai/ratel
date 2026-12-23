@@ -20,7 +20,7 @@ export interface SqlAlertValue {
 export type AlertPreviewResult = MetricResult | SqlAlertValue;
 
 /** Kind sql reads through the RQL pool: the primary database is never asked. */
-const RQL_ONLY = {
+export const RQL_ONLY = {
   execute: () => Promise.reject(new Error("a query of kind sql reads through the RQL pool")),
 } as unknown as Parameters<typeof runQuery>[3];
 

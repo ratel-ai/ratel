@@ -71,6 +71,7 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `DATABASE_SSL` | `database.ssl` | unset | `disable` turns TLS off; unset, TLS except for a localhost URL. |
 | `DATABASE_POOL_MAX` | `database.poolMax` | `10` | Connections of each process's pool. |
 | `DATABASE_CONNECT_TIMEOUT_MS` | `database.connectTimeoutMs` | `15000` | How long a new connection may take. |
+| `DATABASE_IDLE_TIMEOUT_MS` | `database.idleTimeoutMs` | `60000` | How long the pool keeps a connection that nothing uses. 0 keeps it for ever. |
 | `DATABASE_QUERY_TIMEOUT_MS` | `database.queryTimeoutMs` | `120000` | How long one query may wait for its answer, on the client side. |
 | `DATABASE_READ_TIMEOUT_MS` | `database.readTimeoutMs` | `15000` | The statement timeout of a page's reads. 0 turns the timeout off. |
 | `DATABASE_SUPPLEMENTARY_READ_TIMEOUT_MS` | `database.supplementaryReadTimeoutMs` | `5000` | The statement timeout of a page's optional reads, which the page shows without when they are slow. |
@@ -148,6 +149,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
 | `FF_ISOMETRIC_MAP` | `flags.isometricMap` | unset | The isometric map of the Overview in place of the flat agent flow map. Values: `true`, `1`, `false` or `0`. |
 | `FF_FIX_REQUESTS` | `flags.fixRequests` | unset | A fix that needs a person opens one request, with one card linked to the fix. Values: `true`, `1`, `false` or `0`. |
+| `FF_ALERT_INVESTIGATION` | `flags.alertInvestigation` | unset | The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
@@ -332,7 +334,6 @@ Model overrides; unset, each job uses its own default.
 | `INGEST_KAFKA_BROKERS` | `ingest.kafka.brokers` | unset | Comma-separated `host:port`. |
 | `INGEST_KAFKA_SECURITY` | `ingest.kafka.security` | `plaintext` | `iam`: Amazon MSK's IAM login over TLS, with the AWS credential chain. Values: `plaintext`, `tls`, `iam`. |
 | `INGEST_KAFKA_REGION` | `ingest.kafka.region` | unset | The AWS region of Amazon MSK, for `security` = `iam`. |
-| `INGEST_KAFKA_CLIENT` | `ingest.kafka.client` | `kafkajs` | The Kafka client of the reader and the writer (ADR-0031). `kafkajs` (the default) or `confluent` (`@confluentinc/kafka-javascript`). Both use the same groups and offsets, so a switch is this setting and a restart. Values: `kafkajs`, `confluent`. |
 | `INGEST_KAFKA_TOPICS` | `ingest.kafka.topics` | unset | The topics that the worker consumes, comma-separated: a list, never a pattern. |
 | `INGEST_KAFKA_GROUP_ID` | `ingest.kafka.groupId` | `ratel-ingest` | With `{topic}` here and in `deadLetterTopic`, each topic has a group of its own. |
 | `INGEST_KAFKA_DEAD_LETTER_TOPIC` | `ingest.kafka.deadLetterTopic` | `ratel-ingest-dead-letters` | Where a record that cannot be stored goes. |

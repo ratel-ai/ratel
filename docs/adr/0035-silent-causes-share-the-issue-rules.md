@@ -1,4 +1,4 @@
-# 33. Task completion reads silent failures with the rules of the issues they match
+# 35. Task completion reads silent failures with the rules of the issues they match
 
 ## Status
 

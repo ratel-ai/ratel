@@ -1,4 +1,5 @@
 import { getConfig } from "@/config";
+import { alertInvestigationRun } from "@/lib/agents/alert-investigations/run";
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import {
   ANSWER_AS_CARD_PROMPT,
@@ -86,7 +87,7 @@ export async function agentRunJob(
   const config = agentModelConfig();
   if (!config) return stopWithoutModel(job, store);
   const settings = getConfig().agents;
-  const { routine, events } = await routineOf(job);
+  const { routine, runId, events } = await routineOf(job);
   // The code change watch names its change on its card, one card per change.
   const change = routine?.systemKey === "code_change_watch" ? codeChangeOf(events) : null;
   const shared = sharedRunDeps(job, config, store, routine?.budgetUsd ?? settings.runBudgetUsd);
@@ -99,8 +100,19 @@ export async function agentRunJob(
       await userAgentRunDeps(runThread, shared, settings.runBudgetUsd, { routineRun: !!routine }),
     );
   }
+  // An alert fire's triage run is tied to the fire's incident (`alertInvestigation`); null otherwise.
+  const alertRun =
+    routine && runThread
+      ? await alertInvestigationRun({
+          systemKey: routine.systemKey,
+          routineRunId: runId,
+          thread: runThread,
+          events,
+        })
+      : null;
+  const synced = slackSyncedCardStore(getDb());
   // A member's background ask ends with one card for them (plan decision private-cards).
-  const cards = countingCardStore(slackSyncedCardStore(getDb()));
+  const cards = countingCardStore(alertRun ? alertRun.cardStore(synced) : synced);
   // A member who works with the agent on a page gets the answer in the thread, and a change waits
   // for their approval there; with the setup, a change they asked to see is a proposal card.
   const interactive = runThread?.mode === "interactive";
@@ -244,6 +256,17 @@ export async function agentRunJob(
       ? { triage: () => systemTriage(routine, getDb(), new Date(), events) }
       : {}),
   };
+  // The incident keeps how the run ended, after the run's own end hooks.
+  if (alertRun) {
+    const onFinish = deps.onFinish;
+    deps.onFinish = async (thread, outcome) => {
+      try {
+        await onFinish?.(thread, outcome);
+      } finally {
+        await alertRun.finish(outcome);
+      }
+    };
+  }
   // An investigation or sweep is told, in its tool results, to record before its budget ends.
   if (runThread?.createdBy === INVESTIGATION_AUTHOR) {
     const toolsetOf = deps.toolset;
@@ -320,11 +343,15 @@ async function projectAgentSender(thread: AgentThread, store: ThreadStore): Prom
   };
 }
 
-/** The routine of a run's job, and the events the run received (none for a chat run). */
-async function routineOf(job: JobRecord): Promise<{ routine: Routine | null; events: RunEvent[] }> {
-  if (!(job.payload as AgentRunPayload | null)?.routineRunId) return { routine: null, events: [] };
+/** The routine of a run's job, its run, and the events it received (none for a chat run). */
+async function routineOf(
+  job: JobRecord,
+): Promise<{ routine: Routine | null; runId: string | null; events: RunEvent[] }> {
+  if (!(job.payload as AgentRunPayload | null)?.routineRunId) {
+    return { routine: null, runId: null, events: [] };
+  }
   const run = await createDrizzleRoutineStore(getDb()).getRunByJob(job.id);
-  return { routine: run?.routine ?? null, events: run?.events ?? [] };
+  return { routine: run?.routine ?? null, runId: run?.runId ?? null, events: run?.events ?? [] };
 }
 
 /** The project's agent, as the MCP operations see it: the project's service identity. */

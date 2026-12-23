@@ -24,7 +24,6 @@ import {
   listTraces,
   type TraceAggregateSummary,
 } from "@/lib/synthesis/traces/queries";
-import { listRunAsks, listRunTools, type RunAsk } from "@/lib/synthesis/traces/run-details";
 import { getTraceFilterFacets } from "@/lib/synthesis/traces/trace-filters";
 import {
   hasFilters,
@@ -33,7 +32,7 @@ import {
   traceFilterFromSearch,
   withoutRollupFilters,
 } from "@/lib/synthesis/traces/v2/filters";
-import { runStats, toRunRow } from "@/lib/synthesis/traces/v2/runs";
+import { runStats } from "@/lib/synthesis/traces/v2/runs";
 import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
   buildVolumeModel,
@@ -45,11 +44,11 @@ import {
   resolveTraceRange,
   serializeTraceCursor,
   type TraceListSearchParams,
-  toTraceSummaryView,
 } from "@/lib/synthesis/traces/view";
 import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
+import { loadRunRows } from "@/lib/views/traces/run-rows";
 import { traceProfileFor } from "@/lib/views/traces/trace-profile";
 
 const EXPERIMENT_MODE: Readonly<Record<ExperimentMode, string>> = {
@@ -175,33 +174,7 @@ export async function RunsPageV2({
     traceProfileFor(project.id),
   ]);
 
-  // Separate reads under separate timeouts: a slow one costs only its own column.
-  const traceIds = page.items.map((item) => item.traceId);
-  const [tools, asks] =
-    traceIds.length > 0
-      ? await Promise.all([
-          loadOrFallback<Map<string, string[]> | null>({
-            operation: "trace_run_tools",
-            distinctId,
-            fallback: null,
-            load: () =>
-              withStatementTimeout((db) => listRunTools(project.id, traceIds, db), {
-                operation: "trace_run_tools",
-                timeoutMs,
-              }),
-          }),
-          loadOrFallback<Map<string, RunAsk> | null>({
-            operation: "trace_run_asks",
-            distinctId,
-            fallback: null,
-            load: () =>
-              withStatementTimeout((db) => listRunAsks(project.id, traceIds, db), {
-                operation: "trace_run_asks",
-                timeoutMs,
-              }),
-          }),
-        ])
-      : [new Map<string, string[]>(), new Map<string, RunAsk>()];
+  const { rows, detailsUnavailable } = await loadRunRows(project.id, page.items, unified);
 
   let empty: TracesEmptyKind | null = null;
   let latestRunAt: string | null = null;
@@ -248,18 +221,7 @@ export async function RunsPageV2({
       }
       now={now.toISOString()}
       timeWindow={traceTimeWindow(params, view.range, now)}
-      rows={page.items.map((item) =>
-        toRunRow(
-          toTraceSummaryView(item),
-          {
-            tools: tools?.get(item.traceId) ?? [],
-            prompt: asks?.get(item.traceId)?.prompt ?? null,
-            // Unknown when the read failed: then no run is called incomplete.
-            hasRoot: asks?.get(item.traceId)?.hasRoot,
-          },
-          unified,
-        ),
-      )}
+      rows={rows}
       stats={aggregate ? runStats(aggregate) : null}
       volume={
         aggregate
@@ -275,7 +237,7 @@ export async function RunsPageV2({
             )
           : null
       }
-      detailsUnavailable={tools === null || asks === null}
+      detailsUnavailable={detailsUnavailable}
       facets={facets}
       filterTab="rollup"
       entities={filterOptions.entities}
