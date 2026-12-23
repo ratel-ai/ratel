@@ -180,7 +180,7 @@ function IssuesOfCause({
 }
 
 /** Tasks shown at first and added by each "See more". */
-const TASKS_STEP = 5;
+export const TASKS_STEP = 5;
 
 /** What a task's request line says when there is no request to show. */
 function noRequest(example: TaskExampleView): string {
@@ -189,7 +189,7 @@ function noRequest(example: TaskExampleView): string {
 }
 
 /** One task: its first request, when, its turns, what it spent and its cause; then every turn, the failing one marked. */
-function TaskItem({
+export function TaskItem({
   example,
   now,
   onOpenTurn,

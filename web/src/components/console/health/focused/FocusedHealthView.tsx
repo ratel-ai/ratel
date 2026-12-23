@@ -175,6 +175,7 @@ function FocusedReading(props: SummaryViewProps) {
         <Suspense fallback={null}>
           <TaskIssuesSection
             report={props.taskIssues}
+            turn={props.issueTurn ?? null}
             fixLinks={props.oneIssueList.fixLinks}
             tokensMeasured={props.oneIssueList.page.sent.tokensMeasured}
             now={(props.now ?? new Date()).toISOString()}

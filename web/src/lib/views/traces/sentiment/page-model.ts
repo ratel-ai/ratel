@@ -105,6 +105,8 @@ export interface PageTask {
   priced?: boolean | null;
   /** The cost stored with the task, as task economics counts it; absent where it was not read. */
   storedCostUsd?: number | null;
+  /** The tokens stored with it; absent where they were not read. */
+  storedTokens?: number | null;
 }
 
 /** A turn the person said how it went: satisfied or not. Neutral and undecided turns are not answers here. */

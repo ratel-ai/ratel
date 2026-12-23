@@ -1,4 +1,5 @@
 import { TaskIssueList } from "@/components/console/health/focused/TaskIssueList";
+import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
 import type { TaskIssuesReport } from "@/lib/views/health/task-issues/load";
 import { taskIssuesView } from "@/lib/views/health/task-issues/view";
@@ -9,13 +10,16 @@ export async function TaskIssuesSection({
   fixLinks,
   tokensMeasured,
   now,
+  turn,
 }: {
   report: Promise<TaskIssuesReport | null>;
   fixLinks: Readonly<Record<string, IssueFixLink>> | null;
   tokensMeasured: boolean;
   now: string;
+  /** The turn the address opens in an issue's panel; null when it opens none. */
+  turn: Promise<PanelTurn | null> | null;
 }) {
-  const read = await report;
+  const [read, opened] = await Promise.all([report, turn]);
   if (!read) return null;
   return (
     <TaskIssueList
@@ -23,6 +27,7 @@ export async function TaskIssuesSection({
       fixLinks={fixLinks ?? {}}
       tokensMeasured={tokensMeasured}
       now={now}
+      turn={opened}
     />
   );
 }

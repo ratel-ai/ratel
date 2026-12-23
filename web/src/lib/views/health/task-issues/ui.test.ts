@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
+import { IssueTasks } from "@/components/console/health/focused/IssueTasks";
 import { TaskIssueList } from "@/components/console/health/focused/TaskIssueList";
 import { RootCauseDetail } from "@/components/console/sentiment/RootCauseDetail";
 import { render } from "@/lib/views/tasks/test-support";
 import type { ReasonGroupView, ReasonRowView } from "@/lib/views/traces/sentiment/page-links";
+import { hurtsTasks } from "./model";
 import type { RootCauseIssues } from "./root-cause-issues";
 import type { TaskIssueRow, TaskIssuesView } from "./view";
 
@@ -22,6 +24,9 @@ const row = (id: string, failed: number, slowed: number): TaskIssueRow =>
     also: 0,
     failedShare: failed / 10,
     slowedShare: slowed / 10,
+    gain: null,
+    measured: null,
+    tasks: { failed: [], slowed: [] },
     issue: null,
     ability: null,
   }) as TaskIssueRow;
@@ -58,6 +63,48 @@ test("the list has the issues that hurt tasks, most failed tasks first, and says
   assert.match(draw(view({ partial: true })), /these numbers are partial/);
   // No task was hurt: no list.
   assert.doesNotMatch(draw(view({ rows: [] })), /data-task-issues/);
+});
+
+const drawTasks = (over: Partial<TaskIssueRow>) =>
+  render(
+    createElement(IssueTasks, {
+      row: { ...row("a", 7, 2), also: 3, ...over },
+      totals: { failed: 10, slowed: 10 },
+      now: "2026-09-03T00:00:00Z",
+      onOpenTurn: (() => undefined) as never,
+    }),
+  );
+
+test("an issue's panel says its share, its tasks and what a fix can gain", () => {
+  const gain = "Task completion up to 94% (from 84%).";
+  const html = drawTasks({ gain });
+  assert.match(html, /70%/);
+  assert.match(html, /of failed tasks <[^>]*>\(7 of 10\)/);
+  assert.match(html, /20%/);
+  assert.match(html, /Failed 7 tasks/);
+  assert.match(html, /Slowed down 2 tasks/);
+  assert.match(html, /Also seen in 3 tasks/);
+  assert.match(html, /Fix this:<\/span> task completion up to 94%/);
+  // Once a fix shipped, what it changed takes the place of the estimate.
+  const after = drawTasks({ gain, measured: "Since the fix it failed 1 of 50 tasks (2%)." });
+  assert.match(after, /Since the fix it failed 1 of 50/);
+  assert.doesNotMatch(after, /Fix this/);
+  // Friction alone: nothing about failed tasks.
+  assert.doesNotMatch(drawTasks({ failed: 0, failedShare: 0 }), /failed tasks|Failed/);
+});
+
+test("an issue that hurt no task opens with none of it", () => {
+  assert.equal(hurtsTasks(row("c", 0, 0)), false);
+  const html = render(
+    createElement(TaskIssueList, {
+      view: view(),
+      fixLinks: {},
+      tokensMeasured: false,
+      now: "2026-09-03T00:00:00Z",
+    }),
+    { search: "peek=c" },
+  );
+  assert.doesNotMatch(html, /data-issue-tasks/);
 });
 
 const settled = (value: RootCauseIssues | null) =>

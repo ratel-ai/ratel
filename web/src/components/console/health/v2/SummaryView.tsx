@@ -126,6 +126,8 @@ export interface SummaryViewProps {
   oneIssueList?: OneIssueListModel | null;
   /** `sessionIssues` and `sentimentAnalysis`: the issue that failed or slowed down each task, read after the list; null or absent hides it. */
   taskIssues?: Promise<TaskIssuesReport | null> | null;
+  /** The turn opened in an issue's panel, read on its own; null while none is. */
+  issueTurn?: Promise<PanelTurn | null> | null;
   /** Root cause analysis, opened from task completion; null while closed. */
   rootCauses?: SummaryRootCauses | null;
   /** Null when sharing is not offered (no edition dialog, or its read failed). */

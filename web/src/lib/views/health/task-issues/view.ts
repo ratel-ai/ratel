@@ -2,7 +2,11 @@ import type { ProblemGroup } from "@/lib/readings/trace-problems/groups";
 import { sessionTitle } from "@/lib/views/health/grouped-issues";
 import type { MissingAbilityRow } from "@/lib/views/health/missing-abilities/model";
 import type { IssueRow } from "@/lib/views/health/session-issues/page-model";
+import type { TaskExample } from "@/lib/views/traces/sentiment/overview";
+import { type TaskExampleView, taskExampleView } from "@/lib/views/traces/sentiment/page-links";
+import { gainText, issueGain, measuredText } from "./gain";
 import type { TaskIssuesReport } from "./load";
+import { hurtsTasks } from "./model";
 
 /**
  * The matched tasks as Agent health's list shows them: one row per issue that
@@ -25,6 +29,12 @@ export interface TaskIssueRow {
   also: number;
   failedShare: number;
   slowedShare: number;
+  /** What a fix can gain at most, in one sentence; null when there is nothing to say. */
+  gain: string | null;
+  /** What its shipped fix changed: shown in place of `gain`. */
+  measured: string | null;
+  /** The newest tasks it failed and slowed down, each opening in Traces. */
+  tasks: { failed: readonly TaskExampleView[]; slowed: readonly TaskExampleView[] };
   /** Set for a session issue: what its panel shows. */
   issue: IssueRow | null;
   /** Set for a missing ability. */
@@ -69,10 +79,6 @@ export function issueTitles(
   ]);
 }
 
-/** Whether an issue failed or slowed down any task: only then do its task numbers show. */
-export const hurtsTasks = (row: Pick<TaskIssueRow, "failed" | "slowed">): boolean =>
-  row.failed + row.slowed > 0;
-
 export function taskIssuesView(report: TaskIssuesReport): TaskIssuesView {
   const { counts } = report;
   const titles = issueTitles(report);
@@ -81,6 +87,12 @@ export function taskIssuesView(report: TaskIssuesReport): TaskIssuesView {
     of: Pick<TaskIssueRow, "issue" | "ability">,
   ): TaskIssueRow => {
     const own = counts.issues.get(one.id);
+    const hurts = (own?.failed.length ?? 0) + (own?.slowed.length ?? 0) > 0;
+    const gain = hurts ? issueGain(report.tasks, report.matched, new Set([one.id])) : null;
+    const measured = hurts ? report.measured.get(one.id) : undefined;
+    const examples = report.examples.get(one.id);
+    const linked = (list: readonly TaskExample[] = []) =>
+      list.map((example) => taskExampleView(report.projectId, example));
     return {
       id: one.id,
       kind: one.kind,
@@ -92,6 +104,9 @@ export function taskIssuesView(report: TaskIssuesReport): TaskIssuesView {
       also: own?.also ?? 0,
       failedShare: own?.failedShare ?? 0,
       slowedShare: own?.slowedShare ?? 0,
+      gain: gain ? gainText(gain) : null,
+      measured: measured ? measuredText(measured) : null,
+      tasks: { failed: linked(examples?.failed), slowed: linked(examples?.slowed) },
       ...of,
     };
   };

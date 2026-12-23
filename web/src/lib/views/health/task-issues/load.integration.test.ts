@@ -6,6 +6,7 @@ import {
   PROJECT_ID,
   seededTaskEconomics,
 } from "@/lib/views/health/task-economics/test-support";
+import { rateText } from "./gain";
 import { loadTaskIssues } from "./load";
 import { issueTitles, taskIssuesView } from "./view";
 
@@ -47,6 +48,7 @@ test("every failed and slowed-down task is counted once: under its issue, or und
   };
   const report = await loadTaskIssues({
     ...request,
+    withExamples: true,
     page: { list: { view: "issues", rows: [issue] }, capped: null, whereabouts },
   });
   assert.equal(report.partial, false);
@@ -56,6 +58,23 @@ test("every failed and slowed-down task is counted once: under its issue, or und
     view.rows.map((row) => [row.id, row.failed]),
     [["error_group:tool|boom", failedOnCall.length]],
   );
+  // The estimate is the one the stored rows give, and the tasks are listed for the panel.
+  const own = view.rows[0];
+  const all = await client.query<{ result: string; cost: number; priced: boolean; own: boolean }>(
+    `select result, cost_usd::float8 as cost, coalesce(priced, false) as priced,
+            coalesce(reason = 'failed_call', false) as own
+       from trace_task_outcomes where project_id = $1 and result <> 'unknown'`,
+    [PROJECT_ID],
+  );
+  const good = all.rows.filter((row) => row.result !== "not_completed" || row.own);
+  assert.ok(
+    own?.gain?.startsWith(
+      `Task completion up to ${rateText(good.length / all.rows.length)} (from `,
+    ),
+    own?.gain ?? "no gain",
+  );
+  assert.equal(own?.tasks.failed.length, failedOnCall.length);
+  assert.ok(own?.tasks.failed.every((task) => task.traceHref.endsWith(task.turnIds.at(-1)!)));
   assert.equal(view.none.failed, stored.rows.length - failedOnCall.length);
 
   // Two errors of one tool with one name say their message, and only to a reader of captured text.

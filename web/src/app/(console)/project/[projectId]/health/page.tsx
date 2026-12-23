@@ -1,3 +1,4 @@
+import { PEEK_PARAM } from "@ratel/design-system/peek";
 import { Suspense } from "react";
 import { FocusedHealthView } from "@/components/console/health/focused/FocusedHealthView";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
@@ -182,12 +183,23 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
               windowDays,
               page: list.page,
               mayRead: true,
+              withExamples: true,
               now: listedAt,
             }),
           )
         : null;
     },
   });
+  // A turn opened from one of an issue's tasks; under Root cause analysis the turn is that panel's.
+  const issueTurn =
+    rootCauseQuery || !search[PEEK_PARAM]
+      ? null
+      : loadPanelTurn({
+          projectId: project.id,
+          organization,
+          search,
+          operation: "agent_health_issue_turn",
+        });
   // Behind `sentimentAnalysis`: task economics for Task details, read only while the address opens
   // the panel. Started now and never awaited here, so nothing waits for it; the panel reads it in its
   // own Suspense. A failed read hides the numbers, the charts and the intents.
@@ -431,6 +443,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           : null
       }
       taskIssues={taskIssues}
+      issueTurn={issueTurn}
       rootCauses={rootCauses}
       sourcePicker={<SourcePicker sources={sources} />}
       source={sourceParamOf(source)}

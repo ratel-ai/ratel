@@ -166,6 +166,10 @@ export interface TaskIssueCounts {
   none: { failed: number; slowed: number; failedShare: number; slowedShare: number };
 }
 
+/** Whether an issue failed or slowed down any task: only then do its task numbers show. */
+export const hurtsTasks = (row: { failed: number; slowed: number }): boolean =>
+  row.failed + row.slowed > 0;
+
 const share = (part: number, whole: number): number => (whole > 0 ? part / whole : 0);
 
 /** The window's tasks counted by issue: the shares of every issue and of no issue add up to 1. */

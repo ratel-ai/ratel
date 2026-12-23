@@ -2,16 +2,20 @@
 
 import { type Column, DataTable, type TableSort } from "@ratel/design-system/data-table";
 import { Panel, usePeek } from "@ratel/design-system/panel";
+import { PEEK_PARAM } from "@ratel/design-system/peek";
 import { Section } from "@ratel/design-system/section";
 import { CircleAlert, CircleSlash, ListChecks } from "lucide-react";
 import { useState } from "react";
+import { IssueTasks } from "@/components/console/health/focused/IssueTasks";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { percent, plural } from "@/components/console/sentiment/copy";
 import { IssuePanelBody } from "@/components/console/session-issues/PanelBody";
+import { type PanelTurn, useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
 import { PROBLEM_GROUP_LABELS } from "@/lib/readings/trace-problems/groups";
 import { formatInteger, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import type { MissingAbilityRow } from "@/lib/views/health/missing-abilities/model";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
+import { hurtsTasks } from "@/lib/views/health/task-issues/model";
 import type { TaskIssueRow, TaskIssuesView } from "@/lib/views/health/task-issues/view";
 
 type SortBy = "failed" | "slowed";
@@ -43,11 +47,14 @@ export function TaskIssueList({
   fixLinks,
   tokensMeasured,
   now,
+  turn = null,
 }: {
   view: TaskIssuesView;
   fixLinks: Readonly<Record<string, IssueFixLink>>;
   tokensMeasured: boolean;
   now: string;
+  /** The turn the address opens in the panel. */
+  turn?: PanelTurn | null;
 }) {
   const [sort, setSort] = useState<TableSort & { id: SortBy }>({
     id: "failed",
@@ -63,6 +70,12 @@ export function TaskIssueList({
   // The last row's body while the panel animates out.
   const [shown, setShown] = useState<TaskIssueRow | null>(open);
   if (open && open !== shown) setShown(open);
+  const turnPanel = useTurnPanel({
+    turn: open ? turn : null,
+    openId: open?.id ?? null,
+    backLabel: shown?.title ?? "",
+  });
+  const inTurn = open !== null && turnPanel.inTurn;
   const index = open ? rows.indexOf(open) : -1;
   const step = (by: 1 | -1) => {
     const next = rows[index + by];
@@ -144,28 +157,45 @@ export function TaskIssueList({
       <Panel
         open={open !== null}
         onOpenChange={(next) => {
-          if (!next) peek.close();
+          if (!next) turnPanel.close(PEEK_PARAM);
         }}
         closeOnOutsideClick
-        title={shown?.title ?? ""}
+        size={inTurn ? "wide" : "default"}
+        title={inTurn ? turnPanel.title : (shown?.title ?? "")}
+        actions={inTurn ? turnPanel.actions : null}
         subtitle={
-          shown
+          shown && !inTurn
             ? `${PROBLEM_GROUP_LABELS[shown.group]} · ${plural(shown.sessions, "session")}`
             : undefined
         }
-        onPrevious={index > 0 ? () => step(-1) : undefined}
-        onNext={index >= 0 && index < rows.length - 1 ? () => step(1) : undefined}
+        onPrevious={!inTurn && index > 0 ? () => step(-1) : undefined}
+        onNext={!inTurn && index >= 0 && index < rows.length - 1 ? () => step(1) : undefined}
       >
-        {shown?.ability ? <MissingAbilityBody row={shown.ability} /> : null}
-        {shown?.issue ? (
-          <IssuePanelBody
-            projectId={view.projectId}
-            issue={shown.issue}
-            days={view.windowDays}
-            now={now}
-            tokensMeasured={tokensMeasured}
-            fix={fixLinks[shown.id] ?? null}
-          />
+        {inTurn ? (
+          turnPanel.body
+        ) : shown ? (
+          <div className="flex flex-col gap-5">
+            {hurtsTasks(shown) ? (
+              <IssueTasks
+                key={shown.id}
+                row={shown}
+                totals={view}
+                now={now}
+                onOpenTurn={turnPanel.onOpen}
+              />
+            ) : null}
+            {shown.ability ? <MissingAbilityBody row={shown.ability} /> : null}
+            {shown.issue ? (
+              <IssuePanelBody
+                projectId={view.projectId}
+                issue={shown.issue}
+                days={view.windowDays}
+                now={now}
+                tokensMeasured={tokensMeasured}
+                fix={fixLinks[shown.id] ?? null}
+              />
+            ) : null}
+          </div>
         ) : null}
       </Panel>
     </>

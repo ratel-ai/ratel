@@ -190,6 +190,7 @@ export async function loadPageTasks(
       checked: traceTaskOutcomes.checked,
       priced: traceTaskOutcomes.priced,
       storedCostUsd: traceTaskOutcomes.costUsd,
+      storedTokens: traceTaskOutcomes.tokens,
     })
     .from(traceTaskOutcomes)
     .where(

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  type EstimateTask,
   economicsChange,
+  fixEstimate,
   type TaskGroup,
   taskEconomics,
   taskEconomicsReport,
@@ -192,4 +194,72 @@ test("the report compares with the previous window when both are big enough, and
     report.notes.map((note) => note.kind),
     ["intents_capped"],
   );
+});
+
+const task = (taskId: string, result: string, costUsd: number | null = null): EstimateTask => ({
+  taskId,
+  result,
+  priced: costUsd !== null,
+  costUsd: costUsd ?? 0,
+});
+const FRICTION = "completed_after_friction";
+
+test("a fix completes its failed tasks at the usual cost of a task without friction", () => {
+  const tasks = [
+    task("a", "completed", 1),
+    task("b", "completed", 3),
+    task("c", FRICTION, 6),
+    task("d", "not_completed", 8),
+    task("e", "not_completed", 2),
+    task("u", "unknown", 50),
+  ];
+  const one = fixEstimate(tasks, new Set(["d"]));
+  assert.deepEqual([one.now.successRate, one.now.costPerSuccess], [3 / 5, 20 / 3]);
+  // d now costs 2, as a and b do on average: 1 + 3 + 6 + 2 + 2 over 4 successes.
+  assert.deepEqual([one.after.successRate, one.after.costPerSuccess], [4 / 5, 14 / 4]);
+
+  // Friction only: the completion stays, the cost falls.
+  const slowed = fixEstimate(tasks, new Set(["c"]));
+  assert.equal(slowed.after.successRate, slowed.now.successRate);
+  assert.equal(slowed.after.costPerSuccess, 16 / 3);
+
+  // Two fixes that share a task are one set: the task counts once.
+  const union = fixEstimate(tasks, new Set([...["c", "d"], ...["d", "e"]]));
+  assert.deepEqual([union.after.successRate, union.after.costPerSuccess], [1, 10 / 5]);
+});
+
+test("a fix can make a successful task cost more: cheap failures become whole tasks", () => {
+  const { now, after } = fixEstimate(
+    [task("a", "completed", 10), task("b", FRICTION, 1), task("c", "not_completed", 0)],
+    new Set(["b", "c"]),
+  );
+  assert.equal(now.costPerSuccess, 11 / 2);
+  assert.equal(after.costPerSuccess, 10);
+});
+
+test("unpriced tasks stay out of the cost, and with nothing to price a fixed task the cost is unknown", () => {
+  const partly = fixEstimate(
+    [task("a", "completed", 2), task("b", "not_completed"), task("c", "not_completed", 4)],
+    new Set(["b", "c"]),
+  );
+  assert.equal(partly.after.successRate, 1);
+  assert.equal(partly.after.costPerSuccess, 4 / 2);
+  assert.equal(partly.after.coverage, 2 / 3);
+
+  const none = fixEstimate([task("a", "completed"), task("b", "not_completed")], new Set(["b"]));
+  assert.deepEqual([none.now.costPerSuccess, none.after.costPerSuccess], [null, null]);
+  assert.equal(none.after.successRate, 1);
+  // The only priced success had friction: no usual cost.
+  const friction = fixEstimate(
+    [task("a", FRICTION, 5), task("b", "not_completed", 1)],
+    new Set(["b"]),
+  );
+  assert.equal(friction.now.costPerSuccess, 6);
+  assert.equal(friction.after.costPerSuccess, null);
+});
+
+test("a completed or unknown task is never changed by a fix", () => {
+  const tasks = [task("a", "completed", 1), task("u", "unknown", 9)];
+  const { now, after } = fixEstimate(tasks, new Set(["a", "u", "gone"]));
+  assert.deepEqual(after, now);
 });

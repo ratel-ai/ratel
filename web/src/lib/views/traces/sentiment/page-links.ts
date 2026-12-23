@@ -103,6 +103,23 @@ export interface ReasonGroupView extends Omit<ReasonGroup, "rows"> {
   rows: ReasonRowView[];
 }
 
+/** A task with every turn linked to Traces. */
+export function taskExampleView(projectId: string, example: TaskExample): TaskExampleView {
+  const turnHref = (turnId: string) =>
+    `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(turnId)}`;
+  return {
+    ...example,
+    turnHrefs: example.turnIds.map(turnHref),
+    turnLinks: example.turnIds.map((turnId, index) => ({
+      turnId,
+      ordinal: index + 1,
+      href: turnHref(turnId),
+      failing: turnId === example.turnId,
+    })),
+    traceHref: turnHref(example.turnId),
+  };
+}
+
 /** A root cause's own key: its reason and result, then its cause and tool. */
 export const rootCauseKey = (group: Pick<ReasonGroup, "key">, row: Pick<ReasonRow, "key">) =>
   `${group.key}:${row.key}`;
@@ -259,21 +276,7 @@ export function sentimentLinks(
           toolName: entry?.id ?? null,
           toolKind: entry?.kind ?? "tool",
           catalogHref: row.tool ? catalogHref(projectId, row.tool) : null,
-          examples: row.examples.map((example) => {
-            const turnHref = (turnId: string) =>
-              `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(turnId)}`;
-            return {
-              ...example,
-              turnHrefs: example.turnIds.map(turnHref),
-              turnLinks: example.turnIds.map((turnId, index) => ({
-                turnId,
-                ordinal: index + 1,
-                href: turnHref(turnId),
-                failing: turnId === example.turnId,
-              })),
-              traceHref: turnHref(example.turnId),
-            };
-          }),
+          examples: row.examples.map((example) => taskExampleView(projectId, example)),
         };
       }),
     };
