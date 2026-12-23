@@ -4,7 +4,7 @@
  * first simulated agent build.
  */
 
-import type { CodeAgentView } from "@/lib/views/repositories";
+import type { CodeAgentView, CodeMcpServerView } from "@/lib/views/repositories";
 import type { DetectionStatus } from "@/lib/views/repositories/code-agents/status";
 
 /** What the right pane shows: one repository, the step that links repositories, or the GitHub connection. */
@@ -164,4 +164,48 @@ export function agentKeyLine(agent: Pick<CodeAgentView, "link" | "unlinked">): {
     };
   }
   return { value: "Not linked yet", why: null };
+}
+
+/**
+ * The server key of an MCP server of the code and why: the reasons of a scored link, a person's
+ * choice, or what stopped a link.
+ */
+export function mcpServerLinkLine(server: Pick<CodeMcpServerView, "link" | "unlinked">): {
+  value: string;
+  why: string | null;
+} {
+  const { link, unlinked } = server;
+  if (link?.source === "manual") {
+    return {
+      value: link.serverKey === null ? "No link (set by you)" : `${link.serverKey} (set by you)`,
+      why: null,
+    };
+  }
+  if (link) {
+    return {
+      value: `${link.serverKey} (${Math.round(link.confidence * 100)}% sure)`,
+      why: `Linked to ${link.serverKey}: ${list(link.reasons.map((reason) => reason.text))}.`,
+    };
+  }
+  if (unlinked) {
+    return {
+      value: "Not linked",
+      why: `Not linked: ${unlinked.text}. Choose its server below.`,
+    };
+  }
+  return { value: "Not linked yet", why: null };
+}
+
+/** Why a repository shows no MCP server: not read yet, not readable, or none in the code. */
+export function noMcpServersLine(status: DetectionStatus | null): string {
+  if (status?.state === "queued" || status?.state === "running") {
+    return "Ratel is reading the code.";
+  }
+  if (status?.state !== "done" || !status.mcpServers) {
+    return "Ratel looks for MCP servers on each push to the default branch. Click Find agents to look now.";
+  }
+  if (status.mcpServers.problem) {
+    return `Ratel couldn't look for MCP servers: ${status.mcpServers.problem}.`;
+  }
+  return `No MCP server at ${status.sha.slice(0, 7)}. Ratel looks for code that builds one with an MCP SDK, FastMCP, Mastra or mcp-handler.`;
 }

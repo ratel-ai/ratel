@@ -32,6 +32,7 @@ import type { ChecklistLine } from "@/lib/console/repositories/status-checklist"
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
 import type {
   CodeAgentList,
+  CodeMcpServerList,
   DetectionStatus,
   OfferedInstallation,
   Release,
@@ -47,6 +48,7 @@ import type { GitHubAppSetupView } from "@/lib/views/repositories/wiring";
 import { BuildBranchLine } from "./BuildBranchLine";
 import { CodeAgents } from "./CodeAgents";
 import { CreateGitHubApp } from "./CreateGitHubApp";
+import { McpServers } from "./McpServers";
 import { ReleasesTable } from "./ReleasesTable";
 import { StatusChecklist } from "./StatusChecklist";
 
@@ -79,6 +81,7 @@ export function RepositoriesSettings({
   root,
   repositories,
   agents,
+  mcpServers,
   detections = {},
   releases = [],
   checklist = null,
@@ -100,6 +103,8 @@ export function RepositoriesSettings({
   root: string;
   repositories: ProjectRepositories;
   agents: CodeAgentList;
+  /** The MCP servers of the code; none with `codeMcpServers` off. */
+  mcpServers?: CodeMcpServerList | null;
   /** The last detection of each repository, by repository id. */
   detections?: Record<number, DetectionStatus>;
   /** The project's releases of 30 days, oldest first (RAT-2206); empty without a linked repository. */
@@ -157,6 +162,7 @@ export function RepositoriesSettings({
           root={root}
           repositories={repositories}
           agents={agents}
+          mcpServers={mcpServers}
           detections={detections}
           releases={releases}
           checklist={checklist}
@@ -380,6 +386,7 @@ function TwoPanes({
   root,
   repositories,
   agents,
+  mcpServers,
   detections,
   releases,
   checklist,
@@ -395,6 +402,8 @@ function TwoPanes({
   root: string;
   repositories: ProjectRepositories;
   agents: CodeAgentList;
+  /** The MCP servers of the code; none with `codeMcpServers` off. */
+  mcpServers?: CodeMcpServerList | null;
   detections: Record<number, DetectionStatus>;
   releases: Release[];
   checklist: ChecklistLine[] | null;
@@ -508,6 +517,7 @@ function TwoPanes({
             projectId={projectId}
             repository={selected}
             agents={agents}
+            mcpServers={mcpServers}
             detection={detections[selected.repositoryId] ?? null}
             releases={releases}
             checklist={checklist}
@@ -647,6 +657,7 @@ function RepositoryDetail({
   projectId,
   repository,
   agents,
+  mcpServers,
   detection,
   releases,
   checklist,
@@ -656,6 +667,8 @@ function RepositoryDetail({
   projectId: string;
   repository: LinkedRepository;
   agents: CodeAgentList;
+  /** The MCP servers of the code; none with `codeMcpServers` off. */
+  mcpServers?: CodeMcpServerList | null;
   /** The repository's last detection, null when none is known. */
   detection: DetectionStatus | null;
   releases: Release[];
@@ -734,6 +747,17 @@ function RepositoryDetail({
         agentKeys={agents.agentKeys}
         restricted={restricted}
       />
+      {mcpServers ? (
+        <McpServers
+          projectId={projectId}
+          servers={mcpServers.servers.filter(
+            (server) => server.repositoryId === repository.repositoryId,
+          )}
+          serverKeys={mcpServers.serverKeys}
+          detection={detection}
+          restricted={restricted}
+        />
+      ) : null}
       {firstBuild ? (
         <Link
           href={firstBuild.href}

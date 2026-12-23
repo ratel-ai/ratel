@@ -47,10 +47,62 @@ test("when the isometric map's extra read fails, the agents' map still draws", a
   }
 });
 
+test("a linked MCP server has the repository of its code only with codeMcpServers on", async () => {
+  const { client, db } = await seeded();
+  const flag = "FF_CODE_MCP_SERVERS";
+  const before = process.env[flag];
+  const OTHER = "33333333-3333-4333-8333-333333333333";
+  // `docs` is linked in this project; `gone` to a server that is no longer in the code; `theirs` in another project.
+  await insertOtelSpans(
+    PROJECT_ID,
+    ["docs", "gone", "theirs"].map((mcpServer, i) =>
+      span(10 + i, {
+        name: "tools/call x",
+        kind: 2,
+        mcpServer,
+        mcpRole: "provided",
+        agentKey: null,
+      }),
+    ),
+    db as unknown as NonNullable<Parameters<typeof insertOtelSpans>[2]>,
+  );
+  const server = (id: number, projectId: string, key: string, status: string) => `
+    insert into code_mcp_servers (id, project_id, repository_id, folder, language, entry_point, framework, status, detected_at_sha)
+      values ('44444444-4444-4444-8444-00000000000${id}', '${projectId}', 7, '', 'python', '${key}.py', 'fastmcp', '${status}', 'abc');
+    insert into code_mcp_server_links (server_id, project_id, server_key, source, confidence)
+      values ('44444444-4444-4444-8444-00000000000${id}', '${projectId}', '${key}', 'tools', 1);`;
+  try {
+    await client.exec(`
+      insert into projects (id, organization_id, name, slug) values ('${OTHER}', '${ORGANIZATION.id}', 'Other', 'other');
+      insert into project_repositories (project_id, repository_id, full_name, default_branch, linked_by)
+        values ('${PROJECT_ID}', 7, 'acme/docs', 'main', 'test'), ('${OTHER}', 7, 'acme/docs', 'main', 'test');
+      ${server(1, PROJECT_ID, "docs", "detected")}
+      ${server(2, PROJECT_ID, "gone", "missing")}
+      ${server(3, OTHER, "theirs", "detected")}`);
+    const repos = async (on: string) => {
+      process.env[flag] = on;
+      const graph = await map(db, "1");
+      return Object.fromEntries(
+        graph.nodes.filter((node) => node.kind === "mcp").map((node) => [node.key, node.repo]),
+      );
+    };
+    assert.deepEqual(await repos("1"), { docs: "acme/docs", gone: null, theirs: null });
+    assert.deepEqual(await repos("0"), { docs: null, gone: null, theirs: null });
+  } finally {
+    if (before === undefined) delete process.env[flag];
+    else process.env[flag] = before;
+    await client.close();
+  }
+});
+
 async function kinds(db: ReturnType<typeof getDb>, flag: string): Promise<string[]> {
+  return (await map(db, flag)).nodes.map((node) => node.kind).sort();
+}
+
+function map(db: ReturnType<typeof getDb>, flag: string) {
   process.env[FLAG] = flag;
   resetConfigForTests();
-  const graph = await readTopologyMap({
+  return readTopologyMap({
     projectId: PROJECT_ID,
     organization: ORGANIZATION,
     current: { since: new Date(T0), until: new Date(T0 + 86_400_000) },
@@ -58,7 +110,6 @@ async function kinds(db: ReturnType<typeof getDb>, flag: string): Promise<string
     now: new Date(T0 + 86_400_000),
     db,
   } as Parameters<typeof readTopologyMap>[0]);
-  return graph.nodes.map((node) => node.kind).sort();
 }
 
 async function seeded(): Promise<{ client: PGlite; db: ReturnType<typeof getDb> }> {

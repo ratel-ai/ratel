@@ -13,6 +13,7 @@ import {
   type CodeAgentPatch,
   channelListed,
   codeAgentPatchSchema,
+  codeMcpServersEnabled,
   connectOfferedInstallation,
   disconnectInstallation,
   finishedSetup,
@@ -20,6 +21,8 @@ import {
   type LinkedRepository,
   linkProjectRepository,
   loadSetupStatus,
+  type McpServerLinkChoice,
+  mcpServerLinkChoiceSchema,
   type NotifyChoice,
   openSetupPullRequest,
   provisionCiKey,
@@ -32,6 +35,7 @@ import {
   type SandboxPath,
   type SetupRefusal,
   setImageSource,
+  setMcpServerLink,
   setRatelCloudSimulatedFor,
   setSandboxBuildNotify,
   setSandboxPath,
@@ -221,6 +225,45 @@ export async function updateCodeAgentAction(
       projectId: scope.project.id,
     },
     { code_agent_id: codeAgentId, fields: result.changed, surface: "console" },
+  );
+  revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`);
+  return { ok: true };
+}
+
+/**
+ * Sets the link of an MCP server of the code: a server key of the traces, no link, or Ratel's own
+ * decision again (MCP: `code_mcp_server_update`).
+ */
+export async function setMcpServerLinkAction(
+  projectId: string,
+  serverId: string,
+  choice: McpServerLinkChoice,
+): Promise<RepositoryActionResult> {
+  const scope = await writableScope(projectId);
+  if ("error" in scope) return scope;
+  if (!(await codeMcpServersEnabled(scope.project.id))) return NOT_FOUND;
+  const parsed = mcpServerLinkChoiceSchema.safeParse(choice);
+  if (!parsed.success) return { ok: false, error: "Choose a server from the list." };
+  const result = await setMcpServerLink(scope.project.id, serverId, parsed.data);
+  if (!result.ok) {
+    return {
+      ok: false,
+      error:
+        result.reason === "key_taken"
+          ? `This server is linked by hand to ${result.by}. Change that link first.`
+          : result.reason === "unknown_key"
+            ? "Choose a server from the list."
+            : "This MCP server was not found.",
+    };
+  }
+  await trackServerEvent(
+    "feature.repositories.mcp_server_link_changed",
+    {
+      externalId: scope.user.externalId,
+      orgId: scope.organization.id,
+      projectId: scope.project.id,
+    },
+    { server_id: serverId, link: parsed.data.link, surface: "console" },
   );
   revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`);
   return { ok: true };

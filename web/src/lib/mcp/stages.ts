@@ -56,6 +56,8 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   github_commit_get: null,
   code_agent_update: null,
   code_agent_redetect: null,
+  code_mcp_server_list: null,
+  code_mcp_server_update: null,
   // The onboarding flow: setting up a project, outside the loop.
   onboarding_setup_guide: null,
   onboarding_status: null,

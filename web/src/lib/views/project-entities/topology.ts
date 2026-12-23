@@ -172,7 +172,7 @@ export function topologyModel(whole: TopologyRows): Topology {
   // The servers keep every call; the edges of the project lose the calls a client made.
   const rows = { ...whole, calls: withoutClientCalls(whole.calls, systems.clients) };
   const agents = busiestFirst(agentNodes(rows, systems));
-  const servers = busiestFirst(serverNodes(whole));
+  const servers = busiestFirst(serverNodes(whole, systems));
   const providers = busiestFirst(providerNodes(systems));
   const clients = busiestFirst(clientNodes(systems));
   const project = projectNode(rows.calls, systems.providerCalls);
@@ -205,6 +205,8 @@ interface MergedSystems {
   providerCalls: SystemsRows["providerCalls"];
   clients: SystemsRows["clients"];
   repos: Map<string, string>;
+  /** By MCP server key. */
+  serverRepos: ReadonlyMap<string, string>;
   evals: Map<string, EvalCorrectness>;
   costByAgent: Map<string, number>;
   costByProvider: Map<string, number>;
@@ -241,6 +243,7 @@ function mergedSystems(rows: TopologyRows): MergedSystems {
     providerCalls: [...providerCalls.values()],
     clients: cappedClients(rows.systems?.clients ?? [], rows.calls),
     repos: firstByTarget(facts?.repos),
+    serverRepos: facts?.serverRepos ?? new Map(),
     evals: firstByTarget(facts?.evals),
     costByAgent,
     costByProvider: new Map(facts?.costByProvider ?? []),
@@ -285,7 +288,7 @@ function agentNodes(rows: TopologyRows, systems: MergedSystems): TopologyNode[] 
  * The two roles count the same calls from two processes, so the busier one stands for the server.
  * Where each recorded calls that the other did not, its edges add up to more than either.
  */
-function serverNodes(rows: TopologyRows): TopologyNode[] {
+function serverNodes(rows: TopologyRows, systems: MergedSystems): TopologyNode[] {
   const inbound = new Map<string, number>();
   for (const { server, calls } of rows.calls)
     inbound.set(server, (inbound.get(server) ?? 0) + calls);
@@ -300,7 +303,7 @@ function serverNodes(rows: TopologyRows): TopologyNode[] {
           row.displayName,
           Math.max(row.calls, inbound.get(row.key) ?? 0),
           row.errorRate,
-          { p95Ms: row.p95Ms ?? null },
+          { p95Ms: row.p95Ms ?? null, repo: systems.serverRepos.get(row.key) ?? null },
         ),
       );
   return [...nodes.values()];

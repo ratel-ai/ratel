@@ -21,6 +21,7 @@ const operations = [
     evals: true,
     sessionIssues: true,
     issueArchive: true,
+    codeMcpServers: true,
     clickhouse: false,
   }),
   ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true, clickhouse: false }),
@@ -321,6 +322,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["github_commit_get", false],
   ["code_agent_update", true],
   ["code_agent_redetect", true],
+  ["code_mcp_server_list", false],
+  ["code_mcp_server_update", true],
   // Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. sandbox_run starts a VM run.
   ["sandbox_list", false],
   ["sandbox_get_version", false],

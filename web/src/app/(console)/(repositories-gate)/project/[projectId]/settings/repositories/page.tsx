@@ -16,10 +16,12 @@ import { dbConfigured } from "@/lib/platform/db/request";
 import { getLogger } from "@/lib/platform/logger";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
+  codeMcpServersEnabled,
   existingInstallationLink,
   githubAppSetupView,
   installLink,
   listCodeAgents,
+  listCodeMcpServers,
   listDetectionStatuses,
   listProjectRepositories,
   listSandboxBuilds,
@@ -71,7 +73,7 @@ async function RepositoriesSettingsPageContent({
     );
   }
   const scope = await requireProjectScope(projectId);
-  const [repositories, codeAgents, detections, releases, builds, restricted, offer] =
+  const [repositories, codeAgents, detections, releases, builds, restricted, offer, mcpServers] =
     await Promise.all([
       listProjectRepositories(scope.project.id, repositoryLinkDeps()),
       listCodeAgents(scope.project.id),
@@ -81,6 +83,9 @@ async function RepositoriesSettingsPageContent({
       listSandboxBuilds(scope.project.id),
       isRestrictedBySupportSession(),
       simulatedOffer(scope.project.id),
+      codeMcpServersEnabled(scope.project.id).then((on) =>
+        on ? listCodeMcpServers(scope.project.id) : null,
+      ),
     ]);
   const person = { projectId: scope.project.id, userId: scope.user.id };
   const offerId = typeof search.offer === "string" ? search.offer : null;
@@ -124,6 +129,7 @@ async function RepositoriesSettingsPageContent({
       root={`${projectSettingsRoot(scope.project.id)}/repositories`}
       repositories={repositories}
       agents={codeAgents}
+      mcpServers={mcpServers}
       detections={detections}
       releases={releases}
       checklist={checklist}

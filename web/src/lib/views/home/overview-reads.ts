@@ -44,10 +44,11 @@ import { loadHealthPageModel } from "@/lib/views/health/page-model";
 import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
 import type { FixesSlice, IntentsRead, TasksRead } from "@/lib/views/home/glance";
 import { readIntents, readTasks } from "@/lib/views/home/glance-queries";
-import type { SystemFacts } from "@/lib/views/project-entities/systems-facts";
+import { mcpServerRepos, type SystemFacts } from "@/lib/views/project-entities/systems-facts";
 import type { SystemsRows } from "@/lib/views/project-entities/systems-reads";
 import { readTopology, type Topology } from "@/lib/views/project-entities/topology";
 import { createTopologyReads } from "@/lib/views/project-entities/topology-reads";
+import { codeMcpServersEnabled } from "@/lib/views/repositories/code-mcp-servers/gate";
 
 /**
  * The Overview's reads, one function each, under a statement timeout. Every one may throw: the
@@ -325,11 +326,14 @@ function readMapExtras(
 ): Promise<{ systems: SystemsRows; facts: SystemFacts }> {
   return supplementary(at, "overview_map_systems", async (db) => {
     const reads = createTopologyReads(db);
-    const [systems, facts] = await Promise.all([
+    const [systems, facts, serverRepos] = await Promise.all([
       reads.systems?.(at.projectId, at.current),
       reads.facts?.(at.projectId, at.current),
+      codeMcpServersEnabled(at.projectId).then((on) =>
+        on ? mcpServerRepos(db, at.projectId) : undefined,
+      ),
     ]);
-    return { systems: systems ?? NO_SYSTEMS, facts: facts ?? NO_FACTS };
+    return { systems: systems ?? NO_SYSTEMS, facts: { ...(facts ?? NO_FACTS), serverRepos } };
   }).catch((error: unknown) => {
     log.warn({ event: "overview_map_systems_failed", error: String(error) });
     return { systems: NO_SYSTEMS, facts: NO_FACTS };

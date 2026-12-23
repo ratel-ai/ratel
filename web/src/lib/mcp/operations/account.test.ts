@@ -300,6 +300,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["piiRedaction", false],
       ["isometricMap", false],
       ["fixRequests", false],
+      ["codeMcpServers", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -315,6 +316,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["piiRedaction", subject],
     ["isometricMap", subject],
     ["fixRequests", subject],
+    ["codeMcpServers", subject],
   ]);
 });
 
