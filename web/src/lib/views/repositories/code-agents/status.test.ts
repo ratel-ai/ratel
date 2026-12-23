@@ -100,3 +100,21 @@ test("each repository keeps its newest detection", () => {
     9: { state: "failed", at: AT.toISOString() },
   });
 });
+
+test("a detection that looked for MCP servers says how many it found, and what stopped it", () => {
+  const row = (mcpServers?: unknown) => ({
+    status: "done",
+    finishedAt: new Date("2026-11-30T09:00:00Z"),
+    result: { sha: "a".repeat(40), found: [], ...(mcpServers ? { mcpServers } : {}) },
+  });
+  const servers = (mcpServers?: unknown) => {
+    const status = toDetectionStatus(row(mcpServers));
+    return status?.state === "done" ? status.mcpServers : "not done";
+  };
+  assert.equal(servers(), undefined);
+  assert.deepEqual(servers({ found: ["a.ts"], missing: 0, error: null }), { found: 1 });
+  assert.deepEqual(servers({ found: [], missing: 0, error: "too large" }), {
+    found: 0,
+    problem: "too large",
+  });
+});

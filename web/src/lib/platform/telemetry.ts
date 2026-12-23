@@ -156,6 +156,7 @@ export const SERVER_EVENT_NAMES = [
   "feature.repositories.installation_disconnected",
   "feature.repositories.code_agent_corrected",
   "feature.repositories.code_agents_redetected",
+  "feature.repositories.mcp_server_link_changed",
   "feature.repositories.before_after_posted",
   "feature.repositories.sandbox_built",
   "feature.repositories.sandbox_build_started",

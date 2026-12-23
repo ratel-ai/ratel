@@ -50,6 +50,10 @@ export const CORE_FLAGS = [
   // triage run is tied to the incident, its finding is stored on the incident and posted in the
   // Slack thread of the alert message. Remove once it is on for every organization.
   "alertInvestigation",
+  // Owner: rstagi. Ratel finds the MCP servers in the code of linked repositories and links each one
+  // to its server key in the traces: Settings > Repositories, the `code_mcp_server_*` tools, and the
+  // repository of a server on the Overview map. Remove once it is on for every organization.
+  "codeMcpServers",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

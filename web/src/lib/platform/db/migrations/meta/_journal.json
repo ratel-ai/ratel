@@ -1149,6 +1149,13 @@
       "when": 1798034044449,
       "tag": "0163_turn_steps_tool_calls_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1798048375505,
+      "tag": "0164_code_mcp_servers",
+      "breakpoints": true
     }
   ]
 }

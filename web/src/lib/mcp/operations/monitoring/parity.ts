@@ -176,6 +176,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "code_agent_update",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
     "code_agent_redetect",
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setMcpServerLinkAction":
+    "code_mcp_server_update",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
     "sandbox_build_start",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":

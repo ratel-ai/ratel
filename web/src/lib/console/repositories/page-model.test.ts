@@ -4,6 +4,8 @@ import {
   agentKeyLine,
   agentsFoundLine,
   detectionLine,
+  mcpServerLinkLine,
+  noMcpServersLine,
   offerFirstBuild,
   paneQuery,
   selectedPane,
@@ -157,4 +159,47 @@ test("the agent key line says why Ratel linked it, or what stops a link", () => 
     value: "Not linked yet",
     why: null,
   });
+});
+
+test("the link of an MCP server says its key and why, a person's choice, or what stopped it", () => {
+  const link = { serverKey: "acme-prod", source: "tools" as const, confidence: 0.874 };
+  const reasons = [
+    {
+      signal: "tools" as const,
+      weight: 0.874,
+      text: "its code names 9 of the 10 tools in the traces",
+    },
+    { signal: "name" as const, weight: 0.4, text: "same name (acme)" },
+  ];
+  assert.deepEqual(mcpServerLinkLine({ link: { ...link, reasons }, unlinked: null }), {
+    value: "acme-prod (87% sure)",
+    why: "Linked to acme-prod: its code names 9 of the 10 tools in the traces and same name (acme).",
+  });
+  const manual = { source: "manual" as const, confidence: 1, reasons: [] };
+  assert.deepEqual(
+    [
+      { ...manual, serverKey: "acme-prod" },
+      { ...manual, serverKey: null },
+    ].map((choice) => mcpServerLinkLine({ link: choice, unlinked: null }).value),
+    ["acme-prod (set by you)", "No link (set by you)"],
+  );
+  const unlinked = { kind: "tie" as const, text: "one and two match prod equally", candidates: [] };
+  assert.equal(
+    mcpServerLinkLine({ link: null, unlinked }).why,
+    "Not linked: one and two match prod equally. Choose its server below.",
+  );
+});
+
+test("a repository with no MCP server says if Ratel looked, what it could not read, or that there is none", () => {
+  const done = { state: "done" as const, sha: "abcdef1234", found: 1, at: "2026-11-30T09:00:00Z" };
+  assert.match(noMcpServersLine(null), /Click Find agents/);
+  assert.match(noMcpServersLine(done), /Click Find agents/, "read before the switch was on");
+  assert.match(
+    noMcpServersLine({ ...done, mcpServers: { found: 0 } }),
+    /^No MCP server at abcdef1\./,
+  );
+  assert.match(
+    noMcpServersLine({ ...done, mcpServers: { found: 0, problem: "the repository is too large" } }),
+    /couldn't look.*too large/,
+  );
 });

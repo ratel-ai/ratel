@@ -4,6 +4,8 @@ Link a project to the GitHub repositories of your agents. Ratel then:
 
 - finds the agents in your code (their model, prompts and tools) and links them to the agents that
   send traces;
+- with `FF_CODE_MCP_SERVERS=1`, finds the MCP servers that your code provides (TypeScript and Python)
+  and links each one to the server that sends traces;
 - records the commit behind each trace, so a trace page shows the code that produced it;
 - turns a commit into a sandbox version, built by Ratel from your Dockerfile or by your own CI;
 - gives each pull request a before/after of the evals that the change touches, as one comment on the

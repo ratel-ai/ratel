@@ -351,6 +351,7 @@ describe("registry root", () => {
         "after:fix_tests",
         "after:what_if_prune",
         "after:code_agent_links",
+        "after:code_mcp_server_links",
         "after:trace_commits",
         "after:pull_request_checks",
         "after:simulated_sandbox_builds",

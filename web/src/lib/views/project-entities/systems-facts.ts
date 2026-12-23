@@ -28,6 +28,8 @@ export interface SystemFacts {
   repos: Map<string, string>;
   evals: Map<string, EvalCorrectness>;
   costByProvider: Map<string, number>;
+  /** `owner/name` by MCP server key ({@link mcpServerRepos}); absent with `codeMcpServers` off. */
+  serverRepos?: Map<string, string>;
 }
 
 export type SystemFactsSource = (projectId: string, window: EntityWindow) => Promise<SystemFacts>;
@@ -69,6 +71,27 @@ export function postgresSystemFacts(db: ReadDb): SystemFactsSource {
     ]);
     return factsOf(rowsOf<LinkRow>(links), rowsOf<RunRow>(runs), rowsOf<CostRow>(costs));
   };
+}
+
+/**
+ * The repository of each MCP server of the traces that is linked to a server of the code
+ * (`code_mcp_server_links`), `owner/name` by server key: only a server that the last detection
+ * found, in a repository that the project still links.
+ */
+export async function mcpServerRepos(db: ReadDb, projectId: string): Promise<Map<string, string>> {
+  const links = await db.execute(sql`
+    select l.server_key, r.full_name
+    from code_mcp_server_links l
+    join code_mcp_servers s on s.id = l.server_id and s.project_id = l.project_id
+    join project_repositories r
+      on r.project_id = s.project_id and r.repository_id = s.repository_id
+    where l.project_id = ${projectId} and l.server_key is not null and s.status = 'detected'`);
+  return new Map(
+    rowsOf<{ server_key: string; full_name: string }>(links).map((row) => [
+      row.server_key,
+      row.full_name,
+    ]),
+  );
 }
 
 // — Helpers ——————————————————————————————————————————————————————————————————
