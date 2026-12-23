@@ -57,6 +57,8 @@ import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completi
 import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-list";
 import type { SessionIssuesSummaryModel } from "@/lib/views/health/session-issues/summary-row";
 import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
+import type { TaskIssuesReport } from "@/lib/views/health/task-issues/load";
+import { rootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import type { TaskListModel } from "@/lib/views/tasks/model";
 import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
@@ -122,6 +124,10 @@ export interface SummaryViewProps {
   sessionIssues?: SessionIssuesSummaryModel | null;
   /** `sessionIssues`: its own issues and the session issues in one list, in place of both sections; null or left out, the two sections. */
   oneIssueList?: OneIssueListModel | null;
+  /** `sessionIssues` and `sentimentAnalysis`: the issue that failed or slowed down each task, read after the list; null or absent hides it. */
+  taskIssues?: Promise<TaskIssuesReport | null> | null;
+  /** The turn opened in an issue's panel, read on its own; null while none is. */
+  issueTurn?: Promise<PanelTurn | null> | null;
   /** Root cause analysis, opened from task completion; null while closed. */
   rootCauses?: SummaryRootCauses | null;
   /** Null when sharing is not offered (no edition dialog, or its read failed). */
@@ -227,11 +233,12 @@ export function SummaryView({
   // Task completion opens Task details in a panel over this page: its numbers, days, intents and
   // root causes. Read only while the address opens it.
   const taskCompletion = props.taskCompletion ?? null;
+  const opened = props.rootCauses?.model ?? null;
   return taskCompletion ? (
     <RootCauses
       projectId={projectId}
       windowDays={model.windowDays}
-      model={props.rootCauses?.model ?? null}
+      model={opened}
       host={{
         path: `/project/${encodeURIComponent(projectId)}/health`,
         query: `days=${model.windowDays}`,
@@ -239,6 +246,13 @@ export function SummaryView({
       otherParam={PEEK_PARAM}
       now={(props.now ?? new Date()).toISOString()}
       turn={props.rootCauses?.turn ?? null}
+      issues={
+        opened && props.taskIssues
+          ? props.taskIssues.then(
+              (report) => report && rootCauseIssues(opened.overview.groups, report),
+            )
+          : null
+      }
       details={{
         title: TASK_DETAILS_TITLE,
         lead: (
@@ -246,6 +260,7 @@ export function SummaryView({
             projectId={projectId}
             card={taskCompletion}
             economics={props.taskEconomics ?? null}
+            taskIssues={props.taskIssues ?? null}
           />
         ),
       }}

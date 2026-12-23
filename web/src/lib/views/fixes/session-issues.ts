@@ -119,6 +119,8 @@ export function sessionIssueFixKind(
     case "costlier_model":
     case "never_works":
     case "time_limit_cut":
+    case "tool_pending":
+    case "empty_answer":
       // A fix is named from the cause, with proven fixes only (`cause-fixes.ts`), not from the kind alone.
       return null;
     case "segment_outlier":

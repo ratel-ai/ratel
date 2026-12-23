@@ -246,6 +246,10 @@ export interface OneIssueListRequest {
   reads?: boolean;
   /** List the issues Ratel's agent found (`sessionIssueModel`). */
   agentWork?: boolean;
+  /** Return where each issue happened, for the tasks it is matched to (`task-issues/`). */
+  whereabouts?: boolean;
+  /** The end of the window; now when left out. */
+  now?: Date;
 }
 
 /** Agent health's read of the list: the page's own read, and Agent health's open issues. Throws on failure. */
@@ -264,6 +268,8 @@ export async function loadOneIssueList(
         ...(request.archive ? { archive: true } : {}),
         ...(request.reads ? { reads: true } : {}),
         ...(request.agentWork ? { agentWork: true } : {}),
+        ...(request.whereabouts ? { whereabouts: true } : {}),
+        ...(request.now ? { now: request.now } : {}),
       },
       db,
     ),

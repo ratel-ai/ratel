@@ -65,6 +65,8 @@ export function isImportant(
     case "chained_calls":
     case "costlier_model":
     case "time_limit_cut":
+    case "tool_pending":
+    case "empty_answer":
       return problem.occurrences >= t.importantMinCalls;
     case "never_works":
       // Every call failed: already held to its own floors (`never-works.ts`).

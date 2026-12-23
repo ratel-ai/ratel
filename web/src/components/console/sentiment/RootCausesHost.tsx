@@ -16,10 +16,11 @@ import {
   useTransition,
 } from "react";
 import { NO_CAUSE_LABEL } from "@/components/console/sentiment/copy";
-import { RootCauseDetail, rootCauseKey } from "@/components/console/sentiment/RootCauseDetail";
+import { RootCauseDetail } from "@/components/console/sentiment/RootCauseDetail";
 import { type PanelTurn, useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
+import type { RootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { CAUSE_LABEL } from "@/lib/views/traces/sentiment/page-kinds";
-import type { ReasonGroupView } from "@/lib/views/traces/sentiment/page-links";
+import { type ReasonGroupView, rootCauseKey } from "@/lib/views/traces/sentiment/page-links";
 import {
   ROOT_CAUSE_PEEK,
   ROOT_CAUSES_PARAM,
@@ -60,6 +61,7 @@ export function RootCausesHost({
   subtitle,
   now,
   turn,
+  issues = null,
   otherParam,
   title = "Root cause analysis",
   closeOnOutsideClick = false,
@@ -71,6 +73,8 @@ export function RootCausesHost({
   subtitle: string;
   now: string;
   turn: PanelTurn | null;
+  /** The issues each root cause opens on the host page; absent, no cause links to one. */
+  issues?: Promise<RootCauseIssues | null> | null;
   /** The parameter of the host page's own panel. */
   otherParam: string;
   /** The panel's name on its list: "Details of tasks" on Agent health. */
@@ -159,6 +163,7 @@ export function RootCausesHost({
             group={entry.group}
             row={entry.row}
             now={now}
+            issues={issues}
             onOpenTurn={panel.onOpen}
           />
         ) : content && open ? (

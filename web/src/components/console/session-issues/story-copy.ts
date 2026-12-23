@@ -153,6 +153,10 @@ export function whatHappened(kind: ProblemKind, steps: readonly StoryStep[]): st
         : null;
     case "time_limit_cut":
       return "This run stopped at the time limit while it was still working.";
+    case "tool_pending":
+      return "The model asked for a tool, and the run stopped before the tool started. No answer came.";
+    case "empty_answer":
+      return "The model ended its turn with no visible text, so the person got an empty answer.";
     case "chained_calls":
       return calls.length >= 2
         ? `The agent called ${calls[0]!.toolId} and then ${calls[1]!.toolId}, with one model call between them.`

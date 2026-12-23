@@ -278,6 +278,19 @@ function causeOf(problem: Problem, c: TelemetryCapabilities, t: ProblemThreshold
         cause:
           "These runs stop at the same length, far over the usual run, while still working, and few runs go past it.",
       };
+    case "tool_pending":
+      // The run's own steps say it: the last thing it holds is a request for a tool.
+      return {
+        ok: true,
+        cause:
+          "The last model call of these runs asked for a tool, and no tool call started after it.",
+      };
+    case "empty_answer":
+      return {
+        ok: true,
+        cause:
+          "The last model call of these runs ended its turn by itself and returned no visible text.",
+      };
     case "slow_call":
       return { ok: false, reason: "no_baseline_change", needs: null };
     case "call_circle":
@@ -296,6 +309,8 @@ function ownerOf(problem: Pick<Problem, "kind" | "error">): ChangeOwner {
     case "fixed_call":
     case "costlier_model":
     case "time_limit_cut":
+    case "tool_pending":
+    case "empty_answer":
       return "agent_setup";
     case "hidden_error":
     case "chained_calls":
@@ -698,6 +713,35 @@ export function issueEvidence(problem: Problem, ctx: VerdictContext = {}): Issue
           unit: "count",
         },
       });
+    case "tool_pending":
+      return build({
+        scope: `${plural(problem.occurrences, "run")} of ${count(num(m.runs))}, in ${sessions}.`,
+        effect: `${plural(problem.occurrences, "run")} stopped before the tool ran and gave no answer, with no error to say so, after ${duration(num(m.lostMs))} in all.`,
+        cause:
+          "The last model call of each asked for a tool, and no tool call of the run started after it: something ended the run first.",
+        control: `Of ${plural(num(m.runs), "run")} that report how their model calls ended, ${pct(num(m.endedRate))} stop this way.`,
+        target: {
+          measure: "Share of runs that stop before a tool they asked for",
+          now: num(m.endedRate),
+          goal: 0,
+          unit: "share",
+        },
+      });
+    case "empty_answer": {
+      const reasoning = num(m.reasoningOnlyRuns);
+      return build({
+        scope: `${plural(problem.occurrences, "run")} of ${count(num(m.runs))}, in ${sessions}.`,
+        effect: `${plural(problem.occurrences, "run")} ended with nothing for the person to read, and with no error to say so.`,
+        cause: `The last model call of each ended its turn by itself with no visible text${reasoning > 0 ? `; ${count(reasoning)} of them wrote only reasoning` : ""}.`,
+        control: `Of ${plural(num(m.runs), "run")} that report how their model calls ended, ${pct(num(m.endedRate))} end empty. A call that sent no output count is not read.`,
+        target: {
+          measure: "Share of runs that end on an empty answer",
+          now: num(m.endedRate),
+          goal: 0,
+          unit: "share",
+        },
+      });
+    }
     case "slow_call":
     case "call_circle":
     case "search_run":

@@ -662,4 +662,21 @@ test("an issue seen in fewer sessions than the threshold is not shown, anywhere 
   ]);
   assert.equal(all.errors.length, 1);
   assert.equal(all.totals.sessionsWithProblems, 9);
+
+  // Where they happened, asked for: the listed issue's occurrences, and every failed call, listed or not.
+  assert.equal("whereabouts" in shown, false);
+  const placed = analyzeProblems(rows, {
+    thresholds: resolveProblemThresholds({}),
+    windowMs: DAY,
+    whereabouts: true,
+  });
+  assert.deepEqual({ ...placed, whereabouts: undefined }, { ...shown, whereabouts: undefined });
+  const { occurrences = [], failedCalls = [] } = placed.whereabouts ?? {};
+  assert.equal(occurrences.length, 5);
+  assert.deepEqual([...new Set(occurrences.map((one) => one.problemId))], [shown.problems[0]?.id]);
+  assert.equal(failedCalls.length, 4);
+  assert.equal(
+    `error_group:${failedCalls[0]?.errorGroup}`,
+    all.problems.find((one) => one.kind === "error_group")?.id,
+  );
 });

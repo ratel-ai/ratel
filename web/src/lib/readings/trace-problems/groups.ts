@@ -94,6 +94,10 @@ export function problemGroup({ kind, error, subjectKey }: Grouped): ProblemGroup
     case "run_no_answer":
       // A run that ends with nothing is a failure, even with no error to show.
       return "errors";
+    case "tool_pending":
+    case "empty_answer":
+      // The run ends OK and the person gets nothing.
+      return "errors";
     case "answer_truncated":
       // A cut answer is a failure the user sees, with no error to show.
       return "errors";

@@ -83,7 +83,7 @@ export interface TaskExampleView extends TaskExample {
   traceHref: string;
 }
 
-export interface ReasonRowView extends Omit<ReasonRow, "examples"> {
+export interface ReasonRowView extends Omit<ReasonRow, "examples" | "taskIds"> {
   examples: TaskExampleView[];
   /** The page narrowed to this cause, and to this tool. */
   causeHref: string | null;
@@ -102,6 +102,27 @@ export interface ReasonGroupView extends Omit<ReasonGroup, "rows"> {
   active: boolean;
   rows: ReasonRowView[];
 }
+
+/** A task with every turn linked to Traces. */
+export function taskExampleView(projectId: string, example: TaskExample): TaskExampleView {
+  const turnHref = (turnId: string) =>
+    `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(turnId)}`;
+  return {
+    ...example,
+    turnHrefs: example.turnIds.map(turnHref),
+    turnLinks: example.turnIds.map((turnId, index) => ({
+      turnId,
+      ordinal: index + 1,
+      href: turnHref(turnId),
+      failing: turnId === example.turnId,
+    })),
+    traceHref: turnHref(example.turnId),
+  };
+}
+
+/** A root cause's own key: its reason and result, then its cause and tool. */
+export const rootCauseKey = (group: Pick<ReasonGroup, "key">, row: Pick<ReasonRow, "key">) =>
+  `${group.key}:${row.key}`;
 
 /** The reason's one root cause, when it has exactly one: its heading opens it, there is nothing to pick. */
 export function soleRow(group: Pick<ReasonGroupView, "rows" | "moreRows">): ReasonRowView | null {
@@ -245,7 +266,8 @@ export function sentimentLinks(
         active ? { task: null, reason: null } : { task: group.result, reason: group.reason },
       ),
       active,
-      rows: group.rows.map((row) => {
+      // Its task ids stay on the server: a cause can hold thousands.
+      rows: group.rows.map(({ taskIds: _taskIds, ...row }) => {
         const entry = row.tool ? catalogEntryOf(row.tool) : null;
         return {
           ...row,
@@ -254,21 +276,7 @@ export function sentimentLinks(
           toolName: entry?.id ?? null,
           toolKind: entry?.kind ?? "tool",
           catalogHref: row.tool ? catalogHref(projectId, row.tool) : null,
-          examples: row.examples.map((example) => {
-            const turnHref = (turnId: string) =>
-              `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(turnId)}`;
-            return {
-              ...example,
-              turnHrefs: example.turnIds.map(turnHref),
-              turnLinks: example.turnIds.map((turnId, index) => ({
-                turnId,
-                ordinal: index + 1,
-                href: turnHref(turnId),
-                failing: turnId === example.turnId,
-              })),
-              traceHref: turnHref(example.turnId),
-            };
-          }),
+          examples: row.examples.map((example) => taskExampleView(projectId, example)),
         };
       }),
     };

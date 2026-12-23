@@ -7,6 +7,8 @@ import { LinkPending } from "@ratel/design-system/link-pending";
 import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { Suspense, use } from "react";
+import { IssueLink } from "@/components/console/health/focused/IssueLink";
 import {
   money,
   NO_CAUSE_LABEL,
@@ -19,19 +21,18 @@ import { SeeMoreList } from "@/components/console/turn-panel/SeeMoreList";
 import type { useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
+import type { RootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { CAUSE_LABEL, CAUSE_MEANING } from "@/lib/views/traces/sentiment/page-kinds";
-import type {
-  ReasonGroupView,
-  ReasonRowView,
-  TaskExampleView,
+import {
+  type ReasonGroupView,
+  type ReasonRowView,
+  rootCauseKey,
+  type TaskExampleView,
 } from "@/lib/views/traces/sentiment/page-links";
 import type { UnmetSearchView } from "@/lib/views/traces/sentiment/unmet-search";
 
 const LINK =
   "rounded-sm text-ui font-medium text-fg-muted outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus";
-
-export const rootCauseKey = (group: ReasonGroupView, row: ReasonRowView) =>
-  `${group.key}:${row.key}`;
 
 /**
  * One root cause, opened from its row in Root causes by reason: what it is
@@ -44,11 +45,14 @@ export function RootCauseDetail({
   group,
   row,
   now,
+  issues = null,
   onOpenTurn,
 }: {
   group: ReasonGroupView;
   row: ReasonRowView;
   now: string;
+  /** The issues each root cause opens, read on their own; absent, none shows. */
+  issues?: Promise<RootCauseIssues | null> | null;
   onOpenTurn: ReturnType<typeof useTurnPanel>["onOpen"];
 }) {
   const share = group.tasks === 0 ? 0 : row.tasks / group.tasks;
@@ -95,6 +99,11 @@ export function RootCauseDetail({
               <span className="text-fg-subtle">None</span>
             )}
           </dd>
+          {issues ? (
+            <Suspense fallback={null}>
+              <IssuesOfCause issues={issues} causeKey={rootCauseKey(group, row)} />
+            </Suspense>
+          ) : null}
         </dl>
       </section>
 
@@ -128,8 +137,37 @@ export function RootCauseDetail({
   );
 }
 
+/** The issues behind the cause, each opening its panel on the page; nothing where none is listed. */
+function IssuesOfCause({
+  issues,
+  causeKey,
+}: {
+  issues: Promise<RootCauseIssues | null>;
+  causeKey: string;
+}) {
+  const own = use(issues)?.[causeKey] ?? [];
+  if (own.length === 0) return null;
+  return (
+    <>
+      <dt className="text-fg-subtle">{own.length === 1 ? "Issue" : "Issues"}</dt>
+      <dd className="flex min-w-0 flex-col gap-1" data-root-cause-issues="">
+        {own.map((issue) => (
+          <span key={issue.id} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <IssueLink id={issue.id} href={issue.href}>
+              {issue.title}
+            </IssueLink>
+            <span className="text-xs text-fg-subtle tabular-nums">
+              {plural(issue.tasks, "task")}
+            </span>
+          </span>
+        ))}
+      </dd>
+    </>
+  );
+}
+
 /** Tasks shown at first and added by each "See more". */
-const TASKS_STEP = 5;
+export const TASKS_STEP = 5;
 
 /** What a task's request line says when there is no request to show. */
 function noRequest(example: TaskExampleView): string {
@@ -138,7 +176,7 @@ function noRequest(example: TaskExampleView): string {
 }
 
 /** One task: its first request, when, its turns, what it spent and its cause; then every turn, the failing one marked. */
-function TaskItem({
+export function TaskItem({
   example,
   now,
   onOpenTurn,

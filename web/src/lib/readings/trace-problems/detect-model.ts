@@ -74,7 +74,11 @@ function modelInstance(
 }
 
 /** Model calls cut at their output limit, one occurrence a session. */
-export function detectTruncatedAnswers(timelines: readonly SessionTimeline[]): WindowFindings {
+export function detectTruncatedAnswers(
+  timelines: readonly SessionTimeline[],
+  /** Runs whose ending another issue tells: their cut calls are not listed a second time. */
+  told: ReadonlySet<string> = new Set(),
+): WindowFindings {
   const none: WindowFindings = { instances: [], facts: new Map() };
   const reported = timelines.flatMap((timeline) => timeline.modelCalls.filter(hasReason));
   if (reported.length === 0) return none;
@@ -83,7 +87,9 @@ export function detectTruncatedAnswers(timelines: readonly SessionTimeline[]): W
   let continued = 0;
   for (const timeline of timelines) {
     const ordered = [...timeline.modelCalls].sort((a, b) => a.at - b.at);
-    const truncated = ordered.filter(stoppedAtLimit);
+    const truncated = ordered.filter(
+      (call) => stoppedAtLimit(call) && !told.has(call.traceId ?? ""),
+    );
     if (truncated.length === 0) continue;
     cut.push(...truncated);
     // Whether the agent went on with another model call in the same run after a cut answer.

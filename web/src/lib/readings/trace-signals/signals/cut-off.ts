@@ -93,7 +93,8 @@ export const MIN_TOKEN_SHARE = 0.8;
 /** The fewest runs that share is read over. */
 export const MIN_TOKEN_RUNS = 50;
 
-const hasFinishReason = (call: ModelCallEnding): boolean =>
+/** Whether the call reported how it ended. */
+export const hasFinishReason = (call: ModelCallEnding): boolean =>
   (call.finishReason?.trim() ?? "") !== "";
 
 /**

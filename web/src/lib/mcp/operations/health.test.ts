@@ -1007,6 +1007,41 @@ test("get_session_issues leaves out the text read from errors when captured cont
   }
 });
 
+test("get_session_issues reads the list where issues happened once, and matches it as Agent health does", async () => {
+  const pages: unknown[] = [];
+  const asked: unknown[] = [];
+  const over: Partial<HealthOperationDeps> = {
+    taskIssuesEnabled: async () => true,
+    loadSessionIssues: async (request) => {
+      pages.push(request.whereabouts ?? false);
+      return sessionIssuesPage(request);
+    },
+    loadTaskIssues: async (request) => {
+      asked.push([request.windowDays, request.mayRead, request.page !== undefined]);
+      return null;
+    },
+  };
+  await harness(over).run("get_session_issues", { windowDays: 30 });
+  await harness({ ...over, contentOptIn: async () => false }).run("get_session_issues", {});
+  // One group, or a list the judge changed, is not Agent health's list: it is read apart.
+  await harness(over).run("get_session_issues", { group: "errors" });
+  await harness({ ...over, sessionIssueJudgeEnabled: async () => true }).run(
+    "get_session_issues",
+    {},
+  );
+  assert.deepEqual(pages, [true, true, false, false]);
+  assert.deepEqual(asked, [
+    [30, true, true],
+    [7, false, true],
+    [7, true, false],
+    [7, true, false],
+  ]);
+  // Not read: nothing of the tasks is in the answer.
+  const out = data<Record<string, unknown>>(await harness(over).run("get_session_issues", {}));
+  assert.equal(out.missingAbilities, undefined);
+  assert.equal(out.tasks, undefined);
+});
+
 test("Session issues off for the organization refuses as forbidden and reads nothing", async () => {
   let read = 0;
   const { run } = harness({

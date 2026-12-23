@@ -5,6 +5,7 @@ import { type DispatchSuccess, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { buildRegistry } from "@/lib/mcp/registry";
 import type { Organization } from "@/lib/platform/organizations";
+import { taskIssuesReportOf } from "@/lib/views/health/task-issues/test-support";
 import {
   buildSentimentPage,
   type PageTask,
@@ -216,4 +217,27 @@ test("listed with every switch off; off, the call is refused with reason sentime
   assert.equal(result.ok, false);
   assert.match(JSON.stringify(result), /sentimentAnalysis/);
   assert.match(JSON.stringify(result), /sentiment_analysis_off/);
+});
+
+test("each root cause names the issues behind its tasks, as the panel links them", async () => {
+  type Causes = {
+    reasons: { causes: { issues?: { id: string; tasks: number; href: string }[] }[] }[];
+  };
+  const id = "repeated_call:search|x";
+  const report = taskIssuesReportOf([{ issue: id, result: "not_completed", count: 1 }]);
+  const matched = new Map([["turn-1", { main: id, also: [] }]]);
+  const causeOf = async (over: Partial<RootCausesOperationDeps>) =>
+    ((await run({}, over)) as DispatchSuccess & { data: Causes }).data.reasons[0]?.causes[0];
+  const cause = await causeOf({ loadTaskIssues: async () => ({ ...report, matched }) });
+  assert.deepEqual(
+    cause?.issues?.map((issue) => [issue.id, issue.tasks]),
+    [[id, 1]],
+  );
+  assert.match(cause?.issues?.[0]?.href ?? "", /health\?days=30&peek=repeated_call/);
+  // Not matched, the field is left out; matched with none, it is empty.
+  assert.equal((await causeOf({}))?.issues, undefined);
+  assert.deepEqual(
+    (await causeOf({ loadTaskIssues: async () => ({ ...report, matched: new Map() }) }))?.issues,
+    [],
+  );
 });

@@ -157,6 +157,8 @@ interface Refusal {
   kind: RefusalKind;
   /** The agent's own "I can't": a no to a question is not worded so. */
   own: boolean;
+  /** The part that refuses, without what leads to it. */
+  opening: string;
 }
 
 /** The reply as a refusal and nothing else; null when it is, or may hold, an answer. */
@@ -181,7 +183,7 @@ function refusalOf(reply: string | null | undefined): Refusal | null {
     (part) => !DELIVERED.test(part) && (kindOf(part) !== null || handsOff(part)),
   );
   if (!nothingElse) return null;
-  return { kind: reason ? "no_data" : kind, own: !reason && CANNOT_ACT.test(opening) };
+  return { kind: reason ? "no_data" : kind, own: !reason && CANNOT_ACT.test(opening), opening };
 }
 
 /** Whether a reply only refuses, whatever was asked: the cheap test before the ask is loaded. */
@@ -201,4 +203,135 @@ export function readRefusal(
   if (HOW_TO.test(asked) || WRITING.test(asked)) return null;
   if (!refusal.own && YES_NO.test(asked)) return null;
   return LOOKUP.test(asked) ? "no_data" : refusal.kind;
+}
+
+/**
+ * The ability a reply says the agent is missing: an act of the closed list and
+ * what it acts on, in lower case and in the singular ("I can't book equipment
+ * rentals" is `book` + `equipment rental`).
+ */
+export interface MissingAbility {
+  act: string;
+  object: string;
+  /** The reply named many of them ("rentals"). */
+  plural: boolean;
+}
+
+/** Each act by its "-ing" form: "booking" is `book`, "scheduling" is `schedule`, "cancelling" is `cancel`. */
+const ACT_OF_GERUND: ReadonlyMap<string, string> = new Map(
+  ACTS.split("|")
+    .filter((act) => /^[a-z]+$/.test(act))
+    .concat("authorize", "authorise")
+    .flatMap((act): [string, string][] => [
+      [`${act}${act.slice(-1)}ing`, act],
+      [`${act.replace(/e$/, "")}ing`, act],
+      [`${act}ing`, act],
+    ]),
+);
+const ACT_FIRST = new RegExp(String.raw`^(${ACTS})\b\s*(.*)$`, "i");
+/** Where the act starts: after "I can't", after the missing tool, or at the start as an activity. */
+const BEFORE_ACT =
+  /^(?:,?\s*(?:but\s+)?I(?: (?:can't|cannot|can not|won't be able to)|(?: am|'m) (?:unable|not able|not set up|not allowed|not authori[sz]ed) to)(?: (?:actually|directly|currently|just|simply|also|yet|physically|personally))?|I (?:don't have|do not have|have no) (?:[\w'-]+ ){0,3}?(?:tools?|way|permissions?|rights?|ability|integration)(?: connected)? (?:for|of|to|that (?:can|could|would|lets me)))\s+/i;
+/** An activity as the subject ends at its verb: "Booking rentals | isn't something I can do". */
+const SUBJECT_END = /\s+(?:isn't|aren't|is|are|falls?|can't|cannot)\b.*$/i;
+
+const PARTICLE = new Set(["off", "on", "up", "out", "down"]);
+const DETERMINER = new Set(
+  "a an the your my our his her their its this that these those any some new another other more all every each additional such".split(
+    " ",
+  ),
+);
+/** Whom an act is done for: "send you a copy". */
+const PERSON = new Set("you me us him her them someone anyone people everyone".split(" "));
+const POINTER = new Set("it that this those these them so one ones anything something".split(" "));
+const NUMBER_WORD =
+  /^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|many|both|few)$/;
+/** What ends the object: where, when, how and why say nothing about the ability. */
+const OBJECT_END = new Set(
+  (
+    "with for to at in on from by through via into onto under over about against between during before after until till " +
+    "without within because since as if when where while unless that which who whose so but then than " +
+    "here there yet now today tomorrow tonight yesterday next last online myself yourself right either anymore again " +
+    "is are was were isn't aren't can can't cannot have has " +
+    "monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december"
+  ).split(" "),
+);
+const MAX_OBJECT_WORDS = 3;
+
+const singular = (word: string): string =>
+  /(?:ss|us|is|news)$/.test(word) || word.length < 4
+    ? word
+    : /[^aeiou]ies$/.test(word)
+      ? word.replace(/ies$/, "y")
+      : /(?:ss|x|ch|sh|zz)es$/.test(word)
+        ? word.slice(0, -2)
+        : word.replace(/s$/, "");
+
+/**
+ * What an act is on, as clean words, or null when there is no safe short name.
+ * PRIVACY: this name leaves the reply it was read from, so anything that may
+ * name a person, a place or a record is dropped or gives null: a word with a
+ * capital, a digit or a sign is never kept, and a bare singular word ("email
+ * maria") is a name as easily as a thing.
+ */
+function objectOf(text: string): { object: string; plural: boolean } | null {
+  const [said = ""] = text.split(/[,.;:!?](?:\s|$)|[()"\u2013\u2014]/);
+  const words = said.split(" ").filter(Boolean);
+  if (words.length > 1 && PERSON.has(words[0] ?? "")) words.shift();
+  const kept: string[] = [];
+  let determined = false;
+  for (const [index, word] of words.entries()) {
+    if (DETERMINER.has(word) && kept.length === 0) {
+      // "book that", "cancel this": it points at something said before.
+      if (index === words.length - 1) return null;
+      determined = true;
+      continue;
+    }
+    if (word === "of" || word === "and" || word === "or" || word === "and/or") return null;
+    if (OBJECT_END.has(word) || (/ly$/.test(word) && kept.length > 0)) break;
+    if (POINTER.has(word)) return null;
+    if (NUMBER_WORD.test(word) && kept.length === 0) continue;
+    if (!/^[a-z]+(?:-[a-z]+)?$/.test(word)) {
+      if (kept.length === 0) {
+        determined ||= /'s$/.test(word);
+        continue;
+      }
+      // A name or an id after the object ends it ("lifts Maria"), in the middle it hides the object.
+      const after = words.slice(index + 1).find((one) => /^[a-z]/.test(one));
+      if (after !== undefined && !OBJECT_END.has(after)) return null;
+      break;
+    }
+    kept.push(word);
+  }
+  const head = kept.at(-1);
+  if (!head || kept.length > MAX_OBJECT_WORDS) return null;
+  const one = singular(head);
+  const plural = one !== head;
+  if (!plural && !determined) return null;
+  return { object: [...kept.slice(0, -1), one].join(" "), plural };
+}
+
+/**
+ * The ability a refusal says is missing; null when the reply does not only
+ * refuse, points at the ask ("I can't do that"), or gives no name that is safe
+ * to show (`objectOf`). Read only for a reply already known to refuse an act.
+ */
+export function missingAbilityOf(reply: string | null | undefined): MissingAbility | null {
+  const refusal = refusalOf(reply);
+  if (refusal?.kind !== "cannot") return null;
+  const { opening } = refusal;
+  const before = BEFORE_ACT.exec(opening);
+  const said = before
+    ? opening.slice(before[0].length)
+    : opening.replace(/^(\w)/, (letter) => letter.toLowerCase()).replace(SUBJECT_END, "");
+  const [verb = "", ...others] = said.split(" ");
+  const gerund = ACT_OF_GERUND.get(verb.toLowerCase());
+  const plain = before ? ACT_FIRST.exec(said) : null;
+  const act = gerund ?? plain?.[1]?.toLowerCase();
+  if (!act) return null;
+  const rest = gerund ? others.join(" ") : (plain?.[2] ?? "");
+  const [first = "", ...more] = rest.split(" ");
+  const particle = PARTICLE.has(first) && more.length > 0;
+  const on = objectOf(particle ? more.join(" ") : rest);
+  return on && { act: particle ? `${act} ${first}` : act, ...on };
 }

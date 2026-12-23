@@ -2484,7 +2484,7 @@
   {
     "name": "get_root_causes",
     "title": "Get root causes",
-    "description": "Root cause analysis as the console panel shows it: why tasks were not completed or needed friction, by reason; each reason's root causes (cause, tool, meaning); each root cause's newest tasks with time, turns, cost, every turn id and the failing turn id for get_turn. Filters: status, reason, cause, tool, intent. A task's request is people's text, returned only where the caller may read content.",
+    "description": "Root cause analysis as the console panel shows it: why tasks were not completed or needed friction, by reason; each reason's root causes (cause, tool, meaning), the issues behind each, and its newest tasks with time, turns, cost, every turn id and the failing one for get_turn. Filters: status, reason, cause, tool, intent. A task's request is returned only where the caller may read content.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3057,7 +3057,7 @@
   {
     "name": "get_task_economics",
     "title": "Get task economics",
-    "description": "Traffic, successful tasks (friction counts), success rate and cost per successful task for a window: totals, change from the previous window, by UTC day and by intent. Failed tasks' spend counts in the cost; unpriced tasks are left out of both sides, with the coverage. No priced success gives null, never $0. Cost by model or day is get_cost_by_day. Behind Sentiment analysis.",
+    "description": "Traffic, successful tasks (friction counts), success rate and cost per successful task: totals, change, by UTC day and by intent. Failed tasks' spend counts; unpriced tasks are left out, with the coverage. No priced success gives null, never $0. fixFirst: the issues behind 80% of failed tasks and what a fix gains. Cost by model or day: get_cost_by_day. Behind Sentiment analysis.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

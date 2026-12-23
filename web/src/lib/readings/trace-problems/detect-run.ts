@@ -81,7 +81,7 @@ const round = (value: number, places = 4): number =>
 
 const rate = (tally: Tally): number => (tally.runs > 0 ? tally.hit / tally.runs : 0);
 
-interface RunCalls {
+export interface RunCalls {
   sessionId: string;
   calls: ToolCall[];
   models: ModelCall[];
@@ -374,6 +374,7 @@ export function detectNoAnswerRuns(
       subjectKey: NO_ANSWER_SUBJECT,
       toolIds: [],
       sessionId: entry.sessionId,
+      traceId: run.traceId,
       startAt: run.at,
       endAt: run.at + run.durationMs,
       calls: calls.length,
@@ -575,6 +576,7 @@ export function detectTimeLimitCut(
       subjectKey: TIME_LIMIT_SUBJECT,
       toolIds: [],
       sessionId: entry.sessionId,
+      traceId: run.traceId,
       startAt: run.at,
       endAt: run.at + run.durationMs,
       calls: calls.length,

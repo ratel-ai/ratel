@@ -93,6 +93,62 @@ export function taskEconomics(
   };
 }
 
+/** A task as the estimate of a fix reads it. */
+export interface EstimateTask {
+  taskId: string;
+  result: string;
+  /** Every model call linked to it has a price. */
+  priced: boolean;
+  costUsd: number;
+}
+
+/** The numbers today and the most a fix can make of them; `after` is a ceiling, never a promise. */
+export interface FixEstimate {
+  now: EconomicsNumbers;
+  after: EconomicsNumbers;
+}
+
+/** One task as a group of one, for the definitions above. */
+const groupOfOne = ({ result, priced, costUsd }: Omit<EstimateTask, "taskId">): TaskGroup => ({
+  day: "",
+  result,
+  tasks: 1,
+  pricedTasks: priced ? 1 : 0,
+  costUsd: priced ? costUsd : 0,
+});
+
+/**
+ * The window's numbers if the tasks in `fixed` had gone well: each failed or
+ * slowed-down one is completed without friction, and costs what the priced
+ * tasks completed without friction cost on average. That can be more than the
+ * task cost before, so the cost per successful task can go up. Several fixes
+ * are one set of tasks: a task in two of them counts once, and gains are never
+ * added. An unpriced task stays out of the cost. With no priced task completed
+ * without friction there is nothing to price a fixed one with, so the cost
+ * after is null (pure).
+ */
+export function fixEstimate(
+  tasks: readonly EstimateTask[],
+  fixed: ReadonlySet<string>,
+): FixEstimate {
+  const clean = taskEconomics(tasks.filter((task) => task.result === "completed").map(groupOfOne));
+  const usual = clean.costPerSuccess;
+  const after = taskEconomics(
+    tasks.map((task) => {
+      const filter = taskFilterOf(task);
+      return groupOfOne(
+        fixed.has(task.taskId) && filter !== null && filter !== "completed"
+          ? { result: "completed", priced: task.priced, costUsd: usual ?? 0 }
+          : task,
+      );
+    }),
+  );
+  return {
+    now: taskEconomics(tasks.map(groupOfOne)),
+    after: usual === null ? { ...after, spendUsd: null, costPerSuccess: null } : after,
+  };
+}
+
 /** The window against the one before it. Counts and cost as a relative change, the rate in points. */
 export interface EconomicsChange {
   traffic: number | null;

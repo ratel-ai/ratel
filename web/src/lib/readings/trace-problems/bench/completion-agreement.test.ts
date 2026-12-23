@@ -11,13 +11,16 @@ import {
   type RunToolCall,
   runEndsOnHiddenError,
 } from "@/lib/readings/trace-signals/signals/hidden-error";
+import { analyzeProblems } from "../analyze";
 import { detectHiddenErrors } from "../detect-result";
 import { detectTimeLimitCut } from "../detect-run";
 import { detectCallCircles, detectRepeatedCalls } from "../detect-session";
+import { DEFAULT_PROBLEM_THRESHOLDS } from "../thresholds";
 import { buildTimelines } from "../timeline";
 import { type BenchWindow, buildBench } from "./cases";
 import { readerInputs } from "./completion-inputs";
 import { BENCH_DOMAINS } from "./domains";
+import { benchOptions } from "./score";
 
 /**
  * Agent health and task completion read the same seeded calls the same way:
@@ -214,14 +217,47 @@ test("time_limit_cut: long runs that sat idle or answered fail no turn", async (
   }
 });
 
-test("empty_answer: the planted runs fail on every domain; visible output and no usage fail no turn", async () => {
+const ENDING_KINDS = ["run_no_answer", "tool_pending", "empty_answer", "answer_truncated"] as const;
+
+/** The sessions each issue of how a run ended lists, as the page reads the window (each bench session is one run). */
+function listedBy(window: BenchWindow) {
+  const analysis = analyzeProblems(window.rows, benchOptions(window, DEFAULT_PROBLEM_THRESHOLDS));
+  return new Map(
+    ENDING_KINDS.map((kind) => [
+      kind,
+      analysis.sessions.filter((one) => one.kinds.includes(kind)).map((one) => one.sessionId),
+    ]),
+  );
+}
+
+test("tool_pending and empty_answer: the issue and the task cause name the same runs on every domain", async () => {
   for (const domain of BENCH_DOMAINS) {
-    const empty = await failedBy(benchWindow(`${domain.id}/empty-answer`));
-    assert.equal(empty.get("empty_answer")?.size, 12, domain.id);
-    assert.deepEqual([...empty.keys()], ["empty_answer"], domain.id);
-    for (const id of ["empty-answer-clean", "empty-answer-no-usage"]) {
-      const failed = await failedBy(benchWindow(`${domain.id}/${id}`));
-      assert.equal(failed.size, 0, `${domain.id}/${id}`);
+    for (const [id, cause] of [
+      ["empty-answer", "empty_answer"],
+      ["tool-pending", "tool_pending"],
+    ] as const) {
+      const window = benchWindow(`${domain.id}/${id}`);
+      const failed = await failedBy(window);
+      const listed = listedBy(window);
+      assert.equal(failed.get(cause)?.size, 12, `${domain.id}/${id}`);
+      assert.deepEqual([...failed.keys()], [cause], `${domain.id}/${id}`);
+      assert.deepEqual(sorted(listed.get(cause)), sorted(failed.get(cause)), `${domain.id}/${id}`);
+      // One run, one ending: a run cut at its limit before it stopped is told once.
+      for (const other of ENDING_KINDS)
+        if (other !== cause) assert.deepEqual(listed.get(other), [], `${domain.id}/${id} ${other}`);
+    }
+  }
+});
+
+test("tool_pending and empty_answer: every other window of the bench names the same runs, and no clean control gets one", async () => {
+  for (const window of windows.filter((one) => one.runs)) {
+    if (/\/(empty-answer|tool-pending)$/.test(window.id)) continue;
+    const read = { ...window, coverage: true };
+    const listed = listedBy(read);
+    const failed = await failedBy(read);
+    for (const cause of ["tool_pending", "empty_answer"] as const) {
+      assert.deepEqual(listed.get(cause), [], window.id);
+      assert.equal(failed.get(cause)?.size ?? 0, 0, window.id);
     }
   }
 });

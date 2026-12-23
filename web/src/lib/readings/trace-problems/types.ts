@@ -46,6 +46,8 @@ export interface ProblemEventRow {
   segment?: string | null;
   /** A model call's input tokens read from the provider's cache (its span's `cached_tokens`). */
   cachedTokens?: number | null;
+  /** A model call's output tokens spent on reasoning (its span's `reasoning_tokens`); null or absent when none reported. */
+  reasoningTokens?: number | null;
   /** The run (OTel trace) the event belongs to, when it came through OTLP. */
   traceId?: string | null;
   /** A model call's finish reason, as its span wrote it; null when it reported none. */
@@ -118,6 +120,8 @@ export interface ModelCall {
   failed?: boolean;
   /** How long the call took, in ms; absent where its row carries no time. */
   tookMs?: number;
+  /** Of the output, tokens spent on reasoning, which the person never sees; absent where the call reported none. */
+  reasoningTokens?: number;
   /** False when the row sent no output tokens, so its 0 means unknown; absent when it sent them. */
   outputReported?: false;
 }
@@ -261,6 +265,8 @@ export const PROBLEM_KINDS = [
   "costlier_model",
   "never_works",
   "time_limit_cut",
+  "tool_pending",
+  "empty_answer",
 ] as const;
 
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
@@ -279,6 +285,8 @@ export const WINDOW_PROBLEM_KINDS: readonly ProblemKind[] = [
   "costlier_model",
   "never_works",
   "time_limit_cut",
+  "tool_pending",
+  "empty_answer",
 ];
 
 /**
@@ -309,6 +317,8 @@ export interface ProblemInstance {
   subjectKey: string;
   toolIds: readonly string[];
   sessionId: string;
+  /** The run (OTel trace) the occurrence is, on the kinds read run by run. */
+  traceId?: string;
   startAt: number;
   endAt: number;
   /** Calls (searches, for a search run) the occurrence is made of. */
@@ -440,6 +450,30 @@ export interface ProblemTotals {
   pricedSessions: number;
 }
 
+/** Where one occurrence of an issue is: its session and when. Ids and times only. */
+export interface IssueOccurrence {
+  /** The issue's id, `<kind>:<subject>`. */
+  problemId: string;
+  sessionId: string;
+  startAt: number;
+  endAt: number;
+}
+
+/** One failed call: its tool and the error group it adds up to (`errorGroupId`), listed or not. */
+export interface FailedCallAt {
+  sessionId: string;
+  at: number;
+  toolId: string;
+  errorGroup: string;
+}
+
+/** Where the listed issues happened, for a reader that places them (a task's issues). */
+export interface IssueWhereabouts {
+  /** Of the listed issues that are not about one error: those are read from `failedCalls`. */
+  occurrences: readonly IssueOccurrence[];
+  failedCalls: readonly FailedCallAt[];
+}
+
 export interface ProblemAnalysis {
   totals: ProblemTotals;
   problems: readonly Problem[];
@@ -457,6 +491,8 @@ export interface ProblemAnalysis {
   minor?: readonly MinorCount[];
   /** Tools left out of the rules that judge a tool's speed, with why (`waits.ts`); set only when the caller asks for it. */
   untimedTools?: readonly { toolId: string; reason: "delegates" | "waits" }[];
+  /** Where every listed issue and failed call happened; set only when the caller asks for it. */
+  whereabouts?: IssueWhereabouts;
 }
 
 export const MAX_EXAMPLES = 5;

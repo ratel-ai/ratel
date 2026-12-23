@@ -1,3 +1,4 @@
+import { PEEK_PARAM } from "@ratel/design-system/peek";
 import { Suspense } from "react";
 import { FocusedHealthView } from "@/components/console/health/focused/FocusedHealthView";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
@@ -53,10 +54,6 @@ import {
 } from "@/lib/views/health/hallucinations/rate-card";
 import { importIssues } from "@/lib/views/health/import-issues";
 import { turnsPerIssue } from "@/lib/views/health/issue-examples";
-import {
-  sessionIssueAgentEnabled,
-  sessionIssueReadsEnabled,
-} from "@/lib/views/health/issue-judge/gate";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
 import { healthReportHref } from "@/lib/views/health/report-href";
@@ -67,7 +64,6 @@ import {
 import { issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
 import {
   healthOneIssueListEnabled,
-  issueArchiveEnabled,
   sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
@@ -84,6 +80,8 @@ import {
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
 import { loadTaskEconomics } from "@/lib/views/health/task-economics/load";
 import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
+import { loadTaskIssues, type TaskIssuesReport } from "@/lib/views/health/task-issues/load";
+import { issueListOptions } from "@/lib/views/health/task-issues/read";
 import { loadPickerSources } from "@/lib/views/sources/load";
 import { parseSourceParam, SOURCE_PARAM, sourceParamOf } from "@/lib/views/sources/param";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
@@ -142,6 +140,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const profile = await projectProfileFor(project.id);
   // Behind `sessionIssues`: its own issues and the session issues in one
   // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
+  const listedAt = new Date();
   const oneListRead = loadOrFallback<OneIssueListModel | null>({
     operation: "agent_health_one_issue_list",
     timeoutMs: extraReadTimeoutMs,
@@ -153,14 +152,45 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
             projectId: project.id,
             organization,
             windowDays,
-            skipWaits: await sessionIssueWaitsEnabled(organization),
-            coverage: await sessionIssueCoverageEnabled(organization),
-            archive: await issueArchiveEnabled(organization),
-            reads: await sessionIssueReadsEnabled(organization),
-            agentWork: await sessionIssueAgentEnabled(organization),
+            ...(await issueListOptions(organization)),
+            now: listedAt,
           })
         : null,
   });
+  // Behind `sessionIssues` and `sentimentAnalysis`: the issue that failed or slowed down each task, from
+  // the list's own read. Never awaited here: its section and the links to it load after the list, and a
+  // failed read hides them.
+  const taskIssues = loadOrFallback<TaskIssuesReport | null>({
+    operation: "agent_health_task_issues",
+    distinctId,
+    fallback: null,
+    load: async () => {
+      if (!(await sentimentAnalysisEnabled(organization))) return null;
+      const list = await oneListRead;
+      return oneListShown(list)
+        ? timed("health.task_issues", () =>
+            loadTaskIssues({
+              projectId: project.id,
+              windowDays,
+              page: list.page,
+              mayRead: true,
+              withExamples: true,
+              now: listedAt,
+            }),
+          )
+        : null;
+    },
+  });
+  // A turn opened from one of an issue's tasks; under Root cause analysis the turn is that panel's.
+  const issueTurn =
+    rootCauseQuery || !search[PEEK_PARAM]
+      ? null
+      : loadPanelTurn({
+          projectId: project.id,
+          organization,
+          search,
+          operation: "agent_health_issue_turn",
+        });
   // Behind `sentimentAnalysis`: task economics for Task details, read only while the address opens
   // the panel. Started now and never awaited here, so nothing waits for it; the panel reads it in its
   // own Suspense. A failed read hides the numbers, the charts and the intents.
@@ -403,6 +433,8 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           ? { ...oneList, fixLinks: fixes ? issueFixLinks(project.id, fixes.open) : null }
           : null
       }
+      taskIssues={taskIssues}
+      issueTurn={issueTurn}
       rootCauses={rootCauses}
       sourcePicker={<SourcePicker sources={sources} />}
       source={sourceParamOf(source)}

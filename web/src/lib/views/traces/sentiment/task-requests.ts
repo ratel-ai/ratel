@@ -14,7 +14,7 @@ import type { PageDb } from "@/lib/views/traces/sentiment/page-queries";
 /** A request is cut here: the list shows one or two lines of it. */
 export const REQUEST_MAX_CHARS = 240;
 
-function cut(text: string | null | undefined): string | null {
+export function cutRequest(text: string | null | undefined): string | null {
   const trimmed = text?.replace(/\s+/g, " ").trim();
   if (!trimmed) return null;
   return trimmed.length > REQUEST_MAX_CHARS
@@ -62,7 +62,7 @@ export async function withTaskRequests(
           ...row,
           examples: row.examples.map((example) => ({
             ...example,
-            request: mayRead ? cut(requests.get(example.turnIds[0] ?? "")) : null,
+            request: mayRead ? cutRequest(requests.get(example.turnIds[0] ?? "")) : null,
             requestWithheld: !mayRead,
           })),
         })),

@@ -136,6 +136,8 @@ export interface ReasonRow {
   lastSeen: string | null;
   avoidable: Avoidability;
   examples: TaskExample[];
+  /** Every task it holds, for the issue that failed each. Server only: the views leave it out. */
+  taskIds: string[];
 }
 
 export interface ReasonGroup {
@@ -496,6 +498,7 @@ export function buildOverview(input: {
           ...tally(rowHits, input.costKnown),
           avoidable: avoidabilityOf(rowHits[0]!.cause),
           examples: examplesOf(rowHits, input.costKnown),
+          taskIds: [...new Set(rowHits.map((hit) => hit.task.taskId))],
         }),
       )
       .sort((a, b) => order(a, b) || a.key.localeCompare(b.key));
