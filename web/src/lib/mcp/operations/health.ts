@@ -40,6 +40,7 @@ import { signalsTitle } from "@/lib/readings/trace-signals/claims";
 import { coverageRuns } from "@/lib/readings/trace-signals/coverage";
 import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/dismiss";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
+import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { type RunTrigger, setSignalDismissed } from "@/lib/readings/trace-signals/signals/queries";
@@ -86,6 +87,8 @@ import {
   type ShownFinding,
 } from "@/lib/views/health/issue-judge/shown";
 import { type IssueRow, issueRows, issuesLine } from "@/lib/views/health/issue-rows";
+import { loadMissingAbilities } from "@/lib/views/health/missing-abilities/load";
+import type { MissingAbilities } from "@/lib/views/health/missing-abilities/model";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import {
   type HealthPageState,
@@ -125,7 +128,11 @@ import type {
   ProblemsPageModel,
   IssueRow as SessionIssueRow,
 } from "@/lib/views/health/session-issues/page-model";
-import { DEFAULT_PROBLEMS_QUERY, problemsHref } from "@/lib/views/health/session-issues/paths";
+import {
+  DEFAULT_PROBLEMS_QUERY,
+  healthPeekHref,
+  problemsHref,
+} from "@/lib/views/health/session-issues/paths";
 import { isHealthUnlocked } from "@/lib/views/health/unlock";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import { askCopy } from "@/lib/views/project-profile/copy";
@@ -220,6 +227,17 @@ export interface HealthOperationDeps extends ContentAccessDeps {
    * `href` is Agent health, since the Session issues list is gone. Not asked when left out (off).
    */
   healthOneIssueListEnabled?: (organization: Organization) => Promise<boolean>;
+  /**
+   * What people ask for and the agent cannot do, from the tasks of `sentimentAnalysis`; null with
+   * it off or when it could not be read. Not read when left out.
+   */
+  loadMissingAbilities?: (request: {
+    projectId: string;
+    organization: Organization;
+    windowDays: WindowDays;
+    mayRead: boolean;
+    now: Date;
+  }) => Promise<MissingAbilities | null>;
   /** Agent health's archived issues, for get_session_issues with includeArchived. */
   loadArchivedHealthIssues?: (projectId: string) => Promise<ArchivedHealthIssue[]>;
   trackServerEvent: typeof trackServerEvent;
@@ -292,6 +310,14 @@ export const defaultHealthDeps: HealthOperationDeps = {
   sessionIssueReadsEnabled: (organization) => sessionIssueReadsEnabled(organization),
   issueArchiveEnabled: (organization) => issueArchiveEnabled(organization),
   healthOneIssueListEnabled: (organization) => healthOneIssueListEnabled(organization),
+  loadMissingAbilities: ({ organization, ...request }) =>
+    loadOrFallback<MissingAbilities | null>({
+      operation: "mcp_missing_abilities",
+      distinctId: `project:${request.projectId}`,
+      fallback: null,
+      load: async () =>
+        (await sentimentAnalysisEnabled(organization)) ? loadMissingAbilities(request) : null,
+    }),
   loadArchivedHealthIssues: (projectId) =>
     withStatementTimeout((db) => loadArchivedHealthIssues(projectId, db), {
       operation: "mcp_archived_health_issues",
@@ -471,6 +497,31 @@ function sessionIssueView(issue: SessionIssueRow, content: boolean, projectId: s
             : {}),
         }
       : {}),
+  };
+}
+
+/** What people ask for and the agent cannot do: the rows of Agent health, counted in tasks. */
+function missingAbilitiesData(
+  projectId: string,
+  windowDays: WindowDays,
+  abilities: MissingAbilities,
+) {
+  return {
+    issues: abilities.rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      group: row.group,
+      title: row.title,
+      ability: row.ability,
+      tasks: row.tasks,
+      sessions: row.sessions,
+      lastSeenAt: row.lastSeenAt,
+      fix: { what: row.suggestion.what, steps: row.suggestion.steps },
+      href: healthPeekHref(projectId, windowDays, row.id),
+    })),
+    belowMinimum: abilities.belowMinimum,
+    tasks: abilities.tasks,
+    partial: abilities.partial,
   };
 }
 
@@ -1428,7 +1479,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       domain: "observability",
       title: "Get session issues",
       description:
-        "The Session issues page under Agent health: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls, runs with no answer), by group, each with the sessions it hit, its share of the wasted calls, its evidence, its tier (verified, supported, hypothesis), its cause and what was ruled out. No model is called. Filter by group.",
+        "The Session issues page under Agent health: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls, runs with no answer), by group, each with the sessions it hit, its share of the wasted calls, its evidence, its tier (verified, supported, hypothesis), its cause and what was ruled out; and missingAbilities: what people ask for and the agent has no tool for, counted in tasks. No model is called. Filter by group.",
       keywords: [
         "session issues",
         "errors in sessions",
@@ -1493,6 +1544,13 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           }),
           mayReadContent(ctx, deps),
         ]);
+        const abilities = await deps.loadMissingAbilities?.({
+          projectId: ctx.projectId,
+          organization,
+          windowDays,
+          mayRead: content,
+          now: deps.now(),
+        });
         const archivedHealth =
           params.includeArchived && deps.loadArchivedHealthIssues
             ? await deps.loadArchivedHealthIssues(ctx.projectId)
@@ -1525,6 +1583,9 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
                 }
               : {}),
             ...(page.reads ? { readByModel: page.reads.map(readIssueView) } : {}),
+            ...(abilities && abilities.tasks > 0
+              ? { missingAbilities: missingAbilitiesData(ctx.projectId, windowDays, abilities) }
+              : {}),
             // What the telemetry lacks for a rule to judge it, and what was left out for want of evidence.
             gaps: page.gaps.map(({ key, missing, send }) => ({ key, missing, send })),
             withheld: page.withheld,

@@ -51,6 +51,7 @@ import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/ra
 import type { ImportIssue } from "@/lib/views/health/import-issues";
 import { issueRows, issuesLine } from "@/lib/views/health/issue-rows";
 import { lowConfidenceCopy } from "@/lib/views/health/low-confidence-copy";
+import type { MissingAbilities } from "@/lib/views/health/missing-abilities/model";
 import { type HealthPageState, stateReadiness, summaryState } from "@/lib/views/health/page-state";
 import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
@@ -122,6 +123,8 @@ export interface SummaryViewProps {
   sessionIssues?: SessionIssuesSummaryModel | null;
   /** `sessionIssues`: its own issues and the session issues in one list, in place of both sections; null or left out, the two sections. */
   oneIssueList?: OneIssueListModel | null;
+  /** `sessionIssues` and `sentimentAnalysis`: what people ask for and the agent cannot do, read after the list; null or absent hides it. */
+  missingAbilities?: Promise<MissingAbilities | null> | null;
   /** Root cause analysis, opened from task completion; null while closed. */
   rootCauses?: SummaryRootCauses | null;
   /** Null when sharing is not offered (no edition dialog, or its read failed). */

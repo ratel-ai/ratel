@@ -1007,6 +1007,49 @@ test("get_session_issues leaves out the text read from errors when captured cont
   }
 });
 
+test("get_session_issues returns the missing abilities as Agent health lists them, asked for with the caller's content access", async () => {
+  const asked: unknown[] = [];
+  const row = {
+    id: "missing_ability:abc",
+    kind: "missing_ability" as const,
+    group: "tools" as const,
+    title: "People ask to book lifts, but the agent has no tool for it",
+    ability: "book lifts",
+    withheld: false,
+    other: false,
+    tasks: 7,
+    sessions: 6,
+    lastSeenAt: "2026-11-04T00:00:00.000Z",
+    suggestion: { what: "Add it.", steps: ["One."], rule: "", watch: "", basis: "kind" as const },
+  };
+  const loadMissingAbilities: HealthOperationDeps["loadMissingAbilities"] = async (request) => {
+    asked.push([request.windowDays, request.mayRead]);
+    return { rows: [row], belowMinimum: { tasks: 2, abilities: 1 }, tasks: 9, partial: false };
+  };
+  const { run } = harness({ loadMissingAbilities });
+  type Out = {
+    missingAbilities?: { tasks: number; issues: Record<string, unknown>[] };
+  };
+  const out = data<Out>(await run("get_session_issues", { windowDays: 30 }));
+  assert.equal(out.missingAbilities?.tasks, 9);
+  const [first] = out.missingAbilities?.issues ?? [];
+  assert.equal(first?.id, row.id);
+  assert.equal(first?.title, row.title);
+  assert.equal(first?.tasks, 7);
+  assert.equal(first?.href, `/project/${PROJECT}/health?days=30&peek=missing_ability%3Aabc`);
+  await harness({ loadMissingAbilities, contentOptIn: async () => false }).run(
+    "get_session_issues",
+    { windowDays: 30 },
+  );
+  assert.deepEqual(asked, [
+    [30, true],
+    [30, false],
+  ]);
+  // Not read, or no such task: nothing of it is in the answer.
+  const none = harness({ loadMissingAbilities: async () => null });
+  assert.equal(data<Out>(await none.run("get_session_issues", {})).missingAbilities, undefined);
+});
+
 test("Session issues off for the organization refuses as forbidden and reads nothing", async () => {
   let read = 0;
   const { run } = harness({

@@ -57,6 +57,8 @@ import {
   sessionIssueAgentEnabled,
   sessionIssueReadsEnabled,
 } from "@/lib/views/health/issue-judge/gate";
+import { loadMissingAbilities } from "@/lib/views/health/missing-abilities/load";
+import type { MissingAbilities } from "@/lib/views/health/missing-abilities/model";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
 import { healthReportHref } from "@/lib/views/health/report-href";
@@ -159,6 +161,20 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
             reads: await sessionIssueReadsEnabled(organization),
             agentWork: await sessionIssueAgentEnabled(organization),
           })
+        : null,
+  });
+  // Behind `sessionIssues` and `sentimentAnalysis`: what people ask for and the agent cannot do. Never
+  // awaited here: the section loads after the list, and a failed read hides it.
+  const missingAbilities = loadOrFallback<MissingAbilities | null>({
+    operation: "agent_health_missing_abilities",
+    distinctId,
+    fallback: null,
+    load: async () =>
+      (await healthOneIssueListEnabled(organization)) &&
+      (await sentimentAnalysisEnabled(organization))
+        ? timed("health.missing_abilities", () =>
+            loadMissingAbilities({ projectId: project.id, windowDays, mayRead: true }),
+          )
         : null,
   });
   // Behind `sentimentAnalysis`: task economics for Task details, read only while the address opens
@@ -403,6 +419,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           ? { ...oneList, fixLinks: fixes ? issueFixLinks(project.id, fixes.open) : null }
           : null
       }
+      missingAbilities={missingAbilities}
       rootCauses={rootCauses}
       sourcePicker={<SourcePicker sources={sources} />}
       source={sourceParamOf(source)}
