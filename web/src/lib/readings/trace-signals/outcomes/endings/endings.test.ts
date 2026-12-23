@@ -195,9 +195,10 @@ test("claimed_without_action: a reply claiming an action no OK call of its kind 
     "t-sent": "claimed_without_action",
     "t-tr": "claimed_without_action",
   });
-  assert.deepEqual(read.unread, []);
+  // No run here has a model call, so nothing could show that a loop went unanswered.
+  assert.deepEqual(read.unread, ["looped_out"]);
   const blind = await readEndings(turns, NO_RUNS);
   assert.equal(blind.byTurn.size, 0);
-  assert.deepEqual(blind.unread, ["claimed_without_action"]);
+  assert.deepEqual([...blind.unread].sort(), ["claimed_without_action", "looped_out"]);
   assert.equal(blind.turns.claimed_without_action, undefined);
 });

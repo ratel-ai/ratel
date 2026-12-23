@@ -33,32 +33,36 @@ export function loopOfSteps(
 }
 
 /**
- * Whether the run's model answered after its last tool call: its last model
- * call came later, did not fail, and gave an answer (a finish reason other
- * than a tool request, or, with no finish reason, output tokens).
+ * Whether the run's model calls show that no answer came after its last tool
+ * call: its last model call came before it, failed, asked for another tool, or
+ * gave no output. A last call that reports neither a finish reason nor an
+ * output count shows nothing, so it is not proof.
  */
-function answeredAfter(calls: readonly RunModelCall[], lastToolAt: number): boolean {
+function endedUnanswered(calls: readonly RunModelCall[], lastToolAt: number): boolean {
   const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
-  if (last === undefined || last.at <= lastToolAt || last.failed) return false;
-  const reason = last.finishReason?.trim().toLowerCase() ?? "";
-  return reason.length > 0 ? !askedForTool(last) : (last.outputTokens ?? 0) > 0;
+  if (last === undefined) return false;
+  if (last.at <= lastToolAt || last.failed) return true;
+  const reason = last.finishReason?.trim() ?? "";
+  return reason.length > 0 ? askedForTool(last) : last.outputTokens === 0;
 }
 
 /**
  * `looped_out`: the run ended inside a streak of the same call repeated, or of
  * calls going in a circle, with no new call working after the streak began: a
- * step cap ended it. Where the run's model calls are known, a model answer
- * after the last tool call clears it (the agent stopped looping and answered),
- * and a run with an error is a failure the rules already read.
+ * step cap ended it. Read only where the run's own model calls show that no
+ * answer followed. A turn with no OpenTelemetry run, or a run with no model
+ * call, may have answered, so its loop is left to Agent health's issues and
+ * never fails the task. A run with an error is a failure the rules already read.
  */
 export const loopedOut: EndingReader = {
   cause: "looped_out",
+  readable: (context) => [...context.runs.values()].some((run) => run.calls.length > 0),
   read: async (turns, context) => {
     const out = new Map<string, FusionCause>();
     for (const turn of turns) {
-      if (!turn.loop) continue;
-      const run = turn.runId === null ? undefined : context.runs.get(turn.runId);
-      if (run && (run.failed || answeredAfter(run.calls, turn.loop.lastAt))) continue;
+      if (!turn.loop || turn.runId === null) continue;
+      const run = context.runs.get(turn.runId);
+      if (!run || run.failed || !endedUnanswered(run.calls, turn.loop.lastAt)) continue;
       out.set(turn.turnId, "looped_out");
     }
     return out;

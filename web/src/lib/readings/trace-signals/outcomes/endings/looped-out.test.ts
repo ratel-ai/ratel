@@ -57,9 +57,45 @@ test("the loop of a turn's steps is read from its tool calls; search and agent s
   assert.equal(loopOfSteps(stepsOf("search", "search", "search", "search", "save")), null);
 });
 
-test("a turn that ends inside a loop is looped_out", async () => {
-  const read = await loopedOut.read([turnOf("t-1", LOOP)], contextOf());
+test("a turn whose run ends inside a loop, with no answer after it, is looped_out", async () => {
+  const read = await loopedOut.read(
+    [turnOf("t-1", LOOP, "r-1")],
+    contextOf({ "r-1": { failed: false, calls: [modelCall(LAST_AT - 500, "tool_calls")] } }),
+  );
   assert.deepEqual([...read], [["t-1", "looped_out"]]);
+});
+
+test("a loop is not a failure where nothing shows whether an answer followed", async () => {
+  const read = await loopedOut.read(
+    [
+      turnOf("no-run", LOOP),
+      turnOf("run-not-loaded", LOOP, "r-missing"),
+      turnOf("no-model-calls", LOOP, "r-silent"),
+      turnOf("ending-not-reported", LOOP, "r-bare"),
+    ],
+    contextOf({
+      "r-silent": { failed: false, calls: [] },
+      "r-bare": {
+        failed: false,
+        calls: [
+          modelCall(LAST_AT - 500, "tool_calls"),
+          { at: LAST_AT + 2_000, finishReason: null, outputTokens: null, failed: false },
+        ],
+      },
+    }),
+  );
+  assert.equal(read.size, 0);
+});
+
+test("the reader needs a run with model calls in the window", () => {
+  assert.equal(loopedOut.readable?.(contextOf()), false);
+  assert.equal(loopedOut.readable?.(contextOf({ "r-1": { failed: false, calls: [] } })), false);
+  assert.equal(
+    loopedOut.readable?.(
+      contextOf({ "r-1": { failed: false, calls: [modelCall(LAST_AT, "stop")] } }),
+    ),
+    true,
+  );
 });
 
 test("a loop the agent left and then finished the work is not read", async () => {

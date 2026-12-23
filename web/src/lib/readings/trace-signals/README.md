@@ -161,7 +161,7 @@ runs. `trace-problems/bench/completion-agreement.test.ts` checks this on the ben
 | Cause | The run… | Rule | Shared with | The project must send |
 |---|---|---|---|---|
 | `time_limit_cut` | stopped at the same length as many other runs, far over the usual run, while still working | `timeLimitCuts` (`trace-problems/detect-run.ts`) | issue `time_limit_cut` | run spans with their start and duration, and enough runs in the window for a baseline |
-| `looped_out` | ended inside a repeated call or a circle of calls, with no answer after it | `endedInLoop` (`signals/loops.ts`) | issues `repeated_call`, `call_circle` | tool calls; model calls (optional: an answer after the loop clears it) |
+| `looped_out` | ended inside a repeated call or a circle of calls, with no answer after it | `endedInLoop` (`signals/loops.ts`) | issues `repeated_call`, `call_circle` | tool calls, and model calls with the same trace id that show no answer came: without them the loop is an issue only |
 | `tool_pending` | ended after its last model call asked for a tool that never started | `runEndedOnPendingTool` (`signals/cut-off.ts`) | none yet | model calls with a finish reason, and tool calls (some run in the window must have one) |
 | `hidden_error` | ended on a tool call that reported OK, but its result opens with an error, and the agent did not call again | `runEndsOnHiddenError` (`signals/hidden-error.ts`) | issue `hidden_error` | tool calls with their result captured, and their trace ids |
 | `no_answer` | ended without an answer: its last model call was cut off | `runEndedWithoutAnswer` (`signals/cut-off.ts`) | issue `run_no_answer` | model calls with a finish reason, or with output tokens on most runs (`endingsReadOf`) |

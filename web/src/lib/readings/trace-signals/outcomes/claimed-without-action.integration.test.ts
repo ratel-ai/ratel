@@ -80,7 +80,8 @@ test("a turn whose reply claims an action of a kind no call made fails with clai
   const fusion = (run?.summary as { outcomes?: { fusion?: Record<string, unknown> } })?.outcomes
     ?.fusion;
   assert.equal(fusion?.falseCompletions, 1);
-  assert.equal(fusion?.endingsUnread, undefined);
+  // The window has no model call, so only the loop reader had nothing to read.
+  assert.deepEqual(fusion?.endingsUnread, ["looped_out"]);
   // No reply text is kept anywhere on the outcome rows.
   const stored = JSON.stringify((await client.query(`select * from trace_turn_outcomes`)).rows);
   assert.equal(stored.includes("Onboarding"), false);

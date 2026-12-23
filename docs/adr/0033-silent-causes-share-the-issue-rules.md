@@ -61,8 +61,11 @@ reverse. The two pages would disagree about one trace.
   were already failed by a failed call.
 - A change to an issue's rule also changes task completion. This is the point, but it means such
   a change must raise the outcome rule version too.
-- `looped_out` reads a run that ends on a loop with no model answer after it. A trace whose final
-  model span is dropped or arrives late looks the same. Watch it on the first customer projects.
+- `looped_out` needs proof that no answer came: the run's own model calls. A turn with no trace id,
+  or a run with no model call, stays completed, and its loop shows as an Agent health issue only.
+  We accept these missed failures, because a good task must not be marked failed. A trace whose
+  final model span is dropped or arrives late still looks unanswered. Watch it on the first
+  customer projects.
 - What a project must send for each cause is listed in the
   [trace-signals README](../../web/src/lib/readings/trace-signals/README.md). A project that sends
   no tool calls, no finish reasons or no content gets fewer causes, and the summary says which
