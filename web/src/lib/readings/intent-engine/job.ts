@@ -1,7 +1,9 @@
+import { getConfig } from "@/config";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "@/lib/ingest/trace-events/maintenance";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { runPaced, type Steps } from "@/lib/platform/paced";
+import type { ProviderChoice } from "@/lib/platform/provider-routing";
 import {
   reportServerException,
   trackServerEvent as trackServerEventFn,
@@ -168,11 +170,11 @@ export interface IntentEngineJobDeps {
   compactionOptions?: EngineCompactionOptions;
 }
 
-const defaultDeps = (): IntentEngineJobDeps => ({
+const defaultDeps = (providers: ProviderChoice): IntentEngineJobDeps => ({
   frames: ENGINE_DEFAULTS.frames,
   llmKeys: ENGINE_DEFAULTS.llmKeys,
   seed: ENGINE_DEFAULTS.seed,
-  nameDeps: () => defaultNameDeps(),
+  nameDeps: () => defaultNameDeps(getConfig(), providers),
   listEvents: listFoldableTraceEventsFn,
   listHits: listTraceEventHitsForEventsFn,
   listLastFoldedAsks: listLastFoldedAsksFn,
@@ -218,11 +220,13 @@ export interface IntentEngineJobResult {
   waitingEvents: number;
 }
 
+/** `providers`: the project's organization's (ADR-0034); `{}`, the configuration's. */
 export async function runIntentEngine(
   projectId: string,
   overrides: Partial<IntentEngineJobDeps> = {},
+  providers: ProviderChoice = {},
 ): Promise<IntentEngineJobResult> {
-  const deps = { ...defaultDeps(), ...overrides };
+  const deps = { ...defaultDeps(providers), ...overrides };
   const db = (): EngineDb => deps.db ?? getDb();
   const startedAt = deps.now();
   const result: IntentEngineJobResult = {

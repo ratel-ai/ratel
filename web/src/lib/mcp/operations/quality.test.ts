@@ -110,7 +110,6 @@ function missRow(id: string, query: string, rank: number | null, expected = "Ref
     comparison: null,
     comparisonRank: null,
     traceHref: `/project/${PROJECT}/traces/abc123`,
-    test: null,
     rewrite: "pending",
   };
 }

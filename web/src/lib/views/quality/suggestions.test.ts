@@ -95,17 +95,14 @@ function replay(delta: number, significant: boolean, extra: Record<string, unkno
 }
 
 test("pending rows come worst first, applied ones apart, and decided ones not at all", () => {
-  const rows = toSuggestionRows(
-    [
-      proposal({ id: "small", entryName: "b_tool", evidence: { misses: 1 } }),
-      proposal({ id: "big", entryName: "a_tool", evidence: { misses: 9 } }),
-      proposal({ id: "done", status: "applied", appliedAt: new Date("2026-10-16T08:00:00Z") }),
-      proposal({ id: "gone", status: "dismissed" }),
-      proposal({ id: "old", status: "superseded" }),
-      proposal({ id: "back", status: "reverted" }),
-    ],
-    () => null,
-  );
+  const rows = toSuggestionRows([
+    proposal({ id: "small", entryName: "b_tool", evidence: { misses: 1 } }),
+    proposal({ id: "big", entryName: "a_tool", evidence: { misses: 9 } }),
+    proposal({ id: "done", status: "applied", appliedAt: new Date("2026-10-16T08:00:00Z") }),
+    proposal({ id: "gone", status: "dismissed" }),
+    proposal({ id: "old", status: "superseded" }),
+    proposal({ id: "back", status: "reverted" }),
+  ]);
   assert.deepEqual(
     rows.pending.map((row) => row.id),
     ["big", "small"],
@@ -116,12 +113,8 @@ test("pending rows come worst first, applied ones apart, and decided ones not at
   );
 });
 
-test("a row says what changes, why, and which searches it missed, with a test link each", () => {
-  const seen: Array<[string, string | null]> = [];
-  const [row] = toSuggestionRows([proposal()], (query, selectionId) => {
-    seen.push([query, selectionId]);
-    return `/playground?q=${encodeURIComponent(query)}`;
-  }).pending;
+test("a row says what changes, why, and which searches it missed", () => {
+  const [row] = toSuggestionRows([proposal()]).pending;
   assert.equal(row!.change, "adds", "only words were added");
   assert.equal(row!.missed, 4);
   assert.deepEqual(
@@ -129,13 +122,9 @@ test("a row says what changes, why, and which searches it missed, with a test li
     ["move the task to done", "close this ticket"],
     "a search the tool was shown on is not a miss",
   );
-  assert.deepEqual(seen, [
-    ["move the task to done", "s1"],
-    ["close this ticket", null],
-  ]);
   assert.equal(row!.moreExamples, 2, "counted in searches, not phrasings");
   assert.ok(row!.spans.some((span) => span.op === "added" && span.text.includes("Use")));
-  const rewrite = toSuggestionRows([proposal({ proposedSearchable: "Change a task." })], () => null)
+  const rewrite = toSuggestionRows([proposal({ proposedSearchable: "Change a task." })])
     .pending[0]!;
   assert.equal(rewrite.change, "rewrites");
   const many = proposal({
@@ -148,7 +137,7 @@ test("a row says what changes, why, and which searches it missed, with a test li
       })),
     },
   });
-  assert.equal(toSuggestionRows([many], () => null).pending[0]!.examples.length, EXAMPLES_SHOWN);
+  assert.equal(toSuggestionRows([many]).pending[0]!.examples.length, EXAMPLES_SHOWN);
 });
 
 test("the effect leads with the tool's own searches, in points", () => {

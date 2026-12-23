@@ -5,9 +5,11 @@ import type { ModelCallPayer } from "@/lib/contracts/telemetry";
 import { anthropicUsage, trackModelCall } from "@/lib/platform/model-call";
 import { anthropicContent } from "@/lib/platform/model-call-content";
 import {
+  type AnthropicBackend,
   type AnthropicClient,
   type AnthropicClientOptions,
   anthropicClient,
+  servingBackend,
 } from "@/lib/readings/anthropic/client";
 import { wellFormedJson } from "@/lib/readings/text/well-formed";
 import type { FeatureId } from "../features";
@@ -34,9 +36,14 @@ export interface AnthropicTextContext {
   feature: FeatureId;
   payer: ModelCallPayer;
   config?: Pick<Config, "anthropic">;
+  /**
+   * The organization's Claude backend (provider routing, ADR-0034), for the default client; null
+   * for none. Undefined, the deployment's.
+   */
+  claudeBackend?: AnthropicBackend | null;
   /** The client to call with; `lib/readings/anthropic/client.ts` decides by default. */
   clientFor?: (options: AnthropicClientOptions) => AnthropicClient | null;
-  /** Where that client calls, for the spend line; the deployment's Claude backend by default. */
+  /** Where that client calls, for the spend line; the default client's backend by default. */
   backend?: string;
 }
 
@@ -56,8 +63,13 @@ function clientOptions(request: TextRequest): AnthropicClientOptions {
 /** A Claude text model for one feature, or null when this environment has no Claude backend. */
 export function anthropicTextModel(context: AnthropicTextContext): TextModel | null {
   const config = context.config ?? getConfig();
-  const clientFor = context.clientFor ?? ((options) => anthropicClient(options, config));
+  const { claudeBackend } = context;
+  const clientFor =
+    context.clientFor ?? ((options) => anthropicClient(options, config, claudeBackend));
   if (!clientFor({})) return null;
+  const backend =
+    context.backend ??
+    (context.clientFor ? undefined : (servingBackend(config, claudeBackend) ?? undefined));
   const { model } = context;
   // One client per time limit and retry count, kept for the model's life: a client looks its
   // cloud login up again each time it is built.
@@ -94,7 +106,7 @@ export function anthropicTextModel(context: AnthropicTextContext): TextModel | n
           model,
           feature: context.feature,
           payer: context.payer,
-          ...(context.backend ? { backend: context.backend } : {}),
+          ...(backend ? { backend } : {}),
           content: anthropicContent(params),
         },
         () =>
@@ -133,6 +145,7 @@ export const anthropicProvider: ModelProviderAdapter = {
       feature: context.feature,
       payer: context.payer,
       config: context.config,
+      ...(context.vendor.backend ? { claudeBackend: context.vendor.backend } : {}),
     }),
 };
 

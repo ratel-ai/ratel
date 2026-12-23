@@ -3,7 +3,10 @@ import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import {
+  closedQuestionsPort,
+  projectClosedQuestions,
+} from "@/lib/readings/decisions/closed-questions";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import {
   buildSentimentPage,
@@ -128,7 +131,9 @@ export async function readSentimentPageInput(
     })),
     intents,
     totals: { ...totals, textTurns: text.turns, messages: text.messages },
-    modelConfigured: options.modelConfigured ?? outcomeModelConfigured(),
+    modelConfigured:
+      options.modelConfigured ??
+      outcomeModelConfigured(await projectClosedQuestions(options.projectId)),
     costKnown,
     capped: turns.capped || sessions.capped || answers.capped || tasks.capped,
     minSessions: options.minSessions ?? sentimentMinSessions(),

@@ -30,7 +30,6 @@ export interface SuggestionEffect {
 
 export interface SuggestionExample {
   query: string | null;
-  testHref: string | null;
 }
 
 export interface SuggestionRow {
@@ -61,10 +60,10 @@ export function missedLabel(missed: number): string {
 }
 
 /** Pending first, worst first; applied after. Dismissed, reverted and superseded rows are not shown. */
-export function toSuggestionRows(
-  proposals: readonly MatchQualityProposalRow[],
-  testHref: (query: string, selectionId: string | null) => string | null,
-): { pending: SuggestionRow[]; applied: SuggestionRow[] } {
+export function toSuggestionRows(proposals: readonly MatchQualityProposalRow[]): {
+  pending: SuggestionRow[];
+  applied: SuggestionRow[];
+} {
   const groups = groupProposals(proposals);
   const row = (
     proposal: MatchQualityProposalRow,
@@ -86,10 +85,7 @@ export function toSuggestionRows(
       spans,
       proposed: proposal.proposedSearchable,
       rationale: proposal.rationale,
-      examples: shown.map((failure) => ({
-        query: failure.query,
-        testHref: failure.query ? testHref(failure.query, failure.selectionId ?? null) : null,
-      })),
+      examples: shown.map((failure) => ({ query: failure.query })),
       // Counted in searches, not rows: one row is one distinct phrasing.
       moreExamples: Math.max(0, missed - shown.length),
     };

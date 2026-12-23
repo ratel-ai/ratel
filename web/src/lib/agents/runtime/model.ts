@@ -3,7 +3,8 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { generateText, isStepCount, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
 import type { AgentModelConfig } from "@/lib/agents/config";
-import { euBedrockProfile } from "@/lib/readings/anthropic/client";
+import { bedrockRegionOf } from "@/lib/contracts/claude-bedrock";
+import { bedrockProfileIn } from "@/lib/readings/anthropic/client";
 
 /**
  * The model seam of an agent run: one step (one model call, with the tool calls it makes run), and
@@ -56,9 +57,6 @@ export interface AgentModel {
   }): Promise<{ decision: SteerDecision; usage: StepUsage }>;
 }
 
-/** The Bedrock Region; from here the `eu.` profiles stay in EU member states, as for the Claude client. */
-const BEDROCK_REGION = "eu-central-1";
-
 const DECIDE_SYSTEM = [
   "You route a chat message that arrived while an assistant works on a request.",
   "Answer `steer` when the new message changes, corrects, narrows or cancels the work in progress.",
@@ -69,13 +67,26 @@ const DECIDE_SYSTEM = [
 /** The AI SDK model for a configured provider. */
 export function languageModelFor(config: AgentModelConfig, modelId: string): LanguageModel {
   if (config.provider === "bedrock") {
+    const target = bedrockTarget(config, modelId);
     const bedrock = createAmazonBedrock({
-      region: BEDROCK_REGION,
+      region: target.region,
       credentialProvider: fromNodeProviderChain(),
     });
-    return bedrock(euBedrockProfile(modelId));
+    return bedrock(target.modelId);
   }
   return createAnthropic({ apiKey: config.apiKey })(modelId);
+}
+
+/**
+ * Where a Bedrock run calls a model: the Region of its geography (the same Regions as the Claude
+ * client, `contracts/claude-bedrock.ts`) and the model's profile there. EU when none is named.
+ */
+export function bedrockTarget(
+  config: AgentModelConfig,
+  modelId: string,
+): { region: string; modelId: string } {
+  const area = config.area ?? "eu";
+  return { region: bedrockRegionOf(area), modelId: bedrockProfileIn(modelId, area) };
 }
 
 /** The model seam over the Vercel AI SDK. */

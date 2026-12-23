@@ -3,6 +3,7 @@ import { traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger, runWithLogContext } from "@/lib/platform/logger";
 import { projects } from "@/lib/platform/projects/schema";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { loadAskSourcesByTurn } from "@/lib/readings/trace-signals/workflows/label-queries";
 import { loadModelCalls } from "@/lib/views/eval-gate/calls";
 import {
@@ -75,7 +76,10 @@ export async function draftTestFromRun(
     );
     throw new TestDraftError(FOREIGN_PROJECT_ERROR);
   }
-  const model = deps.model === undefined ? resolveTestDraftModel() : deps.model;
+  const model =
+    deps.model === undefined
+      ? resolveTestDraftModel(undefined, (await providersForProject(projectId, { db })).claude)
+      : deps.model;
   if (!model) throw new TestDraftError("No model is configured to draft a test.");
   const run = (await loadRuns(projectId, [turnId], db)).get(turnId);
   if (!run) throw new TestDraftError("The recorded run is no longer available.");
