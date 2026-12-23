@@ -287,7 +287,10 @@ test("the topics' tool counts can read the steps from the tool call index alone"
   await loadTopicInputs(PROJECT, db, NOW);
   assert.ok(read);
   await client.exec("vacuum analyze trace_turn_steps");
-  await client.exec("set enable_seqscan = off; set enable_bitmapscan = off;");
+  // The page reads with nested loops off. The other two would win on a table this small.
+  await client.exec(
+    "set enable_nestloop = off; set enable_seqscan = off; set enable_bitmapscan = off;",
+  );
   const plan = await client.query<{ "QUERY PLAN": string }>(`explain ${read.sql}`, read.params);
   assert.match(
     plan.rows.map((row) => row["QUERY PLAN"]).join("\n"),

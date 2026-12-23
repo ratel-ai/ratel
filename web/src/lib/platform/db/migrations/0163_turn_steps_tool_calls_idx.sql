@@ -4,7 +4,10 @@
 -- A plain CREATE INDEX blocks writes to the table while it builds. On a large database, build it on
 -- production before the deploy, outside a transaction (psql autocommit):
 --   CREATE INDEX CONCURRENTLY IF NOT EXISTS "trace_turn_steps_tool_calls_idx" ON "trace_turn_steps" USING btree ("project_id","turn_id","target_id") WHERE "trace_turn_steps"."kind" = 'invoke' and "trace_turn_steps"."target_type" = 'tool' and "trace_turn_steps"."target_id" is not null;
--- The statement below is then a no-op. If a build fails, it leaves an invalid index: drop it
--- (DROP INDEX CONCURRENTLY), then run it again. The read is fast only on pages that vacuum has
--- marked all-visible, so run VACUUM (ANALYZE) "trace_turn_steps" after the build.
+-- The statement below is then a no-op. If a CONCURRENTLY build fails it leaves an INVALID index,
+-- and the statement below does not repair it: DROP INDEX CONCURRENTLY it and run it again. This
+-- gives true when the index is ready:
+--   SELECT indisvalid FROM pg_index WHERE indexrelid = 'trace_turn_steps_tool_calls_idx'::regclass;
+-- The read is fast only on pages that vacuum has marked all-visible, so then run:
+--   VACUUM (ANALYZE) "trace_turn_steps";
 CREATE INDEX IF NOT EXISTS "trace_turn_steps_tool_calls_idx" ON "trace_turn_steps" USING btree ("project_id","turn_id","target_id") WHERE "trace_turn_steps"."kind" = 'invoke' and "trace_turn_steps"."target_type" = 'tool' and "trace_turn_steps"."target_id" is not null;
