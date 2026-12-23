@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.21.0](https://github.com/ratel-ai/ratel/compare/v0.20.1...v0.21.0) (2026-12-23)
+
+
+### Features
+
+* **providers:** per-organization provider routing, Claude on Bedrock EU and US ([#842](https://github.com/ratel-ai/ratel/issues/842)) ([870d645](https://github.com/ratel-ai/ratel/commit/870d645cb464ce0d1f2f7686b48f7004544355a7))
+* **repositories:** detect and link MCP servers ([#894](https://github.com/ratel-ai/ratel/issues/894)) ([91d04ae](https://github.com/ratel-ai/ratel/commit/91d04ae523046b576762481bb39ef57d8e380e97))
+
+
+### Bug Fixes
+
+* **agents:** keep a run going when the output cap cuts off its tool calls ([#905](https://github.com/ratel-ai/ratel/issues/905)) ([01c1bdc](https://github.com/ratel-ai/ratel/commit/01c1bdcffe4eaabff9263f4246dc0a6e219d1c74))
+* **console:** background reads survive a lost network ([#893](https://github.com/ratel-ai/ratel/issues/893)) ([1f0ef18](https://github.com/ratel-ai/ratel/commit/1f0ef186444f5267b5043a6ad2e5bbfe39850a6d))
+* **fixes:** keep the topics read inside its project and off nested loops ([#900](https://github.com/ratel-ai/ratel/issues/900)) ([909e061](https://github.com/ratel-ai/ratel/commit/909e0610309753e81ab6f43cd0375e6700dbc4a9))
+* **fixes:** read the tools of each topic from an index of tool calls ([#901](https://github.com/ratel-ai/ratel/issues/901)) ([2f6fff3](https://github.com/ratel-ai/ratel/commit/2f6fff3f0d6f8363afb46af05c255bf1bc8fb99a))
+* **fixes:** say how to check the tool call index, and test its plan as the page reads it ([2f6fff3](https://github.com/ratel-ai/ratel/commit/2f6fff3f0d6f8363afb46af05c255bf1bc8fb99a))
+* **health:** no stored score for a reading with no turns ([#879](https://github.com/ratel-ai/ratel/issues/879)) ([8f12a31](https://github.com/ratel-ai/ratel/commit/8f12a317e1ab9c74767e3305b82084d1c13369e1))
+* **ingest:** let the stored-span check use the id index under FINAL ([#898](https://github.com/ratel-ai/ratel/issues/898)) ([b70f303](https://github.com/ratel-ai/ratel/commit/b70f3032b0a1e1f8a56e1977d552367375c85dc1))
+* **ingest:** log trace batch timing and keep idle pool connections for 60 s ([#887](https://github.com/ratel-ai/ratel/issues/887)) ([c36cda7](https://github.com/ratel-ai/ratel/commit/c36cda77f040c32270141ea8f1ed344a078ab84f))
+* **ingest:** run independent ClickHouse calls of a trace batch at the same time ([#888](https://github.com/ratel-ai/ratel/issues/888)) ([3ab779b](https://github.com/ratel-ai/ratel/commit/3ab779b39e6569d3210c1349baecc1faa9ef8776))
+* **readings:** pause the intent clustering job so it does not freeze the worker ([#891](https://github.com/ratel-ai/ratel/issues/891)) ([fc1aff4](https://github.com/ratel-ai/ratel/commit/fc1aff4a585e66c61c3e706e96bc0ffa20ddbc7e))
+* **readings:** pause the intent graph fold so it does not freeze the worker ([#892](https://github.com/ratel-ai/ratel/issues/892)) ([ab3dcaf](https://github.com/ratel-ai/ratel/commit/ab3dcafa38252048107241f63596af9bc82dc01e))
+
 ## [0.20.1](https://github.com/ratel-ai/ratel/compare/v0.20.0...v0.20.1) (2026-12-21)
 
 
