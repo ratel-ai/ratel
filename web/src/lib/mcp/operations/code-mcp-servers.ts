@@ -1,15 +1,11 @@
 import { z } from "zod";
-import type { McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import { mcpEventContext } from "@/lib/mcp/operations/health";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import { enabledForCaller } from "@/lib/mcp/operations/session-issue-tools";
-import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
-import type { FeatureFlagDeps } from "@/lib/platform/experimental-features";
+import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import {
   type CodeMcpServerList,
-  codeMcpServersEnabled,
   listCodeMcpServers,
   type McpServerLinkChoice,
   type McpServerLinkResult,
@@ -18,11 +14,10 @@ import {
 } from "@/lib/views/repositories";
 
 /**
- * The MCP servers in the code of linked repositories (`codeMcpServers`), as Settings >
+ * The MCP servers in the code of linked repositories, as Settings >
  * Repositories shows them, and the correction of a link. Both call what the console calls.
  */
 export type CodeMcpServerOperationDeps = {
-  enabled(projectId: string): Promise<boolean>;
   list(projectId: string, repositoryId?: number): Promise<CodeMcpServerList>;
   setLink(
     projectId: string,
@@ -33,7 +28,6 @@ export type CodeMcpServerOperationDeps = {
 };
 
 const liveDeps: CodeMcpServerOperationDeps = {
-  enabled: (projectId) => codeMcpServersEnabled(projectId),
   list: (projectId, repositoryId) => listCodeMcpServers(projectId, { repositoryId }),
   setLink: (projectId, serverId, choice) => setMcpServerLink(projectId, serverId, choice),
   trackServerEvent,
@@ -41,14 +35,6 @@ const liveDeps: CodeMcpServerOperationDeps = {
 
 /** The most tool names one server lists; `toolCount` has the whole number. */
 const MAX_TOOLS = 100;
-
-/** Whether the tools exist for this caller (`codeMcpServers`); each call checks its project too. */
-export function codeMcpServersForCaller(
-  auth: McpAuthContext,
-  deps: Partial<FeatureFlagDeps> = {},
-): Promise<boolean> {
-  return enabledForCaller("codeMcpServers", auth, deps);
-}
 
 export function codeMcpServerOperations(
   deps: CodeMcpServerOperationDeps = liveDeps,
@@ -73,7 +59,6 @@ export function codeMcpServerOperations(
           .describe("GitHub's id of the repository. repository_list gives the ids."),
       }),
       async execute(ctx, params) {
-        await requireEnabled(deps, ctx);
         const { servers, ...rest } = await deps.list(ctx.projectId, params.repositoryId);
         return {
           data: {
@@ -116,7 +101,6 @@ export function codeMcpServerOperations(
           .describe("With link manual: a key of serverKeys in code_mcp_server_list."),
       }),
       async execute(ctx, params) {
-        await requireEnabled(deps, ctx);
         const choice = mcpServerLinkChoiceSchema.safeParse(
           params.link === "manual" || params.serverKey !== undefined
             ? { link: params.link, serverKey: params.serverKey }
@@ -156,17 +140,5 @@ function refusalOf(result: Extract<McpServerLinkResult, { ok: false }>): Error {
     "invalid_params",
     "No MCP server of the traces has this serverKey. Give one of serverKeys in code_mcp_server_list.",
     { reason: "unknown_key" },
-  );
-}
-
-async function requireEnabled(
-  deps: CodeMcpServerOperationDeps,
-  ctx: OperationContext,
-): Promise<void> {
-  if (await deps.enabled(ctx.projectId)) return;
-  throw new McpOperationError(
-    "forbidden",
-    "The MCP servers of the code are not on for this project (codeMcpServers).",
-    { reason: "code_mcp_servers_off" },
   );
 }

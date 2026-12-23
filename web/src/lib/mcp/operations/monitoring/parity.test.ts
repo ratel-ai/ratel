@@ -25,7 +25,6 @@ const operations = new Map(
     evals: true,
     clickhouse: true,
     fixRequests: true,
-    codeMcpServers: true,
   }).map((operation) => [operation.id, operation]),
 );
 

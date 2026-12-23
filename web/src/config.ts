@@ -137,8 +137,6 @@ const FLAG_ENV = {
   fixRequests: "FF_FIX_REQUESTS",
   /** The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. */
   alertInvestigation: "FF_ALERT_INVESTIGATION",
-  /** Ratel finds the MCP servers in the code of linked repositories and links each one to its server in the traces. */
-  codeMcpServers: "FF_CODE_MCP_SERVERS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

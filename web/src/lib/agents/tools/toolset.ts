@@ -11,7 +11,6 @@ import { z } from "zod";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
-import { codeMcpServersForCaller } from "@/lib/mcp/operations/code-mcp-servers";
 import { evalsForCaller } from "@/lib/mcp/operations/evals";
 import { fixRequestsForCaller } from "@/lib/mcp/operations/loop/fix-requests";
 import {
@@ -45,7 +44,6 @@ export type AgentToolsetDeps = {
     options: {
       evals: boolean;
       fixRequests?: boolean;
-      codeMcpServers?: boolean;
     } & Partial<SessionIssueTools>,
   ) => readonly McpOperation[];
   /** Whether the eval tools exist for this caller (the `evals` flag). */
@@ -54,8 +52,6 @@ export type AgentToolsetDeps = {
   sessionIssueTools: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   /** Whether the fix request tools exist for this caller (`fixRequests`). Absent: they do not. */
   fixRequests?: (auth: McpAuthContext) => Promise<boolean>;
-  /** Whether the tools of the code's MCP servers exist (`codeMcpServers`). Absent: they do not. */
-  codeMcpServers?: (auth: McpAuthContext) => Promise<boolean>;
   dispatch: (
     operationId: string,
     args: Record<string, unknown>,
@@ -108,7 +104,6 @@ export const defaultToolsetDeps: AgentToolsetDeps = {
   evalsEnabled: evalsForCaller,
   sessionIssueTools: sessionIssueToolsForCaller,
   fixRequests: fixRequestsForCaller,
-  codeMcpServers: codeMcpServersForCaller,
   dispatch: (operationId, args, { registry, auth }) =>
     dispatchOperation(operationId, args, { registry, auth }),
 };
@@ -123,15 +118,13 @@ export async function buildAgentToolset(
   const evalsEnabled = deps.evalsEnabled ?? defaultToolsetDeps.evalsEnabled;
   const sessionIssueTools = deps.sessionIssueTools ?? defaultToolsetDeps.sessionIssueTools;
   const fixRequestsFor = deps.fixRequests ?? defaultToolsetDeps.fixRequests;
-  const codeMcpServersFor = deps.codeMcpServers ?? defaultToolsetDeps.codeMcpServers;
-  const [evals, sessionIssues, fixRequests, codeMcpServers] = await Promise.all([
+  const [evals, sessionIssues, fixRequests] = await Promise.all([
     evalsEnabled(auth),
     sessionIssueTools(auth),
     fixRequestsFor ? fixRequestsFor(auth).catch(() => false) : false,
-    codeMcpServersFor ? codeMcpServersFor(auth).catch(() => false) : false,
   ]);
-  const allowed = operations({ evals, ...sessionIssues, fixRequests, codeMcpServers }).filter(
-    (operation) => allowedFor(auth, operation),
+  const allowed = operations({ evals, ...sessionIssues, fixRequests }).filter((operation) =>
+    allowedFor(auth, operation),
   );
   const registry = buildRegistry(allowed);
   const dispatch = deps.dispatch ?? defaultToolsetDeps.dispatch;

@@ -47,10 +47,8 @@ test("when the isometric map's extra read fails, the agents' map still draws", a
   }
 });
 
-test("a linked MCP server has the repository of its code only with codeMcpServers on", async () => {
+test("a linked MCP server has the repository of its code", async () => {
   const { client, db } = await seeded();
-  const flag = "FF_CODE_MCP_SERVERS";
-  const before = process.env[flag];
   const OTHER = "33333333-3333-4333-8333-333333333333";
   // `docs` is linked in this project; `gone` to a server that is no longer in the code; `theirs` in another project.
   await insertOtelSpans(
@@ -79,18 +77,14 @@ test("a linked MCP server has the repository of its code only with codeMcpServer
       ${server(1, PROJECT_ID, "docs", "detected")}
       ${server(2, PROJECT_ID, "gone", "missing")}
       ${server(3, OTHER, "theirs", "detected")}`);
-    const repos = async (on: string) => {
-      process.env[flag] = on;
+    const repos = async () => {
       const graph = await map(db, "1");
       return Object.fromEntries(
         graph.nodes.filter((node) => node.kind === "mcp").map((node) => [node.key, node.repo]),
       );
     };
-    assert.deepEqual(await repos("1"), { docs: "acme/docs", gone: null, theirs: null });
-    assert.deepEqual(await repos("0"), { docs: null, gone: null, theirs: null });
+    assert.deepEqual(await repos(), { docs: "acme/docs", gone: null, theirs: null });
   } finally {
-    if (before === undefined) delete process.env[flag];
-    else process.env[flag] = before;
     await client.close();
   }
 });

@@ -49,7 +49,6 @@ export {
   updateCodeAgent,
 } from "./code-agents/service";
 export type { DetectionStatus } from "./code-agents/status";
-export { codeMcpServersEnabled } from "./code-mcp-servers/gate";
 export {
   type CodeMcpServerList,
   type CodeMcpServerView,

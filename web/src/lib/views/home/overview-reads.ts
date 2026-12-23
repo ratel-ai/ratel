@@ -48,7 +48,6 @@ import { mcpServerRepos, type SystemFacts } from "@/lib/views/project-entities/s
 import type { SystemsRows } from "@/lib/views/project-entities/systems-reads";
 import { readTopology, type Topology } from "@/lib/views/project-entities/topology";
 import { createTopologyReads } from "@/lib/views/project-entities/topology-reads";
-import { codeMcpServersEnabled } from "@/lib/views/repositories/code-mcp-servers/gate";
 
 /**
  * The Overview's reads, one function each, under a statement timeout. Every one may throw: the
@@ -329,9 +328,7 @@ function readMapExtras(
     const [systems, facts, serverRepos] = await Promise.all([
       reads.systems?.(at.projectId, at.current),
       reads.facts?.(at.projectId, at.current),
-      codeMcpServersEnabled(at.projectId).then((on) =>
-        on ? mcpServerRepos(db, at.projectId) : undefined,
-      ),
+      mcpServerRepos(db, at.projectId),
     ]);
     return { systems: systems ?? NO_SYSTEMS, facts: { ...(facts ?? NO_FACTS), serverRepos } };
   }).catch((error: unknown) => {

@@ -20,7 +20,6 @@ import { claudeFactsModel } from "./code-agents/adapters/claude-facts-model";
 import { createDrizzleCodeAgentStore } from "./code-agents/adapters/drizzle-store";
 import { runDetectJob } from "./code-agents/job";
 import { detectMcpServers } from "./code-mcp-servers/detect";
-import { codeMcpServersEnabled } from "./code-mcp-servers/gate";
 import { linkMcpServers } from "./code-mcp-servers/link";
 import { codeMcpServerLinkStore, codeMcpServerStore } from "./code-mcp-servers/store";
 import { sweepGithubEvents } from "./events/store";
@@ -115,7 +114,7 @@ async function detectAndLinkServers(input: Parameters<typeof detectMcpServers>[0
 /**
  * What linked repositories contribute to the background machinery: `repository_detect`, the
  * detection of a repository's code agents at a commit (queued on link and on a push to the
- * default branch, then links its agents to their agent keys, and with `codeMcpServers` finds and links
+ * default branch, then links its agents to their agent keys, and finds and links
  * its MCP servers), the hourly drain steps that link the code agents and the MCP servers still without
  * a link, the drain step that records the commit of each new trace,
  * `repository_before_after`, the eval runs before and after a pull request's head commit, and the
@@ -135,7 +134,7 @@ export const repositoriesRegistration: Registration = {
           (await listRepositoryLinks(projectId)).find((l) => l.repositoryId === repositoryId) ??
           null,
         linkAgents,
-        mcpServers: (await codeMcpServersEnabled(job.projectId)) ? detectAndLinkServers : undefined,
+        mcpServers: detectAndLinkServers,
         traceKeys: (projectId) =>
           traceKeysOf(projectId, { ...codeAgentLinkStore(getDb()), now: () => new Date() }),
         model: claudeFactsModel(),
@@ -201,11 +200,7 @@ export const repositoriesRegistration: Registration = {
       run: async () => {
         if (!mcpServerLinkingDue()) return { skipped: true };
         return linkUnlinkedAgents({
-          projectsWithUnlinked: async () => {
-            const projects = await codeMcpServerLinkStore(getDb()).projectsWithUnlinked();
-            const on = await Promise.all(projects.map((id) => codeMcpServersEnabled(id)));
-            return projects.filter((_, i) => on[i]);
-          },
+          projectsWithUnlinked: () => codeMcpServerLinkStore(getDb()).projectsWithUnlinked(),
           link: linkServers,
         });
       },

@@ -16,7 +16,6 @@ import { dbConfigured } from "@/lib/platform/db/request";
 import { getLogger } from "@/lib/platform/logger";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
-  codeMcpServersEnabled,
   existingInstallationLink,
   githubAppSetupView,
   installLink,
@@ -83,9 +82,7 @@ async function RepositoriesSettingsPageContent({
       listSandboxBuilds(scope.project.id),
       isRestrictedBySupportSession(),
       simulatedOffer(scope.project.id),
-      codeMcpServersEnabled(scope.project.id).then((on) =>
-        on ? listCodeMcpServers(scope.project.id) : null,
-      ),
+      listCodeMcpServers(scope.project.id),
     ]);
   const person = { projectId: scope.project.id, userId: scope.user.id };
   const offerId = typeof search.offer === "string" ? search.offer : null;

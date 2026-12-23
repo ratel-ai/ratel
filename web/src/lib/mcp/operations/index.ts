@@ -131,8 +131,6 @@ export interface AssembleOptions {
   sessionIssueAgent?: boolean;
   /** List `list_fix_requests` and `decide_fix_request` (`fixRequests` of the caller). Off, they do not exist. */
   fixRequests?: boolean;
-  /** List `code_mcp_server_list` and `code_mcp_server_update` (`codeMcpServers` of the caller). Off, they do not exist. */
-  codeMcpServers?: boolean;
 }
 
 /** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -189,7 +187,7 @@ export function assembleOperations(
     ...repositoryOperations().filter(
       (operation) => options.evals || !operation.id.startsWith(SANDBOX_BUILD_PREFIX),
     ),
-    ...(options.codeMcpServers ? codeMcpServerOperations() : []),
+    ...codeMcpServerOperations(),
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
@@ -256,7 +254,6 @@ const TOOL_SWITCHES = {
   sessionIssues: "sessionIssues",
   issueArchive: "sessionIssues",
   fixRequests: "fixRequests",
-  codeMcpServers: "codeMcpServers",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

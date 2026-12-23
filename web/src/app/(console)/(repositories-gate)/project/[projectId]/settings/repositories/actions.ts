@@ -13,7 +13,6 @@ import {
   type CodeAgentPatch,
   channelListed,
   codeAgentPatchSchema,
-  codeMcpServersEnabled,
   connectOfferedInstallation,
   disconnectInstallation,
   finishedSetup,
@@ -241,7 +240,6 @@ export async function setMcpServerLinkAction(
 ): Promise<RepositoryActionResult> {
   const scope = await writableScope(projectId);
   if ("error" in scope) return scope;
-  if (!(await codeMcpServersEnabled(scope.project.id))) return NOT_FOUND;
   const parsed = mcpServerLinkChoiceSchema.safeParse(choice);
   if (!parsed.success) return { ok: false, error: "Choose a server from the list." };
   const result = await setMcpServerLink(scope.project.id, serverId, parsed.data);
