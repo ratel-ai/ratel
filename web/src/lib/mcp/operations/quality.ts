@@ -433,7 +433,7 @@ export function qualityOperations(deps: QualityOperationDeps = defaultQualityDep
             content,
             evidence.headline.tier === null
               ? "No search here has a known right tool yet. Start an analysis with run_quality_analysis to judge them."
-              : "list_description_rewrites shows the rewrites drafted for these tools; test_retrieval reproduces one search; get_selection opens one by selectionId.",
+              : "list_description_rewrites shows the rewrites drafted for these tools; get_selection opens one search by selectionId.",
           ),
         };
       },

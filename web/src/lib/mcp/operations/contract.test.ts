@@ -153,7 +153,6 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_job_status", false],
   ["get_improvement_signals", false],
   ["list_search_queries_for_skill", false],
-  ["test_retrieval", false],
   ["create_skill", true],
   ["update_skill", true],
   ["publish_skill", true],

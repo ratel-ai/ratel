@@ -89,6 +89,7 @@ export async function loadTopicInputs(
     .where(
       and(
         inWindow,
+        eq(traceTurnSteps.projectId, projectId),
         eq(traceTurnSteps.kind, "invoke"),
         eq(traceTurnSteps.targetType, "tool"),
         isNotNull(traceTurnSteps.targetId),
@@ -103,7 +104,7 @@ export async function loadTopicInputs(
     })
     .from(traceTurnTopics)
     .innerJoin(traceTurns, eq(traceTurns.id, traceTurnTopics.turnId))
-    .where(and(inWindow, isNotNull(traceTurns.workflowId)))
+    .where(and(inWindow, eq(traceTurns.projectId, projectId), isNotNull(traceTurns.workflowId)))
     .groupBy(traceTurnTopics.topicId, traceTurns.workflowId);
   return topicInputs({ topics, turns, tools, tasks });
 }

@@ -3,6 +3,7 @@ import {
   embeddingEndpoint,
   OPENAI_EMBEDDINGS_BASE_URL as OPENAI_EMBEDDINGS_URL,
 } from "@/lib/adapters/oss/embedding-provider";
+import { bedrockBackendNamed } from "@/lib/platform/anthropic-backend";
 import { ModelNotEnabledError } from "@/lib/platform/anthropic-errors";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { type DecisionEngineName, resolveDecisionEngine } from "@/lib/readings/decisions/engine";
@@ -133,10 +134,11 @@ function whyNoTextVendor(config: Config, environment: string): string {
   if (!vendor) return notAVendor("MODEL_PROVIDER", named ?? "", TEXT_NAMES, TEXT_HINTS);
   switch (vendor.name) {
     case "claude": {
-      if (anthropic.backend !== undefined && anthropic.backend !== "bedrock")
-        return `ANTHROPIC_BACKEND=${anthropic.backend} is not a backend: the one there is is bedrock. Unset it for the Anthropic API.`;
-      if (anthropic.backend === "bedrock")
-        return "AWS_BEARER_TOKEN_BEDROCK is set, which ANTHROPIC_BACKEND=bedrock does not use: it signs with the AWS role. Remove it, or use MODEL_PROVIDER=bedrock, which takes it.";
+      const bedrock = bedrockBackendNamed(anthropic.backend);
+      if (anthropic.backend !== undefined && !bedrock)
+        return `ANTHROPIC_BACKEND=${anthropic.backend} is not a backend: the ones there are are bedrock (EU) and bedrock-us. Unset it for the Anthropic API.`;
+      if (bedrock)
+        return `AWS_BEARER_TOKEN_BEDROCK is set, which ANTHROPIC_BACKEND=${bedrock} does not use: it signs with the AWS role. Remove it, or use MODEL_PROVIDER=bedrock, which takes it.`;
       return named === undefined
         ? "No text model: set MODEL_PROVIDER to a vendor, or ANTHROPIC_API_KEY for Claude."
         : "claude needs ANTHROPIC_API_KEY.";
@@ -176,9 +178,9 @@ function whyNoTextVendor(config: Config, environment: string): string {
 }
 
 function claudeWhere(config: Config): string {
-  return config.anthropic.backend === "bedrock"
-    ? "Bedrock, EU profiles (ANTHROPIC_BACKEND=bedrock)"
-    : "Anthropic API";
+  const bedrock = bedrockBackendNamed(config.anthropic.backend);
+  if (bedrock === "bedrock-us") return "Bedrock, US profiles (ANTHROPIC_BACKEND=bedrock-us)";
+  return bedrock ? "Bedrock, EU profiles (ANTHROPIC_BACKEND=bedrock)" : "Anthropic API";
 }
 
 function textWhere(vendor: ResolvedVendor, config: Config): string | undefined {
@@ -201,7 +203,7 @@ function noGeography(vendor: ResolvedVendor, model: string): string {
 }
 
 function textVendorLabel(vendor: ResolvedVendor, config: Config): string {
-  if (vendor.name === "claude" && config.anthropic.backend === "bedrock")
+  if (vendor.name === "claude" && bedrockBackendNamed(config.anthropic.backend))
     return "Claude on Bedrock";
   return VENDORS[vendor.name].label;
 }
@@ -306,7 +308,7 @@ export function explainDecisionSetup(config: Config = getConfig()): KindSetup {
 
 /* - Embeddings -------------------------------------------------------------- */
 
-/** Where the Playground's embeddings come from. Never off: the local hash needs nothing. */
+/** Where the embeddings come from. Never off: the local hash needs nothing. */
 export function explainEmbeddingSetup(config: Config = getConfig()): KindSetup {
   const endpoint = embeddingEndpoint(config);
   const local = "Local hashing (no outbound call)";
@@ -424,7 +426,7 @@ function textHints(feature: string, config: Config, environment: string): Hints 
   const variable = isFeature(feature) ? featureVariable(feature) : "MODEL_FEATURE_<FEATURE>";
   const model = own ? variable : `MODEL or ${variable}`;
   if (!vendor || vendor.name === "claude") {
-    const bedrock = config.anthropic.backend === "bedrock";
+    const bedrock = bedrockBackendNamed(config.anthropic.backend) !== null;
     return bedrock
       ? {
           label: "Bedrock",

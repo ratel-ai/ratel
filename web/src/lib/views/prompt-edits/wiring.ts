@@ -1,4 +1,7 @@
+import { getConfig } from "@/config";
 import { getDb } from "@/lib/platform/db/client";
+import { deploymentEnvironment } from "@/lib/platform/environment";
+import type { ProviderChoice } from "@/lib/platform/provider-routing";
 import { DAILY_ORG_BUDGET_USD } from "@/lib/views/eval-gate/models";
 import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 import { createFixShipment } from "@/lib/views/fixes/loop-queries";
@@ -12,11 +15,15 @@ import type { ProposePayload } from "./queue";
 
 /** The prompt edits wired to the database, ClickHouse, the model kit and GitHub (RTL-2303). */
 
-export function liveProposeDeps(payload: ProposePayload): ProposeDeps {
+/** `providers`: the project's organization's (ADR-0034). */
+export function liveProposeDeps(
+  payload: ProposePayload,
+  providers: ProviderChoice = {},
+): ProposeDeps {
   return {
     db: getDb(),
     runs: clickHouseFailedRuns(),
-    model: promptDraftModelFromEnv(),
+    model: promptDraftModelFromEnv(getConfig(), deploymentEnvironment(), providers.claude),
     now: () => new Date(),
     dailyBudgetUsd: DAILY_ORG_BUDGET_USD,
     actor: payload.requestedBy ?? "ratel",

@@ -327,7 +327,7 @@ export function experimentOperations(
       domain: "observability",
       title: "Selection inspector",
       description:
-        "One shadow-tested search in full: the query, both arms' rankings with scores, how far they agreed at k, each arm's outcome and duration, its trace id, and its lifecycle records. Take a selectionId from list_calibration_mismatches or get_quality; reproduce it with test_retrieval.",
+        "One shadow-tested search in full: the query, both arms' rankings with scores, how far they agreed at k, each arm's outcome and duration, its trace id, and its lifecycle records. Take a selectionId from list_calibration_mismatches or get_quality.",
       keywords: [
         "selection",
         "inspector",
@@ -415,7 +415,7 @@ export function experimentOperations(
           hint: contentHint(
             content,
             ranking
-              ? "Reproduce the query with test_retrieval to test a description change against it."
+              ? "list_description_rewrites shows the rewrites drafted for the tools this query missed."
               : "No comparison was recorded for this selection (the shadow was skipped or dropped); the lifecycle records say why.",
           ),
         };

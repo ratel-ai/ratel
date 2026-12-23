@@ -1,6 +1,7 @@
 import { type Config, getConfig } from "@/config";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { recordModelCall } from "@/lib/platform/model-call";
+import type { AnthropicBackend } from "@/lib/readings/anthropic/client";
 import { models, providerFor } from "@/lib/readings/models";
 import { mockModelsEnabled } from "@/lib/views/eval-gate/models";
 import type { PromptDraftModel } from "./ports";
@@ -46,12 +47,14 @@ export const PROMPT_EDIT_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+/** `claude`: the Claude backend of the project's organization (ADR-0034); undefined, the deployment's. */
 export function promptDraftModelFromEnv(
   config: Config = getConfig(),
   environment: string = deploymentEnvironment(),
+  claude?: AnthropicBackend | null,
 ): PromptDraftModel | null {
   if (mockModelsEnabled(config, environment)) return standInModel();
-  const text = models.text(PROMPT_EDIT_FEATURE, { config, environment });
+  const text = models.text(PROMPT_EDIT_FEATURE, { config, environment, claude });
   if (!text) return null;
   return {
     model: text.model,

@@ -1,7 +1,6 @@
 import { eeComposition as seamEe } from "#ee-composition";
 import { getConfig } from "@/config";
 import { ossAnalysisFilter } from "@/lib/adapters/oss/analysis-filter";
-import { ossEmbeddingProvider } from "@/lib/adapters/oss/embedding-provider";
 import { ossEntitlements } from "@/lib/adapters/oss/entitlements";
 import { ossRegistry } from "@/lib/adapters/oss/registry";
 import { ossSession } from "@/lib/adapters/oss/session";
@@ -129,7 +128,6 @@ const OSS_PORTS: CompositionPorts = {
   session: ossSession,
   entitlements: ossEntitlements,
   telemetry: ossTelemetry,
-  embeddingProvider: ossEmbeddingProvider,
   registry: ossRegistry,
 };
 

@@ -74,7 +74,6 @@ export function DescriptionsView({
         pending={data.pending}
         applied={data.applied}
         overridesAdopted={data.overridesAdopted}
-        experimentName={data.experimentName}
         toolCard={data.tool}
         windowPhrase={windowPhrase}
         now={now.toISOString()}

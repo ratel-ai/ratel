@@ -14,7 +14,6 @@ import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { DISAGREEMENT_LABEL, type DisagreementRow } from "@/lib/views/quality/experiments";
 import { percent } from "@/lib/views/quality/model";
 import { diffRows, RankingList } from "./RankingList";
-import { TestSearch } from "./TestSearch";
 
 /**
  * The open experiment's searches where the two variants disagreed. A row
@@ -159,7 +158,6 @@ export function DisagreementDetail({
         />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <TestSearch projectId={projectId} test={row.test} />
         {row.traceHref ? (
           <Link href={row.traceHref} className={buttonVariants({ variant: "ghost", size: "sm" })}>
             <SquareArrowOutUpRight aria-hidden className="size-3.5" />

@@ -48,6 +48,23 @@ const positive = z.number().finite().positive();
 const positiveCount = positive.transform(Math.floor);
 /** A share in (0, 1]. */
 const share = positive.max(1);
+/** `vendor=share` pairs, comma-separated (`levanto=0.6,openai=0.8`): a share in (0, 1] per name. */
+const vendorShares = z.string().transform((value, ctx) => {
+  const pairs: Record<string, number> = {};
+  for (const part of value.split(",")) {
+    const match = /^\s*([a-z][a-z0-9_-]*)\s*=\s*([0-9.]+)\s*$/i.exec(part);
+    const amount = match ? Number(match[2]) : Number.NaN;
+    if (!match || !(amount > 0 && amount <= 1)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `expected vendor=share pairs with a share in (0, 1], such as levanto=0.6; got "${part.trim()}"`,
+      });
+      return z.NEVER;
+    }
+    pairs[match[1].toLowerCase()] = amount;
+  }
+  return pairs;
+});
 /** A ratio in [0, 1]. */
 const unit = z.number().min(0).max(1);
 const nonNegative = z.number().finite().min(0);
@@ -589,7 +606,7 @@ export const CONFIG_SCHEMA = schema({
     bedrockBearerToken: optional("AWS_BEARER_TOKEN_BEDROCK", headerKey, { sensitive: true }),
   },
   openai: {
-    /** The OpenAI key: the decision model and the Playground's embeddings, unless another vendor is named. */
+    /** The OpenAI key: the decision model and the embeddings, unless another vendor is named. */
     apiKey: optional("OPENAI_API_KEY", headerKey, { sensitive: true }),
     /** Another address for OpenAI's API, used with `apiKey`. */
     baseUrl: optional("OPENAI_BASE_URL", configured),
@@ -652,10 +669,15 @@ export const CONFIG_SCHEMA = schema({
     apiKey: optional("DECISION_API_KEY", headerKey, { sensitive: true }),
     /** Another of the vendor's models; required for `custom`. */
     model: optional("DECISION_MODEL", configured),
-    /** Below it the judge abstains; unset, the vendor's. */
+    /** Below it the configured vendor's judge abstains; unset, the vendor's. */
     minConfidence: optional("DECISION_MIN_CONFIDENCE", share),
+    /**
+     * Each vendor's threshold, whichever vendor serves the call (`levanto=0.6,openai=0.8`): ahead of
+     * `minConfidence`, which counts for the configured vendor only.
+     */
+    minConfidenceByVendor: optional("DECISION_MIN_CONFIDENCE_BY_VENDOR", vendorShares),
   },
-  /** The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash. */
+  /** The embeddings (checked in Settings › Models); unset, OpenAI as `openai` says, else the local hash. */
   embeddings: {
     /**
      * Any server that speaks `/embeddings`: an http or https address. The OpenAI key is never sent
