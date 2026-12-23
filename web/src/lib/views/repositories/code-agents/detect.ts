@@ -355,7 +355,7 @@ function labelOf(candidate: Candidate): string {
 }
 
 /** A short, secret-free sentence of a failure, for the job's result and the console. */
-function failure(what: string, error: unknown): string {
+export function failure(what: string, error: unknown): string {
   return `${what}: ${reasonOf(error)}`;
 }
 

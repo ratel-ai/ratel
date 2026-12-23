@@ -105,7 +105,8 @@ export function sourceDigester(files: readonly TreeFile[]): {
         return;
       }
       const project = placeOf(path);
-      if (!project) return;
+      // A file with a NUL is no source, and Postgres stores none.
+      if (!project || text.includes("\0")) return;
       const { language, folder } = project;
       const imports = localImports({ path, source: text, folder, language }, tree);
       digests.set(path, digestSource(path, text, language, imports));

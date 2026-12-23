@@ -237,6 +237,63 @@ export async function chAgentKeys(
   return rows.map((row) => row.agentKey);
 }
 
+/** The traces with a span of an MCP server since `since`: a filter on the sorting key, no `FINAL`. */
+function providedTraces(projectId: string, since: Date): ChSql {
+  return ch`SELECT trace_id FROM spans
+    WHERE project_id = ${projectId} AND mcp_server IS NOT NULL AND started_at >= ${since}`;
+}
+
+/**
+ * The MCP servers of the traces that report their own calls (role `provided`) since `since`, most
+ * calls first, with the tools they answered: the names without a `<server>__` prefix.
+ */
+export function chProvidedServers(
+  client: ClickHouseClient,
+  projectId: string,
+  since: Date,
+  limits: { servers: number; tools: number },
+): Promise<{ serverKey: string; tools: string[] }[]> {
+  return chRows(
+    client,
+    ch`SELECT serverKey,
+        arraySort(groupUniqArrayIf(${raw(String(limits.tools))})(tool, tool != '')) AS tools
+      FROM (
+        SELECT assumeNotNull(mcp_server) AS serverKey,
+          trimBoth(multiIf(mapContains(attributes, 'gen_ai.tool.name'), attributes['gen_ai.tool.name'],
+            match(name, '^tools/call '), substringUTF8(name, 12), '')) AS called,
+          multiIf(
+            startsWith(called, concat('mcp__', serverKey, '__')), substringUTF8(called, lengthUTF8(serverKey) + 8),
+            startsWith(called, concat(serverKey, '__')), substringUTF8(called, lengthUTF8(serverKey) + 3),
+            called) AS tool
+        FROM spans FINAL
+        WHERE project_id = ${projectId} AND mcp_server IS NOT NULL AND mcp_role = 'provided'
+          AND started_at >= ${since} AND trace_id IN (${providedTraces(projectId, since)})
+      )
+      GROUP BY serverKey
+      ORDER BY count() DESC, serverKey
+      LIMIT ${raw(String(limits.servers))}`,
+  );
+}
+
+/** The keys of {@link chProvidedServers} alone, most calls first: it reads no attributes. */
+export async function chProvidedServerKeys(
+  client: ClickHouseClient,
+  projectId: string,
+  since: Date,
+  limit: number,
+): Promise<string[]> {
+  const rows = await chRows<{ serverKey: string }>(
+    client,
+    ch`SELECT assumeNotNull(mcp_server) AS serverKey FROM spans FINAL
+      WHERE project_id = ${projectId} AND mcp_server IS NOT NULL AND mcp_role = 'provided'
+        AND started_at >= ${since} AND trace_id IN (${providedTraces(projectId, since)})
+      GROUP BY serverKey
+      ORDER BY count() DESC, serverKey
+      LIMIT ${raw(String(limit))}`,
+  );
+  return rows.map((row) => row.serverKey);
+}
+
 /** The number of traces of an agent key since `since`. */
 export async function chAgentTraceCount(
   client: ClickHouseClient,

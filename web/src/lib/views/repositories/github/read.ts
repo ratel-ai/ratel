@@ -34,28 +34,33 @@ export const MAX_TARBALL_BYTES = 150 * 1024 * 1024;
 
 /**
  * Reads a linked repository at a commit, as the App's installation on it. The commit must be a
- * full sha: a branch moves, and a reading must name exactly what it read.
+ * full sha: a branch moves, and a reading must name exactly what it read. With `oneDownload` every
+ * `readFiles` of the snapshot searches the same tarball, which stays in memory with the snapshot.
  */
 export async function readRepositoryAt(
   link: ReadableLink,
   sha: string,
   app: GitHubApp | null = configuredGitHubApp(),
+  options: { oneDownload?: boolean } = {},
 ): Promise<RepositorySnapshot> {
   if (!FULL_SHA.test(sha)) throw new Error(`Not a full commit sha: ${sha}`);
   if (!app) throw new GitHubAppNotConfiguredError();
   if (link.installationId === null) throw new RepositoryNotInstalledError(link.fullName);
   const repository = { installationId: link.installationId, fullName: link.fullName };
   const tree = await app.readTree(repository, sha);
+  const download = () => app.downloadTarball(repository, sha, { maxBytes: MAX_TARBALL_BYTES });
+  let kept: Promise<Uint8Array> | undefined;
+  const tarball = () => {
+    if (!options.oneDownload) return download();
+    kept ??= download();
+    return kept;
+  };
   return {
     fullName: link.fullName,
     sha,
     tree: [...tree.entries].sort((a, b) => a.path.localeCompare(b.path)),
     truncated: tree.truncated,
     readFile: (path) => app.readFile(repository, sha, path),
-    readFiles: async (read) =>
-      readTarballFiles(
-        await app.downloadTarball(repository, sha, { maxBytes: MAX_TARBALL_BYTES }),
-        read,
-      ),
+    readFiles: async (read) => readTarballFiles(await tarball(), read),
   };
 }
