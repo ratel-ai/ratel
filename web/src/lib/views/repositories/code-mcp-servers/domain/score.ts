@@ -7,7 +7,8 @@ import { stem } from "../../links/signals";
  * signals: the tools of the traces that the code names (up to {@link TOOLS}), the server's name
  * ({@link NAME}), and its package, folder or repository name ({@link PACKAGE}). The key of a
  * provided server is the `service.name` of its deployment, so the last two compare names that
- * people choose: together they stay under {@link LINK_THRESHOLD}, and no pair links without tools.
+ * people choose: together they stay under {@link LINK_THRESHOLD}, and no pair links on them. A pair
+ * with few matching tools stays under it too: `search` and `fetch` are in many servers.
  *
  * The code can hide tools (a registry, an API's schema), so a traced tool that the code does not
  * name only leaves its share out: it is never a conflict. Pairs are taken best first, one to one.
@@ -64,6 +65,10 @@ const NAME = 0.4;
 const PACKAGE = 0.15;
 /** From this many matching tools the share counts in full: `search` and `fetch` are in many servers. */
 const FULL_SHARE_TOOLS = 4;
+/** Two matching tools need the server's name too, and one is no evidence. */
+const FEW_TOOLS = 2;
+/** The most a pair with too few tools scores: under {@link LINK_THRESHOLD}. */
+const WEAK_SCORE = 0.55;
 /** This many matching tools are strong evidence at any share: the code can hide the rest. */
 const MANY_TOOLS = 10;
 const MANY_TOOLS_STRENGTH = 0.8;
@@ -152,14 +157,17 @@ function scorePair(server: ServerProfile, key: ServerKeyProfile): Pair {
       text: `its code names ${matched} of the ${traced.length} ${traced.length === 1 ? "tool" : "tools"} in the traces`,
     });
   }
-  if (server.name !== null && sameName(server.name, key.serverKey)) {
+  const named = server.name !== null && sameName(server.name, key.serverKey);
+  if (named) {
     reasons.push({ signal: "name", weight: NAME, text: `same name (${server.name})` });
   }
-  const named = namedAfter(server, key.serverKey);
-  if (named) {
-    reasons.push({ signal: "package", weight: PACKAGE, text: `${key.serverKey} is ${named}` });
+  const place = namedAfter(server, key.serverKey);
+  if (place) {
+    reasons.push({ signal: "package", weight: PACKAGE, text: `${key.serverKey} is ${place}` });
   }
-  const total = reasons.reduce((sum, reason) => sum + reason.weight, 0);
+  const sum = reasons.reduce((total, reason) => total + reason.weight, 0);
+  const enough = matched > FEW_TOOLS || (matched === FEW_TOOLS && named);
+  const total = enough ? sum : Math.min(sum, WEAK_SCORE);
   const strongest = reasons.reduce<ServerLinkReason | null>(
     (best, reason) => (reason.weight > (best?.weight ?? 0) ? reason : best),
     null,
@@ -187,7 +195,6 @@ function namedAfter(server: ServerProfile, serverKey: string): string | null {
 }
 
 function sameName(name: string, serverKey: string): boolean {
-  if (name.trim().toLowerCase() === serverKey.trim().toLowerCase()) return true;
   const key = serverStem(serverKey);
   return key !== "" && serverStem(name) === key;
 }
@@ -219,7 +226,11 @@ function whyUnlinked(
     return { kind: "no-keys", text, candidates };
   }
   const best = pairs.find((pair) => pair.serverId === serverId && pair.score > 0);
-  if (!best) return { kind: "weak", text: "No MCP server of the traces matches it", candidates };
+  if (!best) {
+    const byHand =
+      takenCount > 0 ? `; ${takenCount} ${takenCount === 1 ? "is" : "are"} linked by hand` : "";
+    return { kind: "weak", text: `No MCP server of the traces matches it${byHand}`, candidates };
+  }
   if (best.score >= LINK_THRESHOLD) {
     const owner = usedKeys.get(best.serverKey);
     const text = owner

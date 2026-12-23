@@ -1,5 +1,5 @@
 {
-  "id": "d87a457c-4a42-4dad-b0d3-fe38d81a8e92",
+  "id": "a68246cd-22b3-4e2a-8216-a8939e3bcc22",
   "prevId": "e8079596-d986-47bc-b07e-eff7543d90f3",
   "version": "7",
   "dialect": "postgresql",
@@ -22985,10 +22985,10 @@
         },
         "tools": {
           "name": "tools",
-          "type": "jsonb",
+          "type": "text[]",
           "primaryKey": false,
           "notNull": true,
-          "default": "'[]'::jsonb"
+          "default": "'{}'"
         },
         "possible_tools": {
           "name": "possible_tools",

@@ -129,8 +129,7 @@ function ServerFacts({ server }: { server: CodeMcpServerView }) {
 
 function toolsLine({ tools, moreTools }: CodeMcpServerView): string {
   if (tools.length === 0) return "Not shown in the code";
-  const names = tools.map((tool) => tool.name).join(", ");
-  return `${plural(tools.length, "tool")}${moreTools ? ", and more that its files do not name" : ""}: ${names}`;
+  return `${plural(tools.length, "tool")}${moreTools ? ", and more that its files do not name" : ""}: ${tools.join(", ")}`;
 }
 
 function CorrectLink({

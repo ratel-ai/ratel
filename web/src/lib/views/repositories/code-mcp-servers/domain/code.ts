@@ -1,10 +1,18 @@
-import { scan } from "../../code-agents/domain/key-anchors";
-
 /**
- * A source file as the rules of the MCP servers read it (no I/O): its code with comments left out
- * and strings blanked, each string by where it starts, and the bracket groups with their named
- * parts. A rule matches the code, so a server in a comment or in a string is never one.
+ * A source file as the rules of the MCP servers read it (no I/O): its code with comments left out,
+ * strings and regular expressions blanked and each run of spaces cut to one, then each string by
+ * where it starts, and the bracket groups with their named parts. A rule matches the code, so a
+ * server in a comment or in a string is never one.
+ *
+ * It runs in the worker on code that nobody checked, so every step is linear in the file: one pass
+ * reads the characters, one the brackets, and no rule may look further than {@link REACH}.
+ * The agents have a reader of their own (`key-anchors.ts`): a change here changes no agent.
  */
+
+/** How far a rule looks around the place it matched. */
+export const REACH = 2_000;
+/** A longer word is generated code: it is cut, so that no rule reads it again and again. */
+const MAX_WORD = 200;
 
 /** A `{…}`, `(…)` or `[…]` group with its named parts at its own depth. */
 export type Group = {
@@ -22,34 +30,30 @@ export type Code = {
   skeleton: string;
   /** The group that opens at an offset. */
   groups: ReadonlyMap<number, Group>;
+  /** Where each string starts. */
+  strings: ReadonlyMap<number, string>;
   /** The whole string that starts at an offset; null for no string, or one with `${…}` in it. */
   stringAt(at: number): string | null;
-  /** The first string at or after an offset, with where it starts. */
-  nextString(from: number): { start: number; content: string } | null;
 };
 
-const PROPERTY = /\s*(?:async\s+)?(?:(["'])\s?\1|([A-Za-z_$][\w$]*))\s*(:|\(|,|\}|$)/y;
-const KEYWORD = /\s*([A-Za-z_]\w*)\s*=(?!=)\s*/y;
-const CLOSES: Readonly<Record<string, string>> = { "}": "{", ")": "(", "]": "[" };
+type Lexed = { skeleton: string; strings: Map<number, string> };
+
+const PROPERTY = /\s?(?:async )?(?:(["'])\s?\1|([A-Za-z_$][\w$]*)) ?(:|\(|,|\}|$)/y;
+const KEYWORD = /\s?([A-Za-z_]\w*) ?=(?!=) ?/y;
+const CLOSES: Readonly<Record<string, "{" | "(" | "[">> = { "}": "{", ")": "(", "]": "[" };
 
 export function readCode(path: string, text: string): Code {
   const python = path.endsWith(".py");
-  const { skeleton, strings } = scan(path, text);
-  const byStart = new Map(strings.map((string) => [string.start, string.content]));
-  const stringAt = (at: number) => {
-    const content = byStart.get(at);
-    if (content === undefined) return null;
-    if (skeleton[at] === "`" && content.includes("${")) return null;
-    return content;
-  };
+  const { skeleton, strings } = python ? lexPython(text) : lexTypeScript(text);
   return {
     python,
     skeleton,
-    groups: groupsOf(skeleton, python, (at) => byStart.get(at) ?? null),
-    stringAt,
-    nextString(from) {
-      const next = strings.find((string) => string.start >= from);
-      return next ? { start: next.start, content: next.content } : null;
+    groups: groupsOf(skeleton, python, strings),
+    strings,
+    stringAt(at) {
+      const content = strings.get(at);
+      if (content === undefined) return null;
+      return skeleton[at] === "`" && content.includes("${") ? null : content;
     },
   };
 }
@@ -57,17 +61,204 @@ export function readCode(path: string, text: string): Code {
 /** The offset of the first character at or after `at` that is no space. */
 export function skipSpace(skeleton: string, at: number): number {
   let i = at;
-  while (i < skeleton.length && /\s/.test(skeleton[i])) i++;
+  while (i < skeleton.length && isSpace(skeleton[i])) i++;
   return i;
 }
+
+/** The name (`server`, `self.mcp`) that ends just before `at`, and where it starts; "" for none. */
+export function nameBefore(skeleton: string, at: number): { name: string; start: number } {
+  let end = at;
+  while (end > 0 && isSpace(skeleton[end - 1])) end--;
+  let start = end;
+  while (start > 0 && end - start < MAX_WORD && /[\w$.]/.test(skeleton[start - 1])) start--;
+  return { name: skeleton.slice(start, end), start };
+}
+
+// — Characters ———————————————————————————————————————————————————————————————————
+
+/** Collects the skeleton: one space for a run of spaces, one line break for a run that has one. */
+function skeletonBuilder(): Lexed & {
+  code(char: string): void;
+  string(quote: string, content: string): void;
+  /** The last character that is no space. */
+  last(): string;
+  /** The word that ends the skeleton, spaces after it left out. */
+  lastWord(): string;
+  end(): Lexed;
+} {
+  const parts: string[] = [];
+  const strings = new Map<number, string>();
+  let length = 0;
+  let space: "" | " " | "\n" = "";
+  let word = "";
+  let last = "";
+  const push = (text: string) => {
+    parts.push(text);
+    length += text.length;
+  };
+  const flush = () => {
+    if (space && length > 0) push(space);
+    space = "";
+  };
+  return {
+    skeleton: "",
+    strings,
+    code(char) {
+      if (isSpace(char)) {
+        if (char === "\n") space = "\n";
+        else space ||= " ";
+        return;
+      }
+      const wordChar = /[\w$]/.test(char);
+      if (space || !wordChar) word = "";
+      flush();
+      last = char;
+      if (wordChar) {
+        if (word.length >= MAX_WORD) return;
+        word += char;
+      }
+      push(char);
+    },
+    string(quote, content) {
+      flush();
+      strings.set(length, content);
+      push(content ? `${quote} ${quote}` : `${quote}${quote}`);
+      last = quote[0];
+      word = "";
+    },
+    last: () => last,
+    lastWord: () => word,
+    end: () => ({ skeleton: parts.join(""), strings }),
+  };
+}
+
+function lexPython(text: string): Lexed {
+  const out = skeletonBuilder();
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === "#") {
+      i = lineEnd(text, i) - 1;
+    } else if (char === '"' || char === "'") {
+      const quote = text.startsWith(char.repeat(3), i) ? char.repeat(3) : char;
+      const end = stringEnd(text, i + quote.length, quote);
+      out.string(quote, text.slice(i + quote.length, end));
+      i = text.startsWith(quote, end) ? end + quote.length - 1 : end - 1;
+    } else out.code(char);
+  }
+  return out.end();
+}
+
+function lexTypeScript(text: string): Lexed {
+  const out = skeletonBuilder();
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"' || char === "'") {
+      const end = stringEnd(text, i + 1, char);
+      out.string(char, text.slice(i + 1, end));
+      i = text[end] === char ? end : end - 1;
+    } else if (char === "`") {
+      const end = templateEnd(text, i + 1);
+      out.string(char, text.slice(i + 1, end));
+      i = end;
+    } else if (char === "/" && text[i + 1] === "/") {
+      i = lineEnd(text, i) - 1;
+    } else if (char === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 1;
+      out.code(" ");
+    } else if (char === "/" && opensRegex(out.last(), out.lastWord())) {
+      const end = regexEnd(text, i + 1);
+      // No end on the line: a division, or the slash of a JSX tag.
+      if (end < 0) out.code(char);
+      else {
+        out.string("/", "");
+        i = end;
+      }
+    } else out.code(char);
+  }
+  return out.end();
+}
+
+/** Where a string ends: at its quote, or, for a one-line string, at the end of the line. */
+function stringEnd(text: string, from: number, quote: string): number {
+  for (let i = from; i < text.length; i++) {
+    const char = text[i];
+    if (char === "\\") i++;
+    else if (char === "\n" && quote.length === 1) return i;
+    else if (char === quote[0] && text.startsWith(quote, i)) return i;
+  }
+  return text.length;
+}
+
+/** Where a template ends: `${…}` can hold strings and more templates. */
+function templateEnd(text: string, from: number): number {
+  /** What is open, innermost last: a template, or the braces of a `${…}`. */
+  const open: ("`" | "{")[] = ["`"];
+  for (let i = from; i < text.length; i++) {
+    const char = text[i];
+    if (char === "\\") i++;
+    else if (open.at(-1) === "`") {
+      if (char === "`") {
+        open.pop();
+        if (open.length === 0) return i;
+      } else if (char === "$" && text[i + 1] === "{") {
+        open.push("{");
+        i++;
+      }
+    } else if (char === "`") open.push("`");
+    else if (char === "{") open.push("{");
+    else if (char === "}") open.pop();
+    else if (char === '"' || char === "'") {
+      const end = stringEnd(text, i + 1, char);
+      i = text[end] === char ? end : end - 1;
+    }
+  }
+  return text.length;
+}
+
+/** The words after which a slash opens a regular expression. */
+const BEFORE_REGEX = new Set(["return", "typeof", "case", "in", "of", "do", "else", "void"]);
+
+/** Whether a slash after this code opens a regular expression, and does not divide or close a tag. */
+function opensRegex(last: string, word: string): boolean {
+  return last === "" || "(,=:[!&|?{;+-*%~^>".includes(last) || BEFORE_REGEX.has(word);
+}
+
+/** Where a regular expression ends, or -1 when its line has no end for it. */
+function regexEnd(text: string, from: number): number {
+  let inClass = false;
+  // Real ones are short; the limit keeps a line of slashes linear.
+  const limit = Math.min(text.length, from + 500);
+  for (let i = from; i < limit; i++) {
+    const char = text[i];
+    if (char === "\n") return -1;
+    if (char === "\\") i++;
+    else if (char === "[") inClass = true;
+    else if (char === "]") inClass = false;
+    else if (char === "/" && !inClass) return i;
+  }
+  return -1;
+}
+
+function lineEnd(text: string, from: number): number {
+  const end = text.indexOf("\n", from);
+  return end < 0 ? text.length : end;
+}
+
+function isSpace(char: string): boolean {
+  return char === " " || char === "\n" || char === "\t" || char === "\r" || char === "\u00a0";
+}
+
+// — Brackets ————————————————————————————————————————————————————————————————————
 
 function groupsOf(
   skeleton: string,
   python: boolean,
-  content: (at: number) => string | null,
+  strings: ReadonlyMap<number, string>,
 ): Map<number, Group> {
   const groups = new Map<number, Group>();
   const stack: Group[] = [];
+  const depth = { "{": 0, "(": 0, "[": 0 };
   const startPart = (group: Group, from: number) => {
     const at = skipSpace(skeleton, from);
     if (CLOSES[skeleton[at]] !== undefined || at >= skeleton.length) return;
@@ -75,11 +266,10 @@ function groupsOf(
     if (group.kind === "{") {
       PROPERTY.lastIndex = from;
       const match = PROPERTY.exec(skeleton);
-      const key = match ? (match[2] ?? content(at)) : null;
+      const key = match ? (match[2] ?? strings.get(at)) : null;
       if (!match || !key) return;
-      const colon = match[3] === ":";
       // A shorthand (`description,`) and a method (`execute(…)`) name themselves.
-      group.entries.set(key, colon ? skipSpace(skeleton, PROPERTY.lastIndex) : at);
+      group.entries.set(key, match[3] === ":" ? skipSpace(skeleton, PROPERTY.lastIndex) : at);
     } else if (group.kind === "(" && python) {
       KEYWORD.lastIndex = from;
       const match = KEYWORD.exec(skeleton);
@@ -91,15 +281,19 @@ function groupsOf(
     if (char === "{" || char === "(" || char === "[") {
       const group: Group = { open: i, close: -1, kind: char, entries: new Map(), parts: [] };
       stack.push(group);
+      depth[char]++;
       startPart(group, i + 1);
     } else if (CLOSES[char] !== undefined) {
-      // An unbalanced bracket (inside a regular expression) closes the nearest group of its kind.
-      const at = stack.findLastIndex((group) => group.kind === CLOSES[char]);
-      if (at < 0) continue;
-      const group = stack[at];
-      stack.length = at;
-      group.close = i;
-      groups.set(group.open, group);
+      const kind = CLOSES[char];
+      // An unbalanced bracket closes the nearest group of its kind, and drops those inside it.
+      if (depth[kind] === 0) continue;
+      for (let group = stack.pop(); group; group = stack.pop()) {
+        depth[group.kind]--;
+        if (group.kind !== kind) continue;
+        group.close = i;
+        groups.set(group.open, group);
+        break;
+      }
     } else if (char === ",") {
       const group = stack.at(-1);
       if (group) startPart(group, i + 1);

@@ -20,7 +20,7 @@ const found = (entryPoint: string, over: Partial<DetectedServer> = {}): Detected
   packageName: null,
   framework: "mcp-sdk",
   transports: [],
-  tools: ["a", "b"].map((name) => ({ name, description: null })),
+  tools: ["a", "b"],
   possibleTools: [],
   dynamicTools: false,
   dockerfilePath: null,
@@ -54,7 +54,7 @@ test("a moved server keeps its row by its name, or by its tools when the code co
 test("a server that is not surely the moved one is new, and the old one is missing", () => {
   const other = found("apps/mcp/src/other.ts", {
     name: null,
-    tools: [{ name: "z", description: null }],
+    tools: ["z"],
   });
   assert.deepEqual(plan([stored("1")], [other]), {
     save: [[null, other.entryPoint]],

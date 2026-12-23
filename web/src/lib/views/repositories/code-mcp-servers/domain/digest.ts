@@ -1,8 +1,10 @@
+import { getLogger } from "@/lib/platform/logger";
+import { cutText } from "@/lib/platform/storable";
 import { ownerOf, projectsOf, type TreeFile } from "../../code-agents/domain/candidates";
 import type { Language } from "../../code-agents/domain/frameworks";
 import { localImports } from "../../code-agents/domain/imports";
 import { basename, isFixturePath, isSecretPath } from "../../code-agents/domain/paths";
-import { type Code, type Group, readCode, skipSpace } from "./code";
+import { type Code, type Group, nameBefore, REACH, readCode, skipSpace } from "./code";
 import {
   isServerModule,
   SERVER_RULES,
@@ -17,12 +19,11 @@ import {
  * search over every source of a repository keeps no source in memory.
  */
 
-export type ServerTool = { name: string; description: string | null };
+/** A name as the code writes it: the text, the imported constant that holds it, or null: computed. */
+type NameRef = { text: string } | { imported: string } | null;
 
-/** A name as the code writes it: the text, or the constant that holds it. */
-type NameRef = { text: string } | { constant: string } | null;
-
-export type Registration = { name: NameRef; description: string | null; receiver: string | null };
+/** A tool that a file registers on a server (`receiver`). */
+export type Registration = { name: NameRef; receiver: string | null };
 
 export type FileDigest = {
   path: string;
@@ -36,15 +37,14 @@ export type FileDigest = {
     /** Its tools come from code that this file does not show (a low-level server, an API's schema). */
     dynamic: boolean;
   } | null;
-  /** The tools it registers on a server; a name of null is one that the code computes. */
   registered: Registration[];
-  /** Objects that look like a tool: a name, a description, and a schema or a handler. */
-  defined: { name: NameRef; description: string | null }[];
+  /** The names of objects that look like a tool: a name, a description, and a schema or a handler. */
+  defined: NameRef[];
   transports: Transport[];
   /** The files of the repository it imports. */
   imports: string[];
   /** The short string constants it declares, by name. */
-  constants: ReadonlyMap<string, string>;
+  constants: Record<string, string>;
 };
 
 /** What a search over the sources found: a digest per file, and the name of each project. */
@@ -54,11 +54,12 @@ export type SourceDigests = {
   packageNames: ReadonlyMap<string, string>;
 };
 
-/** A tool name of a definition: one word, as MCP names a tool. */
-const TOOL_NAME = /^[A-Za-z][\w./-]{0,127}$/;
-/** The words that can say something about a server: a file with none of them is not parsed. */
+/** A tool name, as MCP allows one: any other text is not the name of a tool. */
+export const TOOL_NAME = /^[A-Za-z][\w./-]{0,127}$/;
+export const MAX_NAME = 200;
+/** The words that can say something about a server: a file with none of them has no server facts. */
 const WORTH_PARSING =
-  /McpServer|MCPServer|FastMCP|createMcpHandler|mcp\.server|modelcontextprotocol|registerTool|registerAppTool|addTool|add_tool|\.tool\b|\bTool\(|\bdescription\b|\btransport|streamable|_app\b/;
+  /McpServer|MCPServer|FastMCP|createMcpHandler|registerTool|registerAppTool|addTool|add_tool|\.tool\b|\bTool ?\(|\bdescription\b|[Tt]ransport|[Ss]treamable|stdio|_app\b/i;
 const NAME_KEYS = ["name", "id", "toolName"] as const;
 /** What a tool has beside its name and its description: an input schema or a handler. */
 const TOOL_PARTS = [
@@ -73,8 +74,7 @@ const TOOL_PARTS = [
   "run",
 ] as const;
 const MAX_CONSTANT = 128;
-const MAX_DESCRIPTION = 500;
-const PACKAGE_NAME = /^\s*name\s*=\s*["']([^"'\n]+)["']/m;
+const PACKAGE_NAME = /^[ \t]*name[ \t]*=[ \t]*["']([^"'\n]{1,200})["']/m;
 
 /** Reads the sources of a repository one by one, and keeps only their digests. */
 export function sourceDigester(files: readonly TreeFile[]): {
@@ -107,20 +107,27 @@ export function sourceDigester(files: readonly TreeFile[]): {
       const project = placeOf(path);
       // A file with a NUL is no source, and Postgres stores none.
       if (!project || text.includes("\0")) return;
-      const { language, folder } = project;
-      const imports = localImports({ path, source: text, folder, language }, tree);
-      digests.set(path, digestSource(path, text, language, imports));
+      try {
+        digests.set(path, digestSource(path, text, project, tree));
+      } catch (error) {
+        // One file that the rules cannot read must not hide the servers of the others.
+        getLogger("repositories/code-mcp-servers").warn({ path, err: error }, "source not read");
+      }
     },
     result: () => ({ files: digests, packageNames }),
   };
 }
 
-export function digestSource(
+function digestSource(
   path: string,
   text: string,
-  language: Language,
-  imports: string[] = [],
+  { language, folder }: { language: Language; folder: string },
+  tree: ReadonlySet<string>,
 ): FileDigest {
+  const code = readCode(path, text);
+  const bindings = bindingsOf(code);
+  // The shared rules of the imports read a source: they get one line for each import, no more.
+  const source = importLines(code, bindings);
   const digest: FileDigest = {
     path,
     language,
@@ -128,53 +135,125 @@ export function digestSource(
     registered: [],
     defined: [],
     transports: [],
-    imports,
-    constants: constantsOf(text, language),
+    imports: localImports({ path, source, folder, language }, tree),
+    constants: constantsOf(code),
   };
-  if (!WORTH_PARSING.test(text)) return digest;
-  const code = readCode(path, text);
-  const bindings = bindingsOf(code);
-  digest.server = serverOf(code, language, bindings);
-  const holdsTools =
-    digest.server !== null || bindings.some((binding) => isServerModule(language, binding.module));
-  digest.registered = code.python
-    ? pythonRegistrations(code)
-    : typescriptRegistrations(code, holdsTools);
-  digest.defined = code.python ? pythonDefinitions(code) : typescriptDefinitions(code);
-  digest.transports = transportsOf(code.skeleton, transportOptions(code));
-  return digest;
+  const importsServer = bindings.some((binding) => isServerModule(language, binding.module));
+  if (importsServer || WORTH_PARSING.test(code.skeleton)) {
+    const names = nameReader(code, bindings, digest.constants);
+    digest.server = serverOf(code, language, bindings, names);
+    digest.registered = code.python
+      ? pythonRegistrations(code, names)
+      : typescriptRegistrations(code, names, importsServer);
+    digest.defined = code.python ? pythonDefinitions(code, names) : definitions(code, names);
+    digest.transports = transportsOf(code.skeleton, transportOptions(code));
+  }
+  // A copy: a piece of the text would keep all of it in memory.
+  return JSON.parse(JSON.stringify(digest));
+}
+
+// — Names ————————————————————————————————————————————————————————————————————————
+
+type NameReader = (at: number) => NameRef;
+
+/**
+ * Reads the name written at an offset: a string, or a constant that is the whole value. A name that
+ * the file also binds as a variable (a parameter, a loop) can be that variable: it is unknown.
+ */
+function nameReader(
+  code: Code,
+  bindings: readonly Binding[],
+  constants: Readonly<Record<string, string>>,
+): NameReader {
+  let variables: Set<string> | null = null;
+  return (at) => {
+    const text = code.stringAt(at);
+    if (text !== null) return { text };
+    const word = /^([A-Za-z_$][\w$]*) ?(?=[,)}\n]|as\b)/.exec(code.skeleton.slice(at, at + 210));
+    if (!word) return null;
+    variables ??= variablesOf(code);
+    if (variables.has(word[1])) return null;
+    if (Object.hasOwn(constants, word[1])) return { text: constants[word[1]] };
+    const imported = bindings.find((binding) => binding.local === word[1]);
+    return imported ? { imported: imported.exported } : null;
+  };
+}
+
+/** The names that a file binds in a parameter list, a destructuring or a loop. */
+function variablesOf(code: Code): Set<string> {
+  const { skeleton, groups, python } = code;
+  const out = new Set<string>();
+  const add = (group: Group) => {
+    const inside = skeleton.slice(group.open, Math.min(group.close, group.open + REACH));
+    for (const [word] of inside.matchAll(/[A-Za-z_$][\w$]*/g)) out.add(word);
+  };
+  for (const group of groups.values()) {
+    if (group.kind === "[" && python) continue;
+    const before = nameBefore(skeleton, group.open);
+    if (python) {
+      if (group.kind === "(" && nameBefore(skeleton, before.start).name === "def") add(group);
+    } else if (group.kind !== "(") {
+      if (/^(const|let|var)$/.test(before.name)) add(group);
+    } else if (!/^(if|while|switch|for|with)$/.test(before.name)) {
+      const after = skeleton.slice(group.close + 1, group.close + 200);
+      if (/^ ?(=>|\{|:[^;{}]{0,150}(=>|\{))/.test(after)) add(group);
+    }
+  }
+  const loops = python
+    ? /\bfor ([\w, ]{1,200}) in\b/g
+    : /\b(?:const|let|var) ([\w$]+) (?:of|in)\b|([\w$]+) ?=>/g;
+  for (const match of skeleton.matchAll(loops)) {
+    for (const [word] of (match[1] ?? match[2]).matchAll(/[\w$]+/g)) out.add(word);
+  }
+  return out;
+}
+
+/** The constants of a file; a name with two values is left out. */
+function constantsOf(code: Code): Record<string, string> {
+  const out = new Map<string, string | null>();
+  for (const [at, content] of code.strings) {
+    if (content === "" || content.length > MAX_CONSTANT || code.stringAt(at) === null) continue;
+    if (/[\n\\]/.test(content)) continue;
+    const before = code.skeleton.slice(Math.max(0, at - 400), at);
+    const name = (
+      code.python
+        ? /(?:^|\n)([A-Za-z_]\w*) ?(?::[^=\n]{1,100})?= ?$/
+        : /\b(?:const|let|var) ([A-Za-z_$][\w$]*) ?(?::[^=;\n]{1,100})?= ?$/
+    ).exec(before)?.[1];
+    if (name) out.set(name, out.has(name) && out.get(name) !== content ? null : content);
+  }
+  return Object.fromEntries(
+    [...out].filter((entry): entry is [string, string] => entry[1] !== null),
+  );
 }
 
 // — Servers —————————————————————————————————————————————————————————————————————
-
-/** A name a file imports: `McpServer` from its module, under the file's own name for it. */
-type Binding = { module: string; exported: string; local: string };
 
 function serverOf(
   code: Code,
   language: Language,
   bindings: readonly Binding[],
+  names: NameReader,
 ): FileDigest["server"] {
   for (const rule of SERVER_RULES) {
     if (rule.language !== language) continue;
     for (const binding of bindings) {
       if (!rule.module.test(binding.module)) continue;
-      const names =
+      const local =
         binding.exported === "*"
           ? rule.exports.map((name) => `${binding.local}.${name}`)
           : rule.exports.includes(binding.exported)
             ? [binding.local]
             : [];
-      for (const name of names) {
+      for (const name of local) {
         const built = builtBy(code, name, rule.build);
         if (!built) continue;
-        const { group, before, factory } = built;
         return {
           framework: rule.id,
-          name: serverName(code, group, rule.id),
-          variable: /([\w$.]+)\s*(?::[^=;\n]+)?=\s*$/.exec(before)?.[1] ?? null,
+          name: serverName(code, built.args, rule.id, names),
+          variable: built.variable,
           // A low-level `Server` answers `tools/list` by itself; `from_openapi` reads a schema.
-          dynamic: binding.exported === "Server" || factory,
+          dynamic: binding.exported === "Server" || built.factory,
         };
       }
     }
@@ -182,277 +261,274 @@ function serverOf(
   return null;
 }
 
-/** The first call that builds `name`, with its arguments and the code before it. */
+/** The first call that builds `name`: its arguments, and the variable that takes it. */
 function builtBy(
   code: Code,
   name: string,
   build: "new" | "call",
-): { group: Group; before: string; factory: boolean } | null {
+): { args: Group; variable: string | null; factory: boolean } | null {
   const escaped = name.replace(/[$.]/g, "\\$&");
   const pattern =
     build === "new"
-      ? new RegExp(`\\bnew\\s+${escaped}\\s*(?:<[^()]*>)?\\s*\\(`, "g")
-      : new RegExp(`(?<![\\w$.])${escaped}(\\.(?:from_|as_)\\w+)?\\s*\\(`, "g");
+      ? new RegExp(`\\bnew ${escaped} ?(?:<[^()]{0,200}>)? ?\\(`, "g")
+      : new RegExp(`(?<![\\w$.])${escaped}(\\.(?:from_|as_)\\w{1,40})? ?\\(`, "g");
   for (const match of code.skeleton.matchAll(pattern)) {
+    // `def FastMCP(` and `function Server(` build nothing.
+    if (/^(def|class|function)$/.test(nameBefore(code.skeleton, match.index).name)) continue;
+    const args = code.groups.get(match.index + match[0].length - 1);
+    if (!args) continue;
     const before = code.skeleton.slice(Math.max(0, match.index - 200), match.index);
-    // `class Mine(FastMCP(…))` and `def FastMCP(` build nothing.
-    if (/\b(def|class|function)\s+$/.test(before)) continue;
-    const group = code.groups.get(match.index + match[0].length - 1);
-    if (group) return { group, before, factory: Boolean(match[1]) };
+    return {
+      args,
+      variable: /([\w$.]{1,100}) ?(?::[^=;\n]{1,80})?= ?$/.exec(before)?.[1] ?? null,
+      factory: Boolean(match[1]),
+    };
   }
   return null;
 }
 
-function serverName(code: Code, args: Group, framework: ServerFramework): NameRef {
+function serverName(
+  code: Code,
+  args: Group,
+  framework: ServerFramework,
+  names: NameReader,
+): NameRef {
   if (code.python) {
-    const at = args.entries.get("name") ?? args.parts[0];
-    // The first argument of a factory is the app or the schema, not a name.
-    return at === undefined || (at === args.parts[0] && isKeyword(code, args))
-      ? null
-      : ref(code, at);
+    // The first argument of a call with keywords only is no name.
+    const at = args.entries.get("name") ?? (isKeyword(code, args) ? undefined : args.parts[0]);
+    return at === undefined ? null : names(at);
   }
-  const options =
-    framework === "mcp-handler"
-      ? groupsIn(code, args).find((group) => group.entries.has("serverInfo"))
-      : code.groups.get(args.parts[0] ?? -1);
-  const at = options?.entries.get(framework === "mcp-handler" ? "serverInfo" : "name");
-  if (at === undefined) return null;
-  if (framework !== "mcp-handler") return ref(code, at);
-  const name = code.groups.get(at)?.entries.get("name");
-  return name === undefined ? null : ref(code, name);
+  if (framework !== "mcp-handler") {
+    const at = code.groups.get(args.parts[0] ?? -1)?.entries.get("name");
+    return at === undefined ? null : names(at);
+  }
+  for (const part of args.parts) {
+    const info = code.groups.get(part)?.entries.get("serverInfo");
+    const at = code.groups.get(info ?? -1)?.entries.get("name");
+    if (at !== undefined) return names(at);
+  }
+  return null;
 }
 
 /** Whether the first argument of a Python call is a keyword argument. */
 function isKeyword(code: Code, args: Group): boolean {
-  return /^\w+\s*=(?!=)/.test(code.skeleton.slice(args.parts[0], args.parts[0] + 100));
+  return /^\w+ ?=(?!=)/.test(code.skeleton.slice(args.parts[0], (args.parts[0] ?? 0) + 210));
 }
 
 // — Tools ————————————————————————————————————————————————————————————————————————
 
 const TS_REGISTER =
-  /(?:([\w$]+)\s*\.\s*(registerTool|addTool|tool)|\b(registerAppTool))\s*(?:<[^()]*>)?\s*\(/g;
+  /(?:\. ?(registerTool|addTool|tool)|\bregisterAppTool) ?(?:<[^()]{0,200}>)? ?\(/g;
 
-function typescriptRegistrations(code: Code, holdsTools: boolean): Registration[] {
+function typescriptRegistrations(
+  code: Code,
+  names: NameReader,
+  holdsTools: boolean,
+): Registration[] {
   const out: Registration[] = [];
   for (const match of code.skeleton.matchAll(TS_REGISTER)) {
-    const [, receiver = null, method] = match;
-    // `.tool(` is a common name: only on a server's code.
-    if (method === "tool" && !holdsTools && !/server|mcp/i.test(receiver ?? "")) continue;
-    if (method === "addTool" && !holdsTools && !/server|mcp/i.test(receiver ?? "")) continue;
-    const args = code.groups.get(match.index + match[0].length - 1);
-    const first = args?.parts[match[3] ? 1 : 0];
-    if (!args || first === undefined) continue;
-    const object = code.groups.get(first);
-    if (object?.kind === "{") {
-      const name = object.entries.get("name");
-      out.push({
-        name: name === undefined ? null : ref(code, name),
-        description: textAt(code, object.entries.get("description")),
-        receiver,
-      });
+    const method = match[1];
+    const receiver = method ? nameBefore(code.skeleton, match.index).name : null;
+    // `.tool(` and `.addTool(` are common names: only on a server, or in a server's code.
+    if (method && method !== "registerTool" && !holdsTools && !/server|mcp/i.test(receiver ?? "")) {
       continue;
     }
-    const second = args.parts[match[3] ? 2 : 1];
-    const config = second === undefined ? undefined : code.groups.get(second);
-    out.push({
-      name: ref(code, first),
-      description: config ? textAt(code, config.entries.get("description")) : textAt(code, second),
-      receiver,
-    });
+    const args = code.groups.get(match.index + match[0].length - 1);
+    // `registerAppTool(server, "name", …)`.
+    const first = args?.parts[method ? 0 : 1];
+    if (first === undefined) continue;
+    const object = code.groups.get(first);
+    const at = object?.kind === "{" ? object.entries.get("name") : first;
+    out.push({ name: at === undefined ? null : names(at), receiver });
   }
   return [...out, ...mastraTools(code)];
 }
 
 /** The tools of `new MCPServer({ tools: { weatherTool, daily: forecast } })`: its keys. */
 function mastraTools(code: Code): Registration[] {
-  const match = /\bnew\s+MCPServer\s*\(/.exec(code.skeleton);
+  const match = /\bnew MCPServer ?\(/.exec(code.skeleton);
   const args = match ? code.groups.get(match.index + match[0].length - 1) : undefined;
   const options = code.groups.get(args?.parts[0] ?? -1);
   const tools = code.groups.get(options?.entries.get("tools") ?? -1);
   if (!tools) return [];
-  const named = [...tools.entries.keys()].map((text) => ({
-    name: { text },
-    description: null,
-    receiver: null,
-  }));
+  const named = [...tools.entries.keys()].map((text) => ({ name: { text }, receiver: null }));
   const spread = tools.parts.some((at) => code.skeleton.startsWith("...", at));
-  return spread ? [...named, { name: null, description: null, receiver: null }] : named;
+  return spread ? [...named, { name: null, receiver: null }] : named;
 }
 
-function typescriptDefinitions(code: Code): FileDigest["defined"] {
-  const out: FileDigest["defined"] = [];
-  for (const group of code.groups.values()) {
-    if (group.kind !== "{" || !group.entries.has("description")) continue;
-    if (!TOOL_PARTS.some((part) => group.entries.has(part))) continue;
-    const name = definedName(code, group);
-    if (name) out.push({ name, description: textAt(code, group.entries.get("description")) });
-  }
-  return out;
+function definitions(code: Code, names: NameReader): NameRef[] {
+  return [...code.groups.values()].flatMap((group) => {
+    if (group.kind !== "{" || !group.entries.has("description")) return [];
+    if (!TOOL_PARTS.some((part) => group.entries.has(part))) return [];
+    return definedName(group, names) ?? [];
+  });
 }
 
-const PY_DECORATOR = /^[ \t]*@([\w.]+)\.tool\b[ \t]*(\()?/gm;
-const PY_ADD = /([\w.]+)\.add_tool\s*\(/g;
+const PY_DECORATOR = /(?:^|\n)@([\w.]+)\.tool\b ?(\()?/g;
 
-function pythonRegistrations(code: Code): Registration[] {
+function pythonRegistrations(code: Code, names: NameReader): Registration[] {
+  const { skeleton, groups } = code;
   const out: Registration[] = [];
-  for (const match of code.skeleton.matchAll(PY_DECORATOR)) {
+  for (const match of skeleton.matchAll(PY_DECORATOR)) {
     const end = match.index + match[0].length;
-    const args = match[2] ? code.groups.get(end - 1) : undefined;
-    const def = /(?:async\s+)?def\s+(\w+)\s*(?=\()/.exec(code.skeleton.slice(args?.close ?? end));
+    const args = match[2] ? groups.get(end - 1) : undefined;
+    const after = args?.close ?? end;
     const named =
       args?.entries.get("name") ?? (args && !isKeyword(code, args) ? args.parts[0] : undefined);
-    const name = named === undefined ? null : ref(code, named);
-    out.push({
-      name: name ?? (def ? { text: def[1] } : null),
-      description:
-        textAt(code, args?.entries.get("description")) ??
-        (def ? docstring(code, (args?.close ?? end) + def.index + def[0].length) : null),
-      receiver: match[1],
-    });
+    // Other decorators can stand between the tool's and its function.
+    const def = /\bdef (\w+) ?\(/.exec(skeleton.slice(after, after + REACH))?.[1];
+    const name = named === undefined ? (def ? { text: def } : null) : names(named);
+    out.push({ name, receiver: match[1] });
   }
-  for (const match of code.skeleton.matchAll(PY_ADD)) {
-    const args = code.groups.get(match.index + match[0].length - 1);
+  for (const match of skeleton.matchAll(/\.add_tool ?\(/g)) {
+    const args = groups.get(match.index + match[0].length - 1);
     const at = args?.entries.get("name");
-    const added = args ? /^\w+(?=\s*[,)])/.exec(code.skeleton.slice(args.parts[0]))?.[0] : null;
+    const added = args
+      ? /^\w+(?= ?[,)])/.exec(skeleton.slice(args.parts[0], (args.parts[0] ?? 0) + 210))?.[0]
+      : undefined;
     out.push({
-      name: at === undefined ? (added ? { text: added } : null) : ref(code, at),
-      description: textAt(code, args?.entries.get("description")),
-      receiver: match[1],
+      name: at === undefined ? (added ? { text: added } : null) : names(at),
+      receiver: nameBefore(skeleton, match.index).name,
     });
   }
   return out;
-}
-
-/** The docstring of the function whose parameters open at `open`. */
-function docstring(code: Code, open: number): string | null {
-  const params = code.groups.get(open);
-  if (!params) return null;
-  const body = /^[^:\n]*:\s*(?=["'])/.exec(code.skeleton.slice(params.close + 1));
-  return body ? textAt(code, params.close + 1 + body[0].length) : null;
 }
 
 /** `Tool(name="…", description="…", inputSchema=…)` of `mcp.types`. */
-function pythonDefinitions(code: Code): FileDigest["defined"] {
-  const out: FileDigest["defined"] = [];
-  for (const match of code.skeleton.matchAll(/(?<![\w])Tool\s*\(/g)) {
+function pythonDefinitions(code: Code, names: NameReader): NameRef[] {
+  return [...code.skeleton.matchAll(/(?<!\w)Tool ?\(/g)].flatMap((match) => {
     const args = code.groups.get(match.index + match[0].length - 1);
-    const name = args ? definedName(code, args) : null;
-    if (args && name)
-      out.push({ name, description: textAt(code, args.entries.get("description")) });
-  }
-  return out;
+    return args ? (definedName(args, names) ?? []) : [];
+  });
 }
 
-function definedName(code: Code, group: Group): NameRef {
+function definedName(group: Group, names: NameReader): NameRef {
   for (const key of NAME_KEYS) {
     const at = group.entries.get(key);
-    const name = at === undefined ? null : ref(code, at);
+    const name = at === undefined ? null : names(at);
     if (name && (!("text" in name) || TOOL_NAME.test(name.text))) return name;
   }
   return null;
 }
 
-// — Helpers ——————————————————————————————————————————————————————————————————————
-
-/** The name written at an offset: a string, or a constant that is the whole value. */
-function ref(code: Code, at: number): NameRef {
-  const text = code.stringAt(at);
-  if (text !== null) return { text };
-  const constant = /^([A-Za-z_$][\w$]*)\s*(?=[,)}\n]|as\b)/.exec(code.skeleton.slice(at, at + 200));
-  return constant ? { constant: constant[1] } : null;
-}
-
-function textAt(code: Code, at: number | undefined): string | null {
-  const text = at === undefined ? null : code.stringAt(at);
-  return text?.trim() ? text.trim().replace(/\s+/g, " ").slice(0, MAX_DESCRIPTION) : null;
-}
-
-function groupsIn(code: Code, outer: Group): Group[] {
-  return [...code.groups.values()].filter((g) => g.open > outer.open && g.close < outer.close);
-}
-
 function transportOptions(code: Code): string[] {
-  return [...code.skeleton.matchAll(/\b(?:transport|transportType)\s*[:=]\s*(?=["'])/g)].flatMap(
+  return [...code.skeleton.matchAll(/\b(?:transport|transportType) ?[:=] ?(?=["'])/g)].flatMap(
     (match) => code.stringAt(match.index + match[0].length) ?? [],
   );
 }
 
-const TS_IMPORT = /\bimport\s+(?!type\b)([\w$*{},\s]+?)\s+from\s*(?=["'])/g;
-const TS_REQUIRE =
-  /\b(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*(?=["'])/g;
-const TS_TYPE_IMPORT = /\bimport\s+type\s+[\w$*{},\s]+?\s+from\s*(?=["'])/g;
-const PY_FROM = /^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)/gm;
-const PY_IMPORT = /^[ \t]*import[ \t]+([\w.]+)(?:[ \t]+as[ \t]+(\w+))?/gm;
+// — Imports ——————————————————————————————————————————————————————————————————————
+
+/** A name a file imports: `McpServer` from its module, under the file's own name for it. */
+type Binding = { module: string; exported: string; local: string };
+
+const IDENTIFIER = /^[A-Za-z_$][\w$.]*$/;
+const PY_FROM = /(?:^|\n)from ([\w.]+) import (\([^)]{0,4000}\)|[^\n]{1,4000})/g;
+const PY_IMPORT = /(?:^|\n)import ([\w.]+)(?: as (\w+))?/g;
 
 function bindingsOf(code: Code): Binding[] {
+  return (code.python ? pythonBindings(code) : typescriptBindings(code)).filter(
+    (binding) => binding.local === "" || IDENTIFIER.test(binding.local),
+  );
+}
+
+function pythonBindings({ skeleton }: Code): Binding[] {
   const out: Binding[] = [];
-  if (code.python) {
-    for (const [, module, names] of code.skeleton.matchAll(PY_FROM)) {
-      for (const [exported, local] of namesIn(names.replace(/[()]/g, ""), /\s+as\s+/)) {
-        out.push({ module, exported, local });
-      }
+  for (const [, module, names] of skeleton.matchAll(PY_FROM)) {
+    for (const [exported, local] of namesIn(names.replace(/[()]/g, ""), " as ")) {
+      out.push({ module, exported, local });
     }
-    for (const [, module, alias] of code.skeleton.matchAll(PY_IMPORT)) {
-      out.push({ module, exported: "*", local: alias ?? module });
-    }
-    return out;
   }
-  const add = (clause: string, at: number, alias: RegExp) => {
-    const module = code.stringAt(skipSpace(code.skeleton, at));
-    if (!module) return;
-    const braces = /\{([^}]*)\}/.exec(clause);
-    for (const [exported, local] of namesIn(braces?.[1] ?? "", alias)) {
-      // `type McpServer` in the braces is a type: it builds nothing.
-      if (!/^type\s/.test(exported)) out.push({ module, exported, local });
-      else out.push({ module, exported: "type", local });
-    }
-    const rest = clause.replace(/\{[^}]*\}/, "").split(",");
-    for (const part of rest.map((one) => one.trim()).filter(Boolean)) {
-      const star = /^\*\s+as\s+([\w$]+)$/.exec(part);
-      out.push({ module, exported: star ? "*" : "default", local: star?.[1] ?? part });
-    }
-  };
-  for (const match of code.skeleton.matchAll(TS_IMPORT)) {
-    add(match[1], match.index + match[0].length, /\s+as\s+/);
-  }
-  for (const match of code.skeleton.matchAll(TS_REQUIRE)) {
-    const whole = !match[1].startsWith("{");
-    add(whole ? `* as ${match[1]}` : match[1], match.index + match[0].length, /\s*:\s*/);
-  }
-  for (const match of code.skeleton.matchAll(TS_TYPE_IMPORT)) {
-    const module = code.stringAt(match.index + match[0].length);
-    if (module) out.push({ module, exported: "type", local: "" });
+  for (const [, module, alias] of skeleton.matchAll(PY_IMPORT)) {
+    out.push({ module, exported: "*", local: alias ?? module });
   }
   return out;
 }
 
+function typescriptBindings(code: Code): Binding[] {
+  const { skeleton } = code;
+  const out: Binding[] = [];
+  for (const match of skeleton.matchAll(/\bfrom ?(?=["'])/g)) {
+    const module = code.stringAt(match.index + match[0].length);
+    const before = skeleton.slice(Math.max(0, match.index - REACH), match.index);
+    const start = before.lastIndexOf("import");
+    if (!module || start < 0) continue;
+    const clause = before.slice(start + "import".length).trim();
+    // `import type` builds nothing, but it says that the file holds code of the module.
+    if (/^type\b/.test(clause)) out.push({ module, exported: "type", local: "" });
+    else out.push(...clauseBindings(module, clause, " as "));
+  }
+  for (const match of skeleton.matchAll(/\b(?:require|import) ?\( ?(?=["'])/g)) {
+    const module = code.stringAt(match.index + match[0].length);
+    if (!module) continue;
+    const before = skeleton
+      .slice(Math.max(0, match.index - REACH), match.index)
+      .trimEnd()
+      .replace(/ ?\bawait$/, "")
+      .trimEnd();
+    if (!before.endsWith("=")) continue;
+    const target = before.slice(0, -1).trimEnd();
+    const braces = target.endsWith("}") ? target.slice(target.lastIndexOf("{")) : null;
+    const whole = braces ? null : nameBefore(target, target.length).name;
+    if (braces) out.push(...clauseBindings(module, braces, ":"));
+    else if (whole) out.push({ module, exported: "*", local: whole });
+  }
+  return out;
+}
+
+/** The names of `Default, { A, type B, C as D }` or `* as ns`. */
+function clauseBindings(module: string, clause: string, alias: string): Binding[] {
+  const open = clause.indexOf("{");
+  const close = clause.indexOf("}", open);
+  const inside = open < 0 || close < 0 ? "" : clause.slice(open + 1, close);
+  const named = namesIn(inside, alias).map(([exported, local]) =>
+    // `type McpServer` in the braces is a type: it builds nothing.
+    /^type /.test(exported) ? { module, exported: "type", local: "" } : { module, exported, local },
+  );
+  const rest = open < 0 ? clause : clause.slice(0, open);
+  const others = rest
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) =>
+      part.startsWith("* as ")
+        ? { module, exported: "*", local: part.slice(5) }
+        : { module, exported: "default", local: part },
+    );
+  return [...named, ...others];
+}
+
 /** `A, B as C` as pairs: the exported name and the local one. */
-function namesIn(list: string, alias: RegExp): [string, string][] {
+function namesIn(list: string, alias: string): [string, string][] {
   return list
     .split(",")
     .map((name) => name.trim())
     .filter(Boolean)
     .map((name) => {
-      const [exported, local] = name.split(alias);
-      return [exported.trim(), (local ?? exported).trim()];
+      const at = name.indexOf(alias);
+      if (at < 0) return [name, name];
+      return [name.slice(0, at).trim(), name.slice(at + alias.length).trim()];
     });
 }
 
-const TS_CONSTANT =
-  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*(["'`])([^"'`\n$\\]+)\2/g;
-const PY_CONSTANT = /^([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*(["'])([^"'\n\\]+)\2/gm;
-
-function constantsOf(text: string, language: Language): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const match of text.matchAll(language === "python" ? PY_CONSTANT : TS_CONSTANT)) {
-    if (match[3].length <= MAX_CONSTANT) out.set(copy(match[1]), copy(match[3]));
+/** The imports of a file as a source with nothing else, for `localImports`. */
+function importLines(code: Code, bindings: readonly Binding[]): string {
+  if (code.python) {
+    return bindings
+      .filter((binding) => /^\.{0,20}[\w.]{0,300}$/.test(binding.module))
+      .map(({ module, exported }) =>
+        exported === "*" ? `import ${module}` : `from ${module} import ${exported}`,
+      )
+      .join("\n");
   }
-  return out;
-}
-
-/** A string of its own: a slice would keep the whole source text in memory. */
-function copy(text: string): string {
-  return Buffer.from(text, "utf8").toString("utf8");
+  const specifiers = new Set<string>();
+  // Also `import "./tools"` and `export * from "./tools"`, which bind no name.
+  for (const match of code.skeleton.matchAll(/\b(?:from|import|require) ?\(? ?(?=["'])/g)) {
+    const specifier = code.stringAt(match.index + match[0].length);
+    if (specifier && specifier.length <= 500 && !/["'\n]/.test(specifier))
+      specifiers.add(specifier);
+  }
+  return [...specifiers].map((specifier) => `import "${specifier}";`).join("\n");
 }
 
 /** The package name of a manifest without its scope, or null. */
@@ -467,5 +543,6 @@ function packageNameOf(path: string, text: string): string | null {
   } else if (basename(path) === "pyproject.toml") {
     name = PACKAGE_NAME.exec(text)?.[1];
   }
-  return typeof name === "string" && name ? copy(name.slice(name.lastIndexOf("/") + 1)) : null;
+  if (typeof name !== "string" || !name) return null;
+  return cutText(name.slice(name.lastIndexOf("/") + 1), MAX_NAME);
 }

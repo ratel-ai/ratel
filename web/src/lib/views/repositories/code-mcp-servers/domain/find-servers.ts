@@ -1,3 +1,4 @@
+import { cutText } from "@/lib/platform/storable";
 import {
   byEntryPreference,
   nearest,
@@ -7,7 +8,7 @@ import {
 } from "../../code-agents/domain/candidates";
 import type { Language } from "../../code-agents/domain/frameworks";
 import { isDockerfile } from "../../code-agents/domain/paths";
-import type { FileDigest, ServerTool, SourceDigests } from "./digest";
+import { type FileDigest, MAX_NAME, type SourceDigests, TOOL_NAME } from "./digest";
 import type { ServerFramework, Transport } from "./frameworks";
 
 /**
@@ -31,7 +32,8 @@ export type DetectedServer = {
   framework: ServerFramework;
   /** The transports its files show; empty when they show none. */
   transports: Transport[];
-  tools: ServerTool[];
+  /** The names of the tools its own files register. */
+  tools: string[];
   /** The names of tools its project defines and it may register; empty unless `dynamicTools`. */
   possibleTools: string[];
   /** It also takes tools whose names the code does not show. */
@@ -59,11 +61,11 @@ export function findServers(files: readonly TreeFile[], digests: SourceDigests):
     const project = ownerOf(entry.path, entry.language, projects);
     if (!project || !entry.server) continue;
     const members = membersOf(entry, digests.files, entryPaths, importers);
-    const name = resolve(entry.server.name, entry, digests.files);
+    const name = cutText(resolve(entry.server.name, entry, digests.files), MAX_NAME);
     const registered = registrationsOf(entry, members, digests.files);
     const dynamic = entry.server.dynamic || registered.dynamic || registered.tools.length === 0;
     // A server that lists definitions by itself names its tools in them, in its own files.
-    const own = entry.server.dynamic ? definitionsOf([...members], digests.files, true) : [];
+    const own = entry.server.dynamic ? definitionsOf(members, digests.files) : [];
     const server: DetectedServer = {
       folder: project.folder,
       language: entry.language,
@@ -72,7 +74,7 @@ export function findServers(files: readonly TreeFile[], digests: SourceDigests):
       packageName: digests.packageNames.get(project.manifestPath) ?? null,
       framework: entry.server.framework,
       transports: transportsIn(members, digests.files),
-      tools: uniqueTools([...registered.tools, ...own]).slice(0, MAX_TOOLS),
+      tools: [...new Set([...registered.tools, ...own])].slice(0, MAX_TOOLS),
       possibleTools: [],
       dynamicTools: dynamic,
       dockerfilePath: nearest(files, project.folder, isDockerfile),
@@ -90,18 +92,24 @@ export function findServers(files: readonly TreeFile[], digests: SourceDigests):
   }
 
   const kept = found.slice(0, MAX_SERVERS);
+  const defined = toolsByProject(all, digests.files, projects);
+  // A tool that a server registers by name is that server's: no evidence for another one.
+  const taken = new Set(kept.flatMap((server) => server.tools));
   return kept
     .map((server) => ({
       ...server,
       possibleTools: server.dynamicTools
-        ? possibleToolsOf(server, kept, all, digests.files, projects)
+        ? [...(defined.get(projectKey(server)) ?? [])]
+            .filter((name) => !taken.has(name))
+            .sort()
+            .slice(0, MAX_POSSIBLE_TOOLS)
         : [],
     }))
     .sort((a, b) => a.folder.localeCompare(b.folder) || a.entryPoint.localeCompare(b.entryPoint));
 }
 
 function merge(into: DetectedServer, other: DetectedServer): void {
-  into.tools = uniqueTools([...into.tools, ...other.tools]).slice(0, MAX_TOOLS);
+  into.tools = [...new Set([...into.tools, ...other.tools])].slice(0, MAX_TOOLS);
   into.transports = [...new Set([...into.transports, ...other.transports])].sort();
   into.dynamicTools ||= other.dynamicTools;
 }
@@ -148,18 +156,18 @@ function registrationsOf(
   entry: FileDigest,
   members: ReadonlySet<string>,
   files: ReadonlyMap<string, FileDigest>,
-): { tools: ServerTool[]; dynamic: boolean } {
-  const tools: ServerTool[] = [];
+): { tools: string[]; dynamic: boolean } {
+  const tools: string[] = [];
   let dynamic = false;
   for (const path of members) {
     const file = files.get(path);
     if (!file) continue;
-    for (const { name: written, description, receiver } of file.registered) {
+    for (const { name: written, receiver } of file.registered) {
       // `@agent.tool` is another framework's: in Python the receiver is the server's variable.
       if (file.language === "python" && !isServerVariable(receiver, entry)) continue;
-      const name = resolve(written, file, files);
+      const name = toolName(written, file, files);
       if (name === null) dynamic = true;
-      else tools.push({ name, description });
+      else tools.push(name);
     }
   }
   return { tools, dynamic };
@@ -171,44 +179,37 @@ function isServerVariable(receiver: string | null, entry: FileDigest): boolean {
   return last(receiver) === variable || /mcp|server/i.test(last(receiver) ?? "");
 }
 
-function definitionsOf(
-  paths: readonly string[],
-  files: ReadonlyMap<string, FileDigest>,
-  describe: boolean,
-): ServerTool[] {
-  return paths.flatMap((path) => {
+function definitionsOf(paths: Iterable<string>, files: ReadonlyMap<string, FileDigest>): string[] {
+  return [...paths].flatMap((path) => {
     const file = files.get(path);
-    if (!file) return [];
-    return file.defined.flatMap(({ name: written, description }) => {
-      const name = resolve(written, file, files);
-      return name === null ? [] : [{ name, description: describe ? description : null }];
-    });
+    return file?.defined.flatMap((written) => toolName(written, file, files) ?? []) ?? [];
   });
 }
 
-/**
- * The tools that the project of a server defines or registers anywhere, less its own and those
- * another server of the repository registers.
- */
-function possibleToolsOf(
-  server: DetectedServer,
-  servers: readonly DetectedServer[],
+/** The tools that the files of each project define or register anywhere, by project. */
+function toolsByProject(
   all: readonly FileDigest[],
   files: ReadonlyMap<string, FileDigest>,
   projects: ReturnType<typeof projectsOf>,
-): string[] {
-  const taken = new Set(servers.flatMap((other) => other.tools.map((tool) => tool.name)));
-  const names = new Set<string>();
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
   for (const file of all) {
-    if (file.language !== server.language) continue;
     if (file.defined.length === 0 && file.registered.length === 0) continue;
-    if (ownerOf(file.path, file.language, projects)?.folder !== server.folder) continue;
-    for (const { name: written } of [...file.defined, ...file.registered]) {
-      const name = resolve(written, file, files);
-      if (name !== null && !taken.has(name)) names.add(name);
+    const project = ownerOf(file.path, file.language, projects);
+    if (!project) continue;
+    const key = projectKey(project);
+    const names = out.get(key) ?? new Set();
+    out.set(key, names);
+    for (const written of [...file.defined, ...file.registered.map((one) => one.name)]) {
+      const name = toolName(written, file, files);
+      if (name !== null) names.add(name);
     }
   }
-  return [...names].sort().slice(0, MAX_POSSIBLE_TOOLS);
+  return out;
+}
+
+function projectKey({ language, folder }: { language: Language; folder: string }): string {
+  return `${language}:${folder}`;
 }
 
 function transportsIn(
@@ -218,29 +219,27 @@ function transportsIn(
   return [...new Set([...members].flatMap((path) => files.get(path)?.transports ?? []))].sort();
 }
 
-/** The text of a name: written, or held by a constant of the file or of a file it imports. */
+/** A name that a tool can have, or null. */
+function toolName(
+  written: FileDigest["defined"][number],
+  file: FileDigest,
+  files: ReadonlyMap<string, FileDigest>,
+): string | null {
+  const name = resolve(written, file, files);
+  return name !== null && TOOL_NAME.test(name) ? name : null;
+}
+
+/** The text of a name: written, or held by a constant of a file that this one imports. */
 function resolve(
-  written: FileDigest["defined"][number]["name"],
+  written: FileDigest["defined"][number],
   file: FileDigest,
   files: ReadonlyMap<string, FileDigest>,
 ): string | null {
   if (written === null) return null;
   if ("text" in written) return written.text.trim() || null;
-  const own = file.constants.get(written.constant);
-  if (own !== undefined) return own;
   for (const path of file.imports) {
-    const imported = files.get(path)?.constants.get(written.constant);
-    if (imported !== undefined) return imported;
+    const constants = files.get(path)?.constants ?? {};
+    if (Object.hasOwn(constants, written.imported)) return constants[written.imported];
   }
   return null;
-}
-
-function uniqueTools(tools: readonly ServerTool[]): ServerTool[] {
-  const byName = new Map<string, ServerTool>();
-  for (const tool of tools) {
-    const known = byName.get(tool.name);
-    if (!known) byName.set(tool.name, tool);
-    else if (!known.description && tool.description) byName.set(tool.name, tool);
-  }
-  return [...byName.values()];
 }

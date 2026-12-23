@@ -19,14 +19,14 @@ export type LinkServersDeps = {
   servers(projectId: string): Promise<ServerProfile[]>;
   serverKeys(projectId: string, since: Date): Promise<ServerKeyProfile[]>;
   /**
-   * Chooses the links with the manual ones of that moment left out, and writes them: a person's
-   * change at the same time waits, or is seen.
+   * Reads the servers and the manual links under the project's lock, and writes what `choose` makes
+   * of them: a scoring that waited never writes over a newer one with older servers.
    */
   save(
     projectId: string,
-    choose: (manual: {
-      servers: ReadonlySet<string>;
-      keys: ReadonlySet<string>;
+    choose: (now: {
+      servers: readonly ServerProfile[];
+      manual: { servers: ReadonlySet<string>; keys: ReadonlySet<string> };
     }) => ServerLinkChoice,
     observed: ReadonlySet<string>,
     now: Date,
@@ -38,13 +38,13 @@ export async function linkMcpServers(
   projectId: string,
   deps: LinkServersDeps,
 ): Promise<{ linked: number }> {
-  const servers = await deps.servers(projectId);
-  if (servers.length === 0) return { linked: 0 };
+  // No server, no read of the traces.
+  if ((await deps.servers(projectId)).length === 0) return { linked: 0 };
   const now = deps.now();
   const keys = await deps.serverKeys(projectId, new Date(now.getTime() - OBSERVATION_WINDOW_MS));
   return deps.save(
     projectId,
-    (manual) =>
+    ({ servers, manual }) =>
       chooseServerLinks(
         servers.filter((server) => !manual.servers.has(server.id)),
         keys,

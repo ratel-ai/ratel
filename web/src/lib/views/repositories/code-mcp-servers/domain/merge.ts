@@ -63,7 +63,7 @@ function sameName(row: StoredServer, server: DetectedServer): boolean {
 function sameTools(row: StoredServer, server: DetectedServer): boolean {
   if (row.language !== server.language) return false;
   if (row.name !== null && server.name !== null) return false;
-  const names = new Set(server.tools.map((tool) => tool.name));
+  const names = new Set(server.tools);
   const both = row.tools.filter((tool) => names.has(tool)).length;
   return both > 0 && both * 2 >= Math.max(row.tools.length, names.size);
 }

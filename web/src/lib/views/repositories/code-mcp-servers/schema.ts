@@ -11,7 +11,6 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { projects } from "@/lib/platform/projects/schema";
-import type { ServerTool } from "./domain/digest";
 import type { ServerFramework, Transport } from "./domain/frameworks";
 import type { ServerLinkReason, ServerLinkSource, ServerUnlinked } from "./domain/score";
 
@@ -41,8 +40,8 @@ export const codeMcpServers = pgTable(
     framework: text("framework").$type<ServerFramework>().notNull(),
     /** The transports the code shows (`stdio`, `http`, `sse`); empty when it shows none. */
     transports: text("transports").array().$type<Transport[]>().notNull().default([]),
-    /** The tools its own files register. */
-    tools: jsonb("tools").$type<ServerTool[]>().notNull().default([]),
+    /** The names of the tools its own files register. */
+    tools: text("tools").array().notNull().default([]),
     /** The names of tools its folder defines and it may register: evidence for the link only. */
     possibleTools: text("possible_tools").array().notNull().default([]),
     /** It also takes tools whose names its own files do not show. */

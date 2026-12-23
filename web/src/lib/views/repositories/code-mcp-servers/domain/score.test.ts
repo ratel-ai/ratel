@@ -53,10 +53,22 @@ test("names alone never link, whatever they match", () => {
   assert.deepEqual(choice.unlinked[0].candidates, [{ serverKey: "acme-docs", score: 0.55 }]);
 });
 
-test("one or two common tool names are weak; with the name of the server they are enough", () => {
+test("one common tool name never links, and two link only with the name of the server", () => {
   const keys = [{ serverKey: "docs", tools: ["search", "fetch"] }];
   const tools = ["search", "fetch"];
   assert.deepEqual(chooseServerLinks([server("a", { tools })], keys).links, []);
+  // The package and the repository can have the name of the company: they do not replace the name.
+  const packaged = chooseServerLinks([server("a", { tools, packageName: "docs" })], keys);
+  assert.deepEqual(packaged.links, []);
+  assert.match(packaged.unlinked[0].text, /55% sure/);
+  const one = [{ serverKey: "docs", tools: ["search"] }];
+  assert.deepEqual(chooseServerLinks([server("a", { tools, name: "docs" })], one).links, []);
+  // A name that every server can have is no name.
+  const generic = [{ serverKey: "mcp-server", tools }];
+  assert.deepEqual(
+    chooseServerLinks([server("a", { tools, name: "mcp-server" })], generic).links,
+    [],
+  );
   assert.deepEqual(linked(chooseServerLinks([server("a", { tools, name: "Docs MCP" })], keys)), {
     a: "docs",
   });
@@ -135,6 +147,9 @@ test("a key that a person linked goes to no other server", () => {
   );
   assert.deepEqual(choice.links, []);
   assert.equal(choice.unlinked[0].kind, "no-keys");
+  const other = { serverKey: "other", tools: ["x"] };
+  const beside = chooseServerLinks([server("a", { tools })], [other], new Set(["prod"]));
+  assert.match(beside.unlinked[0].text, /1 is linked by hand/);
 });
 
 test("for any servers and keys, a link is one to one, over the threshold and never on two names", () => {

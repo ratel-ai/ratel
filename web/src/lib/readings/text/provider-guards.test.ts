@@ -80,6 +80,7 @@ const VENDOR_SDK_ALLOWED = new Set([
   "views/eval-gate/models.ts",
   "views/repositories/code-agents/adapters/claude-facts-model.ts",
   "views/repositories/code-agents/fixtures.ts",
+  "views/repositories/code-mcp-servers/fixtures.ts",
 ]);
 
 test("only the Claude client and the model kit's adapters import a vendor SDK", () => {

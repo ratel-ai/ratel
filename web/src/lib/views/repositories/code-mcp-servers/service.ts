@@ -8,7 +8,6 @@ import { chProvidedServerKeys } from "../clickhouse-reads";
 import { listDetectionStatuses } from "../code-agents/service";
 import type { DetectionStatus } from "../code-agents/status";
 import { projectRepositories } from "../schema";
-import type { ServerTool } from "./domain/digest";
 import type { ServerFramework, Transport } from "./domain/frameworks";
 import {
   labelOf,
@@ -42,7 +41,8 @@ export type CodeMcpServerView = {
   framework: ServerFramework;
   /** Empty when the code shows none. */
   transports: Transport[];
-  tools: ServerTool[];
+  /** The names of the tools its own files register. */
+  tools: string[];
   /** It also takes tools whose names its own files do not show, so `tools` is not all of them. */
   moreTools: boolean;
   dockerfilePath: string | null;
@@ -193,7 +193,13 @@ export async function setMcpServerLink(
           .where(eq(codeMcpServerLinks.serverId, holder.server.id));
       }
     }
-    await tx.delete(codeMcpServerLinks).where(eq(codeMcpServerLinks.serverId, serverId));
+    await tx.delete(codeMcpServerLinks).where(
+      and(
+        eq(codeMcpServerLinks.serverId, serverId),
+        // An automatic link stays with `auto`: the scoring keeps it while its server is quiet.
+        choice.link === "auto" ? eq(codeMcpServerLinks.source, "manual") : undefined,
+      ),
+    );
     if (choice.link !== "auto") {
       await tx.insert(codeMcpServerLinks).values({
         serverId,

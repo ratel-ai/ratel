@@ -37,7 +37,7 @@ function harness(over: Partial<CodeMcpServerOperationDeps> = {}) {
             codeName: "docs",
             framework: "fastmcp",
             transports: ["http"],
-            tools: Array.from({ length: 120 }, (_, i) => ({ name: `t${i}`, description: "x" })),
+            tools: Array.from({ length: 120 }, (_, i) => `t${i}`),
             moreTools: false,
             dockerfilePath: null,
             status: "detected",

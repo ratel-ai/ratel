@@ -80,7 +80,7 @@ export function codeMcpServerOperations(
             servers: servers.map(({ tools, ...server }) => ({
               ...server,
               toolCount: tools.length,
-              tools: tools.slice(0, MAX_TOOLS).map((tool) => tool.name),
+              tools: tools.slice(0, MAX_TOOLS),
             })),
             ...rest,
           },

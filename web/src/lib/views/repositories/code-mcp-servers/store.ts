@@ -6,7 +6,7 @@ import { chProvidedServers } from "../clickhouse-reads";
 import type { Language } from "../code-agents/domain/frameworks";
 import { projectRepositories } from "../schema";
 import type { CodeMcpServerStore } from "./detect";
-import type { ServerLinkChoice } from "./domain/score";
+import type { ServerLinkChoice, ServerProfile } from "./domain/score";
 import type { LinkServersDeps } from "./link";
 import { codeMcpServerLinks, codeMcpServers } from "./schema";
 
@@ -39,7 +39,7 @@ export function codeMcpServerStore(db: StoreDb = getDb()): CodeMcpServerStore {
         language: language as Language,
         entryPoint,
         name,
-        tools: tools.map((tool) => tool.name),
+        tools,
       }));
     },
 
@@ -79,29 +79,7 @@ export function codeMcpServerLinkStore(db: StoreDb = getDb()): Omit<LinkServersD
   projectsWithUnlinked(): Promise<string[]>;
 } {
   return {
-    async servers(projectId) {
-      const rows = await db
-        .select({ server: codeMcpServers, repository: projectRepositories.fullName })
-        .from(codeMcpServers)
-        // A repository that the project does not link any more is left out.
-        .innerJoin(
-          projectRepositories,
-          and(
-            eq(projectRepositories.projectId, codeMcpServers.projectId),
-            eq(projectRepositories.repositoryId, codeMcpServers.repositoryId),
-          ),
-        )
-        .where(and(eq(codeMcpServers.projectId, projectId), eq(codeMcpServers.status, "detected")));
-      return rows.map(({ server, repository }) => ({
-        id: server.id,
-        name: server.name,
-        packageName: server.packageName,
-        folder: server.folder,
-        repository,
-        tools: server.tools.map((tool) => tool.name),
-        possibleTools: server.possibleTools,
-      }));
-    },
+    servers: (projectId) => readServers(db, projectId),
 
     serverKeys: async (projectId, since) =>
       chProvidedServers(await telemetryReadClient(), projectId, since, LIMITS),
@@ -119,8 +97,11 @@ export function codeMcpServerLinkStore(db: StoreDb = getDb()): Omit<LinkServersD
           .where(eq(codeMcpServerLinks.projectId, projectId));
         const manual = stored.filter((link) => link.source === "manual");
         const choice = choose({
-          servers: new Set(manual.map((link) => link.serverId)),
-          keys: new Set(manual.flatMap((link) => link.serverKey ?? [])),
+          servers: await readServers(tx, projectId),
+          manual: {
+            servers: new Set(manual.map((link) => link.serverId)),
+            keys: new Set(manual.flatMap((link) => link.serverKey ?? [])),
+          },
         });
         await replaceLinks(tx, projectId, stored, choice, observed, now);
         return { linked: choice.links.length };
@@ -135,6 +116,34 @@ export function codeMcpServerLinkStore(db: StoreDb = getDb()): Omit<LinkServersD
       return rows.map((row) => row.projectId);
     },
   };
+}
+
+/** The servers that the last detection found, of the repositories that the project links. */
+async function readServers(
+  db: Pick<StoreDb, "select">,
+  projectId: string,
+): Promise<ServerProfile[]> {
+  const rows = await db
+    .select({ server: codeMcpServers, repository: projectRepositories.fullName })
+    .from(codeMcpServers)
+    // A repository that the project does not link any more is left out.
+    .innerJoin(
+      projectRepositories,
+      and(
+        eq(projectRepositories.projectId, codeMcpServers.projectId),
+        eq(projectRepositories.repositoryId, codeMcpServers.repositoryId),
+      ),
+    )
+    .where(and(eq(codeMcpServers.projectId, projectId), eq(codeMcpServers.status, "detected")));
+  return rows.map(({ server, repository }) => ({
+    id: server.id,
+    name: server.name,
+    packageName: server.packageName,
+    folder: server.folder,
+    repository,
+    tools: server.tools,
+    possibleTools: server.possibleTools,
+  }));
 }
 
 /**

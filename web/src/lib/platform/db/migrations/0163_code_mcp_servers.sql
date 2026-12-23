@@ -19,7 +19,7 @@ CREATE TABLE "code_mcp_servers" (
 	"package_name" text,
 	"framework" text NOT NULL,
 	"transports" text[] DEFAULT '{}' NOT NULL,
-	"tools" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"tools" text[] DEFAULT '{}' NOT NULL,
 	"possible_tools" text[] DEFAULT '{}' NOT NULL,
 	"dynamic_tools" boolean DEFAULT false NOT NULL,
 	"dockerfile_path" text,

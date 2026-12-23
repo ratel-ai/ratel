@@ -168,6 +168,7 @@ before(async () => {
     ),
     // A server that answers other tools, and one that an agent of the project only calls.
     call(PROJECT, "billing", "charge"),
+    call(PROJECT, "billing", "refund"),
     ...["whoami", "list_traces", "get_trace"].map((tool) =>
       call(PROJECT, "github", tool, "consumed"),
     ),
@@ -218,7 +219,7 @@ describe("the MCP servers of the code", () => {
         name: "platform",
         codeName: null,
         framework: "mcp-sdk",
-        tools: [{ name: "whoami", description: "Who calls." }],
+        tools: ["whoami"],
         moreTools: true,
         dockerfilePath: "web/Dockerfile",
         detectedAtSha: FIRST,
@@ -290,6 +291,34 @@ describe("the MCP servers of the code", () => {
     assert.equal((await only()).unlinked?.kind, "weak");
   });
 
+  test("a scoring that waited uses the servers of its turn, not the ones it saw before", async () => {
+    await detect(PROJECT, FIRST);
+    await client.exec(
+      "update code_mcp_servers set tools = '{whoami,list_traces,get_trace,edition_only}'",
+    );
+    const store = codeMcpServerLinkStore(db);
+    await linkMcpServers(PROJECT, {
+      ...store,
+      now: () => NOW,
+      async serverKeys(projectId, since) {
+        const keys = await store.serverKeys(projectId, since);
+        // A detection ends while this scoring reads the traces: the tools are gone from the code.
+        await client.exec("update code_mcp_servers set tools = '{other}', possible_tools = '{}'");
+        return keys;
+      },
+    });
+    assert.equal((await only()).link, null);
+  });
+
+  test("a quiet server keeps its automatic link, also when a person lets Ratel decide", async () => {
+    await detect(PROJECT, FIRST);
+    const { id } = await only();
+    await client.exec(`insert into code_mcp_server_links (server_id, project_id, server_key, source, confidence)
+      values ('${id}', '${PROJECT}', 'quiet', 'tools', 0.9)`);
+    await choose(id, { link: "auto" });
+    assert.equal((await only()).link?.serverKey, "quiet");
+  });
+
   test("a server that the next commit removed stays, missing", async () => {
     await detect(PROJECT, FIRST);
     await detect(PROJECT, REMOVED);
@@ -305,7 +334,7 @@ describe("the MCP servers of the code", () => {
         values ('${PROJECT}', 7, 'acme/docs', 'main', 'user_1') on conflict do nothing;
       insert into code_mcp_servers (project_id, repository_id, folder, language, entry_point, name,
         framework, tools, status, detected_at_sha) values ('${PROJECT}', 7, '', 'python', 'main.py',
-        'billing', 'fastmcp', '[{"name":"charge","description":null}]', 'detected', '${FIRST}');`);
+        'billing', 'fastmcp', '{charge,refund}', 'detected', '${FIRST}');`);
     await link(PROJECT);
     const second = (await list()).servers.find((server) => server.id !== first);
     assert.ok(second);

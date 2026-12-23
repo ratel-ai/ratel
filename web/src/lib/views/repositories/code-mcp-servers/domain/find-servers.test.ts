@@ -19,10 +19,7 @@ test("the official TypeScript SDK: one server with the facts of its entry point 
       packageName: "docs-mcp",
       framework: "mcp-sdk",
       transports: ["http"],
-      tools: [
-        { name: "read_page", description: "Read one page." },
-        { name: "search_docs", description: "Search the docs." },
-      ],
+      tools: ["read_page", "search_docs"],
       possibleTools: [],
       dynamicTools: false,
       dockerfilePath: "apps/docs/Dockerfile",
@@ -36,7 +33,7 @@ test("a server that registers from a registry: the definitions of its project ar
   assert.equal(server.name, null, "the name is a call, so the code does not show it");
   assert.equal(server.packageName, "platform");
   assert.equal(server.dynamicTools, true);
-  assert.deepEqual(server.tools, [{ name: "whoami", description: "Who calls." }]);
+  assert.deepEqual(server.tools, ["whoami"]);
   assert.deepEqual(server.possibleTools, ["get_trace", "list_traces"]);
 });
 
@@ -59,10 +56,6 @@ test("the Python SDK and FastMCP: tools of a file that imports the server count"
     ["v1", "mcp-sdk", "orders", ["refund_order", "find-order"], ["http"]],
     ["v2", "mcp-sdk", "Bookshop", ["search_books"], ["stdio"]],
   ]);
-  assert.deepEqual(servers[2].tools, [
-    { name: "refund_order", description: "Refund an order once." },
-    { name: "find-order", description: "Find an order." },
-  ]);
   assert.equal(servers[2].packageName, "orders-mcp");
 });
 
@@ -81,7 +74,7 @@ test("two servers of one folder keep their own tools, and one server built in tw
     "src/public.ts": make("public", "get_item"),
   });
   assert.deepEqual(
-    servers.map((server) => [server.entryPoint, server.name, server.tools.map((t) => t.name)]),
+    servers.map((server) => [server.entryPoint, server.name, server.tools]),
     [
       ["src/admin.ts", "admin", ["ban_user"]],
       ["src/public.ts", "public", ["get_item", "list_items"]],
@@ -94,7 +87,7 @@ function summary(servers: ReturnType<typeof serversOf>) {
     server.folder,
     server.framework,
     server.name,
-    server.tools.map((tool) => tool.name),
+    server.tools,
     server.transports,
   ]);
 }
