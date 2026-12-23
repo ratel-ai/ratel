@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FUSION_CAUSES, TASK_REASONS } from "@/lib/readings/trace-signals/outcomes/kinds";
+import { type ModelTurn, taskInputs } from "@/lib/readings/trace-signals/outcomes/model-read";
+import type { QuestionTurn } from "@/lib/readings/trace-signals/outcomes/questions";
 import {
   foldCalls,
   TASK_QUESTION,
@@ -10,6 +12,7 @@ import {
 import {
   segmentTasks,
   type TaskTurn,
+  type TaskVerdict,
   taskOutcome,
   tierOf,
 } from "@/lib/readings/trace-signals/outcomes/tasks";
@@ -56,6 +59,28 @@ test("a request starts a task, a message that is not one joins the task before i
       [unfit.turnId, "search"],
     ],
   );
+});
+
+test("without a model's reading, a follow-up read by rule joins the task before it; a model's reading wins", () => {
+  const sizes = (...turns: TaskTurn[]) => segmentTasks(turns).map((task) => task.turnIds.length);
+  const failed = () => turn({ okCalls: 0, failedCalls: 1, streaks: 1, result: "failed" });
+  const worked = () => turn({ result: "completed" });
+  for (const followUp of ["retry", "repeat"] as const) {
+    assert.deepEqual(sizes(failed(), turn({ followUp })), [2], followUp);
+    assert.deepEqual(sizes(turn({ okCalls: 0, result: null }), turn({ followUp })), [2], followUp);
+    // After a turn that succeeded it is a fresh look, not the same task.
+    assert.deepEqual(sizes(worked(), turn({ followUp })), [1, 1], followUp);
+  }
+  for (const followUp of ["objection", "pause"] as const)
+    assert.deepEqual(sizes(worked(), turn({ followUp })), [2], followUp);
+  assert.deepEqual(sizes(failed(), turn({ followUp: "retry", request: true })), [1, 1]);
+  assert.deepEqual(sizes(turn({ followUp: "objection" })), [1], "nothing before it to join");
+
+  // The last turn decides, and a rule's join is marked.
+  const [task] = segmentTasks([failed(), turn({ followUp: "retry", result: "completed" })]);
+  assert.equal(task!.joinedByRule, true);
+  assert.equal(taskOutcome(task!, task!.turns, null).result, "completed_after_friction");
+  assert.equal(segmentTasks([worked(), turn({ request: false })])[0]!.joinedByRule, false);
 });
 
 test("the tier says how much a task could be read from", () => {
@@ -349,4 +374,88 @@ test("every silent cause is a task reason of its own name, and a turn that faile
     );
     assert.deepEqual(pick(outcome), ["not_completed", cause, cause]);
   }
+});
+
+test("a session that ends on three searches or more with no call is one task we can't tell; fewer, or work after them, make none", () => {
+  const only = (searches: number, more: Partial<TaskTurn> = {}) =>
+    turn({ request: null, searches, okCalls: 0, ...more });
+  const lost = only(5);
+  const [task, ...others] = segmentTasks([lost]);
+  assert.equal(others.length, 0);
+  assert.deepEqual(task?.turnIds, [lost.turnId]);
+  const outcome = taskOutcome(task!, task!.turns, null);
+  assert.deepEqual([outcome.result, outcome.reason, outcome.tier], ["unknown", null, "t1"]);
+  assert.equal(segmentTasks([only(3)]).length, 1);
+  assert.equal(segmentTasks([only(1)]).length, 0);
+  assert.equal(segmentTasks([only(2)]).length, 0);
+  // The searches led to work: the work is the task.
+  const search = only(5);
+  const work = turn({ request: null });
+  assert.deepEqual(
+    segmentTasks([search, work]).map((one) => one.taskId),
+    [work.turnId],
+  );
+  // A retry that only searched changes nothing about the task before it.
+  const failed = turn({ request: null, okCalls: 0, failedCalls: 1, streaks: 1, result: "failed" });
+  const retry = only(4, { followUp: "retry" });
+  assert.deepEqual(
+    segmentTasks([failed, retry]).map((one) => one.turnIds),
+    [[failed.turnId]],
+  );
+});
+
+test("the task question is not asked about searches that led nowhere", () => {
+  const modelTurn = (searchEvents: string[], calls: ModelTurn["calls"]): ModelTurn => ({
+    turnId: "t1",
+    sessionId: "s1",
+    startedAt: new Date(0),
+    turnKey: null,
+    calls,
+    unmetSearchEvents: [],
+    searchEvents,
+    rule: { failedCalls: 0, unmetSearches: 0, cause: null },
+  });
+  const read: QuestionTurn = {
+    turnId: "t1",
+    request: null,
+    calls: [],
+    reply: null,
+    previous: null,
+    next: null,
+    unmetQueries: [],
+  };
+  const events = ["e1", "e2", "e3", "e4"];
+  const queries = new Map(events.map((id) => [id, "book a room"]));
+  const asked = (turn: ModelTurn) => taskInputs([turn], [read], new Map(), queries, true).length;
+  assert.equal(asked(modelTurn(events, [])), 0);
+  assert.equal(asked(modelTurn(events, [{ tool: "book_room", outcome: "ok", error: null }])), 1);
+});
+
+test("a task that ends on a reply that something is missing is one we can't tell; a failure and a word of thanks decide it", () => {
+  const of = (more: Partial<TaskTurn>, answer: TaskVerdict | null = null) => {
+    const last = turn({ request: null, result: "completed", cantTell: true, ...more });
+    const out = taskOutcome({ goalSource: "none" }, [last], answer);
+    return [out.result, out.reason];
+  };
+  assert.deepEqual(of({}), ["unknown", null]);
+  assert.deepEqual(
+    of({ okCalls: 0, failedCalls: 1, streaks: 1, result: "failed", cause: "tool_fault" }),
+    ["not_completed", "failed_call"],
+  );
+  assert.deepEqual(of({ failedCalls: 1, streaks: 1, result: "failed", cause: "tool_fault" }), [
+    "not_completed",
+    "failed_call",
+  ]);
+  assert.deepEqual(of({ satisfaction: "satisfied" }), ["completed", null]);
+  assert.deepEqual(of({}, { answer: "achieved", probability: 0.95 }), ["completed", null]);
+  assert.deepEqual(of({}, { answer: "not_achieved", probability: 0.95 }), [
+    "not_completed",
+    "goal_missed",
+  ]);
+  // The same ask again after it is the same task, and its last turn decides.
+  const missing = turn({ request: null, result: "completed", cantTell: true });
+  const again = turn({ request: null, result: "completed", followUp: "repeat" });
+  const [task, ...others] = segmentTasks([missing, again]);
+  assert.equal(others.length, 0);
+  assert.equal(taskOutcome(task!, task!.turns, null).result, "completed");
 });

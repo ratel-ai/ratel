@@ -12,6 +12,7 @@ import {
   suppliedByPerson,
   type TurnContent,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
+import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/content-steps";
 import {
   detectHallucinations,
   type Finding,
@@ -160,23 +161,6 @@ function stepOfCall(
     if (same[nth - 1]) return same[nth - 1]!.step;
   }
   return calls.at(-1)?.step ?? null;
-}
-
-/** The index of the content call a step is, by the same count; null when it has none. */
-function callOfStep(
-  steps: readonly StepDraft[],
-  content: TurnContent,
-  ordinal: number,
-): number | null {
-  const calls = stepCalls(steps);
-  const at = calls.findIndex(({ step }) => step.ordinal === ordinal);
-  if (at < 0) return null;
-  const name = toolName(calls[at]!.node);
-  const nth = calls.slice(0, at + 1).filter(({ node }) => toolName(node) === name).length;
-  let seen = 0;
-  for (const [index, call] of content.calls.entries())
-    if (toolName(call.name) === name && ++seen === nth) return index;
-  return null;
 }
 
 /**

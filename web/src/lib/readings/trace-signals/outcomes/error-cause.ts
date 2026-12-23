@@ -12,6 +12,11 @@ import type { OutcomeCause } from "@/lib/readings/trace-signals/outcomes/kinds";
  * ("Record not found"), so the patterns read words: `_`, `-` and camelCase
  * all split into words first.
  *
+ * A record that was not found is a `wrong_reference` by its message alone.
+ * Where calls are captured with their arguments and results, the run asks who
+ * gave the agent that record: an earlier tool makes it a `tool_fault`
+ * (`given-reference.ts`).
+ *
  * PRIVACY: a normalized message is still the customer's text. It is for
  * grouping in memory; only the cause is stored.
  */
@@ -239,6 +244,11 @@ export function createCauseTally() {
     add(reading: ErrorReading): void {
       byCause[reading.cause] += 1;
       if (reading.cause === "other") others.add(reading.key);
+    },
+    /** `n` errors counted under one cause turned out to be another. */
+    move(from: OutcomeCause, to: OutcomeCause, n: number): void {
+      byCause[from] -= n;
+      byCause[to] += n;
     },
     finish: (): ErrorCauseCounts => ({ byCause: { ...byCause }, otherShapes: others.size }),
   };

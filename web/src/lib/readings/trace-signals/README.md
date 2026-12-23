@@ -146,7 +146,7 @@ limits of `ask.ts`, `question-content.ts` and `search-runs.ts` are `traceOutcome
 page files (`page-*`, `overview`, `example`, `completion-card`) are `lib/views/traces/sentiment`
 and `lib/views/health/root-causes`.
 
-**Silent causes (outcome rule version 4, task rule version 5, [ADR 0033](../../../../../docs/adr/0033-silent-causes-share-the-issue-rules.md)).**
+**Silent causes (since outcome rule version 4 and task rule version 5, [ADR 0033](../../../../../docs/adr/0033-silent-causes-share-the-issue-rules.md)).**
 A run can fail silently: its spans end OK, but the person got no whole answer, or the work did
 not happen. With `sessionIssues` on (`endingsSwitch`, `outcomes/questions-gate.ts`), each reader
 in `outcomes/endings/` reads the window's turns after the walk. When two readers find a cause in
@@ -168,12 +168,32 @@ runs. `trace-problems/bench/completion-agreement.test.ts` checks this on the ben
 | `answer_cut` | ended with its last model call stopped at the output limit | `stoppedAtLimit` (`signals/cut-off.ts`) | issue `answer_truncated` | model calls with a finish reason |
 | `empty_answer` | ended its turn with no visible text: 0 output tokens, or only reasoning tokens | `runEndedEmpty` (`signals/cut-off.ts`) | none (a stop is not an aborted call) | model calls with output token usage, and reasoning tokens where the model uses them |
 | `claimed_without_action` | replied that an action was done ("Archived the project") when no call of that kind worked | `claimWithoutCall` (`hallucinations/claims.ts`) | hallucination kind `claimed_without_call` | the agent's replies (content capture) |
+| `could_not_do` | replied only that the agent cannot do it, after lookups alone (English); a reply that something was not found, seen or reached is no cause, and a task that ends on it is `unknown` | `readRefusal` (`outcomes/refusal-reading.ts`) | the refusal wording of `self-corrections/phrases.ts` | the agent's replies and the person's messages (content capture) |
 | `abandoned` | ended on a question to the person, who sent nothing after it in a session that went quiet | `open-question.ts` (`outcomes/endings/`) | none | the agent's replies, sessions that are one person's, and the model layer for questions the rules leave open |
 
 The rules already read a run that failed (an error span), and most readers skip it.
 `time_limit_cut` names such a run too, but its result does not change. To add a cause, add its reader file in `outcomes/endings/`, put it in
 `ENDING_READERS`, add the value to `FUSION_CAUSES`, raise both rule versions, and use the
 issue's rule, never a copy of it.
+
+**A rule may fail a task only when it is right 19 times in 20.** Failing a good task is worse
+than missing a bad one. `outcomes/bench/` holds the labelled cases: the Site Copilot generator's
+truth, hand-written replies and pairs of messages, and blind batches by writers who had not seen
+the rules (a batch is blind for its first run only). `scoreRule` counts what a rule caught and the good tasks it wrongly failed, and
+`mayFail` holds the bar. A rule under the bar may give `unknown`, never `not_completed`. Add cases
+before you write or change a rule, and read each set's score apart: the generator has few reply
+templates, so a full score there says little.
+
+**What belongs to one task (task rule version 7).** Where no model read the person's message, rules
+do (`outcomes/follow-ups.ts`). An objection ("that's not right") and a pause with no message stay in
+the task before them. A retry ("try again?") and a repeat of the same words within 30 minutes stay
+in it only when the turn before did not succeed. A different id or number is a new task. A session
+that ends on 3 searches or more (`searchRunMinSearches`) with no call after them is one `unknown`
+task. It is outside the success rate.
+
+**A "not found" for a known record.** When an earlier call of the session gave the agent the record
+that the next call does not find, the cause is `tool_fault`, not `wrong_reference`
+(`outcomes/given-reference.ts`).
 
 **What a task cost (task rule version 6).** Each task row stores `cost_usd`, `tokens` (input
 and output) and `priced`, so pages sum stored rows in SQL. `outcomes/turn-cost.ts` reads each

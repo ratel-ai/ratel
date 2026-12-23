@@ -196,9 +196,64 @@ test("claimed_without_action: a reply claiming an action no OK call of its kind 
     "t-tr": "claimed_without_action",
   });
   // No run here has a model call, so nothing could show that a loop went unanswered.
-  assert.deepEqual(read.unread, ["looped_out"]);
+  // The asks are not loaded here, so a refusal cannot be told from a right answer.
+  assert.deepEqual(read.unread, ["looped_out", "could_not_do"]);
   const blind = await readEndings(turns, NO_RUNS);
   assert.equal(blind.byTurn.size, 0);
-  assert.deepEqual([...blind.unread].sort(), ["claimed_without_action", "looped_out"]);
+  assert.deepEqual([...blind.unread].sort(), [
+    "claimed_without_action",
+    "could_not_do",
+    "looped_out",
+  ]);
   assert.equal(blind.turns.claimed_without_action, undefined);
+});
+
+test("could_not_do: a reply that only refuses, in a turn that only looked things up; the asks are loaded for those turns alone", async () => {
+  const REFUSAL =
+    "I can't book rentals: there's no rental tool connected. Purchasing handles them.";
+  const turns: EndingTurn[] = [
+    { ...turn("t-lookup"), okTools: ["get_project", "list_vendors"] },
+    { ...turn("t-chat"), okTools: [] },
+    { ...turn("t-changed"), okTools: ["get_project", "create_ticket"] },
+    { ...turn("t-unknown-kind"), okTools: ["track_delivery"] },
+    { ...turn("t-no-calls-known") },
+    { ...turn("t-partial"), okTools: ["get_project"] },
+    { ...turn("t-how-to"), okTools: ["get_project"] },
+    { ...turn("t-no-ask"), okTools: ["get_project"] },
+    { ...turn("t-missing"), okTools: ["get_project"] },
+  ];
+  const replies = new Map(turns.map(({ turnId }) => [turnId, REFUSAL]));
+  replies.set("t-partial", "I can't book rentals, but the lift you own is free on Thursday.");
+  replies.set("t-missing", "I couldn't find the lift on that project.");
+  const loaded: string[][] = [];
+  const read = await readEndings(turns, {
+    ...NO_RUNS,
+    replies,
+    asks: async (ids) => {
+      loaded.push([...ids]);
+      return new Map(
+        ids
+          .filter((id) => id !== "t-no-ask")
+          .map((id) => [id, id === "t-how-to" ? "How do I book a rental?" : "Book a boom lift."]),
+      );
+    },
+  });
+  assert.deepEqual(Object.fromEntries(read.byTurn), {
+    "t-lookup": "could_not_do",
+    "t-chat": "could_not_do",
+  });
+  // Something not found is no cause: it may be the answer.
+  assert.deepEqual([...read.cantTell], ["t-missing"]);
+  assert.deepEqual(loaded, [["t-lookup", "t-chat", "t-how-to", "t-no-ask", "t-missing"]]);
+  // Another reader's cause for the same turn wins.
+  const both = await readEndings(
+    turns,
+    { ...NO_RUNS, replies, asks: async (ids) => new Map(ids.map((id) => [id, "Book a lift."])) },
+    [
+      ...ENDING_READERS,
+      { cause: "hidden_error", read: async () => new Map([["t-missing", "hidden_error"]]) },
+    ],
+  );
+  assert.equal(both.byTurn.get("t-missing"), "hidden_error");
+  assert.equal(both.cantTell.size, 0);
 });

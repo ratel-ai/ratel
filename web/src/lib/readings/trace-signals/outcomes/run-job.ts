@@ -2,6 +2,7 @@ import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { listClosedTurnsPage, TURN_PAGE_SIZE } from "@/lib/ledger/closed-turns";
 import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import { loadTurnContents } from "@/lib/readings/trace-signals/hallucinations/content-queries";
 import {
   type AskDeps,
   askQuestions,
@@ -45,6 +46,7 @@ import {
   writeTurnResults,
 } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import {
+  loadFollowUpTurns,
   loadNextScopeReplies,
   loadOtlpSessionPrompts,
   loadReplies,
@@ -140,6 +142,7 @@ export function outcomeRunDeps(
     loadBasis: async (projectId, window) =>
       chooseRunBasis(await loadRunBasisCounts(projectId, window)),
     loadErrors: (projectId, eventIds) => loadErrorMessages(projectId, eventIds),
+    loadTurnContents: (projectId, turns) => loadTurnContents(projectId, turns),
     loadRunEndings: (projectId, traceIds) => loadRunEndings(projectId, traceIds),
     loadRunToolCalls: (projectId, traceIds) => loadRunToolCalls(projectId, traceIds),
     endingsSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
@@ -155,6 +158,7 @@ export function outcomeRunDeps(
       replaceSessionOutcomes(projectId, sessionIds, rows, at),
     writeTurnResults: (projectId, rows) => writeTurnResults(projectId, rows),
     loadTaskVerdicts: (projectId, sessionIds) => loadTaskVerdicts(projectId, sessionIds),
+    loadFollowUpTurns: (projectId, sessionIds) => loadFollowUpTurns(projectId, sessionIds),
     loadTurnCosts: (projectId, turnIds) => loadTurnCosts(projectId, turnIds),
     replaceTaskRows: (projectId, sessionIds, rows, at) =>
       replaceTaskOutcomes(projectId, sessionIds, rows, at),

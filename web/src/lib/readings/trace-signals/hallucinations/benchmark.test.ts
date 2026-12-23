@@ -38,11 +38,9 @@ import { stepCalls } from "@/lib/readings/trace-signals/step-calls";
  *
  * A planted turn counts as found when the reading writes any finding on it.
  * Findings on turns with nothing planted are listed for review: some are real
- * mistakes the seed did not label. At rule version 4 there are 6: 4 are real (a
+ * mistakes the seed did not label. At rule version 4 there are 4, all real: a
  * PO number other than the one the purchase order returned, twice; an estimate
- * the agent's next reply says left out the general conditions, twice) and 2 are
- * not (the next turn's own failure, "I'm sorry, the tracking service didn't
- * respond", read as a concession).
+ * the agent's next reply says left out the general conditions, twice.
  *
  * Not found: 7 of the 16 wrong rate tables, where the person moved on without
  * correcting the estimate. Nothing in the turn shows the rate year is wrong;
@@ -63,7 +61,7 @@ const FLOORS: Record<Planted, number> = {
 /** Planted hallucinations found, of 56: the task's acceptance. */
 const TOTAL_FLOOR = 45;
 /** Findings on turns with nothing planted, at most: a rule that starts firing on clean turns fails here. */
-const UNPLANTED_CEILING = 6;
+const UNPLANTED_CEILING = 4;
 
 const WINDOW = { start: new Date("2020-01-01T00:00:00Z"), end: new Date("2100-01-01T00:00:00Z") };
 
@@ -141,7 +139,11 @@ async function readSiteCopilot() {
       byKey.set(site.key, {
         site,
         history: conversation.turns.slice(0, i),
-        corrected: next !== undefined && replyReactionByRule(next.reply) === "corrects",
+        corrected:
+          next !== undefined &&
+          replyReactionByRule(next.reply, {
+            failedCall: next.calls.some((call) => call.outcome !== "ok"),
+          }) === "corrects",
       });
       if (site.calls.length === 0) return;
       // One session per turn, so each fixture is a turn of its own whatever the gaps.

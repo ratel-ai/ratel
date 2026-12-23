@@ -5,8 +5,11 @@ import type { StepDraft } from "@/lib/ledger/types";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
+import type { TurnContent } from "@/lib/readings/trace-signals/hallucinations/content-rules";
+import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/content-steps";
 import type { OutcomeAsk, OutcomeVerdict } from "@/lib/readings/trace-signals/outcomes/ask";
 import {
+  type EndingContext,
   type EndingReader,
   type EndingTurn,
   type EndingWords,
@@ -14,7 +17,13 @@ import {
 } from "@/lib/readings/trace-signals/outcomes/endings";
 import { loopOfSteps } from "@/lib/readings/trace-signals/outcomes/endings/looped-out";
 import { createCauseTally, readError } from "@/lib/readings/trace-signals/outcomes/error-cause";
+import {
+  type FollowUp,
+  type FollowUpTurn,
+  followUps,
+} from "@/lib/readings/trace-signals/outcomes/follow-ups";
 import { sessionOutcome, turnResult } from "@/lib/readings/trace-signals/outcomes/fusion";
+import { referenceWasGiven } from "@/lib/readings/trace-signals/outcomes/given-reference";
 import {
   FAILURE_FOLLOWED,
   type FailureFollowed,
@@ -106,9 +115,9 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * project's organization has Sentiment analysis on (`questions-gate.ts`), the
  * model layer (`model-read.ts`) then asks its closed questions about the same
  * turns, capped and cached, and its answers go on the rows the rules just
- * wrote. Without either, no message or error text is kept past its page, no
- * call is made and the rows are rule-only (the agent's replies are still read
- * by rules, REPLIES below); the summary says which was missing
+ * wrote. Without either, no error text is kept past its page, no call is made
+ * and the rows are rule-only (the agent's replies and the person's messages
+ * are still read by rules, REPLIES and FOLLOW-UPS below); the summary says which was missing
  * (`questionsOff`). The model
  * layer is best-effort: when it fails, the rule rows and the summary stand.
  *
@@ -118,6 +127,17 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * when the model layer is on, for turns whose person's message was not sent.
  * The answer goes on the turn's row as `reply_reaction`, and the session and
  * task folds read it where the person's own reaction is missing.
+ *
+ * FOLLOW-UPS. Where no model read what a message is, rules do
+ * (`follow-ups.ts`): a retry, a repeat, an objection or a pause goes on with
+ * the task before it. The messages of the sessions being cut are read some
+ * sessions at a time, in memory, and only how each turn follows is kept, for
+ * the cut alone; it is not stored.
+ *
+ * A RECORD A TOOL GAVE. A call that did not find a record it was given by an
+ * earlier call of the session is the tools' fault, not a wrong reference
+ * (`given-reference.ts`): read after the walk, for those calls alone, where
+ * the project sends arguments and results. It changes a cause, never a result.
  *
  * SILENT FAILURES. With `sessionIssues` on (`endingsSwitch`), the window's
  * turns are read for a silent failure after the walk, in one pass: the
@@ -205,6 +225,11 @@ export interface OutcomeRunDeps {
     projectId: string,
     eventIds: readonly string[],
   ) => Promise<ReadonlyMap<string, string>>;
+  /** The calls of these turns with their arguments and results, by turn id, where content is captured. Absent: a cause is read from the error message alone. */
+  loadTurnContents?: (
+    projectId: string,
+    turns: ReadonlyArray<readonly [turnId: string, eventIds: readonly string[]]>,
+  ) => Promise<ReadonlyMap<string, TurnContent>>;
   /** The words of these searches, by event id; absent where they were not sent. Absent: none are read. */
   loadSearchQueries?: (
     projectId: string,
@@ -327,6 +352,11 @@ export interface OutcomeRunDeps {
     projectId: string,
     turnIds: readonly string[],
   ) => Promise<ReadonlyMap<string, TurnCost>>;
+  /** The turns of these sessions with the message that started each (`loadFollowUpTurns`), for the follow-up rules. Absent: no turn is joined by rule. */
+  loadFollowUpTurns?: (
+    projectId: string,
+    sessionIds: readonly string[],
+  ) => Promise<readonly FollowUpTurn[]>;
   /** Replaces these sessions' task rows. Absent: tasks are not stored. */
   replaceTaskRows?: (
     projectId: string,
@@ -411,6 +441,8 @@ export async function recordOutcomes(
   const stepEvents = new Map<string, string[]>();
   // Each turn with its OpenTelemetry run (`otlp:<trace id>`), for the silent-failure readers. Ids only.
   const endingTurns: EndingTurn[] = [];
+  // The turns with a call that did not find a record: whose fault it was is read after the walk.
+  const notFound: NotFoundTurn[] = [];
 
   const readPage = async (turns: readonly SignalTurn[]) => {
     const events = turns.flatMap((turn) => failedCalls(turn.steps).map(errorEventOf));
@@ -426,8 +458,11 @@ export async function recordOutcomes(
         tally.add(reading);
         causeAt.set(step.ordinal, reading.cause);
       }
-      const row = turnOutcomeRow(turn, readTurnOutcome(turn.steps, context), causeAt);
+      const outcome = readTurnOutcome(turn.steps, context);
+      const row = turnOutcomeRow(turn, outcome, causeAt);
       rows.push(row);
+      if (deps.loadTurnContents && [...causeAt.values()].includes("wrong_reference"))
+        notFound.push({ turn, causeAt, row, reread: () => turnOutcomeRow(turn, outcome, causeAt) });
       endingTurns.push({
         turnId: turn.id,
         sessionId: turn.sessionId,
@@ -439,7 +474,7 @@ export async function recordOutcomes(
           step.outcome === "ok" ? [node] : [],
         ),
       });
-      if (deps.loadReplyTexts)
+      if (deps.loadReplyTexts || deps.loadTurnContents)
         stepEvents.set(
           turn.id,
           turn.steps.slice(0, 3).map((step) => step.traceEventId),
@@ -465,6 +500,17 @@ export async function recordOutcomes(
         if (read.length > 0) await readPage(read);
       },
     );
+  }
+
+  for (const { row, reread, given } of await givenReferences(
+    projectId,
+    notFound,
+    trust.sessions ? rows : [],
+    stepEvents,
+    deps,
+  )) {
+    tally.move("wrong_reference", "tool_fault", given);
+    Object.assign(row, reread());
   }
 
   const at = deps.now();
@@ -495,6 +541,7 @@ export async function recordOutcomes(
     ownReplies && ownReplies.size > 0 ? ownReplies : undefined,
     deps,
     words,
+    deps.loadTurnContents ? (turnIds) => turnAsks(projectId, turnIds, stepEvents, deps) : undefined,
   );
   // The fusion, turn by turn: the rule facts just read and the answers, where there are any.
   const fused = rows.map((row) => ({
@@ -511,11 +558,17 @@ export async function recordOutcomes(
     );
   // How the person took each turn, from the next reply: the model's answer, else the rules'.
   if (deps.writeReplyReactions && deps.loadReplyTexts && readReplies) {
+    const following = nextTurns(rows);
     const inferred = rows.map((row): ReplyReactionRow => {
       const byModel = model?.replyReactions.get(row.turnId) ?? null;
+      const reply = nextReplies.get(row.turnId);
+      const next = following.get(row.turnId);
+      // The reply may be of a scope with no call, which is no turn: only the next turn's own reply is about its calls.
+      const failedCall =
+        next !== undefined && next.failedCalls > 0 && ownReplies?.get(next.turnId) === reply;
       const byRule: ReplyReaction | null = byModel
         ? null
-        : replyReactionByRule(nextReplies.get(row.turnId));
+        : replyReactionByRule(reply, { failedCall });
       return {
         turnId: row.turnId,
         reaction: byModel ?? byRule,
@@ -576,9 +629,19 @@ export async function recordOutcomes(
       [...turnsBySession.values()].flatMap((turns) => turns.map((turn) => turn.turnId)),
       deps,
     );
+    const follow = await turnFollowUps(projectId, turnsBySession, deps);
     const taskRows = [...turnsBySession].flatMap(([sessionId, turns]) =>
-      segmentTasks(turns).map((task): TaskOutcomeRowDraft => {
-        const verdict = model?.tasks.get(task.taskId) ?? stored.get(task.taskId) ?? null;
+      segmentTasks(
+        turns.map((turn) => ({
+          ...turn,
+          followUp: follow.get(turn.turnId) ?? null,
+          cantTell: endings?.cantTell.has(turn.turnId) ?? false,
+        })),
+      ).map((task): TaskOutcomeRowDraft => {
+        // The model was asked about the task as it cut it, before a rule joined more turns to it.
+        const verdict = task.joinedByRule
+          ? null
+          : (model?.tasks.get(task.taskId) ?? stored.get(task.taskId) ?? null);
         const outcome = taskOutcome(task, task.turns, verdict);
         return {
           taskId: task.taskId,
@@ -658,6 +721,67 @@ export async function recordOutcomes(
   };
 }
 
+/** A turn with a call that did not find a record, and its row built again from its causes. */
+interface NotFoundTurn {
+  turn: SignalTurn;
+  causeAt: Map<number, OutcomeCause>;
+  row: TurnOutcomeRowDraft;
+  reread: () => TurnOutcomeRowDraft;
+}
+
+/**
+ * The turns whose missing record an earlier call of the session had given the
+ * agent (`given-reference.ts`), with how many such calls each has; their
+ * `causeAt` says `tool_fault` for them. The session's earlier turns come from
+ * `rows` (empty where a session is not one person's: then only the turn's own
+ * calls count). Empty when content is not captured or could not be read: the
+ * causes then stay the message's own. Never throws. PRIVACY: arguments and
+ * results are read in memory and dropped.
+ */
+async function givenReferences(
+  projectId: string,
+  notFound: readonly NotFoundTurn[],
+  rows: readonly TurnOutcomeRowDraft[],
+  stepEvents: ReadonlyMap<string, readonly string[]>,
+  deps: Pick<OutcomeRunDeps, "loadTurnContents">,
+): Promise<Array<NotFoundTurn & { given: number }>> {
+  if (!deps.loadTurnContents || notFound.length === 0) return [];
+  const sessions = new Set(notFound.map(({ turn }) => turn.sessionId));
+  const before = rows
+    .filter((row) => sessions.has(row.sessionId))
+    .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+  const ids = new Set([...before, ...notFound.map(({ row }) => row)].map((row) => row.turnId));
+  let contents: ReadonlyMap<string, TurnContent>;
+  try {
+    contents = await deps.loadTurnContents(
+      projectId,
+      [...ids].map((id) => [id, stepEvents.get(id) ?? []] as const),
+    );
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "outcome call contents failed");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_contents" });
+    return [];
+  }
+  return notFound.flatMap((one) => {
+    const { turn, causeAt } = one;
+    const content = contents.get(turn.id);
+    if (!content) return [];
+    const earlier = before
+      .filter((row) => row.sessionId === turn.sessionId && row.startedAt < turn.startedAt)
+      .flatMap((row) => contents.get(row.turnId)?.calls ?? []);
+    let given = 0;
+    for (const [ordinal, cause] of causeAt) {
+      const index = cause === "wrong_reference" ? callOfStep(turn.steps, content, ordinal) : null;
+      if (index === null) continue;
+      if (!referenceWasGiven(content.calls[index]!, [...earlier, ...content.calls.slice(0, index)]))
+        continue;
+      causeAt.set(ordinal, "tool_fault");
+      given += 1;
+    }
+    return given > 0 ? [{ ...one, given }] : [];
+  });
+}
+
 /**
  * What a page's turns need to tell a search no tool fits (`search-fit.ts`):
  * the words of the runs nothing was run for, and, where sessions are one
@@ -712,6 +836,7 @@ async function turnEndings(
     "loadRunEndings" | "loadRunToolCalls" | "endingsSwitch" | "endingReaders"
   >,
   words?: EndingWords,
+  asks?: EndingContext["asks"],
 ): Promise<Awaited<ReturnType<typeof readEndings>> | null> {
   const runIds = turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId]));
   // No OpenTelemetry run and no reply in the window: nothing to read, and the switch is not asked.
@@ -741,6 +866,7 @@ async function turnEndings(
         ...(toolCalls ? { toolCalls } : {}),
         ...(replies ? { replies } : {}),
         ...(words ? { words } : {}),
+        ...(asks ? { asks } : {}),
       },
       deps.endingReaders,
     );
@@ -758,6 +884,20 @@ async function turnEndings(
     });
     return null;
   }
+}
+
+/** What the person asked in each of these turns, read in memory for a reader and dropped. */
+async function turnAsks(
+  projectId: string,
+  turnIds: readonly string[],
+  stepEvents: ReadonlyMap<string, readonly string[]>,
+  deps: Pick<OutcomeRunDeps, "loadTurnContents">,
+): Promise<Map<string, string>> {
+  const contents = await deps.loadTurnContents?.(
+    projectId,
+    turnIds.map((id) => [id, stepEvents.get(id) ?? []] as const),
+  );
+  return new Map([...(contents ?? [])].map(([id, content]) => [id, content.ask]));
 }
 
 /**
@@ -861,18 +1001,29 @@ async function nextReplyByTurn(
   // "" marks a turn of a session that reports scopes but has nothing to read: no fallback pairing for it.
   for (const [turnId, reply] of byScope) if (reply) out.set(turnId, reply);
   if (replies.size === 0) return out;
-  const bySession = new Map<string, Array<{ turnId: string; startedAt: Date }>>();
-  for (const row of rows)
-    bySession.set(row.sessionId, [...(bySession.get(row.sessionId) ?? []), row]);
+  for (const [turnId, next] of nextTurns(rows)) {
+    const reply = out.has(turnId) ? undefined : replies.get(next.turnId);
+    if (reply) out.set(turnId, reply);
+  }
+  return out;
+}
+
+/** The turn after each turn of its session, by turn id. A session's last turn has none. */
+function nextTurns<Row extends { turnId: string; sessionId: string; startedAt: Date }>(
+  rows: readonly Row[],
+): Map<string, Row> {
+  const bySession = new Map<string, Row[]>();
+  for (const row of rows) {
+    const turns = bySession.get(row.sessionId);
+    if (turns) turns.push(row);
+    else bySession.set(row.sessionId, [row]);
+  }
+  const out = new Map<string, Row>();
   for (const turns of bySession.values()) {
     turns.sort(
       (a, b) => a.startedAt.getTime() - b.startedAt.getTime() || (a.turnId < b.turnId ? -1 : 1),
     );
-    for (let i = 0; i + 1 < turns.length; i += 1) {
-      if (out.has(turns[i]!.turnId)) continue;
-      const reply = replies.get(turns[i + 1]!.turnId);
-      if (reply) out.set(turns[i]!.turnId, reply);
-    }
+    for (const [i, next] of turns.slice(1).entries()) out.set(turns[i]!.turnId, next);
   }
   return out;
 }
@@ -895,6 +1046,41 @@ async function turnReplies(
     reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_replies" });
     return null;
   }
+}
+
+/** Sessions whose messages are held at once. */
+const FOLLOW_UP_SESSIONS = 500;
+
+/**
+ * How each turn of these sessions follows the one before it (`follow-ups.ts`),
+ * by turn id, for the sessions with more than one turn. Read within what is
+ * left of the time budget; what could not be read is absent, and its turns stay
+ * tasks of their own. Never throws. PRIVACY: messages are held for one batch of
+ * sessions and dropped.
+ */
+async function turnFollowUps(
+  projectId: string,
+  turnsBySession: ReadonlyMap<string, readonly SessionTurn[]>,
+  deps: Pick<OutcomeRunDeps, "loadFollowUpTurns" | "now" | "startedAt" | "timeBudgetMs">,
+): Promise<Map<string, FollowUp>> {
+  const out = new Map<string, FollowUp>();
+  const { loadFollowUpTurns } = deps;
+  if (!loadFollowUpTurns) return out;
+  const sessions = [...turnsBySession].flatMap(([id, turns]) => (turns.length > 1 ? [id] : []));
+  try {
+    for (let i = 0; i < sessions.length; i += FOLLOW_UP_SESSIONS) {
+      if (deps.now().getTime() - deps.startedAt >= deps.timeBudgetMs) {
+        logger.warn({ project_id: projectId }, "no time left to read follow-ups");
+        break;
+      }
+      const turns = await loadFollowUpTurns(projectId, sessions.slice(i, i + FOLLOW_UP_SESSIONS));
+      for (const [turnId, follow] of followUps(turns)) out.set(turnId, follow);
+    }
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "follow-ups unreadable; turns stay apart");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_follow_ups" });
+  }
+  return out;
 }
 
 /**

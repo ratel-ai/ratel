@@ -49,7 +49,7 @@ export const ROOT_CAUSES: readonly RootCause[] = [
  *           not exist): the agent needs to be improved;
  *   system  the agent was fine but what it runs on was not (a tool that
  *           failed, or hid an error in an OK result, access refused, no tool
- *           for the job, a run cut off before the model answered);
+ *           for the job, a request it says it cannot do, a run cut off before the model answered);
  *   other   everything else: an error nothing could read, a request too
  *           unclear to act on, a correct refusal, and no cause found.
  */
@@ -77,6 +77,7 @@ export const DISSATISFACTION_GROUP_OF: Record<RootCause, DissatisfactionGroup> =
   claimed_without_action: "agent",
   looped_out: "agent",
   empty_answer: "agent",
+  could_not_do: "system",
   abandoned: "agent",
   other: "other",
   unread: "other",
@@ -147,6 +148,7 @@ export const CAUSE_OWNER: Record<RootCause, CauseOwner> = {
   looped_out: "prompt",
   time_limit_cut: "integration_setup",
   empty_answer: "prompt",
+  could_not_do: "roadmap",
   abandoned: "prompt",
   correct_refusal: "nobody",
   unclear_request: "nobody",
@@ -175,6 +177,7 @@ export const CAUSE_LABEL: Record<RootCause, string> = {
   looped_out: "Stopped at the step limit",
   time_limit_cut: "Stopped at a time limit",
   empty_answer: "Empty final answer",
+  could_not_do: "Could not do it",
   abandoned: "Abandoned on the agent's question",
   correct_refusal: "Correct refusal",
   unclear_request: "Unclear request",
@@ -210,6 +213,8 @@ export const CAUSE_MEANING: Record<RootCause, string> = {
   time_limit_cut:
     "A time limit stopped the run before the model answered, with no error: the person got no answer.",
   empty_answer: "The run ended on a final answer with no text: the person got nothing.",
+  could_not_do:
+    "The answer says the agent cannot do it, and gives nothing else. A tool or a right is missing.",
   abandoned:
     "The agent asked the person a question, and the session ended on it: the work was not done.",
   correct_refusal: "The agent was right not to do it. It does not count against the agent.",
@@ -316,6 +321,7 @@ export const TASK_REASON_LABEL: Record<TaskReason, string> = {
   looped_out: "Stopped at the step limit",
   time_limit_cut: "Stopped at a time limit",
   empty_answer: "Empty final answer",
+  could_not_do: "Could not do it",
   abandoned: "Abandoned on the agent's question",
 };
 
@@ -357,6 +363,7 @@ export const TASK_REASON_MEANING: Record<TaskReason, string> = {
   time_limit_cut:
     "A time limit stopped the task's last run before the model answered, with no error, so the person got no answer.",
   empty_answer: "The task's last run ended on a final answer with no text.",
+  could_not_do: "The task's last answer says the agent cannot do it, and gives nothing else.",
   abandoned:
     "The agent asked the person a question at the end of the task, and the session ended on it.",
 };

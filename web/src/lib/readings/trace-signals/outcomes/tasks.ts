@@ -1,3 +1,5 @@
+import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
+import type { FollowUp } from "@/lib/readings/trace-signals/outcomes/follow-ups";
 import {
   type FrictionReason,
   type GoalSource,
@@ -19,11 +21,18 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *   - a turn whose message is not a request (`request = false`: "thanks",
  *     "no, the other one", "again please") never starts one: it belongs to
  *     the task before it;
- *   - without the person's words (`request` null), every turn is its own
- *     task: its goal is the agent's own tool search when the turn has one,
- *     else there is none.
+ *   - without a model's reading (`request` null), a turn that follows up the
+ *     one before it by rule (`followUp`, `follow-ups.ts`) belongs to its task:
+ *     an objection or a pause always, a retry or a repeat only when the turn
+ *     before did not succeed (after one that did, it is a fresh look);
+ *   - any other turn is its own task: its goal is the agent's own tool search
+ *     when the turn has one, else there is none.
  * A turn without the person's words that only searched (`searchedOnly`) is no
- * task: nothing was done in it that could be done or not.
+ * task: nothing was done in it that could be done or not. The exception is a
+ * session that ends on `searchRunMinSearches` searches or more with no call
+ * after them: the agent looked and looked and did nothing. That is a task whose
+ * result is `unknown`: it may have found its answer or given up, and no
+ * labelled case tells which.
  * So the same rule cuts a chat with messages, a trace-only agent behind the
  * search gateway, and a trace-only agent with no searches.
  *
@@ -41,10 +50,13 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *   5. the model's answer about the whole task, when it was asked: not
  *      achieved (goal_missed), partly (did_part); unsure or can't tell is
  *      `unknown`;
- *   6. completed after friction: a call failed, or a turn was objected to on
+ *   6. unknown: the last reply only says something was not found, seen or
+ *      reached (`cantTell`), and neither the person nor the model took it as
+ *      an answer;
+ *   7. completed after friction: a call failed, or a turn was objected to on
  *      the way. Searching again is not friction: it is how an agent looks;
- *   7. completed: a call worked, or a model said the work was done;
- *   8. otherwise `unknown`: nothing worked and nothing failed.
+ *   8. completed: a call worked, or a model said the work was done;
+ *   9. otherwise `unknown`: nothing worked and nothing failed.
  * The person's words outrank the model, and the model outranks a trace that
  * only shows calls working.
  */
@@ -73,6 +85,13 @@ export interface TaskTurn {
   calls?: number;
   /** How the person took the turn as the agent's next reply shows it, where their own message was not read. */
   replyReaction?: string | null;
+  /** How the turn follows the one before it, read by rule from the person's messages; absent when it starts something new. */
+  followUp?: FollowUp | null;
+  /**
+   * The turn's reply only says something was not found, seen or reached
+   * (`CANT_TELL`): a failure or a right answer. Read again with each reading, never stored.
+   */
+  cantTell?: boolean;
 }
 
 export interface TaskDraft {
@@ -82,6 +101,8 @@ export interface TaskDraft {
   startedAt: Date;
   endedAt: Date;
   goalSource: GoalSource;
+  /** A rule joined a turn to it: what a model said of the task before that was about less of it. */
+  joinedByRule: boolean;
 }
 
 /** The model's answer about a whole task: did its work achieve its goal. */
@@ -113,15 +134,35 @@ const byStart = (a: TaskTurn, b: TaskTurn): number =>
   a.startedAt.getTime() - b.startedAt.getTime() ||
   (a.turnId < b.turnId ? -1 : a.turnId > b.turnId ? 1 : 0);
 
+/** The turn gave what it was asked for, as far as its own reading says. */
+const succeeded = (turn: TaskTurn): boolean =>
+  turn.cantTell !== true &&
+  (turn.result ?? (turn.okCalls > 0 ? "completed" : null)) === "completed";
+
+/** Whether a turn no model read goes on with the task `before` it. */
+function continuesByRule(turn: TaskTurn, before: TaskTurn): boolean {
+  if ((turn.request ?? null) !== null) return false;
+  if (turn.followUp === "objection" || turn.followUp === "pause") return true;
+  return (turn.followUp ?? null) !== null && !succeeded(before);
+}
+
+const LOST_AFTER_SEARCHES = resolveProblemThresholds().searchRunMinSearches;
+
+/** Whether a turn that only searched did so often enough to show; one that follows up another task adds nothing to it. */
+const searchesLedNowhere = (turn: TaskTurn): boolean =>
+  (turn.searches ?? 0) >= LOST_AFTER_SEARCHES && (turn.followUp ?? null) === null;
+
 /** A session's turns cut into tasks, in order. */
 export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { turns: TaskTurn[] }> {
   const ordered = [...turns].sort(byStart);
   const out: Array<TaskDraft & { turns: TaskTurn[] }> = [];
-  for (const turn of ordered) {
-    if (searchedOnly(turn)) continue;
+  for (const [i, turn] of ordered.entries()) {
+    if (searchedOnly(turn) && !(i === ordered.length - 1 && searchesLedNowhere(turn))) continue;
     const current = out.at(-1);
+    const byRule = current !== undefined && continuesByRule(turn, current.turns.at(-1)!);
     // A message the model read as not a request belongs to the task before it.
-    if (current && turn.request === false) {
+    if (current && (turn.request === false || byRule)) {
+      current.joinedByRule ||= byRule;
       current.turns.push(turn);
       current.turnIds.push(turn.turnId);
       current.endedAt = turn.endedAt;
@@ -141,6 +182,7 @@ export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { tu
       startedAt: turn.startedAt,
       endedAt: turn.endedAt,
       goalSource,
+      joinedByRule: false,
       turns: [turn],
     });
   }
@@ -234,7 +276,14 @@ export function taskOutcome(
     if (verdict.answer === "not_achieved") return no("goal_missed");
     if (verdict.answer === "partly") return no("did_part", "incomplete");
   }
-  // 6 and 7. It ended working.
+  // 6 to 8. It ended working.
+  // A reply that only says something is missing: a failure or the answer. The person's own yes, or the model's, decides it.
+  const saidGood =
+    last.satisfaction === "satisfied" ||
+    reactionOf(last) === "satisfied" ||
+    verdict?.answer === "achieved";
+  if (last.cantTell && !saidGood)
+    return { result: "unknown", reason: null, cause: null, checked, tier, source };
   const worked = last.okCalls > 0 || last.result === "completed" || verdict?.answer === "achieved";
   if (!worked) return { result: "unknown", reason: null, cause: null, checked, tier, source };
   const friction = frictionOf(ordered);

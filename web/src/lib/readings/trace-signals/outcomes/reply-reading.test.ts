@@ -19,6 +19,24 @@ test("a reply that concedes, apologises or admits says the person corrected the 
   }
 });
 
+test("an apology in a turn whose own call failed is about that call; a concession still is not", () => {
+  const apology = "I'm sorry, the booking service didn't respond, so I can't confirm the table.";
+  assert.equal(replyReactionByRule(apology), "corrects");
+  assert.equal(replyReactionByRule(apology, { failedCall: true }), null);
+  for (const reply of [
+    "Sorry about that, it came through this time.",
+    "I apologize, the search timed out.",
+    "Perdón, el servicio no responde.",
+  ])
+    assert.equal(replyReactionByRule(reply, { failedCall: true }), null, reply);
+  for (const reply of [
+    "You're right, that was the wrong table. The booking service is down, sorry.",
+    "I made a mistake in the first quote, and the price service just failed.",
+    "My mistake, I read the wrong date.",
+  ])
+    assert.equal(replyReactionByRule(reply, { failedCall: true }), "corrects", reply);
+});
+
 test("a handoff says the person asked for a human; a welcome says they were satisfied; a retry that they asked again", () => {
   assert.equal(
     replyReactionByRule(

@@ -43,6 +43,7 @@ import {
   writeTurnResults,
 } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import {
+  loadFollowUpTurns,
   loadNextScopeReplies,
   loadSearchQueries,
   loadTurnReplies,
@@ -193,6 +194,7 @@ export function outcomeTestDeps(
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
     loadBasis: async (p, w) => chooseRunBasis(await loadRunBasisCounts(p, w, db)),
     loadErrors: (p, ids) => loadErrorMessages(p, ids),
+    loadTurnContents: (p, turns) => loadTurnContents(p, turns, db),
     loadSearchQueries: (p, ids) => loadSearchQueries(p, ids),
     loadLastCalls: (p, ids) => loadLastCalls(p, ids, db),
     replaceTurnRows: (p, range, rows, at) => replaceTurnOutcomes(p, range, rows, at, db),
@@ -200,6 +202,7 @@ export function outcomeTestDeps(
     replaceSessionRows: (p, ids, rows, at) => replaceSessionOutcomes(p, ids, rows, at, db),
     loadTaskVerdicts: (p, ids) => loadTaskVerdicts(p, ids, db),
     replaceTaskRows: (p, ids, rows, at) => replaceTaskOutcomes(p, ids, rows, at, db),
+    loadFollowUpTurns: (p, ids) => loadFollowUpTurns(p, ids, db),
     loadTurnCosts: (p, ids) => loadTurnCosts(p, ids, db),
     loadReplyTexts: (p, turns) => loadTurnReplies(p, turns, db),
     loadNextScopeReplies: (p, turns) => loadNextScopeReplies(p, turns, db),

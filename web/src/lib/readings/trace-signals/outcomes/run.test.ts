@@ -406,3 +406,135 @@ test("a switch or a read that fails leaves the rule results, and the reading goe
     assert.equal(stored.fusion.endingTurns, undefined);
   }
 });
+
+// ---- How the person took a turn, from the next reply --------------
+
+/** Two turns of one session, the second with `replies.second`; the reaction written on the first. */
+async function reactionOnFirst(
+  replies: { own: string; scope?: string },
+  secondFailed: boolean,
+): Promise<string | null | undefined> {
+  const first = fresh({ session: "chat" }).invoke("get_order");
+  const second = fresh({ after: first, gapMs: 3_600_000 }).invoke("track_order");
+  if (secondFailed) second.error("track_order");
+  const turns = signalTurns([first, second]);
+  assert.equal(turns.length, 2);
+  const written = new Map<string, string | null>();
+  const { run } = harness(turns, {
+    loadReplyTexts: async () => new Map([[turns[1]!.id, replies.own]]),
+    ...(replies.scope
+      ? { loadNextScopeReplies: async () => new Map([[turns[0]!.id, replies.scope!]]) }
+      : {}),
+    writeReplyReactions: async (_projectId, rows) => {
+      for (const row of rows) written.set(row.turnId, row.reaction);
+    },
+  });
+  await run();
+  return written.get(turns[0]!.id);
+}
+
+test("an apology for the reply's own failed call says nothing of the turn before it", async () => {
+  const sorry = "I'm sorry, the tracking service didn't respond.";
+  assert.equal(await reactionOnFirst({ own: sorry }, true), null);
+  assert.equal(await reactionOnFirst({ own: sorry }, false), "corrects");
+  assert.equal(
+    await reactionOnFirst({ own: "You're right, that was the wrong order." }, true),
+    "corrects",
+  );
+  // The reply of a scope with no call is not about the later turn's failed call.
+  assert.equal(
+    await reactionOnFirst({ own: "Tracking is down.", scope: "Sorry about that." }, true),
+    "corrects",
+  );
+});
+
+// ---- A record an earlier turn's tool gave --------------------------
+
+test("a record listed on an earlier turn and then not found is a tool fault; without content the cause stays", async () => {
+  const first = fresh({ session: "chat" }).invoke("list_tickets");
+  const second = fresh({ after: first, gapMs: 3_600_000 }).invoke("get_ticket").error("get_ticket");
+  const turns = signalTurns([first, second]);
+  const errors = messages(turns, { get_ticket: "404 Not Found: no T-104" });
+  const [listing, lookup] = turns.map((turn) => turn.id);
+  const contents = new Map([
+    [
+      listing!,
+      {
+        ask: "",
+        asks: [],
+        reply: null,
+        calls: [{ name: "list_tickets", args: {}, result: '{"tickets":[{"number":"T-104"}]}' }],
+      },
+    ],
+    [
+      lookup!,
+      {
+        ask: "",
+        asks: [],
+        reply: null,
+        calls: [{ name: "get_ticket", args: { number: "T-104" }, result: null }],
+      },
+    ],
+  ]);
+  const read = async (over: Partial<OutcomeRunDeps> & { basis?: Partial<RunBasis> }) => {
+    const { store, run } = harness(turns, { errors, ...over });
+    const { stored } = await run();
+    const row = store.turnRows.get(lookup!)!;
+    return [row.cause, row.failures[0]?.cause, stored.causes.tool_fault, stored.fusion.results];
+  };
+  const results = { completed: 1, completed_wrong: 0, failed: 1, refused: 0 };
+  const loadTurnContents = async () => contents;
+  assert.deepEqual(await read({ loadTurnContents }), ["tool_fault", "tool_fault", 1, results]);
+  const blamed = ["wrong_reference", "wrong_reference", 0, results];
+  assert.deepEqual(await read({}), blamed);
+  assert.deepEqual(await read({ loadTurnContents: async () => new Map() }), blamed);
+  assert.deepEqual(
+    await read({ loadTurnContents: async () => Promise.reject(new Error("read timed out")) }),
+    blamed,
+  );
+  // Sessions that mix people: another turn's listing was not given to this agent run.
+  assert.deepEqual(await read({ loadTurnContents, basis: { mixed: true } }), blamed);
+});
+
+// ---- Follow-ups ----------------------------------------------------
+
+test("a retry after a failed turn is one task with it, whatever a model said of the first part; unread messages keep turns apart", async () => {
+  const first = fresh({ session: "chat" }).invoke("get_order").error("get_order");
+  const second = fresh({ after: first, gapMs: 3_600_000 }).invoke("get_order");
+  const turns = signalTurns([first, second]);
+  const read = async (loadFollowUpTurns: OutcomeRunDeps["loadFollowUpTurns"]) => {
+    const tasks: Array<[string[], string, string | null]> = [];
+    const { run } = harness(turns, {
+      loadTaskVerdicts: async () =>
+        new Map([[turns[0]!.id, { answer: "not_achieved" as const, probability: 0.99 }]]),
+      replaceTaskRows: async (_projectId, _ids, rows) => {
+        for (const row of rows) tasks.push([row.turnIds, row.result, row.reason]);
+        return rows.length;
+      },
+      loadFollowUpTurns,
+    });
+    await run();
+    return tasks;
+  };
+  const [a, b] = turns.map((turn) => turn.id) as [string, string];
+  const messages = ["Where is order 91?", "Can you try again?"];
+  const joined = await read(async (_projectId, sessions) => {
+    assert.deepEqual(sessions, ["chat"]);
+    return turns.map((turn, i) => ({
+      turnId: turn.id,
+      sessionId: turn.sessionId,
+      startedAt: turn.startedAt,
+      endedAt: turn.endedAt,
+      message: messages[i]!,
+      afterPause: false,
+      searches: 0,
+    }));
+  });
+  assert.deepEqual(joined, [[[a, b], "completed_after_friction", "recovered_call"]]);
+  const apart = [
+    [[a], "not_completed", "failed_call"],
+    [[b], "completed", null],
+  ];
+  assert.deepEqual(await read(async () => Promise.reject(new Error("read timed out"))), apart);
+  assert.deepEqual(await read(undefined), apart);
+});

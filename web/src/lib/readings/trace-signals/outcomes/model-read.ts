@@ -24,6 +24,7 @@ import {
   turnAsks,
   wentWrong,
 } from "@/lib/readings/trace-signals/outcomes/questions";
+import { searchedOnly } from "@/lib/readings/trace-signals/outcomes/read";
 import {
   type ReplyReaction,
   replyAsk,
@@ -454,6 +455,8 @@ export function taskInputs(
     });
     const byId = new Map(list.map((turn) => [turn.turnId, turn]));
     for (const task of segmentTasks(rows)) {
+      // Searches with no work after them stay "can't tell": there is no work to ask about.
+      if (searchedOnly(task.turns[0]!)) continue;
       const first = readOf.get(task.taskId);
       const own = byId.get(task.taskId);
       if (!first || !own) continue;
