@@ -10,12 +10,12 @@ import { fieldEquals, OTHER_PROJECT_ID, PROJECT_ID, SERVER_KEY, setup } from "./
 
 const T1 = randomUUID();
 const T2 = randomUUID();
-const call = (name: string, args: unknown, earlier = false) => ({
+const call = (name: string, args: unknown, earlier = false, spanId = "ours") => ({
   id: randomUUID(),
   name,
   arguments: args,
   result: "late",
-  spanId: "s",
+  spanId,
   durationMs: 1,
   statusCode: 1,
   earlier,
@@ -36,6 +36,9 @@ const TURNS: Record<string, TurnContent> = {
     call("get_order", { id: "A200" }),
     call("get_order", { id: "OLD" }, true),
     call("send_mail", { to: "x" }),
+    // A tool of another server with the same name, and a call whose arguments nobody recorded.
+    call("mcp__archive__get_order", { id: "PRIVATE" }, false, "theirs"),
+    call("get_order", null),
   ]),
   [T2]: turn("Where is A200?", [call("get_order", { id: "A100" })]),
 };
@@ -46,7 +49,7 @@ async function harness() {
     traceCases: {
       serverTraces: async (_, serverKey) => {
         asked.push(serverKey);
-        return ["one", "two", "no-turn"];
+        return ["one", "two", "no-turn"].map((traceId) => ({ traceId, spanIds: ["ours"] }));
       },
       turnsOfTraces: async () =>
         new Map([
@@ -136,4 +139,25 @@ test("a chosen case keeps its turn, which must be of the project, and needs the 
   assert.ok(made.ok);
   const versions = await db.select({ turn: evalCaseVersions.sourceTurnId }).from(evalCaseVersions);
   assert.deepEqual(versions, [{ turn: T1 }]);
+});
+
+test("a case too large for a row is no suggestion, and earlier turns need their turn", async () => {
+  const { deps, serverId, consent } = await harness();
+  await consent(true);
+  const text = "x".repeat(300_000);
+  deps.traceCases.loadTurn = async () => ({
+    ...turn("Where?", []),
+    conversation: { earlier: [{ role: "user", text }], ask: "Where?", answer: "Here." },
+  });
+  const suggested = await suggestCases(PROJECT_ID, serverId, "mcp_task", deps);
+  assert.ok(suggested.ok);
+  assert.deepEqual(suggested.cases, []);
+  const input = serverEvalSchema.parse({
+    kind: "mcp_task",
+    name: "Orders",
+    rows: [{ name: "one", input: "Where?", earlierTurns: [{ role: "user", text: "Hi" }] }],
+  });
+  const scorers = [fieldEquals("x", "y")];
+  const refused = await createServerEval(PROJECT_ID, serverId, "ana", { ...input, scorers }, deps);
+  assert.ok(!refused.ok && refused.reason === "invalid");
 });

@@ -24,6 +24,7 @@ import {
   serverEvalSchema,
   suggestCases,
 } from "@/lib/views/mcp-evals/service";
+import { TRACES } from "@/lib/views/mcp-evals/trace-cases";
 import { mcpEvalDeps } from "@/lib/views/mcp-evals/wiring";
 import { anyScorerParam, defaultEvalsDeps, requester, scorersOf } from "./evals";
 
@@ -301,7 +302,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
           data: { cases: found.cases },
           hint:
             found.cases.length === 0
-              ? "The traces of the last 90 days have no case. Write the cases by hand."
+              ? `The ${TRACES} newest traces of the server in the last 90 days give no case. Write the cases by hand.`
               : "Ask the person which cases to keep and what each correct answer is. Then call evals_server_create_eval.",
         };
       },

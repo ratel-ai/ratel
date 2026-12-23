@@ -324,21 +324,33 @@ export function latestEventAt({
 const log = getLogger("views.overview-reads");
 
 /** The isometric map's extra reads; empty when they fail. */
-function readMapExtras(
+async function readMapExtras(
+  at: OverviewReadScope,
+): Promise<{ systems: SystemsRows; facts: SystemFacts }> {
+  const [{ systems, facts }, serverEvals] = await Promise.all([
+    readMapSystems(at),
+    // On its own: when it fails, the agents keep what they show.
+    supplementary(at, "overview_map_server_evals", (db) =>
+      mcpServerEvals(db, at.projectId, at.current),
+    ).catch((error: unknown) => {
+      log.warn({ event: "overview_map_server_evals_failed", error: String(error) });
+      return undefined;
+    }),
+  ]);
+  return { systems, facts: { ...facts, ...(serverEvals ? { serverEvals } : {}) } };
+}
+
+function readMapSystems(
   at: OverviewReadScope,
 ): Promise<{ systems: SystemsRows; facts: SystemFacts }> {
   return supplementary(at, "overview_map_systems", async (db) => {
     const reads = createTopologyReads(db);
-    const [systems, facts, serverRepos, serverEvals] = await Promise.all([
+    const [systems, facts, serverRepos] = await Promise.all([
       reads.systems?.(at.projectId, at.current),
       reads.facts?.(at.projectId, at.current),
       mcpServerRepos(db, at.projectId),
-      mcpServerEvals(db, at.projectId, at.current),
     ]);
-    return {
-      systems: systems ?? NO_SYSTEMS,
-      facts: { ...(facts ?? NO_FACTS), serverRepos, serverEvals },
-    };
+    return { systems: systems ?? NO_SYSTEMS, facts: { ...(facts ?? NO_FACTS), serverRepos } };
   }).catch((error: unknown) => {
     log.warn({ event: "overview_map_systems_failed", error: String(error) });
     return { systems: NO_SYSTEMS, facts: NO_FACTS };

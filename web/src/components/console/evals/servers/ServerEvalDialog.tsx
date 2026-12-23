@@ -167,10 +167,10 @@ export function ServerEvalDialog({
           kind={kind}
           onAdd={(chosen) => {
             if (kind === "mcp_task") {
-              const kept = tasks.filter(({ request }) => request.trim() !== "");
+              const kept = tasks.filter((task) => !isUntouched(task, EMPTY_TASK));
               setTasks(numbered([...kept, ...chosen.map(taskDraftOf)]));
             } else {
-              const kept = calls.filter(({ args }) => args.trim() !== "{}");
+              const kept = calls.filter((call) => !isUntouched(call, emptyCall(server)));
               setCalls(numbered([...kept, ...chosen.map(callDraftOf)]));
             }
           }}
@@ -336,6 +336,12 @@ function CallRows({
 }
 
 const EMPTY_TASK: TaskDraft = { name: "", request: "", expected: "" };
+
+/** A row as the form made it. */
+function isUntouched<T extends object>(row: T & { id: number }, empty: T): boolean {
+  const { id: _, ...fields } = row;
+  return JSON.stringify(fields) === JSON.stringify(empty);
+}
 
 function numbered<T extends object>(rows: readonly T[]): Array<T & { id: number }> {
   return rows.map((row, id) => ({ ...row, id }));

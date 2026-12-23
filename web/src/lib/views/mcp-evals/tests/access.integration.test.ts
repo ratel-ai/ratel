@@ -4,6 +4,7 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { evalsServerOperations } from "@/lib/mcp/operations/evals-servers";
 import { buildRegistry } from "@/lib/mcp/registry";
+import { sessionReplaySettings } from "../../session-replay/schema";
 import {
   handlePermitServerHost,
   handleSaveServerProfile,
@@ -160,4 +161,16 @@ test("in the console a member permits a host, and only an admin sets a secret", 
   const view = await getServer(SUBJECT, admin.serverId, admin.deps);
   assert.ok(view.ok);
   assert.deepEqual(view.server.secrets, [{ name: "API_TOKEN", set: true }]);
+});
+
+test("a key without the content permission gets no case from the traces", async () => {
+  const { call, db } = await harness();
+  await db.insert(sessionReplaySettings).values({ projectId: PROJECT_ID, readContent: true });
+  const suggest = (scopes: string[]) =>
+    call("evals_server_suggest_cases", { kind: "mcp_task" }, { ...KEY_AUTH, scopes } as never);
+  const refused = await suggest(["mcp:read", "evals:read"]);
+  assert.ok(!refused.ok);
+  assert.match(refused.message, /content permission/);
+  const permitted = await suggest(["mcp:read", "evals:read", "content:read"]);
+  assert.ok(permitted.ok, JSON.stringify(permitted));
 });

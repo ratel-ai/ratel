@@ -473,7 +473,14 @@ export async function createServerEval(
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
   for (const row of input.rows) {
-    const problem = rowProblem(input.kind, row.input);
+    const content = caseContentSchema.safeParse(row);
+    const problem =
+      rowProblem(input.kind, row.input) ??
+      (content.success ? null : (content.error.issues[0]?.message ?? "not valid")) ??
+      // Text of a trace stays bound to its turn: the consent of the project is about it.
+      (row.earlierTurns.length > 0 && row.turnId === null
+        ? "Earlier turns come from a trace. Give the turnId of the case too."
+        : null);
     if (problem) return refused("invalid", `${row.name}: ${problem}`);
   }
   const fromTraces = await traceRowsProblem(projectId, input.rows, deps);

@@ -62,7 +62,7 @@ export function TraceSuggestions({
   if (cases.length === 0) {
     return (
       <p className="text-xs text-fg-subtle">
-        The traces of the last 90 days have no case for this server.
+        The newest traces of this server in the last 90 days give no case.
       </p>
     );
   }

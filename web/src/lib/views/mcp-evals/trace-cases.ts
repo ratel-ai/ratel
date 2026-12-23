@@ -3,7 +3,7 @@ import { traceTurns } from "@/lib/ledger/schema";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
-import type { EarlierTurn } from "../evals/domain/case";
+import { type EarlierTurn, MAX_CONTENT_CHARS } from "../evals/domain/case";
 import { caseFromTurn, type TurnContent } from "../evals/domain/from-turn";
 import type { McpTargetKind } from "../evals/domain/target";
 
@@ -23,19 +23,25 @@ export type TraceCase = {
   answer: string | null;
 };
 
+/** A trace that called the server. `spanIds`: its spans of the server, and the parents of those. */
+export type ServerTrace = { traceId: string; spanIds: string[] };
+
 export type TraceCasesDeps = {
   /** The newest traces that called the server. */
-  serverTraces(projectId: string, serverKey: string, limit: number): Promise<string[]>;
+  serverTraces(projectId: string, serverKey: string, limit: number): Promise<ServerTrace[]>;
   /** The turn of each trace. */
   turnsOfTraces(projectId: string, traceIds: readonly string[]): Promise<Map<string, string>>;
   loadTurn(projectId: string, turnId: string): Promise<TurnContent | null>;
 };
 
 export const MAX_SUGGESTIONS = 25;
-const TRACES = 40;
+export const TRACES = 40;
 const WINDOW_DAYS = 90;
 const PARALLEL = 5;
 const ANSWER_CHARS = 2_000;
+const MAX_SPANS = 1_000;
+/** The most text of one answer. */
+const MAX_TOTAL_CHARS = 1024 * 1024;
 
 export async function traceCases(
   projectId: string,
@@ -44,20 +50,25 @@ export async function traceCases(
   deps: TraceCasesDeps,
 ): Promise<TraceCase[]> {
   const traces = await deps.serverTraces(projectId, server.serverKey, TRACES);
-  const turnOf = await deps.turnsOfTraces(projectId, traces);
-  const turnIds = [...new Set(traces.flatMap((trace) => turnOf.get(trace) ?? []))];
-  const found: TraceCase[][] = turnIds.map(() => []);
-  let next = 0;
-  const lane = async () => {
-    for (let index = next++; index < turnIds.length; index = next++) {
-      const turnId = turnIds[index] ?? "";
+  const turnOf = await deps.turnsOfTraces(
+    projectId,
+    traces.map(({ traceId }) => traceId),
+  );
+  const turnIds = [...new Set(traces.flatMap(({ traceId }) => turnOf.get(traceId) ?? []))];
+  const spanIds = new Set(traces.flatMap((trace) => trace.spanIds));
+  let found: TraceCase[] = [];
+  // Some turns at a time: a turn can be large, and most often the first ones are enough.
+  for (let at = 0; at < turnIds.length && found.length < MAX_SUGGESTIONS; at += PARALLEL) {
+    const read = turnIds.slice(at, at + PARALLEL).map(async (turnId) => {
       const turn = await deps.loadTurn(projectId, turnId);
-      if (!turn) continue;
-      found[index] = kind === "mcp_task" ? taskOf(turnId, turn) : callsOf(turnId, turn, server);
-    }
-  };
-  await Promise.all(Array.from({ length: PARALLEL }, lane));
-  return withoutRepeats(found.flat()).slice(0, MAX_SUGGESTIONS);
+      if (!turn) return [];
+      return kind === "mcp_task"
+        ? taskOf(turnId, turn)
+        : callsOf(turnId, turn, server.tools, spanIds);
+    });
+    found = withoutRepeats([...found, ...(await Promise.all(read)).flat()]);
+  }
+  return withinSize(found.slice(0, MAX_SUGGESTIONS));
 }
 
 /** The newest traces with a span that names the server, on ClickHouse. */
@@ -66,15 +77,19 @@ export async function serverTraces(
   serverKey: string,
   limit: number,
   now = new Date(),
-): Promise<string[]> {
+): Promise<ServerTrace[]> {
   const since = new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60_000);
-  const rows = await chRows<{ traceId: string }>(
+  return chRows<ServerTrace>(
     await telemetryReadClient(),
-    ch`SELECT trace_id AS traceId FROM spans
+    // An agent can have a span for the tool, with the request to the server under it.
+    ch`SELECT trace_id AS traceId,
+        arrayFilter(id -> id != '', arrayConcat(
+          groupUniqArray(${raw(String(MAX_SPANS))})(span_id),
+          groupUniqArray(${raw(String(MAX_SPANS))})(ifNull(parent_span_id, '')))) AS spanIds
+      FROM spans
       WHERE project_id = ${projectId} AND started_at >= ${since} AND mcp_server = ${serverKey}
       GROUP BY trace_id ORDER BY max(started_at) DESC, trace_id LIMIT ${raw(String(limit))}`,
   );
-  return rows.map(({ traceId }) => traceId);
 }
 
 /** Which of these turns are of the project. */
@@ -111,16 +126,19 @@ function taskOf(turnId: string, turn: TurnContent): TraceCase[] {
 function callsOf(
   turnId: string,
   turn: TurnContent,
-  { tools }: { tools: readonly string[] },
+  tools: readonly string[],
+  spanIds: ReadonlySet<string>,
 ): TraceCase[] {
-  return turn.toolCalls.flatMap(({ name, arguments: args, result, earlier }) => {
+  return turn.toolCalls.flatMap(({ name, arguments: args, result, earlier, spanId }) => {
     const tool = tools.find((one) => isTool(name, one));
-    if (earlier || !tool || !isRecord(args ?? {})) return [];
+    // Another server can have a tool with the same name, so the span must be of this one. With no
+    // recorded arguments there is no call to repeat.
+    if (earlier || !tool || !spanIds.has(spanId ?? "") || !isRecord(args)) return [];
     return [
       {
         turnId,
         name: `${tool}, turn ${turnId.slice(0, 8)}`,
-        input: { tool, arguments: args ?? {} },
+        input: { tool, arguments: args },
         earlierTurns: [],
         answer:
           result === null
@@ -134,6 +152,17 @@ function callsOf(
 /** Clients put the name of the server before the name of a tool: `mcp__orders__get_order`. */
 function isTool(recorded: string, tool: string): boolean {
   return recorded === tool || ["__", ".", "/", ":"].some((mark) => recorded.endsWith(mark + tool));
+}
+
+/** Without a case that no row can hold, and up to the size of one answer. */
+function withinSize(cases: readonly TraceCase[]): TraceCase[] {
+  let left = MAX_TOTAL_CHARS;
+  return cases.filter((one) => {
+    const size = JSON.stringify(one).length;
+    if (size > MAX_CONTENT_CHARS || size > left) return false;
+    left -= size;
+    return true;
+  });
 }
 
 function withoutRepeats(cases: readonly TraceCase[]): TraceCase[] {
