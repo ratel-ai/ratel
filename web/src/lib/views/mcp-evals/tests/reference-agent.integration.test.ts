@@ -138,6 +138,16 @@ test("text of the server goes to the model as tool data only", async () => {
   assert.ok(sent.length < MAX_RESULT_CHARS + 1_000);
 });
 
+test("the trial keeps the text that the model read, also of a large structured result", async () => {
+  const { made } = model([[use("orders_get")], [say("ok")]]);
+  const { run } = await setup(made);
+  const rows = "r".repeat(MAX_RESULT_CHARS);
+  const done = await run({ call: async () => ({ ...text(""), structured: { rows } }) });
+  assert.ok(done.ok);
+  const kept = JSON.stringify(done.response.toolCalls);
+  assert.ok(kept.includes("rrrr") && kept.length <= MAX_RESULT_CHARS + 500);
+});
+
 test("a tool that can write stops the run before the call, with no score", async () => {
   const { made } = model([[use("refund_order", { id: "A200" })]]);
   const { run, called } = await setup(made);
@@ -269,11 +279,17 @@ test("a row with no request, and a turn of another speaker, never reach the mode
 test("a union at the root of a schema becomes an object, which the API takes", async () => {
   const { made, requests } = model([[say("ok")]]);
   const { run } = await setup(made);
-  const branch = (name: string) => ({ type: "object", properties: { [name]: {} } });
-  const inputSchema = { anyOf: [branch("id"), branch("email")] };
+  const branch = (kind: string, name: string) => ({
+    type: "object",
+    properties: { kind: { const: kind }, [name]: {} },
+  });
+  const inputSchema = { anyOf: [branch("one", "id"), branch("all", "email")] };
   await run({ tools: [{ name: "find", description: "", inputSchema, readOnly: true }] });
   const [tool] = (requests[0]?.tools ?? []) as Anthropic.Tool[];
-  assert.deepEqual(tool?.input_schema, { type: "object", properties: { id: {}, email: {} } });
+  assert.deepEqual(tool?.input_schema, {
+    type: "object",
+    properties: { kind: { anyOf: [{ const: "one" }, { const: "all" }] }, id: {}, email: {} },
+  });
 });
 
 test("a deployment with no Claude model gives the reason before a container starts", async () => {

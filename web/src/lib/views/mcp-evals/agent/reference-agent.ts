@@ -207,25 +207,34 @@ function apiNames(tools: readonly ServerTool[]): Map<ServerTool, string> {
 
 /**
  * The API takes an object at the root of a schema, and no union there. So the properties of each
- * branch become properties of the object, and the server itself checks how they go together.
+ * branch become properties of the object. One that differs between branches takes each version. The
+ * server itself checks how they go together.
  */
 function toolParam({ description, inputSchema }: ServerTool, name: string): AgentTool {
   const { oneOf, anyOf, allOf, ...schema } = inputSchema;
   const branches = [oneOf, anyOf, allOf].flatMap((one) => (Array.isArray(one) ? one : []));
-  const properties = Object.assign(
-    {},
-    ...[...branches, schema].map((one) =>
-      isRecord(one) && isRecord(one.properties) ? one.properties : {},
-    ),
+  const versions = new Map<string, Map<string, unknown>>();
+  for (const branch of [schema, ...branches]) {
+    if (!isRecord(branch) || !isRecord(branch.properties)) continue;
+    for (const [property, value] of Object.entries(branch.properties)) {
+      const known = versions.get(property) ?? new Map<string, unknown>();
+      versions.set(property, known.set(JSON.stringify(value), value));
+    }
+  }
+  const properties = Object.fromEntries(
+    [...versions].map(([property, known]) => {
+      const each = [...known.values()];
+      return [property, each.length === 1 ? each[0] : { anyOf: each }];
+    }),
   );
   return { name, description, input_schema: { ...schema, type: "object", properties } };
 }
 
-/** What the trial keeps of an answer: not more than the model could read. */
+/** What the trial keeps of an answer: the text that the model read, up to this size. */
 function shortened(answer: ToolAnswer, chars: number): ToolAnswer {
-  const { structured } = answer;
-  const fits = structured !== null && JSON.stringify(structured).length <= chars / 2;
-  return { ...answer, text: answer.text.slice(0, chars / 2), structured: fits ? structured : null };
+  const json = answer.structured === null ? "" : JSON.stringify(answer.structured);
+  if (json !== "" && json.length + answer.text.length <= chars) return answer;
+  return { ...answer, text: (answer.text || json).slice(0, chars), structured: null };
 }
 
 function resultParam(id: string, answer: ToolAnswer): AgentToolResult {
