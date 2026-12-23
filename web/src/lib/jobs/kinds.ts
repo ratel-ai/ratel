@@ -24,6 +24,9 @@ export const LONG_JOB_KINDS = [
 /** The job kind that detects the code agents of a linked repository at a commit. */
 export const REPOSITORY_DETECT_JOB = "repository_detect" as const;
 
+/** The job kind that stores the source of MCP servers for an eval, and queues the build of their images. */
+export const MCP_SERVER_BUILD_JOB = "mcp_server_build" as const;
+
 /** The job kind that starts the before/after eval runs of a pull request's head commit. */
 export const REPOSITORY_BEFORE_AFTER_JOB = "repository_before_after" as const;
 

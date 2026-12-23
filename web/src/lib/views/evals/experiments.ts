@@ -352,7 +352,8 @@ export async function scoreRun(
     })),
     costUsd: record.costUsd,
     durationMs: record.durationMs,
-    traceId: run.traceId ?? result.traceId,
+    // A run of an MCP server has no trace.
+    traceId: run.traceId ?? (result.traceId || null),
   };
   if (run.status !== "completed") {
     const error = result.error

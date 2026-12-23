@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, notLike, type SQL, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { EVAL_TRIAL_PREFIX, type RunStatus, resultOf, type SandboxRun } from "../domain/run";
+import { SERVER_NAMES } from "../domain/server-image";
 import type { VersionStatus } from "../domain/version";
 import type { RunStore } from "../ports/run-store";
 import { sandboxes, sandboxRuns, sandboxVersions } from "../schema";
@@ -72,19 +73,22 @@ export function createDrizzleRunStore(db: Db): RunStore {
     },
 
     async list(projectId, limit, options = {}) {
-      const ofSandbox =
-        options.sandboxName === undefined
-          ? undefined
-          : inArray(
-              sandboxRuns.versionId,
-              db
-                .select({ id: sandboxVersions.id })
-                .from(sandboxVersions)
-                .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
-                .where(
-                  and(eq(sandboxes.projectId, projectId), eq(sandboxes.name, options.sandboxName)),
-                ),
-            );
+      const ofSandbox = inArray(
+        sandboxRuns.versionId,
+        db
+          .select({ id: sandboxVersions.id })
+          .from(sandboxVersions)
+          .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
+          .where(
+            and(
+              eq(sandboxes.projectId, projectId),
+              notLike(sandboxes.name, SERVER_NAMES),
+              options.sandboxName === undefined
+                ? undefined
+                : eq(sandboxes.name, options.sandboxName),
+            ),
+          ),
+      );
       const rows = await db
         .select()
         .from(sandboxRuns)

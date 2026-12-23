@@ -1,8 +1,9 @@
-import { and, count, eq, ne } from "drizzle-orm";
+import { and, count, eq, ne, notLike } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { evalExperiments } from "@/lib/views/evals/schema";
 import { codeAgents } from "@/lib/views/repositories/code-agents/schema";
-import { sandboxVersions } from "@/lib/views/sandboxes/schema";
+import { SERVER_NAMES } from "@/lib/views/sandboxes/domain/server-image";
+import { sandboxes, sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { traceScorers } from "@/lib/views/scorers/schema";
 import { onboardingSkippedSteps } from "./schema";
 import type { OnboardingStepId } from "./steps";
@@ -64,7 +65,9 @@ export async function sandboxVersionStatuses(
   const rows = await db
     .selectDistinct({ status: sandboxVersions.status })
     .from(sandboxVersions)
-    .where(eq(sandboxVersions.projectId, projectId));
+    .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
+    // The image of an MCP server is not a sandbox of an agent.
+    .where(and(eq(sandboxVersions.projectId, projectId), notLike(sandboxes.name, SERVER_NAMES)));
   return rows.map((row) => row.status);
 }
 

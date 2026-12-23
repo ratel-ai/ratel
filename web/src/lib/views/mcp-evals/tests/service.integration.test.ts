@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { eq } from "drizzle-orm";
+import { sealSecret } from "@/lib/platform/sealed-secrets";
+import { createDrizzleRunStore } from "../../sandboxes/adapters/drizzle-run-store";
+import { createDrizzleSandboxIndex } from "../../sandboxes/adapters/drizzle-sandbox-index";
+import { createDrizzleVersionStore } from "../../sandboxes/adapters/drizzle-version-store";
+import { sandboxSecrets } from "../../sandboxes/schema";
+import { mcpServerPort } from "../eval-port";
+import { mcpEvalHostPermits } from "../schema";
+import {
+  buildServer,
+  checkServer,
+  createServerEval,
+  getServer,
+  permitHost,
+  planRun,
+  saveProfile,
+  serverEvalSchema,
+  setSecret,
+} from "../service";
+import {
+  addServer,
+  addVersion,
+  KEY,
+  NOW,
+  ORGANIZATION_ID,
+  OTHER_PROJECT_ID,
+  PROJECT_ID,
+  SHA,
+  setup,
+} from "./support";
+
+const PROD = "api.prod.example";
+const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
+const EVAL = serverEvalSchema.parse({
+  kind: "mcp_call",
+  name: "Orders",
+  rows: [{ name: "late order", input: { tool: "get_order", arguments: { id: "A200" } } }],
+  checks: [{ path: "output.structured.status", op: "eq", value: "late" }],
+});
+
+test("a production host is refused until a person permits that one host, and each run reads it again", async () => {
+  const { db, deps, serverId } = await setup();
+  await addVersion(db, serverId);
+  const hosts = ["open.example.com", PROD, "db.prod.example"];
+  assert.ok((await saveProfile(PROJECT_ID, serverId, "ana", { hosts }, deps)).ok);
+
+  const refused = await planRun(PROJECT_ID, serverId, undefined, deps);
+  assert.ok(!refused.ok);
+  assert.match(refused.message, /api\.prod\.example, db\.prod\.example/);
+
+  await permitHost(PROJECT_ID, serverId, "ana", { host: "API.prod.example.", permit: true }, deps);
+  const still = await planRun(PROJECT_ID, serverId, undefined, deps);
+  assert.ok(!still.ok);
+  assert.doesNotMatch(still.message, /api\.prod/);
+  assert.match(still.message, /db\.prod\.example/);
+
+  const other = { host: "db.prod.example", permit: true };
+  await permitHost(PROJECT_ID, serverId, "ben", other, deps);
+  const plan = await planRun(PROJECT_ID, serverId, undefined, deps);
+  assert.ok(plan.ok);
+  const { network } = await plan.program(async () => ({
+    ok: false,
+    code: "x",
+    message: "",
+    notRun: true,
+  }));
+  assert.deepEqual(network, { inbound: "closed", outbound: { mode: "allow", allow: hosts } });
+
+  // The second permission of a host keeps the first person. A permission taken back keeps its record.
+  await permitHost(PROJECT_ID, serverId, "ben", { host: PROD, permit: true }, deps);
+  await permitHost(PROJECT_ID, serverId, "ben", { ...other, permit: false }, deps);
+  const rows = await db.select().from(mcpEvalHostPermits).orderBy(mcpEvalHostPermits.host);
+  assert.deepEqual(
+    rows.map((row: typeof mcpEvalHostPermits.$inferSelect) => [
+      row.host,
+      row.active,
+      row.permittedBy,
+      row.permittedAt.toISOString(),
+      row.revokedBy,
+    ]),
+    [
+      [PROD, true, "ana", NOW.toISOString(), null],
+      ["db.prod.example", false, "ben", NOW.toISOString(), "ben"],
+    ],
+  );
+  assert.ok(!(await planRun(PROJECT_ID, serverId, undefined, deps)).ok);
+});
+
+test("a failed read of the traces or of the DNS opens no host", async () => {
+  const broken = async () => Promise.reject(new Error("no"));
+  for (const over of [{ productionHosts: broken }, { resolveHost: broken }]) {
+    const { db, deps, serverId } = await setup(over);
+    await addVersion(db, serverId);
+    await saveProfile(PROJECT_ID, serverId, "ana", { hosts: ["open.example.com"] }, deps);
+    const plan = await planRun(PROJECT_ID, serverId, undefined, deps);
+    assert.ok(!plan.ok);
+    assert.match(plan.message, /opens no host/);
+    // A server with no host has no way out, so it needs no answer.
+    await saveProfile(PROJECT_ID, serverId, "ana", { hosts: [] }, deps);
+    assert.ok((await planRun(PROJECT_ID, serverId, undefined, deps)).ok);
+  }
+});
+
+test("a secret of the project never fills a secret of the profile", async () => {
+  const { db, deps, serverId } = await setup();
+  await addVersion(db, serverId);
+  const owner = { projectId: PROJECT_ID, name: "API_TOKEN" };
+  await deps.secrets.set(PROJECT_ID, "API_TOKEN", sealSecret(KEY, owner, "production-value"), "u");
+  await saveProfile(PROJECT_ID, serverId, "ana", { secretNames: ["API_TOKEN"] }, deps);
+  const refused = await planRun(PROJECT_ID, serverId, undefined, deps);
+  assert.ok(!refused.ok);
+  assert.match(refused.message, /needs API_TOKEN/);
+  const view = await getServer(PROJECT_ID, serverId, deps);
+  assert.ok(view.ok);
+  assert.deepEqual(view.server.secrets, [{ name: "API_TOKEN", set: false }]);
+
+  const set = { name: "API_TOKEN", value: "test-value" };
+  assert.deepEqual(await setSecret(PROJECT_ID, serverId, "ana", set, deps), { ok: true });
+  assert.ok((await planRun(PROJECT_ID, serverId, undefined, deps)).ok);
+  // The value is sealed, and no view has it.
+  const rows = await db.select().from(sandboxSecrets).where(eq(sandboxSecrets.updatedBy, "ana"));
+  assert.doesNotMatch(JSON.stringify(rows), /test-value/);
+  const after = await getServer(PROJECT_ID, serverId, deps);
+  assert.doesNotMatch(JSON.stringify(after), /test-value|production-value/);
+});
+
+test("a profile takes no secret as a variable, no wildcard, no IP address and no URL", async () => {
+  const { deps, serverId } = await setup();
+  const bad = [
+    { env: { DB_PASSWORD: "x" } },
+    { env: { STRIPE_API_KEY: "x" } },
+    { env: { RATEL_X: "x" } },
+    { env: { A: "one\ntwo" } },
+    { hosts: ["*.example.com"] },
+    { hosts: ["10.0.0.1"] },
+    { hosts: ["https://example.com"] },
+    { hosts: ["example.com:443"] },
+    { path: "/mcp'; rm -rf /" },
+    { buildContext: "../other" },
+    { tokenSecret: "API_TOKEN" },
+  ];
+  for (const input of bad) {
+    const saved = await saveProfile(PROJECT_ID, serverId, "ana", input, deps);
+    assert.equal(saved.ok, false, JSON.stringify(input));
+  }
+});
+
+test("a server with no Dockerfile gives the reason and the next step, and starts nothing", async () => {
+  const { db, deps, started } = await setup();
+  const serverId = await addServer(db, { dockerfilePath: null, name: "bare" });
+  const view = await getServer(PROJECT_ID, serverId, deps);
+  assert.ok(view.ok);
+  assert.equal(view.server.problem?.reason, "no_dockerfile");
+  assert.match(view.server.problem?.next ?? "", /Add a Dockerfile/);
+  for (const result of [
+    await buildServer(PROJECT_ID, serverId, deps),
+    await checkServer(SUBJECT, serverId, "ana", deps),
+  ]) {
+    assert.ok(!result.ok);
+    assert.match(result.message, /no Dockerfile.*Add a Dockerfile/);
+  }
+  assert.deepEqual(started, []);
+});
+
+test("a server of another project is not found by any function", async () => {
+  const { db, deps, serverId } = await setup();
+  await addVersion(db, serverId);
+  const other = OTHER_PROJECT_ID;
+  const results = [
+    await getServer(other, serverId, deps),
+    await saveProfile(other, serverId, "eve", { disposableData: true }, deps),
+    await permitHost(other, serverId, "eve", { host: PROD, permit: true }, deps),
+    await setSecret(other, serverId, "eve", { name: "API_TOKEN", value: "value" }, deps),
+    await buildServer(other, serverId, deps),
+    await checkServer({ ...SUBJECT, projectId: other }, serverId, "eve", deps),
+    await createServerEval(other, serverId, "eve", EVAL, deps),
+  ];
+  for (const result of results) assert.ok(!result.ok && result.reason === "not_found");
+  assert.deepEqual(await deps.store.permits(PROJECT_ID, serverId), []);
+  assert.equal((await deps.store.get(PROJECT_ID, serverId))?.evals, null);
+});
+
+test("the image of a server is not a sandbox: no list, no newest version and no run of one has it", async () => {
+  const { db, deps, serverId } = await setup();
+  const versionId = await addVersion(db, serverId);
+  const sandboxes = createDrizzleVersionStore(db);
+  assert.deepEqual(await sandboxes.list(PROJECT_ID, 10), []);
+  assert.equal(await sandboxes.get(PROJECT_ID, versionId), null);
+  assert.equal(await sandboxes.newestReady(PROJECT_ID, `mcp:${serverId}`), null);
+  assert.deepEqual(await createDrizzleSandboxIndex(db).list(PROJECT_ID), []);
+  assert.equal((await deps.versions.get(PROJECT_ID, versionId))?.id, versionId);
+  const runs = createDrizzleRunStore(db);
+  const run = {
+    id: crypto.randomUUID(),
+    projectId: PROJECT_ID,
+    versionId,
+    request: { v: 1 as const, runId: "r", input: null, params: {}, tools: {}, fixtures: [] },
+    tokenHash: "h",
+    traceId: "t",
+    timeoutS: 1,
+    requestedBy: "mcp_check:ana",
+  };
+  assert.ok((await runs.create(run, async () => ({ ok: true }))).ok);
+  assert.deepEqual(await runs.list(PROJECT_ID, 10), []);
+});
+
+test("an eval of direct calls runs on the version of its server, with no trace", async () => {
+  const { db, deps, serverId, started } = await setup();
+  const versionId = await addVersion(db, serverId);
+  const made = await createServerEval(PROJECT_ID, serverId, "ana", EVAL, deps);
+  assert.ok(made.ok);
+  const view = await getServer(PROJECT_ID, serverId, deps);
+  assert.ok(view.ok);
+  assert.deepEqual(view.server.evals, [{ id: made.evalId, name: "Orders", kind: "mcp_call" }]);
+
+  const target = { kind: "mcp_call", serverId } as const;
+  const port = mcpServerPort(() => deps);
+  const runtime = await port.runtime(SUBJECT, target, undefined);
+  assert.ok(runtime.ok);
+  assert.equal(runtime.version.id, versionId);
+  const input = EVAL.rows[0]?.input;
+  await port.runs(target).startRun(versionId, input, { ...SUBJECT, requestedBy: "eval_trial:1" });
+  assert.deepEqual(
+    started.map((one) => [one.versionId, one.input, one.requestedBy]),
+    [[versionId, input, "eval_trial:1"]],
+  );
+  assert.deepEqual(started[0]?.program.network, { inbound: "closed", outbound: { mode: "deny" } });
+});
+
+test("an eval needs a check and rows that are direct calls", async () => {
+  const { deps, serverId } = await setup();
+  const wrongRow = {
+    ...EVAL,
+    rows: [{ name: "r", input: { message: "hi" }, expectedOutput: null }],
+  };
+  const noCheck = { ...EVAL, checks: [] };
+  for (const input of [wrongRow, noCheck]) {
+    const made = await createServerEval(PROJECT_ID, serverId, "ana", input, deps);
+    assert.ok(!made.ok && made.reason === "invalid");
+  }
+});
+
+test("a build is asked at the commit of the last detection", async () => {
+  const { deps, serverId } = await setup();
+  assert.deepEqual(await buildServer(PROJECT_ID, serverId, deps), { ok: true, commit: SHA });
+  assert.deepEqual(await deps.store.askedBuilds(PROJECT_ID), [{ serverId, sha: SHA }]);
+  assert.equal(await deps.store.takeBuild(PROJECT_ID, serverId, SHA), true);
+  assert.equal(await deps.store.takeBuild(PROJECT_ID, serverId, SHA), false);
+});

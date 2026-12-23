@@ -1077,6 +1077,15 @@ export const CONFIG_SCHEMA = schema({
      * version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`).
      */
     keepVersions: setting("SANDBOX_KEEP_VERSIONS", positiveCount, D.sandboxes.keepVersions),
+    /**
+     * Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM:
+     * only the gateway of each server container closes its network. For development and proof only.
+     */
+    mcpEvalsOnLocalDocker: setting(
+      "MCP_EVALS_ON_LOCAL_DOCKER",
+      flagValue,
+      D.sandboxes.mcpEvalsOnLocalDocker,
+    ),
   },
   topics: {
     maxTurns: setting("TOPICS_MAX_TURNS", positiveCount, D.topics.maxTurns),
