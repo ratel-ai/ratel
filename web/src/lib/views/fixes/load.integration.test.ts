@@ -228,6 +228,30 @@ test("the issue and topic sources read into one list, linked by subject; a seam 
   await client.close();
 });
 
+test("the page reads the topics with nested loops off", async () => {
+  const { client } = await setup();
+  await seedSources(client);
+  const queries: { sql: string; params: unknown[] }[] = [];
+  const db = drizzle(client, {
+    schema,
+    logger: { logQuery: (sql, params) => queries.push({ sql, params }) },
+  }) as unknown as Db;
+  await loadFixes({
+    projectId: PROJECT,
+    organization: await organization(db),
+    now: NOW,
+    deps: { db },
+  });
+
+  const read = queries.findIndex(({ sql }) => sql.includes('join "trace_turn_steps"'));
+  assert.ok(read > 0);
+  // The settings of the transaction that the read runs in.
+  const settings = queries.slice(0, read).findLast(({ sql }) => sql.includes("set_config"));
+  assert.ok(settings);
+  assert.equal(settings.params[settings.params.indexOf("enable_nestloop") + 1], "off");
+  await client.close();
+});
+
 test("a topic's tool and task shares count its turns once, from the rows of its project only", async () => {
   const { client, db } = await setup();
   await seedSources(client);
