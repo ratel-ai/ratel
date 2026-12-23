@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { INVOKE_TOOL_ID } from "@ratel-ai/sdk";
+import { INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk";
 import type { ModelMessage, ToolSet } from "ai";
 import { z } from "zod";
 import { createMemoryThreadStore } from "@/lib/agents/threads/test-support";
@@ -8,7 +8,7 @@ import { type MessagePart, messageText, type ToolCallPart } from "@/lib/agents/t
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { defineOperation } from "@/lib/mcp/registry";
-import type { AgentModel, SteerDecision, StepResult } from "./model";
+import { type AgentModel, NOT_RUN_TEXT, type SteerDecision, type StepResult } from "./model";
 import { ACK_TEXT, FAILED_TEXT, type RunDeps, runAgentTurn } from "./run";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -171,6 +171,37 @@ test("a run answers with a read tool, writes the compact tool call, and closes t
     },
     { org: ORG, user: "user_1", agent: "project", model: "claude-sonnet-5-5", cost: 0.01 },
   );
+});
+
+test("a tool call that did not run shows as an error with its reason, and the run goes on", async () => {
+  const output = { isError: true, message: NOT_RUN_TEXT };
+  const notRun: Step = async () => ({
+    text: "",
+    toolCalls: [
+      { toolName: INVOKE_TOOL_ID, input: { toolId: "list_traces", args: {} } },
+      { toolName: SEARCH_CAPABILITIES_ID, input: { query: "traces" } },
+      { toolName: "remember", input: {} },
+    ].map((call, i) => ({ ...call, toolCallId: `call-${i}`, output, error: true })),
+    responseMessages: [{ role: "assistant", content: "cut off" }],
+    finished: false,
+    usage: USAGE,
+  });
+  const { model } = scriptedModel([notRun, answer("One trace failed: t1.")]);
+  const { store, deps } = setup(model);
+  const posted = await post(store, "which traces failed today?");
+  assert.ok(posted.runJobId);
+
+  const summary = await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+
+  assert.equal(summary.status, "idle");
+  const shown = parts(await store.listMessages(posted.threadId)).flatMap((p) =>
+    p.type === "tool" ? [[p.name, p.status, p.summary]] : [],
+  );
+  assert.deepEqual(shown, [
+    ["list_traces", "error", NOT_RUN_TEXT],
+    [SEARCH_CAPABILITIES_ID, "error", NOT_RUN_TEXT],
+    ["remember", "error", NOT_RUN_TEXT],
+  ]);
 });
 
 test("a second message during the run starts no second run, is acknowledged at once, and steers the work", async () => {

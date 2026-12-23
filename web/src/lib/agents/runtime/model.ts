@@ -18,7 +18,7 @@ export type StepToolCall = {
   toolCallId: string;
   toolName: string;
   input: unknown;
-  /** What the tool answered; undefined when it threw. */
+  /** What the tool answered; undefined when it threw, `{ isError, message }` when it did not run. */
   output: unknown;
   error?: boolean;
 };
@@ -39,6 +39,9 @@ export type SteerDecision = "steer" | "queue";
 export const STEP_MAX_OUTPUT_TOKENS = 4096;
 /** The output cap of a steer-or-queue decision: one word. */
 export const DECIDE_MAX_OUTPUT_TOKENS = 16;
+
+/** What the model and the thread read for a tool call that did not run. */
+export const NOT_RUN_TEXT = "Not run: the answer was cut off. Ask for fewer tools at once.";
 
 export interface AgentModel {
   step(input: {
@@ -110,16 +113,19 @@ export function aiSdkAgentModel(
       const failed = new Set(
         result.content.flatMap((part) => (part.type === "tool-error" ? [part.toolCallId] : [])),
       );
+      const { notRun, messages: responseMessages } = answerCallsNotRun(result.response.messages);
       return {
         text: result.text,
         toolCalls: result.toolCalls.map((call) => ({
           toolCallId: call.toolCallId,
           toolName: call.toolName,
           input: call.input,
-          output: outputs.get(call.toolCallId),
-          ...(failed.has(call.toolCallId) ? { error: true } : {}),
+          output: notRun.has(call.toolCallId)
+            ? { isError: true, message: NOT_RUN_TEXT }
+            : outputs.get(call.toolCallId),
+          ...(failed.has(call.toolCallId) || notRun.has(call.toolCallId) ? { error: true } : {}),
         })),
-        responseMessages: result.response.messages,
+        responseMessages,
         finished: result.toolCalls.length === 0,
         usage: usageOf(result.usage),
       };
@@ -137,6 +143,48 @@ export function aiSdkAgentModel(
         usage: usageOf(result.usage),
       };
     },
+  };
+}
+
+/**
+ * The step's messages, with an error result for each tool call that has none. The SDK runs no tool
+ * of an answer that the output cap or a content filter cut off, and it refuses a conversation with
+ * an open call: without a result, the next step throws `MissingToolResultsError`.
+ */
+function answerCallsNotRun(messages: readonly ModelMessage[]): {
+  notRun: ReadonlySet<string>;
+  messages: ModelMessage[];
+} {
+  const answered = new Set(
+    messages.flatMap((message) =>
+      message.role === "tool"
+        ? message.content.flatMap((part) => (part.type === "tool-result" ? [part.toolCallId] : []))
+        : [],
+    ),
+  );
+  const open = messages.flatMap((message) =>
+    message.role === "assistant" && typeof message.content !== "string"
+      ? message.content.flatMap((part) =>
+          part.type === "tool-call" && !part.providerExecuted && !answered.has(part.toolCallId)
+            ? [part]
+            : [],
+        )
+      : [],
+  );
+  if (open.length === 0) return { notRun: new Set(), messages: [...messages] };
+  // The SDK joins tool messages that follow each other, so these can stand in one of their own.
+  const results: ModelMessage = {
+    role: "tool",
+    content: open.map(({ toolCallId, toolName }) => ({
+      type: "tool-result",
+      toolCallId,
+      toolName,
+      output: { type: "error-text", value: NOT_RUN_TEXT },
+    })),
+  };
+  return {
+    notRun: new Set(open.map((call) => call.toolCallId)),
+    messages: [...messages, results],
   };
 }
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { jsonSchema, tool } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import type { AgentModelConfig } from "@/lib/agents/config";
-import { aiSdkAgentModel, bedrockTarget } from "./model";
+import { aiSdkAgentModel, bedrockTarget, NOT_RUN_TEXT } from "./model";
 
 const CONFIG: AgentModelConfig = {
   provider: "anthropic",
@@ -76,6 +76,68 @@ test("one step over the AI SDK runs the tool the model asked for and reports its
   assert.equal(mock.doGenerateCalls.length, 1, "one model call per step");
   // The output cap reaches the provider: the run's worst-case reservation counts on it.
   assert.equal(mock.doGenerateCalls[0]?.maxOutputTokens, 4096);
+});
+
+test("tool calls of an answer that was cut off come back as errors, and the next step runs", async () => {
+  const call = (toolCallId: string, input: string) => ({
+    type: "tool-call" as const,
+    toolCallId,
+    toolName: "invoke_tool",
+    input,
+  });
+  const cutOff = {
+    // The cap cut the last call in the middle of its input: the SDK answers that one itself.
+    content: [call("c1", "{}"), call("c2", "{}"), call("c3", '{"toolId":')],
+    finishReason: { unified: "length" as const, raw: "max_tokens" },
+    usage: usage(120, 4096),
+    warnings: [],
+  };
+  const done = {
+    content: [{ type: "text" as const, text: "Done." }],
+    finishReason: { unified: "stop" as const, raw: "end_turn" },
+    usage: usage(150, 10),
+    warnings: [],
+  };
+  const mock = new MockLanguageModelV4({ doGenerate: [cutOff, done] });
+  let ran = 0;
+  const tools = {
+    invoke_tool: tool({
+      description: "Invoke",
+      inputSchema: jsonSchema({ type: "object" }),
+      execute: async () => {
+        ran += 1;
+        return { ok: true };
+      },
+    }),
+  };
+  const model = aiSdkAgentModel(CONFIG, () => mock);
+  const input = { model: "claude-sonnet-5-5", system: "system", tools, maxOutputTokens: 4096 };
+  const question = { role: "user" as const, content: "check every trace" };
+
+  const step = await model.step({ ...input, messages: [question] });
+
+  assert.equal(ran, 0, "the SDK runs no tool of a cut-off answer");
+  assert.equal(step.finished, false);
+  assert.deepEqual(
+    step.toolCalls.map((c) => [c.toolCallId, c.error]),
+    [
+      ["c1", true],
+      ["c2", true],
+      ["c3", true],
+    ],
+  );
+  assert.deepEqual(step.toolCalls[0]?.output, { isError: true, message: NOT_RUN_TEXT });
+  const results = step.responseMessages.flatMap((m) =>
+    m.role === "tool" ? m.content.flatMap((p) => (p.type === "tool-result" ? [p] : [])) : [],
+  );
+  assert.deepEqual(results.map((r) => r.toolCallId).sort(), ["c1", "c2", "c3"], "one result each");
+  assert.deepEqual(results.find((r) => r.toolCallId === "c1")?.output, {
+    type: "error-text",
+    value: NOT_RUN_TEXT,
+  });
+
+  const next = await model.step({ ...input, messages: [question, ...step.responseMessages] });
+  assert.equal(next.text, "Done.");
 });
 
 test("a text answer finishes the turn", async () => {
