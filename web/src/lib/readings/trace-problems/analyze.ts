@@ -1,6 +1,7 @@
 import { failureRate, rejectedWithinMs, type ToolBaselines, toolBaselines } from "./baselines";
 import { telemetryCapabilities, telemetryGaps } from "./capabilities";
 import { causeReading, searchCause } from "./causes";
+import { detectRunEndings } from "./detect-ending";
 import { detectContextGrowth, detectTruncatedAnswers } from "./detect-model";
 import { detectHiddenErrors } from "./detect-result";
 import { detectNoAnswerRuns, detectTimeLimitCut } from "./detect-run";
@@ -203,6 +204,9 @@ export function severityOf(
       return "high";
     case "time_limit_cut":
       return num(m.cutRate) >= 0.01 || problem.occurrences >= 100 ? "high" : "medium";
+    case "tool_pending":
+    case "empty_answer":
+      return num(m.endedRate) >= 0.01 || problem.occurrences >= 100 ? "high" : "medium";
     case "costlier_model":
       // Half the cost or less on the cheaper model, over a hundred runs or more.
       return num(m.savingShare) >= 0.5 && problem.occurrences >= 100 ? "high" : "medium";
@@ -573,6 +577,10 @@ function withCostlyRepeats(
   ];
 }
 
+/** The runs a run-level detector named. */
+const tracesOf = (findings: { instances: readonly ProblemInstance[] } | null): Set<string> =>
+  new Set((findings?.instances ?? []).flatMap((one) => (one.traceId ? [one.traceId] : [])));
+
 /** The reading of a window of rows. */
 export function analyzeProblems(
   rows: readonly ProblemEventRow[],
@@ -603,10 +611,17 @@ export function analyzeProblems(
           coverage,
         )
       : null;
+  const timeLimit = coverage && options.runs ? detectTimeLimitCut(options.runs, timelines) : null;
+  // How a run ended is told once: a time limit first, then a tool that never started or an empty answer.
+  const endings =
+    coverage && options.runs
+      ? detectRunEndings(options.runs, timelines, tracesOf(timeLimit))
+      : null;
+  const endingTold = new Set([...tracesOf(endings), ...(coverage ? tracesOf(noAnswer) : [])]);
   // The model-call issues, read with the evidence check only, as the other window issues are.
   const fromModels = options.requireEvidence
     ? [
-        detectTruncatedAnswers(timelines),
+        detectTruncatedAnswers(timelines, endingTold),
         detectContextGrowth(timelines),
         detectHiddenErrors(timelines),
         detectFixedSteps(timelines, untimed ? new Set(untimed.keys()) : undefined, coverage),
@@ -619,7 +634,8 @@ export function analyzeProblems(
   const fromCoverage = coverage
     ? [
         detectNeverWorks(timelines, baselines),
-        ...(options.runs ? [detectTimeLimitCut(options.runs, timelines)] : []),
+        ...(timeLimit ? [timeLimit] : []),
+        ...(endings ? [endings] : []),
       ]
     : [];
   const parts = [

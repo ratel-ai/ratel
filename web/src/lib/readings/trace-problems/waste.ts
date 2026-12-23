@@ -118,6 +118,13 @@ interface Trip {
 }
 
 /** The time the session waited on a call, else its whole duration. */
+/** Runs that gave the person nothing: every call they made is wasted. */
+const NO_ANSWER_KINDS: ReadonlySet<ProblemKind> = new Set([
+  "run_no_answer",
+  "tool_pending",
+  "empty_answer",
+]);
+
 const waitedOf = (call: ToolCall): number => call.waitedMs ?? call.tookMs ?? 0;
 
 interface Located {
@@ -317,7 +324,7 @@ export function wasteOf(
         charge(cause, spend.after(eventId), call.argsBytes);
         cause.sessionIds.add(instance.sessionId);
       }
-    } else if (instance.kind === "run_no_answer") {
+    } else if (NO_ANSWER_KINDS.has(instance.kind)) {
       // A run that ended without an answer, its task not completed, gave the user nothing: each call it
       // made, not yet counted, is wasted. No tokens are charged: the model calls after a call belong to
       // the session's next run.

@@ -64,6 +64,7 @@ function modelCallOf(row: ProblemEventRow): ModelCall {
     ...(row.outputTokens === null || row.outputTokens === undefined
       ? { outputReported: false }
       : {}),
+    ...(typeof row.reasoningTokens === "number" ? { reasoningTokens: row.reasoningTokens } : {}),
     ...(typeof row.tookMs === "number" ? { tookMs: row.tookMs } : {}),
   };
 }

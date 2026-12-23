@@ -74,6 +74,7 @@ interface StoredRow extends Record<string, unknown> {
   output_tokens: number | null;
   cost_usd: string | number | null;
   cached_tokens: number | null;
+  reasoning_tokens: number | null;
   trace_id: string | null;
   finish_reason: string | null;
   result_error: string | null;
@@ -82,8 +83,8 @@ interface StoredRow extends Record<string, unknown> {
 
 /**
  * The select itself, from ClickHouse (ADR-0025). A window of a session can start mid-call: the
- * timeline takes an end without its start. Each model call's cached input is on its span, read
- * in a second step.
+ * timeline takes an end without its start. Each model call's cached input and reasoning
+ * tokens are on its span, read in a second step.
  */
 async function problemEventsFromClickHouse(
   client: ClickHouseClient,
@@ -103,7 +104,8 @@ async function problemEventsFromClickHouse(
         trace_id, span_id, ${payloadText("finish_reason")} AS finish_reason,
         ${payloadText("result_error")} AS result_error,
         ${payloadHas("result_empty")} AS result_captured,
-        input_tokens, output_tokens, cost_usd, CAST(NULL, 'Nullable(Int64)') AS cached_tokens
+        input_tokens, output_tokens, cost_usd, CAST(NULL, 'Nullable(Int64)') AS cached_tokens,
+        CAST(NULL, 'Nullable(Int64)') AS reasoning_tokens
       FROM ${TRACE_EVENTS}
       WHERE project_id = ${projectId} AND type IN ${[...PROBLEM_EVENT_TYPES]}
         AND ${sessionId === undefined ? ch`session_id IS NOT NULL` : ch`session_id = ${sessionId}`}
@@ -114,25 +116,35 @@ async function problemEventsFromClickHouse(
   const calls = rows.filter(
     (row) => row.type === MODEL_CALL_TYPE && row.trace_id !== null && row.span_id !== null,
   );
-  const cached = new Map<string, number | null>();
+  const onSpan = new Map<string, { cached: number | null; reasoning: number | null }>();
   for (let i = 0; i < calls.length; i += 1_000) {
     const chunk = calls.slice(i, i + 1_000);
-    const spans = await chRows<{ trace_id: string; span_id: string; cached: number | null }>(
+    const spans = await chRows<{
+      trace_id: string;
+      span_id: string;
+      cached: number | null;
+      reasoning: number | null;
+    }>(
       client,
-      ch`SELECT trace_id, span_id, any(cached_tokens) AS cached FROM spans FINAL
+      ch`SELECT trace_id, span_id, any(cached_tokens) AS cached,
+          any(reasoning_tokens) AS reasoning FROM spans FINAL
         WHERE project_id = ${projectId} AND trace_id IN ${[...new Set(chunk.map((row) => row.trace_id as string))]}
           AND span_id IN ${[...new Set(chunk.map((row) => row.span_id as string))]}
         GROUP BY trace_id, span_id`,
     );
-    for (const span of spans) cached.set(`${span.trace_id}\u0000${span.span_id}`, span.cached);
+    for (const span of spans) onSpan.set(`${span.trace_id}\u0000${span.span_id}`, span);
   }
-  return rows.map(({ span_id, ...row }) => ({
-    ...row,
-    cached_tokens:
+  return rows.map(({ span_id, ...row }) => {
+    const span =
       row.type === MODEL_CALL_TYPE && row.trace_id !== null && span_id !== null
-        ? (cached.get(`${row.trace_id}\u0000${span_id}`) ?? null)
-        : null,
-  }));
+        ? onSpan.get(`${row.trace_id}\u0000${span_id}`)
+        : undefined;
+    return {
+      ...row,
+      cached_tokens: span?.cached ?? null,
+      reasoning_tokens: span?.reasoning ?? null,
+    };
+  });
 }
 
 const numberOrNull = (value: string | number | null): number | null => {
@@ -204,6 +216,7 @@ async function readEvents(
     traceId: row.trace_id,
     finishReason: row.finish_reason,
     // Set only where the result was read, so rows of events without one are as before.
+    ...(row.reasoning_tokens === null ? {} : { reasoningTokens: Number(row.reasoning_tokens) }),
     ...(row.result_error ? { resultError: row.result_error } : {}),
     ...(row.result_captured === true || row.result_captured === 1 ? { resultCaptured: true } : {}),
   }));

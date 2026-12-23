@@ -1090,9 +1090,10 @@ export type EmptyEnding = "empty" | "visible" | "no_usage";
 
 /**
  * Runs that end on an empty answer: every fifth run's last model call ends
- * with `stop` and 0 output tokens. `visible`, the clean control: the same runs
+ * with `stop` and 0 output tokens, or (every other one) with reasoning alone.
+ * `visible`, the clean control: the same runs
  * answer with text. `no_usage`, a look-alike: their last call reports no
- * usage at all, which proves nothing. Agent health names none of them: a
+ * usage at all, which proves nothing. None is "ended without an answer": a
  * stop is not an aborted call. Each session is one run.
  */
 function emptyAnswerWindow(d: BenchDomain, anchor: number, seed: number, ending: EmptyEnding) {
@@ -1108,11 +1109,62 @@ function emptyAnswerWindow(d: BenchDomain, anchor: number, seed: number, ending:
     s.model({ finishReason: "tool_calls" }).call(d.tools.list);
     s.model({ finishReason: "tool_calls" }).call(random() < 0.5 ? d.tools.read : d.tools.write);
     const planted = k % 5 === 2;
-    const output = !planted || ending === "visible" ? 300 : ending === "empty" ? 0 : null;
-    s.model({ finishReason: "stop", output, gapMs: between(random, 500, 4_000) });
     if (planted) parts.steps.push(s.lastId);
+    const reasoned = k % 2 === 0;
+    const output =
+      !planted || ending === "visible" ? 300 : ending === "no_usage" ? null : reasoned ? 120 : 0;
+    s.model({
+      finishReason: "stop",
+      output,
+      gapMs: between(random, 500, 4_000),
+      // The clean runs reason too, and then answer.
+      ...(reasoned && output !== null ? { reasoning: 120 } : {}),
+    });
     parts.rows.push(...s.rows);
     parts.runs!.push(runSummary(traceId, s.rows, false));
+  }
+  return parts;
+}
+
+/** How the runs of a pending-tool window end. */
+export type PendingEnding = "stopped" | "answered" | "failed" | "no_tools";
+
+/**
+ * Runs that stop before a tool they asked for (a step cap): every fifth run's
+ * last model call asks for the write tool, and nothing starts after it. Every
+ * other one of them was also cut at its output limit earlier, which must not
+ * list the run twice. `answered`, the clean control: the same runs, whose tool
+ * ran and that then answered. `failed`, a look-alike: the tool ran and failed,
+ * and the run stopped on the failure, a failure of its own. `no_tools`, a
+ * look-alike: the agent sends its model calls alone, so every run looks
+ * pending. Each session is one run.
+ */
+function pendingToolWindow(d: BenchDomain, anchor: number, seed: number, ending: PendingEnding) {
+  const random = seeded(seed);
+  const any = () => [d.tools.list, d.tools.read, d.tools.write][between(random, 0, 2)]!;
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], runs: [], steps: [] };
+  for (let k = 0; k < 60; k += 1) {
+    const traceId = `${d.id}-run-pending-${ending}-${k}`;
+    const s = benchSession(
+      `${d.id}-pending-${ending}-${k}`,
+      start + Math.floor((k / 60) * (BENCH_DAYS * DAY - DAY)),
+    ).run(traceId);
+    const planted = k % 5 === 2;
+    const ask = k % 3 === 0 ? "tool-calls" : "tool_calls";
+    s.model({ finishReason: ask });
+    if (ending !== "no_tools") s.call(any());
+    if (planted) parts.steps.push(s.lastId);
+    if (planted && ending === "stopped" && k % 2 === 0) s.model({ finishReason: "length" });
+    s.model({ finishReason: ask, gapMs: between(random, 500, 4_000) });
+    const failed = planted && ending === "failed";
+    if (failed) s.call(d.tools.write, { error: d.errors.validation });
+    else if (ending !== "no_tools" && !(planted && ending === "stopped")) {
+      s.call(any());
+      s.model({ finishReason: "stop" });
+    }
+    parts.rows.push(...s.rows);
+    parts.runs!.push(runSummary(traceId, s.rows, failed));
   }
   return parts;
 }
@@ -1522,20 +1574,41 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         ),
         coverage: true,
       },
-      // Empty answers: no Agent health issue (a stop is not an aborted call); task completion fails the planted runs alone.
-      control(d, "empty-answer", emptyAnswerWindow(d, anchor, seed + 55, "empty"), "run_no_answer"),
-      control(
-        d,
-        "empty-answer-clean",
-        emptyAnswerWindow(d, anchor, seed + 56, "visible"),
-        "run_no_answer",
-      ),
-      control(
-        d,
-        "empty-answer-no-usage",
-        emptyAnswerWindow(d, anchor, seed + 57, "no_usage"),
-        "run_no_answer",
-      ),
+      // Runs that end OK and give nothing: an empty answer, and a tool asked for that never started.
+      {
+        ...scenario(d, "empty-answer", emptyAnswerWindow(d, anchor, seed + 55, "empty"), {
+          kind: "empty_answer",
+          subjectTool: null,
+          cause: null,
+        }),
+        coverage: true,
+      },
+      ...(["visible", "no_usage"] as const).map((ending, i) => ({
+        ...control(
+          d,
+          ending === "visible" ? "empty-answer-clean" : "empty-answer-no-usage",
+          emptyAnswerWindow(d, anchor, seed + 56 + i, ending),
+          "empty_answer",
+        ),
+        coverage: true,
+      })),
+      {
+        ...scenario(d, "tool-pending", pendingToolWindow(d, anchor, seed + 58, "stopped"), {
+          kind: "tool_pending",
+          subjectTool: null,
+          cause: null,
+        }),
+        coverage: true,
+      },
+      ...(["answered", "failed", "no_tools"] as const).map((ending, i) => ({
+        ...control(
+          d,
+          `tool-pending-${ending.replace("_", "-")}`,
+          pendingToolWindow(d, anchor, seed + 59 + i, ending),
+          "tool_pending",
+        ),
+        coverage: true,
+      })),
     ];
   });
 }

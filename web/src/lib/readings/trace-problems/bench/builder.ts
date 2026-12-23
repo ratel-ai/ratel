@@ -33,6 +33,8 @@ export interface BenchModelOptions {
   input?: number;
   /** Output tokens; null: the call reported no usage. */
   output?: number | null;
+  /** Of the output, reasoning tokens; left out: none reported. */
+  reasoning?: number;
   finishReason?: string | null;
   gapMs?: number;
   /** The call's stored cost; priced on read from the model's name when left out. */
@@ -148,6 +150,7 @@ export function benchSession(
         inputTokens: input,
         outputTokens: output,
         finishReason,
+        ...(options.reasoning === undefined ? {} : { reasoningTokens: options.reasoning }),
         ...(options.costUsd === undefined ? {} : { costUsd: options.costUsd }),
       });
       return api;

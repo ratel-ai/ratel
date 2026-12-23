@@ -335,6 +335,9 @@ const NO_CHANGE: readonly SessionIssueInput[] = [
     toolIds: [],
     metrics: { cutRuns: 29, limitMs: 7_200_000 },
   }),
+  // Runs that end OK with nothing for the person: what stops them is in the agent's loop, which no trace shows.
+  issue("tool_pending", "", { subjectKey: "runs", toolIds: [], metrics: { endedRuns: 12 } }),
+  issue("empty_answer", "", { subjectKey: "runs", toolIds: [], metrics: { endedRuns: 12 } }),
 ];
 
 const ALL = [...WITH_A_CHANGE.map(([one]) => one), ...NO_CHANGE];

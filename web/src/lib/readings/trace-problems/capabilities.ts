@@ -22,6 +22,10 @@ export interface TelemetryCapabilities {
   modelCalls: number;
   /** Model calls per tool call: about one per step when each step is sent, far below when one span covers a run. */
   modelCallsPerCall: number | null;
+  /** Model calls that say how they ended (a finish reason). Absent on readings made before it was read. */
+  finishReasonShare?: number;
+  /** Model calls that report their output tokens. Absent on readings made before it was read. */
+  outputUsageShare?: number;
   /** Calls that name the harness or agent they ran in, so a tool can be compared across them. Absent on readings made before it was read. */
   segmentShare?: number;
   /** Whether the project's tool catalog is known, so a tool of its own can be told from one it does not own. Absent when not asked. */
@@ -45,8 +49,14 @@ export function telemetryCapabilities(
   let sized = 0;
   let modelCalls = 0;
   let segmented = 0;
+  let withReason = 0;
+  let withOutput = 0;
   for (const timeline of timelines) {
     modelCalls += timeline.modelCalls.length;
+    for (const call of timeline.modelCalls) {
+      if ((call.finishReason?.trim() ?? "") !== "") withReason += 1;
+      if (call.outputReported !== false) withOutput += 1;
+    }
     for (const call of timeline.calls) {
       calls += 1;
       if (call.argsExact) hashed += 1;
@@ -65,6 +75,9 @@ export function telemetryCapabilities(
     argSizeShare: calls === 0 ? 0 : sized / calls,
     modelCalls,
     modelCallsPerCall: calls === 0 ? null : modelCalls / calls,
+    ...(modelCalls === 0
+      ? {}
+      : { finishReasonShare: withReason / modelCalls, outputUsageShare: withOutput / modelCalls }),
     segmentShare: calls === 0 ? 0 : segmented / calls,
   };
 }
@@ -89,6 +102,8 @@ export const TELEMETRY_GAPS = [
   "argument_hashes",
   "model_calls_per_step",
   "model_calls",
+  "finish_reasons",
+  "output_usage",
   "segments",
   "tool_catalog",
 ] as const;
@@ -143,6 +158,24 @@ export function telemetryGaps(c: TelemetryCapabilities): TelemetryGap[] {
       hides:
         "Which steps spend the tokens: cost can be read per run, not tied to a failed or repeated call.",
       send: "One span per model round trip instead of one per run, each with its token counts.",
+    });
+  }
+  if (c.modelCalls >= MIN_CALLS && c.finishReasonShare === 0) {
+    gaps.push({
+      key: "finish_reasons",
+      missing: `None of ${c.modelCalls.toLocaleString("en-US")} model calls says how it ended.`,
+      hides:
+        "Whether a run stopped before a tool it asked for, ended on an empty answer, or had its answer cut at the output limit: none of these is counted, so their absence says nothing.",
+      send: "The finish reason of each model call: `gen_ai.response.finish_reasons`.",
+    });
+  }
+  if (c.modelCalls >= MIN_CALLS && c.outputUsageShare === 0) {
+    gaps.push({
+      key: "output_usage",
+      missing: `None of ${c.modelCalls.toLocaleString("en-US")} model calls reports its output tokens.`,
+      hides:
+        "Whether a run ended on an empty answer: it is not counted, so its absence says nothing.",
+      send: "The output tokens of each model call: `gen_ai.usage.output_tokens`, and `gen_ai.usage.reasoning.output_tokens` where the model reasons.",
     });
   }
   if (c.segmentShare !== undefined && c.segmentShare === 0 && c.calls >= MIN_CALLS) {

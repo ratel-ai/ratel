@@ -46,19 +46,22 @@ export function readerInputs(window: BenchWindow): {
         finishReason: model.finishReason ?? null,
         outputTokens: model.outputReported === false ? null : model.outputTokens,
         failed: model.failed === true,
+        reasoningTokens: model.reasoningTokens ?? null,
       })),
       ...(summary ? { span: spanOf(summary, calls, models) } : {}),
     });
-    tools.set(
-      timeline.sessionId,
-      calls.map((call) => ({
-        toolId: call.toolId,
-        traceId: call.traceId ?? null,
-        at: call.at,
-        ok: call.outcome === "ok",
-        resultError: call.resultError ?? null,
-      })),
-    );
+    // As the loader gives them: a run with no tool call has no entry.
+    if (calls.length > 0)
+      tools.set(
+        timeline.sessionId,
+        calls.map((call) => ({
+          toolId: call.toolId,
+          traceId: call.traceId ?? null,
+          at: call.at,
+          ok: call.outcome === "ok",
+          resultError: call.resultError ?? null,
+        })),
+      );
   }
   const context: EndingContext = {
     projectId: "bench",
