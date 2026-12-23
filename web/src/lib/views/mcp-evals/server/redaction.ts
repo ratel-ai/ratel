@@ -11,7 +11,7 @@ import { REDACTED } from "../../sandboxes/domain/contract";
 /** A shorter text would hide common words. */
 const MIN_ENCODED_CHARS = 6;
 const MAX_DEPTH = 100;
-const MAX_EXPRESSION_FORM = 1_000;
+const MAX_START_CHARS = 200;
 
 export type Redaction = {
   /** Whether there is a secret to hide. */
@@ -30,17 +30,29 @@ export function redactionOf(secrets: readonly string[]): Redaction {
   const forms = formsOf(secrets.filter((secret) => secret !== ""));
   // The longest first: a secret can start with another one.
   forms.sort((a, b) => b.length - a.length);
-  // An expression has a size limit. A long form is looked for only in a text that can hold it.
-  const long = forms.filter((form) => form.length > MAX_EXPRESSION_FORM);
-  const short = forms.slice(long.length).map((form) => form.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
-  const hidden = short.length > 0 ? new RegExp(short.join("|"), "g") : null;
+  // The expression has only the start of a long form. A crafted secret of 32 KB could make a search
+  // for all of it slow at each place of the text.
+  const long = Map.groupBy(
+    forms.filter((form) => form.length > MAX_START_CHARS),
+    (form) => form.slice(0, MAX_START_CHARS),
+  );
+  const starts = new Set(forms.map((form) => form.slice(0, MAX_START_CHARS)));
+  const escaped = [...starts].map((start) => start.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
+  const hidden = escaped.length > 0 ? new RegExp(escaped.join("|"), "g") : null;
   // What Postgres cannot keep goes first: a NUL inside a secret would hide it.
   const text = (value: string) => {
-    let kept = storable(value);
-    for (const form of long) {
-      if (kept.length >= form.length) kept = kept.replaceAll(form, REDACTED);
+    const kept = storable(value);
+    if (!hidden) return kept;
+    hidden.lastIndex = 0;
+    let out = "";
+    let at = 0;
+    for (let found = hidden.exec(kept); found; found = hidden.exec(kept)) {
+      const [start] = found;
+      out += kept.slice(at, found.index) + REDACTED;
+      at = found.index + sharedLength(kept, found.index, start, long.get(start) ?? []);
+      hidden.lastIndex = at;
     }
-    return hidden ? kept.replace(hidden, REDACTED) : kept;
+    return at === 0 ? kept : out + kept.slice(at);
   };
   const deep = (value: unknown, depth = 0): unknown => {
     if (depth > MAX_DEPTH) return "[too deep]";
@@ -52,6 +64,22 @@ export function redactionOf(secrets: readonly string[]): Redaction {
     );
   };
   return { secrets: forms.length > 0, text, deep: (value) => deep(value) };
+}
+
+/**
+ * How much of the text from here on is of one of these forms, which all begin with `start`. Also
+ * the first part of a form goes, and each character is read one time for each form at most.
+ */
+function sharedLength(text: string, from: number, start: string, forms: readonly string[]) {
+  let longest = start.length;
+  for (const form of forms) {
+    let length = start.length;
+    while (length < form.length && text.charCodeAt(from + length) === form.charCodeAt(length)) {
+      length += 1;
+    }
+    longest = Math.max(longest, length);
+  }
+  return longest;
 }
 
 /** The texts to replace for these secrets. */

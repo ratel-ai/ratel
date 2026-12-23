@@ -137,3 +137,17 @@ test("many short texts and many secrets do not hold the worker", () => {
   // One expression takes some 20 ms. A pass for each secret takes more than 10 s.
   assert.ok(performance.now() - startedAt < 3_000);
 });
+
+test("a long secret goes whole, and a crafted one does not hold the worker", () => {
+  const long = `start-${"k".repeat(5_000)}-end`;
+  assert.equal(
+    redactionOf([long, "start-k"]).text(`<${long}> <start-k>`),
+    "<[redacted]> <[redacted]>",
+  );
+  const crafted = `${"a".repeat(500)}b0${"a".repeat(15_000)}`;
+  const { text } = redactionOf([crafted]);
+  const startedAt = performance.now();
+  text("a".repeat(1024 * 1024));
+  assert.equal(text(`x${crafted}y`), "x[redacted]y");
+  assert.ok(performance.now() - startedAt < 3_000);
+});
