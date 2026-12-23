@@ -18,14 +18,17 @@ import {
 import type { LibraryEntry } from "@/lib/views/evals/scorer-library";
 import {
   type CallDraft,
+  callDraftOf,
   callRowsOf,
   type TaskDraft,
+  taskDraftOf,
   taskRowsOf,
 } from "@/lib/views/mcp-evals/forms";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { Choice } from "../Choice";
 import { evalsApi, send } from "../request";
 import { ScorerPicker } from "../ScorerPicker";
+import { TraceSuggestions } from "./TraceSuggestions";
 
 type Kind = McpTargetKind;
 
@@ -156,6 +159,21 @@ export function ServerEvalDialog({
               description: "One tool with fixed arguments. No agent and no model.",
             },
           ]}
+        />
+        <TraceSuggestions
+          key={kind}
+          projectId={projectId}
+          serverId={server.serverId}
+          kind={kind}
+          onAdd={(chosen) => {
+            if (kind === "mcp_task") {
+              const kept = tasks.filter(({ request }) => request.trim() !== "");
+              setTasks(numbered([...kept, ...chosen.map(taskDraftOf)]));
+            } else {
+              const kept = calls.filter(({ args }) => args.trim() !== "{}");
+              setCalls(numbered([...kept, ...chosen.map(callDraftOf)]));
+            }
+          }}
         />
         {kind === "mcp_task" ? (
           <TaskRows tasks={tasks} onChange={setTasks} />
@@ -318,6 +336,10 @@ function CallRows({
 }
 
 const EMPTY_TASK: TaskDraft = { name: "", request: "", expected: "" };
+
+function numbered<T extends object>(rows: readonly T[]): Array<T & { id: number }> {
+  return rows.map((row, id) => ({ ...row, id }));
+}
 
 function nextId(rows: ReadonlyArray<{ id: number }>): number {
   return Math.max(...rows.map(({ id }) => id)) + 1;

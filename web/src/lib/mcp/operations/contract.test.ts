@@ -364,6 +364,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["evals_server_permit_host", true],
   ["evals_server_build", true],
   ["evals_server_check", true],
+  ["evals_server_suggest_cases", false],
   ["evals_server_create_eval", true],
   // The agent's routines (RTL-459): list and run history read; the rest change a routine.
   ["list_agent_routines", false],
@@ -429,6 +430,7 @@ const EXPECTED_API_KEY_SCOPES: Readonly<Record<string, string>> = {
   evals_server_list: "evals:read",
   evals_server_permit_host: "evals:write",
   evals_server_set_profile: "evals:write",
+  evals_server_suggest_cases: "evals:read",
   evals_setup_guide: "evals:read",
   evals_remove_dataset_row: "evals:write",
   evals_preview_dataset: "evals:read",

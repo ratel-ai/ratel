@@ -15,6 +15,7 @@ import { sandboxVersions } from "../../sandboxes/schema";
 import { createSandboxDb, PROJECT_ID } from "../../sandboxes/tests/support";
 import type { McpEvalDeps, ProfileActor } from "../service";
 import { createMcpEvalStore } from "../store";
+import { turnsOfProject } from "../trace-cases";
 import { hasTraceRows, traceConsent } from "../trace-consent";
 
 export { ORGANIZATION_ID, OTHER_PROJECT_ID, PROJECT_ID } from "../../sandboxes/tests/support";
@@ -48,6 +49,12 @@ export async function setup(over: Partial<McpEvalDeps> = {}) {
     productionHosts: async () => new Set(["api.prod.example", "db.prod.example"]),
     resolveHost: async (host) => (host === "api.prod.example" ? ["93.184.215.99"] : []),
     providerProblem: () => null,
+    traceCases: {
+      serverTraces: async () => [],
+      turnsOfTraces: async () => new Map(),
+      loadTurn: async () => null,
+    },
+    turnsOfProject: (projectId, turnIds) => turnsOfProject(projectId, turnIds, db),
     traceConsent: (projectId) => traceConsent(projectId, db),
     hasTraceRows: (projectId, versionIds) => hasTraceRows(projectId, versionIds, db),
     agent: {

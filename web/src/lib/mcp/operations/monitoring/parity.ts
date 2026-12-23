@@ -249,6 +249,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/mcp-evals/console-api.ts#handlePermitServerHost": "evals_server_permit_host",
   "lib/views/mcp-evals/console-api.ts#handleBuildServer": "evals_server_build",
   "lib/views/mcp-evals/console-api.ts#handleCheckServer": "evals_server_check",
+  "lib/views/mcp-evals/console-api.ts#handleSuggestCases": "evals_server_suggest_cases",
   "lib/views/mcp-evals/console-api.ts#handleCreateServerEval": "evals_server_create_eval",
   "lib/views/mcp-evals/console-api.ts#handleSetServerSecret": SERVER_SECRET,
   "lib/views/mcp-evals/console-api.ts#handleRemoveServerSecret": SERVER_SECRET,

@@ -15,12 +15,14 @@ import {
   buildServer,
   checkServer,
   createServerEval,
+  EVAL_KINDS,
   type McpEvalDeps,
   permitHost,
   removeSecret,
   saveProfile,
   serverEvalSchema,
   setSecret,
+  suggestCases,
 } from "./service";
 
 /**
@@ -50,6 +52,7 @@ const STATUS: Record<string, number> = {
   name_taken: 409,
   limit_reached: 429,
   not_configured: 503,
+  no_content_access: 403,
 };
 const hostBodySchema = z.object({ host: z.string().max(300), permit: z.boolean() });
 const profileBodySchema = z.record(z.string(), z.unknown());
@@ -177,6 +180,22 @@ export function handleRemoveServerSecret(
       deps.service(),
     );
     return removed.ok ? reply(200, { name }) : refusal(removed);
+  });
+}
+
+/** GET /api/projects/[projectId]/evals/servers/[serverId]/suggestions?kind=: cases from traces. */
+export function handleSuggestCases(
+  request: Request,
+  projectId: string,
+  serverId: string,
+  deps: McpEvalApiDeps,
+): Promise<Response> {
+  const span = { feature: "mcp_evals", operation: "suggest_cases" } as const;
+  return forMember(projectId, span, deps, async (member) => {
+    const kind = z.enum(EVAL_KINDS).safeParse(new URL(request.url).searchParams.get("kind"));
+    if (!kind.success) return refuse(400, "invalid", "kind: mcp_task or mcp_call.");
+    const found = await suggestCases(member.projectId, serverId, kind.data, deps.service());
+    return found.ok ? reply(200, { cases: found.cases }) : refusal(found);
   });
 }
 

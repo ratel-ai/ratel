@@ -328,7 +328,7 @@ test("an eval needs a gating scorer and rows that are direct calls", async () =>
   const { deps, serverId } = await setup();
   const wrongRow = {
     ...EVAL,
-    rows: [{ name: "r", input: { message: "hi" }, expectedOutput: null }],
+    rows: [{ ...EVAL.rows[0], name: "r", input: { message: "hi" } }] as typeof EVAL.rows,
   };
   const noScorer = { ...EVAL, scorers: [] };
   for (const input of [wrongRow, noScorer]) {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { invalidParams, McpOperationError, needsPerson, notFound } from "@/lib/mcp/errors";
+import { credentialMayReadContent, noContentAccess } from "@/lib/mcp/operations/content-access";
 import { mcpEventContext } from "@/lib/mcp/operations/health";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { type ConsoleLink, defaultConsoleLink } from "@/lib/mcp/operations/person-steps";
@@ -21,6 +22,7 @@ import {
   permitHost,
   saveProfile,
   serverEvalSchema,
+  suggestCases,
 } from "@/lib/views/mcp-evals/service";
 import { mcpEvalDeps } from "@/lib/views/mcp-evals/wiring";
 import { anyScorerParam, defaultEvalsDeps, requester, scorersOf } from "./evals";
@@ -63,6 +65,7 @@ const ERROR_CODES = {
   invalid: "invalid_params",
   name_taken: "conflict",
   limit_reached: "quota_exceeded",
+  no_content_access: "forbidden",
 } as const;
 
 export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps): McpOperation[] {
@@ -272,6 +275,38 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       },
     }),
     defineOperation({
+      id: "evals_server_suggest_cases",
+      domain: "evals",
+      title: "Suggest cases from the traces of an MCP server",
+      description:
+        "Sandbox evals of an MCP server, not the run_eval fix gate: use this tool to get cases from its production traces: requests for mcp_task, tool calls for mcp_call. It saves nothing. Show them to the person, and give only the cases that they choose to evals_server_create_eval, with their turnId. It works only when a person turned on content reading for the project.",
+      keywords: ["evals", "cases from traces", "suggest cases"],
+      scope: "project",
+      mutates: false,
+      apiKeyScope: "evals:read",
+      params: z.object({
+        ...projectScoped,
+        serverId: serverIdParam,
+        kind: z.enum(EVAL_KINDS),
+      }),
+      async execute(ctx, { serverId, kind }) {
+        await requireOn(deps, ctx.projectId);
+        // Captured text: a key also needs its content permission.
+        if (!credentialMayReadContent(ctx.auth)) throw noContent(deps, ctx);
+        const found = await suggestCases(ctx.projectId, serverId, kind, deps.service());
+        if (!found.ok) {
+          throw found.reason === "no_content_access" ? noContent(deps, ctx) : refusal(found);
+        }
+        return {
+          data: { cases: found.cases },
+          hint:
+            found.cases.length === 0
+              ? "The traces of the last 90 days have no case. Write the cases by hand."
+              : "Ask the person which cases to keep and what each correct answer is. Then call evals_server_create_eval.",
+        };
+      },
+    }),
+    defineOperation({
       id: "evals_server_create_eval",
       domain: "evals",
       title: "Create an eval of an MCP server",
@@ -293,6 +328,10 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
               name: z.string().trim().min(1).max(200),
               input: z.unknown(),
               expectedOutput: z.string().max(20_000).optional(),
+              turnId: uuidParam()
+                .optional()
+                .describe("The turnId of a case of evals_server_suggest_cases."),
+              earlierTurns: serverEvalSchema.shape.rows.element.shape.earlierTurns.optional(),
             }),
           )
           .min(1)
@@ -369,6 +408,14 @@ function requirePerson(
     personStep,
     consoleUrl: deps.consoleUrl(mcpServerHref(ctx.projectId, serverId)),
   });
+}
+
+function noContent(deps: EvalsServerOperationDeps, { projectId }: OperationContext) {
+  return noContentAccess(
+    "Cases from traces are captured text, and nobody turned on content reading for this project, or this key has no content permission.",
+    projectId,
+    deps.consoleUrl,
+  );
 }
 
 function refusal({

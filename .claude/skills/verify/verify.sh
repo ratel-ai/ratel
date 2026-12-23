@@ -490,6 +490,29 @@ if [[ $MCP_EVALS == 1 ]]; then
         startTimeUnixNano:$at,endTimeUnixNano:$at,
         attributes:[{key:"url.full",value:{stringValue:"https://www.iana.org/orders"}}]}]}]}]}')" >/dev/null ||
     fail "the production trace was not taken"
+  # A production turn of an agent that called the server: a person asked, and get_order answered.
+  # In a variable: bash 3 reads the quotes of the program wrong inside "$(…)".
+  TURN=$(jq -nc --arg at "$NOW_NS" '
+      def attr($k; $v): {key:$k,value:{stringValue:$v}};
+      def said($role; $text): {role:$role,parts:[{type:"text",content:$text}]};
+      def span($id; $name; $attributes): {traceId:("e"*32),spanId:($id*16),name:$name,kind:1,
+        startTimeUnixNano:$at,endTimeUnixNano:$at,attributes:$attributes};
+      ([said("user"; "Is my order A200 late?")] | tojson) as $asked |
+      ([said("assistant"; "Yes, order A200 is late.")] | tojson) as $answer |
+      {resourceSpans:[{resource:{attributes:[attr("service.name"; "support-bot")]},
+        scopeSpans:[{scope:{name:"support-bot"},spans:[
+          (span("a"; "invoke_agent support-bot"; [attr("gen_ai.operation.name"; "invoke_agent"),
+            attr("gen_ai.agent.name"; "support-bot"), attr("gen_ai.conversation.id"; "verify-orders"),
+            attr("gen_ai.input.messages"; $asked), attr("gen_ai.output.messages"; $answer)])),
+          (span("b"; "execute_tool mcp__orders__get_order"; [attr("gen_ai.operation.name"; "execute_tool"),
+            attr("gen_ai.conversation.id"; "verify-orders"),
+            attr("gen_ai.tool.name"; "mcp__orders__get_order"),
+            attr("gen_ai.tool.call.arguments"; "{\"id\":\"A200\"}"),
+            attr("gen_ai.tool.call.result"; "{\"id\":\"A200\",\"state\":\"late\"}")])
+            + {parentSpanId:("a"*16)})]}]}]}')
+  curl -sf -X POST "http://127.0.0.1:$WEB_PORT/api/v1/traces" -H "authorization: Bearer $MCP_KEY" \
+    -H 'content-type: application/json' -d "$TURN" >/dev/null ||
+    fail "the production turn was not taken"
   server_arg() { jq -nc --arg id "$SERVER_ID" "$1 + {serverId:\$id}"; }
   server_is() {
     mcp_call evals_server_get "$(server_arg '{}')"
@@ -510,6 +533,20 @@ if [[ $MCP_EVALS == 1 ]]; then
     fail "an API key permitted a production host"
   jq -r '"    refused: \(.message)"' "$OUT/mcp-evals_server_permit_host.json"
   ok "a production host stops the run, and a key cannot permit it"
+
+  # Cases from the traces: none before a person turned on content reading.
+  (mcp_call evals_server_suggest_cases "$(server_arg '{kind:"mcp_task"}')") >/dev/null 2>&1 &&
+    fail "cases came from traces that nobody permitted to read"
+  jq -r '"    refused: \(.message)"' "$OUT/mcp-evals_server_suggest_cases.json"
+  psql_at "insert into session_replay_settings (project_id, read_content) values ('$PROJECT_ID', true)
+    on conflict (project_id) do update set read_content = true" >/dev/null
+  suggested() {
+    mcp_call evals_server_suggest_cases "$(server_arg '{kind:"mcp_call"}')"
+    [[ $(jq '.data.cases | length' "$OUT/mcp-evals_server_suggest_cases.json") -gt 0 ]]
+  }
+  wait_until 120 suggested || fail "the traces suggest no case (see $OUT/mcp-evals_server_suggest_cases.json)"
+  jq -r '.data.cases[] | "    suggested: \(.input | tojson)"' "$OUT/mcp-evals_server_suggest_cases.json"
+  ok "with content reading on, the traces suggest cases"
 
   mcp_call evals_server_set_profile "$(server_arg '{hosts:["example.com"]}')"
   mcp_call evals_server_check "$(server_arg '{}')"
@@ -654,6 +691,16 @@ if [[ $MCP_EVALS == 1 ]]; then
     ab wait --text "Production host" >/dev/null || fail "the run of direct calls shows no row"
     ab screenshot --full "$OUT/mcp-evals-run-calls.png" >/dev/null || fail "run screenshot"
   fi
+  # The dialog takes its cases from the traces, then the card of the server on the map has the score.
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/evals/servers/$SERVER_ID" >/dev/null || fail "open the server"
+  ab find role button click --name "New eval" >/dev/null || fail "click New eval"
+  ab find role button click --name "Suggest from traces" >/dev/null || fail "click Suggest from traces"
+  ab wait --text "From production traces" >/dev/null || fail "the dialog suggests no case"
+  ab screenshot "$OUT/mcp-evals-suggest.png" >/dev/null || fail "dialog screenshot"
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID" >/dev/null || fail "open the overview"
+  ab wait --text "orders" >/dev/null || fail "the map shows no server"
+  ab wait --load networkidle >/dev/null || true
+  ab screenshot --full "$OUT/mcp-evals-map.png" >/dev/null || fail "map screenshot"
   ok "MCP server evals -> $OUT/mcp-evals-*.png"
 fi
 
