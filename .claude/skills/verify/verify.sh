@@ -693,7 +693,9 @@ if [[ $MCP_EVALS == 1 ]]; then
   fi
   # The dialog takes its cases from the traces, then the card of the server on the map has the score.
   ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/evals/servers/$SERVER_ID" >/dev/null || fail "open the server"
+  ab wait --text "Image and tools" >/dev/null || fail "the page of the server shows no image"
   ab find role button click --name "New eval" >/dev/null || fail "click New eval"
+  ab wait --text "Suggest from traces" >/dev/null || fail "the dialog did not open"
   ab find role button click --name "Suggest from traces" >/dev/null || fail "click Suggest from traces"
   ab wait --text "From production traces" >/dev/null || fail "the dialog suggests no case"
   ab screenshot "$OUT/mcp-evals-suggest.png" >/dev/null || fail "dialog screenshot"
