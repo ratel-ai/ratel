@@ -125,7 +125,7 @@ test("a secret of the project never fills a secret of the profile", async () => 
   const refused = await planRun(PROJECT_ID, serverId, undefined, deps);
   assert.ok(!refused.ok);
   assert.match(refused.message, /needs API_TOKEN/);
-  const view = await getServer(PROJECT_ID, serverId, deps);
+  const view = await getServer(SUBJECT, serverId, deps);
   assert.ok(view.ok);
   assert.deepEqual(view.server.secrets, [{ name: "API_TOKEN", set: false }]);
 
@@ -135,7 +135,7 @@ test("a secret of the project never fills a secret of the profile", async () => 
   // The value is sealed, and no view has it.
   const rows = await db.select().from(sandboxSecrets).where(eq(sandboxSecrets.updatedBy, "ana"));
   assert.doesNotMatch(JSON.stringify(rows), /test-value/);
-  const after = await getServer(PROJECT_ID, serverId, deps);
+  const after = await getServer(SUBJECT, serverId, deps);
   assert.doesNotMatch(JSON.stringify(after), /test-value|production-value/);
 });
 
@@ -163,7 +163,7 @@ test("a profile takes no secret as a variable, no wildcard, no IP address and no
 test("a server with no Dockerfile gives the reason and the next step, and starts nothing", async () => {
   const { db, deps, started } = await setup();
   const serverId = await addServer(db, { dockerfilePath: null, name: "bare" });
-  const view = await getServer(PROJECT_ID, serverId, deps);
+  const view = await getServer(SUBJECT, serverId, deps);
   assert.ok(view.ok);
   assert.equal(view.server.problem?.reason, "no_dockerfile");
   assert.match(view.server.problem?.next ?? "", /Add a Dockerfile/);
@@ -182,7 +182,7 @@ test("a server of another project is not found by any function", async () => {
   await addVersion(db, serverId);
   const other = OTHER_PROJECT_ID;
   const results = [
-    await getServer(other, serverId, deps),
+    await getServer({ ...SUBJECT, projectId: other }, serverId, deps),
     await saveProfile(other, serverId, { ...PERSON, id: "eve" }, { disposableData: true }, deps),
     await permitHost(other, serverId, "eve", { host: PROD, permit: true }, deps),
     await setSecret(other, serverId, "eve", { name: "API_TOKEN", value: "value" }, deps),
@@ -224,7 +224,7 @@ test("an eval of direct calls runs on the version of its server, with no trace",
   const versionId = await addVersion(db, serverId);
   const made = await createServerEval(PROJECT_ID, serverId, "ana", EVAL, deps);
   assert.ok(made.ok);
-  const view = await getServer(PROJECT_ID, serverId, deps);
+  const view = await getServer(SUBJECT, serverId, deps);
   assert.ok(view.ok);
   assert.deepEqual(view.server.evals, [{ id: made.evalId, name: "Orders", kind: "mcp_call" }]);
 

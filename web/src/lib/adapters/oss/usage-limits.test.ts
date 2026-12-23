@@ -63,4 +63,5 @@ test("the core has no daily budget: the operator pays its own model calls", asyn
   assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "eval_judge"), null);
   assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "tool_simulator"), null);
   assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "repo_builder"), null);
+  assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "mcp_eval_agent"), null);
 });

@@ -50,6 +50,9 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   builds the image and runs it in real containers. Step 6 checks that a host of the production
   traces stops a run and that a key cannot permit it, then reads the tools and runs an eval of
   direct calls. Step 7 takes `mcp-evals-list.png`, `mcp-evals-server.png` and `mcp-evals-run.png`.
+- `--mcp-agent`: `--mcp-evals`, and an eval of agent tasks. The reference agent runs on the real model of
+  `ANTHROPIC_API_KEY` (some cents). One tool result tries to give orders to the agent. Proof:
+  `mcp-evals_get_run-agent.json`; `mcp-evals-run.png` is then the run of agent tasks.
 - `--incident`: the alert incidents flow (RTL-2425, RTL-2426). Step 6 also calls `list_dashboards`,
   creates the alert "Verify: slow turns" with `change_alert` (p95 latency above 500 ms over a day,
   the first dashboard pinned), waits for the next drain tick (up to 5 minutes), and checks with

@@ -7,6 +7,7 @@ import { sealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import { usageLimits } from "@/lib/platform/usage-limits";
 import { createDrizzleDatasetStore } from "../evals/adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "../evals/adapters/drizzle-eval-store";
+import { createDrizzleDailySpend } from "../repositories/budget/daily-spend";
 import { configuredGitHubApp } from "../repositories/github/app";
 import { sourceBuildReads } from "../repositories/source-build/adapters/drizzle";
 import { bundleStore } from "../sandboxes/adapters/bundle-store-from-env";
@@ -15,6 +16,9 @@ import { createDrizzleVersionStore } from "../sandboxes/adapters/drizzle-version
 import { sandboxProviderKind } from "../sandboxes/adapters/provider-from-env";
 import { runDeps } from "../sandboxes/run-deps";
 import { getRun, startRun } from "../sandboxes/runs";
+import { agentBudget } from "./agent/budget";
+import { claudeAgentModel } from "./agent/claude";
+import { referenceAgent } from "./agent/reference-agent";
 import type { ServerBuildDeps } from "./build";
 import { systemResolve } from "./egress";
 import { productionHosts } from "./production-hosts";
@@ -41,6 +45,15 @@ export function mcpEvalDeps(): McpEvalDeps {
     queueBuild,
     evals: createDrizzleEvalStore(db),
     datasets: createDrizzleDatasetStore(db),
+    agent: referenceAgent({
+      modelFor: claudeAgentModel,
+      budget: agentBudget({
+        limits: usageLimits(),
+        spend: createDrizzleDailySpend(db, "mcp_eval_agent"),
+        now: () => new Date(),
+      }),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    }),
     now: () => new Date(),
   };
 }

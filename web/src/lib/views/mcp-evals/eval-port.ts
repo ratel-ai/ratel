@@ -9,8 +9,11 @@ import { type McpEvalDeps, planRun, workOf } from "./service";
  */
 export function mcpServerPort(deps: () => McpEvalDeps): McpServerPort {
   return {
-    async runtime({ projectId }, target, asked) {
-      const plan = await planRun(projectId, target.serverId, asked, deps());
+    async runtime(subject, target, asked) {
+      const { agent } = deps();
+      const problem = target.kind === "mcp_task" ? await agent.problem(subject) : null;
+      if (problem) return { ok: false, reason: "not_ready", message: problem };
+      const plan = await planRun(subject.projectId, target.serverId, asked, deps());
       if (plan.ok) return { ok: true, version: plan.version };
       const reason = plan.reason === "not_found" ? "not_found" : "not_ready";
       return { ok: false, reason, message: plan.message };
@@ -25,7 +28,7 @@ export function mcpServerPort(deps: () => McpEvalDeps): McpServerPort {
           startRun,
         });
         if (!plan.ok) return { ok: false, reason: "not_ready", message: plan.message };
-        const work = workOf(target.kind, input, plan.profile);
+        const work = workOf(target.kind, input, plan.profile, options, rest);
         return startRun(versionId, input, { ...options, program: await plan.program(work) });
       },
       async getRun(projectId, runId) {

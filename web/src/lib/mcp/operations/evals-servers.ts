@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { invalidParams, McpOperationError, needsPerson, notFound } from "@/lib/mcp/errors";
 import { mcpEventContext } from "@/lib/mcp/operations/health";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
@@ -102,7 +103,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       params: z.object({ ...projectScoped, serverId: serverIdParam }),
       async execute(ctx, params) {
         await requireOn(deps, ctx.projectId);
-        const found = await getServer(ctx.projectId, params.serverId, deps.service());
+        const found = await getServer(await subjectOf(deps, ctx), params.serverId, deps.service());
         if (!found.ok) throw refusal(found);
         const { server } = found;
         const url = deps.consoleUrl(mcpServerHref(ctx.projectId, params.serverId));
@@ -260,10 +261,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       params: z.object({ ...projectScoped, serverId: serverIdParam }),
       async execute(ctx, { serverId }) {
         await requireOn(deps, ctx.projectId);
-        const organizationId =
-          ctx.organizationId ?? (await deps.organizationIdOf(ctx.projectId)) ?? null;
-        if (!organizationId) throw notFound("project");
-        const subject = { projectId: ctx.projectId, organizationId };
+        const subject = await subjectOf(deps, ctx);
         const started = await checkServer(subject, serverId, requester(ctx.auth), deps.service());
         if (!started.ok) throw refusal(started);
         await track(deps, ctx, "feature.mcp_evals.check_started", { server_id: serverId });
@@ -278,8 +276,8 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       domain: "evals",
       title: "Create an eval of an MCP server",
       description:
-        'Sandbox evals of an MCP server, not the run_eval fix gate: use this tool to create an eval of an MCP server with its cases. Kind mcp_call calls one tool with fixed arguments and no agent: the input of a case is {"tool": "<name>", "arguments": {}}. The scorers read output.isError, output.text, output.structured.<field> and output.error. This tool changes data. Start it with evals_start_run.',
-      keywords: ["evals", "direct call", "mcp server eval", "test a tool"],
+        'Sandbox evals of an MCP server, not the run_eval fix gate: use this tool to create an eval. mcp_task gives a request to a reference agent that has the tools of the server: the input is a text. mcp_call calls one tool, with no agent: the input is {"tool","arguments"}, and scorers read output.isError, output.text and output.structured.<field>. This tool changes data. Then call evals_start_run.',
+      keywords: ["evals", "agent task", "direct call", "mcp server eval", "test a tool"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
@@ -335,6 +333,15 @@ async function requireOn(deps: EvalsServerOperationDeps, projectId: string): Pro
   throw new McpOperationError("forbidden", "Evals are not on for this project.", {
     reason: "evals_off",
   });
+}
+
+async function subjectOf(
+  deps: EvalsServerOperationDeps,
+  { projectId, organizationId }: Pick<OperationContext, "projectId" | "organizationId">,
+): Promise<UsageSubject> {
+  const id = organizationId ?? (await deps.organizationIdOf(projectId));
+  if (!id) throw notFound("project");
+  return { projectId, organizationId: id };
 }
 
 /** The person of the credential, as the console names them. A key and an agent are no person. */

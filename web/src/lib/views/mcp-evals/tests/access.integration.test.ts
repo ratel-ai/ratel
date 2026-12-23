@@ -16,6 +16,7 @@ import { addVersion, fieldEquals, ORGANIZATION_ID, PROJECT_ID, setup } from "./s
 /** Who may change the evals of a server, on the two surfaces: a key, a person, and an admin. */
 
 const PROD = "api.prod.example";
+const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
 const VALUE = "a-secret-value";
 const KEY_AUTH: McpAuthContext = {
   kind: "api-key",
@@ -156,7 +157,7 @@ test("in the console a member permits a host, and only an admin sets a secret", 
   assert.equal(set.status, 200);
   assert.doesNotMatch(await set.text(), new RegExp(VALUE));
   // The value puts its name on the profile.
-  const view = await getServer(PROJECT_ID, admin.serverId, admin.deps);
+  const view = await getServer(SUBJECT, admin.serverId, admin.deps);
   assert.ok(view.ok);
   assert.deepEqual(view.server.secrets, [{ name: "API_TOKEN", set: true }]);
 });

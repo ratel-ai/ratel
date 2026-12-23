@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
+import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import type { ContainerRun } from "../sandboxes/container-run";
 import type { RunResponse } from "../sandboxes/domain/contract";
 import { imageTag } from "../sandboxes/image-build-job";
 import type { RunProgram } from "../sandboxes/runs";
+import type { ReferenceAgent } from "./agent/port";
 import { directCallResponse, directCallSchema, toolRefusal } from "./domain/direct-call";
 import type { EvalProfile } from "./domain/profile";
 import { connectServer, type ServerClient, ServerFailure, type ServerTool } from "./server/client";
@@ -129,6 +131,24 @@ export function directCall(
     const answer = await client.call(tool.name, call.data.arguments, signal);
     return { ok: true, response: directCallResponse(call.data, answer) };
   };
+}
+
+/** Gives the request of the row to the reference agent, with the tools of the server. */
+export function agentTask(
+  input: unknown,
+  profile: Pick<EvalProfile, "disposableData">,
+  subject: UsageSubject,
+  agent: ReferenceAgent,
+): ServerWork {
+  return async (client, signal) =>
+    agent.run({
+      subject,
+      input,
+      tools: await client.tools(),
+      refusal: (tool) => toolRefusal(tool, profile.disposableData),
+      call: (name, args, callSignal) => client.call(name, args, callSignal),
+      signal,
+    });
 }
 
 /** A UUID of the version and its open hosts: runs with another network never share a VM. */

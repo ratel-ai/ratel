@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { profileSchema } from "../domain/profile";
-import { callRowsOf, profileDraftOf, profileOfDraft } from "../forms";
+import { callRowsOf, profileDraftOf, profileOfDraft, taskRowsOf } from "../forms";
 
 test("a profile goes through its form and stays the same", () => {
   const { hosts, secretNames, ...rest } = profileSchema.parse({
@@ -33,6 +33,11 @@ test("a wrong line or wrong arguments say which one is wrong", () => {
     assert.ok(!rows.ok);
     assert.match(rows.error, message);
   }
+  assert.equal(taskRowsOf([{ name: "", request: " ", expected: "" }]).ok, false);
+  assert.deepEqual(taskRowsOf([{ name: "", request: " Where is A1? ", expected: "" }]), {
+    ok: true,
+    value: [{ name: "Task 1", input: "Where is A1?", expectedOutput: null }],
+  });
   assert.deepEqual(callRowsOf([{ name: "", tool: "t", args: "" }]), {
     ok: true,
     value: [{ name: "Call 1", input: { tool: "t", arguments: {} } }],

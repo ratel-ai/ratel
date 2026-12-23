@@ -119,6 +119,13 @@ export const FEATURES = [
     does: "Answers for a tool, and for the person, in a replay",
   },
   {
+    id: "mcp_eval_agent",
+    kind: "chat",
+    tier: "standard",
+    claudeDefault: SONNET,
+    does: "The reference agent of an eval of an MCP server",
+  },
+  {
     id: "eval_gate_judge",
     kind: "text",
     tier: "fast",
