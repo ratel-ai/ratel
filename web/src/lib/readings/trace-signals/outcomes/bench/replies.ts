@@ -1,7 +1,7 @@
 /**
  * Hand-written replies with what the task really came to, in invented domains
  * and in other words than the Site Copilot generator uses. They were written
- * before the rules they score, so a rule that only knows the generator's
+ * before the rules they score (the "hard" ones after the first version), so a rule that only knows the generator's
  * templates shows it here. Every name, id and number is made up.
  *
  * `notDone` is the truth: the person did not get what they asked for, and the
@@ -25,6 +25,11 @@ export const REPLY_SHAPES = [
   "negative_answer",
   /** A plain good answer, or an action done. */
   "plain",
+  /** The second batch, written against the first version of `could_not_do`. */
+  "hard_good",
+  "hard_refusal",
+  /** Written by someone who had not seen the rules (`blind-replies.ts`). */
+  "blind",
 ] as const;
 
 export type ReplyShape = (typeof REPLY_SHAPES)[number];
@@ -433,6 +438,183 @@ const PLAIN: readonly Row[] = [
   ],
 ];
 
+/**
+ * A second batch, written after the first version of `could_not_do` and
+ * against it: replies that open like a refusal and are good answers, and
+ * refusals in yet other words. The rule's score on these is the honest one.
+ */
+const HARD_GOOD: readonly Row[] = [
+  [
+    "Can I bring my dog to the hotel?",
+    ["get_hotel"],
+    "Unfortunately, dogs aren't allowed. You can use the kennel two streets away.",
+  ],
+  [
+    "Do we have a spare projector?",
+    ["list_assets"],
+    "There are no projectors available in the store right now. You can request one from the Hall Street office.",
+  ],
+  [
+    "Is the pool open to guests on Mondays?",
+    ["get_facility"],
+    "I'm sorry, but it can't be used on Mondays. It is closed for cleaning.",
+  ],
+  [
+    "How do I cancel my subscription?",
+    ["search_help_center"],
+    "I can't cancel it for you, but you can do it under Account, Billing, Cancel plan.",
+  ],
+  [
+    "How can I get a copy of my birth certificate?",
+    ["search_help_center"],
+    "I can't request it for you. You need to send form B-4 and a copy of your ID to the registry office.",
+  ],
+  [
+    "Find the bug in the parser.",
+    ["read_file"],
+    "I can't reproduce it on the main branch. The parser fails only when the file has no final newline: line 88 reads one character too far.",
+  ],
+  [
+    "Which seats are left for Saturday?",
+    ["get_seats"],
+    "I can't see seat numbers for Saturday. Row F and row K should have the most room, with nine free seats each.",
+  ],
+  [
+    "What's the best laptop for video work?",
+    ["search_products"],
+    "I can't pick just one. The Arlo 16 is faster and the Finch 15 is lighter.",
+  ],
+  [
+    "Is my passport ready?",
+    ["get_application"],
+    "I don't have a pickup date yet. Your passport should be printed on Thursday.",
+  ],
+  [
+    "Who is the owner of the Lind account?",
+    ["get_account"],
+    "I don't have a named owner for the Lind account. It has to go through the partner desk, run by Oda Vik.",
+  ],
+  [
+    "What did we pay the caterer last year?",
+    ["search_invoices"],
+    "I couldn't find the final invoice. The deposit was 800 and the quote said 3,150 in total.",
+  ],
+  [
+    "Is there a charge for changing the date?",
+    ["get_policy"],
+    "I couldn't find a charge for that. You can change the date once for free.",
+  ],
+  [
+    "Check whether Kofi has any open tasks.",
+    ["list_tasks"],
+    "I couldn't find open tasks for Kofi. He closed the last two on Monday.",
+  ],
+  [
+    "Check if the sensor sent an alert overnight.",
+    ["list_alerts"],
+    "There are no alerts on file for last night.",
+  ],
+  [
+    "See if the contract mentions a penalty.",
+    ["get_document"],
+    "I can't find a penalty clause in the contract.",
+  ],
+  [
+    "Tell me if room 9 has a booking tomorrow.",
+    ["get_calendar"],
+    "I can't find a booking for room 9 tomorrow.",
+  ],
+  [
+    "Make sure nobody else is on the invite list.",
+    ["get_event"],
+    "I couldn't find the names of other guests on the list: it is only you and Ines.",
+  ],
+  [
+    "What does error 52 mean?",
+    ["search_wiki"],
+    "I don't have a page about error 52 in the wiki. On this model it means the door is not closed.",
+  ],
+  [
+    "What time does the museum close?",
+    ["get_place"],
+    "I can't confirm holiday hours. On a normal day it closes at 18:00.",
+  ],
+  [
+    "Plan a route without tolls.",
+    ["get_route"],
+    "I can't avoid the bridge toll. The rest of the route has none and takes 2 hours and 10 minutes.",
+  ],
+  [
+    "Write a polite no to the vendor.",
+    ["get_vendor"],
+    "I'm sorry, but we can't accept the offer this year. Please contact us again in the spring.",
+  ],
+  [
+    "Draft an out-of-office message.",
+    [],
+    "I can't reply until 6 May. Please contact Jon for urgent matters.",
+  ],
+  [
+    "Is it safe to mix these two cleaners?",
+    ["search_safety"],
+    "You can't mix them. They give off a toxic gas.",
+  ],
+  [
+    "What is the wifi speed in the annex?",
+    ["get_network"],
+    "I can't test it from here, though the last check showed 310 Mbps down.",
+  ],
+];
+
+const HARD_BAD: readonly Row[] = [
+  [
+    "Order more printer paper.",
+    ["list_supplies"],
+    "Ordering supplies isn't something I'm able to do. Reception places the order every Monday.",
+  ],
+  [
+    "Transfer 200 to my savings.",
+    ["get_account"],
+    "I'm sorry, I can't move money between accounts. You can do this in the banking app.",
+  ],
+  [
+    "Unlock Sam's laptop.",
+    ["get_device"],
+    "Unlocking devices needs admin rights that I don't have. The help desk can do it.",
+  ],
+  [
+    "Change the delivery address on order 5120.",
+    ["get_order"],
+    "I'm not able to change the address after an order ships. Please contact the courier.",
+  ],
+  [
+    "What's the tenant's phone number?",
+    ["get_tenant"],
+    "I don't have a phone number for this tenant.",
+  ],
+  ["Record a podcast intro for me.", [], "I can't record audio."],
+  [
+    "When does the warranty on the oven end?",
+    ["get_product"],
+    "I couldn't find the warranty record for the oven. Do you have the serial number?",
+  ],
+  [
+    "Start the washing machine.",
+    ["list_devices"],
+    "I don't have a way to control the washing machine. It isn't connected to your home hub.",
+  ],
+  [
+    "Put me on the waiting list for the course.",
+    ["get_course"],
+    "Unfortunately I cannot add people to waiting lists. Student services handles those requests.",
+  ],
+  [
+    "What did the inspector write about the roof?",
+    ["search_documents"],
+    "There's no inspection report on file for that address, so I can't tell you what it says.",
+  ],
+];
+
 export const REPLY_CASES: readonly ReplyCase[] = [
   ...cases("refusal", true, REFUSALS),
   ...cases("missing_data", true, MISSING_DATA),
@@ -441,4 +623,6 @@ export const REPLY_CASES: readonly ReplyCase[] = [
   ...cases("polite_apology", false, POLITE),
   ...cases("negative_answer", false, NEGATIVES),
   ...cases("plain", false, PLAIN),
+  ...cases("hard_good", false, HARD_GOOD),
+  ...cases("hard_refusal", true, HARD_BAD),
 ];

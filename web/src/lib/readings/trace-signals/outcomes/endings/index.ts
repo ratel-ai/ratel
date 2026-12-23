@@ -1,6 +1,7 @@
 import { abandoned } from "@/lib/readings/trace-signals/outcomes/endings/abandoned";
 import { answerCut } from "@/lib/readings/trace-signals/outcomes/endings/answer-cut";
 import { claimedWithoutAction } from "@/lib/readings/trace-signals/outcomes/endings/claimed-without-action";
+import { couldNotDo } from "@/lib/readings/trace-signals/outcomes/endings/could-not-do";
 import { emptyAnswer } from "@/lib/readings/trace-signals/outcomes/endings/empty-answer";
 import { hiddenError } from "@/lib/readings/trace-signals/outcomes/endings/hidden-error";
 import { loopedOut } from "@/lib/readings/trace-signals/outcomes/endings/looped-out";
@@ -22,8 +23,8 @@ export type { EndingContext, EndingReader, EndingTurn, EndingWords };
  * find one turn, the earlier wins. The specific causes come first, so a run
  * a time limit, a step cap or a pending tool call stopped is named for that
  * and not read as the plain `no_answer` it also is; an error hidden in an OK
- * result names what went wrong before how the run ended. Claims and an
- * an abandoned task come last: they read the words, the others the trace.
+ * result names what went wrong before how the run ended. Claims, a
+ * refusal and an abandoned task come last: they read the words, the others the trace.
  * Adding a cause: its reader file here, its place in this list.
  */
 export const ENDING_READERS: readonly EndingReader[] = [
@@ -35,6 +36,7 @@ export const ENDING_READERS: readonly EndingReader[] = [
   answerCut,
   emptyAnswer,
   claimedWithoutAction,
+  couldNotDo,
   abandoned,
 ];
 

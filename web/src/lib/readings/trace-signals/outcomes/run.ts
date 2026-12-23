@@ -9,6 +9,7 @@ import type { TurnContent } from "@/lib/readings/trace-signals/hallucinations/co
 import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/content-steps";
 import type { OutcomeAsk, OutcomeVerdict } from "@/lib/readings/trace-signals/outcomes/ask";
 import {
+  type EndingContext,
   type EndingReader,
   type EndingTurn,
   type EndingWords,
@@ -540,6 +541,7 @@ export async function recordOutcomes(
     ownReplies && ownReplies.size > 0 ? ownReplies : undefined,
     deps,
     words,
+    deps.loadTurnContents ? (turnIds) => turnAsks(projectId, turnIds, stepEvents, deps) : undefined,
   );
   // The fusion, turn by turn: the rule facts just read and the answers, where there are any.
   const fused = rows.map((row) => ({
@@ -830,6 +832,7 @@ async function turnEndings(
     "loadRunEndings" | "loadRunToolCalls" | "endingsSwitch" | "endingReaders"
   >,
   words?: EndingWords,
+  asks?: EndingContext["asks"],
 ): Promise<Awaited<ReturnType<typeof readEndings>> | null> {
   const runIds = turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId]));
   // No OpenTelemetry run and no reply in the window: nothing to read, and the switch is not asked.
@@ -859,6 +862,7 @@ async function turnEndings(
         ...(toolCalls ? { toolCalls } : {}),
         ...(replies ? { replies } : {}),
         ...(words ? { words } : {}),
+        ...(asks ? { asks } : {}),
       },
       deps.endingReaders,
     );
@@ -876,6 +880,20 @@ async function turnEndings(
     });
     return null;
   }
+}
+
+/** What the person asked in each of these turns, read in memory for a reader and dropped. */
+async function turnAsks(
+  projectId: string,
+  turnIds: readonly string[],
+  stepEvents: ReadonlyMap<string, readonly string[]>,
+  deps: Pick<OutcomeRunDeps, "loadTurnContents">,
+): Promise<Map<string, string>> {
+  const contents = await deps.loadTurnContents?.(
+    projectId,
+    turnIds.map((id) => [id, stepEvents.get(id) ?? []] as const),
+  );
+  return new Map([...(contents ?? [])].map(([id, content]) => [id, content.ask]));
 }
 
 /**

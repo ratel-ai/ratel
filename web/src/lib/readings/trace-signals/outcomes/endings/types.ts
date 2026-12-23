@@ -43,6 +43,11 @@ export interface EndingContext {
    * a reader keeps a cause, never words. Absent: replies cannot be read.
    */
   replies?: ReadonlyMap<string, string>;
+  /**
+   * The person's message that started each of these turns, by turn id, where
+   * it was captured. PRIVACY: read in memory and dropped. Absent: not known.
+   */
+  asks?: (turnIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   /** What the readers that read the agent's words load, only when they run. Absent: they find nothing. */
   words?: EndingWords;
 }
