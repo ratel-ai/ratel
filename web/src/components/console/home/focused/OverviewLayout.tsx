@@ -24,6 +24,7 @@ import type { LayoutHistoryEntry, LayoutSnapshot } from "@/lib/views/overview-la
 import type { OfferedDashboard } from "@/lib/views/overview-layout/dashboard-widgets";
 import {
   changeLayout,
+  type OfferedWidgets,
   type OverviewItemId,
   type OverviewLayout,
   type OverviewLayoutChange,
@@ -47,8 +48,13 @@ export interface LayoutActions {
   dashboardWidgets: () => Promise<DashboardWidgetsRead>;
 }
 
+/** What the page gives: `catalog` has the widgets of the project with their default places. */
+export type InitialLayout = LayoutSnapshot & { catalog?: OfferedWidgets };
+
 interface LayoutState {
   layout: OverviewLayout;
+  /** The widgets that the default layout and Reset have. */
+  catalog: OfferedWidgets;
   /** This person may change the layout, and the project has telemetry. */
   editable: boolean;
   /** This person may change the layout once the project has telemetry: the page shows Edit then. */
@@ -97,7 +103,7 @@ export function OverviewLayoutProvider({
   startEditing = false,
   children,
 }: {
-  initial: LayoutSnapshot;
+  initial: InitialLayout;
   /** Null where nobody may change the layout. */
   actions: LayoutActions | null;
   /**
@@ -144,6 +150,11 @@ export function OverviewLayoutProvider({
     return () => window.removeEventListener("beforeunload", ask);
   }, [pending]);
 
+  const catalog = useMemo(
+    () => initial.catalog ?? offeredTo(initial.layout),
+    [initial.catalog, initial.layout],
+  );
+
   const setEditing = useCallback((next: boolean) => {
     setEditMode(next);
     setAdding(false);
@@ -155,12 +166,12 @@ export function OverviewLayoutProvider({
   const change = useCallback(
     (next: OverviewLayoutChange, announcement = "") => {
       if (!actions) return queue.latest();
-      setLayout((current) => changeLayout(current, next, offeredTo(current)));
+      setLayout((current) => changeLayout(current, next, catalog));
       setSaid(announcement);
       void queue.enqueue((base) => actions.save(next, base)).then(report);
       return queue.latest();
     },
-    [actions, queue],
+    [actions, queue, catalog],
   );
 
   const undo = useCallback(
@@ -204,6 +215,7 @@ export function OverviewLayoutProvider({
   const state = useMemo(
     () => ({
       layout,
+      catalog,
       editable,
       offered,
       editing: editable && editing,
@@ -225,6 +237,7 @@ export function OverviewLayoutProvider({
     }),
     [
       layout,
+      catalog,
       editable,
       offered,
       editing,

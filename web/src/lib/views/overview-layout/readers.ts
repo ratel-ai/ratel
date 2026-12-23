@@ -11,7 +11,8 @@ import {
 } from "./actions";
 import { createDrizzleOverviewLayoutStore } from "./adapters/drizzle-store";
 import { findDashboardWidget } from "./dashboard-widgets";
-import { DEFAULT_LAYOUT, offeredWidgets } from "./domain/layout";
+import { DEFAULT_LAYOUT, type OfferedWidgets, WIDGET_CATALOG } from "./domain/layout";
+import { offeredIn } from "./offered";
 
 /** The web's side: the signed-in person, with the console's own project check. */
 export interface WebReaderDeps {
@@ -39,10 +40,13 @@ export function webLayoutReader(
 export const webLayoutDeps: LayoutDeps = {
   reader: webLayoutReader(),
   store: () => createDrizzleOverviewLayoutStore(getDb()),
-  offered: async (projectId) => offeredWidgets(await setupFor(projectId)),
+  offered: webOffered,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   source: async () => ({ kind: "web" }),
 };
+
+/** `catalog`: the widgets of the project with their default places, for Reset in the browser. */
+export type PageLayout = LayoutSnapshot & { catalog: OfferedWidgets; read: boolean };
 
 /**
  * The layout for the page: the default when it could not be read (`read: false`). Nothing may be
@@ -51,8 +55,14 @@ export const webLayoutDeps: LayoutDeps = {
 export function pageLayout(
   projectId: string,
   deps: LayoutDeps = webLayoutDeps,
-): Promise<LayoutSnapshot & { read: boolean }> {
-  const unread = { layout: DEFAULT_LAYOUT, revision: "", undo: null, read: false };
+): Promise<PageLayout> {
+  const unread = {
+    layout: DEFAULT_LAYOUT,
+    revision: "",
+    undo: null,
+    catalog: WIDGET_CATALOG,
+    read: false,
+  };
   return loadOrFallback({
     operation: "overview_layout",
     distinctId: `project:${projectId}`,
@@ -61,7 +71,7 @@ export function pageLayout(
       const result = await readOverviewLayout(projectId, deps);
       if (!result.ok) return unread;
       const { layout, revision, undo } = result;
-      return { layout, revision, undo, read: true };
+      return { layout, revision, undo, catalog: await deps.offered(projectId), read: true };
     },
   });
 }
@@ -69,4 +79,10 @@ export function pageLayout(
 /** The signed-in person sees the project: the agent's block is offered. */
 export async function setupFor(projectId: string): Promise<boolean> {
   return (await findProjectScope(projectId)) !== null;
+}
+
+/** The scope is read once per request, and names the organization of the switch. */
+async function webOffered(projectId: string): Promise<OfferedWidgets> {
+  const scope = await findProjectScope(projectId);
+  return scope ? offeredIn(scope.project, { setup: true }) : WIDGET_CATALOG;
 }

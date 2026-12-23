@@ -33,8 +33,8 @@ export interface View {
   zoom: number;
   x: number;
   y: number;
-  parts: Places[];
-  origins: Point[];
+  parts: readonly Places[];
+  origins: readonly Point[];
   /** All forms and names, without the zoom. */
   box: Box;
   /** The full map is in the widget, and no control lies on it. */

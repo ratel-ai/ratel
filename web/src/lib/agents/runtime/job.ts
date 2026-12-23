@@ -57,6 +57,7 @@ import { INVESTIGATION_AUTHOR } from "@/lib/views/health/issue-judge/investigate
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
+import { offeredIn } from "@/lib/views/overview-layout/offered";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
@@ -132,7 +133,10 @@ export async function agentRunJob(
   const layoutDeps = (db: ReturnType<typeof getDb>) => ({
     store: () => createDrizzleOverviewLayoutStore(db),
     // The setup's block is offered.
-    offered: async () => SETUP_CATALOG,
+    offered: async (projectId: string) => {
+      const project = await getProjectById(projectId);
+      return project ? offeredIn(project, { setup: true }) : SETUP_CATALOG;
+    },
     dashboardWidget: findDashboardWidget,
   });
   const deps: RunDeps = {

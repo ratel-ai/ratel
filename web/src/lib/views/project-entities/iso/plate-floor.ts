@@ -3,7 +3,7 @@ import { nameAt } from "./names";
 import type { Block, Plate, Words } from "./places";
 import type { PlannedPlate, Route, Seat } from "./plan";
 import { type Axes, onFloor } from "./project";
-import { BLOCK, GAP_ROOM, LANE, LINE, PITCH, PLATE, ROOM } from "./sizes";
+import { BLOCK, GAP_ROOM, LANE, LINE, PITCH, PLATE, ROOM, TITLE } from "./sizes";
 import { type Corner, cornersOf, gapBetween, giveTracks, type Turning, turning } from "./street";
 
 /** One plate with its blocks and the lines on it. Its first block is at 0, 0. */
@@ -21,6 +21,8 @@ export interface PlateFloor {
 /** A name on a plate has this distance from the edge of the plate, in px. */
 const INSIDE = 10;
 const HALF = BLOCK.system.side / 2;
+/** The name of a plate is cut where it is longer than its plate, and longer than this many letters. */
+const TITLE_MIN = 20;
 
 export function layPlate(
   plate: PlannedPlate,
@@ -307,5 +309,7 @@ function plateAround(
       back = Math.min(back, onFloor(axes, x + w + INSIDE, y + block.z * axes.z).v);
     }
   }
-  return { id, title, clients, u: left, v: back, w: right - left, d: front - back };
+  const letters = Math.max(TITLE_MIN, Math.floor((right - left) / (TITLE.size / 2)));
+  const cut = title.length > letters ? `${title.slice(0, letters - 1)}…` : title;
+  return { id, title: cut, clients, u: left, v: back, w: right - left, d: front - back };
 }

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aboveOf } from "./above";
-import { firstView, meets, type View } from "./first-view";
+import { meets, type View } from "./first-view";
+import { layoutOf } from "./layout";
 import { systemsMap } from "./model";
 import { type Box, nameAt, rowsAt } from "./names";
 import { type Block, type Places, placesOf } from "./places";
@@ -171,17 +172,8 @@ test("when the map fits, no control lies on a block or on a name", () => {
   for (const seed of SEEDS.slice(0, 60)) {
     const { map, plan, words } = drawn(seed);
     if (map.systems.length === 0) continue;
+    const { side, above } = layoutOf(map, plan, { width, height, controls, words });
     const rows = (zoom: number) => (id: string) => rowsAt(zoom, map.system(id)!.unhealthy);
-    const widget = { width, height, controls, words, weigh: (id: string) => map.system(id)!.count };
-    const side = firstView((zoom) => {
-      const axes = axesAt(0, zoom);
-      const parts = plan.map((part) => placesOf(part, words, axes));
-      return { axes, parts, rowsOf: rows(zoom) };
-    }, widget);
-    const above = firstView((zoom) => {
-      const parts = side.parts.map((places) => aboveOf(places, words, zoom, rows(zoom)));
-      return { axes: axesAt(1, zoom), parts, rowsOf: rows(zoom) };
-    }, widget);
     for (const view of [side, above]) {
       if (!view.fits) continue;
       fitted += 1;

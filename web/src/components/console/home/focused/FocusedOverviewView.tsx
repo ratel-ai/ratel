@@ -20,6 +20,7 @@ import {
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
 import {
   type LayoutActions,
+  type InitialLayout,
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
 import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
@@ -115,7 +116,7 @@ export function OverviewFrame({
   contextPanel,
 }: {
   project: FocusedOverviewData["project"];
-  initial: LayoutSnapshot;
+  initial: InitialLayout;
   /** Changes the layout; null where nobody may. */
   layoutActions: LayoutActions | null;
   /** The project has telemetry, or its promise: the layout is read-only until it lands true. */

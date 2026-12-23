@@ -3,14 +3,15 @@ import type { EmptyWindow } from "@/components/console/home/focused/WidgetEmpty"
 import { TopologyEmpty } from "@/components/console/topology/TopologyEmpty";
 import { agentHref, agentsHref } from "@/lib/views/agents/paths";
 import { mcpServerHref, mcpServersHref } from "@/lib/views/mcp-servers/paths";
+import { CLIENTS_PLATE, systemsMap } from "@/lib/views/project-entities/iso/model";
 import type { Topology, TopologyNode } from "@/lib/views/project-entities/topology";
 import { nodeText, plural } from "../topology-text";
-import { IsoCanvas } from "./IsoCanvas";
+import { type CardLink, IsoCanvas } from "./IsoCanvas";
 
 /**
- * The isometric map of a project's systems (behind `isometricMap`): a plate per GitHub
- * repository, a card per system with its failures, cost, p95 time and evals, and the flows
- * between them. A list says the same to a screen reader.
+ * The isometric map of a project's systems (behind `isometricMap`): a plate per GitHub repository
+ * with a block per agent, what they call in front of it, and the lines between them. The facts of
+ * a system are in its card. A list says all of it to a screen reader.
  */
 export function IsoMap({
   projectId,
@@ -34,14 +35,15 @@ export function IsoMap({
         <TopologyEmpty {...empty} />
       </div>
     );
-  const hrefs = Object.fromEntries(
-    graph.nodes.map((node) => [node.id, linked ? nodeHref(projectId, node, range) : null]),
-  );
   const names = new Map(graph.nodes.map((node) => [node.id, node.name]));
   const has = (kind: TopologyNode["kind"]) => graph.nodes.some((node) => node.kind === kind);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-topology="isometric">
-      <IsoCanvas graph={graph} hrefs={hrefs} />
+      <IsoCanvas
+        graph={graph}
+        links={linked ? cardLinks(projectId, graph, range) : {}}
+        mapId={projectId}
+      />
       <ul className="sr-only" aria-label="Systems and their flows">
         {graph.nodes.map((node) => (
           <li key={node.id}>{nodeText(node)}</li>
@@ -65,12 +67,30 @@ export function IsoMap({
   );
 }
 
-/** Agents and workflows open the agent's page, MCP servers the server's; the others open none. */
-function nodeHref(projectId: string, node: TopologyNode, range: string): string | null {
-  if (node.kind === "agent" || node.kind === "workflow")
-    return agentHref(projectId, node.key, { range });
-  if (node.kind === "mcp") return mcpServerHref(projectId, node.key, { range });
-  return null;
+/**
+ * Agents and workflows open the agent's page, MCP servers the server's, and "+N more" the list of
+ * them. The others open none.
+ */
+function cardLinks(projectId: string, graph: Topology, range: string): Record<string, CardLink> {
+  const agents = { href: agentsHref(projectId, { range }), label: "See all agents" };
+  const servers = { href: mcpServersHref(projectId, { range }), label: "See all MCP servers" };
+  const linkOf = ({ kind, key }: Pick<TopologyNode, "kind" | "key">): CardLink | null => {
+    if (kind === "agent" || kind === "workflow")
+      return { href: agentHref(projectId, key, { range }), label: "Open agent" };
+    if (kind === "mcp")
+      return { href: mcpServerHref(projectId, key, { range }), label: "Open server" };
+    return null;
+  };
+  const links = Object.fromEntries(
+    graph.nodes.flatMap((node) => {
+      const link = linkOf(node);
+      return link ? [[node.id, link]] : [];
+    }),
+  );
+  for (const { id, folded, plate } of systemsMap(graph).systems)
+    if (folded && plate !== CLIENTS_PLATE)
+      links[id] = folded.every((node) => node.kind === "mcp") ? servers : agents;
+  return links;
 }
 
 function SeeAll({ href, children }: { href: string; children: string }) {
@@ -92,7 +112,7 @@ function edgeText(edge: Topology["edges"][number], from: string, to: string): st
 
 function caption(graph: Topology): string {
   const lead =
-    "One plate per GitHub repository. Point at a system to see its flows; drag to move, Ctrl or ⌘ and the wheel to zoom.";
+    "One plate per GitHub repository. Point at a system to see its path; drag to move, Ctrl or ⌘ and the wheel to zoom.";
   const more = omittedText(graph.omitted);
   return more ? `${lead} ${more}` : lead;
 }
