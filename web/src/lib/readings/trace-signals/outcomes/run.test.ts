@@ -495,3 +495,46 @@ test("a record listed on an earlier turn and then not found is a tool fault; wit
   // Sessions that mix people: another turn's listing was not given to this agent run.
   assert.deepEqual(await read({ loadTurnContents, basis: { mixed: true } }), blamed);
 });
+
+// ---- Follow-ups ----------------------------------------------------
+
+test("a retry after a failed turn is one task with it, whatever a model said of the first part; unread messages keep turns apart", async () => {
+  const first = fresh({ session: "chat" }).invoke("get_order").error("get_order");
+  const second = fresh({ after: first, gapMs: 3_600_000 }).invoke("get_order");
+  const turns = signalTurns([first, second]);
+  const read = async (loadFollowUpTurns: OutcomeRunDeps["loadFollowUpTurns"]) => {
+    const tasks: Array<[string[], string, string | null]> = [];
+    const { run } = harness(turns, {
+      loadTaskVerdicts: async () =>
+        new Map([[turns[0]!.id, { answer: "not_achieved" as const, probability: 0.99 }]]),
+      replaceTaskRows: async (_projectId, _ids, rows) => {
+        for (const row of rows) tasks.push([row.turnIds, row.result, row.reason]);
+        return rows.length;
+      },
+      loadFollowUpTurns,
+    });
+    await run();
+    return tasks;
+  };
+  const [a, b] = turns.map((turn) => turn.id) as [string, string];
+  const messages = ["Where is order 91?", "Can you try again?"];
+  const joined = await read(async (_projectId, sessions) => {
+    assert.deepEqual(sessions, ["chat"]);
+    return turns.map((turn, i) => ({
+      turnId: turn.id,
+      sessionId: turn.sessionId,
+      startedAt: turn.startedAt,
+      endedAt: turn.endedAt,
+      message: messages[i]!,
+      afterPause: false,
+      searches: 0,
+    }));
+  });
+  assert.deepEqual(joined, [[[a, b], "completed_after_friction", "recovered_call"]]);
+  const apart = [
+    [[a], "not_completed", "failed_call"],
+    [[b], "completed", null],
+  ];
+  assert.deepEqual(await read(async () => Promise.reject(new Error("read timed out"))), apart);
+  assert.deepEqual(await read(undefined), apart);
+});

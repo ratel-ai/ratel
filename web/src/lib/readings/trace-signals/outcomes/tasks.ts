@@ -1,3 +1,4 @@
+import type { FollowUp } from "@/lib/readings/trace-signals/outcomes/follow-ups";
 import {
   type FrictionReason,
   type GoalSource,
@@ -19,9 +20,12 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *   - a turn whose message is not a request (`request = false`: "thanks",
  *     "no, the other one", "again please") never starts one: it belongs to
  *     the task before it;
- *   - without the person's words (`request` null), every turn is its own
- *     task: its goal is the agent's own tool search when the turn has one,
- *     else there is none.
+ *   - without a model's reading (`request` null), a turn that follows up the
+ *     one before it by rule (`followUp`, `follow-ups.ts`) belongs to its task:
+ *     an objection or a pause always, a retry or a repeat only when the turn
+ *     before did not succeed (after one that did, it is a fresh look);
+ *   - any other turn is its own task: its goal is the agent's own tool search
+ *     when the turn has one, else there is none.
  * A turn without the person's words that only searched (`searchedOnly`) is no
  * task: nothing was done in it that could be done or not.
  * So the same rule cuts a chat with messages, a trace-only agent behind the
@@ -73,6 +77,8 @@ export interface TaskTurn {
   calls?: number;
   /** How the person took the turn as the agent's next reply shows it, where their own message was not read. */
   replyReaction?: string | null;
+  /** How the turn follows the one before it, read by rule from the person's messages; absent when it starts something new. */
+  followUp?: FollowUp | null;
 }
 
 export interface TaskDraft {
@@ -82,6 +88,8 @@ export interface TaskDraft {
   startedAt: Date;
   endedAt: Date;
   goalSource: GoalSource;
+  /** A rule joined a turn to it: what a model said of the task before that was about less of it. */
+  joinedByRule: boolean;
 }
 
 /** The model's answer about a whole task: did its work achieve its goal. */
@@ -113,6 +121,17 @@ const byStart = (a: TaskTurn, b: TaskTurn): number =>
   a.startedAt.getTime() - b.startedAt.getTime() ||
   (a.turnId < b.turnId ? -1 : a.turnId > b.turnId ? 1 : 0);
 
+/** The turn gave what it was asked for, as far as its own reading says. */
+const succeeded = (turn: TaskTurn): boolean =>
+  (turn.result ?? (turn.okCalls > 0 ? "completed" : null)) === "completed";
+
+/** Whether a turn no model read goes on with the task `before` it. */
+function continuesByRule(turn: TaskTurn, before: TaskTurn): boolean {
+  if ((turn.request ?? null) !== null) return false;
+  if (turn.followUp === "objection" || turn.followUp === "pause") return true;
+  return (turn.followUp ?? null) !== null && !succeeded(before);
+}
+
 /** A session's turns cut into tasks, in order. */
 export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { turns: TaskTurn[] }> {
   const ordered = [...turns].sort(byStart);
@@ -120,8 +139,10 @@ export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { tu
   for (const turn of ordered) {
     if (searchedOnly(turn)) continue;
     const current = out.at(-1);
+    const byRule = current !== undefined && continuesByRule(turn, current.turns.at(-1)!);
     // A message the model read as not a request belongs to the task before it.
-    if (current && turn.request === false) {
+    if (current && (turn.request === false || byRule)) {
+      current.joinedByRule ||= byRule;
       current.turns.push(turn);
       current.turnIds.push(turn.turnId);
       current.endedAt = turn.endedAt;
@@ -141,6 +162,7 @@ export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { tu
       startedAt: turn.startedAt,
       endedAt: turn.endedAt,
       goalSource,
+      joinedByRule: false,
       turns: [turn],
     });
   }

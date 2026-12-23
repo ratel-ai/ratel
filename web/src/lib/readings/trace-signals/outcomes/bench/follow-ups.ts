@@ -95,6 +95,13 @@ export const FOLLOW_UP_CASES: readonly FollowUpCase[] = [
     ["What's the refund policy?", true, "No more questions on that. How do I change my address?"],
     ["Restart the job runner.", false, "Who is the owner of the job runner?"],
     ["Check the backups.", true, "Try the same check on the mail server."],
+    // Added after the first score, against the objection wording.
+    ["What's the return policy?", true, "You sent me the wrong shoes. How do I return them?"],
+    ["What's the return policy?", true, "Wrong item arrived, can I swap it?"],
+    ["Where is parcel 55102?", true, "I asked for a refund last week, any news?"],
+    ["When do you open?", true, "I wanted to ask about gift cards too."],
+    ["Which size is this?", true, "It was the wrong size, can I send it back?"],
+    ["Who approved the budget?", true, "That's right. Now show me the next one."],
   ]),
   ...pairs("asked_after_success", false, [
     ["Any new tickets?", true, "Any new tickets?"],

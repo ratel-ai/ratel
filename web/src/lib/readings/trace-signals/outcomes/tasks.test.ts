@@ -58,6 +58,28 @@ test("a request starts a task, a message that is not one joins the task before i
   );
 });
 
+test("without a model's reading, a follow-up read by rule joins the task before it; a model's reading wins", () => {
+  const sizes = (...turns: TaskTurn[]) => segmentTasks(turns).map((task) => task.turnIds.length);
+  const failed = () => turn({ okCalls: 0, failedCalls: 1, streaks: 1, result: "failed" });
+  const worked = () => turn({ result: "completed" });
+  for (const followUp of ["retry", "repeat"] as const) {
+    assert.deepEqual(sizes(failed(), turn({ followUp })), [2], followUp);
+    assert.deepEqual(sizes(turn({ okCalls: 0, result: null }), turn({ followUp })), [2], followUp);
+    // After a turn that succeeded it is a fresh look, not the same task.
+    assert.deepEqual(sizes(worked(), turn({ followUp })), [1, 1], followUp);
+  }
+  for (const followUp of ["objection", "pause"] as const)
+    assert.deepEqual(sizes(worked(), turn({ followUp })), [2], followUp);
+  assert.deepEqual(sizes(failed(), turn({ followUp: "retry", request: true })), [1, 1]);
+  assert.deepEqual(sizes(turn({ followUp: "objection" })), [1], "nothing before it to join");
+
+  // The last turn decides, and a rule's join is marked.
+  const [task] = segmentTasks([failed(), turn({ followUp: "retry", result: "completed" })]);
+  assert.equal(task!.joinedByRule, true);
+  assert.equal(taskOutcome(task!, task!.turns, null).result, "completed_after_friction");
+  assert.equal(segmentTasks([worked(), turn({ request: false })])[0]!.joinedByRule, false);
+});
+
 test("the tier says how much a task could be read from", () => {
   assert.equal(tierOf("none", [turn()]), "t0");
   assert.equal(tierOf("search", [turn()]), "t1");

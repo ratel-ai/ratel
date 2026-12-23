@@ -46,6 +46,7 @@ import {
   writeTurnResults,
 } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import {
+  loadFollowUpTurns,
   loadNextScopeReplies,
   loadOtlpSessionPrompts,
   loadReplies,
@@ -157,6 +158,7 @@ export function outcomeRunDeps(
       replaceSessionOutcomes(projectId, sessionIds, rows, at),
     writeTurnResults: (projectId, rows) => writeTurnResults(projectId, rows),
     loadTaskVerdicts: (projectId, sessionIds) => loadTaskVerdicts(projectId, sessionIds),
+    loadFollowUpTurns: (projectId, sessionIds) => loadFollowUpTurns(projectId, sessionIds),
     loadTurnCosts: (projectId, turnIds) => loadTurnCosts(projectId, turnIds),
     replaceTaskRows: (projectId, sessionIds, rows, at) =>
       replaceTaskOutcomes(projectId, sessionIds, rows, at),

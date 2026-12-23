@@ -16,6 +16,11 @@ import {
 } from "@/lib/readings/trace-signals/outcomes/endings";
 import { loopOfSteps } from "@/lib/readings/trace-signals/outcomes/endings/looped-out";
 import { createCauseTally, readError } from "@/lib/readings/trace-signals/outcomes/error-cause";
+import {
+  type FollowUp,
+  type FollowUpTurn,
+  followUps,
+} from "@/lib/readings/trace-signals/outcomes/follow-ups";
 import { sessionOutcome, turnResult } from "@/lib/readings/trace-signals/outcomes/fusion";
 import { referenceWasGiven } from "@/lib/readings/trace-signals/outcomes/given-reference";
 import {
@@ -109,9 +114,9 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * project's organization has Sentiment analysis on (`questions-gate.ts`), the
  * model layer (`model-read.ts`) then asks its closed questions about the same
  * turns, capped and cached, and its answers go on the rows the rules just
- * wrote. Without either, no message or error text is kept past its page, no
- * call is made and the rows are rule-only (the agent's replies are still read
- * by rules, REPLIES below); the summary says which was missing
+ * wrote. Without either, no error text is kept past its page, no call is made
+ * and the rows are rule-only (the agent's replies and the person's messages
+ * are still read by rules, REPLIES and FOLLOW-UPS below); the summary says which was missing
  * (`questionsOff`). The model
  * layer is best-effort: when it fails, the rule rows and the summary stand.
  *
@@ -121,6 +126,12 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * when the model layer is on, for turns whose person's message was not sent.
  * The answer goes on the turn's row as `reply_reaction`, and the session and
  * task folds read it where the person's own reaction is missing.
+ *
+ * FOLLOW-UPS. Where no model read what a message is, rules do
+ * (`follow-ups.ts`): a retry, a repeat, an objection or a pause goes on with
+ * the task before it. The messages of the sessions being cut are read some
+ * sessions at a time, in memory, and only how each turn follows is kept, for
+ * the cut alone; it is not stored.
  *
  * A RECORD A TOOL GAVE. A call that did not find a record it was given by an
  * earlier call of the session is the tools' fault, not a wrong reference
@@ -340,6 +351,11 @@ export interface OutcomeRunDeps {
     projectId: string,
     turnIds: readonly string[],
   ) => Promise<ReadonlyMap<string, TurnCost>>;
+  /** The turns of these sessions with the message that started each (`loadFollowUpTurns`), for the follow-up rules. Absent: no turn is joined by rule. */
+  loadFollowUpTurns?: (
+    projectId: string,
+    sessionIds: readonly string[],
+  ) => Promise<readonly FollowUpTurn[]>;
   /** Replaces these sessions' task rows. Absent: tasks are not stored. */
   replaceTaskRows?: (
     projectId: string,
@@ -611,9 +627,15 @@ export async function recordOutcomes(
       [...turnsBySession.values()].flatMap((turns) => turns.map((turn) => turn.turnId)),
       deps,
     );
+    const follow = await turnFollowUps(projectId, turnsBySession, deps);
     const taskRows = [...turnsBySession].flatMap(([sessionId, turns]) =>
-      segmentTasks(turns).map((task): TaskOutcomeRowDraft => {
-        const verdict = model?.tasks.get(task.taskId) ?? stored.get(task.taskId) ?? null;
+      segmentTasks(
+        turns.map((turn) => ({ ...turn, followUp: follow.get(turn.turnId) ?? null })),
+      ).map((task): TaskOutcomeRowDraft => {
+        // The model was asked about the task as it cut it, before a rule joined more turns to it.
+        const verdict = task.joinedByRule
+          ? null
+          : (model?.tasks.get(task.taskId) ?? stored.get(task.taskId) ?? null);
         const outcome = taskOutcome(task, task.turns, verdict);
         return {
           taskId: task.taskId,
@@ -1002,6 +1024,41 @@ async function turnReplies(
     reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_replies" });
     return null;
   }
+}
+
+/** Sessions whose messages are held at once. */
+const FOLLOW_UP_SESSIONS = 500;
+
+/**
+ * How each turn of these sessions follows the one before it (`follow-ups.ts`),
+ * by turn id, for the sessions with more than one turn. Read within what is
+ * left of the time budget; what could not be read is absent, and its turns stay
+ * tasks of their own. Never throws. PRIVACY: messages are held for one batch of
+ * sessions and dropped.
+ */
+async function turnFollowUps(
+  projectId: string,
+  turnsBySession: ReadonlyMap<string, readonly SessionTurn[]>,
+  deps: Pick<OutcomeRunDeps, "loadFollowUpTurns" | "now" | "startedAt" | "timeBudgetMs">,
+): Promise<Map<string, FollowUp>> {
+  const out = new Map<string, FollowUp>();
+  const { loadFollowUpTurns } = deps;
+  if (!loadFollowUpTurns) return out;
+  const sessions = [...turnsBySession].flatMap(([id, turns]) => (turns.length > 1 ? [id] : []));
+  try {
+    for (let i = 0; i < sessions.length; i += FOLLOW_UP_SESSIONS) {
+      if (deps.now().getTime() - deps.startedAt >= deps.timeBudgetMs) {
+        logger.warn({ project_id: projectId }, "no time left to read follow-ups");
+        break;
+      }
+      const turns = await loadFollowUpTurns(projectId, sessions.slice(i, i + FOLLOW_UP_SESSIONS));
+      for (const [turnId, follow] of followUps(turns)) out.set(turnId, follow);
+    }
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "follow-ups unreadable; turns stay apart");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_outcomes_follow_ups" });
+  }
+  return out;
 }
 
 /**
