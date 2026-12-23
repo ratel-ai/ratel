@@ -67,6 +67,8 @@ export function IsoControls({
             }
             if (event.key !== "Escape") return;
             event.stopPropagation();
+            // An open card stays: it reads the same key.
+            event.preventDefault();
             onQuery("");
             event.currentTarget.blur();
           }}

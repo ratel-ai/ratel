@@ -38,23 +38,23 @@ export function withoutKinks(goals: readonly Goal[], apart: number): void {
     return;
   }
   if (moveTogether(goals)) return;
-  let least = Number.NEGATIVE_INFINITY;
-  for (const goal of goals) {
-    const start = Math.max(goal.v, least);
-    for (let step = 0; step <= 2 * FAR; step += 1) {
-      const v = start + stepOf(step);
-      const places = v < least ? null : placesAt(goal, v);
-      if (!places) continue;
-      settle(goal, v, places);
-      break;
-    }
-    // No place is without a kink: it only keeps its distance.
-    if (goal.v < least) {
-      for (const arrival of goal.arrivals) arrival.arrive += least - goal.v;
-      goal.v = least;
-    }
-    least = goal.v + apart;
-  }
+  // One after the other, from the back to the front or the other way round.
+  const [toFront, toBack] = [oneByOne(goals, apart), mirrored(oneByOne(mirrored(goals), apart))];
+  const kinks = (tried: readonly Goal[]) =>
+    tried.filter(
+      (goal) =>
+        !isSmooth(
+          goal.arrivals,
+          goal.arrivals.map(({ arrive }) => arrive),
+        ),
+    ).length;
+  const better = kinks(toBack) < kinks(toFront) ? toBack : toFront;
+  for (const [at, goal] of goals.entries())
+    settle(
+      goal,
+      better[at]!.v,
+      better[at]!.arrivals.map(({ arrive }) => arrive),
+    );
 }
 
 // — Helpers ——————————————————————————————————————————————————————————————————
@@ -85,6 +85,44 @@ function moveTogether(goals: readonly Goal[]): boolean {
   return true;
 }
 
+/** New goals: each one goes to the nearest place that has no kink and keeps its distance. */
+function oneByOne(goals: readonly Goal[], apart: number): Goal[] {
+  let least = Number.NEGATIVE_INFINITY;
+  return goals.map((goal) => {
+    const start = Math.max(goal.v, least);
+    // Without a better place, a line that cannot turn still ends under its system.
+    const held = overStraight(goal, start);
+    let place = { v: held, arrives: arrivedAt(goal, held) };
+    for (let step = 0; step <= 2 * FAR; step += 1) {
+      const v = start + stepOf(step);
+      const arrives = v < least ? null : placesAt(goal, v);
+      if (!arrives) continue;
+      place = { v, arrives };
+      break;
+    }
+    least = place.v + apart;
+    const arrivals = goal.arrivals.map((one, at) => ({ ...one, arrive: place.arrives[at]! }));
+    return { ...goal, v: place.v, arrivals };
+  });
+}
+
+/** The place nearest to `v` where the lines that cannot turn end under the system. */
+function overStraight({ half, arrivals }: Goal, v: number): number {
+  const fixed = arrivals.filter(({ straight }) => straight);
+  if (fixed.length === 0) return v;
+  const low = Math.max(...fixed.map((one) => one.v + one.width / 2 - half));
+  const high = Math.min(...fixed.map((one) => one.v - one.width / 2 + half));
+  return low > high ? (low + high) / 2 : Math.min(high, Math.max(low, v));
+}
+
+/** The same goals, seen from the other side of the street. */
+const mirrored = (goals: readonly Goal[]): Goal[] =>
+  goals.toReversed().map((goal) => ({
+    ...goal,
+    v: -goal.v,
+    arrivals: goal.arrivals.toReversed().map((one) => ({ ...one, v: -one.v, arrive: -one.arrive })),
+  }));
+
 function settle(goal: Goal, v: number, places: readonly number[]): void {
   goal.v = v;
   goal.arrivals.forEach((arrival, at) => {
@@ -102,8 +140,9 @@ const isSmooth = (arrivals: readonly Arrival[], places: readonly number[]): bool
   });
 
 /** Where the lines arrive when they go with their system to `v`. */
-const arrivedAt = ({ v: was, arrivals }: Goal, v: number): number[] =>
-  arrivals.map(({ arrive, v: from }) => {
+const arrivedAt = ({ v: was, half, arrivals }: Goal, v: number): number[] =>
+  arrivals.map(({ arrive, v: from, straight }) => {
+    if (straight && Math.abs(from - v) <= half) return from;
     const place = arrive + v - was;
     return Math.abs(place - from) < SAME ? from : place;
   });

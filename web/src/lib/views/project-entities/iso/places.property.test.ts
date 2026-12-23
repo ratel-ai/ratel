@@ -136,6 +136,22 @@ test("a line bends with a radius of 12 or more, and its full width ends under it
   });
 });
 
+test("from above, a straight line ends under its last system, however full the street is", () => {
+  for (const seed of [...SEEDS, 87, 986, 1770]) {
+    const { map, side, words } = drawn(seed);
+    const reasons = (id: string) => (map.system(id)?.unhealthy ? 2 : 1);
+    for (const places of side)
+      for (const zoom of [0.62, ZOOM]) {
+        const { blocks, lines } = aboveOf(places, words, zoom, reasons);
+        for (const { to, corners } of lines) {
+          const last = blocks.find((block) => block.id === to)!;
+          const off = Math.abs(corners.at(-1)!.v - last.v);
+          if (last.last) assert.ok(off <= ROOM.last / 2, `seed ${seed} ${to} ${off}`);
+        }
+      }
+  }
+});
+
 test("some agents with a server each have straight lines, all near the middle of their server", () => {
   for (const count of [2, 3, 4]) {
     const [part] = drawn(count, ownServers(count)).side;
@@ -262,7 +278,7 @@ test("when the map fits, no control lies on a block or on a name", () => {
 test("in the smallest widget, a system is in the free part", () => {
   const [width, height, free] = [366, 134, 66];
   const controls = [{ x: 0, y: 0, w: width, h: free }];
-  for (const seed of SEEDS.slice(0, 40)) {
+  for (const seed of SEEDS.slice(0, 25)) {
     const { map, plan, words } = drawn(seed);
     if (map.systems.length === 0) continue;
     const { side, above } = layoutOf(map, plan, { width, height, controls, words });

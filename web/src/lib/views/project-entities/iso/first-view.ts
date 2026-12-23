@@ -196,8 +196,10 @@ function clearOfControls({ shapes, box }: Arranged, widget: Widget, away: number
     });
   let best: Point | null = null;
   let least = Number.POSITIVE_INFINITY;
-  for (let dy = -away; dy <= away; dy += 2)
-    for (let dx = -away; dx <= away; dx += 2) {
+  // A long way has larger steps, so it takes no more time.
+  const step = away / 20;
+  for (let dy = -away; dy <= away; dy += step)
+    for (let dx = -away; dx <= away; dx += step) {
       const far = dx * dx + dy * dy;
       if (far >= least || !isFree(middle.x + dx, middle.y + dy)) continue;
       best = { x: middle.x + dx, y: middle.y + dy };

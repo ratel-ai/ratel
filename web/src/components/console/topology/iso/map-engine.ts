@@ -244,11 +244,12 @@ export class MapEngine {
     }
     const view = camera.step(seconds, home, layout, still);
     const lights = this.stepLight(seconds);
-    const fades = names.step(
-      seconds,
-      view.zoom / home.away,
-      turn.value > 0.5 ? layout.allRowsFrom : undefined,
-    );
+    // During the turn the zoom goes from one view to the other. What the user did to it decides.
+    const near = view.zoom / home.zoom;
+    const fades =
+      turn.value > 0.5
+        ? names.step(seconds, near * layout.above.zoom, layout.allRowsFrom)
+        : names.step(seconds, near * layout.side.zoom);
     const veiled = this.veil.step(seconds);
     const entering = !still && this.age < ENTRANCE;
     this.age += seconds;
