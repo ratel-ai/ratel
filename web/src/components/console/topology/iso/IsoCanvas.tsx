@@ -99,17 +99,16 @@ export function IsoCanvas({
       ref={root}
       {...pointer}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || picked === null) return;
+        if (event.key !== "Escape" || card === null) return;
         event.stopPropagation();
         event.preventDefault();
-        const name = names.current?.querySelector<HTMLElement>(
-          `[data-name="${CSS.escape(picked)}"]`,
-        );
+        const name = names.current?.querySelector<HTMLElement>(`[data-name="${CSS.escape(card)}"]`);
         if (name?.nextElementSibling?.contains(document.activeElement)) name.focus();
         setPicked(null);
+        setFocus(null);
       }}
       className={cn(
-        "iso-map relative min-h-[40rem] flex-1 select-none overflow-clip bg-app lg:min-h-0",
+        "iso-map relative h-[40rem] shrink-0 select-none overflow-clip bg-app lg:h-auto lg:min-h-0 lg:flex-1",
         dragging ? "cursor-grabbing" : focus ? "cursor-pointer" : "cursor-grab",
       )}
       style={{ touchAction: "pan-y" }}

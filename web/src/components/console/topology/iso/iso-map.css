@@ -309,11 +309,13 @@
     left: 16px;
   }
 }
-/* A low widget has no room for a legend, and its zoom buttons stand in a row. */
-@container iso-map (height < 260px) {
+/* A low widget has no room for a legend. In a very low one, the zoom buttons stand in a row. */
+@container iso-map (height < 340px) {
   .iso-legend {
     display: none;
   }
+}
+@container iso-map (height < 260px) {
   .iso-controls {
     --iso-inset: 12px;
   }

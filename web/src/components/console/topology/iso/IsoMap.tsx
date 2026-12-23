@@ -71,7 +71,11 @@ export function IsoMap({
  * Agents and workflows open the agent's page, MCP servers the server's, and "+N more" the list of
  * them. The others open none.
  */
-function cardLinks(projectId: string, graph: Topology, range: string): Record<string, CardLink> {
+export function cardLinks(
+  projectId: string,
+  graph: Topology,
+  range: string,
+): Record<string, CardLink> {
   const agents = { href: agentsHref(projectId, { range }), label: "See all agents" };
   const servers = { href: mcpServersHref(projectId, { range }), label: "See all MCP servers" };
   const linkOf = ({ kind, key }: Pick<TopologyNode, "kind" | "key">): CardLink | null => {

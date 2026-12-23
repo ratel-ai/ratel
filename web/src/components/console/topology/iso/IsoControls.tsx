@@ -60,7 +60,11 @@ export function IsoControls({
           className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-fg-faint max-lg:text-base"
           onChange={(event) => onQuery(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") onFind();
+            if (event.key === "Enter") {
+              // Else the same key also presses the name that now gets the focus.
+              event.preventDefault();
+              onFind();
+            }
             if (event.key !== "Escape") return;
             event.stopPropagation();
             onQuery("");

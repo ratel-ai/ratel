@@ -67,12 +67,8 @@
   --color-danger-subtle: var(--ds-danger-subtle);
   --color-danger-fill: var(--ds-danger-fill);
   --color-on-danger: var(--ds-on-danger);
-  /* "Needs a look" on the map of the Overview. */
-  --color-look: var(--ds-look-top);
-  --color-look-left: var(--ds-look-left);
-  --color-look-right: var(--ds-look-right);
+  /* "Needs a look" on the map of the Overview. Only its words use a utility. */
   --text-color-look: var(--ds-look-text);
-  --text-color-look-icon: var(--ds-look-icon);
   --color-info: var(--ds-info);
   --color-info-subtle: var(--ds-info-subtle);
   --color-chart-1: var(--ds-chart-1);
