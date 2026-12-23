@@ -2,6 +2,7 @@ import { getConfig } from "@/config";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "@/lib/ingest/trace-events/maintenance";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { runPaced, type Steps } from "@/lib/platform/paced";
 import type { ProviderChoice } from "@/lib/platform/provider-routing";
 import {
   reportServerException,
@@ -18,10 +19,13 @@ import {
   type CatalogTool,
   loadCatalogTools as loadCatalogToolsFn,
 } from "@/lib/readings/intent-engine/catalog";
-import { compactEngine, type EngineCompactionOptions } from "@/lib/readings/intent-engine/compact";
-import { type EngineEventRow, foldAsks } from "@/lib/readings/intent-engine/engine";
+import {
+  compactEngineSteps,
+  type EngineCompactionOptions,
+} from "@/lib/readings/intent-engine/compact";
+import { type EngineEventRow, foldAsksSteps } from "@/lib/readings/intent-engine/engine";
 import { enqueueClusterIntentsJob as enqueueClusterIntentsJobFn } from "@/lib/readings/intent-engine/jobs";
-import { buildLevels } from "@/lib/readings/intent-engine/levels";
+import { levelsSteps } from "@/lib/readings/intent-engine/levels";
 import type { MatchThresholds } from "@/lib/readings/intent-engine/match";
 import type { NamedLevel } from "@/lib/readings/intent-engine/names";
 import {
@@ -38,7 +42,7 @@ import {
   nameCandidates,
   nameEngineClusters,
 } from "@/lib/readings/intent-engine/names-job";
-import { distinguishingTerms, medoid } from "@/lib/readings/intent-engine/naming";
+import { distinguishingTermsSteps, medoid } from "@/lib/readings/intent-engine/naming";
 import { seedState } from "@/lib/readings/intent-engine/seed";
 import {
   applyMerges,
@@ -395,16 +399,18 @@ async function run(
         ),
       );
       const active = await loadActiveClusters(projectId, tx, deps.clusterLimit);
-      const out = foldAsks({
-        state: { clusters: active.clusters, nextGraphN: state.nextGraphN },
-        rows: rows.map(toEngineRow),
-        hits,
-        priorAsks,
-        catalogIds,
-        thresholds: deps.thresholds,
-        frames: deps.frames,
-        now: deps.now().getTime(),
-      });
+      const out = await runPaced(
+        foldAsksSteps({
+          state: { clusters: active.clusters, nextGraphN: state.nextGraphN },
+          rows: rows.map(toEngineRow),
+          hits,
+          priorAsks,
+          catalogIds,
+          thresholds: deps.thresholds,
+          frames: deps.frames,
+          now: deps.now().getTime(),
+        }),
+      );
       await saveClusters(
         projectId,
         out.state.clusters.filter((c) => c.dirty),
@@ -602,12 +608,14 @@ async function maintain(
 ): Promise<Maintained> {
   const now = deps.now().getTime();
   const active = await loadActiveClusters(projectId, tx, deps.clusterLimit);
-  const { clusters, merges } = compactEngine(active.clusters, now, deps.compactionOptions);
+  const { clusters, merges } = await runPaced(
+    compactEngineSteps(active.clusters, now, deps.compactionOptions),
+  );
   await applyMerges(projectId, merges, tx);
 
   // Model-written names stand, whether or not this run may call the model.
   const names = await loadNameCache(projectId, tx);
-  relabel(clusters, (c) => cachedClusterName(names, c));
+  await runPaced(relabelSteps(clusters, (c) => cachedClusterName(names, c)));
   await saveClusters(
     projectId,
     clusters.filter((c) => c.dirty),
@@ -625,17 +633,19 @@ async function maintain(
   const prior = await loadLevelNodes(projectId, tx);
   // With frames, level 1 is keyed by action and object: the model's key for a
   // cluster when it has one (model keys on), else the rules' from the catalog.
-  const tree: LevelTree = buildLevels(
-    clusters.map((c) => ({
-      uuid: c.uuid,
-      members: c.members,
-      weight: c.asks,
-      tools: toolIdsOf(c),
-      llmKey: deps.llmKeys ? (cachedClusterKey(names, c) ?? undefined) : undefined,
-    })),
-    prior,
-    verbs,
-    deps.frames ? { keyOf: keyOfMember(buildActionContext(catalog, verbs)) } : {},
+  const tree: LevelTree = await runPaced(
+    levelsSteps(
+      clusters.map((c) => ({
+        uuid: c.uuid,
+        members: c.members,
+        weight: c.asks,
+        tools: toolIdsOf(c),
+        llmKey: deps.llmKeys ? (cachedClusterKey(names, c) ?? undefined) : undefined,
+      })),
+      prior,
+      verbs,
+      deps.frames ? { keyOf: keyOfMember(buildActionContext(catalog, verbs)) } : {},
+    ),
   );
   applyCachedIntentNames(tree, names);
   await saveLevels(projectId, tree, prior, clusters, tx);
@@ -654,16 +664,20 @@ async function maintain(
 }
 
 /** Level-0 names: the medoid member, and the terms that set a cluster apart. Marks changed ones dirty. */
-function relabel(clusters: EngineCluster[], nameOf?: (c: EngineCluster) => string | null): void {
-  const terms = distinguishingTerms(clusters.map((c) => c.members));
-  clusters.forEach((c, i) => {
+function* relabelSteps(
+  clusters: EngineCluster[],
+  nameOf?: (c: EngineCluster) => string | null,
+): Steps<void> {
+  const terms = yield* distinguishingTermsSteps(clusters.map((c) => c.members));
+  for (const [i, c] of clusters.entries()) {
     const label = nameOf?.(c) || medoid(c.members) || c.label;
     if (label !== c.label || terms[i].join("\u0000") !== c.terms.join("\u0000")) {
       c.label = label;
       c.terms = terms[i];
       c.dirty = true;
     }
-  });
+    yield;
+  }
 }
 
 function toEngineRow(row: FoldableEventRow): EngineEventRow {

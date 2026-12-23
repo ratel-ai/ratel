@@ -244,6 +244,8 @@ export const CONFIG_SCHEMA = schema({
       nonNegativeInt,
       D.database.connectTimeoutMs,
     ),
+    /** How long the pool keeps a connection that nothing uses. 0 keeps it for ever. */
+    idleTimeoutMs: setting("DATABASE_IDLE_TIMEOUT_MS", nonNegativeInt, D.database.idleTimeoutMs),
     /** How long one query may wait for its answer, on the client side. */
     queryTimeoutMs: setting("DATABASE_QUERY_TIMEOUT_MS", nonNegativeInt, D.database.queryTimeoutMs),
     /** The statement timeout of a page's reads. 0 turns the timeout off. */
@@ -509,16 +511,6 @@ export const CONFIG_SCHEMA = schema({
       ),
       /** The AWS region of Amazon MSK, for `security` = `iam`. */
       region: optional("INGEST_KAFKA_REGION", trimmed),
-      /**
-       * The Kafka client of the reader and the writer (ADR-0031). `kafkajs` (the default) or
-       * `confluent` (`@confluentinc/kafka-javascript`). Both use the same groups and offsets, so a
-       * switch is this setting and a restart.
-       */
-      client: setting(
-        "INGEST_KAFKA_CLIENT",
-        z.preprocess(lower, z.enum(["kafkajs", "confluent"])),
-        D.ingest.kafka.client,
-      ),
       /** The topics that the worker consumes, comma-separated: a list, never a pattern. */
       topics: optional("INGEST_KAFKA_TOPICS", trimmed),
       /** With `{topic}` here and in `deadLetterTopic`, each topic has a group of its own. */

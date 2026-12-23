@@ -18,6 +18,7 @@ import {
   stepBefore,
   stepPlace,
   stepperItems,
+  withoutStep,
 } from "./walk";
 
 const ALL: OnboardingFacts = {
@@ -171,6 +172,14 @@ test("the checklist hides when only background work is left: nothing in it is th
     checklistVisible(flowOf({ name: "done", github: "running", traces: "done" })),
     false,
   );
+});
+
+test("a step that the page asks for elsewhere is not in the checklist, nor keeps it open", () => {
+  const ids = checklistItems(withoutStep(flowOf(ALL), "github")).map((item) => item.id);
+  assert.ok(!ids.includes("github") && ids.includes("dashboards"));
+  const onlyGitHub = flowOf({ name: "done", traces: "done", github: "todo" });
+  assert.equal(checklistVisible(onlyGitHub), true);
+  assert.equal(checklistVisible(withoutStep(onlyGitHub, "github")), false);
 });
 
 test("dismissing the checklist skips every step left, running ones too, never the name", () => {

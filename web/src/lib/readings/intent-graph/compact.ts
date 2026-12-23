@@ -1,4 +1,5 @@
 import { IntentGraph } from "@ratel-ai/sdk";
+import { runNow, type Steps } from "@/lib/platform/paced";
 import type { IntentGraphDocument, IntentGraphIntent } from "@/lib/readings/intent-types/wire";
 
 /**
@@ -109,6 +110,14 @@ export function compactIntentGraph(
   graph: IntentGraphDocument,
   options: CompactionOptions = {},
 ): CompactionResult {
+  return runNow(compactIntentGraphSteps(graph, options));
+}
+
+/** {@link compactIntentGraph} in steps (`platform/paced.ts`). */
+export function* compactIntentGraphSteps(
+  graph: IntentGraphDocument,
+  options: CompactionOptions = {},
+): Steps<CompactionResult> {
   const intents = graph.intents;
   const merged: CompactedIntents<IntentGraphIntent> = {
     intents: [...intents],
@@ -117,7 +126,7 @@ export function compactIntentGraph(
   };
   const passes = options.pressure === true ? PRESSURE_PASSES : 1;
   for (let pass = 0; pass < passes; pass += 1) {
-    const next = compactIntents(merged.intents, graph.built_from_ts, options);
+    const next = yield* compactIntentsSteps(merged.intents, graph.built_from_ts, options);
     if (next.groups.length === 0) break;
     merged.intents = next.intents;
     merged.groups.push(...next.groups);
@@ -134,9 +143,12 @@ export function compactIntentGraph(
   // and terms. Only those two come back from it: the wire contract is additive
   // and an older SDK drops fields it does not know (`surfaced_*` on 0.12), so
   // the stored document stays the merged one with the labels grafted on.
-  const relabelled = JSON.parse(
-    IntentGraph.fromJson(JSON.stringify(compacted)).toJson(),
-  ) as IntentGraphDocument;
+  yield;
+  const checked = IntentGraph.fromJson(JSON.stringify(compacted));
+  yield;
+  const relabelledJson = checked.toJson();
+  yield;
+  const relabelled = JSON.parse(relabelledJson) as IntentGraphDocument;
   const labels = new Map(relabelled.intents.map((it) => [it.id, it]));
   const graphOut: IntentGraphDocument = {
     ...compacted,
@@ -176,6 +188,15 @@ export function compactIntents<T extends IntentGraphIntent>(
   builtFromTs: number,
   options: CompactionOptions = {},
 ): CompactedIntents<T> {
+  return runNow(compactIntentsSteps(intents, builtFromTs, options));
+}
+
+/** {@link compactIntents} in steps (`platform/paced.ts`). */
+export function* compactIntentsSteps<T extends IntentGraphIntent>(
+  intents: readonly T[],
+  builtFromTs: number,
+  options: CompactionOptions = {},
+): Steps<CompactedIntents<T>> {
   const settleMs = options.settleMs ?? COMPACT_SETTLE_MS;
   const settledBefore = builtFromTs - settleMs;
   const pressure = options.pressure === true;
@@ -185,7 +206,11 @@ export function compactIntents<T extends IntentGraphIntent>(
   const noop = (): CompactedIntents<T> => ({ intents: [...intents], groups: [], absorbed: 0 });
   if (intents.length < 2) return noop();
 
-  const views = intents.map((intent, index) => viewOf(intent, index));
+  const views: IntentView[] = [];
+  for (const [index, intent] of intents.entries()) {
+    views.push(viewOf(intent, index));
+    yield;
+  }
   const byTop = new Map<string, IntentView[]>();
   for (const view of views) {
     if (view.top === null) continue;
@@ -207,6 +232,7 @@ export function compactIntents<T extends IntentGraphIntent>(
     if (group.length < 2) continue;
     const ordered = group.slice().sort(bySurvivorPreference);
     for (const survivor of ordered) {
+      yield;
       if (assigned.has(survivor.index)) continue;
       // A dense boundary belongs to the model that drew it: never absorbs, never absorbed.
       if (survivor.hasCentroid) {

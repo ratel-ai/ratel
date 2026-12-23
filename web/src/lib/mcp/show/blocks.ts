@@ -791,7 +791,10 @@ async function resolveDashboard(
   };
 }
 
-/** The cards that ask for the person: open, with an action left (list_agent_cards orders them). */
+/**
+ * The cards that ask for the person: open, with an action left (list_agent_cards orders them), and
+ * not Ratel's own (`setup`), which waits for no decision.
+ */
 async function resolveCards(
   index: number,
   block: z.infer<typeof cardsBlock>,
@@ -800,7 +803,11 @@ async function resolveCards(
 ): Promise<{ block: ShownBlock; line: string }> {
   const data = ok(index, await call("list_agent_cards", {}));
   const open = ((data.cards as Data[] | undefined) ?? []).filter(
-    (card) => card.status === "open" && Array.isArray(card.actions) && card.actions.length > 0,
+    (card) =>
+      card.status === "open" &&
+      Array.isArray(card.actions) &&
+      card.actions.length > 0 &&
+      !card.setup,
   );
   const limit = block.limit ?? 3;
   const shown: ShownCards = {

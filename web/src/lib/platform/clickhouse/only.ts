@@ -242,8 +242,28 @@ export async function withOnlyRetries<T>(
 }
 
 /**
+ * Lets a `FINAL` read by `id` use the bloom-filter index of `id` (`migrations/0009_id_index.sql`).
+ * `id` is not in the sorting key, so the index is what keeps the read off the other rows of the
+ * project. By default (`use_skip_indexes_if_final_exact_mode = 1`) ClickHouse then adds back every
+ * granule that could hold a newer version of a row the index found: for `spans`, all of the
+ * project. That guards a filter on a column that differs between the versions of one row, where the
+ * index would skip the newest version and an old one would be returned.
+ *
+ * Safe only when every version of a row has the same value of the filtered column, its delete row
+ * too: then the index keeps or skips all the versions of a row together. That holds for `spans.id`:
+ * the id is derived from the sorting key (`otelSpanRowId`: project, trace and span id), a rewrite
+ * keeps it, and a delete row is a copy of the stored row (`deleteClickHouseRows`,
+ * `deleteMovedClickHouseRows`). It is not checked for `logs` and `scores`. The setting is known
+ * from ClickHouse 25.5; an older server refuses the query.
+ */
+export const ID_INDEX_UNDER_FINAL: ClickHouseSettings = {
+  use_skip_indexes_if_final_exact_mode: 0,
+};
+
+/**
  * The keys of `keys` that ClickHouse holds as a live row of `table` in this project: `keyExpr` is
- * the key's ClickHouse expression (`id`, or `concat(scorer_id, ':', trace_id)`).
+ * the key's ClickHouse expression (`id`, or `concat(scorer_id, ':', trace_id)`). `settings` are the
+ * read's own: {@link ID_INDEX_UNDER_FINAL} for the ids of `spans`.
  */
 export async function storedClickHouseKeys(
   client: ClickHouseClient,
@@ -251,6 +271,7 @@ export async function storedClickHouseKeys(
   keyExpr: string,
   projectId: string,
   keys: readonly string[],
+  settings?: ClickHouseSettings,
 ): Promise<Set<string>> {
   if (keys.length === 0) return new Set();
   const result = await client.query({
@@ -258,6 +279,7 @@ export async function storedClickHouseKeys(
       WHERE project_id = {projectId:String} AND (${keyExpr}) IN {keys:Array(String)} AND is_deleted = 0`,
     query_params: { projectId, keys: [...new Set(keys)] },
     format: "JSONEachRow",
+    ...(settings ? { clickhouse_settings: settings } : {}),
   });
   return new Set(((await result.json()) as { k: string }[]).map((row) => row.k));
 }

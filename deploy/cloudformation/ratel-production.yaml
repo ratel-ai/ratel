@@ -24,7 +24,7 @@ Metadata:
 Parameters:
   Version:
     Type: String
-    Default: 0.19.0 # x-release-please-version
+    Default: 0.20.1 # x-release-please-version
     # Not 0.14 or older: those releases have no console sign-in and no ClickHouse, and this stack
     # puts the console on a public load balancer.
     AllowedPattern: "^(edge|0\\.(1[5-9]|[2-9][0-9])\\.[0-9]+(-[A-Za-z0-9.]+)?|[1-9][0-9]*\\.[0-9]+\\.[0-9]+(-[A-Za-z0-9.]+)?)$"
@@ -743,17 +743,25 @@ Resources:
             EntryPoint: [node, -e]
             Command:
               - |
-                const { Kafka } = require("kafkajs");
+                const tls = require("node:tls");
+                const { KafkaJS } = require("@confluentinc/kafka-javascript");
                 const { generateAuthToken } = require("aws-msk-iam-sasl-signer-js");
                 const region = process.env.INGEST_KAFKA_REGION;
-                const kafka = new Kafka({
-                  clientId: "ratel-topics",
-                  brokers: process.env.INGEST_KAFKA_BROKERS.split(","),
-                  ssl: true,
-                  sasl: {
-                    mechanism: "oauthbearer",
-                    oauthBearerProvider: async () => ({ value: (await generateAuthToken({ region })).token }),
+                const kafka = new KafkaJS.Kafka({
+                  kafkaJS: {
+                    clientId: "ratel-topics",
+                    brokers: process.env.INGEST_KAFKA_BROKERS.split(","),
+                    ssl: true,
+                    sasl: {
+                      mechanism: "oauthbearer",
+                      oauthBearerProvider: async () => {
+                        const { token, expiryTime } = await generateAuthToken({ region });
+                        return { value: token, lifetime: expiryTime, principal: "ratel-topics" };
+                      },
+                    },
                   },
+                  // librdkafka does not read Node's trust store: it gets the CAs Node trusts.
+                  "ssl.ca.pem": (tls.getCACertificates?.("default") ?? tls.rootCertificates).join("\n"),
                 });
                 (async () => {
                   const admin = kafka.admin();
@@ -767,7 +775,7 @@ Resources:
                       replicationFactor: 2,
                       configEntries: [{ name: "max.message.bytes", value: "4300000" }],
                     }));
-                  if (topics.length > 0) await admin.createTopics({ topics, waitForLeaders: true });
+                  if (topics.length > 0) await admin.createTopics({ topics });
                   await admin.disconnect();
                   console.log(`topics ready (${topics.length} created)`);
                 })().catch((error) => {

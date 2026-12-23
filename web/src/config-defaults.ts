@@ -26,6 +26,7 @@ export const CONFIG_DEFAULTS = {
   database: {
     poolMax: 10,
     connectTimeoutMs: 15_000,
+    idleTimeoutMs: 60_000,
     queryTimeoutMs: 120_000,
     readTimeoutMs: 15_000,
     supplementaryReadTimeoutMs: 5_000,
@@ -55,7 +56,6 @@ export const CONFIG_DEFAULTS = {
     kafka: {
       write: false,
       security: "plaintext",
-      client: "kafkajs",
       groupId: "ratel-ingest",
       deadLetterTopic: "ratel-ingest-dead-letters",
     },

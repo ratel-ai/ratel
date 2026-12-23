@@ -21,6 +21,7 @@ import {
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
 import type { NewRuntimeCatalogEntry } from "@/lib/ingest/runtime-catalog/schema";
 import {
+  ID_INDEX_UNDER_FINAL,
   onlyClient,
   storedClickHouseKeys,
   storedClickHouseRows,
@@ -416,7 +417,15 @@ async function insertOtelSpansInClickHouse(
   const version = writeVersion();
   if (onConflict === "ignore") {
     const stored = await withOnlyRetries("spans", projectId, ids.length, (client) =>
-      storedClickHouseKeys(client, "spans", spansReader.keyExpr, projectId, ids),
+      // Every version of a span has one id, so the read may trust the index of `id` under `FINAL`.
+      storedClickHouseKeys(
+        client,
+        "spans",
+        spansReader.keyExpr,
+        projectId,
+        ids,
+        ID_INDEX_UNDER_FINAL,
+      ),
     );
     const fresh = rows.filter((row) => !stored.has(row.id));
     await writeClickHouseRows(

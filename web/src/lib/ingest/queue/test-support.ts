@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import type { Kafka } from "kafkajs";
 import type { SettledDelivery } from "@/lib/contracts/ingest-queue";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import { handleLogsRequest, type LogsHandlerDeps } from "@/lib/ingest/otlp/logs-route-handler";
@@ -25,7 +24,7 @@ import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import { drainIngestBatches, type IngestQueueStore } from "@/lib/ingest/queue/drain";
 import { ENVELOPE_VERSION, type Envelope } from "@/lib/ingest/queue/envelope";
-import type { KafkaClient, KafkaClientKind } from "@/lib/ingest/queue/kafka/client";
+import type { KafkaClient } from "@/lib/ingest/queue/kafka/client";
 import { type IngestPersistDeps, persistIngestBatch } from "@/lib/ingest/queue/persist";
 import type { EnvelopeHandler, EnvelopeQueue } from "@/lib/ingest/queue/port/envelope-queue";
 import type { RetryPolicy } from "@/lib/ingest/queue/port/settle";
@@ -866,31 +865,127 @@ export function killableClient(
   return { client: wrap(client), dead: () => dead, statements: () => statements };
 }
 
-/** The client that the Kafka suites test: `TEST_KAFKA_CLIENT`, `kafkajs` by default, or `confluent`. */
-export function testKafkaClientKind(): KafkaClientKind {
-  const named = process.env.TEST_KAFKA_CLIENT?.trim().toLowerCase() || "kafkajs";
-  if (named !== "kafkajs" && named !== "confluent") {
-    throw new Error(`TEST_KAFKA_CLIENT is kafkajs or confluent, not ${named}`);
-  }
-  return named;
-}
-
 /**
- * The client under test (`client`, for the queue and the writer), and a KafkaJS client (`kafka`) for
- * the suites' own admin, producer and reader, which stay the same whichever client is tested.
+ * The client under test (`client`, for the queue and the writer), and a second one (`kafka`) for the
+ * suites' own admin, producer and reader.
  */
 export async function testKafkaClients(
   brokers: string[],
-): Promise<{ client: KafkaClient; kafka: Kafka }> {
+): Promise<{ client: KafkaClient; kafka: KafkaClient }> {
   // Loaded here, not at the top: a test that imports this file and checks that no Kafka module
   // loads (ingest-writer.test.ts) must not load one through it.
   const { createKafkaClient } = await import("@/lib/ingest/queue/kafka/client");
-  const harness = await createKafkaClient({ brokers, security: "plaintext", client: "kafkajs" });
-  if (harness.kind !== "kafkajs") throw new Error("the harness is KafkaJS");
-  const client = await createKafkaClient({
-    brokers,
-    security: "plaintext",
-    client: testKafkaClientKind(),
+  const connection = { brokers, security: "plaintext" } as const;
+  const kafka = await createKafkaClient(connection);
+  coordinatorReady ??= waitForCoordinator(kafka);
+  await coordinatorReady;
+  return { client: await createKafkaClient(connection), kafka };
+}
+
+let coordinatorReady: Promise<void> | undefined;
+
+/**
+ * Waits until a consumer has joined a group. `fetchOffsets` and `describeGroups` of the client's admin
+ * (1.11.1) end the process with a segmentation fault while a broker that just started still places its
+ * group coordinator. A consumer waits for the coordinator without that fault.
+ */
+async function waitForCoordinator(kafka: KafkaClient): Promise<void> {
+  const topic = `coordinator-${randomUUID()}`;
+  const admin = kafka.admin();
+  await admin.connect();
+  await admin.createTopics({ topics: [{ topic, numPartitions: 1 }] });
+  await admin.disconnect();
+  const consumer = kafka.consumer({ kafkaJS: { groupId: topic, autoCommit: false } });
+  await consumer.connect();
+  try {
+    await consumer.subscribe({ topics: [topic] });
+    await consumer.run({ eachMessage: async () => undefined });
+    const deadline = Date.now() + 60_000;
+    while (consumer.assignment().length === 0) {
+      assert.ok(Date.now() < deadline, "no group coordinator within 60 s");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  } finally {
+    await consumer.disconnect();
+  }
+}
+
+/** One record of a topic, as `readKafkaRecords` gives it. */
+export interface KafkaTestRecord {
+  partition: number;
+  offset: string;
+  key: Buffer | null;
+  value: Buffer | null;
+  headers: Record<string, string>;
+}
+
+/**
+ * The first `count` records of a topic, read from its start by a group of its own. Gives what it has
+ * after `timeoutMs`.
+ */
+export async function readKafkaRecords(
+  kafka: KafkaClient,
+  topic: string,
+  count: number,
+  timeoutMs = 30_000,
+): Promise<KafkaTestRecord[]> {
+  const records: KafkaTestRecord[] = [];
+  const consumer = kafka.consumer({
+    kafkaJS: {
+      groupId: `reader-${randomUUID()}`,
+      fromBeginning: true,
+      maxBytesPerPartition: 8_388_608,
+    },
   });
-  return { client, kafka: harness.kafka };
+  await consumer.connect();
+  try {
+    await consumer.subscribe({ topics: [topic] });
+    await consumer.run({
+      eachMessage: async ({ partition, message }) => {
+        const headers: Record<string, string> = {};
+        for (const [name, value] of Object.entries(message.headers ?? {})) {
+          if (value !== undefined) headers[name] = String(Array.isArray(value) ? value[0] : value);
+        }
+        records.push({
+          partition,
+          offset: message.offset,
+          key: message.key ?? null,
+          value: message.value ?? null,
+          headers,
+        });
+      },
+    });
+    const deadline = Date.now() + timeoutMs;
+    while (records.length < count && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  } finally {
+    await consumer.disconnect();
+  }
+  return records.slice(0, count);
+}
+
+/**
+ * The offsets a group has committed on a topic, summed over its partitions: 0 before its first
+ * commit (the client's admin lists no partition then). A fetch that the client marks retriable, or
+ * that times out, is tried again.
+ */
+export async function committedOffsets(
+  admin: ReturnType<KafkaClient["admin"]>,
+  groupId: string,
+  topic: string,
+): Promise<number> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const [offsets] = await admin.fetchOffsets({ groupId, topics: [topic] });
+      return (offsets?.partitions ?? []).reduce(
+        (sum, { offset }) => sum + Math.max(0, Number(offset)),
+        0,
+      );
+    } catch (error) {
+      const { retriable, message } = error as { retriable?: boolean; message?: string };
+      if (attempt >= 40 || !(retriable || /Timed out/.test(message ?? ""))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
 }
