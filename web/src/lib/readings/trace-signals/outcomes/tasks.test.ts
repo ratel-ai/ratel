@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FUSION_CAUSES, TASK_REASONS } from "@/lib/readings/trace-signals/outcomes/kinds";
+import { type ModelTurn, taskInputs } from "@/lib/readings/trace-signals/outcomes/model-read";
+import type { QuestionTurn } from "@/lib/readings/trace-signals/outcomes/questions";
 import {
   foldCalls,
   TASK_QUESTION,
@@ -371,4 +373,59 @@ test("every silent cause is a task reason of its own name, and a turn that faile
     );
     assert.deepEqual(pick(outcome), ["not_completed", cause, cause]);
   }
+});
+
+test("a session that ends on three searches or more with no call is one task we can't tell; fewer, or work after them, make none", () => {
+  const only = (searches: number, more: Partial<TaskTurn> = {}) =>
+    turn({ request: null, searches, okCalls: 0, ...more });
+  const lost = only(5);
+  const [task, ...others] = segmentTasks([lost]);
+  assert.equal(others.length, 0);
+  assert.deepEqual(task?.turnIds, [lost.turnId]);
+  const outcome = taskOutcome(task!, task!.turns, null);
+  assert.deepEqual([outcome.result, outcome.reason, outcome.tier], ["unknown", null, "t1"]);
+  assert.equal(segmentTasks([only(3)]).length, 1);
+  assert.equal(segmentTasks([only(1)]).length, 0);
+  assert.equal(segmentTasks([only(2)]).length, 0);
+  // The searches led to work: the work is the task.
+  const search = only(5);
+  const work = turn({ request: null });
+  assert.deepEqual(
+    segmentTasks([search, work]).map((one) => one.taskId),
+    [work.turnId],
+  );
+  // A retry that only searched changes nothing about the task before it.
+  const failed = turn({ request: null, okCalls: 0, failedCalls: 1, streaks: 1, result: "failed" });
+  const retry = only(4, { followUp: "retry" });
+  assert.deepEqual(
+    segmentTasks([failed, retry]).map((one) => one.turnIds),
+    [[failed.turnId]],
+  );
+});
+
+test("the task question is not asked about searches that led nowhere", () => {
+  const modelTurn = (searchEvents: string[], calls: ModelTurn["calls"]): ModelTurn => ({
+    turnId: "t1",
+    sessionId: "s1",
+    startedAt: new Date(0),
+    turnKey: null,
+    calls,
+    unmetSearchEvents: [],
+    searchEvents,
+    rule: { failedCalls: 0, unmetSearches: 0, cause: null },
+  });
+  const read: QuestionTurn = {
+    turnId: "t1",
+    request: null,
+    calls: [],
+    reply: null,
+    previous: null,
+    next: null,
+    unmetQueries: [],
+  };
+  const events = ["e1", "e2", "e3", "e4"];
+  const queries = new Map(events.map((id) => [id, "book a room"]));
+  const asked = (turn: ModelTurn) => taskInputs([turn], [read], new Map(), queries, true).length;
+  assert.equal(asked(modelTurn(events, [])), 0);
+  assert.equal(asked(modelTurn(events, [{ tool: "book_room", outcome: "ok", error: null }])), 1);
 });

@@ -1,3 +1,4 @@
+import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
 import type { FollowUp } from "@/lib/readings/trace-signals/outcomes/follow-ups";
 import {
   type FrictionReason,
@@ -27,7 +28,11 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *   - any other turn is its own task: its goal is the agent's own tool search
  *     when the turn has one, else there is none.
  * A turn without the person's words that only searched (`searchedOnly`) is no
- * task: nothing was done in it that could be done or not.
+ * task: nothing was done in it that could be done or not. The exception is a
+ * session that ends on `searchRunMinSearches` searches or more with no call
+ * after them: the agent looked and looked and did nothing. That is a task whose
+ * result is `unknown`: it may have found its answer or given up, and no
+ * labelled case tells which.
  * So the same rule cuts a chat with messages, a trace-only agent behind the
  * search gateway, and a trace-only agent with no searches.
  *
@@ -132,12 +137,18 @@ function continuesByRule(turn: TaskTurn, before: TaskTurn): boolean {
   return (turn.followUp ?? null) !== null && !succeeded(before);
 }
 
+const LOST_AFTER_SEARCHES = resolveProblemThresholds().searchRunMinSearches;
+
+/** Whether a turn that only searched did so often enough to show; one that follows up another task adds nothing to it. */
+const searchesLedNowhere = (turn: TaskTurn): boolean =>
+  (turn.searches ?? 0) >= LOST_AFTER_SEARCHES && (turn.followUp ?? null) === null;
+
 /** A session's turns cut into tasks, in order. */
 export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { turns: TaskTurn[] }> {
   const ordered = [...turns].sort(byStart);
   const out: Array<TaskDraft & { turns: TaskTurn[] }> = [];
-  for (const turn of ordered) {
-    if (searchedOnly(turn)) continue;
+  for (const [i, turn] of ordered.entries()) {
+    if (searchedOnly(turn) && !(i === ordered.length - 1 && searchesLedNowhere(turn))) continue;
     const current = out.at(-1);
     const byRule = current !== undefined && continuesByRule(turn, current.turns.at(-1)!);
     // A message the model read as not a request belongs to the task before it.
