@@ -18,7 +18,7 @@
  * text would change (`String.raw`).
  */
 export const GATEWAY_PROGRAM = String.raw`
-import { createReadStream, createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream, readFileSync } from "node:fs";
 import { Resolver } from "node:dns/promises";
 import http from "node:http";
 import net from "node:net";
@@ -382,7 +382,7 @@ function listens({ host, port }) {
 }
 
 async function serve() {
-  const config = JSON.parse(process.env.RATEL_GATEWAY || "{}");
+  const config = JSON.parse(readFileSync("/ratel/gateway.json", "utf8"));
   const dns = systemDns();
   const connect = (to) => net.connect(to);
   tlsGateway(config.policy, dns, connect, logDecision).listen(443);

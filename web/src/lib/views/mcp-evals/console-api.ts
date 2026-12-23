@@ -44,6 +44,7 @@ export type McpEvalApiDeps = MemberAccessDeps & {
 
 const STATUS: Record<string, number> = {
   not_found: 404,
+  not_admin: 403,
   not_ready: 409,
   invalid: 400,
   name_taken: 409,
@@ -70,7 +71,7 @@ export function handleSaveServerProfile(
     const saved = await saveProfile(
       member.projectId,
       serverId,
-      member.externalId,
+      { id: member.externalId, person: true, admin: member.role === "admin" },
       body.data,
       deps.service(),
     );

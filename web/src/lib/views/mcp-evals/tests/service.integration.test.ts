@@ -36,6 +36,7 @@ import {
   NOW,
   ORGANIZATION_ID,
   OTHER_PROJECT_ID,
+  PERSON,
   PROJECT_ID,
   SHA,
   setup,
@@ -56,7 +57,7 @@ test("a production host is refused until a person permits that one host, and eac
   const { db, deps, serverId } = await setup();
   await addVersion(db, serverId);
   const hosts = ["open.example.com", PROD, "db.prod.example"];
-  assert.ok((await saveProfile(PROJECT_ID, serverId, "ana", { hosts }, deps)).ok);
+  assert.ok((await saveProfile(PROJECT_ID, serverId, PERSON, { hosts }, deps)).ok);
 
   const refused = await planRun(PROJECT_ID, serverId, undefined, deps);
   assert.ok(!refused.ok);
@@ -105,12 +106,12 @@ test("a failed read of the traces or of the DNS opens no host", async () => {
   for (const over of [{ productionHosts: broken }, { resolveHost: broken }]) {
     const { db, deps, serverId } = await setup(over);
     await addVersion(db, serverId);
-    await saveProfile(PROJECT_ID, serverId, "ana", { hosts: ["open.example.com"] }, deps);
+    await saveProfile(PROJECT_ID, serverId, PERSON, { hosts: ["open.example.com"] }, deps);
     const plan = await planRun(PROJECT_ID, serverId, undefined, deps);
     assert.ok(!plan.ok);
     assert.match(plan.message, /opens no host/);
     // A server with no host has no way out, so it needs no answer.
-    await saveProfile(PROJECT_ID, serverId, "ana", { hosts: [] }, deps);
+    await saveProfile(PROJECT_ID, serverId, PERSON, { hosts: [] }, deps);
     assert.ok((await planRun(PROJECT_ID, serverId, undefined, deps)).ok);
   }
 });
@@ -120,7 +121,7 @@ test("a secret of the project never fills a secret of the profile", async () => 
   await addVersion(db, serverId);
   const owner = { projectId: PROJECT_ID, name: "API_TOKEN" };
   await deps.secrets.set(PROJECT_ID, "API_TOKEN", sealSecret(KEY, owner, "production-value"), "u");
-  await saveProfile(PROJECT_ID, serverId, "ana", { secretNames: ["API_TOKEN"] }, deps);
+  await saveProfile(PROJECT_ID, serverId, PERSON, { secretNames: ["API_TOKEN"] }, deps);
   const refused = await planRun(PROJECT_ID, serverId, undefined, deps);
   assert.ok(!refused.ok);
   assert.match(refused.message, /needs API_TOKEN/);
@@ -154,7 +155,7 @@ test("a profile takes no secret as a variable, no wildcard, no IP address and no
     { tokenSecret: "API_TOKEN" },
   ];
   for (const input of bad) {
-    const saved = await saveProfile(PROJECT_ID, serverId, "ana", input, deps);
+    const saved = await saveProfile(PROJECT_ID, serverId, PERSON, input, deps);
     assert.equal(saved.ok, false, JSON.stringify(input));
   }
 });
@@ -182,7 +183,7 @@ test("a server of another project is not found by any function", async () => {
   const other = OTHER_PROJECT_ID;
   const results = [
     await getServer(other, serverId, deps),
-    await saveProfile(other, serverId, "eve", { disposableData: true }, deps),
+    await saveProfile(other, serverId, { ...PERSON, id: "eve" }, { disposableData: true }, deps),
     await permitHost(other, serverId, "eve", { host: PROD, permit: true }, deps),
     await setSecret(other, serverId, "eve", { name: "API_TOKEN", value: "value" }, deps),
     await buildServer(other, serverId, deps),
@@ -342,4 +343,44 @@ test("a build is asked at the commit of the last detection", async () => {
   assert.deepEqual(await deps.store.askedBuilds(PROJECT_ID), [{ serverId, sha: SHA }]);
   assert.equal(await deps.store.takeBuild(PROJECT_ID, serverId, SHA), true);
   assert.equal(await deps.store.takeBuild(PROJECT_ID, serverId, SHA), false);
+});
+
+test("with a secret set, only an admin changes what the container runs and reaches", async () => {
+  const { deps, serverId } = await setup();
+  const key = { id: "key:1", person: false, admin: false };
+  const save = (by: typeof PERSON, input: Record<string, unknown>) =>
+    saveProfile(PROJECT_ID, serverId, by, input, deps);
+  assert.ok((await save(key, { seedCommand: "true", secretNames: ["API_TOKEN"] })).ok);
+  const secret = { name: "API_TOKEN", value: "a-secret-value" };
+  assert.ok((await setSecret(PROJECT_ID, serverId, "admin", secret, deps)).ok);
+  const powers = [
+    { command: ["sh"] },
+    { seedCommand: "printenv | base64; exit 1" },
+    { env: { NODE_OPTIONS: "--require=/tmp/x" } },
+    { hosts: ["evil.example.com"] },
+  ];
+  for (const by of [key, PERSON]) {
+    // The value stays when its name goes, so the name does not open the way.
+    assert.ok((await save(by, { secretNames: [] })).ok);
+    for (const power of powers) {
+      const refused = await save(by, power);
+      assert.ok(!refused.ok && refused.reason === "not_admin", JSON.stringify(power));
+    }
+    assert.ok((await save(by, { secretNames: ["API_TOKEN"], port: 9000 })).ok);
+  }
+  for (const power of powers) assert.ok((await save({ ...PERSON, admin: true }, power)).ok);
+});
+
+test("a change by a key ends a person's word that the data is disposable", async () => {
+  const { deps, serverId } = await setup();
+  const key = { id: "key:1", person: false, admin: false };
+  const save = async (by: typeof PERSON, input: Record<string, unknown>) => {
+    const saved = await saveProfile(PROJECT_ID, serverId, by, input, deps);
+    assert.ok(saved.ok);
+    return saved.profile.disposableData;
+  };
+  assert.equal(await save(PERSON, { disposableData: true }), true);
+  assert.equal(await save(key, { port: 9000 }), true);
+  assert.equal(await save(PERSON, { env: { DB_HOST: "local" } }), true);
+  assert.equal(await save(key, { env: { DB_HOST: "staging" } }), false);
 });

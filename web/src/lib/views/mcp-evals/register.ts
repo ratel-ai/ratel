@@ -27,9 +27,13 @@ export const mcpEvalsRegistration: Registration = {
       phase: "before",
       run: async () => {
         const before = new Date(Date.now() - UNQUEUED_MS);
-        const projects = await createMcpEvalStore(getDb()).projectsWithAskedBuilds(before);
-        for (const projectId of projects) await queueBuild(projectId);
-        return { queuedServerBuilds: projects.length };
+        let queued = 0;
+        for (const id of await createMcpEvalStore(getDb()).projectsWithAskedBuilds(before)) {
+          if (!(await evalsEnabledForProject(id))) continue;
+          await queueBuild(id);
+          queued += 1;
+        }
+        return { queuedServerBuilds: queued };
       },
     },
   ],

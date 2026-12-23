@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, notLike, type SQL, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
+import { storableRow } from "@/lib/platform/storable";
 import { EVAL_TRIAL_PREFIX, type RunStatus, resultOf, type SandboxRun } from "../domain/run";
 import { SERVER_NAMES } from "../domain/server-image";
 import type { VersionStatus } from "../domain/version";
@@ -137,7 +138,8 @@ export function createDrizzleRunStore(db: Db): RunStore {
       const ended =
         outcome.status === "completed"
           ? {
-              response: outcome.response,
+              // Postgres refuses a NUL and half of an emoji.
+              response: storableRow(outcome.response),
               logs: outcome.logs,
               durationMs: outcome.durationMs,
             }

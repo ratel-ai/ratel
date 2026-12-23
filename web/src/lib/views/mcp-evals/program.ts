@@ -6,7 +6,8 @@ import { imageTag } from "../sandboxes/image-build-job";
 import type { RunProgram } from "../sandboxes/runs";
 import { directCallResponse, directCallSchema, toolRefusal } from "./domain/direct-call";
 import type { EvalProfile } from "./domain/profile";
-import { connectServer, type ServerClient, type ServerTool } from "./server/client";
+import { connectServer, type ServerClient, ServerFailure, type ServerTool } from "./server/client";
+import { hiddenForms } from "./server/redaction";
 import { type EgressPolicy, ServerNotReady, withServer } from "./server/server-container";
 
 /**
@@ -53,8 +54,18 @@ export function serverProgram(input: ServerRunInput, work: ServerWork): RunProgr
           vm,
           { runId: id, tag: imageTag(versionId), profile, secrets, egress },
           async (server) => {
-            const client = await connectServer(vm, server, Object.values(secrets));
             startedAt = Date.now();
+            const ended = (code: string, message: string) => {
+              const done: WorkResult = { ok: false, code, message, notRun: false };
+              return { done, durationMs: Date.now() - startedAt };
+            };
+            let client: ServerClient;
+            try {
+              client = await connectServer(vm, server, hiddenForms(Object.values(secrets)));
+            } catch (error) {
+              if (error instanceof ServerFailure) return ended("server_error", error.message);
+              throw error;
+            }
             const signal = AbortSignal.timeout(RUN_TIMEOUT_S * 1000);
             try {
               const done = await withFeatureSpan("mcp_evals", "server_work", () =>
@@ -62,10 +73,11 @@ export function serverProgram(input: ServerRunInput, work: ServerWork): RunProgr
               );
               return { done, durationMs: Date.now() - startedAt };
             } catch (error) {
-              if (!signal.aborted) throw error;
-              const message = `The run did not end in ${RUN_TIMEOUT_S} s.`;
-              const done: WorkResult = { ok: false, code: "timeout", message, notRun: false };
-              return { done, durationMs: Date.now() - startedAt };
+              if (signal.aborted) {
+                return ended("timeout", `The run did not end in ${RUN_TIMEOUT_S} s.`);
+              }
+              if (error instanceof ServerFailure) return ended("server_error", error.message);
+              throw error;
             } finally {
               await client.close().catch(() => undefined);
             }
@@ -89,8 +101,8 @@ export function serverProgram(input: ServerRunInput, work: ServerWork): RunProgr
 
 /** Reads the tools of the server: the check of a build and of a profile. */
 export function readTools(onTools: (tools: ServerTool[]) => Promise<void>): ServerWork {
-  return async (client) => {
-    const tools = await client.tools();
+  return async (client, signal) => {
+    const tools = await client.tools(signal);
     await onTools(tools);
     return { ok: true, response: { output: { tools: tools.map(({ name }) => name) } } };
   };
@@ -107,7 +119,7 @@ export function directCall(
       const message = `The row is not a direct call. Its input is {"tool": "<name>", "arguments": {}}.`;
       return { ok: false, code: "invalid_row", message, notRun: true };
     }
-    const tool = (await client.tools()).find(({ name }) => name === call.data.tool);
+    const tool = (await client.tools(signal)).find(({ name }) => name === call.data.tool);
     if (!tool) {
       const message = `The server has no tool ${call.data.tool}.`;
       return { ok: false, code: "no_tool", message, notRun: false };

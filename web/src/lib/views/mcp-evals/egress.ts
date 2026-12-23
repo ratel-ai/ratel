@@ -62,10 +62,9 @@ export function systemResolve(): ResolveHost {
       return await resolver.resolve4(host);
     } catch (error) {
       const code = (error as { code?: string }).code;
-      // No answer in time is not "no address": the caller stops. The other codes are an answer: the
-      // name has no public address (a name of a private network, for one).
-      if (code === "ETIMEOUT" || code === "ECONNREFUSED") throw error;
-      return [];
+      // Only these are an answer: the name has no address. After any other failure the caller stops.
+      if (code === "ENODATA" || code === "ENOTFOUND" || code === "EBADNAME") return [];
+      throw error;
     }
   };
 }

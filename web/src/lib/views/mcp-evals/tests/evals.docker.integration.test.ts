@@ -35,7 +35,7 @@ import {
   serverEvalSchema,
 } from "../service";
 import { SAMPLE_DOCKERFILE, SAMPLE_SERVER } from "./sample-server";
-import { fieldEquals, KEY, ORGANIZATION_ID, PROJECT_ID, setup } from "./support";
+import { fieldEquals, KEY, ORGANIZATION_ID, PERSON, PROJECT_ID, setup } from "./support";
 
 /**
  * The whole path with nothing replaced but GitHub: the source of a server becomes an image, the
@@ -207,7 +207,7 @@ describe("evals of direct calls, end to end", {
     assert.equal(first.get("found")?.traceId, null);
 
     // The word of a person that the data is disposable lets the tool run: then its check decides.
-    await saveProfile(PROJECT_ID, serverId, "ana", { disposableData: true }, deps);
+    await saveProfile(PROJECT_ID, serverId, PERSON, { disposableData: true }, deps);
     const second = await score();
     assert.equal(second.get("writes")?.result, "fail");
     assert.equal(second.get("found")?.result, "pass");

@@ -74,13 +74,35 @@ export function createMcpEvalStore(db: Db) {
       return (await read(projectId, serverId))[0] ?? null;
     },
 
-    saveProfile: (
+    /**
+     * Changes the profile. `change` gets the stored one under the lock of its row, so two changes at
+     * once cannot put back what the other took away. It gives the new one, or null to leave it.
+     */
+    changeProfile: (
       projectId: string,
       serverId: string,
-      profile: EvalProfile,
+      change: (stored: EvalProfile | null) => EvalProfile | null,
       by: string,
       now: Date,
-    ) => patch(projectId, serverId, { profile, profileBy: by, profileAt: now }),
+    ): Promise<void> =>
+      db.transaction(async (tx) => {
+        await tx.insert(mcpEvalServers).values({ serverId, projectId }).onConflictDoNothing();
+        const ofServer = and(
+          eq(mcpEvalServers.projectId, projectId),
+          eq(mcpEvalServers.serverId, serverId),
+        );
+        const [row] = await tx
+          .select({ profile: mcpEvalServers.profile })
+          .from(mcpEvalServers)
+          .where(ofServer)
+          .for("update");
+        const profile = change(row?.profile ?? null);
+        if (profile === null) return;
+        await tx
+          .update(mcpEvalServers)
+          .set({ profile, profileBy: by, profileAt: now })
+          .where(ofServer);
+      }),
 
     askBuild: (projectId: string, serverId: string, sha: string, now: Date) =>
       patch(projectId, serverId, { buildSha: sha, buildAskedAt: now, buildError: null }),

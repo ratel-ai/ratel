@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { getLogger } from "@/lib/platform/logger";
@@ -75,9 +76,11 @@ export type McpEvalDeps = ProfileSecretsDeps & {
 
 export type Refusal = {
   ok: false;
-  reason: "not_found" | "not_ready" | "invalid" | "name_taken" | "limit_reached";
+  reason: "not_found" | "not_ready" | "invalid" | "name_taken" | "limit_reached" | "not_admin";
   message: string;
 };
+/** Who changes a profile. A key and the project agent are no person, and no admin. */
+export type ProfileActor = { id: string; person: boolean; admin: boolean };
 export type Done<T> = ({ ok: true } & T) | Refusal;
 
 /** What an eval of a server can be here. Agent tasks come with the reference agent. */
@@ -130,6 +133,10 @@ export type ServerEvalView = {
   evals: Array<{ id: string; name: string; kind: McpTargetKind }>;
 };
 
+/** What the container runs and what it can reach. */
+const POWERS = ["command", "seedCommand", "env", "hosts"] as const satisfies ReadonlyArray<
+  keyof EvalProfile
+>;
 const SHOWN_HOSTS = 200;
 const ENDED_VERSIONS: ReadonlySet<VersionStatus> = new Set(["ready", "failed", "retired"]);
 export const CHECK_PREFIX = "mcp_check:";
@@ -244,24 +251,52 @@ export async function getServer(
   };
 }
 
-/** Writes the profile. A field that the caller leaves out keeps its value. */
+/**
+ * Writes the profile. A field that the caller leaves out keeps its value.
+ *
+ * A command can print a secret and send it to an open host. So when the server has a secret with a
+ * value, only an admin changes {@link POWERS}: only an admin sets a secret too. And the word of a
+ * person that the data is disposable is about the data that they saw: it ends when a caller that is
+ * no person changes what the container uses.
+ */
 export async function saveProfile(
   projectId: string,
   serverId: string,
-  by: string,
+  by: ProfileActor,
   input: Record<string, unknown>,
   deps: McpEvalDeps,
-): Promise<Done<{ profile: EvalProfile }>> {
+): Promise<Done<{ profile: EvalProfile; dataWordEnded: boolean }>> {
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
-  const parsed = profileSchema.safeParse({ ...profileOf(found), ...input });
-  if (!parsed.success) {
-    const [issue] = parsed.error.issues;
-    const where = issue?.path.map(String).join(".");
-    return refused("invalid", `${where ? `${where}: ` : ""}${issue?.message ?? "not valid"}`);
-  }
-  await deps.store.saveProfile(projectId, serverId, parsed.data, by, deps.now());
-  return { ok: true, profile: parsed.data };
+  const hasSecret = (await setSecretNames(projectId, serverId, deps)).size > 0;
+  let done: Done<{ profile: EvalProfile; dataWordEnded: boolean }> = notFound();
+  const change = (stored: EvalProfile | null): EvalProfile | null => {
+    const before = profileOf({ ...found, evals: stored && { profile: stored } });
+    const parsed = profileSchema.safeParse({ ...before, ...input });
+    if (!parsed.success) {
+      const [issue] = parsed.error.issues;
+      const where = issue?.path.map(String).join(".");
+      const message = `${where ? `${where}: ` : ""}${issue?.message ?? "not valid"}`;
+      done = refused("invalid", message);
+      return null;
+    }
+    const changed = (field: keyof EvalProfile) =>
+      !isDeepStrictEqual(before[field], parsed.data[field]);
+    if (hasSecret && !by.admin && POWERS.some(changed)) {
+      done = refused(
+        "not_admin",
+        "The server has a secret. Only an organization admin can change its command, seed command, variables and hosts, on the page of the server.",
+      );
+      return null;
+    }
+    const dataWordEnded =
+      before.disposableData && !by.person && [...POWERS, "secretNames" as const].some(changed);
+    const profile = dataWordEnded ? { ...parsed.data, disposableData: false } : parsed.data;
+    done = { ok: true, profile, dataWordEnded };
+    return profile;
+  };
+  await deps.store.changeProfile(projectId, serverId, change, by.id, deps.now());
+  return done;
 }
 
 /** A person permits one host of production, or takes the permission back. `by` is that person. */
@@ -299,7 +334,7 @@ export async function setSecret(
   const saved = await setProfileSecret(owner, input.value, deps);
   if (saved.ok && !profile.secretNames.includes(input.name)) {
     const secretNames = [...profile.secretNames, input.name];
-    return saveProfile(projectId, serverId, by, { secretNames }, deps);
+    return saveProfile(projectId, serverId, admin(by), { secretNames }, deps);
   }
   return saved;
 }
@@ -323,7 +358,7 @@ export async function removeSecret(
     secretNames: secretNames.filter((one) => one !== name),
     tokenSecret: tokenSecret === name ? null : tokenSecret,
   };
-  return saveProfile(projectId, serverId, by, change, deps);
+  return saveProfile(projectId, serverId, admin(by), change, deps);
 }
 
 /** Asks for the image of the server at the commit that the last detection read. */
@@ -516,7 +551,17 @@ function find(projectId: string, serverId: string, deps: Pick<McpEvalDeps, "stor
   return z.uuid().safeParse(serverId).success ? deps.store.get(projectId, serverId) : null;
 }
 
-function profileOf({ server, evals }: EvalServer): EvalProfile {
+/** The caller of a secret change is an admin: the route checked it. */
+function admin(id: string): ProfileActor {
+  return { id, person: true, admin: true };
+}
+
+function profileOf({
+  server,
+  evals,
+}: Pick<EvalServer, "server"> & {
+  evals: Pick<NonNullable<EvalServer["evals"]>, "profile"> | null;
+}): EvalProfile {
   return evals?.profile ? profileSchema.parse(evals.profile) : defaultProfile(server);
 }
 

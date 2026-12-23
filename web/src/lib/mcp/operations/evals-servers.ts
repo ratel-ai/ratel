@@ -57,6 +57,7 @@ const serverIdParam = uuidParam().describe(
 );
 const ERROR_CODES = {
   not_found: "not_found",
+  not_admin: "forbidden",
   not_ready: "conflict",
   invalid: "invalid_params",
   name_taken: "conflict",
@@ -169,13 +170,18 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
               "A person turns on Disposable data on the page of the server, when each tool that writes can run there.",
           });
         }
-        const by = personOf(ctx) ?? requester(ctx.auth);
+        const person = personOf(ctx);
+        const by = {
+          id: person ?? requester(ctx.auth),
+          person: person !== null,
+          admin: isAdmin(ctx),
+        };
         const saved = await saveProfile(ctx.projectId, serverId, by, input, deps.service());
         if (!saved.ok) throw refusal(saved);
         await track(deps, ctx, "feature.mcp_evals.profile_saved", { server_id: serverId });
         return {
           data: { serverId, profile: saved.profile },
-          hint: "Call evals_server_get to see the refused hosts and the secrets with no value.",
+          hint: `${saved.dataWordEnded ? "Tools that write do not run any more: a person must say again that the data is disposable. " : ""}Call evals_server_get to see the refused hosts and the secrets with no value.`,
         };
       },
     }),
@@ -334,6 +340,13 @@ async function requireOn(deps: EvalsServerOperationDeps, projectId: string): Pro
 /** The person of the credential, as the console names them. A key and an agent are no person. */
 function personOf({ auth }: Pick<OperationContext, "auth">): string | null {
   return auth.kind === "oauth" ? auth.externalUserId : null;
+}
+
+function isAdmin({ auth, organizationId }: OperationContext): boolean {
+  return (
+    auth.kind === "oauth" &&
+    auth.memberships.some((one) => one.organizationId === organizationId && one.role === "admin")
+  );
 }
 
 function requirePerson(

@@ -6,11 +6,12 @@ import { envFile } from "../../sandboxes/secret-values";
 import type { VmSession } from "../../sandboxes/vm-session";
 import type { EvalProfile } from "../domain/profile";
 import { GATEWAY_PROGRAM } from "./gateway-program";
+import { hiddenForms } from "./redaction";
 
 /**
  * One MCP server under test, in a container of its own in a VM, for one run. Its network is
- * internal: it has no route out, and its one neighbour is the gateway (`gateway-program.ts`),
- * which passes only the permitted hosts. Ratel talks to the server through the gateway and
+ * internal: it has no route out, the VM has no address on it, and its one neighbour is the gateway
+ * (`gateway-program.ts`), which passes only the permitted hosts. Ratel talks to the server through the gateway and
  * {@link VmSession.exec}: nothing in the VM can call Ratel, and no key of Ratel goes in.
  *
  * The secrets of the profile go in through a secret file that Docker reads when it makes the
@@ -74,7 +75,7 @@ export async function withServer<T>(
 ): Promise<{ result: T; logs: string; cleaned: boolean }> {
   if (!UUID.test(input.runId)) throw new Error("the run id is not a UUID");
   const names = namesOf(input.runId);
-  const hidden = Object.values(input.secrets);
+  const hidden = hiddenForms(Object.values(input.secrets));
   try {
     const server = await start(vm, input, names, hidden);
     const result = await work(server);
@@ -94,6 +95,8 @@ function namesOf(runId: string) {
     server: `mcp-server-${runId}`,
     gateway: `mcp-gateway-${runId}`,
     network: `mcp-net-${runId}`,
+    // Linux permits 15 characters. The first 12 of the id differ for the runs of one VM.
+    bridge: `mcp${runId.replaceAll("-", "").slice(0, 12)}`,
     dir: `/tmp/ratel-mcp-${runId}`,
   };
 }
@@ -104,7 +107,7 @@ async function start(
   names: Names,
   hidden: readonly string[],
 ): Promise<RunningServer> {
-  const { server, gateway, network, dir } = names;
+  const { server, gateway, network, bridge, dir } = names;
   const token = profile.tokenSecret === null ? undefined : secrets[profile.tokenSecret];
   const config = {
     policy: egress,
@@ -118,14 +121,14 @@ async function start(
   };
   const program = Buffer.from(GATEWAY_PROGRAM);
   await vm.writeFile({ path: `${dir}/gateway.mjs`, body: program, size: program.length });
+  // A file, because one line of an env file cannot hold thousands of refused hosts.
+  const settings = Buffer.from(JSON.stringify(config));
+  await vm.writeFile({ path: `${dir}/gateway.json`, body: settings, size: settings.length });
   const write = async (name: string, env: Record<string, string>) => {
     const body = Buffer.from(envFile(env));
     await vm.writeSecretFile({ path: `${dir}/${name}`, body, size: body.length });
   };
-  await write("gateway.env", {
-    RATEL_GATEWAY: JSON.stringify(config),
-    ...(token === undefined ? {} : { RATEL_SERVER_TOKEN: token }),
-  });
+  await write("gateway.env", token === undefined ? {} : { RATEL_SERVER_TOKEN: token });
   await write("server.env", { ...profile.env, ...secrets, PORT: String(profile.port) });
 
   const command = (profile.command ?? []).map(shellQuote).join(" ");
@@ -142,13 +145,16 @@ async function start(
       // A VM from a snapshot answers before Docker has loaded its images (`container-run.ts`).
       `for i in $(seq 1 ${IMAGE_WAIT_S}); do docker image inspect ${tag} ${GATEWAY_IMAGE} >/dev/null 2>&1 && break; sleep 1; done`,
       `chmod 755 ${dir}`,
-      `chmod 644 ${dir}/gateway.mjs`,
+      `chmod 644 ${dir}/gateway.mjs ${dir}/gateway.json`,
       `mkdir ${dir}/io`,
       `mkfifo ${dir}/io/in ${dir}/io/out`,
       `chmod 755 ${dir}/io`,
       `chmod 666 ${dir}/io/in ${dir}/io/out`,
-      `docker network create --internal ${network} >/dev/null`,
-      `docker create --name ${gateway} ${limits} --cap-drop ALL --read-only --user node --memory 256m --pids-limit 64 --sysctl net.ipv4.ip_unprivileged_port_start=0 -p 127.0.0.1::${FRONT_PORT} --env-file ${dir}/gateway.env -v ${dir}/gateway.mjs:/ratel/gateway.mjs:ro -v ${dir}/io:/ratel/io ${GATEWAY_IMAGE} node /ratel/gateway.mjs serve >/dev/null`,
+      `docker network create --internal -o com.docker.network.bridge.name=${bridge} ${network} >/dev/null`,
+      // Docker gives the VM an address on the bridge, also on an internal network: the server could
+      // reach what listens in the VM. It goes, on each Docker version, or the run stops here.
+      `docker run --rm --pull never --network host --cap-drop ALL --cap-add NET_ADMIN ${GATEWAY_IMAGE} sh -c 'ip addr flush dev ${bridge} && [ -z "$(ip -o addr show dev ${bridge})" ]'`,
+      `docker create --name ${gateway} ${limits} --cap-drop ALL --read-only --user node --memory 256m --pids-limit 64 --sysctl net.ipv4.ip_unprivileged_port_start=0 -p 127.0.0.1::${FRONT_PORT} --env-file ${dir}/gateway.env -v ${dir}/gateway.mjs:/ratel/gateway.mjs:ro -v ${dir}/gateway.json:/ratel/gateway.json:ro -v ${dir}/io:/ratel/io ${GATEWAY_IMAGE} node /ratel/gateway.mjs serve >/dev/null`,
       `rm -f ${dir}/gateway.env`,
       `docker network connect ${network} ${gateway}`,
       `docker start ${gateway} >/dev/null`,
@@ -199,7 +205,8 @@ async function seed(vm: VmSession, command: string, names: Names, hidden: readon
     timeoutS: SEED_S + SLACK_S,
   });
   if (ran.exitCode === 0) return;
-  const output = redact(ran.stdout.trim(), hidden);
+  // With a secret in the container, the command could print it in a form that nobody can list.
+  const output = hidden.length > 0 ? "" : ran.stdout.trim();
   throw new ServerNotReady(
     `The seed command of the eval profile failed.${output ? ` It printed: ${output.slice(-500)}` : ""}`,
     await logsOf(vm, names, hidden),
@@ -213,7 +220,7 @@ async function logsOf(vm: VmSession, names: Names, hidden: readonly string[]): P
     command: `docker logs ${names.server} 2>&1 >/dev/null | tail -c ${LOG_BYTES}; echo; docker logs ${names.gateway} 2>&1 | tail -c 8192`,
     timeoutS: SLACK_S,
   });
-  return tailOf(redact(read.stdout.trim(), hidden));
+  return redact(tailOf(read.stdout.trim()), hidden);
 }
 
 async function clean(vm: VmSession, { server, gateway, network, dir }: Names): Promise<boolean> {

@@ -153,11 +153,41 @@ describe("a server container", {
     for (const [way, answer] of Object.entries(result)) assert.match(answer, /^blocked/, way);
   });
 
+  test("the server reaches no service of the VM", async () => {
+    // A service on each address of the VM, as an agent of a provider could be.
+    const service = `docker run -d --rm --name vm-service --network host ${GATEWAY_IMAGE} node -e 'require("net").createServer((s)=>s.end("hi")).listen(7777,"0.0.0.0")'`;
+    assert.equal((await vm.exec({ command: service, timeoutS: 30 })).exitCode, 0);
+    try {
+      const { result } = await using({}, async (client) => {
+        const addresses = await vm.exec({
+          command: "ip -4 -o addr show | awk '{print $4}' | cut -d/ -f1",
+          timeoutS: 30,
+        });
+        // The first address of the network is the one that Docker gives the VM.
+        const route = await vm.exec({
+          command: `docker network ls -q --filter name=mcp-net | xargs docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}} {{.Subnet}}{{end}}'`,
+          timeoutS: 30,
+        });
+        const [gateway = "", subnet = ""] = route.stdout.trim().split(" ");
+        const first = gateway || subnet.replace(/\.0\/\d+$/, ".1");
+        const hosts = [...addresses.stdout.trim().split("\n"), first].filter(
+          (host) => !host.startsWith("127."),
+        );
+        assert.ok(hosts.length >= 2, hosts.join());
+        return Promise.all(hosts.map((host) => text(client, "dial", { host, port: 7777 })));
+      });
+      for (const answer of result) assert.match(answer, /^blocked/);
+    } finally {
+      await vm.exec({ command: "docker rm -f vm-service", timeoutS: 30 });
+    }
+  });
+
   test("a refused host, its alias and a name with a private address stay closed", async () => {
     // `www.github.com` is an alias (CNAME) of `github.com`. `localtest.me` is 127.0.0.1.
     const egress = {
       allow: ["github.com", "www.github.com", "localtest.me"],
-      refused: ["github.com"],
+      // Production can show thousands of hosts.
+      refused: ["github.com", ...Array.from({ length: 5_000 }, (_, n) => `h${n}.prod.invalid`)],
       refusedAddresses: [],
     };
     const { result, logs } = await using({ egress }, async (client) => ({

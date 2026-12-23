@@ -13,7 +13,7 @@ import { serverSandboxName } from "../../sandboxes/domain/server-image";
 import type { RunProgram } from "../../sandboxes/runs";
 import { sandboxVersions } from "../../sandboxes/schema";
 import { createSandboxDb, PROJECT_ID } from "../../sandboxes/tests/support";
-import type { McpEvalDeps } from "../service";
+import type { McpEvalDeps, ProfileActor } from "../service";
 import { createMcpEvalStore } from "../store";
 import { hasTraceRows, traceConsent } from "../trace-consent";
 
@@ -23,6 +23,8 @@ export const KEY = Buffer.alloc(32, 9);
 export const NOW = new Date("2026-12-23T12:00:00Z");
 export const SHA = "a".repeat(40);
 export const SERVER_KEY = "orders-mcp";
+/** A member of the organization who is no admin. */
+export const PERSON: ProfileActor = { id: "ana", person: true, admin: false };
 const REPOSITORY_ID = 4242;
 
 export type Started = {

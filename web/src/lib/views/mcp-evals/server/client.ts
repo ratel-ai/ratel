@@ -1,15 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
-import {
-  CallToolResultSchema,
-  ListToolsResultSchema,
-  McpError,
-} from "@modelcontextprotocol/sdk/types.js";
+import { CallToolResultSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { redactJson, shellQuote } from "../../sandboxes/container-run";
+import { storable } from "@/lib/platform/storable";
+import { shellQuote } from "../../sandboxes/container-run";
 import { redact } from "../../sandboxes/domain/contract";
 import type { VmSession } from "../../sandboxes/vm-session";
+import { redactDeep } from "./redaction";
 import type { RunningServer } from "./server-container";
 
 /**
@@ -37,16 +35,29 @@ export type ToolAnswer = {
 };
 
 export type ServerClient = {
-  tools(): Promise<ServerTool[]>;
+  tools(signal?: AbortSignal): Promise<ServerTool[]>;
   call(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolAnswer>;
   close(): Promise<void>;
 };
+
+/**
+ * The server gave no usable answer: a wrong path, a refused login, a crash. The message is for the
+ * developer, and redacted. It has no cause: the error of the SDK holds the body of the answer.
+ */
+export class ServerFailure extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ServerFailure";
+  }
+}
 
 const CONNECT_MS = 60_000;
 export const CALL_TIMEOUT_MS = 60_000;
 const MAX_TOOLS = 500;
 const MAX_PAGES = 20;
 const MAX_DESCRIPTION_CHARS = 8_000;
+const MAX_TOOLS_CHARS = 1024 * 1024;
+const MAX_ERROR_CHARS = 2_000;
 /** The envelope of an answer of 1 MiB, with room for its escapes. */
 const MAX_ENVELOPE_BYTES = 4 * 1024 * 1024;
 const SLACK_S = 10;
@@ -64,11 +75,32 @@ const envelopeSchema = z.object({
 export async function connectServer(
   vm: VmSession,
   server: RunningServer,
+  /** The texts that no answer may show (`hiddenForms`). */
   hidden: readonly string[],
 ): Promise<ServerClient> {
+  // What Postgres cannot keep goes first: a NUL inside a secret would hide it from the redaction.
+  const clean = (text: string) => redact(storable(text), hidden);
+  let vmError: unknown;
+  const fetchInVm = vmFetch(
+    {
+      exec: (input) =>
+        vm.exec(input).catch((error: unknown) => {
+          vmError = error;
+          throw error;
+        }),
+    },
+    server.port,
+  );
+  /** A failure of the VM goes on as it is. Any other one is of the server. */
+  const messageOf = (error: unknown, signal?: AbortSignal): string => {
+    if (vmError !== undefined) throw vmError;
+    signal?.throwIfAborted();
+    const message = error instanceof Error ? error.message : "The server did not answer.";
+    return storable(clean(message).slice(0, MAX_ERROR_CHARS));
+  };
   const client = new Client({ name: "ratel-evals", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL("http://server.invalid/mcp"), {
-    fetch: vmFetch(vm, server.port),
+    fetch: fetchInVm,
     reconnectionOptions: {
       maxRetries: 0,
       initialReconnectionDelay: 1_000,
@@ -76,29 +108,47 @@ export async function connectServer(
       reconnectionDelayGrowFactor: 1,
     },
   });
-  await client.connect(transport, { timeout: CONNECT_MS });
+  try {
+    await client.connect(transport, { timeout: CONNECT_MS });
+  } catch (error) {
+    throw new ServerFailure(`The server did not accept the connection. ${messageOf(error)}`);
+  }
   return {
-    async tools() {
-      const found: ServerTool[] = [];
+    async tools(signal) {
+      const found = new Map<string, ServerTool>();
+      let chars = 0;
       let cursor: string | undefined;
-      for (let page = 0; page < MAX_PAGES && found.length < MAX_TOOLS; page++) {
-        const answer = await client.request(
-          { method: "tools/list", params: cursor === undefined ? {} : { cursor } },
-          ListToolsResultSchema,
-          { timeout: CONNECT_MS },
-        );
-        for (const { name, description, inputSchema, annotations } of answer.tools) {
-          found.push({
-            name,
-            description: redact(description ?? "", hidden).slice(0, MAX_DESCRIPTION_CHARS),
-            inputSchema: redactJson(inputSchema, hidden) as Record<string, unknown>,
-            readOnly: annotations?.readOnlyHint === true,
+      for (let page = 0; page < MAX_PAGES && found.size < MAX_TOOLS; page++) {
+        const answer = await client
+          .request(
+            { method: "tools/list", params: cursor === undefined ? {} : { cursor } },
+            ListToolsResultSchema,
+            { timeout: CONNECT_MS, ...(signal ? { signal } : {}) },
+          )
+          .catch((error: unknown) => {
+            throw new ServerFailure(
+              `The server did not list its tools. ${messageOf(error, signal)}`,
+            );
           });
+        for (const { name, description, inputSchema, annotations } of answer.tools) {
+          const tool = {
+            name: clean(name),
+            description: storable(clean(description ?? "").slice(0, MAX_DESCRIPTION_CHARS)),
+            inputSchema: redactDeep(inputSchema, hidden) as Record<string, unknown>,
+            readOnly: annotations?.readOnlyHint === true,
+          };
+          chars += JSON.stringify(tool).length;
+          if (chars > MAX_TOOLS_CHARS) {
+            throw new ServerFailure("The tools of the server have more than 1 MiB of text.");
+          }
+          // One name is one tool: it is read-only when each entry with the name says so.
+          const same = found.get(tool.name);
+          found.set(tool.name, same ? { ...same, readOnly: same.readOnly && tool.readOnly } : tool);
         }
         cursor = answer.nextCursor;
         if (cursor === undefined) break;
       }
-      return found.slice(0, MAX_TOOLS);
+      return [...found.values()].slice(0, MAX_TOOLS);
     },
     async call(name, args, signal) {
       try {
@@ -112,15 +162,13 @@ export async function connectServer(
           .join("\n");
         return {
           isError: answer.isError === true,
-          text: redact(text, hidden),
-          structured: redactJson(answer.structuredContent ?? null, hidden),
+          text: clean(text),
+          structured: redactDeep(answer.structuredContent ?? null, hidden),
           error: null,
         };
       } catch (error) {
-        if (signal?.aborted) throw error;
-        // An error of the server is a result of the call. Another one is a failure of the run.
-        if (!(error instanceof McpError)) throw error;
-        return { isError: true, text: "", structured: null, error: redact(error.message, hidden) };
+        // An error of the server is a result of the call, also one of HTTP.
+        return { isError: true, text: "", structured: null, error: messageOf(error, signal) };
       }
     },
     close: () => client.close(),
