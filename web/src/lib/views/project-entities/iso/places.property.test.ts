@@ -10,6 +10,7 @@ import { planOf } from "./plan";
 import { axesAt, onScreen } from "./project";
 import { BLOCK, PLATE } from "./sizes";
 import { randomGraph, shuffled, widthsOf } from "./test-support";
+import { screenOf } from "./turn";
 
 /** The last one has a full block next to a full block in its row. */
 const SEEDS = [...Array.from({ length: 150 }, (_, at) => at + 1), 698];
@@ -188,6 +189,23 @@ test("when the map fits, no control lies on a block or on a name", () => {
     }
   }
   assert.ok(fitted > 10, `${fitted} views fit`);
+});
+
+test("in the smallest widget, a system is in the free part", () => {
+  const [width, height, free] = [366, 134, 66];
+  const controls = [{ x: 0, y: 0, w: width, h: free }];
+  for (const seed of SEEDS) {
+    const { map, plan, words } = drawn(seed);
+    if (map.systems.length === 0) continue;
+    const { side, above } = layoutOf(map, plan, { width, height, controls, words });
+    for (const view of [side, above]) {
+      const seen = map.systems.some(({ id }) => {
+        const { x, y } = screenOf(view, id)!;
+        return x > 0 && x < width && y > free && y < height;
+      });
+      assert.ok(seen, `seed ${seed}`);
+    }
+  }
 });
 
 /** The names, and the flat top of each block, in px of the widget. */

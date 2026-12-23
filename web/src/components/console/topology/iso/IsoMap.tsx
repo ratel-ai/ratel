@@ -55,7 +55,14 @@ export function IsoMap({
         ))}
       </ul>
       <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-xs text-fg-subtle">
-        <span className="min-w-0 flex-1 basis-64">{caption(graph)}</span>
+        <p className="min-w-0 flex-1 basis-64">
+          {/* A narrow widget has no room for it, and a phone has no wheel. */}
+          <span className="@max-md:hidden">
+            One plate per GitHub repository. Point at a system to see its path; drag to move, Ctrl
+            or ⌘ and the wheel to zoom.{" "}
+          </span>
+          {omittedText(graph.omitted)}
+        </p>
         {linked && has("agent") ? (
           <SeeAll href={agentsHref(projectId, { range })}>See all agents</SeeAll>
         ) : null}
@@ -112,13 +119,6 @@ function edgeText(edge: Topology["edges"][number], from: string, to: string): st
   if (edge.kind === "handoff")
     return `${from} hands work to ${to}: ${plural(edge.count, "handoff")}`;
   return `${from} calls ${to}: ${plural(edge.count, "call")}, ${plural(edge.errors ?? 0, "error")}`;
-}
-
-function caption(graph: Topology): string {
-  const lead =
-    "One plate per GitHub repository. Point at a system to see its path; drag to move, Ctrl or ⌘ and the wheel to zoom.";
-  const more = omittedText(graph.omitted);
-  return more ? `${lead} ${more}` : lead;
 }
 
 function omittedText({ agents, servers, providers, clients, atLeast }: Topology["omitted"]) {

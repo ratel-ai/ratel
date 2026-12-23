@@ -214,7 +214,8 @@ function busiestPlace({ parts, places, axes, rowsOf, box }: Arranged, widget: Wi
       const [top, bottom] = [Math.min(name.y, y - half), Math.max(name.y + name.h, y + half)];
       const place = places[at]!;
       const own = { x: left + place.x, y: top + place.y, w: right - left, h: bottom - top };
-      return { ...own, weight: weigh(block.id) };
+      const middle = { x: x + place.x, y: y + place.y };
+      return { ...own, middle, weight: weigh(block.id) };
     }),
   );
   const [left, right] = reachOf(box.x, box.w, width);
@@ -232,7 +233,16 @@ function busiestPlace({ parts, places, axes, rowsOf, box }: Arranged, widget: Wi
       }
       if (seen > most) [best, most] = [{ x: Math.round(x), y: Math.round(y) }, seen];
     }
-  return best;
+  if (most > 0 || systems.length === 0) return best;
+  // A very small widget shows no system with all its words: the busiest one stands in the middle
+  // of what the controls leave free.
+  const busiest = systems.reduce((one, other) => (other.weight > one.weight ? other : one));
+  const above = controls.filter(({ y, h }) => y + h / 2 < height / 2);
+  const free = Math.max(0, ...above.map(({ y, h }) => y + h));
+  return {
+    x: Math.round(width / 2 - busiest.middle.x),
+    y: Math.round((free + height) / 2 - busiest.middle.y),
+  };
 }
 
 /** The places of the map along one axis: the middle when it fits there, else from its end to its start. */
