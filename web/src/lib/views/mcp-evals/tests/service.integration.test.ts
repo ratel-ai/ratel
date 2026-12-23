@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { sealSecret } from "@/lib/platform/sealed-secrets";
+import { createDrizzleEvalStore } from "../../evals/adapters/drizzle-eval-store";
 import { createDrizzleRunStore } from "../../sandboxes/adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "../../sandboxes/adapters/drizzle-sandbox-index";
 import { createDrizzleVersionStore } from "../../sandboxes/adapters/drizzle-version-store";
@@ -22,6 +23,7 @@ import {
 import {
   addServer,
   addVersion,
+  fieldEquals,
   KEY,
   NOW,
   ORGANIZATION_ID,
@@ -33,12 +35,14 @@ import {
 
 const PROD = "api.prod.example";
 const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
-const EVAL = serverEvalSchema.parse({
-  kind: "mcp_call",
-  name: "Orders",
-  rows: [{ name: "late order", input: { tool: "get_order", arguments: { id: "A200" } } }],
-  checks: [{ path: "output.structured.status", op: "eq", value: "late" }],
-});
+const EVAL = {
+  ...serverEvalSchema.parse({
+    kind: "mcp_call",
+    name: "Orders",
+    rows: [{ name: "late order", input: { tool: "get_order", arguments: { id: "A200" } } }],
+  }),
+  scorers: [fieldEquals("structured.status", "late")],
+};
 
 test("a production host is refused until a person permits that one host, and each run reads it again", async () => {
   const { db, deps, serverId } = await setup();
@@ -229,14 +233,45 @@ test("an eval of direct calls runs on the version of its server, with no trace",
   assert.deepEqual(started[0]?.program.network, { inbound: "closed", outbound: { mode: "deny" } });
 });
 
-test("an eval needs a check and rows that are direct calls", async () => {
+test("an edit of the eval of a server gives it no sandbox, no params and no matrix", async () => {
+  const { db, deps, serverId } = await setup();
+  const made = await createServerEval(PROJECT_ID, serverId, "ana", EVAL, deps);
+  assert.ok(made.ok);
+  const evals = createDrizzleEvalStore(db);
+  const before = (await evals.get(PROJECT_ID, made.evalId))?.versions[0];
+  assert.ok(before);
+  const content = {
+    ...before,
+    sandboxName: "agent",
+    params: { model: "x" },
+    matrix: { model: ["x", "y"] },
+    trials: 3,
+  };
+  const change = { name: "Orders 2", taskId: null, content };
+  const by = { userId: "ana", now: NOW };
+  const saved = await evals.update(PROJECT_ID, made.evalId, change, before.id, by);
+  assert.ok(typeof saved === "object");
+  const { target, sandboxName, params, matrix, trials } = saved.versions[0] ?? before;
+  assert.deepEqual(
+    { target, sandboxName, params, matrix, trials },
+    {
+      target: { kind: "mcp_call", serverId },
+      sandboxName: null,
+      params: {},
+      matrix: {},
+      trials: 3,
+    },
+  );
+});
+
+test("an eval needs a gating scorer and rows that are direct calls", async () => {
   const { deps, serverId } = await setup();
   const wrongRow = {
     ...EVAL,
     rows: [{ name: "r", input: { message: "hi" }, expectedOutput: null }],
   };
-  const noCheck = { ...EVAL, checks: [] };
-  for (const input of [wrongRow, noCheck]) {
+  const noScorer = { ...EVAL, scorers: [] };
+  for (const input of [wrongRow, noScorer]) {
     const made = await createServerEval(PROJECT_ID, serverId, "ana", input, deps);
     assert.ok(!made.ok && made.reason === "invalid");
   }

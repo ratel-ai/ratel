@@ -168,6 +168,11 @@ export const SERVER_EVENT_NAMES = [
   "feature.repositories.ci_key_provisioned",
   "feature.repositories.setup_pr_opened",
   "feature.repositories.setup_completed",
+  "feature.mcp_evals.profile_saved",
+  "feature.mcp_evals.host_permission_changed",
+  "feature.mcp_evals.build_asked",
+  "feature.mcp_evals.check_started",
+  "feature.mcp_evals.eval_created",
   "dashboard_changed",
 ] as const;
 

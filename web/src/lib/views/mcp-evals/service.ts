@@ -1,7 +1,13 @@
 import { z } from "zod";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { getLogger } from "@/lib/platform/logger";
-import { type EvalDefinition, type EvalScorer, scorerRefSchema } from "../evals/domain/eval";
+import {
+  type EvalDefinition,
+  type EvalScorer,
+  evalScorersSchema,
+  MAX_EVAL_NAME_CHARS,
+  MAX_EVAL_TRIALS,
+} from "../evals/domain/eval";
 import type { McpTargetKind } from "../evals/domain/target";
 import type { DatasetStore, NewRow } from "../evals/ports/dataset-store";
 import type { EvalStore } from "../evals/ports/eval-store";
@@ -12,7 +18,7 @@ import type {
   StartRunResult,
 } from "../sandboxes";
 import { serverSandboxName } from "../sandboxes/domain/server-image";
-import type { SandboxVersion } from "../sandboxes/domain/version";
+import type { SandboxVersion, VersionStatus } from "../sandboxes/domain/version";
 import type { VersionStore } from "../sandboxes/ports/version-store";
 import type { RunProgram } from "../sandboxes/runs";
 import { directCallSchema } from "./domain/direct-call";
@@ -61,10 +67,6 @@ export type McpEvalDeps = ProfileSecretsDeps & {
   queueBuild(projectId: string): Promise<void>;
   evals: Pick<EvalStore, "create" | "list">;
   datasets: Pick<DatasetStore, "addRows">;
-  resolveScorers(
-    projectId: string,
-    scorers: ServerEvalInput["scorers"],
-  ): Promise<{ ok: true; scorers: EvalScorer[] } | { ok: false; message: string }>;
   now(): Date;
 };
 
@@ -93,7 +95,7 @@ export type ServerEvalView = {
     state: HostState["state"];
     permit: { by: string; at: string } | null;
   }>;
-  /** Whether Ratel knows the production traces of the server. With no link it knows no host. */
+  /** False: no link to a server of the traces, so the hosts of each trace of the project count. */
   linked: boolean;
   /** Null when the traces could not be read: then no eval with an open host starts. */
   productionHosts: string[] | null;
@@ -102,6 +104,8 @@ export type ServerEvalView = {
   image: {
     /** A build that waits for its source. */
     waiting: boolean;
+    /** The build waits or runs. */
+    building: boolean;
     /** Why the last build made no version. */
     error: string | null;
     newest: {
@@ -124,21 +128,14 @@ export type ServerEvalView = {
 };
 
 const SHOWN_HOSTS = 200;
+const ENDED_VERSIONS: ReadonlySet<VersionStatus> = new Set(["ready", "failed", "retired"]);
 export const CHECK_PREFIX = "mcp_check:";
 const logger = getLogger("mcp-evals/service");
 
-/** The scorers of a new eval: references of the scorer library, as for each eval. */
-const scorerSchema = z.object({
-  id: z.string().min(1).max(100),
-  name: z.string().trim().min(1).max(100),
-  gating: z.boolean().default(true),
-  ref: scorerRefSchema,
-});
-
 export const serverEvalSchema = z.object({
   kind: z.enum(EVAL_KINDS),
-  name: z.string().trim().min(1, "give the eval a name").max(100),
-  trials: z.number().int().min(1).max(20).default(1),
+  name: z.string().trim().min(1, "give the eval a name").max(MAX_EVAL_NAME_CHARS),
+  trials: z.number().int().min(1).max(MAX_EVAL_TRIALS).default(1),
   rows: z
     .array(
       z.object({
@@ -149,18 +146,6 @@ export const serverEvalSchema = z.object({
     )
     .min(1)
     .max(200),
-  scorers: z.array(scorerSchema).max(50).default([]),
-  /** Checks on the answer of a direct call. */
-  checks: z
-    .array(
-      z.object({
-        path: z.string().min(1).max(500),
-        op: z.enum(["eq", "ne", "contains", "exists", "gt", "gte", "lt", "lte"]),
-        value: z.union([z.string().min(1).max(2_000), z.number(), z.boolean()]).optional(),
-      }),
-    )
-    .max(20)
-    .default([]),
 });
 export type ServerEvalInput = z.output<typeof serverEvalSchema>;
 
@@ -234,6 +219,9 @@ export async function getServer(
       secrets: profile.secretNames.map((name) => ({ name, set: secretNames.has(name) })),
       image: {
         waiting: Boolean(found.evals?.buildSha),
+        building:
+          Boolean(found.evals?.buildSha) ||
+          (newest !== undefined && !ENDED_VERSIONS.has(newest.status)),
         error: found.evals?.buildError ?? null,
         newest: newest
           ? {
@@ -293,6 +281,7 @@ export async function permitHost(
   return { ok: true, host: host.data };
 }
 
+/** Sets the value of a secret, and puts its name on the profile. */
 export async function setSecret(
   projectId: string,
   serverId: string,
@@ -300,19 +289,38 @@ export async function setSecret(
   input: { name: string; value: string },
   deps: McpEvalDeps,
 ): Promise<SetSecretResult | Refusal> {
-  if (!(await find(projectId, serverId, deps))) return notFound();
-  return setProfileSecret({ projectId, serverId, name: input.name, by }, input.value, deps);
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const profile = profileOf(found);
+  const owner = { projectId, serverId, name: input.name, by };
+  const saved = await setProfileSecret(owner, input.value, deps);
+  if (saved.ok && !profile.secretNames.includes(input.name)) {
+    const secretNames = [...profile.secretNames, input.name];
+    return saveProfile(projectId, serverId, by, { secretNames }, deps);
+  }
+  return saved;
 }
 
+/** Removes the value, and takes the name off the profile. */
 export async function removeSecret(
   projectId: string,
   serverId: string,
+  by: string,
   name: string,
   deps: McpEvalDeps,
 ): Promise<Done<object>> {
-  if (!(await find(projectId, serverId, deps))) return notFound();
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const { secretNames, tokenSecret } = profileOf(found);
   const removed = await deps.secrets.remove(projectId, name, serverSandboxName(serverId));
-  return removed ? { ok: true } : refused("not_found", "The profile has no such secret.");
+  if (!secretNames.includes(name)) {
+    return removed ? { ok: true } : refused("not_found", "The profile has no such secret.");
+  }
+  const change = {
+    secretNames: secretNames.filter((one) => one !== name),
+    tokenSecret: tokenSecret === name ? null : tokenSecret,
+  };
+  return saveProfile(projectId, serverId, by, change, deps);
 }
 
 /** Asks for the image of the server at the commit that the last detection read. */
@@ -352,12 +360,15 @@ export async function checkServer(
   return { ok: true, runId: started.run.id };
 }
 
-/** Makes an eval of the server with its own dataset and its rows. */
+/**
+ * Makes an eval of the server with its own dataset and its rows. The scorers are those of each
+ * eval: the caller resolved them from the library.
+ */
 export async function createServerEval(
   projectId: string,
   serverId: string,
   by: string,
-  input: ServerEvalInput,
+  { scorers, ...input }: ServerEvalInput & { scorers: readonly EvalScorer[] },
   deps: McpEvalDeps,
 ): Promise<Done<{ evalId: string }>> {
   const found = await find(projectId, serverId, deps);
@@ -366,11 +377,12 @@ export async function createServerEval(
     const problem = rowProblem(input.kind, row.input);
     if (problem) return refused("invalid", `${row.name}: ${problem}`);
   }
-  const library = await deps.resolveScorers(projectId, input.scorers);
-  if (!library.ok) return refused("invalid", library.message);
-  const scorers = [...library.scorers, ...checkScorers(input.checks)];
-  if (!scorers.some(({ gating }) => gating)) {
-    return refused("invalid", "Give the eval at least one check or gating scorer.");
+  const checked = evalScorersSchema.safeParse(scorers);
+  if (!checked.success) {
+    return refused("invalid", checked.error.issues[0]?.message ?? "The scorers are not valid.");
+  }
+  if (!checked.data.some(({ gating }) => gating)) {
+    return refused("invalid", "Give the eval at least one gating scorer.");
   }
   const made = await deps.evals.create({
     projectId,
@@ -384,7 +396,7 @@ export async function createServerEval(
       matrix: {},
       params: {},
       trials: input.trials,
-      scorers,
+      scorers: checked.data,
     },
     createdBy: by,
   });
@@ -540,16 +552,6 @@ function evalsOfServer(all: readonly EvalDefinition[], serverId: string): Server
     if (!target || target.kind === "sandbox" || target.serverId !== serverId) return [];
     return [{ id, name, kind: target.kind }];
   });
-}
-
-/** The checks of the form as gating scorers of the eval. */
-function checkScorers(checks: ServerEvalInput["checks"]): EvalScorer[] {
-  return checks.map(({ path, op, value }, index) => ({
-    id: `check-${index + 1}`,
-    name: `${path} ${op}${value === undefined ? "" : ` ${value}`}`.slice(0, 100),
-    gating: true,
-    definition: { kind: "check", config: { path, op, ...(value === undefined ? {} : { value }) } },
-  }));
 }
 
 function rowOf({ name, input, expectedOutput }: ServerEvalInput["rows"][number]): NewRow {

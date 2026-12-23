@@ -6,7 +6,8 @@ import { hostOf } from "./domain/hosts";
 /**
  * The hosts that the production traces of an MCP server show: each host that a span of the server,
  * or a span of a trace with the server, names. All of them count, also the ones that another
- * service of the trace called: a person permits a host that is safe.
+ * service of the trace called: a person permits a host that is safe. Ratel does not know which
+ * traces are of a server with no link, so for that server each trace of the project counts.
  */
 export type ProductionHosts = ReadonlySet<string>;
 
@@ -42,9 +43,15 @@ export class TooManyHosts extends Error {
 export async function chProductionHosts(
   client: ClickHouseClient,
   projectId: string,
-  serverKey: string,
+  serverKey: string | null,
   since: Date,
 ): Promise<ProductionHosts> {
+  const ofServer =
+    serverKey === null
+      ? ch``
+      : ch`AND (service_name = ${serverKey}
+          OR trace_id IN (SELECT trace_id FROM spans
+            WHERE project_id = ${projectId} AND started_at >= ${since} AND mcp_server = ${serverKey}))`;
   // The host part of a URL only: a path or a query can hold text of a person.
   const rows = await chRows<{ value: string }>(
     client,
@@ -53,22 +60,19 @@ export async function chProductionHosts(
           '^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^/?#@]*@)?([^/?#]+)') AS value
       FROM spans FINAL
       WHERE project_id = ${projectId} AND started_at >= ${since}
-        AND (service_name = ${serverKey}
-          OR trace_id IN (SELECT trace_id FROM spans
-            WHERE project_id = ${projectId} AND started_at >= ${since} AND mcp_server = ${serverKey}))
+        ${ofServer}
       LIMIT ${raw(String(MAX_VALUES + 1))}`,
   );
   if (rows.length > MAX_VALUES) throw new TooManyHosts();
   return new Set(rows.flatMap(({ value }) => hostOf(value) ?? []));
 }
 
-/** The hosts of the production traces of a server key, in the last {@link HOST_WINDOW_DAYS} days. */
+/** The hosts of the production traces of a server, in the last {@link HOST_WINDOW_DAYS} days. */
 export async function productionHosts(
   projectId: string,
   serverKey: string | null,
   now: Date,
 ): Promise<ProductionHosts> {
-  if (serverKey === null) return new Set();
   const since = new Date(now.getTime() - HOST_WINDOW_DAYS * 24 * 60 * 60_000);
   return chProductionHosts(await telemetryReadClient(), projectId, serverKey, since);
 }

@@ -35,7 +35,7 @@ import {
   serverEvalSchema,
 } from "../service";
 import { SAMPLE_DOCKERFILE, SAMPLE_SERVER } from "./sample-server";
-import { KEY, ORGANIZATION_ID, PROJECT_ID, setup } from "./support";
+import { fieldEquals, KEY, ORGANIZATION_ID, PROJECT_ID, setup } from "./support";
 
 /**
  * The whole path with nothing replaced but GitHub: the source of a server becomes an image, the
@@ -150,20 +150,19 @@ describe("evals of direct calls, end to end", {
       PROJECT_ID,
       serverId,
       "ana",
-      serverEvalSchema.parse({
-        kind: "mcp_call",
-        name: "Orders",
-        rows: [
-          row("found", "get_order", { id: "A200" }),
-          row("not found", "get_order", { id: "Z" }),
-          row("writes", "refund_order", { id: "A100" }),
-          row("no such tool", "nope", {}),
-        ],
-        checks: [
-          { path: "output.isError", op: "eq", value: false },
-          { path: "output.structured.status", op: "eq", value: "late" },
-        ],
-      }),
+      {
+        ...serverEvalSchema.parse({
+          kind: "mcp_call",
+          name: "Orders",
+          rows: [
+            row("found", "get_order", { id: "A200" }),
+            row("not found", "get_order", { id: "Z" }),
+            row("writes", "refund_order", { id: "A100" }),
+            row("no such tool", "nope", {}),
+          ],
+        }),
+        scorers: [fieldEquals("isError", "false"), fieldEquals("structured.status", "late")],
+      },
       deps,
     );
     assert.ok(made.ok);

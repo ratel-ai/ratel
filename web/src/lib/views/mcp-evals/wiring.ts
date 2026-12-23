@@ -5,7 +5,6 @@ import { getDb } from "@/lib/platform/db/client";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { sealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import { usageLimits } from "@/lib/platform/usage-limits";
-import { withDefinitions } from "../evals/actions";
 import { createDrizzleDatasetStore } from "../evals/adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "../evals/adapters/drizzle-eval-store";
 import { configuredGitHubApp } from "../repositories/github/app";
@@ -16,7 +15,6 @@ import { createDrizzleVersionStore } from "../sandboxes/adapters/drizzle-version
 import { sandboxProviderKind } from "../sandboxes/adapters/provider-from-env";
 import { runDeps } from "../sandboxes/run-deps";
 import { getRun, startRun } from "../sandboxes/runs";
-import { listScorers } from "../scorers/store";
 import type { ServerBuildDeps } from "./build";
 import { systemResolve } from "./egress";
 import { productionHosts } from "./production-hosts";
@@ -40,10 +38,6 @@ export function mcpEvalDeps(): McpEvalDeps {
     queueBuild,
     evals: createDrizzleEvalStore(db),
     datasets: createDrizzleDatasetStore(db),
-    resolveScorers: (projectId, scorers) =>
-      withDefinitions(projectId, scorers, {
-        library: { projectScorers: (id) => listScorers(id, db) },
-      }),
     now: () => new Date(),
   };
 }

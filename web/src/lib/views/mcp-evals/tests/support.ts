@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { createDrizzleDatasetStore } from "../../evals/adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "../../evals/adapters/drizzle-eval-store";
+import type { EvalScorer } from "../../evals/domain/eval";
+import { buildPredefined } from "../../evals/domain/predefined-scorers";
 import { codeMcpServerLinks, codeMcpServers } from "../../repositories/code-mcp-servers/schema";
 import { projectRepositories } from "../../repositories/schema";
 import type { SandboxRun } from "../../sandboxes";
@@ -51,7 +53,6 @@ export async function setup(over: Partial<McpEvalDeps> = {}) {
     queueBuild: async () => undefined,
     evals: createDrizzleEvalStore(db),
     datasets: createDrizzleDatasetStore(db),
-    resolveScorers: async () => ({ ok: true, scorers: [] }),
     now: () => NOW,
     ...over,
   };
@@ -121,5 +122,19 @@ function repositoryRow(): typeof projectRepositories.$inferInsert {
     fullName: "acme/orders",
     defaultBranch: "main",
     linkedBy: "ana",
+  };
+}
+
+/** The scorer "Output field equals a value" of the library. */
+export function fieldEquals(field: string, value: string): EvalScorer {
+  const settings = { field, value };
+  const built = buildPredefined("output_field_equals", settings);
+  if (!built.ok) throw new Error(built.message);
+  return {
+    id: field,
+    name: field,
+    gating: true,
+    definition: built.definition,
+    ref: { source: "predefined", key: "output_field_equals", settings },
   };
 }
