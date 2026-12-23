@@ -1,4 +1,3 @@
-import type Anthropic from "@anthropic-ai/sdk";
 import { getLogger } from "@/lib/platform/logger";
 import { budgetCostFor } from "@/lib/readings/models/prices";
 import type { RunResponse } from "../../sandboxes/domain/contract";
@@ -6,7 +5,15 @@ import { toolCallOf } from "../domain/direct-call";
 import type { WorkResult } from "../program";
 import type { ServerTool, ToolAnswer } from "../server/client";
 import type { AgentBudget } from "./budget";
-import { type AgentModel, type AgentRequest, canRetry, notCharged } from "./claude";
+import {
+  type AgentAnswer,
+  type AgentModel,
+  type AgentRequest,
+  type AgentTool,
+  type AgentToolResult,
+  canRetry,
+  notCharged,
+} from "./claude";
 import { conversationOf, hasRequest } from "./conversation";
 import type { AgentTask, ReferenceAgent } from "./port";
 
@@ -46,7 +53,7 @@ const API_NAME = /^[A-Za-z0-9_-]{1,128}$/;
 const logger = getLogger("mcp-evals/agent");
 
 type Usage = Required<NonNullable<RunResponse["usage"]>>;
-type Asked = { ok: true; message: Anthropic.Message } | Extract<WorkResult, { ok: false }>;
+type Asked = { ok: true; message: AgentAnswer } | Extract<WorkResult, { ok: false }>;
 
 export function referenceAgent(deps: ReferenceAgentDeps): ReferenceAgent {
   return {
@@ -92,7 +99,7 @@ export function referenceAgent(deps: ReferenceAgentDeps): ReferenceAgent {
         }
         // The whole answer goes back unchanged: its thinking blocks belong to this conversation.
         messages.push({ role: "assistant", content });
-        const results: Anthropic.ToolResultBlockParam[] = [];
+        const results: AgentToolResult[] = [];
         for (const { id, name, input } of calls) {
           if (toolCalls.length >= MAX_CALLS) {
             return failed("too_many_calls", `The agent made more than ${MAX_CALLS} tool calls.`);
@@ -202,7 +209,7 @@ function apiNames(tools: readonly ServerTool[]): Map<ServerTool, string> {
  * The API takes an object at the root of a schema, and no union there. So the properties of each
  * branch become properties of the object, and the server itself checks how they go together.
  */
-function toolParam({ description, inputSchema }: ServerTool, name: string): Anthropic.Tool {
+function toolParam({ description, inputSchema }: ServerTool, name: string): AgentTool {
   const { oneOf, anyOf, allOf, ...schema } = inputSchema;
   const branches = [oneOf, anyOf, allOf].flatMap((one) => (Array.isArray(one) ? one : []));
   const properties = Object.assign(
@@ -221,7 +228,7 @@ function shortened(answer: ToolAnswer, chars: number): ToolAnswer {
   return { ...answer, text: answer.text.slice(0, chars / 2), structured: fits ? structured : null };
 }
 
-function resultParam(id: string, answer: ToolAnswer): Anthropic.ToolResultBlockParam {
+function resultParam(id: string, answer: ToolAnswer): AgentToolResult {
   const text =
     answer.error ??
     (answer.text || (answer.structured === null ? "" : JSON.stringify(answer.structured)));
@@ -234,7 +241,7 @@ function resultParam(id: string, answer: ToolAnswer): Anthropic.ToolResultBlockP
   };
 }
 
-function textOf(content: readonly Anthropic.ContentBlock[]): string {
+function textOf(content: AgentAnswer["content"]): string {
   return content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
 }
 

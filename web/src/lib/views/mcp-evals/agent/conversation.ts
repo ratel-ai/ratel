@@ -1,5 +1,5 @@
-import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
+import type { AgentMessage } from "./claude";
 
 /**
  * The input of a row as a conversation. A person writes a text. A row from a trace can have an
@@ -9,12 +9,12 @@ const turnsSchema = z.array(z.object({ role: z.string(), content: z.string().min
 /** The fields of an object that hold the request, in order. */
 const REQUEST_FIELDS = ["value", "message", "input", "prompt", "query", "text"] as const;
 
-export function conversationOf(input: unknown): Anthropic.MessageParam[] {
+export function conversationOf(input: unknown): AgentMessage[] {
   const request = { role: "user" as const, content: requestOf(input) };
   const earlier = isRecord(input) ? turnsSchema.safeParse(input.messages) : null;
   if (!earlier?.success) return [request];
   // Only these two speak to the agent. The text of a tool or of a system must not become the user's.
-  const turns = earlier.data.flatMap(({ role, content }): Anthropic.MessageParam[] =>
+  const turns = earlier.data.flatMap(({ role, content }): AgentMessage[] =>
     role === "assistant" || role === "user" ? [{ role, content }] : [],
   );
   // The API starts with a message of the user.
