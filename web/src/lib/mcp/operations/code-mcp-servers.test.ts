@@ -23,7 +23,6 @@ function harness(over: Partial<CodeMcpServerOperationDeps> = {}) {
   let answer: McpServerLinkResult = { ok: true };
   const registry = buildRegistry(
     codeMcpServerOperations({
-      enabled: async () => true,
       list: async () => ({
         servers: [
           {
@@ -121,16 +120,4 @@ test("a change that cannot be made is refused, with what to do", async () => {
   answers({ ok: false, reason: "key_taken", by: "billing" });
   assert.match((await refused(manual)).message, /linked by hand to billing/);
   assert.deepEqual(events, []);
-});
-
-test("with the switch off for the project, both tools refuse and read nothing", async () => {
-  const read = async () => assert.fail("read with the switch off");
-  const { call } = harness({ enabled: async () => false, list: read, setLink: read });
-  for (const [id, args] of [
-    ["code_mcp_server_list", {}],
-    ["code_mcp_server_update", { serverId: SERVER, link: "auto" }],
-  ] as const) {
-    const result = await call(id, args);
-    assert.equal((result as { error: string }).error, "forbidden");
-  }
 });

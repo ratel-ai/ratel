@@ -18,7 +18,7 @@ export type DetectJobDeps = DetectDeps & {
   link(projectId: string, repositoryId: number): Promise<ProjectRepositoryRow | null>;
   /** Links the project's code agents to their agent keys once they are stored. */
   linkAgents?(projectId: string): Promise<{ linked: number }>;
-  /** Finds and links the MCP servers of the same commit (`codeMcpServers`); absent with the flag off. */
+  /** Finds and links the MCP servers of the same commit. */
   mcpServers?(input: {
     projectId: string;
     repositoryId: number;

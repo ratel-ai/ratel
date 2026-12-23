@@ -103,7 +103,7 @@ export function RepositoriesSettings({
   root: string;
   repositories: ProjectRepositories;
   agents: CodeAgentList;
-  /** The MCP servers of the code; none with `codeMcpServers` off. */
+  /** The MCP servers of the code; none when a caller does not read them. */
   mcpServers?: CodeMcpServerList | null;
   /** The last detection of each repository, by repository id. */
   detections?: Record<number, DetectionStatus>;
@@ -402,7 +402,7 @@ function TwoPanes({
   root: string;
   repositories: ProjectRepositories;
   agents: CodeAgentList;
-  /** The MCP servers of the code; none with `codeMcpServers` off. */
+  /** The MCP servers of the code; none when a caller does not read them. */
   mcpServers?: CodeMcpServerList | null;
   detections: Record<number, DetectionStatus>;
   releases: Release[];
@@ -667,7 +667,7 @@ function RepositoryDetail({
   projectId: string;
   repository: LinkedRepository;
   agents: CodeAgentList;
-  /** The MCP servers of the code; none with `codeMcpServers` off. */
+  /** The MCP servers of the code; none when a caller does not read them. */
   mcpServers?: CodeMcpServerList | null;
   /** The repository's last detection, null when none is known. */
   detection: DetectionStatus | null;

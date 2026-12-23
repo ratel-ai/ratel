@@ -21,7 +21,6 @@ const operations = [
     evals: true,
     sessionIssues: true,
     issueArchive: true,
-    codeMcpServers: true,
     clickhouse: false,
   }),
   ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true, clickhouse: false }),

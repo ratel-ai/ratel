@@ -91,8 +91,8 @@ function app(): FakeGitHubApp {
 const link = (projectId: string) =>
   linkMcpServers(projectId, { ...codeMcpServerLinkStore(db), now: () => NOW });
 
-/** Runs the detection job as `register.ts` does; `on` is the `codeMcpServers` switch. */
-function detect(projectId: string, sha: string, on = true, agentKeys: string[] = []) {
+/** Runs the detection job as `register.ts` does. */
+function detect(projectId: string, sha: string, agentKeys: string[] = []) {
   const deps: DetectJobDeps = {
     app: app(),
     link: async () => linkOf(projectId),
@@ -103,16 +103,14 @@ function detect(projectId: string, sha: string, on = true, agentKeys: string[] =
       links: [],
     }),
     now: () => NOW,
-    mcpServers: on
-      ? async (input) => {
-          const result = await detectMcpServers(input, {
-            store: codeMcpServerStore(db),
-            now: () => NOW,
-          });
-          await link(input.projectId);
-          return result;
-        }
-      : undefined,
+    mcpServers: async (input) => {
+      const result = await detectMcpServers(input, {
+        store: codeMcpServerStore(db),
+        now: () => NOW,
+      });
+      await link(input.projectId);
+      return result;
+    },
   };
   return runDetectJob(projectId, { repositoryId: REPOSITORY_ID, sha }, deps);
 }
@@ -244,24 +242,15 @@ describe("the MCP servers of the code", () => {
     assert.equal(linked.unlinked, null);
   });
 
-  test("the switch changes no agent, also past the 400 files of the agent scan, and costs one download", async () => {
-    const agents = async () =>
-      (await createDrizzleCodeAgentStore(db).rows(PROJECT)).map(({ id: _id, ...row }) => row);
-    const off = await detect(PROJECT, FIRST, false, ["answer"]);
-    const before = await agents();
-    assert.equal(before.length, 1);
-    assert.equal(before[0].entryPoint, "web/src/agent.ts");
-    assert.equal("mcpServers" in off, false);
-    assert.deepEqual((await list()).servers, []);
-    await client.exec("delete from code_agents;");
+  test("the servers cost no agent, also past the 400 files of the agent scan, and no second download", async () => {
     downloads = 0;
-    const { mcpServers, ...on } = (await detect(PROJECT, FIRST, true, ["answer"])) as Record<
-      string,
-      unknown
-    >;
-    assert.ok(mcpServers);
-    assert.deepEqual(on, off);
-    assert.deepEqual(await agents(), before);
+    await detect(PROJECT, FIRST, ["answer"]);
+    const agents = await createDrizzleCodeAgentStore(db).rows(PROJECT);
+    assert.deepEqual(
+      agents.map((agent) => agent.entryPoint),
+      ["web/src/agent.ts"],
+    );
+    assert.equal((await list()).servers.length, 1);
     assert.equal(downloads, 1);
   });
 

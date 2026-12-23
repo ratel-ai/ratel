@@ -91,10 +91,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "fixRequests",
     note: "Improvements ask a person to act through one request per fix: a fix that is ready or blocked opens a request and one linked card. list_fix_requests reads them, decide_fix_request answers one, and list_fixes and get_fix give each fix's stage.",
   },
-  {
-    key: "codeMcpServers",
-    note: "Ratel finds the MCP servers in the code of linked repositories and links each one to its server in the traces. Settings > Repositories shows them, code_mcp_server_list reads them, code_mcp_server_update corrects a link, and the Overview map puts a linked server on the plate of its repository.",
-  },
 ];
 
 export interface AccountOperationDeps {

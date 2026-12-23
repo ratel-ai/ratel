@@ -61,7 +61,6 @@ test("RATEL_EXPERIMENTAL_FEATURES=1 counts the tools its switches add, not those
     sessionIssues: true,
     issueArchive: true,
     fixRequests: true,
-    codeMcpServers: true,
   });
   assert.equal(count, listed);
   assert.ok(count > agentToolCount(), `${count} is more than the flag-off ${agentToolCount()}`);

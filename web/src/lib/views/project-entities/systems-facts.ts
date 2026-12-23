@@ -28,7 +28,7 @@ export interface SystemFacts {
   repos: Map<string, string>;
   evals: Map<string, EvalCorrectness>;
   costByProvider: Map<string, number>;
-  /** `owner/name` by MCP server key ({@link mcpServerRepos}); absent with `codeMcpServers` off. */
+  /** `owner/name` by MCP server key ({@link mcpServerRepos}). */
   serverRepos?: Map<string, string>;
 }
 
