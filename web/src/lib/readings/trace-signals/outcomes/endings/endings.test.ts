@@ -220,9 +220,11 @@ test("could_not_do: a reply that only refuses, in a turn that only looked things
     { ...turn("t-partial"), okTools: ["get_project"] },
     { ...turn("t-how-to"), okTools: ["get_project"] },
     { ...turn("t-no-ask"), okTools: ["get_project"] },
+    { ...turn("t-missing"), okTools: ["get_project"] },
   ];
   const replies = new Map(turns.map(({ turnId }) => [turnId, REFUSAL]));
   replies.set("t-partial", "I can't book rentals, but the lift you own is free on Thursday.");
+  replies.set("t-missing", "I couldn't find the lift on that project.");
   const loaded: string[][] = [];
   const read = await readEndings(turns, {
     ...NO_RUNS,
@@ -240,5 +242,18 @@ test("could_not_do: a reply that only refuses, in a turn that only looked things
     "t-lookup": "could_not_do",
     "t-chat": "could_not_do",
   });
-  assert.deepEqual(loaded, [["t-lookup", "t-chat", "t-how-to", "t-no-ask"]]);
+  // Something not found is no cause: it may be the answer.
+  assert.deepEqual([...read.cantTell], ["t-missing"]);
+  assert.deepEqual(loaded, [["t-lookup", "t-chat", "t-how-to", "t-no-ask", "t-missing"]]);
+  // Another reader's cause for the same turn wins.
+  const both = await readEndings(
+    turns,
+    { ...NO_RUNS, replies, asks: async (ids) => new Map(ids.map((id) => [id, "Book a lift."])) },
+    [
+      ...ENDING_READERS,
+      { cause: "hidden_error", read: async () => new Map([["t-missing", "hidden_error"]]) },
+    ],
+  );
+  assert.equal(both.byTurn.get("t-missing"), "hidden_error");
+  assert.equal(both.cantTell.size, 0);
 });

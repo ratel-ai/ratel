@@ -21,7 +21,7 @@ import { fresh } from "@/lib/readings/trace-signals/signals/test-fixtures";
 const BASE = Date.parse("2026-09-03T09:00:00Z");
 const NOW = new Date(BASE + 3_600_000);
 
-test("a turn that looked something up and then refused fails with could_not_do; a partial answer and an alternative do not", async () => {
+test("a turn that looked something up and then refused fails with could_not_do; a partial answer and an alternative do not, and nothing found is one we can't tell", async () => {
   const { client, db } = await setupDb();
   const asked = (n: number, tool: string) =>
     fresh({
@@ -35,6 +35,7 @@ test("a turn that looked something up and then refused fails with could_not_do; 
     asked(2, "get_project"),
     asked(3, "create_ticket"),
     asked(4, "get_project"),
+    asked(5, "get_project"),
   ]);
   const said = (n: number, ask: string, text: string) =>
     client.query(
@@ -59,6 +60,7 @@ test("a turn that looked something up and then refused fails with could_not_do; 
   );
   await said(3, "Book a lift.", "I can't book lifts. Purchasing handles ticket 12.");
   await said(4, "How do I book a lift?", "I can't book lifts. Purchasing handles rentals.");
+  await said(5, "Look for open lift orders.", "I couldn't find open lift orders.");
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "manual" },
@@ -83,6 +85,7 @@ test("a turn that looked something up and then refused fails with could_not_do; 
       ["declared:r2", "completed", null],
       ["declared:r3", "completed", null],
       ["declared:r4", "completed", null],
+      ["declared:r5", "completed", null],
     ],
   );
   const tasks = await client.query<{ result: string; reason: string | null }>(
@@ -95,6 +98,7 @@ test("a turn that looked something up and then refused fails with could_not_do; 
       ["completed", null],
       ["completed", null],
       ["completed", null],
+      ["unknown", null],
     ],
   );
   // No words are kept on the rows.

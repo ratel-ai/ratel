@@ -50,10 +50,13 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *   5. the model's answer about the whole task, when it was asked: not
  *      achieved (goal_missed), partly (did_part); unsure or can't tell is
  *      `unknown`;
- *   6. completed after friction: a call failed, or a turn was objected to on
+ *   6. unknown: the last reply only says something was not found, seen or
+ *      reached (`cantTell`), and neither the person nor the model took it as
+ *      an answer;
+ *   7. completed after friction: a call failed, or a turn was objected to on
  *      the way. Searching again is not friction: it is how an agent looks;
- *   7. completed: a call worked, or a model said the work was done;
- *   8. otherwise `unknown`: nothing worked and nothing failed.
+ *   8. completed: a call worked, or a model said the work was done;
+ *   9. otherwise `unknown`: nothing worked and nothing failed.
  * The person's words outrank the model, and the model outranks a trace that
  * only shows calls working.
  */
@@ -84,6 +87,11 @@ export interface TaskTurn {
   replyReaction?: string | null;
   /** How the turn follows the one before it, read by rule from the person's messages; absent when it starts something new. */
   followUp?: FollowUp | null;
+  /**
+   * The turn's reply only says something was not found, seen or reached
+   * (`CANT_TELL`): a failure or a right answer. Read again with each reading, never stored.
+   */
+  cantTell?: boolean;
 }
 
 export interface TaskDraft {
@@ -128,6 +136,7 @@ const byStart = (a: TaskTurn, b: TaskTurn): number =>
 
 /** The turn gave what it was asked for, as far as its own reading says. */
 const succeeded = (turn: TaskTurn): boolean =>
+  turn.cantTell !== true &&
   (turn.result ?? (turn.okCalls > 0 ? "completed" : null)) === "completed";
 
 /** Whether a turn no model read goes on with the task `before` it. */
@@ -267,7 +276,14 @@ export function taskOutcome(
     if (verdict.answer === "not_achieved") return no("goal_missed");
     if (verdict.answer === "partly") return no("did_part", "incomplete");
   }
-  // 6 and 7. It ended working.
+  // 6 to 8. It ended working.
+  // A reply that only says something is missing: a failure or the answer. The person's own yes, or the model's, decides it.
+  const saidGood =
+    last.satisfaction === "satisfied" ||
+    reactionOf(last) === "satisfied" ||
+    verdict?.answer === "achieved";
+  if (last.cantTell && !saidGood)
+    return { result: "unknown", reason: null, cause: null, checked, tier, source };
   const worked = last.okCalls > 0 || last.result === "completed" || verdict?.answer === "achieved";
   if (!worked) return { result: "unknown", reason: null, cause: null, checked, tier, source };
   const friction = frictionOf(ordered);

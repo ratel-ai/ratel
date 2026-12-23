@@ -12,6 +12,7 @@ import {
 import {
   segmentTasks,
   type TaskTurn,
+  type TaskVerdict,
   taskOutcome,
   tierOf,
 } from "@/lib/readings/trace-signals/outcomes/tasks";
@@ -428,4 +429,33 @@ test("the task question is not asked about searches that led nowhere", () => {
   const asked = (turn: ModelTurn) => taskInputs([turn], [read], new Map(), queries, true).length;
   assert.equal(asked(modelTurn(events, [])), 0);
   assert.equal(asked(modelTurn(events, [{ tool: "book_room", outcome: "ok", error: null }])), 1);
+});
+
+test("a task that ends on a reply that something is missing is one we can't tell; a failure and a word of thanks decide it", () => {
+  const of = (more: Partial<TaskTurn>, answer: TaskVerdict | null = null) => {
+    const last = turn({ request: null, result: "completed", cantTell: true, ...more });
+    const out = taskOutcome({ goalSource: "none" }, [last], answer);
+    return [out.result, out.reason];
+  };
+  assert.deepEqual(of({}), ["unknown", null]);
+  assert.deepEqual(
+    of({ okCalls: 0, failedCalls: 1, streaks: 1, result: "failed", cause: "tool_fault" }),
+    ["not_completed", "failed_call"],
+  );
+  assert.deepEqual(of({ failedCalls: 1, streaks: 1, result: "failed", cause: "tool_fault" }), [
+    "not_completed",
+    "failed_call",
+  ]);
+  assert.deepEqual(of({ satisfaction: "satisfied" }), ["completed", null]);
+  assert.deepEqual(of({}, { answer: "achieved", probability: 0.95 }), ["completed", null]);
+  assert.deepEqual(of({}, { answer: "not_achieved", probability: 0.95 }), [
+    "not_completed",
+    "goal_missed",
+  ]);
+  // The same ask again after it is the same task, and its last turn decides.
+  const missing = turn({ request: null, result: "completed", cantTell: true });
+  const again = turn({ request: null, result: "completed", followUp: "repeat" });
+  const [task, ...others] = segmentTasks([missing, again]);
+  assert.equal(others.length, 0);
+  assert.equal(taskOutcome(task!, task!.turns, null).result, "completed");
 });

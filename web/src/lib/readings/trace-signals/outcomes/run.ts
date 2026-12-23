@@ -632,7 +632,11 @@ export async function recordOutcomes(
     const follow = await turnFollowUps(projectId, turnsBySession, deps);
     const taskRows = [...turnsBySession].flatMap(([sessionId, turns]) =>
       segmentTasks(
-        turns.map((turn) => ({ ...turn, followUp: follow.get(turn.turnId) ?? null })),
+        turns.map((turn) => ({
+          ...turn,
+          followUp: follow.get(turn.turnId) ?? null,
+          cantTell: endings?.cantTell.has(turn.turnId) ?? false,
+        })),
       ).map((task): TaskOutcomeRowDraft => {
         // The model was asked about the task as it cut it, before a rule joined more turns to it.
         const verdict = task.joinedByRule

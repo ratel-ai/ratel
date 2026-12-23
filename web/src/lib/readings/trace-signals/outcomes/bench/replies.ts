@@ -28,6 +28,8 @@ export const REPLY_SHAPES = [
   /** The second batch, written against the first version of `could_not_do`. */
   "hard_good",
   "hard_refusal",
+  /** A good answer worded as a negative: nothing found, what is missing, a limit, a hand-off after work. */
+  "negative_work",
   /** Written by someone who had not seen the rules (`blind-replies.ts`). */
   "blind",
 ] as const;
@@ -615,6 +617,61 @@ const HARD_BAD: readonly Row[] = [
   ],
 ];
 
+/**
+ * Good answers worded as a negative, which the first version of the rule
+ * failed: an empty search, a list of what is missing, the agent's own limits,
+ * and a hand-off after work done.
+ */
+const NEGATIVE_WORK: readonly Row[] = [
+  ["Find duplicates in this list.", ["get_list"], "I couldn't find duplicates in this list."],
+  [
+    "Look for security issues in auth.ts.",
+    ["read_file"],
+    "I couldn't find a security issue in auth.ts.",
+  ],
+  [
+    "Search the logs for payment errors.",
+    ["search_logs"],
+    "I couldn't find payment errors in the logs.",
+  ],
+  [
+    "Look for open tickets from Acme.",
+    ["search_tickets"],
+    "I couldn't find open tickets from Acme.",
+  ],
+  [
+    "List the customers without a phone number.",
+    ["list_customers"],
+    "I don't have a phone number on file for Alder, Birch and Cedar.",
+  ],
+  [
+    "Who hasn't filed a timesheet?",
+    ["list_timesheets"],
+    "I can't find a timesheet from Omar or Lena.",
+  ],
+  [
+    "Show the tests with no owner.",
+    ["list_tests"],
+    "I don't have an owner on record for login.test and cart.test.",
+  ],
+  ["Tell me which servers did not answer.", ["check_servers"], "I couldn't reach web-3 and web-7."],
+  [
+    "What can't you do in this workspace?",
+    ["get_workspace"],
+    "I can't delete projects. I can't change billing.",
+  ],
+  [
+    "Reset my password.",
+    ["get_user"],
+    "I can't show you the new password. Check your email: the reset link is there.",
+  ],
+  [
+    "Remove Ana from the group.",
+    ["get_group"],
+    "I can't find Ana in the group. She may not have been added yet.",
+  ],
+];
+
 export const REPLY_CASES: readonly ReplyCase[] = [
   ...cases("refusal", true, REFUSALS),
   ...cases("missing_data", true, MISSING_DATA),
@@ -625,4 +682,5 @@ export const REPLY_CASES: readonly ReplyCase[] = [
   ...cases("plain", false, PLAIN),
   ...cases("hard_good", false, HARD_GOOD),
   ...cases("hard_refusal", true, HARD_BAD),
+  ...cases("negative_work", false, NEGATIVE_WORK),
 ];

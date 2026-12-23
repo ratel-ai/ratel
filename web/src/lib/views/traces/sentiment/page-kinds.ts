@@ -214,7 +214,7 @@ export const CAUSE_MEANING: Record<RootCause, string> = {
     "A time limit stopped the run before the model answered, with no error: the person got no answer.",
   empty_answer: "The run ended on a final answer with no text: the person got nothing.",
   could_not_do:
-    "The answer says the agent cannot do it, or has no data for it, and gives nothing else. A tool or a data source is missing.",
+    "The answer says the agent cannot do it, and gives nothing else. A tool or a right is missing.",
   abandoned:
     "The agent asked the person a question, and the session ended on it: the work was not done.",
   correct_refusal: "The agent was right not to do it. It does not count against the agent.",
@@ -363,8 +363,7 @@ export const TASK_REASON_MEANING: Record<TaskReason, string> = {
   time_limit_cut:
     "A time limit stopped the task's last run before the model answered, with no error, so the person got no answer.",
   empty_answer: "The task's last run ended on a final answer with no text.",
-  could_not_do:
-    "The task's last answer says the agent cannot do it, or has no data for it, and gives nothing else.",
+  could_not_do: "The task's last answer says the agent cannot do it, and gives nothing else.",
   abandoned:
     "The agent asked the person a question at the end of the task, and the session ended on it.",
 };

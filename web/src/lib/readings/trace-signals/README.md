@@ -168,7 +168,7 @@ runs. `trace-problems/bench/completion-agreement.test.ts` checks this on the ben
 | `answer_cut` | ended with its last model call stopped at the output limit | `stoppedAtLimit` (`signals/cut-off.ts`) | issue `answer_truncated` | model calls with a finish reason |
 | `empty_answer` | ended its turn with no visible text: 0 output tokens, or only reasoning tokens | `runEndedEmpty` (`signals/cut-off.ts`) | none (a stop is not an aborted call) | model calls with output token usage, and reasoning tokens where the model uses them |
 | `claimed_without_action` | replied that an action was done ("Archived the project") when no call of that kind worked | `claimWithoutCall` (`hallucinations/claims.ts`) | hallucination kind `claimed_without_call` | the agent's replies (content capture) |
-| `could_not_do` | replied only that the agent cannot do it, or has no data for it, after lookups alone (English) | `saysItCannot` (`outcomes/refusal-reading.ts`) | the refusal wording of `self-corrections/phrases.ts` | the agent's replies and the person's messages (content capture) |
+| `could_not_do` | replied only that the agent cannot do it, after lookups alone (English); a reply that something was not found, seen or reached is no cause, and a task that ends on it is `unknown` | `readRefusal` (`outcomes/refusal-reading.ts`) | the refusal wording of `self-corrections/phrases.ts` | the agent's replies and the person's messages (content capture) |
 | `abandoned` | ended on a question to the person, who sent nothing after it in a session that went quiet | `open-question.ts` (`outcomes/endings/`) | none | the agent's replies, sessions that are one person's, and the model layer for questions the rules leave open |
 
 The rules already read a run that failed (an error span), and most readers skip it.
@@ -178,8 +178,8 @@ issue's rule, never a copy of it.
 
 **A rule may fail a task only when it is right 19 times in 20.** Failing a good task is worse
 than missing a bad one. `outcomes/bench/` holds the labelled cases: the Site Copilot generator's
-truth, hand-written replies and pairs of messages, and a blind batch by a writer who had not seen
-the rules. `scoreRule` counts what a rule caught and the good tasks it wrongly failed, and
+truth, hand-written replies and pairs of messages, and blind batches by writers who had not seen
+the rules (a batch is blind for its first run only). `scoreRule` counts what a rule caught and the good tasks it wrongly failed, and
 `mayFail` holds the bar. A rule under the bar may give `unknown`, never `not_completed`. Add cases
 before you write or change a rule, and read each set's score apart: the generator has few reply
 templates, so a full score there says little.

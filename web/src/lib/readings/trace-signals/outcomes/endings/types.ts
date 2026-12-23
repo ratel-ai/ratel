@@ -70,13 +70,20 @@ export interface EndingWords {
   ask?: (asks: readonly OutcomeAsk[]) => Promise<ReadonlyMap<string, OutcomeVerdict>>;
 }
 
+/**
+ * What a reader says of a turn that may have failed or may have answered
+ * rightly: no cause, so the turn does not fail. A task that ends on it is
+ * `unknown` (`TaskTurn.cantTell`), unless something else decides it.
+ */
+export const CANT_TELL = "cant_tell";
+
 export interface EndingReader {
   cause: FusionCause;
   /** Whether the window holds what this reader reads; when it does not, the reader is not run and is listed as unread. Absent: always. */
   readable?: (context: EndingContext) => boolean;
-  /** The turns this cause was found in, each mapped to it. Throwing drops this reader alone. */
+  /** The turns this cause was found in, each mapped to it, or to `CANT_TELL`. Throwing drops this reader alone. */
   read: (
     turns: readonly EndingTurn[],
     context: EndingContext,
-  ) => Promise<ReadonlyMap<string, FusionCause>>;
+  ) => Promise<ReadonlyMap<string, FusionCause | typeof CANT_TELL>>;
 }

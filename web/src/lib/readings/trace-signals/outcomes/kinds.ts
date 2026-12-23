@@ -10,7 +10,7 @@
  * write: the next reading rewrites its window and drops older rows elsewhere
  * (`run-queries.ts`), so no page shows an older meaning.
  *   4  the silent causes (`endings/`): a turn whose spans end OK can fail
- *   5  a reply that only refuses fails its turn (`could_not_do`); a "not found"
+ *   5  a reply that only says the agent cannot do it fails its turn (`could_not_do`); a "not found"
  *      for a record an earlier call gave is a `tool_fault`; an apology for a
  *      failed call does not correct the turn before it
  */
@@ -128,7 +128,7 @@ export type ModelCause = (typeof MODEL_CAUSES)[number];
  *   looped_out              the run ended at a step cap, going round the same calls
  *   time_limit_cut          the run was stopped by a time limit before it answered
  *   empty_answer            the run ended on a final answer with no text
- *   could_not_do            the answer opens by saying the agent cannot do it or lacks the data, and gives nothing else
+ *   could_not_do            the answer opens by saying the agent cannot do it, and gives nothing else
  *   abandoned               the task ended on the agent's question, which the person never answered
  */
 export const FUSION_CAUSES = [
@@ -286,7 +286,8 @@ export type FrictionReason = (typeof FRICTION_REASONS)[number];
  *   5  a task's reason can be a silent cause (`FUSION_CAUSES`)
  *   6  a task stores its cost, tokens and whether every call was priced
  *   7  a retry, a repeat, an objection and a pause stay in the task before them
- *      (`follow-ups.ts`), and a session that ends on searches alone is `unknown`
+ *      (`follow-ups.ts`), and a session that ends on searches alone, or on a
+ *      reply that only says something was not found, is `unknown`
  */
 export const TASK_RULE_VERSION = 7;
 
