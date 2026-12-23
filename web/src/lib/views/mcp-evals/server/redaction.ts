@@ -1,5 +1,5 @@
 import { storable } from "@/lib/platform/storable";
-import { redact } from "../../sandboxes/domain/contract";
+import { REDACTED } from "../../sandboxes/domain/contract";
 
 /**
  * What a server sends back can hold a secret of its profile, also in another form: the server
@@ -11,9 +11,51 @@ import { redact } from "../../sandboxes/domain/contract";
 /** A shorter text would hide common words. */
 const MIN_ENCODED_CHARS = 6;
 const MAX_DEPTH = 100;
+const MAX_EXPRESSION_FORM = 1_000;
+
+export type Redaction = {
+  /** Whether there is a secret to hide. */
+  secrets: boolean;
+  /** The text with each secret replaced, as Postgres can keep it. */
+  text(value: string): string;
+  /** The value with each secret replaced: in its texts and in its keys. */
+  deep(value: unknown): unknown;
+};
+
+/**
+ * The redaction of one run. It is one expression for all forms of all secrets, made once: a server
+ * can answer with some hundred thousand short texts, and the worker does other work too.
+ */
+export function redactionOf(secrets: readonly string[]): Redaction {
+  const forms = formsOf(secrets.filter((secret) => secret !== ""));
+  // The longest first: a secret can start with another one.
+  forms.sort((a, b) => b.length - a.length);
+  // An expression has a size limit. A long form is looked for only in a text that can hold it.
+  const long = forms.filter((form) => form.length > MAX_EXPRESSION_FORM);
+  const short = forms.slice(long.length).map((form) => form.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
+  const hidden = short.length > 0 ? new RegExp(short.join("|"), "g") : null;
+  // What Postgres cannot keep goes first: a NUL inside a secret would hide it.
+  const text = (value: string) => {
+    let kept = storable(value);
+    for (const form of long) {
+      if (kept.length >= form.length) kept = kept.replaceAll(form, REDACTED);
+    }
+    return hidden ? kept.replace(hidden, REDACTED) : kept;
+  };
+  const deep = (value: unknown, depth = 0): unknown => {
+    if (depth > MAX_DEPTH) return "[too deep]";
+    if (typeof value === "string") return text(value);
+    if (Array.isArray(value)) return value.map((item) => deep(item, depth + 1));
+    if (value === null || typeof value !== "object") return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [text(key), deep(item, depth + 1)]),
+    );
+  };
+  return { secrets: forms.length > 0, text, deep: (value) => deep(value) };
+}
 
 /** The texts to replace for these secrets. */
-export function hiddenForms(secrets: readonly string[]): string[] {
+function formsOf(secrets: readonly string[]): string[] {
   const forms = secrets.flatMap((secret) => {
     const bytes = Buffer.from(secret);
     const hex = bytes.toString("hex");
@@ -27,20 +69,6 @@ export function hiddenForms(secrets: readonly string[]): string[] {
     return [secret, ...encoded.filter((form) => form.length >= MIN_ENCODED_CHARS)];
   });
   return [...new Set(forms)];
-}
-
-/** The value with each hidden text replaced: in the texts and in the keys. */
-export function redactDeep(value: unknown, hidden: readonly string[], depth = 0): unknown {
-  if (depth > MAX_DEPTH) return "[too deep]";
-  if (typeof value === "string") return redact(storable(value), hidden);
-  if (Array.isArray(value)) return value.map((item) => redactDeep(item, hidden, depth + 1));
-  if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [
-      redact(storable(key), hidden),
-      redactDeep(item, hidden, depth + 1),
-    ]),
-  );
 }
 
 /**

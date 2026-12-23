@@ -9,6 +9,7 @@ import { DOCKER_SKIP, dockerAnswers, tarGz } from "../../sandboxes/tests/support
 import { attachVmSession, type VmSession } from "../../sandboxes/vm-session";
 import { profileSchema } from "../domain/profile";
 import { connectServer, type ServerClient } from "../server/client";
+import { redactionOf } from "../server/redaction";
 import { type EgressPolicy, ServerNotReady, withServer } from "../server/server-container";
 import { SAMPLE_DOCKERFILE, SAMPLE_SERVER } from "./sample-server";
 
@@ -74,7 +75,7 @@ describe("a server container", {
       ...over,
     };
     return withServer(vm, input, async (server) => {
-      const client = await connectServer(vm, server, Object.values(input.secrets));
+      const client = await connectServer(vm, server, redactionOf(Object.values(input.secrets)));
       try {
         return await work(client);
       } finally {

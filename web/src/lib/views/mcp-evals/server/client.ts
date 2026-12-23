@@ -5,9 +5,8 @@ import { CallToolResultSchema, ListToolsResultSchema } from "@modelcontextprotoc
 import { z } from "zod";
 import { storable } from "@/lib/platform/storable";
 import { shellQuote } from "../../sandboxes/container-run";
-import { redact } from "../../sandboxes/domain/contract";
 import type { VmSession } from "../../sandboxes/vm-session";
-import { redactDeep } from "./redaction";
+import type { Redaction } from "./redaction";
 import type { RunningServer } from "./server-container";
 
 /**
@@ -75,11 +74,9 @@ const envelopeSchema = z.object({
 export async function connectServer(
   vm: VmSession,
   server: RunningServer,
-  /** The texts that no answer may show (`hiddenForms`). */
-  hidden: readonly string[],
+  redaction: Redaction,
 ): Promise<ServerClient> {
-  // What Postgres cannot keep goes first: a NUL inside a secret would hide it from the redaction.
-  const clean = (text: string) => redact(storable(text), hidden);
+  const clean = redaction.text;
   let vmError: unknown;
   const fetchInVm = vmFetch(
     {
@@ -134,7 +131,7 @@ export async function connectServer(
           const tool = {
             name: clean(name),
             description: storable(clean(description ?? "").slice(0, MAX_DESCRIPTION_CHARS)),
-            inputSchema: redactDeep(inputSchema, hidden) as Record<string, unknown>,
+            inputSchema: redaction.deep(inputSchema) as Record<string, unknown>,
             readOnly: annotations?.readOnlyHint === true,
           };
           chars += JSON.stringify(tool).length;
@@ -163,7 +160,7 @@ export async function connectServer(
         return {
           isError: answer.isError === true,
           text: clean(text),
-          structured: redactDeep(answer.structuredContent ?? null, hidden),
+          structured: redaction.deep(answer.structuredContent ?? null),
           error: null,
         };
       } catch (error) {

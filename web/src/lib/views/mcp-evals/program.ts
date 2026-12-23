@@ -7,7 +7,7 @@ import type { RunProgram } from "../sandboxes/runs";
 import { directCallResponse, directCallSchema, toolRefusal } from "./domain/direct-call";
 import type { EvalProfile } from "./domain/profile";
 import { connectServer, type ServerClient, ServerFailure, type ServerTool } from "./server/client";
-import { hiddenForms } from "./server/redaction";
+import { redactionOf } from "./server/redaction";
 import { type EgressPolicy, ServerNotReady, withServer } from "./server/server-container";
 
 /**
@@ -61,7 +61,7 @@ export function serverProgram(input: ServerRunInput, work: ServerWork): RunProgr
             };
             let client: ServerClient;
             try {
-              client = await connectServer(vm, server, hiddenForms(Object.values(secrets)));
+              client = await connectServer(vm, server, redactionOf(Object.values(secrets)));
             } catch (error) {
               if (error instanceof ServerFailure) return ended("server_error", error.message);
               throw error;

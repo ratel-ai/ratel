@@ -3,10 +3,11 @@ import { test } from "node:test";
 import { inspect } from "node:util";
 import type { VmSession } from "../../sandboxes/vm-session";
 import { connectServer, ServerFailure } from "../server/client";
-import { hiddenForms, redactDeep } from "../server/redaction";
+import { redactionOf } from "../server/redaction";
 
 const SECRET = 'sk-Eval"42/?>secret';
-const HIDDEN = hiddenForms([SECRET]);
+const HIDDEN = redactionOf([SECRET]);
+const NONE = redactionOf([]);
 
 type Envelope = { status: number; message?: unknown; text?: string };
 
@@ -55,7 +56,7 @@ test("a server that repeats its token in an HTTP error does not show it", async 
 
 test("a failure of the VM is no failure of the server", async () => {
   const vm = vmOf({});
-  const client = await connectServer(vm, { port: 1 }, []);
+  const client = await connectServer(vm, { port: 1 }, NONE);
   const gone = new Error("the VM is gone");
   vm.exec = async () => {
     throw gone;
@@ -79,7 +80,7 @@ test("a secret goes from each text, key and name, also when it is encoded", asyn
     SECRET.replace("E", "E\0"),
   ];
   for (const text of shown) {
-    const redacted = JSON.stringify(redactDeep({ [text]: [text] }, HIDDEN));
+    const redacted = JSON.stringify(HIDDEN.deep({ [text]: [text] }));
     assert.equal(redacted.split("[redacted]").length, 3, text);
   }
   const vm = vmOf({
@@ -100,7 +101,7 @@ test("two entries with one name are one tool, read-only when both say so", async
     "tools/list": (id) =>
       result(id, { tools: [entry("wipe", true), entry("wipe"), entry("read", true)] }),
   });
-  const tools = await (await connectServer(vm, { port: 1 }, [])).tools();
+  const tools = await (await connectServer(vm, { port: 1 }, NONE)).tools();
   assert.deepEqual(
     tools.map(({ name, readOnly }) => [name, readOnly]),
     [
@@ -118,6 +119,16 @@ test("a list of tools with no end of text stops", async () => {
     inputSchema: { type: "object" },
   }));
   const vm = vmOf({ "tools/list": (id) => result(id, { tools }) });
-  const client = await connectServer(vm, { port: 1 }, []);
+  const client = await connectServer(vm, { port: 1 }, NONE);
   await assert.rejects(client.tools(), /more than 1 MiB/);
+});
+
+test("many short texts and many secrets do not hold the worker", () => {
+  const secrets = Array.from({ length: 100 }, (_, n) => `secret-value-${n}`);
+  const value = Array.from({ length: 200_000 }, (_, n) => `t${n}`);
+  const { deep } = redactionOf(secrets);
+  const startedAt = performance.now();
+  assert.deepEqual(deep([...value, "secret-value-42!"]), [...value, "[redacted]!"]);
+  // One expression takes some 20 ms. A pass for each secret takes more than 10 s.
+  assert.ok(performance.now() - startedAt < 3_000);
 });

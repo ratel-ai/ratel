@@ -330,6 +330,19 @@ export async function setSecret(
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
   const profile = profileOf(found);
+  const normal = defaultProfile(found.server);
+  const prepared = POWERS.some((field) => !isDeepStrictEqual(profile[field], normal[field]));
+  // From the first value on only an admin changes these fields. What is there now can be of a key.
+  if (
+    prepared &&
+    found.evals?.profileBy !== by &&
+    (await setSecretNames(projectId, serverId, deps)).size === 0
+  ) {
+    return refused(
+      "not_ready",
+      "Another person or an API key wrote the command, the seed command, the variables or the hosts of this profile, and they decide where a secret can go. Check them and save the profile. Then set the secret.",
+    );
+  }
   const owner = { projectId, serverId, name: input.name, by };
   const saved = await setProfileSecret(owner, input.value, deps);
   if (saved.ok && !profile.secretNames.includes(input.name)) {

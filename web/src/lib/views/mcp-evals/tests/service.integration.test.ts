@@ -352,6 +352,10 @@ test("with a secret set, only an admin changes what the container runs and reach
     saveProfile(PROJECT_ID, serverId, by, input, deps);
   assert.ok((await save(key, { seedCommand: "true", secretNames: ["API_TOKEN"] })).ok);
   const secret = { name: "API_TOKEN", value: "a-secret-value" };
+  // The admin looks at what the key prepared, and saves it, before a value goes in.
+  const early = await setSecret(PROJECT_ID, serverId, "admin", secret, deps);
+  assert.ok(!early.ok && early.reason === "not_ready");
+  assert.ok((await save({ id: "admin", person: true, admin: true }, {})).ok);
   assert.ok((await setSecret(PROJECT_ID, serverId, "admin", secret, deps)).ok);
   const powers = [
     { command: ["sh"] },

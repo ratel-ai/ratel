@@ -1,12 +1,12 @@
 import { getLogger } from "@/lib/platform/logger";
 import { shellQuote } from "../../sandboxes/container-run";
-import { redact, tailOf } from "../../sandboxes/domain/contract";
+import { tailOf } from "../../sandboxes/domain/contract";
 import { GATEWAY_IMAGE } from "../../sandboxes/domain/server-image";
 import { envFile } from "../../sandboxes/secret-values";
 import type { VmSession } from "../../sandboxes/vm-session";
 import type { EvalProfile } from "../domain/profile";
 import { GATEWAY_PROGRAM } from "./gateway-program";
-import { hiddenForms } from "./redaction";
+import { type Redaction, redactionOf } from "./redaction";
 
 /**
  * One MCP server under test, in a container of its own in a VM, for one run. Its network is
@@ -75,11 +75,11 @@ export async function withServer<T>(
 ): Promise<{ result: T; logs: string; cleaned: boolean }> {
   if (!UUID.test(input.runId)) throw new Error("the run id is not a UUID");
   const names = namesOf(input.runId);
-  const hidden = hiddenForms(Object.values(input.secrets));
+  const redaction = redactionOf(Object.values(input.secrets));
   try {
-    const server = await start(vm, input, names, hidden);
+    const server = await start(vm, input, names, redaction);
     const result = await work(server);
-    const logs = await logsOf(vm, names, hidden);
+    const logs = await logsOf(vm, names, redaction);
     return { result, logs, cleaned: await clean(vm, names) };
   } catch (error) {
     const cleaned = await clean(vm, names);
@@ -105,7 +105,7 @@ async function start(
   vm: VmSession,
   { tag, profile, secrets, egress }: ServerContainerInput,
   names: Names,
-  hidden: readonly string[],
+  redaction: Redaction,
 ): Promise<RunningServer> {
   const { server, gateway, network, bridge, dir } = names;
   const token = profile.tokenSecret === null ? undefined : secrets[profile.tokenSecret];
@@ -170,7 +170,7 @@ async function start(
   });
   const port = Number(/:(\d+)\s*$/.exec(started.stdout.trim())?.[1]);
   if (started.exitCode !== 0 || !port) {
-    const why = redact(started.stderr.trim().split("\n").at(-1) ?? "", hidden);
+    const why = redaction.text(started.stderr.trim().split("\n").at(-1) ?? "");
     throw new ServerNotReady(`The container of the server did not start. ${why}`.trim(), "");
   }
   const ready = await vm.exec({
@@ -192,35 +192,35 @@ async function start(
       ready.exitCode === STOPPED
         ? "The server stopped before it took a connection. Read its logs."
         : `Nothing listens on the port ${profile.port} of the server after ${READY_WAIT_S} s. Check the port of the eval profile.`;
-    throw new ServerNotReady(message, await logsOf(vm, names, hidden));
+    throw new ServerNotReady(message, await logsOf(vm, names, redaction));
   }
-  if (profile.seedCommand !== null) await seed(vm, profile.seedCommand, names, hidden);
+  if (profile.seedCommand !== null) await seed(vm, profile.seedCommand, names, redaction);
   return { port };
 }
 
 /** Runs the seed command of the profile in the container of the server. */
-async function seed(vm: VmSession, command: string, names: Names, hidden: readonly string[]) {
+async function seed(vm: VmSession, command: string, names: Names, redaction: Redaction) {
   const ran = await vm.exec({
     command: `timeout ${SEED_S} docker exec ${names.server} sh -c ${shellQuote(command)} 2>&1 | tail -c 2000; exit \${PIPESTATUS[0]}`,
     timeoutS: SEED_S + SLACK_S,
   });
   if (ran.exitCode === 0) return;
   // With a secret in the container, the command could print it in a form that nobody can list.
-  const output = hidden.length > 0 ? "" : ran.stdout.trim();
+  const output = redaction.secrets ? "" : ran.stdout.trim();
   throw new ServerNotReady(
     `The seed command of the eval profile failed.${output ? ` It printed: ${output.slice(-500)}` : ""}`,
-    await logsOf(vm, names, hidden),
+    await logsOf(vm, names, redaction),
   );
 }
 
 /** The end of the logs: the stderr of the server, and each decision of the gateway. Redacted. */
-async function logsOf(vm: VmSession, names: Names, hidden: readonly string[]): Promise<string> {
+async function logsOf(vm: VmSession, names: Names, redaction: Redaction): Promise<string> {
   const read = await vm.exec({
     // The stdout of a stdio server is its messages, not its logs.
     command: `docker logs ${names.server} 2>&1 >/dev/null | tail -c ${LOG_BYTES}; echo; docker logs ${names.gateway} 2>&1 | tail -c 8192`,
     timeoutS: SLACK_S,
   });
-  return redact(tailOf(read.stdout.trim()), hidden);
+  return redaction.text(tailOf(read.stdout.trim()));
 }
 
 async function clean(vm: VmSession, { server, gateway, network, dir }: Names): Promise<boolean> {
