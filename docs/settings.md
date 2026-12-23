@@ -164,7 +164,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `OPENAI_API_KEY` | `openai.apiKey` | unset | **Secret.** The OpenAI key: the decision model and the Playground's embeddings, unless another vendor is named. |
+| `OPENAI_API_KEY` | `openai.apiKey` | unset | **Secret.** The OpenAI key: the decision model and the embeddings, unless another vendor is named. |
 | `OPENAI_BASE_URL` | `openai.baseUrl` | unset | Another address for OpenAI's API, used with `apiKey`. |
 | `OPENAI_EMBEDDING_MODEL` | `openai.embeddingModel` | unset | The embedding model on OpenAI; unset, `text-embedding-3-small`. |
 | `OPENAI_DECISIONS_MODEL` | `openai.decisionsModel` | unset | The decision model on OpenAI's Decisions API; unset, the vendor's default. |
@@ -225,11 +225,12 @@ The vendor of the decision model (`lib/readings/decisions`); unset, OpenAI as `o
 | `DECISION_BASE_URL` | `decisions.baseUrl` | unset | The address of a `custom` System One server, or another address for a hosted vendor. |
 | `DECISION_API_KEY` | `decisions.apiKey` | unset | **Secret.** Ahead of the vendor's own key, and the only one sent to `baseUrl`. |
 | `DECISION_MODEL` | `decisions.model` | unset | Another of the vendor's models; required for `custom`. |
-| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the judge abstains; unset, the vendor's. |
+| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the vendor's. |
+| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.6,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
 
 ## Models: embeddings
 
-The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash.
+The embeddings (checked in Settings › Models); unset, OpenAI as `openai` says, else the local hash.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |

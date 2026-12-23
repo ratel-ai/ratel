@@ -22,7 +22,7 @@ An organization holds projects, and each project is one agent's view. The projec
 | | **MCP** | How to connect an MCP client to this project. |
 | | **Settings** | General settings, **API keys**, **Notifications**, SDK events under **Developer**, and a danger zone. |
 
-Quality (search misses, description rewrites and experiments) and Test a search are not in the rail. Search finds Quality (⌘K), and links from a fix open it. Evals shows only with the `evals` flag on (`FF_EVALS=1`), see below.
+Quality (search misses, description rewrites and experiments) is not in the rail. Search finds Quality (⌘K), and links from a fix open it. Evals shows only with the `evals` flag on (`FF_EVALS=1`), see below.
 
 The organization has **Projects**, **Integrations** (MCP setup for Claude Code, Claude Desktop, Cursor and VS Code) and **Settings**, with **Models** (which vendor serves each kind of model), **Slack**, **Ratel Cloud** and a danger zone.
 

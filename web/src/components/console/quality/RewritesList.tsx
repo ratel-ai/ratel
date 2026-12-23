@@ -50,7 +50,6 @@ export function RewritesList({
   pending,
   applied,
   overridesAdopted,
-  experimentName,
   toolCard,
   windowPhrase,
   now,
@@ -59,7 +58,6 @@ export function RewritesList({
   pending: readonly RewriteRow[];
   applied: readonly RewriteRow[];
   overridesAdopted: boolean | null;
-  experimentName: string | null;
   /** The tool `?tool=` asked for, when it has no rewrite. */
   toolCard: ToolCard | null;
   windowPhrase: string;
@@ -415,7 +413,6 @@ export function RewritesList({
           <RewriteDetail
             projectId={projectId}
             row={showing.row}
-            experimentName={experimentName}
             catalogHref={catalogEditHref(projectId, showing.row.toolName)}
             actions={actions(showing.row, "md")}
             caveat={overridesAdopted === true ? null : NOT_REACHING_RUNTIME}

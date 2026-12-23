@@ -66,7 +66,7 @@ A variable exported in the shell wins over `.env` for the values that `docker-co
 
 ## What it holds
 
-- **Console:** Overview, Dashboards, Explore, Agent health, Traces, Alerts, Tasks, Intents, Self-corrections, Improvements, Ship, Catalog and Settings, and at the organization Integrations (MCP setup) and Settings (Models, Slack, Ratel Cloud). Test a search, under Catalog, ranks a prompt against the live catalog.
+- **Console:** Overview, Dashboards, Explore, Agent health, Traces, Alerts, Tasks, Intents, Self-corrections, Improvements, Ship, Catalog and Settings, and at the organization Integrations (MCP setup) and Settings (Models, Slack, Ratel Cloud).
 - **MCP server:** `/api/mcp`, with a project API key. An agent can do there most of what a person does in the console.
 - **Ingest and catalog APIs:** OTLP traces and logs, SDK events, catalog pull, skills and intent graph sync.
 - **Background jobs:** a queue in Postgres, drained every minute. The `worker` container runs them, from the same image as `web`. There is no separate scheduler to run.

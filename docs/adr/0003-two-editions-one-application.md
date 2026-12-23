@@ -19,8 +19,8 @@ must clone, install, test and open a pull request here with no extra step.
 **One application, two compositions.** `src` holds the core. Each capability that differs by
 edition is a port declared in `src/lib/contracts/`, with an open-source implementation in
 `src/lib/adapters/oss/`. `CompositionPorts` (`lib/contracts/composition.ts`) is the full set.
-Five ports are required: `session`, `entitlements`, `telemetry`, `embeddingProvider` and
-`registry`. The others are optional, and a missing one gives the open-source behaviour: among
+Four ports are required: `session`, `entitlements`, `telemetry` and `registry`. The others are
+optional (`embeddingProvider` is deprecated and unused since "Test a search" was removed), and a missing one gives the open-source behaviour: among
 them `ui` (the edition's UI slots, `EditionUi`), `featureFlags`, `mcpOAuth`, `apiKeySecrets`
 and `connect` (the services the core lends to the edition at startup). The composition root
 reads `RATEL_COMPOSITION` (`oss` or `cloud`, default `oss`) and stops the process at startup

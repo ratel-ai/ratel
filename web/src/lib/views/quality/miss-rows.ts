@@ -1,5 +1,4 @@
 import type { Evidence, MissGroup, RankedList } from "./misses";
-import type { SearchTest } from "./test-search";
 
 /**
  * Misses as the client list needs them: plain, serializable rows with tool
@@ -45,8 +44,6 @@ export interface MissRow {
   /** Where the comparison variant ranked the right tool, when there is one. */
   comparisonRank: number | null;
   traceHref: string | null;
-  /** How the search reopens in the Playground; null without its words or ids. */
-  test: SearchTest | null;
   /** The right tool's description rewrite on Descriptions, when one is waiting or applied. */
   rewrite: "pending" | "applied" | null;
 }
@@ -56,8 +53,6 @@ export interface MissRowLinks {
   name: (entryId: string) => string;
   /** The run the latest sighting happened in, when its trace was kept. */
   traceHref: (group: MissGroup) => string | null;
-  /** The Playground with the request prefilled. */
-  test: (group: MissGroup) => SearchTest | null;
   /** The right tool's rewrite, if it has one. */
   rewrite: (entryId: string) => "pending" | "applied" | null;
 }
@@ -80,7 +75,6 @@ export function toMissRows(groups: readonly MissGroup[], links: MissRowLinks): M
       comparison: latest.comparison ? listView(latest.comparison, links) : null,
       comparisonRank: latest.comparison ? rankOf(latest.comparison.resultIds, group.target) : null,
       traceHref: links.traceHref(group),
-      test: links.test(group),
       rewrite: links.rewrite(group.target),
     };
   });

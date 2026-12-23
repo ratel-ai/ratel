@@ -164,7 +164,6 @@ test("every project page has one stage, or none when it is setup", () => {
     ["/project/p1/improvement/adaptive-ranking/cloud", "improve"],
     ["/project/p1/ship", "ship"],
     ["/project/p1/catalogs/tools", null],
-    ["/project/p1/playground", null],
     ["/project/p1/models/embeddings", null],
     ["/project/p1/settings/api-keys", null],
     ["/org/acme", null],

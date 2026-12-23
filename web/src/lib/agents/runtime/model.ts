@@ -3,7 +3,8 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { generateText, isStepCount, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
 import type { AgentModelConfig } from "@/lib/agents/config";
-import { euBedrockProfile } from "@/lib/readings/anthropic/client";
+import { bedrockRegionOf } from "@/lib/contracts/claude-bedrock";
+import { bedrockProfileIn } from "@/lib/readings/anthropic/client";
 
 /**
  * The model seam of an agent run: one step (one model call, with the tool calls it makes run), and
@@ -17,7 +18,7 @@ export type StepToolCall = {
   toolCallId: string;
   toolName: string;
   input: unknown;
-  /** What the tool answered; undefined when it threw. */
+  /** What the tool answered; undefined when it threw, `{ isError, message }` when it did not run. */
   output: unknown;
   error?: boolean;
 };
@@ -39,6 +40,9 @@ export const STEP_MAX_OUTPUT_TOKENS = 4096;
 /** The output cap of a steer-or-queue decision: one word. */
 export const DECIDE_MAX_OUTPUT_TOKENS = 16;
 
+/** What the model and the thread read for a tool call that did not run. */
+export const NOT_RUN_TEXT = "Not run: the answer was cut off. Ask for fewer tools at once.";
+
 export interface AgentModel {
   step(input: {
     model: string;
@@ -56,9 +60,6 @@ export interface AgentModel {
   }): Promise<{ decision: SteerDecision; usage: StepUsage }>;
 }
 
-/** The Bedrock Region; from here the `eu.` profiles stay in EU member states, as for the Claude client. */
-const BEDROCK_REGION = "eu-central-1";
-
 const DECIDE_SYSTEM = [
   "You route a chat message that arrived while an assistant works on a request.",
   "Answer `steer` when the new message changes, corrects, narrows or cancels the work in progress.",
@@ -69,13 +70,26 @@ const DECIDE_SYSTEM = [
 /** The AI SDK model for a configured provider. */
 export function languageModelFor(config: AgentModelConfig, modelId: string): LanguageModel {
   if (config.provider === "bedrock") {
+    const target = bedrockTarget(config, modelId);
     const bedrock = createAmazonBedrock({
-      region: BEDROCK_REGION,
+      region: target.region,
       credentialProvider: fromNodeProviderChain(),
     });
-    return bedrock(euBedrockProfile(modelId));
+    return bedrock(target.modelId);
   }
   return createAnthropic({ apiKey: config.apiKey })(modelId);
+}
+
+/**
+ * Where a Bedrock run calls a model: the Region of its geography (the same Regions as the Claude
+ * client, `contracts/claude-bedrock.ts`) and the model's profile there. EU when none is named.
+ */
+export function bedrockTarget(
+  config: AgentModelConfig,
+  modelId: string,
+): { region: string; modelId: string } {
+  const area = config.area ?? "eu";
+  return { region: bedrockRegionOf(area), modelId: bedrockProfileIn(modelId, area) };
 }
 
 /** The model seam over the Vercel AI SDK. */
@@ -99,16 +113,19 @@ export function aiSdkAgentModel(
       const failed = new Set(
         result.content.flatMap((part) => (part.type === "tool-error" ? [part.toolCallId] : [])),
       );
+      const { notRun, messages: responseMessages } = answerCallsNotRun(result.response.messages);
       return {
         text: result.text,
         toolCalls: result.toolCalls.map((call) => ({
           toolCallId: call.toolCallId,
           toolName: call.toolName,
           input: call.input,
-          output: outputs.get(call.toolCallId),
-          ...(failed.has(call.toolCallId) ? { error: true } : {}),
+          output: notRun.has(call.toolCallId)
+            ? { isError: true, message: NOT_RUN_TEXT }
+            : outputs.get(call.toolCallId),
+          ...(failed.has(call.toolCallId) || notRun.has(call.toolCallId) ? { error: true } : {}),
         })),
-        responseMessages: result.response.messages,
+        responseMessages,
         finished: result.toolCalls.length === 0,
         usage: usageOf(result.usage),
       };
@@ -126,6 +143,48 @@ export function aiSdkAgentModel(
         usage: usageOf(result.usage),
       };
     },
+  };
+}
+
+/**
+ * The step's messages, with an error result for each tool call that has none. The SDK runs no tool
+ * of an answer that the output cap or a content filter cut off, and it refuses a conversation with
+ * an open call: without a result, the next step throws `MissingToolResultsError`.
+ */
+function answerCallsNotRun(messages: readonly ModelMessage[]): {
+  notRun: ReadonlySet<string>;
+  messages: ModelMessage[];
+} {
+  const answered = new Set(
+    messages.flatMap((message) =>
+      message.role === "tool"
+        ? message.content.flatMap((part) => (part.type === "tool-result" ? [part.toolCallId] : []))
+        : [],
+    ),
+  );
+  const open = messages.flatMap((message) =>
+    message.role === "assistant" && typeof message.content !== "string"
+      ? message.content.flatMap((part) =>
+          part.type === "tool-call" && !part.providerExecuted && !answered.has(part.toolCallId)
+            ? [part]
+            : [],
+        )
+      : [],
+  );
+  if (open.length === 0) return { notRun: new Set(), messages: [...messages] };
+  // The SDK joins tool messages that follow each other, so these can stand in one of their own.
+  const results: ModelMessage = {
+    role: "tool",
+    content: open.map(({ toolCallId, toolName }) => ({
+      type: "tool-result",
+      toolCallId,
+      toolName,
+      output: { type: "error-text", value: NOT_RUN_TEXT },
+    })),
+  };
+  return {
+    notRun: new Set(open.map((call) => call.toolCallId)),
+    messages: [...messages, results],
   };
 }
 

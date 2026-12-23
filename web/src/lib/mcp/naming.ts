@@ -28,8 +28,8 @@
  *    `list_invoked_tools`; `get_span_totals` against `list_span_groups`. The
  *    pair teaches the distinction without either description having to.
  * 5. **No internal product names in tool ids.** A customer's agent has never
- *    read our navigation. `test_retrieval` says what it does; `run_playground`
- *    required knowing what we call that page. Product names stay as keywords so
+ *    read our navigation. `get_improvement_signals` says what it does; a name
+ *    after a console page requires knowing what we call that page. Product names stay as keywords so
  *    a human who does know still finds them.
  * 6. **Ambiguous single words become phrases.** "queries" is three different
  *    questions on this surface; "queries that retrieved a skill" is one.
@@ -75,8 +75,6 @@ export const ROUTING_KEYWORDS: Readonly<Record<string, string>> = {
   // The improvement loop, in order.
   "what should i fix": "get_improvement_signals",
   "where retrieval disagreed": "list_calibration_mismatches",
-  "test a change": "test_retrieval",
-  "what if": "test_retrieval",
 
   // "Why is there nothing here." Two different answers, so two owners, each
   // qualified by its subject rather than both claiming "missing".

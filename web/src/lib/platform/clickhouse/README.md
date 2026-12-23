@@ -57,6 +57,36 @@ ids: at 0.01 nearly every granule matched one of them. On 2 M spans of one proje
 1,000 ids of one day read 246 k rows (2.1 M with `FINAL` before), and a lookup of 10 ids read 10
 granules.
 
+## The stored-span check
+
+Before it stores the spans of a batch, `insertOtelSpans` asks which of their ids are stored
+(`storedClickHouseKeys`: `FROM spans FINAL WHERE project_id = ? AND id IN (...)`), the place of
+`ON CONFLICT DO NOTHING`. The index of `id` alone does not make this read cheap. With `FINAL`,
+ClickHouse by default (`use_skip_indexes_if_final_exact_mode = 1`) adds back every granule whose
+sorting-key range meets the range of a granule the index found, to see a newer version of the row
+there. A stored batch is a small part of one granule, and its range is as wide as its spans are
+apart, so the read came back to every granule of the project (in production: 24 of 6,034 granules
+after the index, 6,034 after the step `PrimaryKeyExpand`, a median of 2.0 s for each record).
+
+The check sends `use_skip_indexes_if_final_exact_mode = 0` (`ID_INDEX_UNDER_FINAL` in `only.ts`),
+so it reads only the granules the index found (0.14 to 0.23 s for the same read). This is safe
+because every version of a span has the same `id`, so the index keeps or skips all of them
+together:
+
+- the id is derived from the sorting key: `otelSpanRowId` hashes the project, the trace id and
+  the span id, and the sorting key is `(project_id, toDate(started_at), trace_id, span_id)`;
+- a rewrite (`onConflict: "update"`, the reanalysis stage) writes the stored id again;
+- a delete row is a copy of the stored row with `is_deleted = 1` (`deleteClickHouseRows`,
+  `deleteMovedClickHouseRows`), so a deleted span and a span whose start moved to another day
+  carry the id under each of their keys.
+
+Only this read on `spans` has the setting. The checks on `logs` and `scores` use the same function
+without it: their safety is not checked. A new read may use it only when the filtered column is
+the same in every version of a row. ClickHouse knows the setting from 25.5 and an older server
+refuses the query; the compose file and CI run 25.8. `stored-span-check.integration.test.ts`
+holds the proof: the granules read with and without the setting, and the same answer for a span
+with several versions, a deleted span, a moved span and an unknown one.
+
 ## Reads right after a write
 
 Some reads look for a row the same batch wrote a moment before (a log joined to its span). The one

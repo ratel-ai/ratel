@@ -6,7 +6,6 @@ import type {
 import { diffRankings } from "@/lib/synthesis/experiments/ranking";
 import type { ExperimentSummary } from "@/lib/synthesis/experiments/types";
 import type { ToolRef } from "./miss-rows";
-import type { SearchTest } from "./test-search";
 
 /**
  * Experiments (calibrations) in plain words. An experiment runs a second
@@ -146,8 +145,6 @@ export interface DisagreementRow {
   current: { arm: string; items: DiffItem[] };
   comparison: { arm: string; items: DiffItem[] };
   traceHref: string | null;
-  /** How the search reopens in the Playground: by the experiment's ids. */
-  test: SearchTest | null;
 }
 
 export const DISAGREEMENT_LABEL: Record<DisagreementRow["kind"], string> = {
@@ -159,7 +156,6 @@ export const DISAGREEMENT_LABEL: Record<DisagreementRow["kind"], string> = {
 export interface DisagreementLinks {
   name: (entryId: string) => string;
   traceHref: (row: RankingComparisonRowView) => string | null;
-  test: (row: RankingComparisonRowView) => SearchTest | null;
 }
 
 export function toDisagreementRows(
@@ -178,7 +174,6 @@ export function toDisagreementRows(
       current: { arm: row.servedArm ?? "Current", items: diffItems(served, shadow, links) },
       comparison: { arm: row.shadowArm ?? "Comparison", items: diffItems(shadow, served, links) },
       traceHref: links.traceHref(row),
-      test: links.test(row),
     };
   });
 }
