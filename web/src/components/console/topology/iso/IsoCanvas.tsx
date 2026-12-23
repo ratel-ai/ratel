@@ -69,7 +69,7 @@ export function IsoCanvas({
   const layout = useMapLayout({ root, names, map, plan });
   const card = useCardId(focus ?? picked, picked);
   const attention = { focus, picked, lit, card };
-  const engine = useMapEngine({ root, names, map, layout, still, mapId, ...attention });
+  const engine = useMapEngine({ root, names, layout, still, mapId, ...attention });
   useEffect(() => engine.current?.turnTo(flat ? 1 : 0), [engine, flat]);
   const { dragging, ...pointer } = useMapPointer({ root, engine, setFocus, setPicked });
 
@@ -138,7 +138,7 @@ export function IsoCanvas({
       </svg>
       <div className="iso-layer iso-fade" />
       <svg aria-hidden className="iso-layer" data-drawing="">
-        {layout ? <IsoDrawing map={map} parts={layout.side.parts} id={gradients} /> : null}
+        {layout ? <IsoDrawing map={layout.map} parts={layout.side.parts} id={gradients} /> : null}
       </svg>
       <svg aria-hidden className="iso-layer iso-dots" data-dots="" />
       <div ref={names} className="iso-layer">

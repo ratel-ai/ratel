@@ -11,7 +11,8 @@ import { axesAt, onScreen } from "./project";
 import { BLOCK, PLATE } from "./sizes";
 import { randomGraph, shuffled, widthsOf } from "./test-support";
 
-const SEEDS = Array.from({ length: 150 }, (_, at) => at + 1);
+/** The last one has a full block next to a full block in its row. */
+const SEEDS = [...Array.from({ length: 150 }, (_, at) => at + 1), 698];
 const ZOOM = 0.9;
 
 function drawn(seed: number, graph = randomGraph(seed)) {
@@ -101,7 +102,7 @@ test("a line joins its two systems and goes through no other block", () => {
         const own = pieces(line);
         const at = (id: string) => blocks.find((block) => block.id === id)!;
         const touches = (id: string, corner: { u: number; v: number }) =>
-          meets(square(at(id), -1.5), { x: corner.u, y: corner.v, w: 0, h: 0 });
+          meets(square(at(id), -0.6), { x: corner.u, y: corner.v, w: 0, h: 0 });
         assert.ok(touches(line.from, line.corners[0]!), `seed ${seed} ${line.id} start`);
         assert.ok(touches(line.to, line.corners.at(-1)!), `seed ${seed} ${line.id} end`);
         for (const block of blocks) {

@@ -10,6 +10,8 @@ import { SystemCard } from "@/components/console/topology/iso/MapCards";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { findDsViolations } from "../../../../eslint-rules/ds-tokens.mjs";
 import { systemsMap } from "./iso/model";
+import { planOf, readingOrder } from "./iso/plan";
+import { accessibleName } from "./iso/words";
 import type { Topology, TopologyNode } from "./topology";
 
 const node = (
@@ -73,18 +75,17 @@ const map = (graph: Topology, linked = true) =>
     }),
   );
 
-const names = (html: string) =>
-  [...html.matchAll(/data-name="[^"]*"[^>]*aria-label="([^"]*)"/g)].map((match) => match[1]);
-
 test("the names say what each system does, and the list says all of it, in design-system tokens", () => {
-  const html = map(GRAPH);
-  assert.deepEqual(names(html), [
+  const systems = systemsMap(GRAPH);
+  const names = readingOrder(planOf(systems)).map((id) => accessibleName(systems.system(id)!));
+  assert.deepEqual(names, [
     "codex-mcp-client, 84 calls",
     "Project agent, 1,270 runs",
     "Ratel MCP, 1,311 calls",
     "draft_fix, 16% failed, needs a look",
     "Anthropic API, 415 calls",
   ]);
+  const html = map(GRAPH);
   const text = visibleText(html);
   for (const words of [
     "Last 30 days",

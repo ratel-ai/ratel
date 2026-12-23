@@ -69,6 +69,8 @@ export function useMapPointer({
       presses.current.set(event.pointerId, placeIn(event.currentTarget, event));
     },
     onPointerMove(event: PointerEvent<HTMLElement>) {
+      // The button came up where the map did not see it.
+      if (event.buttons === 0) end(event);
       const from = presses.current.get(event.pointerId);
       if (!from) {
         if (presses.current.size === 0 && event.pointerType !== "touch") point(event);

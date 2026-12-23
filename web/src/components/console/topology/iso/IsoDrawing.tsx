@@ -93,7 +93,6 @@ function Part({ map, places, id }: { map: SystemsMap; places: Places; id: string
             <path
               key={`${line.id} ${at === 0 ? "drop" : "rise"}`}
               data-fall={line.id}
-              data-end={at === 0 ? "drop" : "rise"}
               className={`iso-line-fall ${groundOf(end)}`}
             />
           ) : null,

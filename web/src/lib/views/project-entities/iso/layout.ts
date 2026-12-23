@@ -8,6 +8,8 @@ import { axesAt } from "./project";
 
 /** The two views of a map in a widget: from the side, and from above. */
 export interface MapLayout {
+  /** The map that these places are of. A new graph has a new map first, and its places later. */
+  map: SystemsMap;
   side: View;
   above: View;
   width: number;
@@ -17,7 +19,7 @@ export interface MapLayout {
 }
 
 export function layoutOf(
-  map: Pick<SystemsMap, "system">,
+  map: SystemsMap,
   plan: readonly PlannedPart[],
   widget: Pick<MapLayout, "width" | "height" | "controls" | "words">,
 ): MapLayout {
@@ -33,5 +35,5 @@ export function layoutOf(
     const parts = side.parts.map((places) => aboveOf(places, words, zoom, rowsOf(zoom)));
     return { axes: axesAt(1, zoom), parts, rowsOf: rowsOf(zoom) };
   }, whole);
-  return { side, above, ...widget };
+  return { map, side, above, ...widget };
 }

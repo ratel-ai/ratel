@@ -2,7 +2,6 @@
 
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import type { MapLayout } from "@/lib/views/project-entities/iso/layout";
-import type { SystemsMap } from "@/lib/views/project-entities/iso/model";
 import { type Attention, MapEngine } from "./map-engine";
 
 /** A map that comes back this soon after it went away was only moved on the page, in ms. */
@@ -13,7 +12,6 @@ const left = new Map<string, number>();
 export function useMapEngine({
   root,
   names,
-  map,
   layout,
   still,
   mapId,
@@ -24,7 +22,6 @@ export function useMapEngine({
 }: Attention & {
   root: RefObject<HTMLDivElement | null>;
   names: RefObject<HTMLDivElement | null>;
-  map: SystemsMap;
   layout: MapLayout | null;
   /** `prefers-reduced-motion`. */
   still: boolean;
@@ -58,7 +55,8 @@ export function useMapEngine({
     return () => {
       loop?.stop();
       engine.current = null;
-      left.set(mapId, performance.now());
+      // React mounts twice in development: a map that never drew was not a visit.
+      if (own.drew) left.set(mapId, performance.now());
     };
   }, [root, names, mapId]);
 
@@ -66,12 +64,12 @@ export function useMapEngine({
   // After React drew the elements of the layout, and before the page shows them.
   useLayoutEffect(() => {
     if (!layout) return;
-    engine.current?.setLayout(map, layout);
+    engine.current?.setLayout(layout);
     engine.current?.step(0);
-  }, [map, layout]);
+  }, [layout]);
   useEffect(() => engine.current?.setAttention({ focus, picked, lit }), [focus, picked, lit]);
   useLayoutEffect(() => {
-    if (card !== null) engine.current?.cardChanged();
+    engine.current?.cardChanged(card !== null);
   }, [card]);
   return engine;
 }
@@ -103,8 +101,8 @@ function runWhileSeen(
     cancelAnimationFrame(frame);
     [frame, last] = [0, null];
   };
-  const observer = new IntersectionObserver(([entry]) => {
-    onScreen = entry?.isIntersecting ?? true;
+  const observer = new IntersectionObserver((entries) => {
+    onScreen = entries.at(-1)?.isIntersecting ?? true;
     run();
   });
   observer.observe(element);

@@ -342,11 +342,3 @@
 .iso-card[data-kept] {
   pointer-events: auto;
 }
-.iso-card[data-fades] {
-  animation: iso-card-in 180ms ease-out;
-}
-@keyframes iso-card-in {
-  from {
-    opacity: 0;
-  }
-}

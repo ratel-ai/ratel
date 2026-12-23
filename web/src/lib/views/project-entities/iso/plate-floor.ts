@@ -269,10 +269,24 @@ function portsOf(
     // The line of the same row is straight, so it arrives where it left. The others stay next to it.
     const straight = own.find(({ out }) => out === "row");
     if (!straight) continue;
-    const shift = right.get(straight.id)! - left.get(straight.id)!;
-    for (const { id } of own) left.set(id, left.get(id)! + shift);
+    const beside = leaving.filter(({ from }) => from === straight.from);
+    const apart = () => right.get(straight.id)! - left.get(straight.id)!;
+    move(left, own, apart());
+    // A full side has no room for all of it, so the lines of the first block come nearer too.
+    move(right, beside, -apart());
+    left.set(straight.id, right.get(straight.id)!);
   }
   return { right, left };
+}
+
+/** Moves the lines at one side of a block together, as far as the side goes. */
+function move(ports: Map<string, number>, routes: readonly Route[], by: number): void {
+  const half = BLOCK.system.side / 2;
+  const least = Math.min(...routes.map(({ id, width }) => ports.get(id)! - width / 2));
+  const most = Math.max(...routes.map(({ id, width }) => ports.get(id)! + width / 2));
+  const shift =
+    by > 0 ? Math.min(by, Math.max(0, half - most)) : Math.max(by, Math.min(0, -half - least));
+  for (const { id } of routes) ports.set(id, ports.get(id)! + shift);
 }
 
 function spread(routes: readonly Route[], ports: Map<string, number>): void {

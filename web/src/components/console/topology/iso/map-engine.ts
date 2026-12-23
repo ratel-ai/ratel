@@ -50,6 +50,8 @@ const VEIL = 0.3;
 const INSIDE = 56;
 /** When a card gets a better place, it goes there in about this time, in seconds. */
 const CARD_GOES = 0.09;
+/** The first card comes softly, in ms. The one after an open card is there at once. */
+const CARD_FADE = 180;
 
 export class MapEngine {
   private readonly camera = new MapCamera();
@@ -72,6 +74,7 @@ export class MapEngine {
   private held: (Point & { id: string }) | null = null;
   private card: { id: string; offset: Point; wanted: Point; at: Point; size: string } | null = null;
   private last: Point | null = null;
+  private hasCard = false;
 
   constructor(
     private readonly surface: MapSurface,
@@ -79,6 +82,11 @@ export class MapEngine {
   ) {
     this.wake = wake;
     this.age = entrance ? 0 : ENTRANCE + 1;
+  }
+
+  /** It has a layout, so its entrance began. */
+  get drew(): boolean {
+    return this.painted !== null;
   }
 
   /** With `prefers-reduced-motion`, nothing moves: changes are short fades. */
@@ -90,9 +98,9 @@ export class MapEngine {
   }
 
   /** A new graph, or a new size of the widget. The elements of the drawing are already on the page. */
-  setLayout(map: SystemsMap, layout: MapLayout): void {
+  setLayout(layout: MapLayout): void {
     const { painted, frame, camera } = this;
-    const { side, above } = layout;
+    const { map, side, above } = layout;
     const ways = waysOf(side.parts);
     const order = map.systems
       .map(({ id }) => ({ id, y: screenOf(side, id)?.y ?? 0 }))
@@ -145,7 +153,8 @@ export class MapEngine {
   }
 
   /** A card came or went. */
-  cardChanged(): void {
+  cardChanged(open: boolean): void {
+    if (!open) this.hasCard = false;
     this.wake();
   }
 
@@ -363,6 +372,10 @@ export class MapEngine {
     const element = this.surface.card();
     const { painted, frame, pointer } = this;
     const id = element?.dataset.isoCard;
+    if (element && !this.hasCard) {
+      this.hasCard = true;
+      element.animate([{ opacity: 0 }, { opacity: 1 }], CARD_FADE);
+    }
     if (!element || !id || !painted || !frame) {
       this.card = null;
       this.last = null;
