@@ -64,3 +64,9 @@ vulnerabilities:
   - id: CVE-2026-140252
     statement: "tar 7: @confluentinc/kafka-javascript 1.11.1 and @mapbox/node-pre-gyp 2.0.3 pin it; tar 8 breaks node-pre-gyp. Install-time only (unpacks the prebuilt librdkafka binary); not loaded at runtime and not in the image."
     expired_at: 2027-01-31
+  - id: CVE-2026-145164
+    statement: "domutils 3: resend 4.8.0 > @react-email/render 1.1.2 > html-to-text 9.0.5 > htmlparser2 8.0.2 pin it; the fix is domutils 4.1.0, which only htmlparser2 12 accepts, and no html-to-text release uses that. Cloud edition manifest only (ee/package.json); resend loads the renderer only for an email sent with the `react` option, and every send passes html and text. Not in the OSS image. resend 6 drops the chain."
+    expired_at: 2027-01-31
+  - id: CVE-2026-145165
+    statement: "domutils 3: resend 4.8.0 > @react-email/render 1.1.2 > html-to-text 9.0.5 > htmlparser2 8.0.2 pin it; the fix is domutils 4.1.0, which only htmlparser2 12 accepts, and no html-to-text release uses that. Cloud edition manifest only (ee/package.json); resend loads the renderer only for an email sent with the `react` option, and every send passes html and text. Not in the OSS image. resend 6 drops the chain."
+    expired_at: 2027-01-31
