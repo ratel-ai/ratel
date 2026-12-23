@@ -272,6 +272,30 @@ test("a topic's tool and task shares count its turns once, from the rows of its 
   await client.close();
 });
 
+test("the topics' tool counts can read the steps from the tool call index alone", async () => {
+  const { client } = await setup(createFreshPGlite);
+  await seedSources(client);
+  let read: { sql: string; params: unknown[] } | undefined;
+  const db = drizzle(client, {
+    schema,
+    logger: {
+      logQuery: (sql, params) => {
+        if (sql.includes('join "trace_turn_steps"')) read = { sql, params };
+      },
+    },
+  }) as unknown as Db;
+  await loadTopicInputs(PROJECT, db, NOW);
+  assert.ok(read);
+  await client.exec("vacuum analyze trace_turn_steps");
+  await client.exec("set enable_seqscan = off; set enable_bitmapscan = off;");
+  const plan = await client.query<{ "QUERY PLAN": string }>(`explain ${read.sql}`, read.params);
+  assert.match(
+    plan.rows.map((row) => row["QUERY PLAN"]).join("\n"),
+    /Index Only Scan using trace_turn_steps_tool_calls_idx/,
+  );
+  await client.close();
+});
+
 test("the crafter's pending draft is a fix with its gain, window and evidence; dismissed, it is gone; a failing read is named", async () => {
   const { client, db } = await setup(createFreshPGlite);
   await seedSources(client);
