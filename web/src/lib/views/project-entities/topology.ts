@@ -30,7 +30,7 @@ export interface TopologyNode {
   /** Runs of an agent; calls of a server; calls the project makes with no agent. */
   count: number;
   errorRate: number;
-  /** Past the old map's error line (10%). */
+  /** An error rate past 10% (`AGENT_ERROR_PILL_RATE`). */
   failing: boolean;
   /** Past a red line of the card: failures, p95 time or eval correctness (`HEALTH_LINES`). */
   unhealthy: boolean;
