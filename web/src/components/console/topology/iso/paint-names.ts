@@ -46,11 +46,11 @@ export class NamesPainter {
     this.weight = new Map(namesByWeight(map.systems).map((id, at) => [id, at]));
   }
 
-  /** Moves the fades; true while one moves. The first frame has none. */
-  step(seconds: number, zoom: number): boolean {
+  /** Moves the fades; true while one moves. The first frame has none. `allRowsFrom` is for the view from above. */
+  step(seconds: number, zoom: number, allRowsFrom?: number): boolean {
     let moves = this.fresh;
     for (const { id, second, third, clear } of this.labels) {
-      const rows = rowsAt(zoom, this.map.system(id)?.unhealthy ?? false);
+      const rows = rowsAt(zoom, this.map.system(id)?.unhealthy ?? false, allRowsFrom);
       second.to(rows >= 2 ? 1 : 0);
       third.to(rows >= 3 ? 1 : 0);
       clear.to(this.shown.has(id) ? 1 : 0);

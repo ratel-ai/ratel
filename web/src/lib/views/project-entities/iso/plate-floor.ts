@@ -4,7 +4,15 @@ import type { Block, Plate, Words } from "./places";
 import type { PlannedPlate, Route, Seat } from "./plan";
 import { type Axes, onFloor } from "./project";
 import { BLOCK, GAP_ROOM, LANE, LINE, PITCH, PLATE, ROOM, TITLE } from "./sizes";
-import { type Corner, cornersOf, gapBetween, giveTracks, type Turning, turning } from "./street";
+import {
+  type Corner,
+  cornersOf,
+  gapBetween,
+  giveTracks,
+  sharedBend,
+  type Turning,
+  turning,
+} from "./street";
 
 /** One plate with its blocks and the lines on it. Its first block is at 0, 0. */
 export interface PlateFloor {
@@ -137,8 +145,8 @@ export function softened(corners: readonly Corner[]): Corner[] {
   return corners.map((corner, at) => {
     if (!corner.bend) return corner;
     const fit = [at - 1, at].map((piece) => {
-      const both = corners[piece]!.bend + corners[piece + 1]!.bend;
-      return both > long[piece]! ? (corner.bend * long[piece]!) / both : corner.bend;
+      const other = corners[piece === at ? at + 1 : piece]!;
+      return sharedBend(corner.bend, other.bend, long[piece]!);
     });
     return { ...corner, bend: Math.min(...fit) };
   });

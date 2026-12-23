@@ -1,4 +1,5 @@
-import { grouped } from "./collections";
+import { withoutKinks } from "./arrivals";
+import { clamp, grouped } from "./collections";
 import { LINE, PITCH, ROOM, STREET } from "./sizes";
 
 /**
@@ -115,11 +116,18 @@ export function giveTracks(wires: readonly Turning[], start: number): number {
 
 /** The two corners of a line on its track. Two bends on a short way share it. */
 export function cornersOf({ track, v, arrive, leaves, enters }: Turning): Corner[] {
-  const fit = Math.min(1, Math.abs(arrive - v) / (leaves + enters));
+  const long = Math.abs(arrive - v);
   return [
-    { u: track, v, bend: leaves * fit },
-    { u: track, v: arrive, bend: enters * fit },
+    { u: track, v, bend: sharedBend(leaves, enters, long) },
+    { u: track, v: arrive, bend: sharedBend(enters, leaves, long) },
   ];
+}
+
+/** The radius of a bend when it shares a straight way with another one. No radius becomes too small. */
+export function sharedBend(own: number, other: number, long: number): number {
+  if (own + other <= long) return own;
+  const least = Math.min(STREET.least, long / 2);
+  return clamp((own * long) / (own + other), Math.min(own, least), long - Math.min(other, least));
 }
 
 /** The distance between two lines side by side: less than usual when they have too little room. */
@@ -177,13 +185,23 @@ function placeTargets(targets: readonly Target[]): void {
   for (const group of groups)
     for (const target of group.members) {
       target.v = placeOf(group) + at * PITCH.last;
-      for (const wire of target.wires) {
-        const arrive = target.v + offsets.get(wire)!;
-        wire.arrive = Math.abs(arrive - wire.v) < 0.01 ? wire.v : arrive;
-      }
-      next = target.v + PITCH.last;
+      for (const wire of target.wires) wire.arrive = target.v + offsets.get(wire)!;
       at += 1;
     }
+  const goals = called.map(({ v, half, wires }) => ({
+    v,
+    half,
+    arrivals: wires.map((wire) => ({ ...wire, straight: false })),
+  }));
+  withoutKinks(goals, PITCH.last);
+  called.forEach((target, index) => {
+    const goal = goals[index]!;
+    target.v = goal.v;
+    target.wires.forEach((wire, own) => {
+      wire.arrive = goal.arrivals[own]!.arrive;
+    });
+    next = goal.v + PITCH.last;
+  });
   // The ones that nothing calls stand after them.
   for (const target of targets) {
     if (target.wires.length > 0) continue;

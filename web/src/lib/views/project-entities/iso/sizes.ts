@@ -22,8 +22,8 @@ export const LINE = { least: 1.4, more: 10.4, gap: 2, thin: 1 } as const;
 /** The most room for all lines at one side of a system, and at a last system. */
 export const ROOM = { system: 26, last: 54 } as const;
 
-/** The street: its distance from the plates, the radii of its bends, and the straight way to a last system. */
-export const STREET = { away: 26, bend: 15, most: 60, straight: 10 } as const;
+/** The street: its distance from the plates, the radii of its bends with the smallest one, and the straight way to a last system. */
+export const STREET = { away: 26, bend: 15, least: 12, most: 60, straight: 10 } as const;
 
 /**
  * The lanes in front of a row, for the lines that go past its other blocks: their distance from the

@@ -38,9 +38,13 @@ const LIFT = 2;
 /** From above: the space between a block and the name on its line, and from the name to the line and to the plate. */
 export const FREE = { block: 10, line: 6, plate: 9 } as const;
 
-/** How many rows a name shows at a zoom. */
-export function rowsAt(zoom: number, needsLook: boolean): 1 | 2 | 3 {
+/**
+ * How many rows a name shows at a zoom. From above there is more room, so a system that needs a look
+ * always says why, and `allRowsFrom` is the zoom from which all the others have their second row too.
+ */
+export function rowsAt(zoom: number, needsLook: boolean, allRowsFrom?: number): 1 | 2 | 3 {
   if (zoom > DETAIL.third) return 3;
+  if (allRowsFrom !== undefined) return needsLook || zoom >= allRowsFrom - 1e-6 ? 2 : 1;
   return zoom >= (needsLook ? DETAIL.look : DETAIL.second) ? 2 : 1;
 }
 

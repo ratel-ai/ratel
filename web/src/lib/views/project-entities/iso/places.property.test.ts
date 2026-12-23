@@ -8,8 +8,8 @@ import { type Box, nameAt, rowsAt } from "./names";
 import { type Block, type Places, placesOf } from "./places";
 import { planOf } from "./plan";
 import { axesAt, onScreen } from "./project";
-import { BLOCK, PLATE } from "./sizes";
-import { randomGraph, shuffled, widthsOf } from "./test-support";
+import { BLOCK, PITCH, PLATE, ROOM } from "./sizes";
+import { edge, graphOf, node, randomGraph, shuffled, widthsOf } from "./test-support";
 import { screenOf } from "./turn";
 
 /** The last one has a full block next to a full block in its row. */
@@ -118,6 +118,58 @@ test("a line joins its two systems and goes through no other block", () => {
   }
 });
 
+test("a line bends with a radius of 12 or more, and its full width ends under its last system", () => {
+  const graphs = [
+    ...SEEDS.map((seed) => randomGraph(seed)),
+    ...[2, 3, 4, 6, 9].map((count) => ownServers(count)),
+  ];
+  graphs.forEach((graph, at) => {
+    const { side, above } = drawn(at, graph);
+    for (const { blocks, lines } of [...side, ...above])
+      for (const { id, to, corners, width } of lines) {
+        for (const bend of bendsOf(corners)) assert.ok(bend >= 12 - 1e-6, `${at} ${id} ${bend}`);
+        const last = blocks.find((block) => block.id === to)!;
+        const off = Math.abs(corners.at(-1)!.v - last.v) + width / 2;
+        if (last.last)
+          assert.ok(off <= ROOM.last / 2 + 0.1, `${at} ${id} is ${off} off the middle`);
+      }
+  });
+});
+
+test("last systems stand 112 apart or more", () => {
+  for (const seed of SEEDS)
+    for (const { blocks } of drawn(seed).side) {
+      const places = blocks.filter((block) => block.last).map((block) => block.v);
+      places.sort((a, b) => a - b);
+      places.slice(1).forEach((v, at) => {
+        assert.ok(v - places[at]! >= PITCH.last - 1e-6, `seed ${seed}`);
+      });
+    }
+});
+
+/** Each agent has its own server: a row and a last system have almost the same distance. */
+function ownServers(count: number) {
+  const all = Array.from({ length: count }, (_, at) => at);
+  return graphOf(
+    all.flatMap((at) => [node(`agent:a${at}`, 90 - at), node(`mcp:s${at}`, 90 - at)]),
+    all.map((at) => edge(`agent:a${at}`, `mcp:s${at}`, 90 - at)),
+  );
+}
+
+/** The radius of each turn. A corner where the line goes straight on is not a turn. */
+function bendsOf(corners: Places["lines"][number]["corners"]): number[] {
+  const way = corners.filter((corner, at) => {
+    const before = corners[at - 1];
+    return !before || Math.hypot(corner.u - before.u, corner.v - before.v) > 0.01;
+  });
+  return way.slice(1, -1).flatMap((corner, at) => {
+    const goesOn = (key: "u" | "v") =>
+      Math.abs(way[at]![key] - corner[key]) < 0.01 &&
+      Math.abs(way[at + 2]![key] - corner[key]) < 0.01;
+    return goesOn("u") || goesOn("v") ? [] : [corner.bend];
+  });
+}
+
 test("a line with more calls is not narrower", () => {
   for (const seed of SEEDS) {
     const { map, plan } = drawn(seed);
@@ -174,12 +226,17 @@ test("when the map fits, no control lies on a block or on a name", () => {
   for (const seed of SEEDS.slice(0, 60)) {
     const { map, plan, words } = drawn(seed);
     if (map.systems.length === 0) continue;
-    const { side, above } = layoutOf(map, plan, { width, height, controls, words });
-    const rows = (zoom: number) => (id: string) => rowsAt(zoom, map.system(id)!.unhealthy);
+    const { side, above, allRowsFrom } = layoutOf(map, plan, { width, height, controls, words });
+    const rows = (zoom: number, from?: number) => (id: string) =>
+      rowsAt(zoom, map.system(id)!.unhealthy, from);
     for (const view of [side, above]) {
       if (!view.fits) continue;
       fitted += 1;
-      for (const box of boxesOf(view, words, rows(view.zoom))) {
+      for (const box of boxesOf(
+        view,
+        words,
+        rows(view.zoom, view === above ? allRowsFrom : undefined),
+      )) {
         assert.ok(
           box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height,
           `seed ${seed} in the widget`,

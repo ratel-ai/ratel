@@ -244,7 +244,11 @@ export class MapEngine {
     }
     const view = camera.step(seconds, home, layout, still);
     const lights = this.stepLight(seconds);
-    const fades = names.step(seconds, view.zoom / home.away);
+    const fades = names.step(
+      seconds,
+      view.zoom / home.away,
+      turn.value > 0.5 ? layout.allRowsFrom : undefined,
+    );
     const veiled = this.veil.step(seconds);
     const entering = !still && this.age < ENTRANCE;
     this.age += seconds;

@@ -1,3 +1,4 @@
+import { type Goal, withoutKinks } from "./arrivals";
 import { clamp, grouped, mix } from "./collections";
 import { FREE, ROW } from "./names";
 import type { Block, PlacedLine, Places, Plate, Words } from "./places";
@@ -120,12 +121,17 @@ export function aboveOf(
         v: end || inLane ? corner.v + after.get(id)!.v - before.get(id)!.v : down(corner.v),
       };
     });
-    return { ...line, corners: softened(corners) };
+    return { ...line, corners };
   });
+  straighten(placedBlocks, placedLines, lastsApart(zoom));
   return {
     plates: placedPlates,
     blocks: placedBlocks,
-    lines: onPlates(placedLines, plates, placedPlates),
+    lines: onPlates(
+      placedLines.map((line) => ({ ...line, corners: softened(line.corners) })),
+      plates,
+      placedPlates,
+    ),
   };
 }
 
@@ -245,7 +251,7 @@ function keepApart(
   downOf: (last: Block) => number,
   zoom: number,
 ): void {
-  const apart = Math.max(BLOCK.last.side, (ROW.last + ROW.value) / zoom) + INSIDE;
+  const apart = lastsApart(zoom);
   const inOrder = [...lasts].sort((a, b) => a.v - b.v);
   const wider = (at: number, by: number) => {
     for (const row of rows.slice(at)) row.to += by;
@@ -264,6 +270,39 @@ function keepApart(
     });
     const most = Math.max(...gains);
     if (most > 0.01) wider(gains.indexOf(most), (apart - now) / most);
+  });
+}
+
+/** From one last system to the next one: their blocks and their names are free. */
+const lastsApart = (zoom: number): number =>
+  Math.max(BLOCK.last.side, (ROW.last + ROW.value) / zoom) + INSIDE;
+
+/** The rows are nearer to each other than from the side, so a line can have a kink only here. */
+function straighten(blocks: readonly Block[], lines: readonly PlacedLine[], apart: number): void {
+  const lasts = blocks.filter((block) => block.last).sort((a, b) => a.v - b.v);
+  const goals = lasts.map((last): Goal & { ends: PlacedLine["corners"][] } => {
+    const own = lines
+      .filter(({ to }) => to === last.id)
+      .map(({ corners, width }) => {
+        const straight = isStraight(corners);
+        const from = corners.at(straight ? -2 : -3)!.v;
+        const end = corners.at(-1)!;
+        return { ends: corners.slice(-2), v: from, arrive: end.v, width, straight };
+      })
+      .sort((a, b) => a.arrive - b.arrive);
+    return {
+      v: last.v,
+      half: last.side / 2,
+      arrivals: own,
+      ends: own.map(({ ends }) => ends),
+    };
+  });
+  withoutKinks(goals, apart);
+  goals.forEach(({ v, arrivals, ends }, at) => {
+    lasts[at]!.v = v;
+    arrivals.forEach(({ arrive, straight }, index) => {
+      if (!straight) for (const corner of ends[index]!) corner.v = arrive;
+    });
   });
 }
 
