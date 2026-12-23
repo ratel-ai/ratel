@@ -78,9 +78,11 @@ export function IsoCanvas({
     if (card === null) return;
     const close = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      // The key belongs to another part of the page, such as the chat of the agent.
+      // In another part of the page, such as the chat of the agent, the key is not for the map. A
+      // press on a block gives the focus to an element around the map.
       const at = document.activeElement;
-      if (at && at !== document.body && !root.current?.contains(at)) return;
+      const map = root.current;
+      if (at && map && !map.contains(at) && !at.contains(map)) return;
       event.preventDefault();
       const name = names.current?.querySelector<HTMLElement>(`[data-name="${CSS.escape(card)}"]`);
       if (name?.nextElementSibling?.contains(document.activeElement)) name.focus();
