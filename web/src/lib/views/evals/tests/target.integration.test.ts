@@ -114,6 +114,8 @@ function fakeServers() {
   const started: Array<{ target: McpTarget; versionId: string }> = [];
   const port: McpServerPort = {
     runtime: async () => ({ ok: true, version: SERVER_VERSION }),
+    mayUseTraces: async () => false,
+    hasTraceRows: async () => false,
     runs: (target) => ({
       startRun: async (versionId) => {
         started.push({ target, versionId });

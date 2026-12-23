@@ -2,11 +2,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { sealSecret } from "@/lib/platform/sealed-secrets";
+import { createDrizzleCaseStore } from "../../evals/adapters/drizzle-case-store";
+import { createDrizzleDatasetStore } from "../../evals/adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "../../evals/adapters/drizzle-eval-store";
+import { createDrizzleExperimentStore } from "../../evals/adapters/drizzle-experiment-store";
+import { startEvalRun } from "../../evals/eval-runs";
+import type { ExperimentDeps } from "../../evals/experiments";
+import type { NewRow } from "../../evals/ports/dataset-store";
+import { fakeLibrary, fakeTraceSource } from "../../evals/tests/support";
 import { createDrizzleRunStore } from "../../sandboxes/adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "../../sandboxes/adapters/drizzle-sandbox-index";
 import { createDrizzleVersionStore } from "../../sandboxes/adapters/drizzle-version-store";
 import { sandboxSecrets } from "../../sandboxes/schema";
+import { sessionReplaySettings } from "../../session-replay/schema";
 import { mcpServerPort } from "../eval-port";
 import { mcpEvalHostPermits } from "../schema";
 import {
@@ -262,6 +270,57 @@ test("an edit of the eval of a server gives it no sandbox, no params and no matr
       trials: 3,
     },
   );
+});
+
+test("a row from a trace runs only after a person turned on content reading", async () => {
+  const { db, deps, serverId } = await setup();
+  await addVersion(db, serverId);
+  const made = await createServerEval(PROJECT_ID, serverId, "ana", EVAL, deps);
+  assert.ok(made.ok);
+  const evals = createDrizzleEvalStore(db);
+  const datasets = createDrizzleDatasetStore(db);
+  const start = (changes = {}) =>
+    startEvalRun(
+      SUBJECT,
+      { eval: made.evalId, startedBy: "ana", mayCopyContent: true, changes },
+      {
+        experiments: createDrizzleExperimentStore(db),
+        cases: createDrizzleCaseStore(db),
+        evals,
+        datasets,
+        traces: fakeTraceSource(),
+        library: fakeLibrary(),
+        sandboxes: { enabled: async () => true } as unknown as ExperimentDeps["sandboxes"],
+        mcpServers: mcpServerPort(() => deps),
+        judge: {} as ExperimentDeps["judge"],
+        now: () => NOW,
+      },
+    );
+  // The rows that a person wrote need no consent.
+  assert.ok((await start()).ok);
+
+  const input = EVAL.rows[0]?.input ?? null;
+  const row: NewRow = {
+    kind: "trace",
+    name: "from a turn",
+    turnId: crypto.randomUUID(),
+    content: { input, earlierTurns: [], toolFixtures: [], expectedOutput: null },
+    sourceOutput: null,
+  };
+  const refused = async (changes = {}) => {
+    const run = await start(changes);
+    assert.ok(!run.ok);
+    assert.equal(run.reason, "no_content_access");
+  };
+  await refused({ rows: [row] });
+  const datasetId = (await evals.get(PROJECT_ID, made.evalId))?.versions[0]?.datasetId ?? "";
+  await datasets.addRows(PROJECT_ID, datasetId, [row], "ana");
+  // Nobody chose, then a person said no, then yes.
+  await refused();
+  await db.insert(sessionReplaySettings).values({ projectId: PROJECT_ID, readContent: false });
+  await refused();
+  await db.update(sessionReplaySettings).set({ readContent: true });
+  assert.ok((await start()).ok);
 });
 
 test("an eval needs a gating scorer and rows that are direct calls", async () => {

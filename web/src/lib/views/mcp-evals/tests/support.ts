@@ -15,6 +15,7 @@ import { sandboxVersions } from "../../sandboxes/schema";
 import { createSandboxDb, PROJECT_ID } from "../../sandboxes/tests/support";
 import type { McpEvalDeps } from "../service";
 import { createMcpEvalStore } from "../store";
+import { hasTraceRows, traceConsent } from "../trace-consent";
 
 export { ORGANIZATION_ID, OTHER_PROJECT_ID, PROJECT_ID } from "../../sandboxes/tests/support";
 
@@ -45,6 +46,8 @@ export async function setup(over: Partial<McpEvalDeps> = {}) {
     productionHosts: async () => new Set(["api.prod.example", "db.prod.example"]),
     resolveHost: async (host) => (host === "api.prod.example" ? ["93.184.215.99"] : []),
     providerProblem: () => null,
+    traceConsent: (projectId) => traceConsent(projectId, db),
+    hasTraceRows: (projectId, versionIds) => hasTraceRows(projectId, versionIds, db),
     startRun: async (versionId, input, { program, requestedBy }) => {
       started.push({ versionId, input, program, requestedBy });
       return { ok: true, run: { id: randomUUID() } as SandboxRun };

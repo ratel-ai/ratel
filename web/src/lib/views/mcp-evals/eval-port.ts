@@ -15,6 +15,8 @@ export function mcpServerPort(deps: () => McpEvalDeps): McpServerPort {
       const reason = plan.reason === "not_found" ? "not_found" : "not_ready";
       return { ok: false, reason, message: plan.message };
     },
+    mayUseTraces: (projectId) => deps().traceConsent(projectId),
+    hasTraceRows: (projectId, versionIds) => deps().hasTraceRows(projectId, versionIds),
     runs: (target) => ({
       async startRun(versionId, input, options) {
         const { startRun, ...rest } = deps();

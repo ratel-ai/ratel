@@ -20,6 +20,7 @@ import { systemResolve } from "./egress";
 import { productionHosts } from "./production-hosts";
 import type { McpEvalDeps } from "./service";
 import { createMcpEvalStore } from "./store";
+import { hasTraceRows, traceConsent } from "./trace-consent";
 
 /** The evals of MCP servers over the real database, provider and traces. */
 export function mcpEvalDeps(): McpEvalDeps {
@@ -32,6 +33,8 @@ export function mcpEvalDeps(): McpEvalDeps {
     sealingKey: () => sealedSecretsKey(),
     productionHosts: (projectId, serverKey) => productionHosts(projectId, serverKey, new Date()),
     resolveHost: systemResolve(),
+    traceConsent: (projectId) => traceConsent(projectId, db),
+    hasTraceRows: (projectId, versionIds) => hasTraceRows(projectId, versionIds, db),
     providerProblem: () => providerProblem(),
     startRun: (versionId, input, options) => startRun(versionId, input, options, runs),
     getRun: (projectId, runId) => getRun(projectId, runId, runs),

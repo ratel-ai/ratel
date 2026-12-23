@@ -55,6 +55,9 @@ export type McpEvalDeps = ProfileSecretsDeps & {
   versions: Pick<VersionStore, "list" | "get" | "newestReady">;
   productionHosts(projectId: string, serverKey: string | null): Promise<ProductionHosts>;
   resolveHost: ResolveHost;
+  /** Whether a person turned on content reading (`trace-consent.ts`). */
+  traceConsent(projectId: string): Promise<boolean>;
+  hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
   /** Why this deployment runs no server, or null. */
   providerProblem(): string | null;
   startRun(
