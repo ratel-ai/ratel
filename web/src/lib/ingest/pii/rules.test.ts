@@ -127,6 +127,17 @@ const SAMPLES: Record<string, { pos: Sample[]; neg: string[] }> = {
     // The last one has the shape and not the check: an id, not an address.
     neg: ["1A1zP1eP5", "3b1c44298fc1c149afbf4c8996fb9242", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb"],
   },
+  NANO_ADDRESS: {
+    pos: [
+      "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3",
+      "xrb_1111111111111111111111111111111111111111111111111111hifc8npp",
+    ],
+    // One character short, and an `l`, which the alphabet leaves out.
+    neg: [
+      "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr",
+      "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohl",
+    ],
+  },
   ETH_ADDRESS: { pos: ["0x52908400098527886E0F7030069857D2E4169EE7"], neg: ["0x1234"] },
   IPV4: {
     pos: ["192.168.1.10", "8.8.8.8", ["http://203.0.113.9/health", "203.0.113.9"]],

@@ -180,6 +180,15 @@ export const FINANCIAL_RULES: readonly PiiRule[] = [
     confidence: SHAPED,
   },
   {
+    id: "NANO_ADDRESS",
+    type: "CRYPTO_ADDRESS",
+    // Nano (XNO): `nano_` (or the older `xrb_`), then 60 characters of its own base32 alphabet,
+    // which has no 0, 2, l or v. The prefix is what an id does not carry.
+    re: /(?<![A-Za-z0-9_])(?:nano|xrb)_[13][13-9a-km-uw-z]{59}(?![A-Za-z0-9])/g,
+    digits: true,
+    confidence: SHAPED,
+  },
+  {
     id: "ETH_ADDRESS",
     type: "CRYPTO_ADDRESS",
     re: /(?<![A-Za-z0-9])0x[a-fA-F0-9]{40}(?![a-fA-F0-9])/g,
