@@ -73,7 +73,7 @@ export function widgetBody(
     }
     case "topology": {
       const { topology } = data;
-      // The console draws the isometric map (`console-widget-bodies.tsx`); here, the flat one.
+      // The console draws the isometric map (`console-widget-bodies.tsx`); here, the flat one, which no view draws now.
       if (topology === "failed") return <NotLoaded title="The map did not load." href={reload} />;
       return (
         topology && (

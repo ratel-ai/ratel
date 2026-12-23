@@ -11,8 +11,8 @@ import type { OverviewWidgetId } from "@/lib/views/overview-layout/domain/layout
 
 /**
  * The widget bodies of the console's Overview: those of `widget-bodies.tsx`, with the isometric
- * map in place of the flat one. Apart, so that an MCP App view, which draws the flat map, does
- * not bundle the isometric one.
+ * map in place of the flat one. Apart, so that a bundle of the shared bodies does not hold the
+ * isometric map.
  */
 
 export function consoleWidgetBodies(

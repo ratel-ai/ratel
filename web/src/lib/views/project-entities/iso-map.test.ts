@@ -143,7 +143,7 @@ test("an empty map keeps its designed state", () => {
   assert.ok(text.includes("No agents or MCP servers in this window"));
 });
 
-test("the console draws the isometric map and the MCP App body the flat one", () => {
+test("the console draws the isometric map, and the shared widget body the flat one", () => {
   const data: WidgetData = {
     project: { id: PROJECT_ID, name: "Support bot", slug: "support-bot", isDemo: false },
     root: `/project/${PROJECT_ID}`,
@@ -156,8 +156,8 @@ test("the console draws the isometric map and the MCP App body the flat one", ()
     topology: GRAPH,
   };
   const console = render(consoleWidgetBody("topology", data, true) as never);
-  const app = render(widgetBody("topology", data, true) as never);
+  const shared = render(widgetBody("topology", data, true) as never);
   assert.ok(console.includes('data-topology="isometric"'));
-  assert.ok(!app.includes('data-topology="isometric"'));
-  assert.ok(app.includes('data-topology=""'), "the flat map");
+  assert.ok(!shared.includes('data-topology="isometric"'));
+  assert.ok(shared.includes('data-topology=""'), "the flat map");
 });
