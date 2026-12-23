@@ -19,8 +19,8 @@ import {
 } from "@/components/console/home/focused/item-bodies";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
 import {
-  type LayoutActions,
   type InitialLayout,
+  type LayoutActions,
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
 import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
