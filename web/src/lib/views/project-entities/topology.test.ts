@@ -277,8 +277,7 @@ test("a window without an MCP server reads no calls", async () => {
       servers: async () => ({ servers: [], environments: [] }) as unknown as McpServerList,
       calls: () => assert.fail("the calls are read only when the window has an MCP server"),
     },
-    systems: null,
-    facts: null,
+    systems: async () => ({ providers: [], providerCalls: [], clients: [] }),
   } satisfies TopologyDeps;
   const graph = await readTopology("project", { since: new Date(0), until: new Date(1) }, deps);
   assert.deepEqual(

@@ -110,10 +110,10 @@ export interface TopologyDeps {
       merges: ReadonlyMap<string, string>,
     ) => Promise<AgentMcpCalls[]>;
   };
-  /** The providers and the MCP clients; Postgres on `db` by default; null: none read. */
-  systems?: ((projectId: string, window: EntityWindow) => Promise<SystemsRows>) | null;
-  /** Repositories, evals and cost; Postgres on `db` by default; null: none read. */
-  facts?: ((projectId: string, window: EntityWindow) => Promise<SystemFacts>) | null;
+  /** The providers and the MCP clients; from ClickHouse by default. */
+  systems?: (projectId: string, window: EntityWindow) => Promise<SystemsRows>;
+  /** Repositories, evals and cost; Postgres on `db` by default. */
+  facts?: (projectId: string, window: EntityWindow) => Promise<SystemFacts>;
 }
 
 /** The caps of the graph: the isometric map draws them all. */
@@ -148,10 +148,8 @@ export async function readTopology(
     servers.then(({ servers }) =>
       servers.length === 0 ? [] : mcpReads.calls(projectId, window, view.merges),
     ),
-    deps.systems === null ? undefined : (deps.systems ?? listSystems())(projectId, window),
-    deps.facts === null
-      ? undefined
-      : (deps.facts ?? postgresSystemFacts(deps.db))(projectId, window),
+    (deps.systems ?? listSystems())(projectId, window),
+    (deps.facts ?? postgresSystemFacts(deps.db))(projectId, window),
   ]);
   return topologyModel({
     agents,
