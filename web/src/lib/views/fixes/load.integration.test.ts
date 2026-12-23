@@ -17,6 +17,7 @@ import { dismissCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
 import { loadFixes } from "./load";
 import { fixSeams } from "./seams";
 import { findFix } from "./select";
+import { loadTopicInputs } from "./topics";
 
 /**
  * Owned (ADR-0004): the tool crafter's drafts and quality's rewrites arrive through `fixSeams`,
@@ -224,6 +225,50 @@ test("the issue and topic sources read into one list, linked by subject; a seam 
     [["topic_orders", "Order status"]],
   );
   assert.equal(fix.actions.apply, false);
+  await client.close();
+});
+
+test("a topic's tool and task shares count its turns once, from the rows of its project only", async () => {
+  const { client, db } = await setup();
+  await seedSources(client);
+  const other = "11111111-1111-4111-8111-111111111112";
+  const first = "99999999-9999-4999-8999-999999999991";
+  const second = "99999999-9999-4999-8999-999999999992";
+  const foreign = "99999999-9999-4999-8999-999999999993";
+  await client.query(
+    `insert into projects (id, organization_id, name, slug) values ($1, $2, 'Other', 'other')`,
+    [other, ORG],
+  );
+  await client.query(`update trace_turns set workflow_id = 'wf_assign' where id = $1`, [first]);
+  await client.query(
+    `insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at, workflow_id)
+     values ($1, $2, 's2', 'k2', 'declared', 'runtime', 'closed', $5, $5, $5, null),
+            ($3, $4, 's3', 'k3', 'declared', 'runtime', 'closed', $5, $5, $5, 'wf_other')`,
+    [second, PROJECT, foreign, other, ago(3)],
+  );
+  await client.query(
+    `insert into trace_turn_topics (turn_id, project_id, topic_id, verdict, started_at)
+     values ($1, $2, 'topic_orders', 'topic', $4), ($3, $2, 'topic_orders', 'topic', $4)`,
+    [second, PROJECT, foreign, ago(3)],
+  );
+  // The first turn runs lookup_order a second time. The last two steps belong to the other project.
+  await client.query(
+    `insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, target_type, target_id, outcome)
+     values ($1, $2, 2, 'invoke', 'invoke_start', gen_random_uuid(), $5, $5, 'tool', 'lookup_order', 'ok'),
+            ($1, $4, 3, 'invoke', 'invoke_start', gen_random_uuid(), $5, $5, 'tool', 'notify', 'ok'),
+            ($3, $4, 1, 'invoke', 'invoke_start', gen_random_uuid(), $5, $5, 'tool', 'notify', 'ok')`,
+    [first, PROJECT, foreign, other, ago(3)],
+  );
+
+  assert.deepEqual(await loadTopicInputs(PROJECT, db, NOW), [
+    {
+      id: "topic_orders",
+      label: "Order status",
+      turns: 3,
+      toolShares: { lookup_order: 1 / 3 },
+      taskShares: { wf_assign: 1 / 3 },
+    },
+  ]);
   await client.close();
 });
 
