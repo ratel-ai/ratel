@@ -701,6 +701,7 @@ if [[ $MCP_EVALS == 1 ]]; then
   ab screenshot "$OUT/mcp-evals-suggest.png" >/dev/null || fail "dialog screenshot"
   ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID" >/dev/null || fail "open the overview"
   ab wait --text "orders" >/dev/null || fail "the map shows no server"
+  ab find role button click --name "Skip tour" >/dev/null 2>&1 || true
   ab wait --load networkidle >/dev/null || true
   ab screenshot --full "$OUT/mcp-evals-map.png" >/dev/null || fail "map screenshot"
   ok "MCP server evals -> $OUT/mcp-evals-*.png"
