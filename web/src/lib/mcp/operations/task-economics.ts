@@ -9,6 +9,12 @@ import {
 } from "@/lib/mcp/operations/content-access";
 import { windowDaysParam } from "@/lib/mcp/operations/health";
 import { projectScoped } from "@/lib/mcp/operations/params";
+import {
+  defaultTaskIssuesDeps,
+  fixFirstView,
+  type TaskIssuesDeps,
+  taskIssuesOf,
+} from "@/lib/mcp/operations/task-issues";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import type { Organization } from "@/lib/platform/organizations";
@@ -28,12 +34,13 @@ import type {
  * (`views/health/task-economics/`, ADR 0034). Behind `sentimentAnalysis`, as
  * task completion is, and cut to the plan's Agent health window. Intent names
  * are written from people's asks, so they are returned only to a caller that
- * may read captured text (`mayReadContent`).
+ * may read captured text (`mayReadContent`). With `sessionIssues` on too,
+ * `fixFirst` is the 80% message of Details of tasks (`views/health/task-issues/`).
  */
 
 export const TASK_ECONOMICS_OPERATION = "get_task_economics";
 
-export interface TaskEconomicsOperationDeps extends ContentAccessDeps {
+export interface TaskEconomicsOperationDeps extends ContentAccessDeps, TaskIssuesDeps {
   getOrganization: (projectId: string) => Promise<Organization | null>;
   sentimentAnalysisEnabled: (organization: Organization) => Promise<boolean>;
   loadTaskEconomics: (
@@ -46,6 +53,7 @@ export interface TaskEconomicsOperationDeps extends ContentAccessDeps {
 
 export const defaultTaskEconomicsDeps: TaskEconomicsOperationDeps = {
   ...defaultContentAccessDeps,
+  ...defaultTaskIssuesDeps,
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   sentimentAnalysisEnabled: (organization) => sentimentAnalysisEnabled(organization),
   loadTaskEconomics: (projectId, windowDays, now) =>
@@ -79,7 +87,7 @@ export function taskEconomicsOperations(
       domain: "observability",
       title: "Get task economics",
       description:
-        "Traffic, successful tasks (friction counts), success rate and cost per successful task for a window: totals, change from the previous window, by UTC day and by intent. Failed tasks' spend counts in the cost; unpriced tasks are left out of both sides, with the coverage. No priced success gives null, never $0. Cost by model or day is get_cost_by_day. Behind Sentiment analysis.",
+        "Traffic, successful tasks (friction counts), success rate and cost per successful task: totals, change, by UTC day and by intent. Failed tasks' spend counts; unpriced tasks are left out, with the coverage. No priced success gives null, never $0. fixFirst: the issues behind 80% of failed tasks and what a fix gains. Cost by model or day: get_cost_by_day. Behind Sentiment analysis.",
       keywords: [
         "task economics",
         "cost per successful task",
@@ -105,9 +113,17 @@ export function taskEconomicsOperations(
           );
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
-        const [report, content] = await Promise.all([
-          deps.loadTaskEconomics(ctx.projectId, windowDays, deps.now()),
-          mayReadContent(ctx, deps),
+        const now = deps.now();
+        const content = await mayReadContent(ctx, deps);
+        const [report, taskIssues] = await Promise.all([
+          deps.loadTaskEconomics(ctx.projectId, windowDays, now),
+          taskIssuesOf(deps, {
+            projectId: ctx.projectId,
+            organization,
+            windowDays,
+            mayRead: content,
+            now,
+          }),
         ]);
         return {
           data: {
@@ -118,6 +134,8 @@ export function taskEconomicsOperations(
             totals: { ...numbersView(report.totals), unknown: report.totals.unknown },
             previous: report.previous ? numbersView(report.previous) : null,
             change: report.change,
+            // Behind `sessionIssues` too: the fewest issues behind 80% of the failed tasks.
+            ...(taskIssues ? { fixFirst: fixFirstView(taskIssues) } : {}),
             days: report.days.map((day) => ({ day: day.day, ...numbersView(day) })),
             intents: report.intents.map((intent) => ({
               id: intent.id,

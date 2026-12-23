@@ -9,6 +9,11 @@ import {
 } from "@/lib/mcp/operations/content-access";
 import { windowDaysParam } from "@/lib/mcp/operations/health";
 import { projectScoped } from "@/lib/mcp/operations/params";
+import {
+  defaultTaskIssuesDeps,
+  type TaskIssuesDeps,
+  taskIssuesOf,
+} from "@/lib/mcp/operations/task-issues";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
@@ -16,9 +21,10 @@ import type { Organization } from "@/lib/platform/organizations";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { parseWindowDays, type WindowDays } from "@/lib/readings/trace-signals/view";
+import { rootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { ROW_EXAMPLES } from "@/lib/views/traces/sentiment/overview";
 import { CAUSE_LABEL, CAUSE_MEANING } from "@/lib/views/traces/sentiment/page-kinds";
-import { reasonWords } from "@/lib/views/traces/sentiment/page-links";
+import { reasonWords, rootCauseKey } from "@/lib/views/traces/sentiment/page-links";
 import { loadRootCauses } from "@/lib/views/traces/sentiment/page-load";
 import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
 import {
@@ -39,7 +45,7 @@ import {
  * that may read content (`mayReadContent`).
  */
 
-export interface RootCausesOperationDeps extends ContentAccessDeps {
+export interface RootCausesOperationDeps extends ContentAccessDeps, TaskIssuesDeps {
   getOrganization: (projectId: string) => Promise<Organization | null>;
   sentimentAnalysisEnabled: (organization: Organization) => Promise<boolean>;
   loadRootCauses: (options: {
@@ -51,6 +57,7 @@ export interface RootCausesOperationDeps extends ContentAccessDeps {
 }
 
 export const defaultRootCausesDeps: RootCausesOperationDeps = {
+  ...defaultTaskIssuesDeps,
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   sentimentAnalysisEnabled: (organization) => sentimentAnalysisEnabled(organization),
   loadRootCauses: (options) => loadRootCauses(options),
@@ -71,7 +78,7 @@ export function rootCausesOperations(
       domain: "observability",
       title: "Get root causes",
       description:
-        "Root cause analysis as the console panel shows it: why tasks were not completed or needed friction, by reason; each reason's root causes (cause, tool, meaning); each root cause's newest tasks with time, turns, cost, every turn id and the failing turn id for get_turn. Filters: status, reason, cause, tool, intent. A task's request is people's text, returned only where the caller may read content.",
+        "Root cause analysis as the console panel shows it: why tasks were not completed or needed friction, by reason; each reason's root causes (cause, tool, meaning), the issues behind each, and its newest tasks with time, turns, cost, every turn id and the failing one for get_turn. Filters: status, reason, cause, tool, intent. A task's request is returned only where the caller may read content.",
       keywords: [
         "root causes",
         "root cause analysis",
@@ -130,15 +137,25 @@ export function rootCausesOperations(
           sort: params.sort,
         });
         const content = await mayReadContent(ctx, deps);
-        const model = await deps.loadRootCauses({
-          projectId: ctx.projectId,
-          windowDays,
-          query,
-          mayReadContent: content,
-        });
+        const [model, taskIssues] = await Promise.all([
+          deps.loadRootCauses({
+            projectId: ctx.projectId,
+            windowDays,
+            query,
+            mayReadContent: content,
+          }),
+          taskIssuesOf(deps, {
+            projectId: ctx.projectId,
+            organization,
+            windowDays,
+            mayRead: content,
+            now: new Date(),
+          }),
+        ]);
         const tracker = new TruncationTracker();
         const money = (usd: number | null) => (usd === null ? null : round(usd, 6));
         const { overview } = model;
+        const issues = taskIssues && rootCauseIssues(overview.groups, taskIssues);
         return {
           data: {
             state: model.state,
@@ -178,6 +195,8 @@ export function rootCausesOperations(
                     costUsd: money(row.costUsd),
                     tokens: row.tokens,
                     lastSeen: row.lastSeen,
+                    // The issues that failed or slowed these tasks down, as the panel links them.
+                    ...(issues ? { issues: issues[rootCauseKey(group, row)] ?? [] } : {}),
                     moreTasks: Math.max(0, row.tasks - shown.length),
                     taskList: shown.map((example) => ({
                       taskId: example.taskId,

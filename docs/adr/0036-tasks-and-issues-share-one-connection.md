@@ -1,0 +1,53 @@
+# 36. Tasks and issues share one connection, and the gain of a fix is a ceiling
+
+## Status
+
+Accepted 2026-12-23. `web/src/lib/views/health/task-issues/`. It builds on
+[0034](0034-task-economics.md) and [0035](0035-silent-causes-share-the-issue-rules.md).
+
+## Context
+
+Root cause analysis says why tasks failed. The issue list says what goes wrong in sessions. They
+read the same traces but did not know of each other: a person could not go from a cause to the
+issue to fix, and an issue did not say how many tasks it hurt or what a fix would win. One failed
+task can hold several issues. If each issue counted it, the shares would add up to more than 100%,
+and the gains of two fixes would count one task twice.
+
+## Decision
+
+1. **A failed or slowed-down task has at most one main issue.** It is the issue of the last failed
+   call, the issue that shares the rule of the silent cause, or the missing ability. Any other issue
+   that happened in the task is "also seen", never the reason. The shares of all issues and of the
+   tasks with no issue add up to 100%.
+2. **The main issue is one the list shows.** A task whose issue is under the list's minimum, or is
+   archived, counts as a task with no issue. No link is dead.
+3. **Some causes have no issue.** `claimed_without_action` (a hallucination), `abandoned` and
+   `wrong_action` have no link.
+4. **A missing ability is an issue** of the tasks that ended on `could_not_do`, one for each
+   ability, with the same 5-session minimum. It is not a row of `trace_signals`.
+5. **The gain of a fix is a ceiling, and always says "up to".** Every failed task of the issue
+   becomes completed. Each fixed or slowed-down task then costs the average of the priced tasks that
+   completed without friction. The definitions of ADR 0034 do the rest. Several issues are read over
+   the union of their tasks. The cost can go up, and is then shown as going up. With fewer than 5
+   failed tasks there is no completion estimate. After a fix ships, the measured change replaces
+   the estimate.
+6. **The 80% message** in Details of tasks names the fewest issues that cover at least 80% of the
+   failed tasks, five at most. When they cover less, it says the share they do cover.
+7. **Computed when read.** The matching uses the list that the page already read
+   (`AnalyzeOptions.whereabouts`), so it reads no event twice and stores nothing. MCP builds its
+   answers from the same report as the console.
+8. **No new switch.** It needs `sessionIssues` and `sentimentAnalysis`. No model call. The health
+   score does not change.
+
+## Consequences
+
+- A fix of an issue that is only "also seen" can help tasks, and we do not count that.
+- A task can be under two root causes when two tools failed in it. Each cause then names only the
+  issues about its own tool.
+- Two errors of one tool are two issues, so the message can name one tool twice.
+- On the Site Copilot demo (30 days), four issues cover 121 of 139 failed tasks. The message says
+  completion goes from 89.6% up to 98.7%, and the cost per successful task from $0.0212 to $0.0192.
+  A separate SQL calculation gives the same numbers. On Harbor Desk one issue covers all 6 failed
+  tasks, and the cost goes up by 1.7%.
+- `get_root_causes` and `get_task_economics` read the issue list too when both switches are on, so
+  they take longer than before.

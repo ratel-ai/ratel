@@ -54,10 +54,6 @@ import {
 } from "@/lib/views/health/hallucinations/rate-card";
 import { importIssues } from "@/lib/views/health/import-issues";
 import { turnsPerIssue } from "@/lib/views/health/issue-examples";
-import {
-  sessionIssueAgentEnabled,
-  sessionIssueReadsEnabled,
-} from "@/lib/views/health/issue-judge/gate";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
 import { healthReportHref } from "@/lib/views/health/report-href";
@@ -68,7 +64,6 @@ import {
 import { issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
 import {
   healthOneIssueListEnabled,
-  issueArchiveEnabled,
   sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
@@ -86,6 +81,7 @@ import { shareLinkOnPlan } from "@/lib/views/health/share-window";
 import { loadTaskEconomics } from "@/lib/views/health/task-economics/load";
 import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
 import { loadTaskIssues, type TaskIssuesReport } from "@/lib/views/health/task-issues/load";
+import { issueListOptions } from "@/lib/views/health/task-issues/read";
 import { loadPickerSources } from "@/lib/views/sources/load";
 import { parseSourceParam, SOURCE_PARAM, sourceParamOf } from "@/lib/views/sources/param";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
@@ -156,12 +152,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
             projectId: project.id,
             organization,
             windowDays,
-            skipWaits: await sessionIssueWaitsEnabled(organization),
-            coverage: await sessionIssueCoverageEnabled(organization),
-            archive: await issueArchiveEnabled(organization),
-            reads: await sessionIssueReadsEnabled(organization),
-            agentWork: await sessionIssueAgentEnabled(organization),
-            whereabouts: await sentimentAnalysisEnabled(organization),
+            ...(await issueListOptions(organization)),
             now: listedAt,
           })
         : null,

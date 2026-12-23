@@ -30,7 +30,7 @@ The rules behind Agent health's Session issues page: what goes wrong inside sess
 | `waste.ts` | what each cause wastes, every call counted once, on one unit (calls) when evidence is required |
 | `target.ts` | how an issue's number is read again from timelines, for a fix that was applied |
 | `groups.ts`, `copy.ts` | the group an issue is listed under and its words |
-| `analyze.ts` | `analyzeProblems(rows, options)`: the whole reading of a window |
+| `analyze.ts` | `analyzeProblems(rows, options)`: the whole reading of a window. With `whereabouts`, also where each listed issue and each failed call happened (session and time), which `views/health/task-issues/` matches to tasks; the issues are the same with it on or off |
 | `thresholds.ts` | every threshold, as constants; `resolveProblemThresholds(env)` takes overrides from a caller |
 | `testing.ts` | builders for the tests |
 | `bench/` | the test set every rule is scored on: planted faults, clean sessions and look-alikes in three domains, one held out (see its README) |

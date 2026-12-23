@@ -26,6 +26,7 @@ import {
   type IntentSortColumn,
   sortIntentRows,
 } from "@/lib/views/health/task-economics/view";
+import { taskIssuesReportOf } from "@/lib/views/health/task-issues/test-support";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
 import { unavailableSentimentPage } from "@/lib/views/traces/sentiment/page-model";
 import { NO_SENTIMENT_FILTERS } from "@/lib/views/traces/sentiment/page-paths";
@@ -245,4 +246,29 @@ test("a second click on a column header turns its order around, for every column
       sortIntentRows(rows, { id, direction }).map((row) => row.key);
     assert.notDeepEqual(order("asc"), order("desc"), `${id}: the two orders differ`);
   }
+});
+
+test("what to fix first is right under the numbers, each issue a link; with no failed task it is absent", async () => {
+  const draw = (failed: number) =>
+    stream(
+      createElement(TaskDetails, {
+        projectId: PROJECT,
+        card: CARD,
+        economics: Promise.resolve(REPORT),
+        taskIssues: Promise.resolve(
+          taskIssuesReportOf([
+            { issue: null, result: "completed", count: 20 },
+            { issue: "missing_ability:rentals", result: "not_completed", count: failed },
+          ]),
+        ),
+      }),
+    );
+  const html = await draw(6);
+  assert.deepEqual(
+    [...html.matchAll(/data-task-details-part="([\w-]+)"/g)].map((match) => match[1]),
+    ["numbers", "fix-first", "economics", "statuses"],
+  );
+  assert.match(html, /Fix 1 problem to solve 100% of failed tasks\./);
+  assert.match(html, /href="[^"]*peek=missing_ability%3Arentals"/);
+  assert.doesNotMatch(await draw(0), /fix-first/);
 });

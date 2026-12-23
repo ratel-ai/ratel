@@ -8,6 +8,9 @@ definitions are in [ADR 0034](../../../../../../docs/adr/0034-task-economics.md)
 - `model.ts` holds the definitions as pure functions: `taskEconomics` (the numbers of a set of
   task groups), `economicsChange` (the previous window, only when both windows are big enough)
   and `taskEconomicsReport` (totals, days, intents and notes).
+- `fixEstimate` (`model.ts`) gives the same numbers after a fix: the fixed tasks complete, and each
+  costs the average of the priced tasks completed without friction.
+  [`task-issues/`](../task-issues/README.md) uses it for one issue and for several.
 - `load.ts` is the loader. It reads `trace_task_outcomes` only, and it reads no text.
 
 ## What it reads
@@ -35,7 +38,8 @@ model and do not change the health score.
 Agent health's task card keeps only the status rows and the hallucination rate. Its link "See
 more details" opens Task details (`components/console/health/focused/TaskDetails.tsx`), a
 panel over the page kept in the address (`rc=1`), so a reload opens it again. Top to bottom:
-the four numbers (success rate and cost per successful task first, `panelStats`), the status
+the three numbers (`panelStats`), what to fix first (`task-issues/fix-first.ts`, in its own Suspense,
+so the numbers never wait for it), the status
 rows, the daily charts, the intents in a short box that scrolls on its own, then Root cause
 analysis. A status row or an intent narrows Root cause analysis at the panel's bottom. The page
 reads task economics only while the panel is open. A click on the page outside the panel, or

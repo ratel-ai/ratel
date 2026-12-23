@@ -5,6 +5,7 @@ import { type DispatchResult, type DispatchSuccess, dispatchOperation } from "@/
 import { buildRegistry } from "@/lib/mcp/registry";
 import type { Organization } from "@/lib/platform/organizations";
 import { taskEconomicsReport } from "@/lib/views/health/task-economics/model";
+import { taskIssuesReportOf } from "@/lib/views/health/task-issues/test-support";
 import {
   TASK_ECONOMICS_OPERATION,
   type TaskEconomicsOperationDeps,
@@ -147,4 +148,30 @@ test("get_task_economics withholds intent names from a caller that may not read 
     ["No intent", null],
   );
   assert.equal(out.totals.traffic, 4, "the numbers stay");
+});
+
+test("what to fix first comes with the issues matched, read with the caller's content access", async () => {
+  const asked: boolean[] = [];
+  const over = (contentOptIn: boolean): Partial<TaskEconomicsOperationDeps> => ({
+    contentOptIn: async () => contentOptIn,
+    loadTaskIssues: async (request) => {
+      asked.push(request.mayRead);
+      return taskIssuesReportOf([
+        { issue: null, result: "completed", count: 10 },
+        { issue: "error_group:a|x", result: "not_completed", count: 9 },
+      ]);
+    },
+  });
+  type Fix = { fixFirst?: { text: string; issues: { id: string }[] } | null };
+  const out = data<Fix>(await harness(over(true)).run());
+  assert.match(out.fixFirst?.text ?? "", /^Fix 1 problem to solve 100% of failed tasks\./);
+  assert.deepEqual(
+    out.fixFirst?.issues.map((issue) => issue.id),
+    ["error_group:a|x"],
+  );
+  await harness(over(false)).run();
+  assert.deepEqual(asked, [true, false]);
+  // Session issues off: the answer is as before.
+  const off = data<Fix>(await harness({ loadTaskIssues: async () => null }).run());
+  assert.equal("fixFirst" in off, false);
 });

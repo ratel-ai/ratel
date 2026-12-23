@@ -4,11 +4,11 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { ToolPin } from "@ratel/design-system/entity";
 import { LinkPending } from "@ratel/design-system/link-pending";
-import { usePeek } from "@ratel/design-system/panel";
 import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { Suspense, use } from "react";
+import { IssueLink } from "@/components/console/health/focused/IssueLink";
 import {
   money,
   NO_CAUSE_LABEL,
@@ -146,7 +146,6 @@ function IssuesOfCause({
   causeKey: string;
 }) {
   const own = use(issues)?.[causeKey] ?? [];
-  const peek = usePeek();
   if (own.length === 0) return null;
   return (
     <>
@@ -154,21 +153,9 @@ function IssuesOfCause({
       <dd className="flex min-w-0 flex-col gap-1" data-root-cause-issues="">
         {own.map((issue) => (
           <span key={issue.id} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <Link
-              href={issue.href}
-              scroll={false}
-              prefetch={false}
-              className={cn(LINK, "text-fg")}
-              data-root-cause-issue={issue.id}
-              onClick={(event) => {
-                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                // The issue is on this page: its panel takes the place of this one, with no reload.
-                event.preventDefault();
-                peek.open(issue.id);
-              }}
-            >
+            <IssueLink id={issue.id} href={issue.href}>
               {issue.title}
-            </Link>
+            </IssueLink>
             <span className="text-xs text-fg-subtle tabular-nums">
               {plural(issue.tasks, "task")}
             </span>

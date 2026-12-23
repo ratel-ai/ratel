@@ -1007,47 +1007,39 @@ test("get_session_issues leaves out the text read from errors when captured cont
   }
 });
 
-test("get_session_issues returns the missing abilities as Agent health lists them, asked for with the caller's content access", async () => {
+test("get_session_issues reads the list where issues happened once, and matches it as Agent health does", async () => {
+  const pages: unknown[] = [];
   const asked: unknown[] = [];
-  const row = {
-    id: "missing_ability:abc",
-    kind: "missing_ability" as const,
-    group: "tools" as const,
-    title: "People ask to book lifts, but the agent has no tool for it",
-    ability: "book lifts",
-    withheld: false,
-    other: false,
-    tasks: 7,
-    sessions: 6,
-    lastSeenAt: "2026-11-04T00:00:00.000Z",
-    suggestion: { what: "Add it.", steps: ["One."], rule: "", watch: "", basis: "kind" as const },
+  const over: Partial<HealthOperationDeps> = {
+    taskIssuesEnabled: async () => true,
+    loadSessionIssues: async (request) => {
+      pages.push(request.whereabouts ?? false);
+      return sessionIssuesPage(request);
+    },
+    loadTaskIssues: async (request) => {
+      asked.push([request.windowDays, request.mayRead, request.page !== undefined]);
+      return null;
+    },
   };
-  const loadMissingAbilities: HealthOperationDeps["loadMissingAbilities"] = async (request) => {
-    asked.push([request.windowDays, request.mayRead]);
-    return { rows: [row], belowMinimum: { tasks: 2, abilities: 1 }, tasks: 9, partial: false };
-  };
-  const { run } = harness({ loadMissingAbilities });
-  type Out = {
-    missingAbilities?: { tasks: number; issues: Record<string, unknown>[] };
-  };
-  const out = data<Out>(await run("get_session_issues", { windowDays: 30 }));
-  assert.equal(out.missingAbilities?.tasks, 9);
-  const [first] = out.missingAbilities?.issues ?? [];
-  assert.equal(first?.id, row.id);
-  assert.equal(first?.title, row.title);
-  assert.equal(first?.tasks, 7);
-  assert.equal(first?.href, `/project/${PROJECT}/health?days=30&peek=missing_ability%3Aabc`);
-  await harness({ loadMissingAbilities, contentOptIn: async () => false }).run(
+  await harness(over).run("get_session_issues", { windowDays: 30 });
+  await harness({ ...over, contentOptIn: async () => false }).run("get_session_issues", {});
+  // One group, or a list the judge changed, is not Agent health's list: it is read apart.
+  await harness(over).run("get_session_issues", { group: "errors" });
+  await harness({ ...over, sessionIssueJudgeEnabled: async () => true }).run(
     "get_session_issues",
-    { windowDays: 30 },
+    {},
   );
+  assert.deepEqual(pages, [true, true, false, false]);
   assert.deepEqual(asked, [
-    [30, true],
-    [30, false],
+    [30, true, true],
+    [7, false, true],
+    [7, true, false],
+    [7, true, false],
   ]);
-  // Not read, or no such task: nothing of it is in the answer.
-  const none = harness({ loadMissingAbilities: async () => null });
-  assert.equal(data<Out>(await none.run("get_session_issues", {})).missingAbilities, undefined);
+  // Not read: nothing of the tasks is in the answer.
+  const out = data<Record<string, unknown>>(await harness(over).run("get_session_issues", {}));
+  assert.equal(out.missingAbilities, undefined);
+  assert.equal(out.tasks, undefined);
 });
 
 test("Session issues off for the organization refuses as forbidden and reads nothing", async () => {

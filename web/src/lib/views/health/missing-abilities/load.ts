@@ -171,27 +171,3 @@ export function missingAbilitiesView(
     partial: read.partial,
   };
 }
-
-const DAY_MS = 86_400_000;
-
-/** The window's missing abilities, on the tasks Root cause analysis reads. Throws when the tasks can't be read. */
-export async function loadMissingAbilities(options: {
-  projectId: string;
-  windowDays: number;
-  /** Whether the reader may read captured text: an ability's name comes from a reply. */
-  mayRead: boolean;
-  now?: Date;
-  db?: PageDb;
-}): Promise<MissingAbilities> {
-  const { projectId, windowDays, mayRead } = options;
-  const to = options.now ?? new Date();
-  const db = options.db ?? getDb();
-  const window = { from: new Date(to.getTime() - windowDays * DAY_MS), to };
-  const { tasks, capped } = await loadPageTasks(projectId, window, db);
-  const read = await loadAbilityGroups({ projectId, tasks, db });
-  return missingAbilitiesView(
-    projectId,
-    { ...read, partial: read.partial || capped },
-    { windowDays, mayRead },
-  );
-}

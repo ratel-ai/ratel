@@ -171,6 +171,10 @@ runs. `trace-problems/bench/completion-agreement.test.ts` checks this on the ben
 | `could_not_do` | replied only that the agent cannot do it, after lookups alone (English); a reply that something was not found, seen or reached is no cause, and a task that ends on it is `unknown` | `readRefusal` (`outcomes/refusal-reading.ts`) | the refusal wording of `self-corrections/phrases.ts` | the agent's replies and the person's messages (content capture) |
 | `abandoned` | ended on a question to the person, who sent nothing after it in a session that went quiet | `open-question.ts` (`outcomes/endings/`) | none | the agent's replies, sessions that are one person's, and the model layer for questions the rules leave open |
 
+`CAUSE_ISSUES` (`views/health/task-issues/cause-issues.ts`) holds the issue of each cause in code: a
+task that ended on a cause links to it. `could_not_do` links to the ability the agent is missing
+(`views/health/missing-abilities/`). `claimed_without_action` and `abandoned` have no issue.
+
 The rules already read a run that failed (an error span), and most readers skip it.
 `time_limit_cut` names such a run too, but its result does not change. To add a cause, add its reader file in `outcomes/endings/`, put it in
 `ENDING_READERS`, add the value to `FUSION_CAUSES`, raise both rule versions, and use the

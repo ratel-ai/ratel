@@ -31,7 +31,7 @@ reverse. The two pages would disagree about one trace.
    can import (`signals/cut-off.ts`, `signals/hidden-error.ts`, `signals/loops.ts`,
    `trace-problems/detect-run.ts`, `hallucinations/claims.ts`). A scenario with no issue yet
    (`tool_pending`, `empty_answer`, `abandoned`) keeps its rule in the same place, so an issue can
-   share it later.
+   share it later. (Since 2026-12-23 `tool_pending` and `empty_answer` have their issue.)
 2. **One reader per cause, one pass.** A reader in `outcomes/endings/` reads one cause and knows
    nothing of the others. `readEndings` runs all readers over the window. When two readers find a
    cause in one turn, the first in `ENDING_READERS` wins. The specific causes come first: a run that

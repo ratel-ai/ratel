@@ -10,7 +10,8 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { fresh } from "@/lib/readings/trace-signals/signals/test-fixtures";
-import { loadAbilityGroups, loadMissingAbilities } from "./load";
+import { loadTaskIssues } from "@/lib/views/health/task-issues/load";
+import { loadAbilityGroups } from "./load";
 
 /** The missing abilities of a window, from the stored tasks and the captured replies. */
 
@@ -75,7 +76,9 @@ test("abilities, the other things and the ones below the minimum add up to the c
     client.query(`select id, kind, status, severity from trace_signals order by id`);
   const before = (await signals()).rows;
 
-  const read = await loadMissingAbilities({
+  const page = { list: { view: "issues" as const, rows: [] }, capped: null };
+  const { abilities: read } = await loadTaskIssues({
+    page,
     projectId: PROJECT_ID,
     windowDays: 7,
     mayRead: true,
@@ -96,7 +99,8 @@ test("abilities, the other things and the ones below the minimum add up to the c
   assert.equal(/acme|maria|4431|thursday/i.test(JSON.stringify(read)), false);
 
   // A reader without content access gets the counts and no word of a reply.
-  const withheld = await loadMissingAbilities({
+  const { abilities: withheld } = await loadTaskIssues({
+    page,
     projectId: PROJECT_ID,
     windowDays: 7,
     mayRead: false,
