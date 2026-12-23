@@ -450,6 +450,30 @@ export interface ProblemTotals {
   pricedSessions: number;
 }
 
+/** Where one occurrence of an issue is: its session and when. Ids and times only. */
+export interface IssueOccurrence {
+  /** The issue's id, `<kind>:<subject>`. */
+  problemId: string;
+  sessionId: string;
+  startAt: number;
+  endAt: number;
+}
+
+/** One failed call: its tool and the error group it adds up to (`errorGroupId`), listed or not. */
+export interface FailedCallAt {
+  sessionId: string;
+  at: number;
+  toolId: string;
+  errorGroup: string;
+}
+
+/** Where the listed issues happened, for a reader that places them (a task's issues). */
+export interface IssueWhereabouts {
+  /** Of the listed issues that are not about one error: those are read from `failedCalls`. */
+  occurrences: readonly IssueOccurrence[];
+  failedCalls: readonly FailedCallAt[];
+}
+
 export interface ProblemAnalysis {
   totals: ProblemTotals;
   problems: readonly Problem[];
@@ -467,6 +491,8 @@ export interface ProblemAnalysis {
   minor?: readonly MinorCount[];
   /** Tools left out of the rules that judge a tool's speed, with why (`waits.ts`); set only when the caller asks for it. */
   untimedTools?: readonly { toolId: string; reason: "delegates" | "waits" }[];
+  /** Where every listed issue and failed call happened; set only when the caller asks for it. */
+  whereabouts?: IssueWhereabouts;
 }
 
 export const MAX_EXAMPLES = 5;

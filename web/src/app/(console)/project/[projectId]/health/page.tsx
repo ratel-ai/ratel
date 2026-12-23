@@ -57,8 +57,6 @@ import {
   sessionIssueAgentEnabled,
   sessionIssueReadsEnabled,
 } from "@/lib/views/health/issue-judge/gate";
-import { loadMissingAbilities } from "@/lib/views/health/missing-abilities/load";
-import type { MissingAbilities } from "@/lib/views/health/missing-abilities/model";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
 import { healthReportHref } from "@/lib/views/health/report-href";
@@ -86,6 +84,7 @@ import {
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
 import { loadTaskEconomics } from "@/lib/views/health/task-economics/load";
 import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
+import { loadTaskIssues, type TaskIssuesReport } from "@/lib/views/health/task-issues/load";
 import { loadPickerSources } from "@/lib/views/sources/load";
 import { parseSourceParam, SOURCE_PARAM, sourceParamOf } from "@/lib/views/sources/param";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
@@ -144,6 +143,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const profile = await projectProfileFor(project.id);
   // Behind `sessionIssues`: its own issues and the session issues in one
   // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
+  const listedAt = new Date();
   const oneListRead = loadOrFallback<OneIssueListModel | null>({
     operation: "agent_health_one_issue_list",
     timeoutMs: extraReadTimeoutMs,
@@ -160,22 +160,33 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
             archive: await issueArchiveEnabled(organization),
             reads: await sessionIssueReadsEnabled(organization),
             agentWork: await sessionIssueAgentEnabled(organization),
+            whereabouts: await sentimentAnalysisEnabled(organization),
+            now: listedAt,
           })
         : null,
   });
-  // Behind `sessionIssues` and `sentimentAnalysis`: what people ask for and the agent cannot do. Never
-  // awaited here: the section loads after the list, and a failed read hides it.
-  const missingAbilities = loadOrFallback<MissingAbilities | null>({
-    operation: "agent_health_missing_abilities",
+  // Behind `sessionIssues` and `sentimentAnalysis`: the issue that failed or slowed down each task, from
+  // the list's own read. Never awaited here: its section and the links to it load after the list, and a
+  // failed read hides them.
+  const taskIssues = loadOrFallback<TaskIssuesReport | null>({
+    operation: "agent_health_task_issues",
     distinctId,
     fallback: null,
-    load: async () =>
-      (await healthOneIssueListEnabled(organization)) &&
-      (await sentimentAnalysisEnabled(organization))
-        ? timed("health.missing_abilities", () =>
-            loadMissingAbilities({ projectId: project.id, windowDays, mayRead: true }),
+    load: async () => {
+      if (!(await sentimentAnalysisEnabled(organization))) return null;
+      const list = await oneListRead;
+      return oneListShown(list)
+        ? timed("health.task_issues", () =>
+            loadTaskIssues({
+              projectId: project.id,
+              windowDays,
+              page: list.page,
+              mayRead: true,
+              now: listedAt,
+            }),
           )
-        : null,
+        : null;
+    },
   });
   // Behind `sentimentAnalysis`: task economics for Task details, read only while the address opens
   // the panel. Started now and never awaited here, so nothing waits for it; the panel reads it in its
@@ -419,7 +430,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           ? { ...oneList, fixLinks: fixes ? issueFixLinks(project.id, fixes.open) : null }
           : null
       }
-      missingAbilities={missingAbilities}
+      taskIssues={taskIssues}
       rootCauses={rootCauses}
       sourcePicker={<SourcePicker sources={sources} />}
       source={sourceParamOf(source)}

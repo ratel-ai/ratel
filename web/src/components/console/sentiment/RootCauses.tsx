@@ -23,6 +23,7 @@ import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { type WindowDays, windowPhrase } from "@/lib/readings/trace-signals/view";
 import { formatDuration } from "@/lib/synthesis/traces/v2/format";
+import type { RootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { type SentimentLinks, sentimentLinks } from "@/lib/views/traces/sentiment/page-links";
 import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
 import type { RootCauseHost } from "@/lib/views/traces/sentiment/page-paths";
@@ -41,6 +42,7 @@ export function RootCauses({
   otherParam,
   now,
   turn,
+  issues = null,
   details = null,
   children,
 }: {
@@ -54,6 +56,8 @@ export function RootCauses({
   /** The request's time, so relative times match between server and client. */
   now: string;
   turn: PanelTurn | null;
+  /** The issues each root cause opens on the host page, read on their own; absent, no cause links to one. */
+  issues?: Promise<RootCauseIssues | null> | null;
   /**
    * Task details (Agent health): what goes above the analysis, the panel's name and its line.
    * The panel then closes on a click outside it. Absent, the panel is Root cause analysis alone.
@@ -89,6 +93,7 @@ export function RootCauses({
       {...(details ? { title: details.title, closeOnOutsideClick: true } : {})}
       now={now}
       turn={turn}
+      issues={issues}
       otherParam={otherParam}
       key={projectId}
     >

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { FocusedGap } from "@/components/console/health/focused/FocusedGap";
 import { FocusedScore } from "@/components/console/health/focused/FocusedScore";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
-import { MissingAbilitiesSection } from "@/components/console/health/focused/MissingAbilitiesSection";
+import { TaskIssuesSection } from "@/components/console/health/focused/TaskIssuesSection";
 import { SessionIssuesSummary } from "@/components/console/health/v2/SessionIssuesSummary";
 import { StepReadingSection } from "@/components/console/health/v2/StepReadingSection";
 import {
@@ -171,9 +171,14 @@ function FocusedReading(props: SummaryViewProps) {
         </>
       )}
       {/* Behind `sessionIssues` and `sentimentAnalysis`: under the issues, read on their own so the list never waits. */}
-      {props.oneIssueList && props.missingAbilities ? (
+      {props.oneIssueList && props.taskIssues ? (
         <Suspense fallback={null}>
-          <MissingAbilitiesSection abilities={props.missingAbilities} />
+          <TaskIssuesSection
+            report={props.taskIssues}
+            fixLinks={props.oneIssueList.fixLinks}
+            tokensMeasured={props.oneIssueList.page.sent.tokensMeasured}
+            now={(props.now ?? new Date()).toISOString()}
+          />
         </Suspense>
       ) : null}
     </>

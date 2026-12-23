@@ -43,6 +43,8 @@ export interface ProblemsPageRequest {
   reads?: boolean;
   /** Show the Project Agent's work (`sessionIssueModel`): its checked findings and the issues it found. Off unless a caller turns it on. */
   agentWork?: boolean;
+  /** Return where each issue happened (`whereabouts`), for the tasks it is matched to. Off unless a caller turns it on. */
+  whereabouts?: boolean;
 }
 
 /** The window's events read and analyzed, against any database a bounded read runs on. */
@@ -72,6 +74,7 @@ export async function readProblemsPage(
     ...(request.thresholds ? { thresholds: request.thresholds } : {}),
     ...(request.skipWaits || request.coverage ? { waits: WAITS } : {}),
     ...(request.coverage ? { coverage: true } : {}),
+    ...(request.whereabouts ? { whereabouts: true } : {}),
   });
   // The findings of the issues read, in one query; with the switch off nothing is read.
   const findings =
@@ -85,7 +88,7 @@ export async function readProblemsPage(
       : undefined;
   const reads = request.reads ? await readModelReadRows(projectId, db) : undefined;
   const found = request.agentWork ? await readAgentFoundRows(projectId, db) : undefined;
-  return buildProblemsPage({
+  const page = buildProblemsPage({
     projectId,
     query,
     analysis,
@@ -95,6 +98,7 @@ export async function readProblemsPage(
     ...(reads ? { reads } : {}),
     ...(found ? { found } : {}),
   });
+  return analysis.whereabouts ? { ...page, whereabouts: analysis.whereabouts } : page;
 }
 
 /** The page's read under the statement timeout; throws on failure (the page falls back). */

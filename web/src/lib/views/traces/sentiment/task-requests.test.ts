@@ -58,6 +58,7 @@ function model(...rows: TaskExample[][]): SentimentPageModel {
             lastSeen: null,
             avoidable: "tool_owner",
             examples,
+            taskIds: examples.map((example) => example.taskId),
           })),
         },
       ],

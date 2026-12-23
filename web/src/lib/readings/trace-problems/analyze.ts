@@ -415,6 +415,8 @@ export interface AnalyzeOptions {
    * evidence check. Left out, the reading is as before.
    */
   coverage?: boolean;
+  /** Return where every listed issue and failed call happened (`whereabouts`), from this same reading. */
+  whereabouts?: boolean;
 }
 
 /** Withheld reasons an error is still worth a look for: it failed, but nothing names why. */
@@ -951,6 +953,28 @@ export function analyzeProblems(
     ...(options.requireEvidence ? { withheld, minor } : {}),
     ...(untimed
       ? { untimedTools: [...untimed].map(([toolId, reason]) => ({ toolId, reason })) }
+      : {}),
+    ...(options.whereabouts
+      ? {
+          whereabouts: {
+            occurrences: shownInstances.map((instance) => ({
+              problemId: `${instance.kind}:${instance.subjectKey}`,
+              sessionId: instance.sessionId,
+              startAt: instance.startAt,
+              endAt: instance.endAt,
+            })),
+            failedCalls: timelines.flatMap(({ sessionId, calls }) =>
+              calls
+                .filter((call) => call.outcome === "error")
+                .map((call) => ({
+                  sessionId,
+                  at: call.at,
+                  toolId: call.toolId,
+                  errorGroup: errorGroupId(call.toolId, fingerprintError(call.error)),
+                })),
+            ),
+          },
+        }
       : {}),
   };
 }

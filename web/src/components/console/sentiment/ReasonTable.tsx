@@ -6,7 +6,6 @@ import { usePeek } from "@ratel/design-system/panel";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight } from "lucide-react";
 import { money, NO_CAUSE_LABEL, plural, STATUS_COLOR } from "@/components/console/sentiment/copy";
-import { rootCauseKey } from "@/components/console/sentiment/RootCauseDetail";
 import { REVEAL_ROW, Reveal, useReveal } from "@/components/console/sentiment/reveal";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import {
@@ -19,6 +18,7 @@ import { CAUSE_LABEL, CAUSE_MEANING } from "@/lib/views/traces/sentiment/page-ki
 import {
   type ReasonGroupView,
   type ReasonRowView,
+  rootCauseKey,
   soleRow,
 } from "@/lib/views/traces/sentiment/page-links";
 import { ROOT_CAUSE_PEEK, type SentimentSort } from "@/lib/views/traces/sentiment/page-paths";

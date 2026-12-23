@@ -11,6 +11,7 @@ import {
 import type { MinorCount } from "@/lib/readings/trace-problems/importance";
 import {
   type ErrorIncident,
+  type IssueWhereabouts,
   PROBLEM_KINDS,
   type Problem,
   type ProblemAnalysis,
@@ -201,6 +202,8 @@ export interface ProblemsPageModel {
   found?: readonly FoundIssueRow[];
   /** Of those, the archived ones (`sessionIssues`). */
   archivedFound?: readonly FoundIssueRow[];
+  /** Where each listed issue and failed call happened, when the read asked for it. Server only: never sent to a client component. */
+  whereabouts?: IssueWhereabouts;
 }
 
 const EMPTY_TOTALS: ProblemTotals = {

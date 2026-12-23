@@ -136,6 +136,16 @@ export async function loadAbilityGroups(options: {
   return { grouped, partial: failed || read.length < refused.length };
 }
 
+/** The listed ability of each refused task, by task id; a task below the minimum has none. */
+export function abilityIssuesOf(projectId: string, grouped: AbilityGroups): Map<string, string> {
+  return new Map(
+    grouped.groups.flatMap((group) => {
+      const id = abilityIssueId(projectId, group.key);
+      return group.tasks.map((task): [string, string] => [task.taskId, id]);
+    }),
+  );
+}
+
 /** An ability's issue id: stable for the project, and it says nothing of what was asked. */
 export function abilityIssueId(projectId: string, key: string): string {
   const subject =
