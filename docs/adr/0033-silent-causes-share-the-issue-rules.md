@@ -70,3 +70,25 @@ reverse. The two pages would disagree about one trace.
   [trace-signals README](../../web/src/lib/readings/trace-signals/README.md). A project that sends
   no tool calls, no finish reasons or no content gets fewer causes, and the summary says which
   ones were not read.
+
+## Changes on 2026-12-23: a bar for rules that fail a task
+
+Outcome rule version 5 and task rule version 7.
+
+1. **19 in 20.** A rule may make a task `not_completed` only when at least 19 of every 20 tasks it
+   fails really failed, on labelled cases (`outcomes/bench/`). A rule under the bar may give
+   `unknown`. We report the good tasks each rule wrongly fails. We accept missed failures.
+2. **`could_not_do`.** A reply that only says the agent cannot do it, or lacks the data, fails its
+   task. The reply must open with the refusal and give nothing else, only lookups may have worked in
+   the turn, and the ask must be known. On the labelled cases it fails no good task. It misses most
+   refusals in free wording: it caught 3 of 40 in a blind batch on its first run. More phrases do not
+   close that gap; a question to a model could.
+3. **Follow-ups stay in their task**, a "not found" for a record a tool just gave is a `tool_fault`,
+   and an apology for a failed call does not blame the turn before it.
+4. **A session that ends on searches alone is `unknown`.** No labelled case tells whether the agent
+   found its answer or gave up.
+
+On the Site Copilot demo, the shown success rate goes from 93.0 % to 88.4 %, and the true rate of the
+same tasks is 87.4 %. Good tasks marked failed go from 2 to 0. The 14 failed tasks still shown as
+completed are wrong answers that no rule reads. The trace-problems bench does not change: it sends
+no replies and no messages.

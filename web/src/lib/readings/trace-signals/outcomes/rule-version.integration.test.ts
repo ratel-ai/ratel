@@ -43,8 +43,8 @@ function read(db: Db, over: Partial<OutcomeRunDeps> = {}) {
 }
 
 test("the silent causes are rule version 4 of the turn rows; the task rows are 6, with their cost", () => {
-  assert.equal(OUTCOME_RULE_VERSION, 4);
-  assert.equal(TASK_RULE_VERSION, 6);
+  assert.equal(OUTCOME_RULE_VERSION, 5);
+  assert.equal(TASK_RULE_VERSION, 7);
 });
 
 test("a turn row of rule version 3 is read again: the claim it called completed fails with its silent cause", async () => {
@@ -83,7 +83,7 @@ test("a turn row of rule version 3 is read again: the claim it called completed 
   await read(db);
   assert.deepEqual(
     (await rows()).rows.map((row) => [row.result, row.cause, row.rule_version]),
-    [["failed", "claimed_without_action", 4]],
+    [["failed", "claimed_without_action", OUTCOME_RULE_VERSION]],
   );
   const tasks = await client.query<{ result: string; reason: string | null; rule_version: number }>(
     `select result, reason, rule_version from trace_task_outcomes`,

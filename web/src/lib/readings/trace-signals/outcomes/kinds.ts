@@ -10,8 +10,11 @@
  * write: the next reading rewrites its window and drops older rows elsewhere
  * (`run-queries.ts`), so no page shows an older meaning.
  *   4  the silent causes (`endings/`): a turn whose spans end OK can fail
+ *   5  a reply that only refuses fails its turn (`could_not_do`); a "not found"
+ *      for a record an earlier call gave is a `tool_fault`; an apology for a
+ *      failed call does not correct the turn before it
  */
-export const OUTCOME_RULE_VERSION = 4;
+export const OUTCOME_RULE_VERSION = 5;
 
 /** Why a call failed, sorted from its error message (`error-cause.ts`). */
 export const OUTCOME_CAUSES = [
@@ -127,7 +130,6 @@ export type ModelCause = (typeof MODEL_CAUSES)[number];
  *   empty_answer            the run ended on a final answer with no text
  *   could_not_do            the answer opens by saying the agent cannot do it or lacks the data, and gives nothing else
  *   abandoned               the task ended on the agent's question, which the person never answered
- * Produced so far: `no_answer`, `answer_cut` and `abandoned`; the others' readers read nothing.
  */
 export const FUSION_CAUSES = [
   "no_answer",
@@ -283,8 +285,10 @@ export type FrictionReason = (typeof FRICTION_REASONS)[number];
  * The version of the task rules (segmentation and fusion): stored on every task row.
  *   5  a task's reason can be a silent cause (`FUSION_CAUSES`)
  *   6  a task stores its cost, tokens and whether every call was priced
+ *   7  a retry, a repeat, an objection and a pause stay in the task before them
+ *      (`follow-ups.ts`), and a session that ends on searches alone is `unknown`
  */
-export const TASK_RULE_VERSION = 6;
+export const TASK_RULE_VERSION = 7;
 
 /**
  * What the agent's next reply shows about the message it answers, where the
