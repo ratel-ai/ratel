@@ -406,3 +406,44 @@ test("a switch or a read that fails leaves the rule results, and the reading goe
     assert.equal(stored.fusion.endingTurns, undefined);
   }
 });
+
+// ---- How the person took a turn, from the next reply --------------
+
+/** Two turns of one session, the second with `replies.second`; the reaction written on the first. */
+async function reactionOnFirst(
+  replies: { own: string; scope?: string },
+  secondFailed: boolean,
+): Promise<string | null | undefined> {
+  const first = fresh({ session: "chat" }).invoke("get_order");
+  const second = fresh({ after: first, gapMs: 3_600_000 }).invoke("track_order");
+  if (secondFailed) second.error("track_order");
+  const turns = signalTurns([first, second]);
+  assert.equal(turns.length, 2);
+  const written = new Map<string, string | null>();
+  const { run } = harness(turns, {
+    loadReplyTexts: async () => new Map([[turns[1]!.id, replies.own]]),
+    ...(replies.scope
+      ? { loadNextScopeReplies: async () => new Map([[turns[0]!.id, replies.scope!]]) }
+      : {}),
+    writeReplyReactions: async (_projectId, rows) => {
+      for (const row of rows) written.set(row.turnId, row.reaction);
+    },
+  });
+  await run();
+  return written.get(turns[0]!.id);
+}
+
+test("an apology for the reply's own failed call says nothing of the turn before it", async () => {
+  const sorry = "I'm sorry, the tracking service didn't respond.";
+  assert.equal(await reactionOnFirst({ own: sorry }, true), null);
+  assert.equal(await reactionOnFirst({ own: sorry }, false), "corrects");
+  assert.equal(
+    await reactionOnFirst({ own: "You're right, that was the wrong order." }, true),
+    "corrects",
+  );
+  // The reply of a scope with no call is not about the later turn's failed call.
+  assert.equal(
+    await reactionOnFirst({ own: "Tracking is down.", scope: "Sorry about that." }, true),
+    "corrects",
+  );
+});

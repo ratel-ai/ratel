@@ -511,11 +511,17 @@ export async function recordOutcomes(
     );
   // How the person took each turn, from the next reply: the model's answer, else the rules'.
   if (deps.writeReplyReactions && deps.loadReplyTexts && readReplies) {
+    const following = nextTurns(rows);
     const inferred = rows.map((row): ReplyReactionRow => {
       const byModel = model?.replyReactions.get(row.turnId) ?? null;
+      const reply = nextReplies.get(row.turnId);
+      const next = following.get(row.turnId);
+      // The reply may be of a scope with no call, which is no turn: only the next turn's own reply is about its calls.
+      const failedCall =
+        next !== undefined && next.failedCalls > 0 && ownReplies?.get(next.turnId) === reply;
       const byRule: ReplyReaction | null = byModel
         ? null
-        : replyReactionByRule(nextReplies.get(row.turnId));
+        : replyReactionByRule(reply, { failedCall });
       return {
         turnId: row.turnId,
         reaction: byModel ?? byRule,
@@ -861,18 +867,29 @@ async function nextReplyByTurn(
   // "" marks a turn of a session that reports scopes but has nothing to read: no fallback pairing for it.
   for (const [turnId, reply] of byScope) if (reply) out.set(turnId, reply);
   if (replies.size === 0) return out;
-  const bySession = new Map<string, Array<{ turnId: string; startedAt: Date }>>();
-  for (const row of rows)
-    bySession.set(row.sessionId, [...(bySession.get(row.sessionId) ?? []), row]);
+  for (const [turnId, next] of nextTurns(rows)) {
+    const reply = out.has(turnId) ? undefined : replies.get(next.turnId);
+    if (reply) out.set(turnId, reply);
+  }
+  return out;
+}
+
+/** The turn after each turn of its session, by turn id. A session's last turn has none. */
+function nextTurns<Row extends { turnId: string; sessionId: string; startedAt: Date }>(
+  rows: readonly Row[],
+): Map<string, Row> {
+  const bySession = new Map<string, Row[]>();
+  for (const row of rows) {
+    const turns = bySession.get(row.sessionId);
+    if (turns) turns.push(row);
+    else bySession.set(row.sessionId, [row]);
+  }
+  const out = new Map<string, Row>();
   for (const turns of bySession.values()) {
     turns.sort(
       (a, b) => a.startedAt.getTime() - b.startedAt.getTime() || (a.turnId < b.turnId ? -1 : 1),
     );
-    for (let i = 0; i + 1 < turns.length; i += 1) {
-      if (out.has(turns[i]!.turnId)) continue;
-      const reply = replies.get(turns[i + 1]!.turnId);
-      if (reply) out.set(turns[i]!.turnId, reply);
-    }
+    for (const [i, next] of turns.slice(1).entries()) out.set(turns[i]!.turnId, next);
   }
   return out;
 }
