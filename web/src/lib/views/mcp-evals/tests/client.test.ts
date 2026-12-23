@@ -63,6 +63,11 @@ test("a failure of the VM is no failure of the server", async () => {
   };
   await assert.rejects(client.call("any", {}), gone);
   await assert.rejects(client.tools(), gone);
+
+  const quiet = vmOf({});
+  const other = await connectServer(quiet, { port: 1 }, NONE);
+  quiet.exec = async () => ({ exitCode: 52, stdout: "", stderr: "empty reply" }) as never;
+  await assert.rejects(other.call("any", {}), /gateway of the server gave no answer/);
 });
 
 test("a secret goes from each text, key and name, also when it is encoded", async () => {

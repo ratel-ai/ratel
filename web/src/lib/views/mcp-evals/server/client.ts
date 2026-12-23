@@ -50,6 +50,9 @@ export class ServerFailure extends Error {
   }
 }
 
+/** The gateway is a program of Ratel: with no answer from it, the run says nothing of the server. */
+class GatewayFailure extends Error {}
+
 const CONNECT_MS = 60_000;
 export const CALL_TIMEOUT_MS = 60_000;
 const MAX_TOOLS = 500;
@@ -91,6 +94,7 @@ export async function connectServer(
   /** A failure of the VM goes on as it is. Any other one is of the server. */
   const messageOf = (error: unknown, signal?: AbortSignal): string => {
     if (vmError !== undefined) throw vmError;
+    if (error instanceof GatewayFailure) throw error;
     signal?.throwIfAborted();
     const message = error instanceof Error ? error.message : "The server did not answer.";
     return storable(clean(message).slice(0, MAX_ERROR_CHARS));
@@ -192,6 +196,7 @@ export function vmFetch(vm: Pick<VmSession, "exec">, port: number): FetchLike {
       stdin: body,
     });
     init.signal?.throwIfAborted();
+    if (ran.stdout === "") throw new GatewayFailure("the gateway of the server gave no answer");
     const envelope = envelopeSchema.safeParse(parsed(ran.stdout));
     if (!envelope.success) throw new Error("the gateway of the server gave no answer");
     return responseOf(envelope.data, idOf(body));
