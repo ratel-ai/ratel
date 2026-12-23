@@ -50,8 +50,18 @@ export function HeaderInEditMode({ children }: { children: ReactNode }) {
 
 /** Undo, History, Reset, Add widget and Done, over the header. It takes no room, so nothing moves when it comes, and it stays in reach when the page scrolls. */
 export function EditBar() {
-  const { editing, setEditing, layout, change, undoable, undo, saving, setAdding, setBrowsing } =
-    useOverviewLayout();
+  const {
+    editing,
+    setEditing,
+    layout,
+    catalog,
+    change,
+    undoable,
+    undo,
+    saving,
+    setAdding,
+    setBrowsing,
+  } = useOverviewLayout();
   const leave = useCallback(() => {
     setEditing(false);
     focusSoon(EDIT_ID);
@@ -82,7 +92,7 @@ export function EditBar() {
       <Button
         variant="ghost"
         size="sm"
-        disabled={sameLayout(layout, defaultLayout(offeredTo(layout)))}
+        disabled={sameLayout(layout, defaultLayout(catalog))}
         focusableWhenDisabled
         onClick={() => change({ kind: "reset" }, "The default layout is back")}
       >

@@ -98,7 +98,14 @@ attribute the page is dark. Components do not change: they use the same token na
 | `text-info` | `#8fbcbc` | `#285f60` |
 | `bg-danger-fill` | `#b3263c` | `#b3263c` |
 | `text-on-danger` | `#ffffff` | `#ffffff` |
+| `text-look` | `#eba485` | `#9a4729` |
+| `--ds-look-icon` | `#f0b096` | `#9a4729` |
+| `--ds-look-top` | `#4a2e24` | `#f8e3da` |
+| `--ds-look-left` | `#39241c` | `#edcdbf` |
+| `--ds-look-right` | `#2b1b15` | `#dfb5a3` |
 
+The `look` tokens are clay: a system that needs a look on the Overview map (see Declared exceptions).
+Its block has a top, a left and a right face. No other screen uses clay.
 Use `text-accent` or `text-accent-mark` for letters. Use `text-accent-glyph` for coral icons.
 Use `bg-on` for checked controls. Use `bg-mark-track`, `bg-mark-faint` and `bg-mark` for chart marks.
 Use `border-line`, `border-line-strong` and `border-line-active` for borders. Their opacity varies by theme.
@@ -425,6 +432,19 @@ Variants for Micro screens, not for ordinary pages:
 | `Tooltip` | `className` |
 
 `src/ratel.css` holds its palette mapping and global classes.
+
+**The Overview map** (`web/src/components/console/topology/iso/`) is a picture of the systems of a
+project, and it has its own rules:
+
+| Rule set aside | What the map does |
+|---|---|
+| Status colors | Clay marks a system that needs a look. `danger` is rose, and coral never marks an error |
+| Movement only answers the user | One entrance of 1.75 s, and at most 40 small points that move slowly along the lines |
+| 200 ms at most | The turn between the side view and 2D takes 800 ms: one movement of the same objects |
+| Flat surfaces | Plates and blocks have side faces and shadows, on a floor with a grid of points in perspective |
+
+With reduced motion, nothing moves. The points stop when the map is not visible. The colors of the
+plates, the blocks and the lines are mixes of the neutral tokens (`iso-map.css`).
 
 ## Where things live
 

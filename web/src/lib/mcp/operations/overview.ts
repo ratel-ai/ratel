@@ -56,13 +56,13 @@ import {
   type OverviewPlacement,
   type OverviewWidget,
   type OverviewWidgetId,
-  offeredWidgets,
   onlyWidget,
   parseDashboardItem,
   placementTitle,
   visibleWidgets,
   WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
+import { offeredIn } from "@/lib/views/overview-layout/offered";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
 import type { Topology } from "@/lib/views/project-entities/topology";
 
@@ -115,7 +115,11 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   loadOverview: loadFocusedOverview,
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
   widgets: WIDGET_CATALOG,
-  offeredWidgets: async (projectId, auth) => offeredWidgets(await setupForCaller(projectId, auth)),
+  offeredWidgets: async (projectId, auth) => {
+    const project = await getProjectById(projectId);
+    // A person (not a project key) has the agent's block in their layout.
+    return project ? offeredIn(project, { setup: !isProjectBound(auth) }) : WIDGET_CATALOG;
+  },
   needsYou: async (project, auth) => (needsYouFor(auth) ? mcpNeedsYou(project, auth) : undefined),
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   widgetData: WIDGET_DATA,
@@ -821,9 +825,4 @@ function attentionRow(item: AttentionItem, root: string) {
     figure: `${item.figure.value} ${item.figure.caption}`,
     href: item.target.kind === "link" ? item.target.href : `${root}?peek=${item.target.peek}`,
   };
-}
-
-/** A person (not a project key) has the agent's block in their layout. */
-async function setupForCaller(_projectId: string, auth: McpAuthContext): Promise<boolean> {
-  return !isProjectBound(auth);
 }

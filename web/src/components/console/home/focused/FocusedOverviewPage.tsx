@@ -107,7 +107,7 @@ export async function FocusedOverviewPage({
   // The read is awaited by a section; it may not reject unseen before its section runs.
   agentRead.catch(() => {});
 
-  const { layout, revision, undo, read } = await layoutRead;
+  const { layout, revision, undo, catalog, read } = await layoutRead;
   preloadOverview(
     project.id,
     window,
@@ -131,7 +131,7 @@ export async function FocusedOverviewPage({
   return (
     <OverviewFrame
       project={project}
-      initial={{ layout, revision, undo }}
+      initial={{ layout, revision, undo, catalog }}
       // Read-only until the data says the project has telemetry, as the loaded page always was.
       telemetry={getOverviewBase(project.id, window).then(({ hasTelemetry }) => hasTelemetry)}
       layoutActions={

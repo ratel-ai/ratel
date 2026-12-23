@@ -67,6 +67,8 @@
   --color-danger-subtle: var(--ds-danger-subtle);
   --color-danger-fill: var(--ds-danger-fill);
   --color-on-danger: var(--ds-on-danger);
+  /* "Needs a look" on the map of the Overview. Only its words use a utility. */
+  --text-color-look: var(--ds-look-text);
   --color-info: var(--ds-info);
   --color-info-subtle: var(--ds-info-subtle);
   --color-chart-1: var(--ds-chart-1);
@@ -167,6 +169,13 @@
   --ds-danger-subtle: color-mix(in oklab, #ff8b99 14%, transparent);
   --ds-danger-fill: #b3263c;
   --ds-on-danger: #ffffff;
+  /* Clay: a system that needs a look on the map of the Overview. The three faces of its block, its
+     icon and its words. Never an error elsewhere, and never the accent. */
+  --ds-look-top: #4a2e24;
+  --ds-look-left: #39241c;
+  --ds-look-right: #2b1b15;
+  --ds-look-icon: #f0b096;
+  --ds-look-text: #eba485;
   --ds-info: #8fbcbc;
   --ds-info-subtle: color-mix(in oklab, #8fbcbc 14%, transparent);
 
@@ -289,6 +298,11 @@
   --ds-danger-subtle: color-mix(in oklab, #b01c3c 9%, transparent);
   /* White on it: 4.8:1. */
   --ds-danger-fill: #b3263c;
+  --ds-look-top: #f8e3da;
+  --ds-look-left: #edcdbf;
+  --ds-look-right: #dfb5a3;
+  --ds-look-icon: #9a4729;
+  --ds-look-text: #9a4729;
   --ds-info: #285f60;
   --ds-info-subtle: color-mix(in oklab, #285f60 11%, transparent);
 

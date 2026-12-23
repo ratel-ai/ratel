@@ -38,8 +38,9 @@ export const CORE_FLAGS = [
   // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
   // once on for every organization.
   "agentConnect",
-  // Owner: rstagi. The isometric map of the Overview (one plate per GitHub repository, a card per
-  // system with its failures, cost, p95 time and evals) in place of the flat agent flow map.
+  // Owner: rstagi. The isometric map of the Overview (one plate per GitHub repository, a
+  // block per system and a card with its facts) in place of the flat agent flow map, and its height
+  // in the default layout.
   // Remove once it is on for every organization.
   "isometricMap",
   // Owner: rstagi (RTL-2302). Improvements ask a person to act through one card per fix: a fix

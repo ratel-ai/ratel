@@ -159,10 +159,11 @@ test("the page offers no save when the layout was not read", async () => {
     ...db,
     store: { ...db.store, read: () => Promise.reject(new Error("statement timeout")) },
   });
-  const unsaved = { ...DEFAULT, layout: DEFAULT_LAYOUT, revision: "", read: false };
+  const page = { ...DEFAULT, catalog: WIDGET_CATALOG };
+  const unsaved = { ...page, layout: DEFAULT_LAYOUT, revision: "", read: false };
   assert.deepEqual(await pageLayout("p1", thrown), unsaved);
   assert.deepEqual(await pageLayout("p1", deps(null, db)), unsaved);
-  assert.deepEqual(await pageLayout("p1", deps(PERSON, db)), { ...DEFAULT, read: true });
+  assert.deepEqual(await pageLayout("p1", deps(PERSON, db)), { ...page, read: true });
 });
 
 // — The history ——————————————————————————————————————————————————————————————
