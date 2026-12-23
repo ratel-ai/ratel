@@ -272,6 +272,10 @@ export function advanceExperiment(
   deps: ExperimentDeps,
   deadline: Date | null = null,
 ): Promise<{ started: number; finished: number; closed: boolean }> {
+  // Left for a process that has the servers: this one would close its trials as invalid.
+  if (isMcpTarget(experiment.target) && !deps.mcpServers) {
+    return Promise.resolve({ started: 0, finished: 0, closed: false });
+  }
   const attributes = {
     "project.id": experiment.projectId,
     "eval.experiment_id": experiment.id,

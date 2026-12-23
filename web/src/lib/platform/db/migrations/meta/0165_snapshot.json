@@ -1,5 +1,5 @@
 {
-  "id": "0aedfa41-a7c5-471a-af62-87896d0054c4",
+  "id": "e2372ea1-7f74-4246-bbc9-98725bb50b6a",
   "prevId": "85a4eed0-45c3-4253-879f-3a9300be076e",
   "version": "7",
   "dialect": "postgresql",
@@ -18880,7 +18880,7 @@
       "checkConstraints": {
         "eval_definition_versions_target_check": {
           "name": "eval_definition_versions_target_check",
-          "value": "(\"eval_definition_versions\".\"target_kind\" = 'sandbox') = (\"eval_definition_versions\".\"mcp_server_id\" is null)"
+          "value": "case when \"eval_definition_versions\".\"target_kind\" = 'sandbox' then \"eval_definition_versions\".\"mcp_server_id\" is null else \"eval_definition_versions\".\"target_kind\" in ('mcp_task', 'mcp_call') and \"eval_definition_versions\".\"mcp_server_id\" is not null and \"eval_definition_versions\".\"sandbox_name\" is null end"
         }
       },
       "isRLSEnabled": false
@@ -19188,7 +19188,7 @@
       "checkConstraints": {
         "eval_experiments_target_check": {
           "name": "eval_experiments_target_check",
-          "value": "case when \"eval_experiments\".\"target_kind\" = 'sandbox' then \"eval_experiments\".\"mcp_server_id\" is null and \"eval_experiments\".\"sandbox_name\" is not null else \"eval_experiments\".\"mcp_server_id\" is not null and \"eval_experiments\".\"sandbox_name\" is null end"
+          "value": "case when \"eval_experiments\".\"target_kind\" = 'sandbox' then \"eval_experiments\".\"mcp_server_id\" is null and \"eval_experiments\".\"sandbox_name\" is not null else \"eval_experiments\".\"target_kind\" in ('mcp_task', 'mcp_call') and \"eval_experiments\".\"mcp_server_id\" is not null and \"eval_experiments\".\"sandbox_name\" is null end"
         }
       },
       "isRLSEnabled": false

@@ -99,7 +99,7 @@ export const evalDefinitionVersions = pgTable(
     index("eval_definition_versions_dataset_idx").on(t.datasetId),
     check(
       "eval_definition_versions_target_check",
-      sql`(${t.targetKind} = 'sandbox') = (${t.mcpServerId} is null)`,
+      sql`case when ${t.targetKind} = 'sandbox' then ${t.mcpServerId} is null else ${t.targetKind} in ('mcp_task', 'mcp_call') and ${t.mcpServerId} is not null and ${t.sandboxName} is null end`,
     ),
   ],
 );
@@ -224,7 +224,7 @@ export const evalExperiments = pgTable(
     index("eval_experiments_running_idx").on(t.createdAt).where(sql`${t.state} = 'running'`),
     check(
       "eval_experiments_target_check",
-      sql`case when ${t.targetKind} = 'sandbox' then ${t.mcpServerId} is null and ${t.sandboxName} is not null else ${t.mcpServerId} is not null and ${t.sandboxName} is null end`,
+      sql`case when ${t.targetKind} = 'sandbox' then ${t.mcpServerId} is null and ${t.sandboxName} is not null else ${t.targetKind} in ('mcp_task', 'mcp_call') and ${t.mcpServerId} is not null and ${t.sandboxName} is null end`,
     ),
   ],
 );

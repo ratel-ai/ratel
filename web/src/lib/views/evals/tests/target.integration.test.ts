@@ -217,6 +217,22 @@ test("an eval of an MCP server does not start where servers are not wired", asyn
   assert.equal(run.reason, "not_ready");
 });
 
+test("a process with no servers leaves the run of an MCP server to one that has them", async () => {
+  const { port } = fakeServers();
+  const { deps, server } = await setup(port);
+  const run = await startEvalRun(
+    SUBJECT,
+    { eval: server.id, startedBy: "user_1", mayCopyContent: false },
+    deps,
+  );
+  assert.ok(run.ok);
+  const { mcpServers: _, ...older } = deps;
+  await runToEnd(run.experiment.id, older);
+  assert.equal((await deps.experiments.trials(run.experiment.id))[0]?.result, null);
+  await runToEnd(run.experiment.id, deps);
+  assert.equal((await deps.experiments.trials(run.experiment.id))[0]?.result, "pass");
+});
+
 test("the suite of a sandbox leaves an eval of an MCP server out", async () => {
   const { port } = fakeServers();
   const { deps, agent } = await setup(port);
@@ -268,6 +284,11 @@ test("the database refuses a run that names both a sandbox and an MCP server", a
   await assert.rejects(
     db.execute(
       sql`update eval_experiments set target_kind = 'mcp_task', mcp_server_id = ${SERVER_ID}`,
+    ),
+  );
+  await assert.rejects(
+    db.execute(
+      sql`update eval_definition_versions set target_kind = 'mcp_tsk', mcp_server_id = ${SERVER_ID}, sandbox_name = null`,
     ),
   );
 });
