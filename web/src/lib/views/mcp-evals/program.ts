@@ -144,7 +144,7 @@ export function agentTask(
     agent.run({
       subject,
       input,
-      tools: await client.tools(),
+      tools: await client.tools(signal),
       refusal: (tool) => toolRefusal(tool, profile.disposableData),
       call: (name, args, callSignal) => client.call(name, args, callSignal),
       signal,

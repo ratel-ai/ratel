@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { anthropicBackend } from "@/lib/platform/anthropic-backend";
 import { anthropicUsage, trackModelCall } from "@/lib/platform/model-call";
 import { providersFor } from "@/lib/platform/provider-routing";
 import { claudeFor } from "@/lib/readings/models";
@@ -7,6 +8,8 @@ import { wellFormedJson } from "@/lib/readings/text/well-formed";
 /** One call of the model of the reference agent. */
 export type AgentModel = {
   name: string;
+  /** What the list prices are multiplied by, at most, where this client calls. */
+  priceFactor: number;
   /** It sends the request one time: the caller holds the cost of one call. */
   create(params: AgentRequest, signal: AbortSignal): Promise<Anthropic.Message>;
 };
@@ -14,6 +17,8 @@ export type AgentRequest = Omit<Anthropic.MessageCreateParamsNonStreaming, "mode
 
 const FEATURE = "mcp_eval_agent";
 const TIMEOUT_MS = 120_000;
+/** A regional endpoint of a cloud costs up to 10% more than the list price of Claude. */
+const CLOUD_FACTOR = 1.1;
 
 /** The model of the agent for an organization, by its provider routing (ADR-0034). Null: none. */
 export async function claudeAgentModel(organizationId: string): Promise<AgentModel | null> {
@@ -23,6 +28,7 @@ export async function claudeAgentModel(organizationId: string): Promise<AgentMod
   const { client, model, backend } = claude;
   return {
     name: model,
+    priceFactor: (backend ?? anthropicBackend()) === "api" ? 1 : CLOUD_FACTOR,
     create: (params, signal) =>
       trackModelCall(
         // No content: the text of the calls is of a customer, and the trial keeps it.
@@ -45,8 +51,12 @@ export async function claudeAgentModel(organizationId: string): Promise<AgentMod
   };
 }
 
-/** The provider refused the call before it ran, so it is not charged and another try can pass. */
-export function notCharged(error: unknown): boolean {
-  if (!(error instanceof Anthropic.APIError)) return false;
-  return error.status === 429 || (error.status !== undefined && error.status >= 500);
+/** The provider answered with an error status, so it gave no message and charges nothing. */
+export function notCharged(error: unknown): error is InstanceType<typeof Anthropic.APIError> {
+  return error instanceof Anthropic.APIError && error.status !== undefined;
+}
+
+/** Another try can pass. */
+export function canRetry(error: unknown): boolean {
+  return notCharged(error) && (error.status === 429 || Number(error.status) >= 500);
 }

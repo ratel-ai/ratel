@@ -123,7 +123,7 @@ export const FEATURES = [
     kind: "chat",
     tier: "standard",
     claudeDefault: SONNET,
-    does: "The reference agent of an eval of an MCP server",
+    does: "The reference agent of an eval of an MCP server, at most 10 USD a day for an organization",
   },
   {
     id: "eval_gate_judge",

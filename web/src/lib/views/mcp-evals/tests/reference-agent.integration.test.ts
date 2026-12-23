@@ -42,6 +42,7 @@ function model(answers: Array<Block[] | Error>, stop?: string) {
   const requests: AgentRequest[] = [];
   const made: AgentModel = {
     name: MODEL,
+    priceFactor: 1,
     create: async (request) => {
       requests.push(structuredClone(request));
       const answer = answers[Math.min(requests.length, answers.length) - 1] ?? [];
@@ -155,6 +156,7 @@ test("parallel runs cannot pass the daily limit, and a refused call never reache
   let worstTogether = 0;
   const slow: AgentModel = {
     name: MODEL,
+    priceFactor: 1.1,
     create: async () => {
       made += 1;
       worstTogether = Math.max(worstTogether, ++inFlight);
@@ -200,6 +202,12 @@ test("a failed call keeps its hold, and a call that the provider refused does no
   const always = await setup(model([busy]).made);
   assert.ok(!(await always.run()).ok);
   assert.equal(await always.spent(), 0);
+  // A schema that the API refuses must not use up the day.
+  const bad = new Anthropic.BadRequestError(400, undefined, "schema", new Headers());
+  const once = model([bad]);
+  const refused = await setup(once.made);
+  assert.ok(!(await refused.run()).ok);
+  assert.deepEqual([once.requests.length, await refused.spent()], [1, 0]);
 });
 
 test("an agent that does not end, and a model that declines, give a failed trial", async () => {
@@ -224,6 +232,48 @@ test("the earlier turns of a row come before its request", async () => {
     ...messages.slice(1),
     { role: "user", content: "Where is A200?" },
   ]);
+});
+
+test("a run that stops while it waits for another try holds nothing", async () => {
+  const stop = new AbortController();
+  const busy = new Anthropic.RateLimitError(429, undefined, "busy", new Headers());
+  const { made } = model([busy]);
+  const create = made.create;
+  made.create = (request, signal) => {
+    stop.abort();
+    return create(request, signal);
+  };
+  const { run, spent } = await setup(made);
+  await assert.rejects(run({ signal: stop.signal }));
+  assert.equal(await spent(), 0);
+});
+
+test("a row with no request, and a turn of another speaker, never reach the model as the user", async () => {
+  const { made, requests } = model([[say("ok")]]);
+  const { run } = await setup(made);
+  const messages = [
+    { role: "user", content: "Hi" },
+    { role: "tool", content: INJECTION },
+    { role: "assistant", content: "Hello" },
+  ];
+  const empty = await run({ input: { messages } });
+  assert.ok(!empty.ok && empty.notRun && empty.code === "invalid_row");
+  assert.equal(requests.length, 0);
+  assert.ok((await run({ input: { value: "Where is A200?", messages } })).ok);
+  assert.deepEqual(
+    requests[0]?.messages.map(({ content }) => content),
+    ["Hi", "Hello", "Where is A200?"],
+  );
+});
+
+test("a union at the root of a schema becomes an object, which the API takes", async () => {
+  const { made, requests } = model([[say("ok")]]);
+  const { run } = await setup(made);
+  const branch = (name: string) => ({ type: "object", properties: { [name]: {} } });
+  const inputSchema = { anyOf: [branch("id"), branch("email")] };
+  await run({ tools: [{ name: "find", description: "", inputSchema, readOnly: true }] });
+  const [tool] = (requests[0]?.tools ?? []) as Anthropic.Tool[];
+  assert.deepEqual(tool?.input_schema, { type: "object", properties: { id: {}, email: {} } });
 });
 
 test("a deployment with no Claude model gives the reason before a container starts", async () => {

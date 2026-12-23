@@ -13,10 +13,10 @@ export function conversationOf(input: unknown): Anthropic.MessageParam[] {
   const request = { role: "user" as const, content: requestOf(input) };
   const earlier = isRecord(input) ? turnsSchema.safeParse(input.messages) : null;
   if (!earlier?.success) return [request];
-  const turns = earlier.data.map(({ role, content }) => ({
-    role: role === "assistant" ? ("assistant" as const) : ("user" as const),
-    content,
-  }));
+  // Only these two speak to the agent. The text of a tool or of a system must not become the user's.
+  const turns = earlier.data.flatMap(({ role, content }): Anthropic.MessageParam[] =>
+    role === "assistant" || role === "user" ? [{ role, content }] : [],
+  );
   // The API starts with a message of the user.
   const first = turns.findIndex(({ role }) => role === "user");
   return first === -1 ? [request] : [...turns.slice(first), request];

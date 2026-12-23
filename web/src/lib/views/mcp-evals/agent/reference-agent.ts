@@ -6,8 +6,8 @@ import { toolCallOf } from "../domain/direct-call";
 import type { WorkResult } from "../program";
 import type { ServerTool, ToolAnswer } from "../server/client";
 import type { AgentBudget } from "./budget";
-import { type AgentModel, type AgentRequest, notCharged } from "./claude";
-import { conversationOf } from "./conversation";
+import { type AgentModel, type AgentRequest, canRetry, notCharged } from "./claude";
+import { conversationOf, hasRequest } from "./conversation";
 import type { AgentTask, ReferenceAgent } from "./port";
 
 /**
@@ -37,6 +37,8 @@ export const MAX_OUTPUT_TOKENS = 8_000;
 export const MAX_REQUEST_BYTES = 400_000;
 /** The most text of one result that the model reads. */
 export const MAX_RESULT_CHARS = 40_000;
+/** The most text of all results that the trial keeps. */
+const MAX_KEPT_CHARS = 1024 * 1024;
 /** The tokens that the provider adds around the request, with room. */
 const ENVELOPE_TOKENS = 2_000;
 const TRIES = 3;
@@ -55,12 +57,16 @@ export function referenceAgent(deps: ReferenceAgentDeps): ReferenceAgent {
     async run(task) {
       const model = await deps.modelFor(task.subject.organizationId);
       if (!model) return stopped("no_model", NO_MODEL);
+      if (!hasRequest(task.input)) {
+        return stopped("invalid_row", "The row has no request for the agent.");
+      }
       const names = apiNames(task.tools);
       const byApiName = new Map([...names].map(([tool, name]) => [name, tool]));
       const messages = conversationOf(task.input);
       const tools = [...names].map(([tool, name]) => toolParam(tool, name));
       const toolCalls: NonNullable<RunResponse["toolCalls"]> = [];
       const usage: Usage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+      let room = MAX_KEPT_CHARS;
 
       for (let step = 0; step < MAX_STEPS; step++) {
         const request: AgentRequest = {
@@ -97,7 +103,12 @@ export function referenceAgent(deps: ReferenceAgentDeps): ReferenceAgent {
           // A score of a run without this call would mislead, so the run stops with the reason.
           if (refusal) return stopped("tool_not_permitted", refusal);
           const answer = tool ? await task.call(tool.name, args, task.signal) : NO_TOOL;
-          if (tool) toolCalls.push(toolCallOf(tool.name, args, answer));
+          if (tool) {
+            const kept = shortened(answer, Math.min(room, MAX_RESULT_CHARS));
+            room -=
+              kept.text.length + (kept.structured ? JSON.stringify(kept.structured).length : 0);
+            toolCalls.push(toolCallOf(tool.name, args, kept));
+          }
           results.push(resultParam(id, answer));
         }
         messages.push({ role: "user", content: results });
@@ -127,13 +138,13 @@ async function ask(
   const bytes = Buffer.byteLength(JSON.stringify(request));
   if (bytes > MAX_REQUEST_BYTES) {
     const message = `The tools and their results are larger than ${MAX_REQUEST_BYTES / 1000} KB, which the reference agent does not read.`;
-    return failed("too_large", message);
+    // A limit of Ratel is no fault of the server.
+    return stopped("too_large", message);
   }
   // A token has at least one byte of text.
-  const worst = budgetCostFor(model.name, {
-    inputTokens: bytes + ENVELOPE_TOKENS,
-    outputTokens: request.max_tokens,
-  });
+  const tokens = { inputTokens: bytes + ENVELOPE_TOKENS, outputTokens: request.max_tokens };
+  const worst = budgetCostFor(model.name, tokens) * model.priceFactor;
+  signal.throwIfAborted();
   const hold = await budget.hold(subject, worst);
   if (!hold) {
     const limit = await budget.limitUsd(subject);
@@ -150,19 +161,19 @@ async function ask(
         outputTokens: message.usage.output_tokens,
         cachedTokens: message.usage.cache_read_input_tokens ?? 0,
       };
-      const usd = budgetCostFor(model.name, used);
+      const usd = budgetCostFor(model.name, used) * model.priceFactor;
       await hold.settle(usd);
       usage.inputTokens += used.inputTokens + used.cachedTokens;
       usage.outputTokens += used.outputTokens;
       usage.costUsd += usd;
       return { ok: true, message };
     } catch (error) {
-      if (signal.aborted) throw error;
-      if (notCharged(error) && attempt < TRIES) {
+      if (canRetry(error) && attempt < TRIES && !signal.aborted) {
         await sleep(2_000 * 2 ** attempt);
-        continue;
+        if (!signal.aborted) continue;
       }
       if (notCharged(error)) await hold.settle(0);
+      if (signal.aborted) throw error;
       // The text of the error can quote the request: only its kind is kept.
       const kind = error instanceof Error ? error.constructor.name : typeof error;
       logger.warn({ project_id: subject.projectId, reason: kind }, "reference agent call failed");
@@ -187,9 +198,27 @@ function apiNames(tools: readonly ServerTool[]): Map<ServerTool, string> {
   return names;
 }
 
+/**
+ * The API takes an object at the root of a schema, and no union there. So the properties of each
+ * branch become properties of the object, and the server itself checks how they go together.
+ */
 function toolParam({ description, inputSchema }: ServerTool, name: string): Anthropic.Tool {
-  const properties = isRecord(inputSchema.properties) ? inputSchema.properties : {};
-  return { name, description, input_schema: { ...inputSchema, type: "object", properties } };
+  const { oneOf, anyOf, allOf, ...schema } = inputSchema;
+  const branches = [oneOf, anyOf, allOf].flatMap((one) => (Array.isArray(one) ? one : []));
+  const properties = Object.assign(
+    {},
+    ...[...branches, schema].map((one) =>
+      isRecord(one) && isRecord(one.properties) ? one.properties : {},
+    ),
+  );
+  return { name, description, input_schema: { ...schema, type: "object", properties } };
+}
+
+/** What the trial keeps of an answer: not more than the model could read. */
+function shortened(answer: ToolAnswer, chars: number): ToolAnswer {
+  const { structured } = answer;
+  const fits = structured !== null && JSON.stringify(structured).length <= chars / 2;
+  return { ...answer, text: answer.text.slice(0, chars / 2), structured: fits ? structured : null };
 }
 
 function resultParam(id: string, answer: ToolAnswer): Anthropic.ToolResultBlockParam {
