@@ -8,20 +8,17 @@ import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import { type Step, Steps } from "@ratel/design-system/steps";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { evalsCrumbs } from "@/lib/console/crumbs";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { DialogData } from "@/lib/views/evals/pages-load";
 import { evalHref } from "@/lib/views/evals/paths";
 import { buildAdvice, SETUP_STEPS, type SetupStep } from "@/lib/views/mcp-evals/domain/setup";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
+import { useRefreshWhile } from "../use-refresh-while";
 import { ServerEvalDialog } from "./ServerEvalDialog";
 import { ServerSettings } from "./ServerSettings";
 import { type ServerChange, useServerChange } from "./use-server-change";
-
-/** While a build or a check runs, the page reads again this often. */
-const REFRESH_MS = 4_000;
 
 /**
  * One MCP server of the code. Until it has an eval, the page is one sequence: settings, build,
@@ -44,7 +41,6 @@ export function ServerView({
   now: string;
 }) {
   const [creating, setCreating] = useState(false);
-  const router = useRouter();
   const { setup } = server;
   // A failure opens the settings one time, and keeps what a person already typed in them.
   const failed = setup.state === "failed";
@@ -54,18 +50,14 @@ export function ServerView({
     setWasFailed(failed);
     if (failed) setSettingsOpen(true);
   }
-  const busy = setup.state === "running";
-  useEffect(() => {
-    if (!busy) return;
-    const timer = setInterval(() => router.refresh(), REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [busy, router]);
+  useRefreshWhile(setup.state === "running");
   const change = useServerChange(projectId, server.serverId);
   const editable = canEdit && server.problem === null;
   const hasEvals = server.evals.length > 0;
   const newEval = (
     <Button
       variant="primary"
+      className="self-start"
       disabled={server.tools.length === 0}
       onClick={() => setCreating(true)}
     >

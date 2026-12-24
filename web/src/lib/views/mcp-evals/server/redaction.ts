@@ -18,6 +18,11 @@ export type Redaction = {
   secrets: boolean;
   /** The text with each secret replaced, as Postgres can keep it. */
   text(value: string): string;
+  /**
+   * The end of a longer text that began before this one. A cut can go through a secret, and the
+   * rest of it is no form that `text` knows: so the first characters go, as many as the longest form.
+   */
+  cut(value: string): string;
   /** The value with each secret replaced: in its texts and in its keys. */
   deep(value: unknown): unknown;
 };
@@ -63,7 +68,9 @@ export function redactionOf(secrets: readonly string[]): Redaction {
       Object.entries(value).map(([key, item]) => [text(key), deep(item, depth + 1)]),
     );
   };
-  return { secrets: forms.length > 0, text, deep: (value) => deep(value) };
+  const longest = forms[0]?.length ?? 0;
+  const cut = (value: string) => text(value).slice(longest);
+  return { secrets: forms.length > 0, text, cut, deep: (value) => deep(value) };
 }
 
 /**
