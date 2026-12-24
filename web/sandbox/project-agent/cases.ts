@@ -95,7 +95,7 @@ const QUESTIONS: EvalCase[] = [
       const windows = await inWindows(data, 30, toolsBetween);
       const tool = mostOf(windows[0] as ToolRow[], "failed");
       return [
-        { name: "tool", first: [tool.name], among: namesOf(windows[0] as ToolRow[]) },
+        { name: "tool", anyOf: [tool.name] },
         { name: "failed calls", number: windows.map((tools) => find(tools, tool.name).failed) },
       ];
     },
@@ -153,7 +153,7 @@ const QUESTIONS: EvalCase[] = [
       const windows = await inWindows(data, 30, toolsBetween);
       const tool = mostOf(windows[0] as ToolRow[], "calls");
       return [
-        { name: "tool", first: [tool.name], among: namesOf(windows[0] as ToolRow[]) },
+        { name: "tool", anyOf: [tool.name] },
         { name: "calls", number: windows.map((tools) => find(tools, tool.name).calls) },
       ];
     },
@@ -179,7 +179,7 @@ const QUESTIONS: EvalCase[] = [
       const called = namesOf(await toolsBetween(data, data.since(30), data.now));
       const never = offered.map(({ tool }) => tool).filter((tool) => !called.includes(tool));
       if (never.length === 0) throw new Error("The agent called each tool that it has.");
-      return [{ name: "tools", first: never, among: [...never, ...called] }];
+      return [{ name: "tools", list: never, not: called }];
     },
     script: (data) => ({
       calls: [
@@ -234,10 +234,10 @@ const QUESTIONS: EvalCase[] = [
     facts: async (data) => {
       const users = await data.rows<{ user: string; runs: string }>(
         ch`SELECT end_user_id AS user, uniqExact(trace_id) AS runs FROM ${spans(data, data.since(30))}
-          GROUP BY user ORDER BY runs DESC`,
+          GROUP BY user ORDER BY runs DESC LIMIT 1`,
       );
       return [
-        { name: "user", first: [users[0]?.user ?? ""], among: users.map(({ user }) => user) },
+        { name: "user", anyOf: [users[0]?.user ?? ""] },
         { name: "runs", number: Number(users[0]?.runs) },
       ];
     },

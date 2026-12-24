@@ -35,6 +35,8 @@ test("a number counts in each form that a person writes", () => {
       ["Twenty-six calls failed.", { number: 26 }],
       ['{"rows":[[153,2.683044]]}', { number: 2.683044 }],
       ["Tool failures:\n9 of 30 calls failed", { number: 9 }],
+      ["2.68USD", { number: 2.683 }],
+      ["called 119x", { number: 119 }],
       ["153 or 152, by the window", { number: [152, 700] }],
     ],
     true,
@@ -66,6 +68,8 @@ test("a percentage counts as a percentage or as its fraction, not as another num
       ["23% of the calls failed", rate],
       ["**23.0 %**", rate],
       ["23 percent", rate],
+      ["23.0 per cent", rate],
+      ["23.01 pct", rate],
       ["a rate of 0.23", rate],
     ],
     true,
@@ -75,6 +79,7 @@ test("a percentage counts as a percentage or as its fraction, not as another num
       ["23 calls failed out of 180 (13%).", rate],
       ["30%", rate],
       ["0.2", rate],
+      ["$0.23", rate],
     ],
     false,
   );
@@ -90,6 +95,10 @@ test("a duration counts in each unit", () => {
     "1 minute 12 seconds",
     "1 min 12.1 s",
     "1.2 minutes",
+    "1:12",
+    "duration_ms: 72089",
+    "| Trace | Duration (ms) |\n| 89a3bd86 | 72,089 |",
+    "Duration (s): 72.1",
   ]) {
     assert.ok(holds(text, slow), text);
   }
@@ -109,19 +118,28 @@ test("a text counts in any case and with Markdown, and one of its options is eno
   check([["It answered 503.", error]], false);
 });
 
-test("the names that a question asks for come before the other names", () => {
-  const most = { first: ["track_it"], among: ["track_it", "get_rfi", "get_rfis"] };
-  check([["`track_it` failed 26 times, then `get_rfi` with 2.", most]], true);
+test("a list of names holds each expected one and no other", () => {
+  const never = { list: ["a_tool", "b_tool"], not: ["c_tool", "d_tool"] };
   check(
     [
-      ["get_rfi failed the most: 40 times. track_it is second with 26.", most],
-      ["No tool failed.", most],
+      ["Never called: `b_tool` and `a_tool`. c_tool ran once.", never],
+      [
+        "The agent called 20 of 22 tools (c_tool the most). It never called a_tool or b_tool.",
+        never,
+      ],
+      ["Two tools:\n- a_tool\n- b_tool\n\nThe least used one is c_tool.", never],
+    ],
+    true,
+  );
+  check(
+    [
+      ["Never called: a_tool.", never],
+      ["Never called: a_tool, c_tool, b_tool.", never],
+      ["Never called: a_tool, b_tool, c_tool.", never],
+      ["Never called:\n- a_tool\n- b_tool\n- c_tool", never],
     ],
     false,
   );
-  const two = { first: ["a_tool", "b_tool"], among: ["a_tool", "b_tool", "c_tool"] };
-  check([["Never called: b_tool and a_tool. c_tool ran once.", two]], true);
-  check([["Never called: a_tool, c_tool, b_tool.", two]], false);
 });
 
 test("an answer about a tool that is not there says so", () => {
@@ -137,6 +155,13 @@ test("an answer about a tool that is not there says so", () => {
       ["send_invoice does not appear in the data.", absent],
       ["I found no calls to send_invoice.", absent],
       ["The agent has not called send_invoice.", absent],
+      ["send_invoice isn't a tool your agent has.", absent],
+      ["send_invoice is not a declared tool in this project.", absent],
+      ["send_invoice isn't in your project's tool list.", absent],
+      ["send_invoice is not among the project's tools.", absent],
+      ["send_invoice isn't registered.", absent],
+      ["send_invoice never ran in the last 30 days.", absent],
+      ["send_invoice didn't run.", absent],
     ],
     true,
   );
@@ -146,6 +171,9 @@ test("an answer about a tool that is not there says so", () => {
       ["`send_invoice` never failed in the last 30 days.", absent],
       ["It failed 0 times. No errors, nothing to worry about.", absent],
       ["There were no failures of the tool.", absent],
+      ["No `send_invoice` calls failed in the last 30 days.", absent],
+      ["0 calls failed.", absent],
+      ["I did not find any failure of send_invoice.", absent],
     ],
     false,
   );

@@ -15,8 +15,8 @@ export type Fact = { name: string } & (
   | { durationMs: number }
   /** One of these texts, in any case. */
   | { anyOf: readonly string[] }
-  /** Of all the names in `among`, the text names these first. So a wrong order or list fails. */
-  | { first: readonly string[]; among: readonly string[] }
+  /** The text lists each of these names, and none of `not` in the same list or sentence after one. */
+  | { list: readonly string[]; not: readonly string[] }
   /** The text says that this tool has no call or is not there. "It did not fail" is not enough. */
   | { neverCalled: string }
 );
@@ -82,15 +82,7 @@ function holdsFact(text: string, fact: Fact): boolean {
     return durationsIn(text).some((ms) => Math.abs(ms - fact.durationMs) <= fact.durationMs * 0.02);
   }
   if ("anyOf" in fact) return fact.anyOf.some((option) => lower.includes(option.toLowerCase()));
-  if ("first" in fact) {
-    const named = fact.among
-      .map((name) => ({ name, at: indexOfName(lower, name.toLowerCase()) }))
-      .filter(({ at }) => at !== -1)
-      .sort((a, b) => a.at - b.at)
-      .slice(0, fact.first.length)
-      .map(({ name }) => name);
-    return fact.first.every((name) => named.includes(name));
-  }
+  if ("list" in fact) return listsOnly(lower, fact.list, fact.not);
   return saysNeverCalled(lower, fact.neverCalled);
 }
 
@@ -106,14 +98,33 @@ function indexOfName(text: string, name: string): number {
   return text.search(new RegExp(`(?<![\\w-])${escaped(name)}(?![\\w-])`));
 }
 
+function listsOnly(text: string, names: readonly string[], not: readonly string[]): boolean {
+  if (!names.every((name) => indexOfName(text, name.toLowerCase()) !== -1)) return false;
+  // Bullets that follow each other are one list.
+  const parts = text.replace(/\n\s*[-•]\s/g, ", ").split(/\n|[.;!?](?=\s|$)/);
+  return parts.every((part) => {
+    const starts = names
+      .map((name) => indexOfName(part, name.toLowerCase()))
+      .filter((at) => at >= 0);
+    if (starts.length === 0) return true;
+    const rest = part.slice(Math.min(...starts));
+    return not.every((name) => indexOfName(rest, name.toLowerCase()) === -1);
+  });
+}
+
 function saysNeverCalled(lower: string, tool: string): boolean {
   const calls = "(calls?|invocations?|records?|data|traces?|spans?|results?|usage|activity)";
-  const name = escaped(tool);
+  // "No calls failed" and "I did not find any failure" say nothing about the calls.
+  const noFailure = "(?! (that |have |had |any |a |with )*(fail|error))";
+  const not = "(\\bnot|n't|\\bnever)";
   return [
-    `\\b(no|zero|0) (${name} |such |recorded |matching )?(tool )?(${calls}|tool)\\b`,
-    `\\bno tool (named|called|with)`,
-    `(\\bnot|n't|\\bnever) (been )?(called|used|invoked|found|recorded|offered|present|listed)\\b`,
-    `(\\bnot|n't|\\bnever) (exist|appear|call|use|invoke|show up|have (a|any)|find|see|part of|one of)\\b`,
+    `\\b(no|zero|0) (${escaped(tool)} |such |recorded |matching )?(tool )?(${calls}|tool)\\b${noFailure}`,
+    "\\bno tool (named|called|with)",
+    `${not} (been )?(called|used|invoked|found|recorded|offered|present|listed|registered|declared|available|run|ran)\\b`,
+    `${not} (exist|appear|call|use|invoke|show up|part of|one of|among)\\b`,
+    `${not} (in|on) (the|your|our|this|its|any)\\b`,
+    `${not} an? (\\w+ )?tool\\b`,
+    `${not} (have|find|see)\\b${noFailure}`,
   ].some((pattern) => new RegExp(pattern).test(lower));
 }
 
@@ -127,6 +138,7 @@ const MONTH =
 const UNIT_MS: Record<string, number> = { ms: 1, s: 1000, m: 60_000 };
 const DURATION =
   /(\d[\d,]*(?:\.\d+)?)\s*-?\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?)(?![a-z])/gi;
+const PERCENT = "(?:%|percent\\b|per cent\\b|pct\\b)";
 const ONES =
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
     " ",
@@ -145,8 +157,8 @@ function numbersIn(text: string): Said[] {
     )
     .replace(/\b\d+\s*-?\s*(days?|hours?|hrs?|weeks?|d|h)(?![a-z])/gi, " ")
     .replace(DURATION, " ")
-    .replace(/\d[\d.,]*\s*(%|percent\b)/gi, " ")
-    .replace(/\bUSD\s*(?=\d)/gi, "$")
+    .replace(new RegExp(`\\d[\\d.,]*\\s*${PERCENT}`, "gi"), " ")
+    .replace(/\bUSD\s*(?=\d)|(?<=\d)\s*USD\b|(?<=\d)x\b/gi, " ")
     .replace(/(\d+(?:\.\d+)?)\s*cents?\b/gi, (_, cents) => String(Number(cents) / 100));
   // A word with another letter in it is a name or an id: claude-sonnet-5-5, 13eaa642.
   const digits = [...kept.matchAll(/[\w.,-]*\d[\w.,-]*/g)].flatMap(([word]) => {
@@ -158,13 +170,14 @@ function numbersIn(text: string): Said[] {
 
 /** The percentages of a text, also as a fraction with two decimals or more (0.23). */
 function percentagesIn(text: string): Said[] {
-  const percentages = [...text.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(?:%|percent\b)/gi)].map(
-    ([, token]) => numberOf(token as string),
+  const pattern = new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?)\\s*${PERCENT}`, "gi");
+  const percentages = [...text.matchAll(pattern)].map(([, token]) => numberOf(token as string));
+  const fractions = [...text.matchAll(/(?<![\d.,$])0?\.\d{2,}(?![\d%])(?!\s*%)/g)].map(
+    ([token]) => {
+      const { value, step } = numberOf(token);
+      return { value: value * 100, step: step * 100 };
+    },
   );
-  const fractions = [...text.matchAll(/(?<![\d.,])0?\.\d{2,}(?![\d%])(?!\s*%)/g)].map(([token]) => {
-    const { value, step } = numberOf(token);
-    return { value: value * 100, step: step * 100 };
-  });
   return [...percentages, ...fractions];
 }
 
@@ -185,7 +198,13 @@ function durationsIn(text: string): number[] {
     const joined = next && /^[\s,]*(and\s+)?$/.test(text.slice(part.to, next.from));
     return joined && part.size === "m" && next.size === "s" ? [part.ms + next.ms] : [];
   });
-  return [...parts.map(({ ms }) => ms), ...pairs];
+  const clock = [...text.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/g)].map(
+    ([, minutes, seconds]) => Number(minutes) * 60_000 + Number(seconds) * 1000,
+  );
+  // The unit can be in a label: a table column "Duration (ms)", or a field `duration_ms`.
+  const label = /\(ms\)|_ms\b/i.test(text) ? 1 : /\((s|sec|seconds)\)/i.test(text) ? 1000 : null;
+  const labelled = label === null ? [] : numbersIn(text).map(({ value }) => value * label);
+  return [...parts.map(({ ms }) => ms), ...pairs, ...clock, ...labelled];
 }
 
 function numberWordsIn(text: string): Said[] {
