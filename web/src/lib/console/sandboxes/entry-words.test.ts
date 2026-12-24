@@ -50,6 +50,7 @@ const target = (over: Partial<EvalTarget>): EvalTarget => ({
   place: "agents/support",
   state: "needs_setup",
   reason: "No sandbox yet.",
+  sandbox: null,
   ...over,
 });
 const found = (over: Partial<TargetRepository>): TargetRepository => ({
@@ -65,6 +66,7 @@ function targetStep(
   search: Record<string, string>,
   targets: EvalTarget[],
   repositories: TargetRepository[],
+  githubReady = true,
 ): { html: string; text: string } {
   const choices = parseChoices(search);
   const html = renderWithRouter(
@@ -74,7 +76,8 @@ function targetStep(
       choices,
       targets,
       repositories,
-      other: null,
+      githubReady,
+      other: "Another way",
       canWrite: true,
     }),
   );
@@ -204,11 +207,24 @@ test("a repository with nothing names and links the ones that have results", () 
 test("the first step waits while Ratel reads a repository, and says when a read did not finish", () => {
   const reading = found({ agents: 0, servers: 0, reading: "running" });
   const search = { repo: "7", since: String(Date.now()) };
-  assert.match(targetStep(search, [], [reading]).text, /Ratel reads acme\/agents/);
+  const wait = targetStep(search, [], [reading]).text;
+  assert.match(wait, /Ratel reads acme\/agents/);
+  assert.match(wait, /Another way/, "the wait has a way out");
   const lost = { ...reading, reading: "unknown" as const };
   assert.match(targetStep(search, [], [lost]).text, /did not finish reading/);
   const none = targetStep({}, [], []);
   assert.match(none.text, /Add the repository that holds your agent/);
+  const unread = targetStep({}, [], [lost]).text;
+  assert.match(unread, /did not finish reading acme\/agents/);
+  assert.doesNotMatch(unread, /Ratel looked in/);
+});
+
+test("with no GitHub App the first step says who sets it up, and offers no repository", () => {
+  const { html, text } = targetStep({}, [], [], false);
+  assert.match(text, /An admin creates it in Settings/);
+  assert.match(html, /href="\/project\/p1\/settings\/repositories"/);
+  assert.doesNotMatch(text, /Add a repository/);
+  assert.match(text, /Another way/);
 });
 
 test("the Repository step says what each linked repository has before the click", () => {
@@ -228,6 +244,12 @@ test("the Repository step says what each linked repository has before the click"
             found: found({ agents: 0, servers: 0 }),
           },
           { ...repository, repositoryId: 10, fullName: "acme/new", found: null },
+          {
+            ...repository,
+            repositoryId: 11,
+            fullName: "acme/lost",
+            found: found({ agents: 0, servers: 0, reading: "unknown" }),
+          },
         ],
         selected: null,
         manageUrl: null,
@@ -238,6 +260,7 @@ test("the Repository step says what each linked repository has before the click"
   assert.match(text, /acme\/agents\s+1 agent and 1 MCP server\s+Linked/);
   assert.match(text, /acme\/infra\s+No agent or MCP server found\s+Linked/);
   assert.match(text, /acme\/new\s+main/);
+  assert.match(text, /acme\/lost\s+Ratel did not finish reading the code/);
 });
 
 test("with no GitHub connection the Repository step connects GitHub instead of a list", () => {

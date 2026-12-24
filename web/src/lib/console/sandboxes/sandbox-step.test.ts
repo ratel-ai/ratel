@@ -7,6 +7,7 @@ import {
 } from "@/components/console/sandboxes/create/SandboxStep";
 import { renderWithRouter } from "../settings/test-support";
 import { type SandboxChoice, wizardTrail } from "./create-wizard";
+import { simulatedOptionLine } from "./entry-words";
 
 /**
  * The Sandbox step: the key and the workflow buttons belong to `Your image` (the customer's CI),
@@ -98,6 +99,7 @@ test("without a builder Simulated is a disabled row with the Cloud line, apart f
   assert.match(radio(html, "image"), /checked/);
   assert.match(text, /Ratel builds it from your code and traces\. Part of Ratel Cloud\./);
   // The Cloud line sits in the option list, before the CI block, never next to the key button.
+  assert.doesNotMatch(simulatedOptionLine(false, false, true), /Part of Ratel Cloud/);
   const cloud = text.indexOf("Part of Ratel Cloud");
   assert.ok(cloud < text.indexOf("Set up your CI"));
   assert.equal(text.match(/Ratel Cloud/g)?.length, 1);

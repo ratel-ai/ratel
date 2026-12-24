@@ -1,5 +1,5 @@
 import type { EvalTarget } from "@/lib/views/eval-targets/targets";
-import { mcpServerHref } from "@/lib/views/evals/paths";
+import { mcpServerHref, newSandboxEvalHref } from "@/lib/views/evals/paths";
 
 /**
  * The wizard that starts "New sandbox" and "New eval": its steps, their addresses and the choices
@@ -94,14 +94,18 @@ export function wizardHref(
   return `${wizardRoot(projectId)}/${step}${text ? `?${text}` : ""}`;
 }
 
-/** Where a person goes who chose a target: a server has its own page, an agent the Sandbox step. */
+/**
+ * Where a person goes who chose a target: a server has its own page. An agent goes to the Sandbox
+ * step, or straight to a new eval when that is the goal and its sandbox is ready.
+ */
 export function targetHref(
   projectId: string,
-  target: Pick<EvalTarget, "kind" | "id" | "repositoryId">,
+  target: Pick<EvalTarget, "kind" | "id" | "repositoryId" | "sandbox">,
   goal: WizardGoal,
 ): string {
-  return target.kind === "mcp_server"
-    ? mcpServerHref(projectId, target.id)
+  if (target.kind === "mcp_server") return mcpServerHref(projectId, target.id);
+  return goal === "eval" && target.sandbox !== null
+    ? newSandboxEvalHref(projectId, target.sandbox)
     : wizardHref(projectId, "sandbox", { goal, repo: target.repositoryId, agent: target.id });
 }
 

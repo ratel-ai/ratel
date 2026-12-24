@@ -51,6 +51,7 @@ export function TargetStep({
   choices,
   targets,
   repositories,
+  githubReady,
   other,
   canWrite,
 }: {
@@ -59,6 +60,8 @@ export function TargetStep({
   choices: WizardChoices;
   targets: readonly EvalTarget[];
   repositories: readonly TargetRepository[];
+  /** This install has a GitHub App, so a person can add a repository. */
+  githubReady: boolean;
   /** The way out for a person whose agent is not in the list. */
   other: ReactNode;
   canWrite: boolean;
@@ -71,7 +74,7 @@ export function TargetStep({
     : targets;
   const shown = filterTargets(all, search);
   const finding = useFinding(choices, repository, repositories, all.length);
-  const addRepository = (
+  const addRepository = githubReady ? (
     <Link
       href={wizardHref(projectId, "repository", { goal })}
       // With nothing in the list, this is the way on.
@@ -79,6 +82,13 @@ export function TargetStep({
     >
       <FolderGit2 aria-hidden />
       {WORDS.addRepository}
+    </Link>
+  ) : (
+    <Link
+      href={`/project/${projectId}/settings/repositories`}
+      className={buttonVariants({ variant: targets.length === 0 ? "primary" : "secondary" })}
+    >
+      Set up GitHub
     </Link>
   );
 
@@ -88,6 +98,12 @@ export function TargetStep({
         trail={trail}
         title={`Ratel reads ${repository?.repository ?? "your repositories"}`}
         line="You can leave this page and come back."
+        footer={
+          <>
+            {repository ? null : addRepository}
+            {other}
+          </>
+        }
       >
         <p role="status" className="flex items-center gap-3 text-ui text-fg-muted">
           <DotLoader size="sm" />
@@ -104,6 +120,7 @@ export function TargetStep({
         choices={choices}
         repository={repository}
         repositories={repositories}
+        githubReady={githubReady}
         addRepository={addRepository}
         other={other}
         canWrite={canWrite}
@@ -218,6 +235,7 @@ function NothingFound({
   choices: { goal },
   repository,
   repositories,
+  githubReady,
   addRepository,
   other,
   canWrite,
@@ -227,6 +245,7 @@ function NothingFound({
   choices: WizardChoices;
   repository: TargetRepository | null;
   repositories: readonly TargetRepository[];
+  githubReady: boolean;
   addRepository: ReactNode;
   other: ReactNode;
   canWrite: boolean;
@@ -260,11 +279,7 @@ function NothingFound({
         <EmptyState
           icon={FolderGit2}
           title="Ratel found no agent and no MCP server yet"
-          description={
-            repositories.length === 0
-              ? "Add the repository that holds your agent or your MCP server. Ratel reads its code."
-              : `Ratel looked in ${repositories.map((one) => one.repository).join(", ")}.`
-          }
+          description={emptyLine(repositories, githubReady)}
           action={addRepository}
         />
       </WizardFrame>
@@ -317,6 +332,23 @@ function NothingFound({
       ) : null}
     </WizardFrame>
   );
+}
+
+function emptyLine(repositories: readonly TargetRepository[], githubReady: boolean): string {
+  if (repositories.length === 0) {
+    return githubReady
+      ? "Add the repository that holds your agent or your MCP server. Ratel reads its code."
+      : "This install has no GitHub App yet, so Ratel cannot read your code. An admin creates it in Settings › Repositories.";
+  }
+  const names = (reading: boolean) =>
+    repositories.flatMap((one) => ((one.reading === "done") === reading ? one.repository : []));
+  const [read, unread] = [names(true), names(false)];
+  return [
+    read.length > 0 ? `Ratel looked in ${read.join(", ")}.` : null,
+    unread.length > 0 ? `It did not finish reading ${unread.join(", ")}.` : null,
+  ]
+    .filter((line) => line !== null)
+    .join(" ");
 }
 
 /**

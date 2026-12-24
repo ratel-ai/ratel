@@ -2,11 +2,11 @@ import { getDb } from "@/lib/platform/db/client";
 import { listServers } from "../mcp-evals/service";
 import { createMcpEvalStore } from "../mcp-evals/store";
 import {
-  agentsWithSandbox,
   listDetectionStatuses,
   listRepositoryLinks,
   readCodeAgents,
   sandboxBuilderAvailable,
+  sandboxesOfAgents,
 } from "../repositories";
 import { type EvalTarget, evalTargets, type TargetRepository, targetRepositories } from "./targets";
 
@@ -21,10 +21,10 @@ export async function loadEvalTargets(
   db: ReturnType<typeof getDb> = getDb(),
   builderAvailable: (projectId: string) => Promise<boolean> = sandboxBuilderAvailable,
 ): Promise<EvalTargetList> {
-  const [links, agents, withSandbox, servers, detections, builder] = await Promise.all([
+  const [links, agents, sandboxes, servers, detections, builder] = await Promise.all([
     listRepositoryLinks(projectId, db),
     readCodeAgents(projectId, {}, db),
-    agentsWithSandbox(projectId, db),
+    sandboxesOfAgents(projectId, db),
     listServers(projectId, { store: createMcpEvalStore(db) }),
     listDetectionStatuses(projectId, db),
     builderAvailable(projectId),
@@ -39,12 +39,16 @@ export async function loadEvalTargets(
               ...agent,
               repository: agent.repository,
               linkedKey: agent.link?.agentKey ?? null,
-              hasSandbox: withSandbox.has(agent.id),
+              sandbox: sandboxes.get(agent.id) ?? null,
+              pushedByCi: agent.sandboxPath === "image" && agent.imageSource !== "ratel_build",
             },
           ],
     ),
     servers: servers.flatMap(({ serverId, repository, toolsRead, ...server }) =>
-      repository === null ? [] : [{ ...server, id: serverId, repository, toolCount: toolsRead }],
+      // As an agent: the last detection did not find it.
+      repository === null || server.problem?.reason === "missing"
+        ? []
+        : [{ ...server, id: serverId, repository, toolCount: toolsRead }],
     ),
     builder,
   });

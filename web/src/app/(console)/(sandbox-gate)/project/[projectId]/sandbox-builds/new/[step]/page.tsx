@@ -12,6 +12,7 @@ import { PushImageDialog } from "@/components/console/sandboxes/NewSandboxDialog
 import { SandboxBuildSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { FeatureOff } from "@/components/console/shell/FeatureOff";
+import { getConfig } from "@/config";
 import {
   parseChoices,
   parseStep,
@@ -29,8 +30,9 @@ import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { publicBaseUrl } from "@/lib/platform/public-url";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { loadEvalTargets } from "@/lib/views/eval-targets/load";
-import { evalsHref } from "@/lib/views/evals/paths";
+import { evalsHref, newSandboxEvalHref } from "@/lib/views/evals/paths";
 import {
+  gitHubAppReady,
   installLink,
   listProjectRepositories,
   loadSetupStatus,
@@ -43,7 +45,7 @@ import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 import { setupPromptFor } from "@/lib/views/sandboxes/setup-prompt";
 
-export const metadata = { title: "New sandbox · Sandboxes" };
+export const metadata = { title: "New sandbox or eval" };
 
 type CreateSimulatedAgentPageProps = {
   params: Promise<{ projectId: string; step: string }>;
@@ -95,7 +97,7 @@ async function CreateSimulatedAgentPageContent({
   const [repositories, status, found, restricted] = await Promise.all([
     listProjectRepositories(id, repositoryLinkDeps()),
     loadSetupStatus(id),
-    loadEvalTargets(id),
+    step === "repository" ? loadEvalTargets(id) : null,
     isRestrictedBySupportSession(),
   ]);
   // Without a GitHub connection the Repository step connects GitHub and comes back to it.
@@ -129,7 +131,7 @@ async function CreateSimulatedAgentPageContent({
         goal={choices.goal}
         repositories={[
           // Those with results first, as the first step counts them.
-          ...found.repositories.flatMap((one) => {
+          ...(found?.repositories ?? []).flatMap((one) => {
             const link = repositories.linked.find((r) => r.repositoryId === one.repositoryId);
             return link ? [{ ...link, found: one }] : [];
           }),
@@ -152,6 +154,7 @@ async function CreateSimulatedAgentPageContent({
         repository={repository}
         canWrite={canWrite}
         builderAvailable={builderAvailable}
+        inCloud={getConfig().app.composition === "cloud"}
         ratelCloud={offer === "consent" ? { disclosure: RATEL_CLOUD_SIMULATED_DISCLOSURE } : null}
       />
     );
@@ -185,7 +188,10 @@ async function targetPage(
   choices: WizardChoices,
   restricted: boolean,
 ): Promise<ReactNode> {
-  const { targets, repositories } = await loadEvalTargets(project.id);
+  const [{ targets, repositories }, githubReady] = await Promise.all([
+    loadEvalTargets(project.id),
+    gitHubAppReady(),
+  ]);
   return (
     <WizardPage
       projectId={project.id}
@@ -197,10 +203,11 @@ async function targetPage(
           choices={choices}
           targets={targets}
           repositories={repositories}
+          githubReady={githubReady}
           canWrite={role === "admin" && !restricted}
           other={
             choices.goal === "eval" ? (
-              <Link href={`${evalsHref(project.id)}?new=1`} className={buttonVariants()}>
+              <Link href={newSandboxEvalHref(project.id)} className={buttonVariants()}>
                 {TARGET_STEP_WORDS.existingSandbox}
               </Link>
             ) : (

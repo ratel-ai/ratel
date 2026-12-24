@@ -113,6 +113,11 @@ export const OUTSIDE_CONFIG: readonly SettingRow[] = [
     "Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production.",
   ),
   outside(
+    "GITHUB_APP_FAKE_CHECKOUTS",
+    undefined,
+    "Local development only, with `GITHUB_APP_FAKE=1`: git checkouts of this machine as more repositories, at their last commit (paths, with a comma between).",
+  ),
+  outside(
     "NEXT_MANUAL_SIG_HANDLE",
     undefined,
     "`true` lets a process finish its work and flush its telemetry on SIGTERM. Docker Compose sets it on the worker.",

@@ -22,6 +22,8 @@ export type EvalTarget = {
   state: TargetState;
   /** Why it is not ready, with the next step. Null when it is. */
   reason: string | null;
+  /** The sandbox of an agent that is ready: what an eval runs on. */
+  sandbox: string | null;
 };
 
 export type AgentRow = {
@@ -36,8 +38,10 @@ export type AgentRow = {
   folder: string;
   dockerfilePath: string | null;
   configPath: string | null;
-  /** A build made a sandbox that is ready. */
-  hasSandbox: boolean;
+  /** The sandbox that a build of Ratel made, when it is ready. */
+  sandbox: string | null;
+  /** The CI of the customer pushes its image: Ratel cannot tell which sandbox is its own. */
+  pushedByCi: boolean;
 };
 
 export type ServerRow = {
@@ -119,13 +123,15 @@ function agentTarget(agent: AgentRow, builder: boolean): EvalTarget {
     repositoryId: agent.repositoryId,
     repository: agent.repository,
     place: agent.folder || "Repository root",
-    state: agent.hasSandbox ? "ready" : "needs_setup",
-    reason: agent.hasSandbox
-      ? null
-      : builder || agent.configPath
-        ? "No sandbox yet."
-        : "No ratel.yaml in the code yet.",
+    state: agent.sandbox ? "ready" : "needs_setup",
+    reason: agent.sandbox ? null : needOf(agent, builder),
+    sandbox: agent.sandbox,
   };
+}
+
+function needOf({ pushedByCi, configPath }: AgentRow, builder: boolean): string {
+  if (pushedByCi) return "Your CI pushes its image. Look for its sandbox in Sandboxes.";
+  return builder || configPath ? "No sandbox yet." : "No ratel.yaml in the code yet.";
 }
 
 function serverTarget(server: ServerRow): EvalTarget {
@@ -145,6 +151,7 @@ function serverTarget(server: ServerRow): EvalTarget {
       : ready
         ? null
         : "Ratel did not read its tools yet.",
+    sandbox: null,
   };
 }
 

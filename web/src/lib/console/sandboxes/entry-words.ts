@@ -103,8 +103,8 @@ export function sandboxEntryWords(builderAvailable: boolean): SandboxEntryWords 
 export type SandboxCreateEntry = { kind: "wizard"; href: string } | null;
 
 /**
- * The entry of the list. A wizard opens at the Repository step, which connects GitHub when no
- * account is connected. Pure: the page reads the connection.
+ * The entry of the list. The wizard opens at the list of the agents and the MCP servers;
+ * its Repository step connects GitHub when no account is connected. Pure: the page reads the connection.
  */
 export function sandboxCreateEntry(input: {
   connected: boolean;
@@ -118,14 +118,21 @@ export function sandboxCreateEntry(input: {
 
 /**
  * The line under `Simulated`: with a builder what it is; with a Ratel Cloud key and the setting
- * off, what turns it on; without either, where it is.
+ * off, what turns it on; without either, where it is. In Ratel Cloud with no builder (`inCloud`),
+ * nothing that the person does turns it on.
  */
-export function simulatedOptionLine(builderAvailable: boolean, consentNeeded = false): string {
+export function simulatedOptionLine(
+  builderAvailable: boolean,
+  consentNeeded = false,
+  inCloud = false,
+): string {
   if (builderAvailable) return "Ratel builds it from the code and the traces.";
   if (consentNeeded) {
     return "Ratel Cloud builds it from your code and traces. Turn on Ratel Cloud for this project first.";
   }
-  return "Ratel builds it from your code and traces. Part of Ratel Cloud.";
+  return inCloud
+    ? "Ratel builds it from your code and traces. Not available yet."
+    : "Ratel builds it from your code and traces. Part of Ratel Cloud.";
 }
 
 /** The words of the Ratel Cloud block under `Simulated` when the project's setting is off. */

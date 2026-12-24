@@ -50,6 +50,7 @@ export function EvalDialog({
   projectId,
   dialog,
   edit = null,
+  sandbox: chosen = null,
   open,
   onOpenChange,
 }: {
@@ -57,11 +58,13 @@ export function EvalDialog({
   dialog: DialogData;
   /** The eval to edit. Null: a new eval. */
   edit?: EditDraft | null;
+  /** The sandbox that a new eval starts with. One with no ready version is left out. */
+  sandbox?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
-  const [draft, setDraft] = useState<EvalDraft>(() => initialDraft(dialog, edit));
+  const [draft, setDraft] = useState<EvalDraft>(() => initialDraft(dialog, edit, chosen));
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -390,9 +393,17 @@ function datasetDraftOf(
   }
 }
 
-function initialDraft(dialog: DialogData, edit: EditDraft | null): EvalDraft {
+function initialDraft(
+  dialog: DialogData,
+  edit: EditDraft | null,
+  chosen: string | null,
+): EvalDraft {
   const empty = emptyEvalDraft(dialog, dialog.datasets[0]?.id ?? null);
-  if (!edit) return empty;
+  if (!edit) {
+    return dialog.sandboxes.some(({ name }) => name === chosen)
+      ? { ...empty, runtime: { kind: "sandbox", sandboxName: chosen ?? "", version: "latest" } }
+      : empty;
+  }
   const matrixOn = Object.keys(edit.matrix).length > 0;
   return {
     name: edit.name,

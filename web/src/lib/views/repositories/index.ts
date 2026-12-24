@@ -26,9 +26,9 @@ export {
 export { BUILDER_UNAVAILABLE_MESSAGE } from "./builder/domain/state";
 export { type SlackNotifyOptions, slackNotifyOptions } from "./builder/notify-options";
 export {
-  agentsWithSandbox,
   listPendingSandboxBuilds,
   type PendingSandboxBuild,
+  sandboxesOfAgents,
 } from "./builder/pending";
 export {
   listSandboxBuilds,
@@ -140,6 +140,7 @@ export {
   commitChangeDeps,
   existingInstallationLink,
   type GitHubAppSetupView,
+  gitHubAppReady,
   githubAppSetupView,
   githubAuthorizeLink,
   installLink,

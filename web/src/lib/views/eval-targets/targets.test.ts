@@ -19,7 +19,8 @@ const agent = (over: Partial<AgentRow> = {}): AgentRow => ({
   folder: "agents/support",
   dockerfilePath: "Dockerfile",
   configPath: "ratel.yaml",
-  hasSandbox: false,
+  sandbox: null,
+  pushedByCi: false,
   ...over,
 });
 const server = (over: Partial<ServerRow> = {}): ServerRow => ({
@@ -49,7 +50,9 @@ test("an agent has the name of its traces, then the key in its code, then its ow
 });
 
 test("an agent is ready with a sandbox, and otherwise says what it needs", () => {
-  assert.deepEqual(only([agent({ hasSandbox: true })]).state, "ready");
+  const ready = only([agent({ sandbox: "support" })]);
+  assert.deepEqual([ready.state, ready.sandbox, ready.reason], ["ready", "support", null]);
+  assert.match(only([agent({ pushedByCi: true })]).reason ?? "", /Your CI pushes its image/);
   assert.match(only([agent()]).reason ?? "", /No sandbox yet/);
   const unprepared = only([agent({ configPath: null })]);
   assert.equal(unprepared.state, "needs_setup");

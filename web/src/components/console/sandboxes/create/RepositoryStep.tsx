@@ -140,7 +140,12 @@ function RepositoryChoice({
           {manageUrl ? (
             <Button onClick={() => window.location.assign(manageUrl)}>Manage GitHub access</Button>
           ) : null}
-          <Button variant="primary" disabled={!picked || !canWrite} loading={busy} onClick={open}>
+          <Button
+            variant="primary"
+            disabled={!picked || (picked.found === null && !canWrite)}
+            loading={busy}
+            onClick={open}
+          >
             {picked?.found ? "Show what Ratel found" : "Link the repository"}
           </Button>
         </>
@@ -200,6 +205,8 @@ function RepositoryChoice({
 }
 
 function foundText(found: TargetRepository): string {
-  const nothing = found.agents + found.servers === 0;
-  return nothing && found.reading === "running" ? "Ratel reads the code now" : foundLine(found);
+  if (found.agents + found.servers > 0 || found.reading === "done") return foundLine(found);
+  return found.reading === "running"
+    ? "Ratel reads the code now"
+    : "Ratel did not finish reading the code";
 }

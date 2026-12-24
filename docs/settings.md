@@ -411,6 +411,7 @@ Docker Compose, Next and the collector read these themselves.
 | `CONFIG_PATH` |  | unset | A JSON file with the keys of this reference (`{ "database": { "url": "…" } }`). Precedence: env > file > default. |
 | `NODE_ENV` |  | `production` in the image | Next's own. `local-docker` sandboxes are refused in production. |
 | `GITHUB_APP_FAKE` |  | unset | Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production. |
+| `GITHUB_APP_FAKE_CHECKOUTS` |  | unset | Local development only, with `GITHUB_APP_FAKE=1`: git checkouts of this machine as more repositories, at their last commit (paths, with a comma between). |
 | `NEXT_MANUAL_SIG_HANDLE` |  | unset | `true` lets a process finish its work and flush its telemetry on SIGTERM. Docker Compose sets it on the worker. |
 | `OTEL_COLLECTOR_VERSION` |  | `0.166.0` | `docker-compose.collector.yml`: the OpenTelemetry Collector image. |
 | `OTEL_GRPC_PORT` |  | `4317` | `docker-compose.collector.yml`: the collector's OTLP/gRPC port. |

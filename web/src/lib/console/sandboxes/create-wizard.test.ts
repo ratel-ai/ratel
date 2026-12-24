@@ -90,7 +90,7 @@ test("the trail marks the steps and links back to the done ones, for the same go
 });
 
 test("a chosen server opens its own page, and a chosen agent the Sandbox step", () => {
-  const target = { id: AGENT, repositoryId: 7 };
+  const target = { id: AGENT, repositoryId: 7, sandbox: null };
   assert.equal(
     targetHref("p1", { ...target, kind: "mcp_server" }, "eval"),
     `/project/p1/evals/servers/${AGENT}`,
@@ -99,6 +99,9 @@ test("a chosen server opens its own page, and a chosen agent the Sandbox step", 
     targetHref("p1", { ...target, kind: "agent" }, "eval"),
     `/project/p1/sandbox-builds/new/sandbox?for=eval&repo=7&agent=${AGENT}`,
   );
+  const ready = { ...target, kind: "agent" as const, sandbox: "support" };
+  assert.equal(targetHref("p1", ready, "eval"), "/project/p1/evals?new=1&sandbox=support");
+  assert.match(targetHref("p1", ready, "sandbox"), /new\/sandbox\?repo=7/);
 });
 
 test("the build page has its own address", () => {

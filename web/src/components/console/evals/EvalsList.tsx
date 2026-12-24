@@ -7,7 +7,7 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
 import { FlaskConical } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import { wizardHref } from "@/lib/console/sandboxes/create-wizard";
 import { type EvalListRow, type EvalsPageModel, filterEvals } from "@/lib/views/evals/evals-page";
@@ -27,21 +27,23 @@ export function EvalsList({
   model,
   dialog,
   canEdit,
-  openNew,
   children,
 }: {
   model: EvalsPageModel;
   dialog: DialogData;
   canEdit: boolean;
-  /** Opens the dialog of an eval on a sandbox at once (`?new=1`). */
-  openNew: boolean;
   /** A section at the foot of the page (an edition's judge settings). */
   children?: ReactNode;
 }) {
   const router = useRouter();
   const newEvalHref = wizardHref(model.projectId, "agent", { goal: "eval" });
   const [search, setSearch] = useState("");
-  const [open, setOpen] = useState(openNew);
+  // The address opens the dialog of an eval on a sandbox (`newSandboxEvalHref`). Next keeps this page
+  // while it is hidden, so a state from the first render would miss a later `?new=1`.
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const open = params.get("new") === "1";
+  const sandbox = params.get("sandbox");
   const rows = filterEvals(model.rows, search);
   const columns: Column<EvalListRow>[] = [
     {
@@ -141,11 +143,14 @@ export function EvalsList({
       </PageBody>
       {canEdit ? (
         <EvalDialog
-          key={open ? "open" : "closed"}
+          key={open ? `open ${sandbox}` : "closed"}
           projectId={model.projectId}
           dialog={dialog}
           open={open}
-          onOpenChange={setOpen}
+          sandbox={sandbox}
+          onOpenChange={(next) => {
+            if (!next) window.history.replaceState(null, "", pathname);
+          }}
         />
       ) : null}
     </Page>

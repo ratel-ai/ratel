@@ -59,7 +59,7 @@ export type WizardSandboxRepository = {
 };
 
 /**
- * Step 3: how the agent's sandbox runs. `Simulated`: Ratel builds it from the code and the traces.
+ * Step 2: how the agent's sandbox runs. `Simulated`: Ratel builds it from the code and the traces.
  * `Your image`: the agent's CI pushes its Dockerfile. Only under it, the `Set up your CI` block:
  * the `RATEL_API_KEY` secret of GitHub Actions and the workflow pull request.
  * For an agent with a Dockerfile, `Your image` offers two sources: `Build on Ratel` (the default:
@@ -79,6 +79,7 @@ export function SandboxStep({
   canWrite,
   builderAvailable,
   ratelCloud = null,
+  inCloud = false,
 }: {
   projectId: string;
   trail: ReturnType<typeof wizardTrail>;
@@ -89,6 +90,8 @@ export function SandboxStep({
   builderAvailable: boolean;
   /** Set when the project must turn Ratel Cloud on before a simulated build: what goes there. */
   ratelCloud?: { disclosure: string } | null;
+  /** This deployment is Ratel Cloud: with no builder, `Simulated` is not somewhere else. */
+  inCloud?: boolean;
 }) {
   const router = useRouter();
   const options = sandboxOptions(agent.proposedPath, builderAvailable, ratelCloud !== null);
@@ -212,7 +215,7 @@ export function SandboxStep({
             value: "simulated" as const,
             icon: <Box aria-hidden strokeWidth={1.5} />,
             title: "Simulated",
-            meta: simulatedOptionLine(builderAvailable, ratelCloud !== null),
+            meta: simulatedOptionLine(builderAvailable, ratelCloud !== null, inCloud),
             aside: options.proposed === "simulated" ? proposed : null,
             disabled: options.disabled.includes("simulated"),
           },
