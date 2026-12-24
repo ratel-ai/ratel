@@ -124,7 +124,6 @@ test("the Evals page is a chart and a table of four columns, with New eval and a
       },
       dialog: DIALOG,
       canEdit: true,
-      openNew: false,
     }),
   );
   const text = visibleText(html);
@@ -143,7 +142,6 @@ test("the Evals page is a chart and a table of four columns, with New eval and a
         model: { projectId: PROJECT_ID, chart, rows: [] },
         dialog: DIALOG,
         canEdit: false,
-        openNew: false,
       }),
     ),
   );
@@ -168,7 +166,6 @@ test("the Evals page draws the judge settings of an edition at its foot, and not
           model: { projectId: PROJECT_ID, chart: scoreChart([]), rows: [] },
           dialog: DIALOG,
           canEdit: true,
-          openNew: false,
         },
         slot,
       ),

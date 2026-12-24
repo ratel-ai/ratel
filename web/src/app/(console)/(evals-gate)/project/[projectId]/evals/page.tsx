@@ -6,11 +6,11 @@ export const metadata = { title: "Evals" };
 
 type EvalsPageProps = {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ new?: string | string[] }>;
 };
 
 /**
- * How each eval scores over its runs: the chart, then the evals. `?new=1` opens "New eval".
+ * How each eval scores over its runs: the chart, then the evals. `?new=1` opens the
+ * dialog of an eval on a sandbox.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
@@ -22,7 +22,6 @@ export default function EvalsPage(props: EvalsPageProps) {
   );
 }
 
-async function EvalsPageContent({ params, searchParams }: EvalsPageProps) {
-  const [{ projectId }, query] = await Promise.all([params, searchParams]);
-  return evalsPage(projectId, query.new === "1");
+async function EvalsPageContent({ params }: EvalsPageProps) {
+  return evalsPage((await params).projectId);
 }

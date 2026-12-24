@@ -8,6 +8,7 @@ import { type ConsoleLink, defaultConsoleLink } from "@/lib/mcp/operations/perso
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { type ServerEventName, trackServerEvent } from "@/lib/platform/telemetry";
+import { type EvalTargetList, loadEvalTargets } from "@/lib/views/eval-targets/load";
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import { mcpServerHref } from "@/lib/views/evals/paths";
@@ -38,6 +39,7 @@ import { anyScorerParam, defaultEvalsDeps, requester, scorersOf } from "./evals"
 export type EvalsServerOperationDeps = {
   enabled(projectId: string): Promise<boolean>;
   service(): McpEvalDeps;
+  targets(projectId: string): Promise<EvalTargetList>;
   organizationIdOf(projectId: string): Promise<string | null>;
   scorers(
     projectId: string,
@@ -50,6 +52,7 @@ export type EvalsServerOperationDeps = {
 const liveDeps: EvalsServerOperationDeps = {
   enabled: (projectId) => evalsEnabledForProject(projectId),
   service: mcpEvalDeps,
+  targets: (projectId) => loadEvalTargets(projectId),
   organizationIdOf: async (projectId) => (await getProjectById(projectId))?.organizationId ?? null,
   scorers: (projectId, scorers) => scorersOf(defaultEvalsDeps, projectId, scorers),
   trackServerEvent,
@@ -71,6 +74,29 @@ const ERROR_CODES = {
 
 export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps): McpOperation[] {
   return [
+    defineOperation({
+      id: "evals_target_list",
+      domain: "evals",
+      title: "List the agents and MCP servers to test",
+      description:
+        "Sandbox evals, not the run_eval fix gate: start here to test an agent or an MCP server. It returns each agent and each MCP server that Ratel found in the linked repositories, with its name in the traces, its repository and its state: ready, needs_setup or cannot_run, with the reason. It also counts what each linked repository has.",
+      keywords: ["evals", "new sandbox", "new eval", "detected agents", "test an agent"],
+      scope: "project",
+      mutates: false,
+      apiKeyScope: "evals:read",
+      params: z.object({ ...projectScoped }),
+      async execute(ctx) {
+        await requireOn(deps, ctx.projectId);
+        const { targets, repositories } = await deps.targets(ctx.projectId);
+        return {
+          data: { targets, repositories },
+          hint:
+            targets.length === 0
+              ? "No agent or MCP server yet. Link a repository with repository_link, then call code_agent_redetect."
+              : "For an mcp_server, call evals_server_get with its id. For an agent, call repository_setup_status, which says how its sandbox runs.",
+        };
+      },
+    }),
     defineOperation({
       id: "evals_server_list",
       domain: "evals",

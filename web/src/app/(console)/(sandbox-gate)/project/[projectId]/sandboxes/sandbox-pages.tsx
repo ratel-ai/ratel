@@ -10,7 +10,7 @@ import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavaila
 import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { getConfig } from "@/config";
 import { buildPageHref, wizardHref } from "@/lib/console/sandboxes/create-wizard";
-import { sandboxCreateEntry, sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
+import { sandboxCreateEntry } from "@/lib/console/sandboxes/entry-words";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import { getDb } from "@/lib/platform/db/client";
@@ -29,7 +29,6 @@ import {
   listPullRequestChecks,
   listSandboxBuilds,
   repositoryLinkDeps,
-  simulatedOffer,
 } from "@/lib/views/repositories";
 import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "@/lib/views/sandboxes/adapters/drizzle-sandbox-index";
@@ -58,8 +57,6 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project, canEdit, db, server } = context;
-  const offer = await simulatedOffer(project.id);
-  const builderAvailable = offer === "builder";
   const [create, pending] = await Promise.all([
     createEntry(project.id, context.userId),
     pendingRows(project.id),
@@ -83,7 +80,6 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
       now={new Date().toISOString()}
       create={create}
       pending={pending}
-      words={sandboxEntryWords(offer !== "none")}
     />
   );
 }
@@ -193,16 +189,17 @@ async function pendingRows(projectId: string): Promise<PendingRow[]> {
   }));
 }
 
-/**
- * The `Connect a GitHub repository` option of `New sandbox`: the wizard at
- * its Repository step, which connects GitHub first when no account is connected.
- */
+/** `New sandbox`: the wizard at its first step, the list of what Ratel found in the code. */
 async function createEntry(projectId: string, userId: string): Promise<SandboxCreateEntry> {
   const repositories = await listProjectRepositories(projectId, repositoryLinkDeps());
-  const href = wizardHref(projectId, "repository");
+  const href = wizardHref(projectId, "agent");
   return sandboxCreateEntry({
     connected: repositories.installations.length > 0 || repositories.linked.length > 0,
-    installUrl: await installLink({ projectId, userId, returnTo: href }),
+    installUrl: await installLink({
+      projectId,
+      userId,
+      returnTo: wizardHref(projectId, "repository"),
+    }),
     wizardHref: href,
   });
 }

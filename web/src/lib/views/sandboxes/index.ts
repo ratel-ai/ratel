@@ -64,12 +64,14 @@ export function getRun(projectId: string, runId: string): Promise<SandboxRun | n
   return runs.getRun(projectId, runId, runDeps());
 }
 
-/** The newest first. */
+/** The newest first, always with the newest `ready` version of each sandbox. */
 export async function listSandboxVersions(
   projectId: string,
   limit: number,
 ): Promise<SandboxVersionSummary[]> {
-  const versions = await createDrizzleVersionStore(getDb()).list(projectId, limit);
+  const versions = await createDrizzleVersionStore(getDb()).list(projectId, limit, {
+    newestReadyOfEach: true,
+  });
   return versions.map(summary);
 }
 

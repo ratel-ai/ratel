@@ -30,7 +30,7 @@ The file-by-file detail is in
 
 ## 1. Create your GitHub App
 
-**Local development without an App:** set `GITHUB_APP_FAKE=1` (never in production). It puts an in-memory GitHub behind the console. `Connect GitHub` installs it at once, and it holds one repository, `ratel-demo/support-agents`, the demo repository of `web/scripts/demo-github-flow.mts`. What it is given (pull requests, secrets) lives in the server's memory until a restart.
+**Local development without an App:** set `GITHUB_APP_FAKE=1` (never in production). It puts an in-memory GitHub behind the console. `Connect GitHub` installs it at once, and it holds one repository, `ratel-demo/support-agents`, the demo repository of `web/scripts/demo-github-flow.mts`. `GITHUB_APP_FAKE_CHECKOUTS=/path/a,/path/b` adds git checkouts of this machine, at their last commit. What it is given (pull requests, secrets) lives in the server's memory until a restart.
 
 ### With one click (recommended)
 
