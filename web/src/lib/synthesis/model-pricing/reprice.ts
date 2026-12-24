@@ -79,7 +79,7 @@ export interface CostChange {
   unpricedNow: number;
   /** The stored cost of those rows, in USD. */
   oldUsd: number;
-  /** Their cost at the prices of now, in USD (an unpriced row counts 0). */
+  /** Their cost at the prices of the table now, each at its own day, in USD (an unpriced row counts 0). */
   newUsd: number;
 }
 
@@ -188,7 +188,8 @@ export async function repriceUnpriced(
 }
 
 /**
- * Restate every stored call that has a cost at the prices of now, in one
+ * Restate every stored call that has a cost at the prices of the table now,
+ * each at the day of the call, in one
  * project or in all of them, less the excluded organizations. A call whose
  * model has no price now loses its cost. With `dryRun` nothing is written:
  * the result says what would change, by organization, model and table. An
