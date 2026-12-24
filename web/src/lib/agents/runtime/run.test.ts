@@ -9,6 +9,7 @@ import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { defineOperation } from "@/lib/mcp/registry";
 import { type AgentModel, NOT_RUN_TEXT, type SteerDecision, type StepResult } from "./model";
+import { agentCallCostUsd } from "./price";
 import { ACK_TEXT, FAILED_TEXT, type RunDeps, runAgentTurn } from "./run";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -369,6 +370,24 @@ test("a run reserves a call's worst case before it: a grown conversation never t
   assert.ok(summary.costUsd <= 0.1, `spent ${summary.costUsd}`);
   const last = (await store.listMessages(posted.threadId)).at(-1);
   assert.match(messageText(last ?? { parts: [] }), /budget of \$0\.10/);
+});
+
+test("a run reserves a call at the price of a cache write, the dearest input", async () => {
+  const reserved: number[] = [];
+  const { model } = scriptedModel([answer("Done.")]);
+  const { store, deps } = setup(model, {
+    price: agentCallCostUsd,
+    beforeModelCall: async ({ reserveUsd }) => {
+      reserved.push(reserveUsd);
+      return { allowed: true };
+    },
+  });
+  // About 100k tokens at the run's three characters a token.
+  const posted = await post(store, "x".repeat(300_000));
+  assert.ok(posted.runJobId);
+  await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+  // $2.50 per million written tokens; at the $2 of plain input this would be about $0.24.
+  assert.ok((reserved[0] ?? 0) > 100_000 * 2.5e-6 + 4096 * 10e-6, `reserved ${reserved[0]}`);
 });
 
 test("a refusal before a model call stops the run with the gate's message", async () => {

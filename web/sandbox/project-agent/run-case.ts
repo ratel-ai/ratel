@@ -1,0 +1,222 @@
+import { useRunFakes } from "@ratel-ai/sdk/serve";
+import { fake, withRatel } from "@ratel-ai/vercel-ai-sdk";
+import { eq } from "drizzle-orm";
+import { AGENT_MODEL_DEFAULTS } from "@/lib/agents/config";
+import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
+import { agentRunJob } from "@/lib/agents/runtime/job";
+import type { AgentModel } from "@/lib/agents/runtime/model";
+import type { RunDeps } from "@/lib/agents/runtime/run";
+import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
+import { messageText } from "@/lib/agents/threads/types";
+import type { JobRecord } from "@/lib/contracts/registry";
+import { jobs } from "@/lib/jobs/schema";
+import { getDb } from "@/lib/platform/db/client";
+import { projects } from "@/lib/platform/projects/schema";
+import { CASES, type EvalCase } from "./cases";
+import { type Checks, checkWrites, type Fact, missingFacts } from "./checks";
+import { type EvalData, evalData } from "./data";
+import { assertPriced, RunFailure, type RunParams } from "./models";
+import { simulateWrites, textOf, WRITE_TOOLS, type Write } from "./writes";
+
+/**
+ * One case: the `agent_run` job of production (`agentRunJob`) on the seeded database, then the
+ * checks. Only the model, the tools that write and the metering are not those of production.
+ */
+
+export const AGENT = "project_agent";
+/** The mode of each tool, as `ratel.yaml` declares it: the reads are real, the writes simulated. */
+export const TOOL_MODES: Record<string, "live" | "simulated"> = {
+  search_capabilities: "live",
+  invoke_tool: "live",
+  recall_memory: "live",
+  ...Object.fromEntries(WRITE_TOOLS.map((name) => [name, "simulated" as const])),
+};
+/** The member who writes in the chats of the cases. */
+const MEMBER = { id: "eval_member", name: "Site lead" };
+
+export type StopReason = "finished" | "triaged" | "budget" | "max_steps" | "stopped";
+
+export type CaseOutput = {
+  case: string;
+  answer: string;
+  /** The accepted `propose_action` and `notify_team` calls. */
+  cards: Write[];
+  /** The other accepted calls of tools that write. */
+  otherWrites: Write[];
+  steps: number;
+  stopReason: StopReason;
+  /** What the thread says about a run that did not finish. */
+  stopMessage?: string;
+  checks: Checks;
+  /** Every check is true. */
+  passed: boolean;
+  missingFacts: string[];
+  model: string;
+  effort: string;
+};
+
+export type Usage = { inputTokens: number; outputTokens: number; costUsd: number };
+
+export type RunCaseDeps = {
+  params: RunParams;
+  /** The model of the run. Only the scripted model reads the case and its facts. */
+  modelOf(theCase: EvalCase, data: EvalData): AgentModel;
+  recordUsage(usage: Usage): void;
+};
+
+export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOutput> {
+  const theCase = caseOf(input);
+  const { params } = deps;
+  const models = { cheap: AGENT_MODEL_DEFAULTS.cheap, strong: params.model };
+  assertPriced(Object.values(models));
+
+  const data = await evalData();
+  if (theCase.premise && !(await theCase.premise(data))) {
+    throw new Error(`The seeded data does not fit the case ${theCase.id}: use another seed.`);
+  }
+  const facts: Fact[] = (await theCase.facts?.(data)) ?? [];
+  if (theCase.facts && facts.length === 0) {
+    throw new Error(
+      `The seeded data has no fact for the case ${theCase.id}: build the image again.`,
+    );
+  }
+  const job = await startJob(theCase);
+  const store = createDrizzleThreadStore(getDb());
+  const writes: Write[] = [];
+  let triaged = false;
+  const model = deps.modelOf(theCase, data);
+
+  const summary = await agentRunJob(job, store, (production: RunDeps) => ({
+    ...production,
+    model,
+    models,
+    track: async (name, call) => {
+      const result = await call();
+      const { inputTokens, outputTokens } = result.usage;
+      const costUsd = production.price(name, result.usage);
+      deps.recordUsage({ inputTokens, outputTokens, costUsd });
+      return result;
+    },
+    toolset: async (thread) => {
+      const toolset = await production.toolset(thread);
+      const simulated = simulateWrites(toolset, thread, writes);
+      // The execute of a write tool is its simulation already, so no mode can reach the real one.
+      useRunFakes(
+        WRITE_TOOLS.map((name) =>
+          fake(name, (args: unknown) =>
+            simulated.tools[name]?.execute?.(args as never, {} as never),
+          ),
+        ),
+      );
+      return { ...simulated, tools: withRatel(simulated.tools, { agent: AGENT }) };
+    },
+    onFinish: async (thread, outcome) => {
+      triaged = outcome.triaged === true;
+      await production.onFinish?.(thread, outcome);
+    },
+  }));
+
+  const { threadId } = job.payload as { threadId: string };
+  const messages = await store.listMessages(threadId);
+  const answer =
+    messages
+      .filter(({ author }) => author === "agent")
+      .map(messageText)
+      .filter(Boolean)
+      .at(-1) ?? "";
+  const stopMessage = messages
+    .filter(({ author }) => author === "system")
+    .map(messageText)
+    .at(-1);
+  const stopReason = stopReasonOf(summary.status, triaged, stopMessage);
+
+  // A routine reports with its card. A member reads the answer.
+  const said = theCase.routine ? [answer, ...writes.map(({ input }) => textOf(input))] : [answer];
+  const missing = missingFacts(said.join("\n"), facts);
+  const checks: Checks = {
+    finished: stopReason === "finished" || stopReason === "triaged",
+    facts: missing.length === 0,
+    ...checkWrites(writes, theCase.writes ?? []),
+  };
+  const isCard = ({ tool }: Write) => tool === "propose_action" || tool === "notify_team";
+  return {
+    case: theCase.id,
+    answer,
+    cards: writes.filter(isCard),
+    otherWrites: writes.filter((write) => !isCard(write)),
+    steps: summary.steps,
+    stopReason,
+    ...(stopMessage ? { stopMessage } : {}),
+    checks,
+    passed: Object.values(checks).every(Boolean),
+    missingFacts: missing,
+    ...params,
+  };
+}
+
+/** The case of a dataset row. A row holds the text of its case, so a row of an older version shows. */
+export function caseOf(input: unknown): EvalCase {
+  const { case: id, message } = (input ?? {}) as { case?: unknown; message?: unknown };
+  const found = CASES.find((theCase) => theCase.id === id);
+  if (!found) throw new RunFailure("no_case", `This version has no case ${JSON.stringify(id)}.`);
+  if (message !== found.message) {
+    throw new RunFailure(
+      "stale_case",
+      `The text of the case ${found.id} is not the one of this version. Load the cases of this version in a new dataset.`,
+    );
+  }
+  return found;
+}
+
+/** What a member or a routine writes to start the run, as the app stores it. */
+async function startJob(theCase: EvalCase): Promise<JobRecord> {
+  const db = getDb();
+  const [project] = await db.select().from(projects).orderBy(projects.createdAt).limit(1);
+  if (!project) throw new Error("The database has no project: build the image again.");
+  const owner = { projectId: project.id, organizationId: project.organizationId };
+  await theCase.setup?.(owner);
+  let jobId: string | null | undefined;
+  if (theCase.routine) {
+    const routines = createDrizzleRoutineStore(db);
+    const routine = await routines.create(
+      {
+        ...owner,
+        name: theCase.routine.name,
+        description: "",
+        instructions: theCase.message,
+        kind: "periodic",
+        schedule: "0 9 * * *",
+        timeZone: "UTC",
+        triggers: [],
+        scope: "project",
+        toolClasses: ["read", "propose"],
+        outputChannels: ["needs_you"],
+        origin: "user",
+        ownerId: MEMBER.id,
+        ownerName: MEMBER.name,
+        userId: null,
+        budgetUsd: theCase.routine.budgetUsd ?? 0.5,
+      },
+      new Date(),
+    );
+    jobId = (await routines.startRun(routine, { trigger: "manual" }, new Date()))?.jobId;
+  } else {
+    const posted = await createDrizzleThreadStore(db).postMessage({
+      ...owner,
+      authorId: MEMBER.id,
+      authorName: MEMBER.name,
+      text: theCase.message,
+    });
+    jobId = posted.runJobId;
+  }
+  if (!jobId) throw new Error("The case started no run.");
+  const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId));
+  if (!job?.projectId) throw new Error("The case started no job.");
+  return { id: job.id, projectId: job.projectId, kind: job.kind, payload: job.payload };
+}
+
+function stopReasonOf(status: string, triaged: boolean, message = ""): StopReason {
+  if (status === "idle") return triaged ? "triaged" : "finished";
+  if (/budget/i.test(message)) return "budget";
+  return /\bsteps\b/.test(message) ? "max_steps" : "stopped";
+}

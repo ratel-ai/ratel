@@ -579,7 +579,7 @@ test("a stored call with no book price keeps, or gets, the cost its emitter sent
     const priced = await span(client, PROJECT, "gpt-5.5", usage, "9.000000", {
       "ratel.usage.cost_usd": 9,
     });
-    // opus prices as claude-opus-5-5: $4 per 1M input.
+    // opus prices as claude-opus-5-6: $4 per 1M input.
     const alias = await span(client, PROJECT, "opus", usage);
 
     await repriceStored(db, { projectId: PROJECT });
