@@ -151,7 +151,7 @@ export const CLAIM_STOPPED_MS = 10 * 60_000;
 export const MAX_RUNNING_EXPERIMENTS = 10;
 /**
  * The longest time that the VM start budgets of a minute and an hour hold a trial back. Each step
- * of the drain tries the start again. After this time the trial is invalid, with the limit name.
+ * of the run tries the start again. After this time the trial is invalid, with the limit name.
  */
 export const MAX_START_WAIT_MS = 30 * 60_000;
 /** The VM start budgets that free a unit in a short time: a refusal waits, not ends the trial. */
@@ -403,18 +403,27 @@ async function startTrials(experiment: Experiment, deps: ExperimentDeps): Promis
     await inParallel(claimed, async (trial) => {
       tried.add(trial.id);
       if (full) return experiments.releaseStart(trial.id);
-      if ((await startTrial(experiment, trial, deps)) === "full") full = true;
+      const refused = await startTrial(experiment, trial, deps);
+      if (!refused) return;
+      full = true;
+      // The trials that would start now wait from the same time, so they also end at the same time.
+      if (refused === "waiting") {
+        await experiments.holdStarts(experiment.id, OPEN_TRIALS, deps.now());
+      }
     });
   }
   return tried.size;
 }
 
-/** `full`: the trial went back, and no other trial of the run has a place now. */
+/**
+ * `full` and `waiting`: the trial went back, and no other trial of the run can start now. A trial
+ * that is `waiting` needs a new VM, and a start budget has none.
+ */
 async function startTrial(
   experiment: Experiment,
   trial: Trial,
   deps: ExperimentDeps,
-): Promise<"full" | undefined> {
+): Promise<"full" | "waiting" | undefined> {
   const { projectId, organizationId } = experiment;
   let sandboxRunId: string | undefined;
   try {
@@ -456,7 +465,7 @@ async function startTrial(
       const since = trial.startWaitingSince;
       if (!since || deps.now().getTime() - since.getTime() <= MAX_START_WAIT_MS) {
         await deps.experiments.releaseStart(trial.id, deps.now());
-        return;
+        return "waiting";
       }
     }
     const why =

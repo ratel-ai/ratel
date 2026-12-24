@@ -22,6 +22,7 @@ import {
   CLAIM_STOPPED_MS,
   type ExperimentDeps,
   MAX_RUNNING_EXPERIMENTS,
+  MAX_START_WAIT_MS,
   OPEN_TRIALS,
   startExperiment,
 } from "../experiments";
@@ -1145,6 +1146,34 @@ test("a trial that the concurrency limit refused waits for the next step", async
   t.setRefuse(() => full(0));
   await t.step(none);
   assert.equal((await t.trials(none.id))[0]?.result, "invalid");
+});
+
+test("a run that waits for a VM start budget tries one start in each step, and its next trials wait together", async () => {
+  const t = await setup();
+  await t.addCase("a");
+  const experiment = await t.start({ trialsPerCase: 10 });
+  t.setRefuse(() => ({
+    ok: false,
+    reason: "limit_reached",
+    limit: "sandbox_account_vm_starts_per_minute",
+    max: 1,
+    current: 1,
+    message: "later",
+  }));
+  for (let step = 1; step <= 3; step += 1) {
+    await t.step(experiment);
+    assert.equal(t.started.length, step);
+    t.pass(3_000);
+  }
+  t.pass(MAX_START_WAIT_MS);
+  // Each step ends the trials that waited too long. None waits for the one before it.
+  for (let step = 0; step < 5; step += 1) await t.step(experiment);
+  assert.deepEqual(countTrials(await t.trials(experiment.id)), {
+    pass: 0,
+    fail: 0,
+    invalid: 10,
+    open: 0,
+  });
 });
 
 test("a member reads the output of a trace row only when the project lets Ratel read captured text", async () => {

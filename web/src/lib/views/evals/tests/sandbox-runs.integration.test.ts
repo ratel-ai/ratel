@@ -361,6 +361,8 @@ test("a run started through the API ends in seconds with nobody watching, though
   assert.ok(tookMs < SWEEP_EVERY_MS, `24 trials took ${tookMs / 1000} s of the worker's clock`);
 });
 
+// The test database has one connection, so the claims of the processes never overlap in it. The
+// order of their steps does mix.
 test("three worker processes start each trial one time and score it one time", async () => {
   const { t, trials, asked } = await runByApi(24, 3);
   assert.deepEqual(new Set(trials.map(({ result }) => result)), new Set(["pass"]));

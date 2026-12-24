@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Experiment } from "../domain/experiment";
 import { evalRunsLane } from "../run-lane";
 
 /** A lane over open runs in memory. `stepOf` is what a step of a run does. */
@@ -15,7 +14,7 @@ function lane(
     offForAll: () => state.off,
     listRunning: async () => {
       state.reads += 1;
-      return open as Experiment[];
+      return open;
     },
     step: async ({ id }) => {
       steps.push(id);
@@ -87,4 +86,17 @@ test("with no open run a step is one read, and none with evals off", async () =>
   t.state.off = true;
   await t.step();
   assert.equal(t.state.reads, 1);
+});
+
+test("a pass over many runs ends at one deadline, so a stop of the process does not wait for all", async () => {
+  const open = Array.from({ length: 40 }, (_, n) => ({
+    id: `run ${n}`,
+    projectId: `project ${n}`,
+  }));
+  const t = lane(open, () => {
+    t.state.now += 5_000;
+    return true;
+  });
+  await t.step();
+  assert.ok(t.steps.length <= 5, `${t.steps.length} runs in one pass`);
 });
