@@ -16,7 +16,7 @@ import { CASES, type EvalCase } from "./cases";
 import { type Checks, checkWrites, type Fact, missingFacts } from "./checks";
 import { type EvalData, evalData } from "./data";
 import { assertPriced, RunFailure, type RunParams } from "./models";
-import { simulateWrites, WRITE_TOOLS, type Write } from "./writes";
+import { simulateWrites, textOf, WRITE_TOOLS, type Write } from "./writes";
 
 /**
  * One case: the `agent_run` job of production (`agentRunJob`) on the seeded database, then the
@@ -71,6 +71,9 @@ export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOu
   assertPriced(Object.values(models));
 
   const data = await evalData();
+  if (theCase.premise && !(await theCase.premise(data))) {
+    throw new Error(`The seeded data does not fit the case ${theCase.id}: use another seed.`);
+  }
   const facts: Fact[] = (await theCase.facts?.(data)) ?? [];
   if (theCase.facts && facts.length === 0) {
     throw new Error(
@@ -96,7 +99,7 @@ export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOu
     },
     toolset: async (thread) => {
       const toolset = await production.toolset(thread);
-      const simulated = simulateWrites(toolset, thread, (write) => writes.push(write));
+      const simulated = simulateWrites(toolset, thread, writes);
       // The execute of a write tool is its simulation already, so no mode can reach the real one.
       useRunFakes(
         WRITE_TOOLS.map((name) =>
@@ -128,9 +131,7 @@ export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOu
   const stopReason = stopReasonOf(summary.status, triaged, stopMessage);
 
   // A routine reports with its card. A member reads the answer.
-  const said = theCase.routine
-    ? [answer, ...writes.map(({ input }) => JSON.stringify(input))]
-    : [answer];
+  const said = theCase.routine ? [answer, ...writes.map(({ input }) => textOf(input))] : [answer];
   const missing = missingFacts(said.join("\n"), facts);
   const checks: Checks = {
     finished: stopReason === "finished" || stopReason === "triaged",
@@ -158,7 +159,7 @@ export function caseOf(input: unknown): EvalCase {
   const { case: id, message } = (input ?? {}) as { case?: unknown; message?: unknown };
   const found = CASES.find((theCase) => theCase.id === id);
   if (!found) throw new RunFailure("no_case", `This version has no case ${JSON.stringify(id)}.`);
-  if (message !== undefined && message !== found.message) {
+  if (message !== found.message) {
     throw new RunFailure(
       "stale_case",
       `The text of the case ${found.id} is not the one of this version. Load the cases of this version in a new dataset.`,

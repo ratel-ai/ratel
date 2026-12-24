@@ -34,7 +34,10 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 | `write` | 5 | The one write that the member asks for |
 
 No figure is typed in a case. The image reads each expected fact from its database with SQL when the
-case runs. The agent never gets the facts. An input is `{ "case", "message" }`. A run fails with
+case runs. The agent never gets the facts. A window such as "the last 7 days" has more than one
+correct reading (7 times 24 hours, or whole UTC days), and each of them counts. Some cases also need
+something of the data, for example a cost under the limit of a quiet routine. When it is not true, the
+run fails and says so. An input is `{ "case", "message" }`. A run fails with
 `stale_case` when the message is not the one of the version: then load the cases again.
 
 A trace sweep (the system routine) is not here: on this data its triage ends with no model call.
@@ -67,8 +70,17 @@ cd sandbox/project-agent && npx @ratel-ai/cli doctor --platform linux/amd64
 tools and must pass all of them. A model with an empty answer must pass only the `quiet` cases. Run it
 after each change of a case, a tool or the seed.
 
-To try one case with no key, start the image with `-e EVAL_MODEL=scripted -p 8080:8080` and post it
-to `/ratel/run`.
+To try one case with no key:
+
+```bash
+docker run -d --rm --name agent-eval -e EVAL_MODEL=scripted -p 8080:8080 ratel-project-agent-eval:latest
+curl -s localhost:8080/ratel/run -H 'content-type: application/json' -d '{
+  "v": 1, "runId": "try", "params": {}, "fixtures": [],
+  "tools": { "search_capabilities": { "mode": "live" }, "invoke_tool": { "mode": "live" }, "recall_memory": { "mode": "live" } },
+  "input": { "case": "question-runs-last-7-days", "message": "How many runs did our agent have in the last 7 days?" }
+}'
+docker rm -f agent-eval
+```
 
 ## Push and load the cases
 

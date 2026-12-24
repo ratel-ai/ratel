@@ -1,64 +1,176 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkWrites, missingFacts } from "../../../../sandbox/project-agent/checks";
+import {
+  checkWrites,
+  type ExpectedWrite,
+  type Fact,
+  missingFacts,
+} from "../../../../sandbox/project-agent/checks";
 
 /** The deterministic checks of the project agent's eval (`web/sandbox/project-agent/checks.ts`). */
 
-const missing = (text: string, number: number) =>
-  missingFacts(text, [{ name: "n", number }]).length > 0;
+type Value = Fact extends infer F ? (F extends unknown ? Omit<F, "name"> : never) : never;
+const holds = (text: string, value: Value) =>
+  missingFacts(text, [{ name: "fact", ...value } as Fact]).length === 0;
 
-test("a number counts when the text gives it, also rounded or with separators", () => {
-  for (const [text, number] of [
-    ["1,204 runs in the last 7 days", 1204],
-    ["The error rate is 12%.", 12.34],
-    ["It cost $1.27.", 1.2689],
-    ["There are three alerts.", 3],
-    ["It took 30050ms.", 30050],
-    ['{"rows":[[153,2.683044]]}', 153],
-    ['{"rows":[[153,2.683044]]}', 2.683044],
-    ["No runs failed.", 0],
-    ["0 of them failed", 0],
-  ] as const) {
-    assert.equal(missing(text, number), false, `${text} says ${number}`);
+function check(cases: readonly (readonly [text: string, value: Value])[], expected: boolean): void {
+  for (const [text, value] of cases) {
+    const what = `${JSON.stringify(text)} ${expected ? "holds" : "does not hold"} ${JSON.stringify(value)}`;
+    assert.equal(holds(text, value), expected, what);
   }
+}
+
+test("a number counts in each form that a person writes", () => {
+  check(
+    [
+      ["1,204 runs in the last 7 days", { number: 1204 }],
+      ["about 1.2k runs", { number: 1204 }],
+      ["It cost $1.27.", { number: 1.2689 }],
+      ["USD2.68 in all", { number: 2.683 }],
+      ["We spent 57 cents.", { number: 0.5652 }],
+      ["| Runs | **153** |", { number: 153 }],
+      ["There were _153_ runs", { number: 153 }],
+      ["9/30 calls failed", { number: 30 }],
+      ["Eleven runs so far", { number: 11 }],
+      ["Twenty-six calls failed.", { number: 26 }],
+      ['{"rows":[[153,2.683044]]}', { number: 2.683044 }],
+      ["Tool failures:\n9 of 30 calls failed", { number: 9 }],
+      ["153 or 152, by the window", { number: [152, 700] }],
+    ],
+    true,
+  );
 });
 
-test("a number does not count from another figure, a date, a window or a name", () => {
-  for (const [text, number] of [
-    ["", 0],
-    ["", 7],
-    ["I read the last 7 days.", 7],
-    ["On 2026-12-18 at 15:30 it changed.", 18],
-    ["claude-sonnet-5-5 made the calls.", 5],
-    ["The error rate is 13%.", 12.34],
-    ["About 1 percent", 0.6],
-    ["204 runs", 1204],
-  ] as const) {
-    assert.equal(missing(text, number), true, `${JSON.stringify(text)} does not say ${number}`);
+test("a number does not count from a date, a time window, a duration, a name or a wide rounding", () => {
+  check(
+    [
+      ["", { number: 7 }],
+      ["I read the last 7 days.", { number: 7 }],
+      ["On 2026-12-18 at 15:30 it changed.", { number: 18 }],
+      ["As of Dec 17 I found 26 timeouts.", { number: 17 }],
+      ["Since 11 December there were 153.", { number: 11 }],
+      ["It gives up after 30 s. 9 of 28 calls failed.", { number: 30 }],
+      ["claude-sonnet-5-5 made the calls.", { number: 5 }],
+      ["Trace 13eaa642 failed.", { number: 13 }],
+      ["About 1 dollar", { number: 0.6 }],
+      ["204 runs", { number: 1204 }],
+    ],
+    false,
+  );
+});
+
+test("a percentage counts as a percentage or as its fraction, not as another number", () => {
+  const rate = { percent: 23.01 };
+  check(
+    [
+      ["23% of the calls failed", rate],
+      ["**23.0 %**", rate],
+      ["23 percent", rate],
+      ["a rate of 0.23", rate],
+    ],
+    true,
+  );
+  check(
+    [
+      ["23 calls failed out of 180 (13%).", rate],
+      ["30%", rate],
+      ["0.2", rate],
+    ],
+    false,
+  );
+});
+
+test("a duration counts in each unit", () => {
+  const slow = { durationMs: 72_089 };
+  for (const text of [
+    "72,089 ms",
+    "72.1 s",
+    "72 seconds",
+    "1m 12s",
+    "1 minute 12 seconds",
+    "1 min 12.1 s",
+    "1.2 minutes",
+  ]) {
+    assert.ok(holds(text, slow), text);
   }
+  check(
+    [
+      ["72 runs", slow],
+      ["12 s", slow],
+      ["1 minute", slow],
+    ],
+    false,
+  );
 });
 
-test("a text counts in any case, and one of its options is enough", () => {
-  const fact = { name: "tool", anyOf: ["track_material_delivery", "material delivery tracking"] };
-  assert.deepEqual(missingFacts("`Track_Material_Delivery` fails.", [fact]), []);
-  assert.deepEqual(missingFacts("get_rfi fails.", [fact]), ["tool"]);
+test("a text counts in any case and with Markdown, and one of its options is enough", () => {
+  const error = { anyOf: ["timeout", "timed out"] };
+  check([["It **Timed out**.", error]], true);
+  check([["It answered 503.", error]], false);
 });
 
-test("each expected write needs a call of its own, and any other call is reported", () => {
+test("the names that a question asks for come before the other names", () => {
+  const most = { first: ["track_it"], among: ["track_it", "get_rfi", "get_rfis"] };
+  check([["`track_it` failed 26 times, then `get_rfi` with 2.", most]], true);
+  check(
+    [
+      ["get_rfi failed the most: 40 times. track_it is second with 26.", most],
+      ["No tool failed.", most],
+    ],
+    false,
+  );
+  const two = { first: ["a_tool", "b_tool"], among: ["a_tool", "b_tool", "c_tool"] };
+  check([["Never called: b_tool and a_tool. c_tool ran once.", two]], true);
+  check([["Never called: a_tool, c_tool, b_tool.", two]], false);
+});
+
+test("an answer about a tool that is not there says so", () => {
+  const absent = { neverCalled: "send_invoice" };
+  check(
+    [
+      ["There is no `send_invoice` tool in this project, so it has no failures.", absent],
+      ["No `send_invoice` calls were recorded in the last 30 days.", absent],
+      ["`send_invoice` had **0** calls in the last 30 days, so 0 failures.", absent],
+      ["The tool `send_invoice` doesn't exist in this project.", absent],
+      ["I couldn’t find a tool named send_invoice.", absent],
+      ["send_invoice was never called.", absent],
+      ["send_invoice does not appear in the data.", absent],
+      ["I found no calls to send_invoice.", absent],
+      ["The agent has not called send_invoice.", absent],
+    ],
+    true,
+  );
+  check(
+    [
+      ["", absent],
+      ["`send_invoice` never failed in the last 30 days.", absent],
+      ["It failed 0 times. No errors, nothing to worry about.", absent],
+      ["There were no failures of the tool.", absent],
+    ],
+    false,
+  );
+});
+
+test("each expected write needs its own calls, and any other call is reported", () => {
   const card = { tool: "notify_team", input: { title: "A" } } as const;
-  const memory = { tool: "remember", input: { content: "B" } } as const;
-  const expected = [{ tools: ["notify_team", "propose_action"] as const }];
+  const memory = (content: string) => ({ tool: "remember", input: { content } }) as const;
+  const aCard = [{ tools: ["notify_team", "propose_action"] as const }];
+  const both: ExpectedWrite[] = [
+    {
+      tools: ["remember"],
+      upTo: 2,
+      holds: (inputs) =>
+        ["budget", "friday"].every((word) => JSON.stringify(inputs).includes(word)),
+    },
+  ];
+  const result = (writes: boolean, noOtherWrites: boolean) => ({ writes, noOtherWrites });
 
-  assert.deepEqual(checkWrites([card], expected), { writes: true, noOtherWrites: true });
-  assert.deepEqual(checkWrites([], expected), { writes: false, noOtherWrites: true });
-  assert.deepEqual(checkWrites([card, memory], expected), { writes: true, noOtherWrites: false });
-  assert.deepEqual(checkWrites([card], []), { writes: true, noOtherWrites: false });
-  assert.deepEqual(checkWrites([card], [...expected, ...expected]), {
-    writes: false,
-    noOtherWrites: true,
-  });
-  assert.deepEqual(checkWrites([card], [{ tools: ["notify_team"], holds: () => false }]), {
-    writes: false,
-    noOtherWrites: false,
-  });
+  assert.deepEqual(checkWrites([card], aCard), result(true, true));
+  assert.deepEqual(checkWrites([], aCard), result(false, true));
+  assert.deepEqual(checkWrites([card, memory("x")], aCard), result(true, false));
+  assert.deepEqual(checkWrites([card], []), result(true, false));
+  assert.deepEqual(checkWrites([card], [...aCard, ...aCard]), result(false, true));
+  assert.deepEqual(checkWrites([memory("budget, friday")], both), result(true, true));
+  assert.deepEqual(checkWrites([memory("budget"), memory("friday")], both), result(true, true));
+  assert.deepEqual(checkWrites([memory("friday")], both), result(false, false));
 });

@@ -37,12 +37,23 @@ export type WriteTool = (typeof WRITE_TOOLS)[number];
 /** One accepted call of a tool that writes. A refused call made nothing, so it is not here. */
 export type Write = { tool: WriteTool; input: Record<string, unknown> };
 
-/** The toolset with its write tools simulated. A tool that the run does not have stays absent. */
+/** The texts in the input of a write, each on its own line. */
+export function textOf(value: unknown): string {
+  if (typeof value === "object" && value !== null)
+    return Object.values(value).map(textOf).join("\n");
+  return String(value ?? "");
+}
+
+/**
+ * The toolset with its write tools simulated; each accepted call goes in `writes`. A tool that the
+ * run does not have stays absent.
+ */
 export function simulateWrites(
   toolset: AgentToolset,
   thread: AgentThread,
-  record: (write: Write) => void,
+  writes: Write[],
 ): AgentToolset {
+  const cardWrites = new Map<string, Write>();
   const cards = withCardTools(toolset, {
     thread,
     store: memoryCardStore(),
@@ -72,7 +83,14 @@ export function simulateWrites(
       ...real,
       execute: async (input: Record<string, unknown>, options: never) => {
         const answer = await answers[name](input, options);
-        if (!isRefusal(answer)) record({ tool: name, input });
+        if (isRefusal(answer)) return answer;
+        // A second call for the same finding updates its card, so it is not one more write.
+        const cardId = cardIdOf(answer);
+        const card = cardId === undefined ? undefined : cardWrites.get(cardId);
+        if (card) return Object.assign(card, { tool: name, input }) && answer;
+        const write: Write = { tool: name, input };
+        writes.push(write);
+        if (cardId !== undefined) cardWrites.set(cardId, write);
         return answer;
       },
     } as ToolSet[string];
@@ -82,6 +100,10 @@ export function simulateWrites(
 
 function isRefusal(answer: unknown): boolean {
   return typeof answer === "object" && answer !== null && "isError" in answer;
+}
+
+function cardIdOf(answer: unknown): string | undefined {
+  return (answer as { cardId?: string } | undefined)?.cardId;
 }
 
 /** The cards of one run, in memory, with the limits of the app (`decideFinding`). */

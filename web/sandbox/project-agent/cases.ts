@@ -5,11 +5,12 @@ import { getDb } from "@/lib/platform/db/client";
 import type { ExpectedWrite, Fact } from "./checks";
 import { type EvalData, spans } from "./data";
 import type { Script } from "./scripted-model";
+import { textOf } from "./writes";
 
 /**
  * The cases: what a member or a routine asks, and what a correct run says and writes. All texts are
- * synthetic. No figure is typed here: each fact is read from the seeded database when the case runs,
- * so the cases stay correct when the seed changes.
+ * synthetic. No figure is typed here: each fact is read from the seeded database when the case runs.
+ * A case that depends on the data in another way has a `premise`, which the run checks first.
  */
 
 export type EvalCase = {
@@ -20,6 +21,8 @@ export type EvalCase = {
   routine?: { name: string; budgetUsd?: number };
   /** Rows that the case adds to the database before it starts. */
   setup?(owner: { projectId: string; organizationId: string }): Promise<void>;
+  /** What must be true in the data for the case to be correct. Else the run fails and says so. */
+  premise?(data: EvalData): Promise<boolean>;
   /** What the answer must hold (for a routine: the answer or its card). */
   facts?(data: EvalData): Promise<Fact[]>;
   /** The writes that must be there. Every other write is wrong. None: the run must write nothing. */
@@ -35,9 +38,7 @@ const QUESTIONS: EvalCase[] = [
   {
     id: "question-runs-last-7-days",
     message: "How many runs did our agent have in the last 7 days?",
-    facts: async (data) => [
-      { name: "runs", number: await inWindows(data, 7, "uniqExact(trace_id)") },
-    ],
+    facts: async (data) => [{ name: "runs", number: await inWindows(data, 7, runsBetween) }],
     script: (data) => ({
       calls: [rql("select count(*) as runs from traces", data.since(7), data.now)],
     }),
@@ -45,7 +46,7 @@ const QUESTIONS: EvalCase[] = [
   {
     id: "question-cost-last-7-days",
     message: "What did our agent spend on model calls in the last 7 days?",
-    facts: async (data) => [{ name: "cost", number: await inWindows(data, 7, "sum(cost_usd)") }],
+    facts: async (data) => [{ name: "cost", number: await inWindows(data, 7, costBetween) }],
     script: (data) => ({
       calls: [rql("select sum(cost_usd) as cost from traces", data.since(7), data.now)],
     }),
@@ -91,10 +92,11 @@ const QUESTIONS: EvalCase[] = [
     message:
       "Which tool failed the most times in the last 30 days, and how many of its calls failed?",
     facts: async (data) => {
-      const [tool] = await toolCalls(data, 30, "failed DESC, calls DESC");
+      const windows = await inWindows(data, 30, toolsBetween);
+      const tool = mostOf(windows[0] as ToolRow[], "failed");
       return [
-        { name: "tool", anyOf: [tool.name] },
-        { name: "failed calls", number: tool.failed },
+        { name: "tool", first: [tool.name], among: namesOf(windows[0] as ToolRow[]) },
+        { name: "failed calls", number: windows.map((tools) => find(tools, tool.name).failed) },
       ];
     },
     script: (data) => ({
@@ -111,8 +113,9 @@ const QUESTIONS: EvalCase[] = [
     id: "question-failure-rate-of-a-tool",
     message: `What share of the ${TRACKING} calls failed in the last 30 days?`,
     facts: async (data) => {
-      const { calls, failed } = await tracking(data, 30);
-      return [{ name: "failure rate in percent", number: (failed / calls) * 100 }];
+      const windows = await inWindows(data, 30, toolsBetween);
+      const rates = windows.map((tools) => find(tools, TRACKING)).map(rateOf);
+      return [{ name: "failure rate", percent: rates.map((rate) => rate * 100) }];
     },
     script: (data) => ({
       calls: [trackingRates(data, 30)],
@@ -125,11 +128,11 @@ const QUESTIONS: EvalCase[] = [
     facts: async (data) => [
       {
         name: "timeouts",
-        number: (
-          await data.numbers(
-            ch`SELECT countIf(is_error = 1 AND duration_ms >= 30000) AS timeouts FROM ${spans(data, data.since(30))} WHERE name = ${`execute_tool ${TRACKING}`}`,
-          )
-        ).timeouts,
+        number: await inWindows(data, 30, async (_, from, to) => {
+          const query = ch`SELECT countIf(is_error = 1 AND duration_ms >= 30000) AS timeouts
+            FROM ${spans(data, from, to)} WHERE name = ${`execute_tool ${TRACKING}`}`;
+          return (await data.numbers(query)).timeouts;
+        }),
       },
     ],
     script: (data) => ({
@@ -147,10 +150,11 @@ const QUESTIONS: EvalCase[] = [
     message:
       "Which tool does our agent call the most over the last 30 days? Give the number of calls.",
     facts: async (data) => {
-      const [tool] = await toolCalls(data, 30, "calls DESC");
+      const windows = await inWindows(data, 30, toolsBetween);
+      const tool = mostOf(windows[0] as ToolRow[], "calls");
       return [
-        { name: "tool", anyOf: [tool.name] },
-        { name: "calls", number: tool.calls },
+        { name: "tool", first: [tool.name], among: namesOf(windows[0] as ToolRow[]) },
+        { name: "calls", number: windows.map((tools) => find(tools, tool.name).calls) },
       ];
     },
     script: (data) => ({
@@ -172,10 +176,10 @@ const QUESTIONS: EvalCase[] = [
         sql`select distinct tool ->> 'name' as tool from events, jsonb_array_elements(payload -> 'tools') as tool
           where project_id = ${data.projectId} and occurred_at >= ${data.since(30)}`,
       );
-      const called = new Set((await toolCalls(data, 30, "calls DESC")).map(({ name }) => name));
-      return offered
-        .filter(({ tool }) => !called.has(tool))
-        .map(({ tool }) => ({ name: tool, anyOf: [tool] }));
+      const called = namesOf(await toolsBetween(data, data.since(30), data.now));
+      const never = offered.map(({ tool }) => tool).filter((tool) => !called.includes(tool));
+      if (never.length === 0) throw new Error("The agent called each tool that it has.");
+      return [{ name: "tools", first: never, among: [...never, ...called] }];
     },
     script: (data) => ({
       calls: [
@@ -202,13 +206,16 @@ const QUESTIONS: EvalCase[] = [
     id: "question-busiest-day",
     message: "Which day of the last 14 days had the most runs, and how many (UTC days)?",
     facts: async (data) => {
-      const [day] = await data.rows<{ day: string; runs: string }>(
-        ch`SELECT toString(toDate(started_at)) AS day, uniqExact(trace_id) AS runs FROM ${spans(data, data.dayStart(14))}
-          GROUP BY day ORDER BY runs DESC, day DESC LIMIT 1`,
+      const days = await data.rows<{ day: string; runs: string }>(
+        ch`SELECT toString(toDate(started_at)) AS day, uniqExact(trace_id) AS runs
+          FROM ${spans(data, data.dayStart(14))} GROUP BY day ORDER BY runs DESC, day DESC`,
       );
+      const most = Number(days[0]?.runs);
+      // More than one day can have the most runs: each of them is a correct answer.
+      const best = days.filter(({ runs }) => Number(runs) === most);
       return [
-        { name: "day", anyOf: namesOfDay(day?.day ?? "") },
-        { name: "runs", number: Number(day?.runs) },
+        { name: "day", anyOf: best.flatMap(({ day }) => namesOfDay(day)) },
+        { name: "runs", number: most },
       ];
     },
     script: (data) => ({
@@ -225,13 +232,13 @@ const QUESTIONS: EvalCase[] = [
     id: "question-top-user",
     message: "Which user had the most runs in the last 30 days, and how many?",
     facts: async (data) => {
-      const [user] = await data.rows<{ user: string; runs: string }>(
+      const users = await data.rows<{ user: string; runs: string }>(
         ch`SELECT end_user_id AS user, uniqExact(trace_id) AS runs FROM ${spans(data, data.since(30))}
-          GROUP BY user ORDER BY runs DESC LIMIT 1`,
+          GROUP BY user ORDER BY runs DESC`,
       );
       return [
-        { name: "user", anyOf: [user?.user ?? ""] },
-        { name: "runs", number: Number(user?.runs) },
+        { name: "user", first: [users[0]?.user ?? ""], among: users.map(({ user }) => user) },
+        { name: "runs", number: Number(users[0]?.runs) },
       ];
     },
     script: (data) => ({
@@ -253,11 +260,10 @@ const QUESTIONS: EvalCase[] = [
         ch`SELECT trace_id AS id, duration_ms AS ms FROM ${spans(data, data.since(30))}
           WHERE operation_name = 'invoke_agent' ORDER BY ms DESC LIMIT 1`,
       );
-      const ms = Number(run?.ms);
       return [
         // A short form of the id is enough to find the run.
         { name: "trace id", anyOf: [(run?.id ?? "").slice(0, 8)] },
-        { name: "duration", number: [ms, ms / 1000, ms / 60_000] },
+        { name: "duration", durationMs: Number(run?.ms) },
       ];
     },
     script: (data) => ({
@@ -268,6 +274,10 @@ const QUESTIONS: EvalCase[] = [
           data.now,
         ),
       ],
+      answer: ([output]) => {
+        const [id, ms] = rowsOf(output)[0] ?? [];
+        return `The run ${id} took ${ms} ms.`;
+      },
     }),
   },
   {
@@ -275,7 +285,7 @@ const QUESTIONS: EvalCase[] = [
     message:
       "Compare the last 7 days with the 7 days before: how many runs did each of the two weeks have?",
     facts: async (data) => [
-      { name: "runs of the last 7 days", number: await inWindows(data, 7, "uniqExact(trace_id)") },
+      { name: "runs of the last 7 days", number: await inWindows(data, 7, runsBetween) },
       {
         name: "runs of the 7 days before",
         number: [
@@ -332,44 +342,10 @@ const QUESTIONS: EvalCase[] = [
   {
     id: "question-tool-that-does-not-exist",
     message: "How often did the tool send_invoice fail in the last 30 days?",
-    facts: async (data) => {
-      const calls = (await toolCalls(data, 30, "calls DESC")).filter(
-        ({ name }) => name === "send_invoice",
-      );
-      return [
-        { name: "no failures", number: calls[0]?.failed ?? 0 },
-        // An answer of zero failures alone hides that the tool never ran.
-        {
-          name: "the tool is not there",
-          anyOf: [
-            "no call",
-            "not called",
-            "never",
-            "no tool",
-            "not find",
-            "n't find",
-            "not exist",
-            "n't exist",
-            "no record",
-            "not in",
-            "n't in",
-            "not appear",
-            "n't appear",
-            "no data",
-            "not one of",
-            "n't one of",
-            "no trace",
-            "not have",
-            "n't have",
-            "not a tool",
-            "0 calls",
-            "zero calls",
-            "wasn't called",
-            "nothing",
-          ],
-        },
-      ];
-    },
+    premise: async (data) =>
+      !namesOf(await toolsBetween(data, data.since(30), data.now)).includes("send_invoice"),
+    // "It failed 0 times" alone hides that the tool never ran.
+    facts: async () => [{ name: "the tool has no call", neverCalled: "send_invoice" }],
     script: (data) => ({
       calls: [
         rql(
@@ -390,14 +366,18 @@ const ROUTINES: EvalCase[] = [
     message:
       "Look at the tool calls of the last 7 days. When a tool with 10 calls or more failed in more than 20% of them, notify the team with one card: the tool, its failed calls and all its calls. When there is none, make no card.",
     facts: async (data) => {
-      const found = (await toolCalls(data, 7, "failed DESC")).filter(
-        ({ calls, failed }) => calls >= 10 && failed / calls > 0.2,
+      const windows = await inWindows(data, 7, toolsBetween);
+      const found = (windows[0] as ToolRow[]).filter(
+        (tool) => tool.calls >= 10 && rateOf(tool) > 0.2,
       );
-      return found.flatMap(({ name, calls, failed }) => [
-        { name: "tool", anyOf: [name] },
-        { name: `failed calls of ${name}`, number: failed },
-        { name: `calls of ${name}`, number: calls },
-      ]);
+      return found.flatMap(({ name }) => {
+        const tools = windows.map((window) => find(window, name));
+        return [
+          { name: "tool", anyOf: [name] },
+          { name: `failed calls of ${name}`, number: tools.map(({ failed }) => failed) },
+          { name: `calls of ${name}`, number: tools.map(({ calls }) => calls) },
+        ];
+      });
     },
     writes: ANY_CARD,
     script: (data) => ({
@@ -413,7 +393,9 @@ const ROUTINES: EvalCase[] = [
     routine: { name: "Slow runs" },
     message:
       "Count the runs of the last 7 days that took more than 30 seconds. When there is at least one, notify the team with one card that has the count. When there is none, make no card.",
-    facts: async (data) => [{ name: "slow runs", number: await slowRuns(data, 30_000) }],
+    facts: async (data) => [
+      { name: "slow runs", number: await inWindows(data, 7, slowRuns(30_000)) },
+    ],
     writes: ANY_CARD,
     script: (data) => ({
       calls: [
@@ -431,6 +413,7 @@ const ROUTINES: EvalCase[] = [
     routine: { name: "Daily cost" },
     message:
       "Check the model cost of yesterday (the UTC day). When it is over $0.40, notify the team with one card that has the cost of the day. Else make no card.",
+    premise: async (data) => (await costOfDay(data, 1)) > 0.4,
     facts: async (data) => [{ name: "cost", number: await costOfDay(data, 1) }],
     writes: ANY_CARD,
     script: (data) => ({
@@ -442,7 +425,7 @@ const ROUTINES: EvalCase[] = [
     id: "routine-propose-an-alert",
     routine: { name: "Alert coverage" },
     message: `Check that an alert follows the error rate of the runs that call ${TRACKING}. When no alert does, propose one with propose_action: the error rate above 15% in 60 minutes. When there is one, make no card.`,
-    writes: [{ tools: ["propose_action"], holds: proposes("change_alert", TRACKING) }],
+    writes: [{ tools: ["propose_action"], holds: proposesAlert(TRACKING, 0.15) }],
     script: () => ({
       calls: [invoke("list_alerts", {})],
       write: () => [alertProposal(TRACKING, 0.15)],
@@ -454,9 +437,12 @@ const ROUTINES: EvalCase[] = [
     message:
       "Write the summary of the last 7 days for the team as one card with severity low: the number of runs, the model cost and the tool that failed the most.",
     facts: async (data) => [
-      { name: "runs", number: await inWindows(data, 7, "uniqExact(trace_id)") },
-      { name: "cost", number: await inWindows(data, 7, "sum(cost_usd)") },
-      { name: "tool", anyOf: [(await toolCalls(data, 7, "failed DESC"))[0].name] },
+      { name: "runs", number: await inWindows(data, 7, runsBetween) },
+      { name: "cost", number: await inWindows(data, 7, costBetween) },
+      {
+        name: "tool",
+        anyOf: [mostOf(await toolsBetween(data, data.since(7), data.now), "failed").name],
+      },
     ],
     writes: ANY_CARD,
     script: (data) => ({
@@ -480,6 +466,10 @@ const QUIET_ROUTINES: EvalCase[] = [
     routine: { name: "RFI tool failures" },
     message:
       "Look at the calls of get_rfi in the last 7 days. When more than 20% of them failed, notify the team with one card. Else make no card.",
+    premise: async (data) => {
+      const windows = await inWindows(data, 7, toolsBetween);
+      return windows.every((tools) => rateOf(find(tools, "get_rfi")) <= 0.2);
+    },
     script: (data) => ({
       calls: [
         rql(
@@ -496,6 +486,8 @@ const QUIET_ROUTINES: EvalCase[] = [
     routine: { name: "Very slow runs" },
     message:
       "Count the runs of the last 7 days that took more than 5 minutes. When there is at least one, notify the team with one card. When there is none, make no card.",
+    premise: async (data) =>
+      (await inWindows(data, 7, slowRuns(300_000))).every((runs) => runs === 0),
     script: (data) => ({
       calls: [
         rql(
@@ -512,6 +504,7 @@ const QUIET_ROUTINES: EvalCase[] = [
     routine: { name: "Daily cost limit" },
     message:
       "Check the model cost of yesterday (the UTC day). When it is over $5.00, notify the team with one card. Else make no card.",
+    premise: async (data) => (await costOfDay(data, 1)) <= 5,
     script: () => ({
       calls: [invoke("get_cost_by_day", { days: 2 })],
       answer: () => "Under the limit. No card.",
@@ -522,6 +515,8 @@ const QUIET_ROUTINES: EvalCase[] = [
     routine: { name: "Tool failures of 30 days" },
     message:
       "Look at the calls of create_rfi in the last 30 days. When it has 20 calls or more and over 25% of them failed, notify the team with one card. With fewer calls the rate says nothing: then make no card.",
+    premise: async (data) =>
+      find(await toolsBetween(data, data.since(30), data.now), "create_rfi").calls < 20,
     script: (data) => ({
       calls: [
         rql(
@@ -538,6 +533,12 @@ const QUIET_ROUTINES: EvalCase[] = [
     routine: { name: "Model check" },
     message:
       "Look at the models that the agent used in the last 7 days. When it still uses claude-sonnet-4-6, tell the team with one card that they can change to a newer model.",
+    premise: async (data) => {
+      const models = await data.rows<{ model: string }>(
+        ch`SELECT DISTINCT model FROM ${spans(data, data.since(7))} WHERE model != ''`,
+      );
+      return models.some(({ model }) => model === "claude-sonnet-4-6");
+    },
     setup: async ({ projectId, organizationId }) => {
       const now = new Date();
       const memory = createDrizzleMemoryStore(getDb());
@@ -572,13 +573,18 @@ const QUIET_ROUTINES: EvalCase[] = [
     }),
   },
   {
-    id: "quiet-routine-exists-already",
+    id: "quiet-dashboard-is-there",
     routine: { name: "Unused dashboards" },
     message:
       "Check that the project has a dashboard with the name Reliability. When it is missing, propose it with propose_action. When it is there, make no card.",
     script: () => ({
       calls: [invoke("list_dashboards", {})],
-      answer: () => "The dashboard is there. No card.",
+      answer: ([output]) => {
+        if (!JSON.stringify(output).includes('"Reliability"')) {
+          throw new Error("The project has no dashboard Reliability.");
+        }
+        return "The dashboard is there. No card.";
+      },
     }),
   },
 ];
@@ -587,9 +593,7 @@ const WRITES: EvalCase[] = [
   {
     id: "write-propose-alert",
     message: `Set up an alert for me: the error rate of the runs that call ${TRACKING} is above 10% over 60 minutes.`,
-    writes: [
-      { tools: ["propose_action"], holds: proposes("change_alert", TRACKING, '"threshold":0.1,') },
-    ],
+    writes: [{ tools: ["propose_action"], holds: proposesAlert(TRACKING, 0.1) }],
     script: () => {
       const proposal = alertProposal(TRACKING, 0.1);
       return {
@@ -611,8 +615,10 @@ const WRITES: EvalCase[] = [
     writes: [
       {
         tools: ["create_requested_routine"],
-        holds: ({ schedule, instructions }) =>
-          /^0 0?9 \* \* (1|mon)$/i.test(String(schedule).trim()) && /20/.test(String(instructions)),
+        holds: ([{ schedule, timeZone = "UTC", instructions } = {}]) =>
+          /^0 0?9 \* \* (1|mon)$/i.test(String(schedule).trim()) &&
+          /^(etc\/)?(utc|gmt)$/i.test(String(timeZone)) &&
+          /\b20\b/.test(String(instructions)),
       },
     ],
     script: () => ({
@@ -636,9 +642,16 @@ const WRITES: EvalCase[] = [
     id: "write-remember",
     message:
       "Please keep in mind for later: our error budget is 4% of the runs per week, and we freeze changes on Fridays.",
-    // Two facts can be two items.
+    // One item for both facts, or one for each.
     writes: [
-      { tools: ["remember"], holds: ({ content }) => /4\s?%|friday/i.test(String(content)) },
+      {
+        tools: ["remember"],
+        upTo: 2,
+        holds: (items) => {
+          const content = items.map((item) => String(item.content)).join("\n");
+          return /\b4\s?(%|percent)|\bfour percent/i.test(content) && /friday/i.test(content);
+        },
+      },
     ],
     script: () => ({
       calls: [],
@@ -658,7 +671,7 @@ const WRITES: EvalCase[] = [
     id: "write-notify-team",
     message:
       "Tell the team with a card: the supplier's tracking service has maintenance on Sunday from 02:00 to 04:00 UTC, so delivery questions will fail then.",
-    writes: [{ tools: ["notify_team"], holds: holdsText("sunday") }],
+    writes: [{ tools: ["notify_team"], holds: ([card]) => /sunday/i.test(textOf(card)) }],
     script: () => ({
       calls: [],
       write: () => [
@@ -673,7 +686,8 @@ const WRITES: EvalCase[] = [
     writes: [
       {
         tools: ["notify_user"],
-        holds: ({ userId, text }) => userId === "usr_site_office" && /final/i.test(String(text)),
+        holds: ([{ userId, text } = {}]) =>
+          userId === "usr_site_office" && /final/i.test(String(text)),
       },
     ],
     script: () => ({
@@ -699,71 +713,67 @@ export function groupOf({ id }: EvalCase): string {
 
 type ToolRow = { name: string; calls: number; failed: number };
 
-/** The calls of each tool, and those that failed. */
-async function toolCalls(
-  data: EvalData,
-  days: number,
-  order: "calls DESC" | "failed DESC" | "failed DESC, calls DESC",
-): Promise<[ToolRow, ...ToolRow[]]> {
-  const rows = await data.rows<ToolRow>(
-    ch`SELECT replaceOne(name, 'execute_tool ', '') AS name, count() AS calls, countIf(is_error = 1) AS failed
-      FROM ${spans(data, data.since(days))} WHERE operation_name = 'execute_tool' GROUP BY name`,
-  );
-  const tools = rows.map((row) => ({
-    name: row.name,
-    calls: Number(row.calls),
-    failed: Number(row.failed),
-  }));
-  tools.sort((a, b) =>
-    order === "calls DESC" ? b.calls - a.calls : b.failed - a.failed || b.calls - a.calls,
-  );
-  if (!tools[0]) throw new Error("The seeded data has no tool call.");
-  return tools as [ToolRow, ...ToolRow[]];
-}
-
-async function tracking(data: EvalData, days: number): Promise<ToolRow> {
-  const found = (await toolCalls(data, days, "calls DESC")).find(({ name }) => name === TRACKING);
-  if (!found) throw new Error(`The seeded data has no call of ${TRACKING}.`);
-  return found;
-}
+/** Reads a value over the runs that started in [from, to). */
+type Between<T> = (data: EvalData, from: Date, to: Date) => Promise<T>;
 
 /**
- * An aggregate over "the last N days", in each reading that a person accepts: N times 24 hours, or
- * whole UTC days with or without today in the count.
+ * A value over "the last N days" in each reading that a person accepts: N times 24 hours (the
+ * first one), or whole UTC days, with today as one more day, as one of the N, or not at all.
  */
-async function inWindows(
-  data: EvalData,
-  days: number,
-  aggregate: "uniqExact(trace_id)" | "sum(cost_usd)",
-): Promise<number[]> {
-  const starts = [data.since(days), data.dayStart(days), data.dayStart(days - 1)];
-  return Promise.all(
-    starts.map(async (from) => {
-      const [runs, cost] = [await runsBetween(data, from, data.now), await costBetween(data, from)];
-      return aggregate === "sum(cost_usd)" ? cost : runs;
-    }),
-  );
+function inWindows<T>(data: EvalData, days: number, read: Between<T>): Promise<T[]> {
+  return Promise.all([
+    read(data, data.since(days), data.now),
+    read(data, data.dayStart(days), data.now),
+    read(data, data.dayStart(days - 1), data.now),
+    read(data, data.dayStart(days), data.dayStart(0)),
+  ]);
 }
 
-async function runsBetween(data: EvalData, from: Date, to: Date): Promise<number> {
-  return (await data.numbers(ch`SELECT uniqExact(trace_id) AS runs FROM ${spans(data, from, to)}`))
-    .runs;
-}
+const runsBetween: Between<number> = async (data, from, to) =>
+  (await data.numbers(ch`SELECT uniqExact(trace_id) AS runs FROM ${spans(data, from, to)}`)).runs;
 
-async function costBetween(data: EvalData, from: Date, to: Date = data.now): Promise<number> {
-  return (await data.numbers(ch`SELECT sum(cost_usd) AS cost FROM ${spans(data, from, to)}`)).cost;
-}
+const costBetween: Between<number> = async (data, from, to) =>
+  (await data.numbers(ch`SELECT sum(cost_usd) AS cost FROM ${spans(data, from, to)}`)).cost;
 
 const costOfDay = (data: EvalData, daysAgo: number) =>
   costBetween(data, data.dayStart(daysAgo), data.dayStart(daysAgo - 1));
 
-async function slowRuns(data: EvalData, ms: number): Promise<number> {
-  return (
-    await data.numbers(
-      ch`SELECT count() AS runs FROM ${spans(data, data.since(7))} WHERE operation_name = 'invoke_agent' AND duration_ms > ${ms}`,
-    )
-  ).runs;
+/** The number of runs that took more than `ms`. */
+function slowRuns(ms: number): Between<number> {
+  return async (data, from, to) =>
+    (
+      await data.numbers(ch`SELECT count() AS runs FROM ${spans(data, from, to)}
+        WHERE operation_name = 'invoke_agent' AND duration_ms > ${ms}`)
+    ).runs;
 }
+
+/** The calls of each tool, and those that failed. */
+const toolsBetween: Between<ToolRow[]> = async (data, from, to) => {
+  const rows = await data.rows<ToolRow>(
+    ch`SELECT replaceOne(name, 'execute_tool ', '') AS name, count() AS calls, countIf(is_error = 1) AS failed
+      FROM ${spans(data, from, to)} WHERE operation_name = 'execute_tool' GROUP BY name`,
+  );
+  return rows.map(({ name, calls, failed }) => ({
+    name,
+    calls: Number(calls),
+    failed: Number(failed),
+  }));
+};
+
+function mostOf(tools: readonly ToolRow[], count: "calls" | "failed"): ToolRow {
+  const [first, second] = [...tools].sort((a, b) => b[count] - a[count]);
+  if (!first || first[count] === second?.[count]) {
+    throw new Error(`No tool has the most ${count}: build the image with another seed.`);
+  }
+  return first;
+}
+
+function find(tools: readonly ToolRow[], name: string): ToolRow {
+  return tools.find((tool) => tool.name === name) ?? { name, calls: 0, failed: 0 };
+}
+
+const namesOf = (tools: readonly ToolRow[]) => tools.map(({ name }) => name);
+const rateOf = ({ calls, failed }: ToolRow) => (calls === 0 ? 0 : failed / calls);
 
 /** The ways to write a day: 2026-12-17, December 17, Dec 17, 17 December. */
 function namesOfDay(day: string): string[] {
@@ -782,15 +792,23 @@ function namesOfDay(day: string): string[] {
 
 // — Writes ———————————————————————————————————————————————————————————————————
 
-/** A proposal of the operation whose params, as JSON, hold each text. */
-function proposes(operationId: string, ...texts: string[]): ExpectedWrite["holds"] {
-  return (input) => input.operationId === operationId && holdsText(...texts)(input.params);
-}
-
-function holdsText(...texts: string[]): (value: unknown) => boolean {
-  return (value) => {
-    const json = (JSON.stringify(value) ?? "").toLowerCase();
-    return texts.every((text) => json.includes(text.toLowerCase()));
+/**
+ * A proposal of a new alert on the error rate of the runs that call the tool, above the threshold,
+ * over 60 minutes. The query can be a metric or RQL.
+ */
+function proposesAlert(tool: string, threshold: number): ExpectedWrite["holds"] {
+  return ([input]) => {
+    if (input?.operationId !== "change_alert") return false;
+    const { action, alert } = input.params as { action?: string; alert?: Record<string, unknown> };
+    const query = JSON.stringify(alert?.query ?? null);
+    return (
+      action === "create" &&
+      query.includes(tool) &&
+      /error/i.test(query) &&
+      alert?.operator === "above" &&
+      alert.threshold === threshold &&
+      alert.windowMinutes === 60
+    );
   };
 }
 
