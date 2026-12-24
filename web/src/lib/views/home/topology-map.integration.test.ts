@@ -97,7 +97,7 @@ test("a linked MCP server has the repository of its code and the result of its n
     await run(2, PROJECT_ID, 1, 2_000, ["pass", "pass", "fail", "invalid"]);
     await run(3, OTHER, 3, 3_000, ["pass"]);
     const evals = Object.fromEntries(
-      (await map(db, "1")).nodes
+      (await map(db)).nodes
         .filter((node) => node.kind === "mcp")
         .map((node) => [node.key, node.evals]),
     );
