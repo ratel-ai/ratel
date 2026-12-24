@@ -16,7 +16,7 @@ export function showOperations(): McpOperation[] {
       domain: "observability",
       title: "Show a card",
       description:
-        'Shows a Ratel card in the chat, 1 to 4 blocks Ratel reads itself: a query (as query_monitoring or run_rql take it), a run, the agent health, a saved dashboard, the Needs you cards. Use it when the figures are the answer, at most once per reply: "how is my agent doing?" → health; "why did this run fail?" → the run. Not for a figure that fits in a sentence. Explain the card, do not repeat it.',
+        'Shows a Ratel card in the chat, 1 to 4 blocks: a query (as query_monitoring or run_rql take it), a run, the agent health, a saved dashboard, the Needs you cards, MCP server evals. Use it when the figures are the answer, once per reply: "how is my agent doing?" → health; "why did this run fail?" → the run. Not for a figure that fits in a sentence. Explain the card, do not repeat it.',
       keywords: ["card", "chart", "figure", "visualize"],
       scope: "project",
       mutates: false,

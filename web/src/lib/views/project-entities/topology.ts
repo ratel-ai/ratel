@@ -30,7 +30,7 @@ export interface TopologyNode {
   /** Runs of an agent; calls of a server; calls the project makes with no agent. */
   count: number;
   errorRate: number;
-  /** Past the old map's error line (10%). */
+  /** An error rate past 10% (`AGENT_ERROR_PILL_RATE`). */
   failing: boolean;
   /** Past a red line of the card: failures, p95 time or eval correctness (`HEALTH_LINES`). */
   unhealthy: boolean;
@@ -110,10 +110,10 @@ export interface TopologyDeps {
       merges: ReadonlyMap<string, string>,
     ) => Promise<AgentMcpCalls[]>;
   };
-  /** The providers and the MCP clients; Postgres on `db` by default; null: none read. */
-  systems?: ((projectId: string, window: EntityWindow) => Promise<SystemsRows>) | null;
-  /** Repositories, evals and cost; Postgres on `db` by default; null: none read. */
-  facts?: ((projectId: string, window: EntityWindow) => Promise<SystemFacts>) | null;
+  /** The providers and the MCP clients; from ClickHouse by default. */
+  systems?: (projectId: string, window: EntityWindow) => Promise<SystemsRows>;
+  /** Repositories, evals and cost; Postgres on `db` by default. */
+  facts?: (projectId: string, window: EntityWindow) => Promise<SystemFacts>;
 }
 
 /** The caps of the graph: the isometric map draws them all. */
@@ -148,10 +148,8 @@ export async function readTopology(
     servers.then(({ servers }) =>
       servers.length === 0 ? [] : mcpReads.calls(projectId, window, view.merges),
     ),
-    deps.systems === null ? undefined : (deps.systems ?? listSystems())(projectId, window),
-    deps.facts === null
-      ? undefined
-      : (deps.facts ?? postgresSystemFacts(deps.db))(projectId, window),
+    (deps.systems ?? listSystems())(projectId, window),
+    (deps.facts ?? postgresSystemFacts(deps.db))(projectId, window),
   ]);
   return topologyModel({
     agents,
@@ -207,6 +205,7 @@ interface MergedSystems {
   repos: Map<string, string>;
   /** By MCP server key. */
   serverRepos: ReadonlyMap<string, string>;
+  serverEvals: ReadonlyMap<string, EvalCorrectness>;
   evals: Map<string, EvalCorrectness>;
   costByAgent: Map<string, number>;
   costByProvider: Map<string, number>;
@@ -244,6 +243,7 @@ function mergedSystems(rows: TopologyRows): MergedSystems {
     clients: cappedClients(rows.systems?.clients ?? [], rows.calls),
     repos: firstByTarget(facts?.repos),
     serverRepos: facts?.serverRepos ?? new Map(),
+    serverEvals: facts?.serverEvals ?? new Map(),
     evals: firstByTarget(facts?.evals),
     costByAgent,
     costByProvider: new Map(facts?.costByProvider ?? []),
@@ -303,7 +303,11 @@ function serverNodes(rows: TopologyRows, systems: MergedSystems): TopologyNode[]
           row.displayName,
           Math.max(row.calls, inbound.get(row.key) ?? 0),
           row.errorRate,
-          { p95Ms: row.p95Ms ?? null, repo: systems.serverRepos.get(row.key) ?? null },
+          {
+            p95Ms: row.p95Ms ?? null,
+            repo: systems.serverRepos.get(row.key) ?? null,
+            evals: systems.serverEvals.get(row.key) ?? null,
+          },
         ),
       );
   return [...nodes.values()];

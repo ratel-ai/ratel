@@ -10,6 +10,7 @@ import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
+import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import {
   type AddRowsDraft,
   checkRunDraft,
@@ -53,6 +54,7 @@ export function RunDialog({
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const server = isMcpTarget(defaults.target);
   const sandbox = dialog.sandboxes.find(({ name }) => name === defaults.sandboxName);
   const version = draft.version === "default" ? (defaults.versionId ?? "latest") : draft.version;
   const params = defaults.sandboxName
@@ -139,19 +141,21 @@ export function RunDialog({
               />
             )}
           </Field>
-          <Choice
-            legend="Add rows for this run"
-            name="run-rows"
-            value={addRows.kind}
-            error={errors.rows}
-            onChange={(kind) => setDraft({ ...draft, addRows: addRowsOf(kind) })}
-            options={[
-              { value: "none", label: "No more rows" },
-              { value: "turns", label: "Traces that I choose" },
-              { value: "last_traces", label: "The last traces" },
-              { value: "auto", label: "Let Ratel choose" },
-            ]}
-          />
+          {server ? null : (
+            <Choice
+              legend="Add rows for this run"
+              name="run-rows"
+              value={addRows.kind}
+              error={errors.rows}
+              onChange={(kind) => setDraft({ ...draft, addRows: addRowsOf(kind) })}
+              options={[
+                { value: "none", label: "No more rows" },
+                { value: "turns", label: "Traces that I choose" },
+                { value: "last_traces", label: "The last traces" },
+                { value: "auto", label: "Let Ratel choose" },
+              ]}
+            />
+          )}
           {addRows.kind === "turns" ? (
             <TracePicker
               projectId={projectId}
@@ -181,46 +185,48 @@ export function RunDialog({
             </Field>
           ) : null}
         </Group>
-        <Group title="Runtime">
-          <Field
-            label={`Version of ${defaults.sandboxName ?? "the sandbox"}`}
-            error={errors.version}
-          >
-            {(control) => (
-              <Select
-                id={control.id}
-                aria-label="Runtime version"
-                value={draft.version}
-                onValueChange={(next) => setDraft({ ...draft, version: next })}
-                options={[
-                  {
-                    value: "default",
-                    label: defaults.versionId
-                      ? "The eval's pinned version"
-                      : "The eval's: newest ready version",
-                  },
-                  ...(defaults.versionId
-                    ? [{ value: "latest", label: "Newest ready version" }]
-                    : []),
-                  ...(sandbox?.versions ?? []).map(({ id, label }) => ({
-                    value: id,
-                    label: `Pinned: ${label}`,
-                  })),
-                ]}
-              />
-            )}
-          </Field>
-          <ParamsFields
-            params={params}
-            values={draft.params}
-            onValues={(values) => setDraft({ ...draft, params: values })}
-            matrixOn={draft.matrixOn}
-            onMatrixOn={(matrixOn) => setDraft({ ...draft, matrixOn })}
-            matrix={draft.matrix}
-            onMatrix={(matrix) => setDraft({ ...draft, matrix })}
-            errors={errors}
-          />
-        </Group>
+        {server ? null : (
+          <Group title="Runtime">
+            <Field
+              label={`Version of ${defaults.sandboxName ?? "the sandbox"}`}
+              error={errors.version}
+            >
+              {(control) => (
+                <Select
+                  id={control.id}
+                  aria-label="Runtime version"
+                  value={draft.version}
+                  onValueChange={(next) => setDraft({ ...draft, version: next })}
+                  options={[
+                    {
+                      value: "default",
+                      label: defaults.versionId
+                        ? "The eval's pinned version"
+                        : "The eval's: newest ready version",
+                    },
+                    ...(defaults.versionId
+                      ? [{ value: "latest", label: "Newest ready version" }]
+                      : []),
+                    ...(sandbox?.versions ?? []).map(({ id, label }) => ({
+                      value: id,
+                      label: `Pinned: ${label}`,
+                    })),
+                  ]}
+                />
+              )}
+            </Field>
+            <ParamsFields
+              params={params}
+              values={draft.params}
+              onValues={(values) => setDraft({ ...draft, params: values })}
+              matrixOn={draft.matrixOn}
+              onMatrixOn={(matrixOn) => setDraft({ ...draft, matrixOn })}
+              matrix={draft.matrix}
+              onMatrix={(matrix) => setDraft({ ...draft, matrix })}
+              errors={errors}
+            />
+          </Group>
+        )}
         <Group title="Scoring">
           <Switch
             label="Other scorers for this run"

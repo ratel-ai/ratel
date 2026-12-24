@@ -9,6 +9,7 @@ import {
   datasetOf,
   type EvalDefinition,
 } from "@/lib/views/evals/domain/eval";
+import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import { startEvalRun } from "@/lib/views/evals/eval-runs";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
 import type { RunConfigReads } from "@/lib/views/sandboxes";
@@ -80,7 +81,10 @@ export async function startFixTest(
 ): Promise<StartFixTestResult> {
   const { subject, fix } = input;
   const { projectId } = subject;
-  const definitions = await deps.experiments.evals.list(projectId);
+  // A prompt is read by the agent of a sandbox: an eval of an MCP server runs none.
+  const definitions = (await deps.experiments.evals.list(projectId)).filter(
+    (one) => !isMcpTarget(currentVersion(one).target),
+  );
   const chosen = input.evalName
     ? (definitions.find((one) => one.name === input.evalName || one.id === input.evalName) ?? null)
     : await coveringEval(projectId, fix.promptName, definitions, deps);

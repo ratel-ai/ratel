@@ -50,7 +50,6 @@ Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools ar
 | One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
-| Isometric Overview map (`isometricMap`) | `FF_ISOMETRIC_MAP` | on | Nothing. A repository plate needs a linked GitHub repository, and eval chips need eval runs |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 

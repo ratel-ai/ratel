@@ -61,6 +61,7 @@ import { fixTestsRegistration } from "@/lib/views/fix-tests/register";
 import { issueJudgeRegistration } from "@/lib/views/health/issue-judge/register";
 import { sessionIssuesRegistration } from "@/lib/views/health/session-issues/register";
 import { incidentsRegistration } from "@/lib/views/incidents/register";
+import { mcpEvalsRegistration } from "@/lib/views/mcp-evals/register";
 import { promptEditsRegistration } from "@/lib/views/prompt-edits/register";
 import { repositoriesRegistration } from "@/lib/views/repositories/register";
 import { createSandboxesRegistration } from "@/lib/views/sandboxes/register";
@@ -189,6 +190,7 @@ const CORE: Registration[] = [
   incidentsRegistration,
   // After the sandboxes: their sweep ends the runs that a trial waits for.
   evalsRegistration,
+  mcpEvalsRegistration,
   // Last: the ClickHouse backfill, reconcile and deletes, after every module's copy step.
   clickHouseRegistration,
 ];

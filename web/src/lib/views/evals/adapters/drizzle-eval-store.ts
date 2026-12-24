@@ -8,6 +8,7 @@ import {
   type EvalVersion,
   sameContent,
 } from "../domain/eval";
+import { isMcpTarget, SANDBOX_TARGET, targetColumns, targetOf } from "../domain/target";
 import type { EvalStore } from "../ports/eval-store";
 import { evalDatasets, evalDefinitions, evalDefinitionVersions } from "../schema";
 
@@ -106,6 +107,7 @@ export function createDrizzleEvalStore(db: Db): EvalStore {
           if (datasetId !== newest.datasetId && !(await inProject(tx, projectId, datasetId))) {
             throw new DatasetNotFound();
           }
+          const target = targetOf(newest);
           const kept: EvalContent = {
             ...content,
             sandboxVersionId:
@@ -113,6 +115,9 @@ export function createDrizzleEvalStore(db: Db): EvalStore {
                 ? newest.sandboxVersionId
                 : content.sandboxVersionId,
             matrix: content.matrix ?? newest.matrix,
+            // An eval keeps its target: its rows and its history are of that target.
+            target,
+            ...(isMcpTarget(target) ? NO_SANDBOX : {}),
           };
           if (!sameContent(storable({ ...kept, datasetId }), toVersion(newest))) {
             await tx.insert(evalDefinitionVersions).values({
@@ -133,6 +138,9 @@ export function createDrizzleEvalStore(db: Db): EvalStore {
     },
   };
 }
+
+/** An MCP server has no sandbox, and declares no param. */
+const NO_SANDBOX = { sandboxName: null, sandboxVersionId: null, params: {}, matrix: {} };
 
 /** A rollback: the dataset of an edit is not in the project. */
 class DatasetNotFound extends Error {}
@@ -177,10 +185,27 @@ async function withVersions(db: Pick<Db, "select">, row: EvalRow): Promise<EvalD
 }
 
 function columns(
-  { sandboxName, sandboxVersionId, matrix, params, trials, scorers }: EvalContent,
+  {
+    target = SANDBOX_TARGET,
+    sandboxName,
+    sandboxVersionId,
+    matrix,
+    params,
+    trials,
+    scorers,
+  }: EvalContent,
   datasetId: string,
 ) {
-  return storable({ datasetId, sandboxName, sandboxVersionId, matrix, params, trials, scorers });
+  return storable({
+    ...targetColumns(target),
+    datasetId,
+    sandboxName,
+    sandboxVersionId,
+    matrix,
+    params,
+    trials,
+    scorers,
+  });
 }
 
 function toEval(row: EvalRow, versions: VersionRow[]): EvalDefinition {
@@ -196,6 +221,7 @@ function toVersion(row: VersionRow): EvalVersion {
     evalId,
     number,
     datasetId,
+    target: targetOf(row),
     sandboxName,
     sandboxVersionId,
     matrix,

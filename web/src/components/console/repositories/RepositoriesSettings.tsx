@@ -82,6 +82,7 @@ export function RepositoriesSettings({
   repositories,
   agents,
   mcpServers,
+  evals = false,
   detections = {},
   releases = [],
   checklist = null,
@@ -105,6 +106,8 @@ export function RepositoriesSettings({
   agents: CodeAgentList;
   /** The MCP servers of the code; none when a caller does not read them. */
   mcpServers?: CodeMcpServerList | null;
+  /** Evals are on for the project. */
+  evals?: boolean;
   /** The last detection of each repository, by repository id. */
   detections?: Record<number, DetectionStatus>;
   /** The project's releases of 30 days, oldest first (RAT-2206); empty without a linked repository. */
@@ -163,6 +166,7 @@ export function RepositoriesSettings({
           repositories={repositories}
           agents={agents}
           mcpServers={mcpServers}
+          evals={evals}
           detections={detections}
           releases={releases}
           checklist={checklist}
@@ -387,6 +391,7 @@ function TwoPanes({
   repositories,
   agents,
   mcpServers,
+  evals = false,
   detections,
   releases,
   checklist,
@@ -404,6 +409,8 @@ function TwoPanes({
   agents: CodeAgentList;
   /** The MCP servers of the code; none when a caller does not read them. */
   mcpServers?: CodeMcpServerList | null;
+  /** Evals are on for the project. */
+  evals?: boolean;
   detections: Record<number, DetectionStatus>;
   releases: Release[];
   checklist: ChecklistLine[] | null;
@@ -518,6 +525,7 @@ function TwoPanes({
             repository={selected}
             agents={agents}
             mcpServers={mcpServers}
+            evals={evals}
             detection={detections[selected.repositoryId] ?? null}
             releases={releases}
             checklist={checklist}
@@ -658,6 +666,7 @@ function RepositoryDetail({
   repository,
   agents,
   mcpServers,
+  evals = false,
   detection,
   releases,
   checklist,
@@ -669,6 +678,8 @@ function RepositoryDetail({
   agents: CodeAgentList;
   /** The MCP servers of the code; none when a caller does not read them. */
   mcpServers?: CodeMcpServerList | null;
+  /** Evals are on for the project. */
+  evals?: boolean;
   /** The repository's last detection, null when none is known. */
   detection: DetectionStatus | null;
   releases: Release[];
@@ -754,6 +765,7 @@ function RepositoryDetail({
             (server) => server.repositoryId === repository.repositoryId,
           )}
           serverKeys={mcpServers.serverKeys}
+          evals={evals}
           detection={detection}
           restricted={restricted}
         />

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   doublePrecision,
   index,
@@ -20,6 +21,7 @@ import type { DatasetKind } from "./domain/dataset";
 import type { EvalScorer, FrozenEval, ParamMatrix } from "./domain/eval";
 import type { FrozenCase, RunChanges, TrialToolCall, Variant } from "./domain/experiment";
 import type { ScorerResult, ScorerSnapshot } from "./domain/score";
+import type { TargetKind } from "./domain/target";
 
 /** The tables of evals (the `evals` flag). */
 
@@ -78,6 +80,10 @@ export const evalDefinitionVersions = pgTable(
     datasetId: uuid("dataset_id")
       .notNull()
       .references(() => evalDatasets.id, { onDelete: "no action" }),
+    // What the version runs (`domain/target.ts`): "sandbox" | "mcp_task" | "mcp_call".
+    targetKind: text("target_kind").$type<TargetKind>().notNull().default("sandbox"),
+    // The MCP server of the code that it runs; null for a sandbox. No foreign key: a record.
+    mcpServerId: uuid("mcp_server_id"),
     sandboxName: text("sandbox_name"),
     // A pinned version of the sandbox. Null: its newest ready version. No foreign key: a record.
     sandboxVersionId: uuid("sandbox_version_id"),
@@ -91,6 +97,10 @@ export const evalDefinitionVersions = pgTable(
   (t) => [
     uniqueIndex("eval_definition_versions_eval_number_idx").on(t.evalId, t.number),
     index("eval_definition_versions_dataset_idx").on(t.datasetId),
+    check(
+      "eval_definition_versions_target_check",
+      sql`case when ${t.targetKind} = 'sandbox' then ${t.mcpServerId} is null else ${t.targetKind} in ('mcp_task', 'mcp_call') and ${t.mcpServerId} is not null and ${t.sandboxName} is null end`,
+    ),
   ],
 );
 
@@ -185,9 +195,13 @@ export const evalExperiments = pgTable(
     variants: jsonb("variants").$type<Variant[]>().notNull().default([]),
     // What the run changed for itself only, as it was asked.
     changes: jsonb("changes").$type<RunChanges>().notNull().default({}),
-    // No foreign key: the record stays what it was.
+    // What the run runs, as its eval version had it. A run of an MCP server has no sandbox name.
+    targetKind: text("target_kind").$type<TargetKind>().notNull().default("sandbox"),
+    mcpServerId: uuid("mcp_server_id"),
+    // The version of the image: of the sandbox, or of the MCP server. No foreign key: the record
+    // stays what it was.
     sandboxVersionId: uuid("sandbox_version_id").notNull(),
-    sandboxName: text("sandbox_name").notNull(),
+    sandboxName: text("sandbox_name"),
     name: text("name"),
     labelFilter: text("label_filter"),
     gitCommit: text("git_commit").notNull(),
@@ -208,6 +222,10 @@ export const evalExperiments = pgTable(
   (t) => [
     index("eval_experiments_project_created_idx").on(t.projectId, t.createdAt),
     index("eval_experiments_running_idx").on(t.createdAt).where(sql`${t.state} = 'running'`),
+    check(
+      "eval_experiments_target_check",
+      sql`case when ${t.targetKind} = 'sandbox' then ${t.mcpServerId} is null and ${t.sandboxName} is not null else ${t.targetKind} in ('mcp_task', 'mcp_call') and ${t.mcpServerId} is not null and ${t.sandboxName} is null end`,
+    ),
   ],
 );
 

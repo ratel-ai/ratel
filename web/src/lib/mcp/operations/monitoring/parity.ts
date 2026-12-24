@@ -52,6 +52,8 @@ export const ACTION_FILES = {
     "lib/views/evals/cases-api.ts",
     "lib/views/evals/runs-api.ts",
     "lib/views/evals/experiments-api.ts",
+    // The page of an MCP server.
+    "lib/views/mcp-evals/console-api.ts",
   ],
   // The Sandboxes page and the CLI's routes (runs, secrets, `ratel push`).
   sandboxes: [
@@ -107,6 +109,9 @@ const ROUTE_HELPER: Covered = {
 };
 const SECRET_VALUE: Covered = {
   none: "a person types the value in the Secrets section of the sandbox page (or in Project secrets, below the table of the Sandboxes page); an agent names the variable and never holds its value",
+};
+const SERVER_SECRET: Covered = {
+  none: "a person types the value on the page of the MCP server; an agent names the secret in the eval profile and never holds its value",
 };
 const PUSH: Covered = {
   none: "the developer runs `ratel push` in the agent's folder: the CLI builds the image and uploads it from their machine",
@@ -240,6 +245,14 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/evals/runs-api.ts#handleCreateDatasetByKey": "evals_create_dataset",
   "lib/views/evals/runs-api.ts#handleAddRowsByKey": "evals_add_dataset_row",
   "lib/views/evals/runs-api.ts#handleSetupGuideByKey": "evals_setup_guide",
+  "lib/views/mcp-evals/console-api.ts#handleSaveServerProfile": "evals_server_set_profile",
+  "lib/views/mcp-evals/console-api.ts#handlePermitServerHost": "evals_server_permit_host",
+  "lib/views/mcp-evals/console-api.ts#handleBuildServer": "evals_server_build",
+  "lib/views/mcp-evals/console-api.ts#handleCheckServer": "evals_server_check",
+  "lib/views/mcp-evals/console-api.ts#handleSuggestCases": "evals_server_suggest_cases",
+  "lib/views/mcp-evals/console-api.ts#handleCreateServerEval": "evals_server_create_eval",
+  "lib/views/mcp-evals/console-api.ts#handleSetServerSecret": SERVER_SECRET,
+  "lib/views/mcp-evals/console-api.ts#handleRemoveServerSecret": SERVER_SECRET,
   // An experiment is an eval run: the same record under its older name.
   "lib/views/evals/experiments-api.ts#handleStartByKey": "evals_start_run",
   "lib/views/evals/experiments-api.ts#handleGetByKey": "evals_get_run",

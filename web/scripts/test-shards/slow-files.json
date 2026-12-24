@@ -25,6 +25,16 @@
     "case": 75,
     "why": "RQL: the form compiler and the text of the form agree for each property"
   },
+  "src/lib/views/mcp-evals/tests/evals.docker*": {
+    "file": 110,
+    "case": 100,
+    "why": "the whole path of an eval on real containers: build, check, run and scores"
+  },
+  "src/lib/views/mcp-evals/tests/server-container.docker*": {
+    "file": 170,
+    "case": 45,
+    "why": "network escape and secrets: real containers try each way out of the network"
+  },
   "src/lib/views/sandboxes/tests/local-docker*": {
     "file": 95,
     "case": 60,

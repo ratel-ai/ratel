@@ -2,11 +2,14 @@
 
 import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
+import { buttonVariants } from "@ratel/design-system/button-variants";
+import { cn } from "@ratel/design-system/cn";
 import { Dialog, DialogContent } from "@ratel/design-system/dialog";
 import { Field } from "@ratel/design-system/input";
 import { Select } from "@ratel/design-system/select";
 import { toast } from "@ratel/design-system/toast";
 import { ChevronRight, Server } from "lucide-react";
+import Link from "next/link";
 import { Fragment, useState } from "react";
 import { setMcpServerLinkAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import { mcpServerLinkLine, noMcpServersLine, plural } from "@/lib/console/repositories/page-model";
@@ -27,6 +30,7 @@ export function McpServers({
   projectId,
   servers,
   serverKeys,
+  evals,
   detection,
   restricted,
 }: {
@@ -34,6 +38,8 @@ export function McpServers({
   servers: readonly CodeMcpServerView[];
   /** The MCP servers of the traces, to choose a link from. */
   serverKeys: readonly string[];
+  /** Evals are on for the project: a server links to its evals. */
+  evals: boolean;
   detection: DetectionStatus | null;
   /** Inside an admin support session: nothing is changed. */
   restricted: boolean;
@@ -85,6 +91,7 @@ export function McpServers({
             projectId={projectId}
             server={open}
             serverKeys={serverKeys}
+            evals={evals}
             restricted={restricted}
             onDone={() => setOpen(null)}
           />
@@ -136,12 +143,14 @@ function CorrectLink({
   projectId,
   server,
   serverKeys,
+  evals,
   restricted,
   onDone,
 }: {
   projectId: string;
   server: CodeMcpServerView;
   serverKeys: readonly string[];
+  evals: boolean;
   restricted: boolean;
   onDone: () => void;
 }) {
@@ -182,6 +191,14 @@ function CorrectLink({
       }
     >
       <ServerFacts server={server} />
+      {evals ? (
+        <Link
+          href={`/project/${projectId}/evals/servers/${server.id}`}
+          className={cn(buttonVariants({ size: "sm" }), "self-start")}
+        >
+          Evals of this server
+        </Link>
+      ) : null}
       <Field
         label="Server in the traces"
         description="Ratel decides from the tools that the code names, then from the server's name."

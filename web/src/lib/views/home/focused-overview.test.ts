@@ -615,7 +615,7 @@ test("each failed read costs its own part only", async () => {
 
   const noHealth = page(await load({ health: fail }));
   assert.match(visibleText(noHealth), /The Health score did not load/);
-  assert.match(noHealth, /data-topology-node="agent"/);
+  assert.match(noHealth, /data-topology="isometric"/);
 
   const noRuns = visibleText(page(await load({ traces: fail })));
   assert.match(noRuns, /These numbers did not load/);
@@ -628,7 +628,7 @@ test("each failed read costs its own part only", async () => {
   for (const over of [{ telemetry: fail }, { telemetry: NO_SPANS, sdkLatestAt: fail }]) {
     const html = page(await load(over));
     assert.doesNotMatch(html, /SETUP GUIDE|No data yet/, "unread is not empty");
-    assert.match(html, /data-topology-node="agent"/);
+    assert.match(html, /data-topology="isometric"/);
   }
 });
 

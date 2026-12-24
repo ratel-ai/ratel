@@ -131,8 +131,6 @@ const FLAG_ENV = {
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
-  /** The isometric map of the Overview in place of the flat agent flow map. */
-  isometricMap: "FF_ISOMETRIC_MAP",
   /** A fix that needs a person opens one request, with one card linked to the fix. */
   fixRequests: "FF_FIX_REQUESTS",
   /** The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. */
@@ -1077,6 +1075,15 @@ export const CONFIG_SCHEMA = schema({
      * version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`).
      */
     keepVersions: setting("SANDBOX_KEEP_VERSIONS", positiveCount, D.sandboxes.keepVersions),
+    /**
+     * Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM:
+     * only the gateway of each server container closes its network. For development and proof only.
+     */
+    mcpEvalsOnLocalDocker: setting(
+      "MCP_EVALS_ON_LOCAL_DOCKER",
+      flagValue,
+      D.sandboxes.mcpEvalsOnLocalDocker,
+    ),
   },
   topics: {
     maxTurns: setting("TOPICS_MAX_TURNS", positiveCount, D.topics.maxTurns),

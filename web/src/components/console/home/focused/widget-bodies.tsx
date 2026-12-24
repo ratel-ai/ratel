@@ -13,7 +13,7 @@ import {
   WidgetEmpty,
 } from "@/components/console/home/focused/WidgetEmpty";
 import { focusedStats, isSdkOnly } from "@/components/console/home/overview-stats";
-import { TopologyMap } from "@/components/console/topology/TopologyMap";
+import { IsoMap } from "@/components/console/topology/iso/IsoMap";
 import { fmtCount } from "@/lib/platform/format";
 import { healthUnlockLine } from "@/lib/views/health/unlock";
 import type {
@@ -73,16 +73,14 @@ export function widgetBody(
     }
     case "topology": {
       const { topology } = data;
-      // The console draws the isometric map (`console-widget-bodies.tsx`); here, the flat one.
       if (topology === "failed") return <NotLoaded title="The map did not load." href={reload} />;
       return (
         topology && (
-          <TopologyMap
+          <IsoMap
             projectId={data.project.id}
             graph={topology}
             range={rangeParam}
             linked={linked}
-            bare
             empty={at}
           />
         )
