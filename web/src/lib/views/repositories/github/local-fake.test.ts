@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { test } from "node:test";
+import { gunzipSync } from "node:zlib";
 import { verifySetupState } from "../setup-state";
 import {
   LOCAL_FAKE_GITHUB,
@@ -40,4 +45,39 @@ test("the fake GitHub holds the demo repository and reports it for the fake's co
   const ref = { installationId: LOCAL_FAKE_GITHUB.installationId, fullName: repository.fullName };
   const head = await app.branchHead(ref, "main");
   assert.match((await app.readFile(ref, head, "agents/support-python/ratel.yaml")) ?? "", /name:/);
+});
+
+test("a checkout of this machine is a repository of the fake at its last commit, binary files too", async () => {
+  const path = mkdtempSync(join(tmpdir(), "checkout-"));
+  try {
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", path, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    git("init", "-q");
+    writeFileSync(join(path, "logo.png"), Buffer.from([0x89, 0x50, 0xff, 0x00]));
+    writeFileSync(join(path, "a b.txt"), "committed");
+    git("add", ".");
+    git("commit", "-qm", "one");
+    writeFileSync(join(path, "a b.txt"), "not committed");
+    writeFileSync(join(path, ".env"), "KEY=value");
+
+    const app = localFakeGitHubApp({ GITHUB_APP_FAKE_CHECKOUTS: path });
+    const { installationId } = LOCAL_FAKE_GITHUB;
+    const [, repository] = await app.listInstallationRepositories(installationId);
+    assert.equal(repository?.fullName, `local/${basename(path)}`);
+    const ref = { installationId, fullName: repository.fullName };
+    const sha = await app.branchHead(ref, "main");
+    assert.deepEqual(
+      (await app.readTree(ref, sha)).entries.map((entry) => [entry.path, entry.size]),
+      [
+        ["a b.txt", 9],
+        ["logo.png", 4],
+      ],
+    );
+    assert.equal(await app.readFile(ref, sha, "a b.txt"), "committed");
+    assert.equal(await app.readFile(ref, sha, ".env"), null);
+    const tarball = gunzipSync(await app.downloadTarball(ref, sha));
+    assert.ok(tarball.includes(Buffer.from([0x89, 0x50, 0xff, 0x00])));
+  } finally {
+    rmSync(path, { recursive: true, force: true });
+  }
 });
