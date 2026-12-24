@@ -61,8 +61,8 @@ test("a secret with no value or a refused host goes back to the settings", () =>
 test("a failed build gives the next action", () => {
   const missing =
     'failed to compute cache key: failed to calculate checksum of ref x: "/web": not found';
-  assert.match(buildAdvice(missing), /build folder/);
-  assert.match(buildAdvice('target stage "evals" could not be found'), /build target/);
+  assert.match(buildAdvice(missing), /build context/);
+  assert.match(buildAdvice('target stage "evals" could not be found'), /another stage/);
   assert.match(buildAdvice("npm ERR! code 1"), /Read the end of the output/);
 });
 

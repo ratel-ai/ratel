@@ -44,10 +44,10 @@ export function setupOf(server: Server): SetupState {
 /** The next action after a failed build, in simple words. */
 export function buildAdvice(log: string): string {
   if (/failed to (?:calculate checksum|compute cache key)/i.test(log)) {
-    return "The Dockerfile copies a file that is not in the build folder. Change the build folder in the settings, then build again.";
+    return "The Dockerfile copies a file that is not in the build context. Change the build context in the settings, then build again.";
   }
   if (/target stage .* could not be found/i.test(log)) {
-    return "The Dockerfile has no stage with this name. Choose another build target in the settings, then build again.";
+    return "The Dockerfile has no stage with this name. Choose another stage in the settings, then build again.";
   }
   return "Read the end of the output, change the settings below or the Dockerfile, then build again.";
 }

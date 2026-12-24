@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isDockerfile } from "../../code-agents/domain/paths";
 import { type DockerfileFacts, readDockerfile } from "./dockerfile";
 
 const read = (text: string, path = "Dockerfile", files: string[] = [path]): DockerfileFacts =>
@@ -70,4 +71,10 @@ test("the context is the nearest folder that has each file that the Dockerfile c
     path: "web",
     certain: true,
   });
+});
+
+test("a source file with the name is no Dockerfile", () => {
+  const files = ["Dockerfile", "Dockerfile.web", "web.Dockerfile", "a/dockerfile", "Containerfile"];
+  assert.ok(files.every(isDockerfile));
+  assert.ok(!["src/dockerfile.ts", "dockerfile.test.ts", "Dockerfile.md"].some(isDockerfile));
 });
