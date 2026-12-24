@@ -665,7 +665,7 @@ export const CONFIG_SCHEMA = schema({
     apiKey: optional("DECISION_API_KEY", headerKey, { sensitive: true }),
     /** Another of the vendor's models; required for `custom`. */
     model: optional("DECISION_MODEL", configured),
-    /** Below it the configured vendor's judge abstains; unset, the vendor's. */
+    /** Below it the configured vendor's judge abstains; unset, the model's. */
     minConfidence: optional("DECISION_MIN_CONFIDENCE", share),
     /**
      * Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of

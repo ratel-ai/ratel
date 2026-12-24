@@ -496,9 +496,9 @@ test("the judge's log lines name the vendor that answered, and OpenAI's keep the
   assert.deepEqual(await run(undefined), [["openai judging finished", "OpenAI"]]);
 });
 
-test("DECISION_MIN_CONFIDENCE sets the threshold once the engine is measured", async () => {
-  const { fetchImpl } = server(answer({ t0: 0.85, t1: 0.15 }));
-  const judge = judgeFromConfig(cfg({ ...LEVANTO, DECISION_MIN_CONFIDENCE: "0.8" }), {
+test("DECISION_MIN_CONFIDENCE sets the threshold of the configured vendor", async () => {
+  const { fetchImpl } = server(answer({ t0: 0.7, t1: 0.3 }));
+  const judge = judgeFromConfig(cfg({ ...LEVANTO, DECISION_MIN_CONFIDENCE: "0.6" }), {
     feature: "match_quality_judge",
     fetchImpl,
     sleep: noSleep,
