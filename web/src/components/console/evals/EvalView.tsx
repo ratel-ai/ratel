@@ -73,7 +73,15 @@ export function EvalView({
               <span className="text-fg-subtle"> · {definition.dataset.kindLabel}</span>
             ) : null}
           </Term>
-          <Term label="Runtime">{definition.runtime.text}</Term>
+          <Term label="Runtime">
+            {definition.runtime.href ? (
+              <Link href={definition.runtime.href} className="text-fg hover:underline">
+                {definition.runtime.text}
+              </Link>
+            ) : (
+              definition.runtime.text
+            )}
+          </Term>
           <Term label="Scorers">
             {definition.scorers.length === 0
               ? "None"

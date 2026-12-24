@@ -67,6 +67,14 @@ export const PREDEFINED_SCORERS = [
     build: ({ field }) => check(`${OUTPUT_PREFIX}${field}`, "exists"),
   },
   {
+    key: "output_field_equals",
+    name: "Output field equals a value",
+    description: "The output is JSON, and this field is the value. Numbers compare as numbers.",
+    kind: "check",
+    settings: [FIELD, { ...VALUE, description: "The value of the field." }],
+    build: ({ field, value }) => check(`${OUTPUT_PREFIX}${field}`, "eq", value),
+  },
+  {
     key: PRESET.expected_tool,
     name: "Tool was called",
     description: "The agent called the tool at least one time.",

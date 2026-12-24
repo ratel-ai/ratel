@@ -12,6 +12,11 @@ export function evalHref(projectId: string, evalId: string): string {
   return `${evalsHref(projectId)}/${evalId}`;
 }
 
+/** The evals of one MCP server of the code: its profile, its network and its tools. */
+export function mcpServerHref(projectId: string, serverId: string): string {
+  return `${evalsHref(projectId)}/servers/${serverId}`;
+}
+
 /** One run of one eval. A suite run from before has no eval: it has no page of its own. */
 export function runHref(projectId: string, evalId: string, runId: string): string {
   return `${evalHref(projectId, evalId)}/runs/${runId}`;

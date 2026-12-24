@@ -1,0 +1,640 @@
+import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
+import type { UsageSubject } from "@/lib/contracts/usage-limits";
+import { getLogger } from "@/lib/platform/logger";
+import {
+  type EvalDefinition,
+  type EvalScorer,
+  evalScorersSchema,
+  MAX_EVAL_NAME_CHARS,
+  MAX_EVAL_TRIALS,
+} from "../evals/domain/eval";
+import type { McpTargetKind } from "../evals/domain/target";
+import type { DatasetStore, NewRow } from "../evals/ports/dataset-store";
+import type { EvalStore } from "../evals/ports/eval-store";
+import type {
+  SandboxRun,
+  SandboxVersionSummary,
+  StartRunOptions,
+  StartRunResult,
+} from "../sandboxes";
+import { serverSandboxName } from "../sandboxes/domain/server-image";
+import type { SandboxVersion, VersionStatus } from "../sandboxes/domain/version";
+import type { VersionStore } from "../sandboxes/ports/version-store";
+import type { RunProgram } from "../sandboxes/runs";
+import { directCallSchema } from "./domain/direct-call";
+import { type HostState, hostStates } from "./domain/hosts";
+import {
+  defaultProfile,
+  type EvalProfile,
+  hostSchema,
+  profileSchema,
+  serverProblem,
+} from "./domain/profile";
+import { decideEgress, type ResolveHost } from "./egress";
+import type { ProductionHosts } from "./production-hosts";
+import { directCall, readTools, type ServerWork, serverProgram } from "./program";
+import {
+  openProfileSecrets,
+  type ProfileSecretsDeps,
+  type SetSecretResult,
+  setProfileSecret,
+  setSecretNames,
+} from "./secrets";
+import type { ServerTool } from "./server/client";
+import type { EvalServer, McpEvalStore } from "./store";
+
+/**
+ * What a person does with the evals of an MCP server, for the console and the MCP operations: they
+ * both call these functions. A caller checks the `evals` switch and the access to the project
+ * before. Each function reads the server in its project first, so an id of another project is not
+ * found.
+ */
+export type McpEvalDeps = ProfileSecretsDeps & {
+  store: McpEvalStore;
+  /** The versions of the images of servers. */
+  versions: Pick<VersionStore, "list" | "get" | "newestReady">;
+  productionHosts(projectId: string, serverKey: string | null): Promise<ProductionHosts>;
+  resolveHost: ResolveHost;
+  /** Whether a person turned on content reading (`trace-consent.ts`). */
+  traceConsent(projectId: string): Promise<boolean>;
+  hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
+  /** Why this deployment runs no server, or null. */
+  providerProblem(): string | null;
+  startRun(
+    versionId: string,
+    input: unknown,
+    options: StartRunOptions & { program: RunProgram },
+  ): Promise<StartRunResult>;
+  getRun(projectId: string, runId: string): Promise<SandboxRun | null>;
+  /** Queues the job of the builds that wait. */
+  queueBuild(projectId: string): Promise<void>;
+  evals: Pick<EvalStore, "create" | "list">;
+  datasets: Pick<DatasetStore, "addRows">;
+  now(): Date;
+};
+
+export type Refusal = {
+  ok: false;
+  reason: "not_found" | "not_ready" | "invalid" | "name_taken" | "limit_reached" | "not_admin";
+  message: string;
+};
+/** Who changes a profile. A key and the project agent are no person, and no admin. */
+export type ProfileActor = { id: string; person: boolean; admin: boolean };
+export type Done<T> = ({ ok: true } & T) | Refusal;
+
+/** What an eval of a server can be here. Agent tasks come with the reference agent. */
+export const EVAL_KINDS = ["mcp_call"] as const satisfies readonly McpTargetKind[];
+
+export type ServerEvalView = {
+  serverId: string;
+  name: string;
+  repository: string | null;
+  entryPoint: string;
+  /** Why evals of the server cannot run, with the next step, or null. */
+  problem: { reason: string; message: string; next: string } | null;
+  profile: EvalProfile;
+  /** False: nobody set a profile, and `profile` is the default. */
+  profileSet: boolean;
+  hosts: Array<{
+    host: string;
+    state: HostState["state"];
+    permit: { by: string; at: string } | null;
+  }>;
+  /** False: no link to a server of the traces, so the hosts of each trace of the project count. */
+  linked: boolean;
+  /** Null when the traces could not be read: then no eval with an open host starts. */
+  productionHosts: string[] | null;
+  /** The secrets of the profile, and whether each one has a value. Never a value. */
+  secrets: Array<{ name: string; set: boolean }>;
+  image: {
+    /** A build that waits for its source. */
+    waiting: boolean;
+    /** The build waits or runs. */
+    building: boolean;
+    /** Why the last build made no version. */
+    error: string | null;
+    newest: {
+      id: string;
+      status: string;
+      reason: string | null;
+      commit: string | null;
+      createdAt: string;
+    } | null;
+    /** The version that a run takes. */
+    readyVersionId: string | null;
+  };
+  check: {
+    state: "running" | "failed" | "done" | "none";
+    message: string | null;
+    at: string | null;
+  };
+  tools: ServerTool[];
+  evals: Array<{ id: string; name: string; kind: McpTargetKind }>;
+};
+
+/** What the container runs and what it can reach. */
+const POWERS = ["command", "seedCommand", "env", "hosts"] as const satisfies ReadonlyArray<
+  keyof EvalProfile
+>;
+const SHOWN_HOSTS = 200;
+const ENDED_VERSIONS: ReadonlySet<VersionStatus> = new Set(["ready", "failed", "retired"]);
+export const CHECK_PREFIX = "mcp_check:";
+const logger = getLogger("mcp-evals/service");
+
+export const serverEvalSchema = z.object({
+  kind: z.enum(EVAL_KINDS),
+  name: z.string().trim().min(1, "give the eval a name").max(MAX_EVAL_NAME_CHARS),
+  trials: z.number().int().min(1).max(MAX_EVAL_TRIALS).default(1),
+  rows: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(200),
+        input: z.unknown(),
+        expectedOutput: z.string().max(20_000).nullable().default(null),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+export type ServerEvalInput = z.output<typeof serverEvalSchema>;
+
+/** A row of a direct call reads as one, before it is saved. */
+export function rowProblem(kind: McpTargetKind, input: unknown): string | null {
+  if (kind !== "mcp_call") return null;
+  const call = directCallSchema.safeParse(input);
+  return call.success
+    ? null
+    : `The input of a direct call is {"tool": "<name>", "arguments": {}}: ${call.error.issues[0]?.message ?? "not valid"}.`;
+}
+
+export async function listServers(projectId: string, deps: Pick<McpEvalDeps, "store">) {
+  return (await deps.store.list(projectId))
+    .filter(({ repository }) => repository !== null)
+    .map((found) => ({
+      serverId: found.server.id,
+      name: nameOf(found),
+      repository: found.repository?.fullName ?? null,
+      entryPoint: found.server.entryPoint,
+      problem: serverProblem(found.server),
+      toolCount: found.evals?.tools?.length ?? found.server.tools.length,
+      serverKey: found.serverKey,
+    }));
+}
+
+export async function getServer(
+  projectId: string,
+  serverId: string,
+  deps: McpEvalDeps,
+): Promise<Done<{ server: ServerEvalView }>> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const profile = profileOf(found);
+  const sandboxName = serverSandboxName(serverId);
+  const [production, permits, secretNames, versions, checkRun, evals] = await Promise.all([
+    deps.productionHosts(projectId, found.serverKey).catch((error: unknown) => {
+      logger.warn(
+        { project_id: projectId, server_id: serverId, err: error },
+        "production hosts not read",
+      );
+      return null;
+    }),
+    deps.store.permits(projectId, serverId),
+    setSecretNames(projectId, serverId, deps),
+    deps.versions.list(projectId, 1, { sandboxName }),
+    found.evals?.checkRunId ? deps.getRun(projectId, found.evals.checkRunId) : null,
+    deps.evals.list(projectId),
+  ]);
+  const ready = await deps.versions.newestReady(projectId, sandboxName);
+  const [newest] = versions;
+  return {
+    ok: true,
+    server: {
+      serverId,
+      name: nameOf(found),
+      repository: found.repository?.fullName ?? null,
+      entryPoint: found.server.entryPoint,
+      problem: problemOf(found, deps),
+      profile,
+      profileSet: Boolean(found.evals?.profile),
+      hosts: hostStates(profile.hosts, production ?? new Set(profile.hosts), permits).map(
+        ({ host, state, permit }) => ({
+          host,
+          state,
+          permit: permit ? { by: permit.by, at: permit.at.toISOString() } : null,
+        }),
+      ),
+      linked: found.serverKey !== null,
+      productionHosts: production ? [...production].sort().slice(0, SHOWN_HOSTS) : null,
+      secrets: profile.secretNames.map((name) => ({ name, set: secretNames.has(name) })),
+      image: {
+        waiting: Boolean(found.evals?.buildSha),
+        building:
+          Boolean(found.evals?.buildSha) ||
+          (newest !== undefined && !ENDED_VERSIONS.has(newest.status)),
+        error: found.evals?.buildError ?? null,
+        newest: newest
+          ? {
+              id: newest.id,
+              status: newest.status,
+              reason: newest.reason,
+              commit: newest.git?.commit ?? null,
+              createdAt: newest.createdAt.toISOString(),
+            }
+          : null,
+        readyVersionId: ready?.id ?? null,
+      },
+      check: checkOf(checkRun, found.evals?.checkedAt ?? null),
+      tools: found.evals?.tools ?? [],
+      evals: evalsOfServer(evals, serverId),
+    },
+  };
+}
+
+/**
+ * Writes the profile. A field that the caller leaves out keeps its value.
+ *
+ * A command can print a secret and send it to an open host. So when the server has a secret with a
+ * value, only an admin changes {@link POWERS}: only an admin sets a secret too. And the word of a
+ * person that the data is disposable is about the data that they saw: it ends when a caller that is
+ * no person changes what the container uses.
+ */
+export async function saveProfile(
+  projectId: string,
+  serverId: string,
+  by: ProfileActor,
+  input: Record<string, unknown>,
+  deps: McpEvalDeps,
+): Promise<Done<{ profile: EvalProfile; dataWordEnded: boolean }>> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const hasSecret = (await setSecretNames(projectId, serverId, deps)).size > 0;
+  let done: Done<{ profile: EvalProfile; dataWordEnded: boolean }> = notFound();
+  const change = (stored: EvalProfile | null): EvalProfile | null => {
+    const before = profileOf({ ...found, evals: stored && { profile: stored } });
+    const parsed = profileSchema.safeParse({ ...before, ...input });
+    if (!parsed.success) {
+      const [issue] = parsed.error.issues;
+      const where = issue?.path.map(String).join(".");
+      const message = `${where ? `${where}: ` : ""}${issue?.message ?? "not valid"}`;
+      done = refused("invalid", message);
+      return null;
+    }
+    const changed = (field: keyof EvalProfile) =>
+      !isDeepStrictEqual(before[field], parsed.data[field]);
+    if (hasSecret && !by.admin && POWERS.some(changed)) {
+      done = refused(
+        "not_admin",
+        "The server has a secret. Only an organization admin can change its command, seed command, variables and hosts, on the page of the server.",
+      );
+      return null;
+    }
+    const dataWordEnded =
+      before.disposableData && !by.person && [...POWERS, "secretNames" as const].some(changed);
+    const profile = dataWordEnded ? { ...parsed.data, disposableData: false } : parsed.data;
+    done = { ok: true, profile, dataWordEnded };
+    return profile;
+  };
+  await deps.store.changeProfile(projectId, serverId, change, by.id, deps.now());
+  return done;
+}
+
+/** A person permits one host of production, or takes the permission back. `by` is that person. */
+export async function permitHost(
+  projectId: string,
+  serverId: string,
+  by: string,
+  input: { host: string; permit: boolean },
+  deps: McpEvalDeps,
+): Promise<Done<{ host: string }>> {
+  if (!(await find(projectId, serverId, deps))) return notFound();
+  const host = hostSchema.safeParse(input.host);
+  if (!host.success) return refused("invalid", host.error.issues[0]?.message ?? "not valid");
+  if (input.permit) await deps.store.permit(projectId, serverId, host.data, by, deps.now());
+  else await deps.store.revoke(projectId, serverId, host.data, by, deps.now());
+  logger.info(
+    { project_id: projectId, server_id: serverId, permit: input.permit },
+    "production host permission changed",
+  );
+  return { ok: true, host: host.data };
+}
+
+/** Sets the value of a secret, and puts its name on the profile. */
+export async function setSecret(
+  projectId: string,
+  serverId: string,
+  by: string,
+  input: { name: string; value: string },
+  deps: McpEvalDeps,
+): Promise<SetSecretResult | Refusal> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const profile = profileOf(found);
+  const normal = defaultProfile(found.server);
+  const prepared = POWERS.some((field) => !isDeepStrictEqual(profile[field], normal[field]));
+  // From the first value on only an admin changes these fields. What is there now can be of a key.
+  if (
+    prepared &&
+    found.evals?.profileBy !== by &&
+    (await setSecretNames(projectId, serverId, deps)).size === 0
+  ) {
+    return refused(
+      "not_ready",
+      "Another person or an API key wrote the command, the seed command, the variables or the hosts of this profile, and they decide where a secret can go. Check them and save the profile. Then set the secret.",
+    );
+  }
+  const owner = { projectId, serverId, name: input.name, by };
+  const saved = await setProfileSecret(owner, input.value, deps);
+  if (saved.ok && !profile.secretNames.includes(input.name)) {
+    const secretNames = [...profile.secretNames, input.name];
+    return saveProfile(projectId, serverId, admin(by), { secretNames }, deps);
+  }
+  return saved;
+}
+
+/** Removes the value, and takes the name off the profile. */
+export async function removeSecret(
+  projectId: string,
+  serverId: string,
+  by: string,
+  name: string,
+  deps: McpEvalDeps,
+): Promise<Done<object>> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const { secretNames, tokenSecret } = profileOf(found);
+  const removed = await deps.secrets.remove(projectId, name, serverSandboxName(serverId));
+  if (!secretNames.includes(name)) {
+    return removed ? { ok: true } : refused("not_found", "The profile has no such secret.");
+  }
+  const change = {
+    secretNames: secretNames.filter((one) => one !== name),
+    tokenSecret: tokenSecret === name ? null : tokenSecret,
+  };
+  return saveProfile(projectId, serverId, admin(by), change, deps);
+}
+
+/** Asks for the image of the server at the commit that the last detection read. */
+export async function buildServer(
+  projectId: string,
+  serverId: string,
+  deps: McpEvalDeps,
+): Promise<Done<{ commit: string }>> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const problem = problemOf(found, deps);
+  if (problem) return refused("not_ready", `${problem.message} ${problem.next}`);
+  const commit = found.server.detectedAtSha;
+  await deps.store.askBuild(projectId, serverId, commit, deps.now());
+  await deps.queueBuild(projectId);
+  return { ok: true, commit };
+}
+
+/** Starts the server with its profile and reads its tools. It calls no tool. */
+export async function checkServer(
+  subject: UsageSubject,
+  serverId: string,
+  by: string,
+  deps: McpEvalDeps,
+): Promise<Done<{ runId: string }>> {
+  const { projectId } = subject;
+  const plan = await planRun(projectId, serverId, undefined, deps);
+  if (!plan.ok) return plan;
+  const work = readTools((tools) => deps.store.saveTools(projectId, serverId, tools, deps.now()));
+  const started = await deps.startRun(plan.version.id, null, {
+    ...subject,
+    requestedBy: `${CHECK_PREFIX}${by}`,
+    program: await plan.program(work),
+  });
+  if (!started.ok) return refused("limit_reached", started.message);
+  await deps.store.saveCheckRun(projectId, serverId, started.run.id);
+  return { ok: true, runId: started.run.id };
+}
+
+/**
+ * Makes an eval of the server with its own dataset and its rows. The scorers are those of each
+ * eval: the caller resolved them from the library.
+ */
+export async function createServerEval(
+  projectId: string,
+  serverId: string,
+  by: string,
+  { scorers, ...input }: ServerEvalInput & { scorers: readonly EvalScorer[] },
+  deps: McpEvalDeps,
+): Promise<Done<{ evalId: string }>> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  for (const row of input.rows) {
+    const problem = rowProblem(input.kind, row.input);
+    if (problem) return refused("invalid", `${row.name}: ${problem}`);
+  }
+  const checked = evalScorersSchema.safeParse(scorers);
+  if (!checked.success) {
+    return refused("invalid", checked.error.issues[0]?.message ?? "The scorers are not valid.");
+  }
+  if (!checked.data.some(({ gating }) => gating)) {
+    return refused("invalid", "Give the eval at least one gating scorer.");
+  }
+  const made = await deps.evals.create({
+    projectId,
+    name: input.name,
+    taskId: null,
+    content: {
+      target: { kind: input.kind, serverId },
+      datasetId: null,
+      sandboxName: null,
+      sandboxVersionId: null,
+      matrix: {},
+      params: {},
+      trials: input.trials,
+      scorers: checked.data,
+    },
+    createdBy: by,
+  });
+  if (made === "name_taken")
+    return refused("name_taken", "Another eval of the project has this name.");
+  if (made === "dataset_not_found") throw new Error("the dataset of a new eval is missing");
+  const datasetId = made.versions[0]?.datasetId ?? "";
+  await deps.datasets.addRows(projectId, datasetId, input.rows.map(rowOf), by);
+  return { ok: true, evalId: made.id };
+}
+
+/** One plan of a run of a server: its version, and the program with the network and the secrets. */
+export type RunPlan = {
+  ok: true;
+  version: SandboxVersionSummary;
+  profile: EvalProfile;
+  program(work: ServerWork): Promise<RunProgram>;
+};
+
+/**
+ * All that must be true before a server starts, read again for each run: the server is still in the
+ * code, no production host is open without a permission, and each secret has a value in the
+ * profile. A read that fails stops the run.
+ */
+export async function planRun(
+  projectId: string,
+  serverId: string,
+  asked: string | undefined,
+  deps: McpEvalDeps,
+): Promise<RunPlan | Refusal> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const problem = problemOf(found, deps);
+  if (problem) return refused("not_ready", `${problem.message} ${problem.next}`);
+  const sandboxName = serverSandboxName(serverId);
+  const version =
+    asked === undefined || asked === "latest"
+      ? await deps.versions.newestReady(projectId, sandboxName)
+      : await deps.versions.get(projectId, asked);
+  if (!version || version.name !== sandboxName) {
+    const message =
+      asked === undefined || asked === "latest"
+        ? "The server has no image yet. Build it first, on the page of the server."
+        : "The server has no such version.";
+    return refused("not_ready", message);
+  }
+  if (version.status !== "ready") {
+    return refused(
+      "not_ready",
+      `The version ${version.id} is ${version.status}. Run a version that is ready.`,
+    );
+  }
+  const profile = profileOf(found);
+  let production: ProductionHosts = new Set();
+  // With no open host there is no way out, so production cannot be reached.
+  if (profile.hosts.length > 0) {
+    try {
+      production = await deps.productionHosts(projectId, found.serverKey);
+    } catch (error) {
+      logger.warn(
+        { project_id: projectId, server_id: serverId, err: error },
+        "production hosts not read",
+      );
+      return refused(
+        "not_ready",
+        "Ratel could not read the production hosts of the server, so it opens no host. Start the run again.",
+      );
+    }
+  }
+  const permits = await deps.store.permits(projectId, serverId);
+  const egress = await decideEgress(profile.hosts, production, permits, deps.resolveHost);
+  if (!egress.ok) return refused("not_ready", egress.message);
+  const secrets = await openProfileSecrets(projectId, serverId, profile.secretNames, deps);
+  if (!secrets.ok) return refused("not_ready", secrets.message);
+  return {
+    ok: true,
+    version: summaryOf(version),
+    profile,
+    program: async (work) =>
+      serverProgram(
+        { versionId: version.id, profile, secrets: secrets.values, egress: egress.policy },
+        work,
+      ),
+  };
+}
+
+/** What a trial does with its row. */
+export function workOf(kind: McpTargetKind, input: unknown, profile: EvalProfile): ServerWork {
+  switch (kind) {
+    case "mcp_call":
+      return directCall(input, profile);
+    case "mcp_task":
+      return async () => ({
+        ok: false,
+        code: "no_agent",
+        message: "Agent tasks are not available here.",
+        notRun: true,
+      });
+  }
+}
+
+export function nameOf({ server, repository }: Pick<EvalServer, "server" | "repository">): string {
+  return (
+    server.name ??
+    server.packageName ??
+    server.folder.split("/").at(-1) ??
+    repository?.fullName.split("/").at(-1) ??
+    server.entryPoint
+  );
+}
+
+function find(projectId: string, serverId: string, deps: Pick<McpEvalDeps, "store">) {
+  // Postgres refuses a text that is no UUID.
+  return z.uuid().safeParse(serverId).success ? deps.store.get(projectId, serverId) : null;
+}
+
+/** The caller of a secret change is an admin: the route checked it. */
+function admin(id: string): ProfileActor {
+  return { id, person: true, admin: true };
+}
+
+function profileOf({
+  server,
+  evals,
+}: Pick<EvalServer, "server"> & {
+  evals: Pick<NonNullable<EvalServer["evals"]>, "profile"> | null;
+}): EvalProfile {
+  return evals?.profile ? profileSchema.parse(evals.profile) : defaultProfile(server);
+}
+
+function problemOf(found: EvalServer, deps: Pick<McpEvalDeps, "providerProblem">) {
+  const problem = serverProblem(found.server);
+  if (problem) return problem;
+  if (!found.repository) {
+    return {
+      reason: "unlinked",
+      message: "The project does not link the repository of this server any more.",
+      next: "Link the repository again.",
+    };
+  }
+  const provider = deps.providerProblem();
+  return provider === null
+    ? null
+    : {
+        reason: "provider",
+        message: provider,
+        next: "An operator changes the settings of the deployment.",
+      };
+}
+
+function checkOf(run: SandboxRun | null, checkedAt: Date | null): ServerEvalView["check"] {
+  const at = checkedAt?.toISOString() ?? null;
+  if (!run) return { state: checkedAt ? "done" : "none", message: null, at };
+  if (run.status === "queued" || run.status === "running")
+    return { state: "running", message: null, at };
+  if (run.status === "completed") return { state: "done", message: null, at };
+  return { state: "failed", message: run.reason ?? "The check failed.", at };
+}
+
+function evalsOfServer(all: readonly EvalDefinition[], serverId: string): ServerEvalView["evals"] {
+  return all.flatMap(({ id, name, versions }) => {
+    const target = versions[0]?.target;
+    if (!target || target.kind === "sandbox" || target.serverId !== serverId) return [];
+    return [{ id, name, kind: target.kind }];
+  });
+}
+
+function rowOf({ name, input, expectedOutput }: ServerEvalInput["rows"][number]): NewRow {
+  // With no turn: a row that a person wrote. No scorer reads a source output.
+  return {
+    kind: "trace",
+    name,
+    turnId: null,
+    content: { input: input ?? null, earlierTurns: [], toolFixtures: [], expectedOutput },
+    sourceOutput: null,
+  };
+}
+
+function summaryOf(version: SandboxVersion): SandboxVersionSummary {
+  const { id, projectId, sandboxId, name, git, status, createdAt } = version;
+  return { id, projectId, sandboxId, name, git, status, createdAt, tools: [], params: [] };
+}
+
+function refused(reason: Refusal["reason"], message: string): Refusal {
+  return { ok: false, reason, message };
+}
+
+function notFound(): Refusal {
+  return refused("not_found", "The project has no such MCP server.");
+}

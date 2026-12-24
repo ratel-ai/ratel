@@ -1,8 +1,10 @@
-import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, like, ne, sql } from "drizzle-orm";
 import { REPOSITORY_SOURCE_BUILD_JOB } from "@/lib/jobs/kinds";
 import { jobs } from "@/lib/jobs/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
+import { SERVER_NAMES } from "@/lib/views/sandboxes/domain/server-image";
+import { sandboxes, sandboxVersions } from "@/lib/views/sandboxes/schema";
 import type { SourceBuildFacts } from "../../before-after/check";
 import type { SandboxBuild } from "../../builder/build-ports";
 import { sandboxBuilds } from "../../builder/schema";
@@ -47,7 +49,20 @@ export function sourceBuildReads(
             gte(sandboxBuilds.startedAt, day),
           ),
         );
-      return row?.count ?? 0;
+      // The images of MCP servers count too: they are the same work (`views/mcp-evals`).
+      const [servers] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(sandboxVersions)
+        .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
+        .innerJoin(projects, eq(projects.id, sandboxVersions.projectId))
+        .where(
+          and(
+            eq(projects.organizationId, organizationId),
+            like(sandboxes.name, SERVER_NAMES),
+            gte(sandboxVersions.createdAt, day),
+          ),
+        );
+      return (row?.count ?? 0) + (servers?.count ?? 0);
     },
 
     async agent(projectId, codeAgentId) {

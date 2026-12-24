@@ -122,9 +122,20 @@ export async function startEvalRun(
       ? version.datasetId
       : await findDatasetId(projectId, changes.dataset, deps);
   if (datasetId === null) return refused("not_found", `There is no dataset "${changes.dataset}".`);
-  const rows = await datasetRows(projectId, datasetId, { startedBy, mayCopyContent }, deps);
+  // An eval of an MCP server has a stricter rule for the text of traces than the other evals.
+  const traces =
+    !isMcpTarget(version.target) || (await deps.mcpServers?.mayUseTraces(projectId)) === true;
+  const rows = await datasetRows(
+    projectId,
+    datasetId,
+    { startedBy, mayCopyContent: mayCopyContent && traces },
+    deps,
+  );
   if (!rows.ok) return rows;
   const added = changes.rows ?? [];
+  if (!traces && (await fromTraces(projectId, rows.rows, added, deps))) {
+    return refused("no_content_access", NO_TRACE_CONSENT);
+  }
   const trials = changes.trials ?? version.trials;
   const count = (rows.rows.length + added.length) * Math.max(1, variants.variants.length) * trials;
   if (rows.rows.length + added.length === 0) {
@@ -361,6 +372,20 @@ async function datasetRows(
     ok: true,
     rows: await datasets.keepResolved(projectId, datasetId, resolved.rows, startedBy),
   };
+}
+
+const NO_TRACE_CONSENT =
+  "A row of the dataset is a copy of a trace. An eval of an MCP server uses the text of traces only when a person turned on content reading in the settings of the project. Turn it on, or write the rows by hand.";
+
+async function fromTraces(
+  projectId: string,
+  rows: readonly EvalCase[],
+  added: readonly NewRow[],
+  { mcpServers }: ExperimentDeps,
+): Promise<boolean> {
+  if (added.some((row) => row.kind === "trace" && row.turnId !== null)) return true;
+  const ids = rows.flatMap(({ versions }) => versions.map(({ id }) => id));
+  return ids.length > 0 && (await mcpServers?.hasTraceRows(projectId, ids)) !== false;
 }
 
 /** A dataset of the project by its id, else by its name. */

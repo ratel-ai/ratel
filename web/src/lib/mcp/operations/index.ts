@@ -21,6 +21,7 @@ import {
 } from "@/lib/mcp/operations/edition";
 import { evalDatasetsOperations } from "@/lib/mcp/operations/eval-datasets";
 import { evalsOperations } from "@/lib/mcp/operations/evals";
+import { evalsServerOperations } from "@/lib/mcp/operations/evals-servers";
 import { experimentOperations } from "@/lib/mcp/operations/experiments";
 import { healthOperations } from "@/lib/mcp/operations/health";
 import { improvementOperations } from "@/lib/mcp/operations/improvement";
@@ -189,7 +190,12 @@ export function assembleOperations(
     ),
     ...codeMcpServerOperations(),
     ...(options.evals
-      ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
+      ? [
+          ...sandboxOperations(),
+          ...evalsOperations(),
+          ...evalDatasetsOperations(),
+          ...evalsServerOperations(),
+        ]
       : []),
     ...(options.projectAgentToolset
       ? []

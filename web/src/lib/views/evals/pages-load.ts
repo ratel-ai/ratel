@@ -257,6 +257,7 @@ export function runDefaults(definition: EvalDefinition): RunDefaults {
   const version = currentVersion(definition);
   return {
     datasetId: version.datasetId,
+    target: version.target,
     sandboxName: version.sandboxName,
     versionId: version.sandboxVersionId,
     params: version.params,
@@ -287,6 +288,7 @@ export function editDraftOf(definition: EvalDefinition) {
     base: version.id,
     name: definition.name,
     taskId: definition.taskId ?? "",
+    target: version.target,
     sandboxName: version.sandboxName,
     versionId: version.sandboxVersionId,
     datasetId: version.datasetId,

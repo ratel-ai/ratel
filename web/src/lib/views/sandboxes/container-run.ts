@@ -48,6 +48,8 @@ export type ContainerRun = {
   logs: string;
   /** False when the removal of the container or its files did not run. */
   cleaned: boolean;
+  /** Ratel did not do the work (a rule, a budget): the answer says nothing about what it tests. */
+  notRun?: boolean;
 };
 
 export const DEFAULT_PORT = 8080;
@@ -303,7 +305,7 @@ function redactAnswer(answer: ContainerAnswer, hidden: readonly string[]): Conta
 }
 
 /** Each text of a JSON value with the secret values replaced. */
-function redactJson(value: unknown, hidden: readonly string[]): unknown {
+export function redactJson(value: unknown, hidden: readonly string[]): unknown {
   if (typeof value === "string") return redact(value, hidden);
   if (Array.isArray(value)) return value.map((item) => redactJson(item, hidden));
   if (value && typeof value === "object") {

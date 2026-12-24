@@ -23,6 +23,7 @@ export type FeatureName =
   | "rql"
   | "sandboxes"
   | "evals"
+  | "mcp_evals"
   | "repositories"
   | "run_steps"
   | "agent_config";

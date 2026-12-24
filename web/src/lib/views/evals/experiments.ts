@@ -66,6 +66,10 @@ export type McpServerPort = {
     { ok: true; version: SandboxVersionSummary } | Extract<StartExperimentResult, { ok: false }>
   >;
   runs(target: McpTarget): Pick<SandboxPort, "startRun" | "getRun">;
+  /** Whether a person of the project chose that Ratel may use the text of its traces in these evals. */
+  mayUseTraces(projectId: string): Promise<boolean>;
+  /** Whether one of these rows is a copy of a trace. */
+  hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
 };
 
 export type ExperimentDeps = {
@@ -352,7 +356,8 @@ export async function scoreRun(
     })),
     costUsd: record.costUsd,
     durationMs: record.durationMs,
-    traceId: run.traceId ?? result.traceId,
+    // A run of an MCP server has no trace.
+    traceId: run.traceId ?? (result.traceId || null),
   };
   if (run.status !== "completed") {
     const error = result.error

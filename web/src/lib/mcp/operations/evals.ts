@@ -59,6 +59,7 @@ import {
   datasetOf,
   type EvalDefinition,
   type EvalScorer,
+  type EvalVersion,
   evalContentSchema,
   MAX_EVAL_NAME_CHARS,
   matrixSchema,
@@ -81,6 +82,7 @@ import {
   type ScoredRun,
   type ScorerScore,
 } from "@/lib/views/evals/domain/suite";
+import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import {
   type EachRunPart,
   type EvalRunChanges,
@@ -186,7 +188,7 @@ const OUTPUTS_SHOWN = 60;
 const TEXT_CHARS = 2_000;
 const INPUT_CHARS = 1_000;
 
-const defaultDeps: EvalsOperationDeps = {
+export const defaultEvalsDeps: EvalsOperationDeps = {
   enabled: (projectId) => evalsEnabledForProject(projectId),
   listCases: (projectId, evalId) => createDrizzleCaseStore(getDb()).list(projectId, evalId),
   listEvals: (projectId) => createDrizzleEvalStore(getDb()).list(projectId),
@@ -299,7 +301,7 @@ const refScorerParam = z.object({
     'A library reference: {"source":"project","scorerId":...} or {"source":"predefined","key":...,"settings":{...}}.',
   ),
 });
-const anyScorerParam = z.union([refScorerParam, scorerParam]);
+export const anyScorerParam = z.union([refScorerParam, scorerParam]);
 const datasetQueryParam = z
   .object({
     kind: z.enum(["last_traces", "task_traces", "rql", "auto"]),
@@ -320,7 +322,7 @@ const matrixParam = z
     "For each param, the values to try. A run has one variant for each combination, at most 12.",
   );
 
-export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOperation[] {
+export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): McpOperation[] {
   return [
     defineOperation({
       id: "evals_setup_guide",
@@ -370,6 +372,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
                 taskId: definition.taskId,
                 version: version.number,
                 sandboxName: version.sandboxName,
+                ...serverOf(version),
                 trials: version.trials,
                 scorers: version.scorers.map(({ name }) => name),
                 cases: dataset.length,
@@ -412,6 +415,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
             taskId: definition.taskId,
             version: version.number,
             sandboxName: version.sandboxName,
+            ...serverOf(version),
             params: version.params,
             trials: version.trials,
             scorers: version.scorers.map((scorer) => evalScorerView(scorer, readable)),
@@ -1225,7 +1229,12 @@ async function drive(experiment: Experiment): Promise<void> {
   }
 }
 
-function requester(auth: McpAuthContext): string {
+/** The MCP server that an eval runs, for an eval that runs one. */
+function serverOf({ target }: EvalVersion) {
+  return isMcpTarget(target) ? { mcpServer: { serverId: target.serverId, kind: target.kind } } : {};
+}
+
+export function requester(auth: McpAuthContext): string {
   if (auth.kind === "project-agent") return `mcp:agent:${auth.projectId}`;
   return auth.kind === "api-key" ? `mcp:key:${auth.apiKeyId}` : `mcp:user:${auth.userId}`;
 }
@@ -1763,8 +1772,8 @@ function scorerTotals(baseline: ScoredRun, candidate: ScoredRun) {
 }
 
 /** The scorers of a request: a library reference gets the definition that the library has now. */
-async function scorersOf(
-  deps: EvalsOperationDeps,
+export async function scorersOf(
+  deps: Pick<EvalsOperationDeps, "actions">,
   projectId: string,
   scorers: ReadonlyArray<z.output<typeof anyScorerParam>>,
 ): Promise<EvalScorer[]> {

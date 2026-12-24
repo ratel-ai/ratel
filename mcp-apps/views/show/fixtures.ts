@@ -458,6 +458,31 @@ const fixtures: ViewFixtures = {
   run: runCard,
   dashboard: dashboardCard,
   health: card([health], { blocks: [{ kind: "health" }] }, ["Agent health…"]),
+  server: card(
+    [
+      {
+        kind: "server",
+        title: "orders",
+        ready: false,
+        line: "Evals cannot run yet. The page of the server says why.",
+        evals: [
+          { name: "Orders: direct calls", kind: "Direct calls" },
+          { name: "Refund rules", kind: "Direct calls" },
+        ],
+        moreEvals: 0,
+        facts: [
+          { label: "Image", value: "ready", bad: false },
+          { label: "Tools", value: "5", bad: false },
+          { label: "Refused hosts", value: "1", bad: true },
+          { label: "Secrets with no value", value: "0", bad: false },
+        ],
+        href: `/project/${PROJECT}/evals`,
+        source: "Ratel · Evals",
+      },
+    ],
+    { blocks: [{ kind: "server" }] },
+    ["MCP server orders…"],
+  ),
   "three numbers": card(
     [
       cost,

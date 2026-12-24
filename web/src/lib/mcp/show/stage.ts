@@ -54,6 +54,7 @@ const PANEL_SHOWS: Record<ShownBlock["kind"], string> = {
   health: "the health score with its issues",
   dashboard: "the whole dashboard",
   cards: "the Needs you cards, with their actions",
+  server: "the evals of the MCP server, with what stops them",
 };
 
 export function panelShows(blocks: ShownBlock[]): string {

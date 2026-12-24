@@ -322,6 +322,7 @@ test("the scorer picker groups the project's scorers and the pre-defined set, wi
 
 const DEFAULTS: RunDefaults = {
   datasetId: "d1",
+  target: { kind: "sandbox" },
   sandboxName: "support-demo",
   versionId: null,
   params: { model: "sonnet" },
