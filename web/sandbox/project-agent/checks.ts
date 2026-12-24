@@ -89,6 +89,7 @@ function holdsFact(text: string, fact: Fact): boolean {
 /** Bold, code and curly quotes away. An underscore stays inside a name, such as get_rfi. */
 function withoutMarkup(text: string): string {
   return text
+    .replace(/^(\s*)\*\s/gm, "$1- ")
     .replace(/[*`]/g, "")
     .replace(/[‘’]/g, "'")
     .replace(/(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])/g, "");
@@ -100,8 +101,10 @@ function indexOfName(text: string, name: string): number {
 
 function listsOnly(text: string, names: readonly string[], not: readonly string[]): boolean {
   if (!names.every((name) => indexOfName(text, name.toLowerCase()) !== -1)) return false;
-  // Bullets that follow each other are one list.
-  const parts = text.replace(/\n\s*[-•]\s/g, ", ").split(/\n|[.;!?](?=\s|$)/);
+  // The items of a list that follow each other are one part.
+  const parts = text
+    .replace(/\n\s*([-•]|\d+[.)])\s/g, ", ")
+    .split(/\n|[.;!?](?=\s|$)|\(|\b(?:while|but|whereas)\b/);
   return parts.every((part) => {
     const starts = names
       .map((name) => indexOfName(part, name.toLowerCase()))
@@ -114,13 +117,14 @@ function listsOnly(text: string, names: readonly string[], not: readonly string[
 
 function saysNeverCalled(lower: string, tool: string): boolean {
   const calls = "(calls?|invocations?|records?|data|traces?|spans?|results?|usage|activity)";
-  // "No calls failed" and "I did not find any failure" say nothing about the calls.
-  const noFailure = "(?! (that |have |had |any |a |with )*(fail|error))";
+  // "No calls failed" and "I found no record of a failure" say nothing about the calls: a word for a
+  // failure in the same clause. "There is no such tool, so no failures" is another clause.
+  const noFailure = "(?!((?! so )[^.;,!?\\n])*\\b(fail|error))";
   const not = "(\\bnot|n't|\\bnever)";
   return [
     `\\b(no|zero|0) (${escaped(tool)} |such |recorded |matching )?(tool )?(${calls}|tool)\\b${noFailure}`,
     "\\bno tool (named|called|with)",
-    `${not} (been )?(called|used|invoked|found|recorded|offered|present|listed|registered|declared|available|run|ran)\\b`,
+    `${not} (been )?(called|used|invoked|found|recorded|offered|present|listed|registered|declared|available|run|ran)\\b${noFailure}`,
     `${not} (exist|appear|call|use|invoke|show up|part of|one of|among)\\b`,
     `${not} (in|on) (the|your|our|this|its|any)\\b`,
     `${not} an? (\\w+ )?tool\\b`,

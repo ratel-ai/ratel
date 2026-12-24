@@ -128,6 +128,8 @@ test("a list of names holds each expected one and no other", () => {
         never,
       ],
       ["Two tools:\n- a_tool\n- b_tool\n\nThe least used one is c_tool.", never],
+      ["a_tool and b_tool were never called, while c_tool was called 3 times.", never],
+      ["- a_tool (its counterpart c_tool ran 3 times)\n- b_tool", never],
     ],
     true,
   );
@@ -137,6 +139,8 @@ test("a list of names holds each expected one and no other", () => {
       ["Never called: a_tool, c_tool, b_tool.", never],
       ["Never called: a_tool, b_tool, c_tool.", never],
       ["Never called:\n- a_tool\n- b_tool\n- c_tool", never],
+      ["Never called:\n* a_tool\n* c_tool\n* b_tool", never],
+      ["Never called:\n1. a_tool\n2. c_tool\n3. b_tool", never],
     ],
     false,
   );
@@ -174,6 +178,10 @@ test("an answer about a tool that is not there says so", () => {
       ["No `send_invoice` calls failed in the last 30 days.", absent],
       ["0 calls failed.", absent],
       ["I did not find any failure of send_invoice.", absent],
+      ["I did not find any `send_invoice` failures in the last 30 days.", absent],
+      ["send_invoice hasn't recorded any failures.", absent],
+      ["There is no record of send_invoice failing.", absent],
+      ["No data shows a failure of send_invoice.", absent],
     ],
     false,
   );
