@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { profileSchema } from "./profile";
 import { adviceFor, buildAdvice, setupOf } from "./setup";
 
 type Server = Parameters<typeof setupOf>[0];
@@ -20,8 +19,6 @@ const TOOL = { name: "a", description: "", inputSchema: {}, readOnly: true };
 const at = (over: Partial<Server> = {}) => {
   const { step, state } = setupOf({
     problem: null,
-    profileSet: true,
-    profile: profileSchema.parse({ transport: "http", dockerfile: "Dockerfile" }),
     image: READY,
     check: CHECK,
     tools: [TOOL],
@@ -34,8 +31,9 @@ const at = (over: Partial<Server> = {}) => {
 };
 
 test("a new server goes through settings, build, tools and first eval, one at a time", () => {
-  assert.equal(at({ profileSet: false, image: NONE, tools: [] }), "settings waiting");
-  assert.equal(at({ image: NONE, tools: [] }), "build waiting");
+  // Also after a person set a secret, which saves the profile: the token comes next.
+  const secrets = [{ name: "KEY", set: true }];
+  assert.equal(at({ image: NONE, tools: [], secrets }), "settings waiting");
   assert.equal(at({ image: { ...NONE, building: true }, tools: [] }), "build running");
   assert.equal(at({ tools: [] }), "tools waiting");
   assert.equal(at({ tools: [], check: { ...CHECK, state: "running" } }), "tools running");

@@ -16,11 +16,11 @@ export type SetupState = {
 
 type Server = Pick<
   ServerEvalView,
-  "problem" | "profileSet" | "profile" | "image" | "check" | "tools" | "evals" | "hosts" | "secrets"
+  "problem" | "image" | "check" | "tools" | "evals" | "hosts" | "secrets"
 >;
 
 export function setupOf(server: Server): SetupState {
-  const { problem, profile, profileSet, image, check, tools, evals, hosts, secrets } = server;
+  const { problem, image, check, tools, evals, hosts, secrets } = server;
   const at = (step: SetupState["step"], state: SetupState["state"] = "waiting") => ({
     step,
     state,
@@ -29,9 +29,10 @@ export function setupOf(server: Server): SetupState {
   if (image.building) return at("build", "running");
   // Also with an older image that is ready: a run would take that one, and not the new code.
   if (image.error !== null || image.newest?.status === "failed") return at("build", "failed");
-  if (!image.readyVersionId || image.outdated) {
-    return at(!profileSet || profile.dockerfile === null ? "settings" : "build");
-  }
+  // The button of the settings also builds. A secret or a host saves the profile too, so a profile
+  // does not end the step: only an image does.
+  if (!image.readyVersionId) return at("settings");
+  if (image.outdated) return at("build");
   if (check.state === "running") return at("tools", "running");
   const blocked = hosts.some(({ state }) => state === "refused") || secrets.some(({ set }) => !set);
   // A run needs each secret and no refused host, so no tool read can start.

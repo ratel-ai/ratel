@@ -20,6 +20,8 @@ type Instruction = { word: string; rest: string };
 
 /** Each file and folder, and the names in each folder. */
 export type FileIndex = {
+  /** The steps that are left for the wildcards of all Dockerfiles. With none, no wildcard matches. */
+  budget: { steps: number };
   paths: ReadonlySet<string>;
   children: ReadonlyMap<string, readonly string[]>;
 };
@@ -31,6 +33,7 @@ const MAX_STAGES = 50;
 const MAX_SOURCES = 200;
 const MAX_DEPTH = 30;
 const MAX_CHILDREN = 2_000;
+const MAX_STEPS = 20_000_000;
 const STAGE_NAME = /^[a-z][a-z0-9_.-]{0,127}$/;
 
 export function readDockerfile(path: string, text: string, files: FileIndex): DockerfileFacts {
@@ -51,7 +54,7 @@ export function indexFiles(files: Iterable<string>): FileIndex {
       children.set(folder, names);
     }
   }
-  return { paths, children };
+  return { budget: { steps: MAX_STEPS }, paths, children };
 }
 
 function stagesOf(instructions: readonly Instruction[]): DockerStage[] {
@@ -124,26 +127,27 @@ function sourcesOf(rest: string): string[] {
 }
 
 /** Whether the context has the source. The names after the first one with a wildcard are not read. */
-function has({ paths, children }: FileIndex, context: string, source: string): boolean {
+function has({ budget, paths, children }: FileIndex, context: string, source: string): boolean {
   const names = source.split("/");
   const wild = names.findIndex((name) => /[*?]/.test(name));
   if (wild === -1) return paths.has(under(context, source));
   const folder = under(context, names.slice(0, wild).join("/"));
   const pattern = names[wild] ?? "";
-  return (children.get(folder) ?? []).some((name) => matches(pattern, name));
+  return (children.get(folder) ?? []).some((name) => matches(pattern, name, budget));
 }
 
 function under(folder: string, path: string): string {
   return folder && path ? `${folder}/${path}` : folder || path;
 }
 
-/** `*` and `?` as in a shell. It goes back to the last `*` only, so its time has a limit. */
-function matches(pattern: string, name: string): boolean {
+/** `*` and `?` as in a shell. It goes back to the last `*` only. */
+function matches(pattern: string, name: string, budget: FileIndex["budget"]): boolean {
   let at = 0;
   let star = -1;
   let from = 0;
   let index = 0;
   while (index < name.length) {
+    if (budget.steps-- <= 0) return false;
     if (pattern[at] === "*") {
       star = at++;
       from = index;

@@ -104,6 +104,19 @@ test("a hostile Dockerfile takes little time", () => {
   }
 });
 
+test("the wildcards of all Dockerfiles share one budget", () => {
+  const name = "a".repeat(200);
+  const index = indexFiles([
+    ...Array.from({ length: 1_998 }, (_, at) => `${name}${at}`),
+    `${"a".repeat(100)}b`,
+  ]);
+  const text = `FROM a\n${`COPY *${"a".repeat(100)}b /x\n`.repeat(199)}COPY nothere /x`;
+  const start = performance.now();
+  for (let file = 0; file < 200; file++) readDockerfile(`${file}/Dockerfile`, text, index);
+  assert.ok(performance.now() - start < 3_000);
+  assert.ok(!readDockerfile("Dockerfile", "FROM a\nCOPY a* /x", index).context.certain);
+});
+
 test("a source file with the name is no Dockerfile", () => {
   const files = ["Dockerfile", "Dockerfile.web", "web.Dockerfile", "a/dockerfile", "Containerfile"];
   assert.ok(files.every(isDockerfile));

@@ -6,7 +6,7 @@ import { Switch } from "@ratel/design-system/checkbox";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { Field, Input, Textarea } from "@ratel/design-system/input";
 import { Select } from "@ratel/design-system/select";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
   chooseImage,
   draftSettings,
@@ -52,40 +52,42 @@ export function ServerSettings({
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <ProfileForm
-        key={JSON.stringify(profile)}
+        // A new secret or host keeps what a person typed: the form has neither.
+        key={JSON.stringify({ ...profile, secretNames: null, hosts: null })}
         server={server}
         canEdit={canEdit}
         change={change}
         thenBuild={thenBuild}
-      />
-      <Disclosure
-        title="Secrets"
-        hint={unset > 0 ? `${unset} with no value` : counted(secrets.length, "secret")}
-        defaultOpen={unset > 0}
       >
-        <SecretsEditor
+        <Disclosure
           title="Secrets"
-          description="Only these secrets reach the server in an eval. A secret of the project is never used, so production values stay out. Set test values here."
-          endpoint={(name) =>
-            `/api/projects/${projectId}/evals/servers/${server.serverId}/secrets/${encodeURIComponent(name)}`
-          }
-          rows={secrets.map(({ name, set }) => ({
-            name,
-            hasValue: set,
-            badge: set ? null : <Badge tone="warning">No value</Badge>,
-            detail: null,
-          }))}
-          canEdit={canEdit && isAdmin}
-          removeText="The profile has no such secret after this, and the next run starts without it."
-        />
-      </Disclosure>
-      <Disclosure
-        title="Network"
-        hint={refused > 0 ? `${refused} refused` : networkHint(hosts.length)}
-        defaultOpen={refused > 0}
-      >
-        <ServerNetwork projectId={projectId} server={server} canEdit={canEdit} now={now} />
-      </Disclosure>
+          hint={unset > 0 ? `${unset} with no value` : counted(secrets.length, "secret")}
+          defaultOpen={unset > 0}
+        >
+          <SecretsEditor
+            title="Secrets"
+            description="Only these secrets reach the server in an eval. A secret of the project is never used, so production values stay out. Set test values here."
+            endpoint={(name) =>
+              `/api/projects/${projectId}/evals/servers/${server.serverId}/secrets/${encodeURIComponent(name)}`
+            }
+            rows={secrets.map(({ name, set }) => ({
+              name,
+              hasValue: set,
+              badge: set ? null : <Badge tone="warning">No value</Badge>,
+              detail: null,
+            }))}
+            canEdit={canEdit && isAdmin}
+            removeText="The profile has no such secret after this, and the next run starts without it."
+          />
+        </Disclosure>
+        <Disclosure
+          title="Network"
+          hint={refused > 0 ? `${refused} refused` : networkHint(hosts.length)}
+          defaultOpen={refused > 0}
+        >
+          <ServerNetwork projectId={projectId} server={server} canEdit={canEdit} now={now} />
+        </Disclosure>
+      </ProfileForm>
     </div>
   );
 }
@@ -95,7 +97,10 @@ function ProfileForm({
   canEdit,
   change: { change, pending, error },
   thenBuild,
+  children,
 }: {
+  /** The secrets and the network: they save by themselves, and come before the button. */
+  children: ReactNode;
   server: ServerEvalView;
   canEdit: boolean;
   change: ServerChange;
@@ -104,6 +109,7 @@ function ProfileForm({
   const { profile, dockerfiles } = server;
   const [draft, setDraft] = useState<ProfileDraft>(() => profileDraftOf(profile));
   const [problem, setProblem] = useState<string | null>(null);
+  const formId = useId();
   const set = (fields: Partial<ProfileDraft>) => setDraft({ ...draft, ...fields });
   const read = draftSettings(draft, dockerfiles);
   const stages = dockerfiles.find(({ path }) => path === draft.dockerfile)?.stages ?? [];
@@ -143,146 +149,149 @@ function ProfileForm({
     return String(draft[key]) === String(setting.value ?? "") ? setting.from : "Set by a person.";
   };
   return (
-    <form onSubmit={save} className="flex flex-col gap-4">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Dockerfile" description={from("dockerfile")}>
-          {(control) => (
-            <Select
-              id={control.id}
-              aria-label="Dockerfile"
-              placeholder="Choose a Dockerfile"
-              value={draft.dockerfile}
-              disabled={!canEdit}
-              onValueChange={(dockerfile) =>
-                setDraft(chooseImage(draft, { dockerfile }, dockerfiles))
-              }
-              options={options(
-                dockerfiles.map(({ path }) => path),
-                draft.dockerfile,
-              )}
-            />
-          )}
-        </Field>
-        <Field label="Stage" description={from("buildTarget")}>
-          {(control) => (
-            <Select
-              id={control.id}
-              aria-label="Stage"
-              value={draft.buildTarget || NONE}
-              disabled={!canEdit}
-              onValueChange={(name) =>
-                setDraft(
-                  chooseImage(draft, { buildTarget: name === NONE ? "" : name }, dockerfiles),
-                )
-              }
-              options={[
-                { value: NONE, label: "The last stage" },
-                ...options(
-                  stages.flatMap(({ name }) => name ?? []),
-                  draft.buildTarget,
-                ),
-              ]}
-            />
-          )}
-        </Field>
-        {text("buildContext", "Build context", from("buildContext"))}
-        {draft.transport === "http" ? (
-          <>
-            {text("port", "Port", from("port"))}
-            {text("path", "Path", from("path"))}
-          </>
-        ) : null}
-        {server.profile.secretNames.length > 0 ? (
-          <Field
-            label="Token of the server"
-            description="The secret that Ratel sends as the bearer token of each request."
-          >
+    <>
+      <form id={formId} onSubmit={save} className="flex flex-col gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Dockerfile" description={from("dockerfile")}>
             {(control) => (
               <Select
                 id={control.id}
-                aria-label="Token of the server"
-                value={draft.tokenSecret || NONE}
+                aria-label="Dockerfile"
+                placeholder="Choose a Dockerfile"
+                value={draft.dockerfile}
                 disabled={!canEdit}
-                onValueChange={(name) => set({ tokenSecret: name === NONE ? "" : name })}
+                onValueChange={(dockerfile) =>
+                  setDraft(chooseImage(draft, { dockerfile }, dockerfiles))
+                }
+                options={options(
+                  dockerfiles.map(({ path }) => path),
+                  draft.dockerfile,
+                )}
+              />
+            )}
+          </Field>
+          <Field label="Stage" description={from("buildTarget")}>
+            {(control) => (
+              <Select
+                id={control.id}
+                aria-label="Stage"
+                value={draft.buildTarget || NONE}
+                disabled={!canEdit}
+                onValueChange={(name) =>
+                  setDraft(
+                    chooseImage(draft, { buildTarget: name === NONE ? "" : name }, dockerfiles),
+                  )
+                }
                 options={[
-                  { value: NONE, label: "No token" },
-                  ...server.profile.secretNames.map((name) => ({ value: name, label: name })),
+                  { value: NONE, label: "The last stage" },
+                  ...options(
+                    stages.flatMap(({ name }) => name ?? []),
+                    draft.buildTarget,
+                  ),
                 ]}
               />
             )}
           </Field>
-        ) : null}
-      </div>
-      <Disclosure title="Advanced settings" hint="Command, variables, test data">
-        <div className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Transport" description="How the server takes requests.">
+          {text("buildContext", "Build context", from("buildContext"))}
+          {draft.transport === "http" ? (
+            <>
+              {text("port", "Port", from("port"))}
+              {text("path", "Path", from("path"))}
+            </>
+          ) : null}
+          {server.profile.secretNames.length > 0 ? (
+            <Field
+              label="Token of the server"
+              description="The secret that Ratel sends as the bearer token of each request."
+            >
               {(control) => (
                 <Select
                   id={control.id}
-                  aria-label="Transport"
-                  value={draft.transport}
+                  aria-label="Token of the server"
+                  value={draft.tokenSecret || NONE}
                   disabled={!canEdit}
-                  onValueChange={(transport) =>
-                    set({ transport: transport === "stdio" ? "stdio" : "http" })
-                  }
+                  onValueChange={(name) => set({ tokenSecret: name === NONE ? "" : name })}
                   options={[
-                    { value: "http", label: "Streamable HTTP" },
-                    { value: "stdio", label: "stdio, behind a bridge" },
+                    { value: NONE, label: "No token" },
+                    ...server.profile.secretNames.map((name) => ({ value: name, label: name })),
                   ]}
                 />
               )}
             </Field>
-            {text(
-              "seedCommand",
-              "Seed command (optional)",
-              "Runs in the container before the first call, to add test data.",
-            )}
-            <Field
-              label="Command (optional)"
-              description="One argument on each line. Empty: the command of the image."
-            >
-              {(control) => (
-                <Textarea
-                  {...control}
-                  rows={3}
-                  className="font-mono"
-                  value={draft.command}
-                  disabled={!canEdit}
-                  onChange={(event) => set({ command: event.target.value })}
-                />
-              )}
-            </Field>
-            <Field
-              label="Variables (optional)"
-              description="NAME=value on each line. A secret goes in Secrets."
-            >
-              {(control) => (
-                <Textarea
-                  {...control}
-                  rows={3}
-                  className="font-mono"
-                  value={draft.env}
-                  disabled={!canEdit}
-                  onChange={(event) => set({ env: event.target.value })}
-                />
-              )}
-            </Field>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Switch
-              label="Disposable data"
-              checked={draft.disposableData}
-              disabled={!canEdit}
-              onCheckedChange={(disposableData) => set({ disposableData })}
-            />
-            <p className="text-xs text-fg-subtle">
-              Turn it on only when all data that the server reaches in an eval can be lost. Then the
-              tools that do not say readOnlyHint: true run too.
-            </p>
-          </div>
+          ) : null}
         </div>
-      </Disclosure>
+        <Disclosure title="Advanced settings" hint="Command, variables, test data">
+          <div className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Transport" description="How the server takes requests.">
+                {(control) => (
+                  <Select
+                    id={control.id}
+                    aria-label="Transport"
+                    value={draft.transport}
+                    disabled={!canEdit}
+                    onValueChange={(transport) =>
+                      set({ transport: transport === "stdio" ? "stdio" : "http" })
+                    }
+                    options={[
+                      { value: "http", label: "Streamable HTTP" },
+                      { value: "stdio", label: "stdio, behind a bridge" },
+                    ]}
+                  />
+                )}
+              </Field>
+              {text(
+                "seedCommand",
+                "Seed command (optional)",
+                "Runs in the container before the first call, to add test data.",
+              )}
+              <Field
+                label="Command (optional)"
+                description="One argument on each line. Empty: the command of the image."
+              >
+                {(control) => (
+                  <Textarea
+                    {...control}
+                    rows={3}
+                    className="font-mono"
+                    value={draft.command}
+                    disabled={!canEdit}
+                    onChange={(event) => set({ command: event.target.value })}
+                  />
+                )}
+              </Field>
+              <Field
+                label="Variables (optional)"
+                description="NAME=value on each line. A secret goes in Secrets."
+              >
+                {(control) => (
+                  <Textarea
+                    {...control}
+                    rows={3}
+                    className="font-mono"
+                    value={draft.env}
+                    disabled={!canEdit}
+                    onChange={(event) => set({ env: event.target.value })}
+                  />
+                )}
+              </Field>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Switch
+                label="Disposable data"
+                checked={draft.disposableData}
+                disabled={!canEdit}
+                onCheckedChange={(disposableData) => set({ disposableData })}
+              />
+              <p className="text-xs text-fg-subtle">
+                Turn it on only when all data that the server reaches in an eval can be lost. Then
+                the tools that do not say readOnlyHint: true run too.
+              </p>
+            </div>
+          </div>
+        </Disclosure>
+      </form>
+      {children}
       {(problem ?? error) ? (
         <p role="alert" className="text-xs text-danger">
           {problem ?? error}
@@ -291,6 +300,7 @@ function ProfileForm({
       {canEdit ? (
         <Button
           type="submit"
+          form={formId}
           variant={thenBuild ? "primary" : "secondary"}
           className="self-start"
           loading={pending}
@@ -299,7 +309,7 @@ function ProfileForm({
           {thenBuild ? "Save and build the image" : "Save settings"}
         </Button>
       ) : null}
-    </form>
+    </>
   );
 }
 
