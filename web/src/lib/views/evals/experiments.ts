@@ -311,12 +311,9 @@ export function advanceExperiment(
         }
       });
       const mayStart = !late() && (await deps.sandboxes.enabled(experiment.projectId));
-      const starts = mayStart
-        ? await experiments.claimStarts(experiment, OPEN_TRIALS, deps.now())
-        : [];
-      await inParallel(starts, (trial) => startTrial(experiment, trial, deps));
+      const started = mayStart ? await startTrials(experiment, deps) : 0;
       const closed = await experiments.close(experiment.id, deps.now());
-      return { started: starts.length, finished, closed };
+      return { started, finished, closed };
     },
     { attributes },
   );
@@ -392,11 +389,32 @@ export async function scoreRun(
   return { ...base, result: score.result, reason: score.invalidReason, scorers: score.scorers };
 }
 
+/**
+ * Starts the next trials until there is no place. The first one goes alone: a run steps every few
+ * seconds, and most steps find its VM full. Such a step costs one claim and one refused start.
+ */
+async function startTrials(experiment: Experiment, deps: ExperimentDeps): Promise<number> {
+  const { experiments } = deps;
+  const tried = new Set<string>();
+  let full = false;
+  for (const limit of [1, OPEN_TRIALS]) {
+    if (full) break;
+    const claimed = await experiments.claimStarts(experiment, OPEN_TRIALS, deps.now(), limit);
+    await inParallel(claimed, async (trial) => {
+      tried.add(trial.id);
+      if (full) return experiments.releaseStart(trial.id);
+      if ((await startTrial(experiment, trial, deps)) === "full") full = true;
+    });
+  }
+  return tried.size;
+}
+
+/** `full`: the trial went back, and no other trial of the run has a place now. */
 async function startTrial(
   experiment: Experiment,
   trial: Trial,
   deps: ExperimentDeps,
-): Promise<void> {
+): Promise<"full" | undefined> {
   const { projectId, organizationId } = experiment;
   let sandboxRunId: string | undefined;
   try {
@@ -419,7 +437,8 @@ async function startTrial(
     );
     if (started.ok) {
       sandboxRunId = started.run.id;
-      return await deps.experiments.markRunning(trial.id, sandboxRunId);
+      await deps.experiments.markRunning(trial.id, sandboxRunId);
+      return;
     }
     // A place gets free when a run ends.
     if (
@@ -428,14 +447,16 @@ async function startTrial(
         started.limit === "sandbox_concurrent_instances" &&
         started.max > 0)
     ) {
-      return await deps.experiments.releaseStart(trial.id);
+      await deps.experiments.releaseStart(trial.id);
+      return "full";
     }
     // A unit of the budget of a minute or an hour gets free soon. The daily limits do not change
     // in the time of a run.
     if (started.reason === "limit_reached" && WAITING_LIMITS.includes(started.limit)) {
       const since = trial.startWaitingSince;
       if (!since || deps.now().getTime() - since.getTime() <= MAX_START_WAIT_MS) {
-        return await deps.experiments.releaseStart(trial.id, deps.now());
+        await deps.experiments.releaseStart(trial.id, deps.now());
+        return;
       }
     }
     const why =

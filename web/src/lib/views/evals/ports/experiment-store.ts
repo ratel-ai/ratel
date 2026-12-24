@@ -26,11 +26,15 @@ export interface ExperimentStore {
   listRunning(limit: number): Promise<Experiment[]>;
   caseVersion(versionId: string): Promise<CaseVersion | null>;
 
-  /** `pending` to `starting`, while at most `open` trials of the project are open. */
+  /**
+   * `pending` to `starting`, while at most `open` trials of the project are open. At most `limit`
+   * trials in this claim.
+   */
   claimStarts(
     experiment: Pick<Experiment, "id" | "projectId">,
     open: number,
     now: Date,
+    limit?: number,
   ): Promise<Trial[]>;
   /** `starting` to `running`. */
   markRunning(trialId: string, sandboxRunId: string): Promise<void>;

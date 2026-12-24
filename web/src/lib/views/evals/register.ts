@@ -1,7 +1,10 @@
 import type { Registration } from "@/lib/contracts/registry";
 import { getLogger } from "@/lib/platform/logger";
+import type { Experiment } from "./domain/experiment";
 import { advance, experimentDeps } from "./experiment-deps";
-import { evalsEnabledForProject } from "./gate";
+import type { ExperimentDeps } from "./experiments";
+import { evalsEnabledForProject, evalsOffForAll } from "./gate";
+import { evalRunsLane } from "./run-lane";
 
 /** The experiments that one tick moves. */
 const LIMIT = 50;
@@ -10,37 +13,80 @@ const STEP_MS = 20_000;
 
 const logger = getLogger("evals/register");
 
-/**
- * What evals contribute to the background machinery: one drain step that scores the trials whose
- * sandbox run ended, starts the next ones and closes the experiments. No worker waits for a trial.
- */
-export const evalsRegistration: Registration = {
-  drainSteps: [
-    {
-      name: "eval_experiments",
-      phase: "before",
-      run: async () => {
-        const totals = { startedTrials: 0, finishedTrials: 0, closedExperiments: 0, evalErrors: 0 };
-        const deps = experimentDeps();
-        const deadline = new Date(Date.now() + STEP_MS);
-        for (const experiment of await deps.experiments.listRunning(LIMIT)) {
-          if (new Date() > deadline) break;
-          try {
-            if (!(await evalsEnabledForProject(experiment.projectId))) continue;
-            const { started, finished, closed } = await advance(experiment, deps, deadline);
-            totals.startedTrials += started;
-            totals.finishedTrials += finished;
-            if (closed) totals.closedExperiments += 1;
-          } catch (error) {
-            totals.evalErrors += 1;
-            logger.error(
-              { project_id: experiment.projectId, experiment_id: experiment.id, err: error },
-              "eval experiment step failed",
-            );
-          }
-        }
-        return totals;
-      },
-    },
-  ],
+export type EvalsRegistrationDeps = {
+  /** Read on each step: the wiring imports modules that import the registry. */
+  experiments: () => ExperimentDeps;
+  enabled: (projectId: string) => Promise<boolean>;
+  offForAll: () => boolean;
+  advance: typeof advance;
+  now: () => number;
 };
+
+/**
+ * What evals contribute to the background machinery: a step of each open run, which scores the
+ * trials whose sandbox run ended, starts the next ones and closes the run. No worker waits for a
+ * trial. The lane `eval_runs` takes the step every few seconds. The drain step does it once a
+ * minute: the safety net when no process runs the lane.
+ */
+export function createEvalsRegistration(deps: EvalsRegistrationDeps): Registration {
+  return {
+    workerLanes: () => [
+      evalRunsLane({
+        offForAll: deps.offForAll,
+        listRunning: (limit) => deps.experiments().experiments.listRunning(limit),
+        step: async (experiment, deadline) => {
+          if (!(await deps.enabled(experiment.projectId))) return false;
+          await deps.advance(experiment, deps.experiments(), deadline);
+          return true;
+        },
+        onError: logStepFailed,
+        now: deps.now,
+      }),
+    ],
+    drainSteps: [
+      {
+        name: "eval_experiments",
+        phase: "before",
+        run: async () => {
+          const totals = {
+            startedTrials: 0,
+            finishedTrials: 0,
+            closedExperiments: 0,
+            evalErrors: 0,
+          };
+          const experiments = deps.experiments();
+          const deadline = new Date(deps.now() + STEP_MS);
+          for (const experiment of await experiments.experiments.listRunning(LIMIT)) {
+            if (deps.now() > deadline.getTime()) break;
+            try {
+              if (!(await deps.enabled(experiment.projectId))) continue;
+              const step = await deps.advance(experiment, experiments, deadline);
+              totals.startedTrials += step.started;
+              totals.finishedTrials += step.finished;
+              if (step.closed) totals.closedExperiments += 1;
+            } catch (error) {
+              totals.evalErrors += 1;
+              logStepFailed(experiment, error);
+            }
+          }
+          return totals;
+        },
+      },
+    ],
+  };
+}
+
+export const evalsRegistration: Registration = createEvalsRegistration({
+  experiments: experimentDeps,
+  enabled: (projectId) => evalsEnabledForProject(projectId),
+  offForAll: () => evalsOffForAll(),
+  advance,
+  now: Date.now,
+});
+
+function logStepFailed(experiment: Experiment, error: unknown): void {
+  logger.error(
+    { project_id: experiment.projectId, experiment_id: experiment.id, err: error },
+    "eval experiment step failed",
+  );
+}
