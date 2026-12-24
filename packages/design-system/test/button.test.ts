@@ -45,7 +45,12 @@ test("a button whose label the browser translated can start and stop loading", a
   for (const pass of ["first", "second"]) {
     await render(true);
     assert.equal(button.isConnected, true, `${pass} press: the page is not torn down`);
-    assert.equal(button.querySelectorAll("svg").length, 1, `${pass} press: the spinner shows`);
+    const [spinner, ...others] = button.querySelectorAll("svg");
+    assert.ok(spinner && others.length === 0, `${pass} press: the spinner shows`);
+    assert.ok(
+      spinner.classList.contains("order-first"),
+      "last in the DOM, it is drawn before the label",
+    );
     assert.equal(button.textContent, "Salva", "the translation stays");
     assert.equal(window.document.activeElement, button, "the focus stays");
     await render(false);
@@ -53,7 +58,12 @@ test("a button whose label the browser translated can start and stop loading", a
   }
 
   await render(true, "Saving");
-  assert.equal(button.isConnected, true, "a new label on a translated button is safe too");
+  assert.equal(button.isConnected, true, "a new label does not tear down the page either");
+  assert.equal(
+    button.textContent,
+    "Salva",
+    "a known limit: the old translation stays, since React writes to the text node that is gone",
+  );
   await act(() => root.unmount());
   assert.equal(container.childNodes.length, 0);
 });
