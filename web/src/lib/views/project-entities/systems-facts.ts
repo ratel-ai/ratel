@@ -30,6 +30,8 @@ export interface SystemFacts {
   costByProvider: Map<string, number>;
   /** `owner/name` by MCP server key ({@link mcpServerRepos}). */
   serverRepos?: Map<string, string>;
+  /** By MCP server key ({@link mcpServerEvals}). */
+  serverEvals?: Map<string, EvalCorrectness>;
 }
 
 export type SystemFactsSource = (projectId: string, window: EntityWindow) => Promise<SystemFacts>;
@@ -91,6 +93,43 @@ export async function mcpServerRepos(db: ReadDb, projectId: string): Promise<Map
       row.server_key,
       row.full_name,
     ]),
+  );
+}
+
+/**
+ * The eval correctness of each MCP server of the traces that is linked to a server of the code, by
+ * server key: the newest completed run in the window of an eval of that server, by the rule of an
+ * agent. A server whose runs have no scored trial has none.
+ */
+export async function mcpServerEvals(
+  db: ReadDb,
+  projectId: string,
+  window: EntityWindow,
+): Promise<Map<string, EvalCorrectness>> {
+  const rows = await db.execute(sql`
+    select distinct on (l.server_key) l.server_key, t.passed, t.scored, t.cases
+    from code_mcp_server_links l
+    join code_mcp_servers s on s.id = l.server_id and s.project_id = l.project_id
+    join project_repositories r
+      on r.project_id = s.project_id and r.repository_id = s.repository_id
+    join eval_experiments e on e.mcp_server_id = l.server_id and e.project_id = l.project_id
+    cross join lateral (
+      select count(*) filter (where result = 'pass')::int as passed,
+        count(*) filter (where result in ('pass', 'fail'))::int as scored,
+        count(distinct case_version_id)::int as cases
+      from eval_trials where experiment_id = e.id) t
+    where l.project_id = ${projectId} and l.server_key is not null and s.status = 'detected'
+      and e.state = 'completed'
+      and e.created_at >= ${window.since.toISOString()}::timestamptz
+      and e.created_at < ${window.until.toISOString()}::timestamptz
+    order by l.server_key, e.created_at desc, e.id`);
+  return new Map(
+    rowsOf<Omit<RunRow, "sandbox_name"> & { server_key: string }>(rows)
+      .filter(({ scored }) => Number(scored) > 0)
+      .map(({ server_key, passed, scored, cases }) => [
+        server_key,
+        { correct: Number(passed) / Number(scored), cases: Number(cases) },
+      ]),
   );
 }
 

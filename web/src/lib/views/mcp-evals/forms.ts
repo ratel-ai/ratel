@@ -1,4 +1,5 @@
 import type { EvalProfile } from "./domain/profile";
+import type { TraceCase } from "./trace-cases";
 
 /**
  * The text of the forms on the page of an MCP server, read into what the routes take. Pure: the
@@ -19,10 +20,12 @@ export type ProfileDraft = {
   disposableData: boolean;
 };
 
-export type CallDraft = { name: string; tool: string; args: string };
+/** A row that a person took from a trace names its turn. */
+type FromTrace = Partial<Pick<TraceCase, "turnId" | "earlierTurns">>;
+export type CallDraft = FromTrace & { name: string; tool: string; args: string };
 
 /** A task for the reference agent: what the user asks, and the answer that is correct. */
-export type TaskDraft = { name: string; request: string; expected: string };
+export type TaskDraft = FromTrace & { name: string; request: string; expected: string };
 
 type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -72,7 +75,7 @@ export function profileOfDraft(
 /** The rows of an eval of direct calls. */
 export function callRowsOf(
   drafts: readonly CallDraft[],
-): Read<Array<{ name: string; input: { tool: string; arguments: object } }>> {
+): Read<Array<FromTrace & { name: string; input: { tool: string; arguments: object } }>> {
   const rows = [];
   for (const [index, draft] of drafts.entries()) {
     const name = draft.name.trim() || `Call ${index + 1}`;
@@ -86,7 +89,7 @@ export function callRowsOf(
     if (typeof args !== "object" || args === null || Array.isArray(args)) {
       return { ok: false, error: `${name}: the arguments are a JSON object, as {"id": "A1"}.` };
     }
-    rows.push({ name, input: { tool: draft.tool, arguments: args } });
+    rows.push({ name, input: { tool: draft.tool, arguments: args }, ...sourceOf(draft) });
   }
   return { ok: true, value: rows };
 }
@@ -94,7 +97,7 @@ export function callRowsOf(
 /** The rows of an eval of agent tasks. */
 export function taskRowsOf(
   drafts: readonly TaskDraft[],
-): Read<Array<{ name: string; input: string; expectedOutput: string | null }>> {
+): Read<Array<FromTrace & { name: string; input: string; expectedOutput: string | null }>> {
   const rows = [];
   for (const [index, draft] of drafts.entries()) {
     const name = draft.name.trim() || `Task ${index + 1}`;
@@ -103,9 +106,25 @@ export function taskRowsOf(
       name,
       input: draft.request.trim(),
       expectedOutput: draft.expected.trim() || null,
+      ...sourceOf(draft),
     });
   }
   return { ok: true, value: rows };
+}
+
+/** A suggestion as a row of the form, which the person can change. */
+export function taskDraftOf({ name, input, turnId, earlierTurns }: TraceCase): TaskDraft {
+  const request = typeof input === "string" ? input : JSON.stringify(input);
+  return { name, request, expected: "", turnId, earlierTurns };
+}
+
+export function callDraftOf({ name, input, turnId }: TraceCase): CallDraft {
+  const { tool, arguments: args } = input as { tool: string; arguments: object };
+  return { name, tool, args: JSON.stringify(args), turnId };
+}
+
+function sourceOf({ turnId, earlierTurns }: FromTrace): FromTrace {
+  return { ...(turnId ? { turnId } : {}), ...(earlierTurns?.length ? { earlierTurns } : {}) };
 }
 
 function lines(text: string): string[] {

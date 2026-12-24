@@ -49,7 +49,9 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   `orders` (`mcp-evals/tests/sample-server.ts`) and gives its source in place of GitHub; the app
   builds the image and runs it in real containers. Step 6 checks that a host of the production
   traces stops a run and that a key cannot permit it, then reads the tools and runs an eval of
-  direct calls. Step 7 takes `mcp-evals-list.png`, `mcp-evals-server.png` and `mcp-evals-run.png`.
+  direct calls. It also checks that the traces suggest cases only after content reading is on. Step 7
+  takes `mcp-evals-list.png`, `mcp-evals-server.png`, `mcp-evals-run.png`, `mcp-evals-suggest.png` (the
+  cases from the traces) and `mcp-evals-map.png` (the score on the card of the server).
 - `--mcp-agent`: `--mcp-evals`, and an eval of agent tasks. The reference agent runs on the real model of
   `ANTHROPIC_API_KEY` (some cents). One tool result tries to give orders to the agent. Proof:
   `mcp-evals_get_run-agent.json`; `mcp-evals-run.png` is then the run of agent tasks.

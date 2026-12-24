@@ -207,6 +207,7 @@ interface MergedSystems {
   repos: Map<string, string>;
   /** By MCP server key. */
   serverRepos: ReadonlyMap<string, string>;
+  serverEvals: ReadonlyMap<string, EvalCorrectness>;
   evals: Map<string, EvalCorrectness>;
   costByAgent: Map<string, number>;
   costByProvider: Map<string, number>;
@@ -244,6 +245,7 @@ function mergedSystems(rows: TopologyRows): MergedSystems {
     clients: cappedClients(rows.systems?.clients ?? [], rows.calls),
     repos: firstByTarget(facts?.repos),
     serverRepos: facts?.serverRepos ?? new Map(),
+    serverEvals: facts?.serverEvals ?? new Map(),
     evals: firstByTarget(facts?.evals),
     costByAgent,
     costByProvider: new Map(facts?.costByProvider ?? []),
@@ -303,7 +305,11 @@ function serverNodes(rows: TopologyRows, systems: MergedSystems): TopologyNode[]
           row.displayName,
           Math.max(row.calls, inbound.get(row.key) ?? 0),
           row.errorRate,
-          { p95Ms: row.p95Ms ?? null, repo: systems.serverRepos.get(row.key) ?? null },
+          {
+            p95Ms: row.p95Ms ?? null,
+            repo: systems.serverRepos.get(row.key) ?? null,
+            evals: systems.serverEvals.get(row.key) ?? null,
+          },
         ),
       );
   return [...nodes.values()];

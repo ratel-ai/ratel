@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { getLogger } from "@/lib/platform/logger";
+import { caseContentSchema } from "../evals/domain/case";
 import {
   type EvalDefinition,
   type EvalScorer,
@@ -45,6 +46,7 @@ import {
 } from "./secrets";
 import type { ServerTool } from "./server/client";
 import type { EvalServer, McpEvalStore } from "./store";
+import { type TraceCase, type TraceCasesDeps, traceCases } from "./trace-cases";
 
 /**
  * What a person does with the evals of an MCP server, for the console and the MCP operations: they
@@ -62,6 +64,8 @@ export type McpEvalDeps = ProfileSecretsDeps & {
   traceConsent(projectId: string): Promise<boolean>;
   hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
   agent: ReferenceAgent;
+  traceCases: TraceCasesDeps;
+  turnsOfProject(projectId: string, turnIds: readonly string[]): Promise<Set<string>>;
   /** Why this deployment runs no server, or null. */
   providerProblem(): string | null;
   startRun(
@@ -79,7 +83,14 @@ export type McpEvalDeps = ProfileSecretsDeps & {
 
 export type Refusal = {
   ok: false;
-  reason: "not_found" | "not_ready" | "invalid" | "name_taken" | "limit_reached" | "not_admin";
+  reason:
+    | "not_found"
+    | "not_ready"
+    | "invalid"
+    | "name_taken"
+    | "limit_reached"
+    | "not_admin"
+    | "no_content_access";
   message: string;
 };
 /** Who changes a profile. A key and the project agent are no person, and no admin. */
@@ -157,6 +168,9 @@ export const serverEvalSchema = z.object({
         name: z.string().trim().min(1).max(200),
         input: z.unknown(),
         expectedOutput: z.string().max(20_000).nullable().default(null),
+        /** The turn of a suggestion that a person chose (`suggestCases`), with what came before. */
+        turnId: z.uuid().nullable().default(null),
+        earlierTurns: caseContentSchema.shape.earlierTurns,
       }),
     )
     .min(1)
@@ -423,6 +437,29 @@ export async function checkServer(
 }
 
 /**
+ * Cases that the production traces of the server suggest. It writes nothing: a person chooses, and
+ * `createServerEval` takes what they chose.
+ */
+export async function suggestCases(
+  projectId: string,
+  serverId: string,
+  kind: McpTargetKind,
+  deps: McpEvalDeps,
+): Promise<Done<{ cases: TraceCase[] }>> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  if (!(await deps.traceConsent(projectId))) return refused("no_content_access", NO_CONSENT);
+  if (found.serverKey === null) {
+    const message =
+      "The server is not linked to a server of the traces. Link it in Settings, Repositories.";
+    return refused("not_ready", message);
+  }
+  const tools = found.evals?.tools?.map(({ name }) => name) ?? found.server.tools;
+  const server = { serverKey: found.serverKey, tools };
+  return { ok: true, cases: await traceCases(projectId, server, kind, deps.traceCases) };
+}
+
+/**
  * Makes an eval of the server with its own dataset and its rows. The scorers are those of each
  * eval: the caller resolved them from the library.
  */
@@ -436,9 +473,18 @@ export async function createServerEval(
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
   for (const row of input.rows) {
-    const problem = rowProblem(input.kind, row.input);
+    const content = caseContentSchema.safeParse(row);
+    const problem =
+      rowProblem(input.kind, row.input) ??
+      (content.success ? null : (content.error.issues[0]?.message ?? "not valid")) ??
+      // Text of a trace stays bound to its turn: the consent of the project is about it.
+      (row.earlierTurns.length > 0 && row.turnId === null
+        ? "Earlier turns come from a trace. Give the turnId of the case too."
+        : null);
     if (problem) return refused("invalid", `${row.name}: ${problem}`);
   }
+  const fromTraces = await traceRowsProblem(projectId, input.rows, deps);
+  if (fromTraces) return fromTraces;
   const checked = evalScorersSchema.safeParse(scorers);
   if (!checked.success) {
     return refused("invalid", checked.error.issues[0]?.message ?? "The scorers are not valid.");
@@ -571,6 +617,24 @@ export function nameOf({ server, repository }: Pick<EvalServer, "server" | "repo
   );
 }
 
+const NO_CONSENT =
+  "Ratel suggests no case from the traces of this project: nobody turned on content reading for it. A person turns it on in the settings of the project, or writes the cases by hand.";
+
+/** A row of a trace needs the consent of the project, and a turn of the project. */
+async function traceRowsProblem(
+  projectId: string,
+  rows: ServerEvalInput["rows"],
+  deps: McpEvalDeps,
+): Promise<Refusal | null> {
+  const turnIds = [...new Set(rows.flatMap(({ turnId }) => turnId ?? []))];
+  if (turnIds.length === 0) return null;
+  if (!(await deps.traceConsent(projectId))) return refused("no_content_access", NO_CONSENT);
+  const known = await deps.turnsOfProject(projectId, turnIds);
+  return turnIds.every((id) => known.has(id))
+    ? null
+    : refused("not_found", "A row names a turn that the project does not have.");
+}
+
 function find(projectId: string, serverId: string, deps: Pick<McpEvalDeps, "store">) {
   // Postgres refuses a text that is no UUID.
   return z.uuid().safeParse(serverId).success ? deps.store.get(projectId, serverId) : null;
@@ -627,13 +691,14 @@ function evalsOfServer(all: readonly EvalDefinition[], serverId: string): Server
   });
 }
 
-function rowOf({ name, input, expectedOutput }: ServerEvalInput["rows"][number]): NewRow {
+function rowOf(row: ServerEvalInput["rows"][number]): NewRow {
+  const { name, input, expectedOutput, turnId, earlierTurns } = row;
   // With no turn: a row that a person wrote. No scorer reads a source output.
   return {
     kind: "trace",
     name,
-    turnId: null,
-    content: { input: input ?? null, earlierTurns: [], toolFixtures: [], expectedOutput },
+    turnId,
+    content: { input: input ?? null, earlierTurns, toolFixtures: [], expectedOutput },
     sourceOutput: null,
   };
 }

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { before, describe, test } from "node:test";
 import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import { productionHosts } from "../production-hosts";
+import { serverTraces } from "../trace-cases";
 
 /** Which hosts the traces of a server show, on a real ClickHouse. */
 
@@ -70,6 +71,46 @@ describe("the production hosts of an MCP server", {
     "db.shop.example",
     "pg.shop.example",
   ];
+
+  test("the traces that called the server come with its spans and their parents", async () => {
+    const project = randomUUID();
+    const span = (trace: string, id: string, minute: number, over: object) => {
+      const startedAt = new Date(NOW.getTime() - DAY + minute * 60_000);
+      return {
+        projectId: project,
+        traceId: trace.padEnd(32, "0"),
+        spanId: id.padStart(16, "0"),
+        parentSpanId: null,
+        name: "tools/call",
+        kind: 3,
+        serviceName: "agent",
+        mcpServer: "orders",
+        startedAt,
+        endedAt: startedAt,
+        durationMs: 0,
+        attributes: {},
+        ...over,
+      } as unknown as Parameters<typeof seedSpans>[0][number];
+    };
+    await seedSpans([
+      span("a", "1", 1, { mcpServer: null }),
+      span("a", "2", 1, { parentSpanId: "1".padStart(16, "0") }),
+      span("a", "3", 1, { mcpServer: "archive" }),
+      span("b", "4", 2, {}),
+      span("c", "5", 3, { mcpServer: "archive" }),
+      span("d", "6", 3, { projectId: OTHER }),
+    ]);
+    const id = (n: string) => n.padStart(16, "0");
+    const traces = await serverTraces(project, "orders", 10, NOW);
+    assert.deepEqual(
+      traces.map(({ traceId, spanIds }) => [traceId[0], [...spanIds].sort()]),
+      [
+        ["b", [id("4")]],
+        ["a", [id("1"), id("2")]],
+      ],
+    );
+    assert.equal((await serverTraces(project, "orders", 1, NOW)).length, 1);
+  });
 
   test("are the hosts of its spans and of the traces that call it", async () => {
     const hosts = await productionHosts(PROJECT, "orders", NOW);

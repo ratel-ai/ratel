@@ -268,6 +268,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   evals_server_permit_host: "improve",
   evals_server_build: "improve",
   evals_server_check: "improve",
+  evals_server_suggest_cases: "improve",
   evals_server_create_eval: "improve",
   get_selection: "improve",
   list_task_simulations: "improve",

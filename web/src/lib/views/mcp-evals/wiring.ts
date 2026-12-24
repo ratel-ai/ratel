@@ -7,6 +7,9 @@ import { sealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import { usageLimits } from "@/lib/platform/usage-limits";
 import { createDrizzleDatasetStore } from "../evals/adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "../evals/adapters/drizzle-eval-store";
+import { createTraceSource } from "../evals/adapters/trace-source";
+import { readOnlyTools } from "../evals/console-deps";
+import { loadTurnContent } from "../evals/turn-content";
 import { createDrizzleDailySpend } from "../repositories/budget/daily-spend";
 import { configuredGitHubApp } from "../repositories/github/app";
 import { sourceBuildReads } from "../repositories/source-build/adapters/drizzle";
@@ -24,6 +27,7 @@ import { systemResolve } from "./egress";
 import { productionHosts } from "./production-hosts";
 import type { McpEvalDeps } from "./service";
 import { createMcpEvalStore } from "./store";
+import { serverTraces, turnsOfProject } from "./trace-cases";
 import { hasTraceRows, traceConsent } from "./trace-consent";
 
 /** The evals of MCP servers over the real database, provider and traces. */
@@ -45,6 +49,12 @@ export function mcpEvalDeps(): McpEvalDeps {
     queueBuild,
     evals: createDrizzleEvalStore(db),
     datasets: createDrizzleDatasetStore(db),
+    traceCases: {
+      serverTraces: (projectId, serverKey, limit) => serverTraces(projectId, serverKey, limit),
+      turnsOfTraces: createTraceSource(db, { readOnlyTools, now: () => new Date() }).turnsOfTraces,
+      loadTurn: loadTurnContent,
+    },
+    turnsOfProject: (projectId, turnIds) => turnsOfProject(projectId, turnIds, db),
     agent: referenceAgent({
       modelFor: claudeAgentModel,
       budget: agentBudget({

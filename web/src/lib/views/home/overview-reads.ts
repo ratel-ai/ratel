@@ -44,7 +44,11 @@ import { loadHealthPageModel } from "@/lib/views/health/page-model";
 import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
 import type { FixesSlice, IntentsRead, TasksRead } from "@/lib/views/home/glance";
 import { readIntents, readTasks } from "@/lib/views/home/glance-queries";
-import { mcpServerRepos, type SystemFacts } from "@/lib/views/project-entities/systems-facts";
+import {
+  mcpServerEvals,
+  mcpServerRepos,
+  type SystemFacts,
+} from "@/lib/views/project-entities/systems-facts";
 import type { SystemsRows } from "@/lib/views/project-entities/systems-reads";
 import { readTopology, type Topology } from "@/lib/views/project-entities/topology";
 import { createTopologyReads } from "@/lib/views/project-entities/topology-reads";
@@ -320,7 +324,23 @@ export function latestEventAt({
 const log = getLogger("views.overview-reads");
 
 /** The isometric map's extra reads; empty when they fail. */
-function readMapExtras(
+async function readMapExtras(
+  at: OverviewReadScope,
+): Promise<{ systems: SystemsRows; facts: SystemFacts }> {
+  const [{ systems, facts }, serverEvals] = await Promise.all([
+    readMapSystems(at),
+    // On its own: when it fails, the agents keep what they show.
+    supplementary(at, "overview_map_server_evals", (db) =>
+      mcpServerEvals(db, at.projectId, at.current),
+    ).catch((error: unknown) => {
+      log.warn({ event: "overview_map_server_evals_failed", error: String(error) });
+      return undefined;
+    }),
+  ]);
+  return { systems, facts: { ...facts, ...(serverEvals ? { serverEvals } : {}) } };
+}
+
+function readMapSystems(
   at: OverviewReadScope,
 ): Promise<{ systems: SystemsRows; facts: SystemFacts }> {
   return supplementary(at, "overview_map_systems", async (db) => {
