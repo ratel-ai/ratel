@@ -38,7 +38,7 @@ Find real turns with \`list_traces\`. Create a fixed dataset with \`evals_create
 
 ## 7. Create the eval
 
-Pick scorers with \`evals_list_scorers\`, then call \`evals_create\` with the sandbox, the dataset and the scorers. When the output must be exactly the expected answer of its row, as for a router, a classifier or an extractor, use the scorer \`output_equals_expected\` or \`output_field_equals_expected\`: no judge runs.
+Pick scorers with \`evals_list_scorers\`, then call \`evals_create\` with the sandbox, the dataset and the scorers. When the output must be exactly the expected answer of its row, as for a router, a classifier or an extractor, use the pre-defined scorer "Output equals the expected answer" or "Output field equals the expected answer": no judge runs.
 
 ## 8. Start the first run
 
