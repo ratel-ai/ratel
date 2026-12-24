@@ -155,9 +155,10 @@ function equalsText(path: string, actual: unknown, expected: string): boolean {
   return left !== null && right !== null ? left === right : sameValue(actual, expected);
 }
 
-/** The value as an exact integer when a number cannot hold it. Null for any other value. */
+/** The exact integer of a text that a number cannot hold. Null for any other value. */
 function largeInteger(value: unknown): bigint | null {
-  const text = String(value).trim();
+  if (typeof value !== "string") return null;
+  const text = value.trim();
   return /^-?\d+$/.test(text) && !Number.isSafeInteger(Number(text)) ? BigInt(text) : null;
 }
 
