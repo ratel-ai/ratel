@@ -11,6 +11,7 @@ import {
 } from "ai";
 import type { AgentModelConfig } from "@/lib/agents/config";
 import { bedrockRegionOf } from "@/lib/contracts/claude-bedrock";
+import { getLogger, type LogWarn } from "@/lib/platform/logger";
 import { bedrockProfileIn } from "@/lib/readings/anthropic/client";
 
 /**
@@ -52,8 +53,18 @@ export type SteerDecision = "steer" | "queue";
 
 /** The output cap of one step: with the input, the most a step can cost (the run reserves it). */
 export const STEP_MAX_OUTPUT_TOKENS = 4096;
-/** The output cap of a steer-or-queue decision: one word. */
-export const DECIDE_MAX_OUTPUT_TOKENS = 16;
+/**
+ * The output cap of a steer-or-queue decision. The answer is one word, but thinking counts as
+ * output, and some models that `AGENTS_CHEAP_MODEL` can name always think (`THINKING_OFF`).
+ */
+export const DECIDE_MAX_OUTPUT_TOKENS = 1024;
+
+/**
+ * The models that decide without thinking: Claude accepts thinking `disabled` on them, and Haiku
+ * 5.5 thinks by default. Other models get no setting, because Sonnet 5.5 and later, Opus 5.5 and
+ * later, and Fable answer `disabled` with a 400, and the AI SDK does not know that of each one.
+ */
+const THINKING_OFF = /^claude-haiku-(?:4-5|5-5)(?:-\d{8})?$/;
 
 /** What the model and the thread read for a tool call that did not run. */
 export const NOT_RUN_TEXT = "Not run: the answer was cut off. Ask for fewer tools at once.";
@@ -113,10 +124,13 @@ export function bedrockTarget(
   return { region: bedrockRegionOf(area), modelId: bedrockProfileIn(modelId, area) };
 }
 
+const log = getLogger("agents.model");
+
 /** The model seam over the Vercel AI SDK. */
 export function aiSdkAgentModel(
   config: AgentModelConfig,
   modelFor: (config: AgentModelConfig, modelId: string) => LanguageModel = languageModelFor,
+  warn: LogWarn = (message, fields) => log.warn(fields, message),
 ): AgentModel {
   return {
     async step({ model, system, messages, tools, maxOutputTokens }) {
@@ -156,14 +170,29 @@ export function aiSdkAgentModel(
         model: modelFor(config, model),
         system: DECIDE_SYSTEM,
         maxOutputTokens,
+        ...(THINKING_OFF.test(model) ? { reasoning: "none" as const } : {}),
         prompt: `Work in progress:\n${work}\n\nNew message:\n${message}`,
       });
-      return {
-        decision: /\bsteer\b/i.test(result.text) ? "steer" : "queue",
-        usage: usageOf(result.usage),
-      };
+      const usage = usageOf(result.usage);
+      const word = result.finishReason === "stop" ? decisionIn(result.text) : null;
+      if (!word) {
+        // Never the texts: the member wrote one, and the answer can repeat it.
+        warn("agent run: no steer-or-queue decision, the message is queued", {
+          model,
+          stop_reason: result.rawFinishReason ?? result.finishReason,
+          output_tokens: usage.outputTokens,
+          max_output_tokens: maxOutputTokens,
+        });
+      }
+      return { decision: word ?? "queue", usage };
     },
   };
+}
+
+/** The decision that an answer names, or null when it names none. */
+function decisionIn(text: string): SteerDecision | null {
+  if (/\bsteer\b/i.test(text)) return "steer";
+  return /\bqueue\b/i.test(text) ? "queue" : null;
 }
 
 /**
