@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { Input } from "@ratel/design-system/input";
 import { toast } from "@ratel/design-system/toast";
@@ -8,7 +9,13 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { linkRepositoryAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import { BuildBranchLine } from "@/components/console/repositories/BuildBranchLine";
-import { wizardHref, type wizardTrail } from "@/lib/console/sandboxes/create-wizard";
+import {
+  type WizardGoal,
+  wizardHref,
+  type wizardTrail,
+} from "@/lib/console/sandboxes/create-wizard";
+import { foundLine } from "@/lib/console/sandboxes/entry-words";
+import type { TargetRepository } from "@/lib/views/eval-targets/targets";
 import { ChoiceList } from "./ChoiceList";
 import { WizardFrame } from "./WizardFrame";
 
@@ -16,17 +23,19 @@ export type WizardRepository = {
   repositoryId: number;
   fullName: string;
   defaultBranch: string;
-  linked: boolean;
+  /** What Ratel found in it, when the project links it. Null: not linked yet. */
+  found: TargetRepository | null;
 };
 
 /**
- * Step 1: pick the repository that holds the agent. `Find agents` links it first when the project
- * does not link it yet (the link queues the detection), then opens the Agent step. With no GitHub
- * connection (`connectUrl`), the step connects GitHub first, and GitHub comes back to this step.
+ * The side step that adds a repository to the list of the first step. The linked ones come first,
+ * with what Ratel found in them. A repository that is not linked is linked (the link queues the
+ * detection), and then the first step shows that repository. With no GitHub connection (`connectUrl`), the step connects GitHub first, and GitHub comes back to this step.
  */
 export function RepositoryStep(props: {
   projectId: string;
   trail: ReturnType<typeof wizardTrail>;
+  goal: WizardGoal;
   repositories: readonly WizardRepository[];
   selected: number | null;
   /** The App's install page, where the person changes which repositories it reaches. */
@@ -41,7 +50,7 @@ export function RepositoryStep(props: {
       <WizardFrame
         trail={trail}
         title="Connect GitHub"
-        line="Install the GitHub App on the repositories that hold your agents."
+        line="Install the GitHub App on the repositories that hold your agents and MCP servers."
         footer={
           <Button
             variant="primary"
@@ -54,7 +63,7 @@ export function RepositoryStep(props: {
         }
       >
         <p className="rounded-lg border border-line bg-raised px-4 py-3 text-ui text-fg-muted">
-          GitHub brings you back to this step. Then pick the repository of your agent.
+          GitHub brings you back to this step. Then choose a repository.
         </p>
       </WizardFrame>
     );
@@ -65,6 +74,7 @@ export function RepositoryStep(props: {
 function RepositoryChoice({
   projectId,
   trail,
+  goal,
   repositories,
   selected,
   manageUrl,
@@ -72,6 +82,7 @@ function RepositoryChoice({
 }: {
   projectId: string;
   trail: ReturnType<typeof wizardTrail>;
+  goal: WizardGoal;
   repositories: readonly WizardRepository[];
   selected: number | null;
   /** The App's install page, where the person changes which repositories it reaches. */
@@ -87,11 +98,11 @@ function RepositoryChoice({
   );
   const picked = repositories.find((repository) => repository.repositoryId === choice);
 
-  function findAgents() {
+  function open() {
     if (!picked) return;
     // Loading until the next page is on screen.
     startTransition(async () => {
-      if (!picked.linked) {
+      if (!picked.found) {
         // An action that throws (the network, an outage) must not reach the error boundary: a
         // transition shows its error there.
         const result = await linkRepositoryAction(projectId, picked.repositoryId).catch(() => ({
@@ -110,8 +121,9 @@ function RepositoryChoice({
       startTransition(() =>
         router.push(
           wizardHref(projectId, "agent", {
+            goal,
             repo: picked.repositoryId,
-            since: picked.linked ? null : Date.now(),
+            since: picked.found ? null : Date.now(),
           }),
         ),
       );
@@ -121,20 +133,15 @@ function RepositoryChoice({
   return (
     <WizardFrame
       trail={trail}
-      title="Choose a repository"
-      line="Ratel looks for agents on its default branch."
+      title="Add a repository"
+      line="Ratel reads its default branch and looks for agents and MCP servers."
       footer={
         <>
           {manageUrl ? (
             <Button onClick={() => window.location.assign(manageUrl)}>Manage GitHub access</Button>
           ) : null}
-          <Button
-            variant="primary"
-            disabled={!picked || !canWrite}
-            loading={busy}
-            onClick={findAgents}
-          >
-            Find agents
+          <Button variant="primary" disabled={!picked || !canWrite} loading={busy} onClick={open}>
+            {picked?.found ? "Show what Ratel found" : "Link the repository"}
           </Button>
         </>
       }
@@ -156,22 +163,27 @@ function RepositoryChoice({
             value: String(repository.repositoryId),
             icon: <FolderGit2 aria-hidden strokeWidth={1.5} />,
             title: <span translate="no">{repository.fullName}</span>,
-            meta: (
+            meta: repository.found ? (
+              foundText(repository.found)
+            ) : (
               <span className="inline-flex items-center gap-1">
                 <GitBranch aria-hidden className="size-3" />
                 {repository.defaultBranch}
               </span>
             ),
             aside: (
-              <a
-                href={`https://github.com/${repository.fullName}`}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={`Open ${repository.fullName} on GitHub`}
-                className="rounded-md p-1 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-              >
-                <ExternalLink aria-hidden className="size-4" />
-              </a>
+              <>
+                {repository.found ? <Badge tone="neutral">Linked</Badge> : null}
+                <a
+                  href={`https://github.com/${repository.fullName}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Open ${repository.fullName} on GitHub`}
+                  className="rounded-md p-1 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <ExternalLink aria-hidden className="size-4" />
+                </a>
+              </>
             ),
           }))}
         />
@@ -185,4 +197,9 @@ function RepositoryChoice({
       {picked ? <BuildBranchLine branch={picked.defaultBranch} builds={false} /> : null}
     </WizardFrame>
   );
+}
+
+function foundText(found: TargetRepository): string {
+  const nothing = found.agents + found.servers === 0;
+  return nothing && found.reading === "running" ? "Ratel reads the code now" : foundLine(found);
 }

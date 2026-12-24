@@ -5,36 +5,47 @@
  */
 
 export type SandboxEntryWords = {
-  /** The wizard's page title. */
-  wizardTitle: string;
-  /** The line under `Connect a GitHub repository` in the `New sandbox` choice. */
-  githubLine: string;
   /** The button of Settings > Repositories before the first agent. */
   firstAgent: string;
 };
 
 /**
- * The way into a new sandbox (decision sandbox-entry-choice): one
- * `New sandbox` button that opens a choice of two equal options. GitHub is not required.
+ * The way into a new sandbox. With GitHub, `New sandbox` opens the list of what Ratel found, and
+ * `Push your image` is a second action there. GitHub is not required.
  */
 export const NEW_SANDBOX_WORDS = {
   button: "New sandbox",
-  choiceLine: "A sandbox runs the image of your agent. GitHub is not required.",
   pushImage: "Push your image",
-  pushImageLine: "Run ratel push from the folder of your agent.",
-  connectRepository: "Connect a GitHub repository",
-  emptyState: "Push your image with ratel push, or connect a GitHub repository.",
+  emptyState: "New sandbox shows the agents and the MCP servers that Ratel found in your code.",
 } as const;
 
+/** The first step of the wizard: the list of the agents and the MCP servers. */
+export const TARGET_STEP_WORDS = {
+  title: "What do you want to test?",
+  line: "The agents and the MCP servers that Ratel found in your repositories.",
+  addRepository: "Add a repository",
+  existingSandbox: "Use a sandbox you have",
+  states: { ready: "Ready", needs_setup: "Needs setup", cannot_run: "Cannot run" },
+} as const;
+
+/** "17 agents and 1 MCP server", or that Ratel found nothing. */
+export function foundLine({ agents, servers }: { agents: number; servers: number }): string {
+  const parts = [
+    agents > 0 ? plural(agents, "agent") : null,
+    servers > 0 ? plural(servers, "MCP server") : null,
+  ].filter((part) => part !== null);
+  return parts.length > 0 ? parts.join(" and ") : "No agent or MCP server found";
+}
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
 const WITH_BUILDER: SandboxEntryWords = {
-  wizardTitle: "Create simulated agent",
-  githubLine: "Ratel finds your agents and makes a simulated agent or uses your image.",
   firstAgent: "Build your first simulated agent",
 };
 
 const WITHOUT_BUILDER: SandboxEntryWords = {
-  wizardTitle: "Add agent from GitHub",
-  githubLine: "Ratel finds the agents in your code and sets up their sandbox.",
   firstAgent: "Add your first agent",
 };
 
@@ -51,6 +62,21 @@ export const SANDBOX_STEP_WORDS = {
   rotateKey: "Rotate",
   openWorkflow: "Open a pull request with the workflow",
   updateWorkflow: "Update the pull request",
+} as const;
+
+/**
+ * An agent with no `ratel.yaml`: the build of its Dockerfile ends at the smoke check, because the
+ * image does not answer a run. The step says so before the build.
+ */
+export const UNPREPARED_AGENT_WORDS = {
+  title: "Ratel cannot start this agent yet",
+  why: (dockerfile: string | null) =>
+    dockerfile
+      ? `The code has no ratel.yaml for this agent. ${dockerfile} probably starts your app and not the agent, so its build fails when Ratel checks it.`
+      : "The code has no ratel.yaml for this agent, and no Dockerfile.",
+  next: "Give this prompt to your coding agent. It adds the files that start the agent. Push them, then come back here.",
+  prompt: "Prompt for your coding agent",
+  buildAnyway: "Build it anyway",
 } as const;
 
 /**

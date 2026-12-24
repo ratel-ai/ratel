@@ -109,6 +109,25 @@ export async function listPendingSandboxBuilds(
   return entries.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The code agents of a project that have a sandbox: a build made a version that is ready. */
+export async function agentsWithSandbox(
+  projectId: string,
+  db: Db = getDb(),
+): Promise<ReadonlySet<string>> {
+  const rows = await db
+    .selectDistinct({ id: sandboxBuilds.codeAgentId })
+    .from(sandboxBuilds)
+    .innerJoin(sandboxVersions, eq(sandboxVersions.id, sandboxBuilds.sandboxVersionId))
+    .where(
+      and(
+        eq(sandboxBuilds.projectId, projectId),
+        eq(sandboxBuilds.state, "ready"),
+        eq(sandboxVersions.status, "ready"),
+      ),
+    );
+  return new Set(rows.map(({ id }) => id));
+}
+
 async function entryOf(
   projectId: string,
   build: {

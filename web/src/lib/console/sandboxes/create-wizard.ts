@@ -1,22 +1,34 @@
+import type { EvalTarget } from "@/lib/views/eval-targets/targets";
+import { mcpServerHref } from "@/lib/views/evals/paths";
+
 /**
- * The wizard of Sandboxes that adds an agent from GitHub: its steps, their addresses and the choices
- * that the query carries, so a reload and the Back button keep them. Pure, for the tests.
+ * The wizard that starts "New sandbox" and "New eval": its steps, their addresses and the choices
+ * that the query carries, so a reload and the Back button keep them. The first step (`agent`) lists
+ * each agent and each MCP server that Ratel found. A server leaves the wizard for its own page.
+ * `repository` is a side step that adds a repository to the list. Pure, for the tests.
  */
 
-export const WIZARD_STEPS = ["repository", "agent", "sandbox", "build"] as const;
-export type WizardStep = (typeof WIZARD_STEPS)[number];
+export const WIZARD_STEPS = ["agent", "sandbox", "build"] as const;
+export type WizardStep = (typeof WIZARD_STEPS)[number] | "repository";
 
 export const STEP_LABELS: Record<WizardStep, string> = {
   repository: "Repository",
-  agent: "Agent",
+  agent: "Agent or server",
   sandbox: "Sandbox",
   build: "Build",
 };
 
+/** What the person came to make: the words of the first step and its way out follow it. */
+export type WizardGoal = "sandbox" | "eval";
+
 export type SandboxChoice = "simulated" | "image";
 
-/** What the person chose so far. `since`: when `Find agents` started, in ms. */
+/**
+ * What the person chose so far. `repo` on the first step: only the targets of this repository.
+ * `since`: when Ratel started to read that repository, in ms.
+ */
 export type WizardChoices = {
+  goal: WizardGoal;
   repo: number | null;
   agent: string | null;
   path: SandboxChoice | null;
@@ -73,12 +85,24 @@ export function wizardHref(
   choices: Partial<WizardChoices> = {},
 ): string {
   const query = new URLSearchParams();
+  if (choices.goal === "eval") query.set("for", "eval");
   if (choices.repo != null) query.set("repo", String(choices.repo));
   if (choices.agent) query.set("agent", choices.agent);
   if (choices.path) query.set("path", choices.path);
   if (choices.since != null) query.set("since", String(choices.since));
   const text = query.toString();
   return `${wizardRoot(projectId)}/${step}${text ? `?${text}` : ""}`;
+}
+
+/** Where a person goes who chose a target: a server has its own page, an agent the Sandbox step. */
+export function targetHref(
+  projectId: string,
+  target: Pick<EvalTarget, "kind" | "id" | "repositoryId">,
+  goal: WizardGoal,
+): string {
+  return target.kind === "mcp_server"
+    ? mcpServerHref(projectId, target.id)
+    : wizardHref(projectId, "sandbox", { goal, repo: target.repositoryId, agent: target.id });
 }
 
 /** The page of one build: its stages, its status and the notify card. */
@@ -88,7 +112,7 @@ export function buildPageHref(projectId: string, buildId: string): string {
 
 /** The step of a path segment, or null for an unknown one. */
 export function parseStep(segment: string): WizardStep | null {
-  return (WIZARD_STEPS as readonly string[]).includes(segment) ? (segment as WizardStep) : null;
+  return Object.hasOwn(STEP_LABELS, segment) ? (segment as WizardStep) : null;
 }
 
 /** The choices of the query; a malformed value counts as not chosen. */
@@ -102,6 +126,7 @@ export function parseChoices(search: Search): WizardChoices {
   const path = first("path");
   const agent = first("agent");
   return {
+    goal: first("for") === "eval" ? "eval" : "sandbox",
     repo: Number.isSafeInteger(repo) && repo > 0 ? repo : null,
     agent: agent && /^[0-9a-f-]{36}$/i.test(agent) ? agent : null,
     path: path === "simulated" || path === "image" ? path : null,
@@ -110,22 +135,13 @@ export function parseChoices(search: Search): WizardChoices {
 }
 
 /**
- * The step to show: the asked one, or the first earlier step whose choice is missing (a step
- * needs every choice before it). An agent step needs a repository, a sandbox step an agent, a
- * build step a sandbox choice.
+ * The step to show: the asked one, or the first earlier step whose choice is missing. A sandbox
+ * step needs an agent with its repository, and a build step a sandbox choice too.
  */
 export function reachableStep(asked: WizardStep, choices: WizardChoices): WizardStep {
-  const needs: Array<[WizardStep, boolean]> = [
-    ["repository", choices.repo !== null],
-    ["agent", choices.agent !== null],
-    ["sandbox", choices.path !== null],
-  ];
-  const limit = WIZARD_STEPS.indexOf(asked);
-  for (const [step, chosen] of needs) {
-    if (WIZARD_STEPS.indexOf(step) >= limit) break;
-    if (!chosen) return step;
-  }
-  return asked;
+  if (asked === "repository" || asked === "agent") return asked;
+  if (choices.repo === null || choices.agent === null) return "agent";
+  return asked === "build" && choices.path === null ? "sandbox" : asked;
 }
 
 /** The trail: each step with its state; a done step links back with the choices made before it. */
@@ -139,8 +155,10 @@ export function wizardTrail(
   state: "done" | "current" | "todo";
   href: string | null;
 }> {
-  const index = WIZARD_STEPS.indexOf(current);
-  return WIZARD_STEPS.map((step, i) => ({
+  const steps: readonly WizardStep[] =
+    current === "repository" ? ["agent", "repository"] : WIZARD_STEPS;
+  const index = steps.indexOf(current);
+  return steps.map((step, i) => ({
     step,
     label: STEP_LABELS[step],
     state: i < index ? "done" : i === index ? "current" : "todo",
@@ -149,8 +167,6 @@ export function wizardTrail(
 }
 
 function choicesBefore(step: WizardStep, choices: WizardChoices): Partial<WizardChoices> {
-  if (step === "repository") return {};
-  if (step === "agent") return { repo: choices.repo };
-  if (step === "sandbox") return { repo: choices.repo, agent: choices.agent };
-  return { repo: choices.repo, agent: choices.agent, path: choices.path };
+  const { goal, repo, agent } = choices;
+  return step === "agent" || step === "repository" ? { goal } : { goal, repo, agent };
 }

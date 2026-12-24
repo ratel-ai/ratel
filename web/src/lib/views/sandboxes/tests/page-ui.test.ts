@@ -8,7 +8,6 @@ import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
 import { SandboxView } from "@/components/console/sandboxes/SandboxView";
 import { resolveConfig } from "@/config";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
-import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "@/lib/views/sandboxes/framework-adapters";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { sandboxOrganizationIds } from "../gate";
@@ -154,7 +153,6 @@ const listHtml = (over: Partial<SandboxListModel> = {}) =>
       projectName: "Agent",
       ratelUrl: "https://ratel.example",
       now: NOW,
-      words: sandboxEntryWords(false),
     }),
     { pathname: `/project/${PROJECT_ID}/sandboxes` },
   );

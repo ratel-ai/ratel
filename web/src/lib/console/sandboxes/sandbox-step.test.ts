@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { SandboxStep } from "@/components/console/sandboxes/create/SandboxStep";
+import {
+  SandboxStep,
+  type WizardSandboxAgent,
+} from "@/components/console/sandboxes/create/SandboxStep";
 import { renderWithRouter } from "../settings/test-support";
 import { type SandboxChoice, wizardTrail } from "./create-wizard";
 
@@ -18,12 +21,9 @@ function step(
   builderAvailable: boolean,
   path: SandboxChoice | null,
   ciKeySet = false,
-  image: { dockerfilePath: string | null; proposedImageSource?: "ratel_build" | "ci" } = {
-    dockerfilePath: "Dockerfile",
-    proposedImageSource: "ci",
-  },
+  over: Partial<WizardSandboxAgent> = { proposedImageSource: "ci" },
 ): { html: string; text: string } {
-  const choices = { repo: 7, agent: AGENT, path, since: null };
+  const choices = { goal: "sandbox" as const, repo: 7, agent: AGENT, path, since: null };
   const html = renderWithRouter(
     createElement(SandboxStep, {
       projectId: "p1",
@@ -32,9 +32,11 @@ function step(
       agent: {
         id: AGENT,
         name: "support",
-        ...image,
+        dockerfilePath: "Dockerfile",
+        configPath: "ratel.yaml",
         proposedPath: "simulated",
         setupPrompt: null,
+        ...over,
       },
       repository: {
         repositoryId: 7,
@@ -146,4 +148,18 @@ test("Build in your CI keeps the CI block; an agent with no Dockerfile has no im
   const none = step(false, "image", false, { dockerfilePath: null });
   assert.doesNotMatch(none.text, /Build on Ratel|Build in your CI/);
   assert.match(none.text, /Set up your CI/);
+});
+
+test("an agent with no ratel.yaml says before the build that it cannot start, with the next step", () => {
+  const unprepared = { configPath: null, setupPrompt: "Set up the agent in web." };
+  const { text } = step(false, "image", false, unprepared);
+  assert.match(text, /Ratel cannot start this agent yet/);
+  assert.match(text, /no ratel\.yaml/);
+  assert.match(text, /Dockerfile probably starts your app and not the agent/);
+  assert.match(text, /Set up the agent in web\./);
+  assert.match(text, /Build it anyway/);
+  assert.doesNotMatch(text, /Build the image/);
+  // A builder makes the entry itself.
+  assert.doesNotMatch(step(true, "simulated", false, unprepared).text, /cannot start this agent/);
+  assert.doesNotMatch(step(false, "image").text, /cannot start this agent/);
 });

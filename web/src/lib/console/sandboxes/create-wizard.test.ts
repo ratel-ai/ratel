@@ -7,6 +7,7 @@ import {
   parseStep,
   reachableStep,
   sandboxOptions,
+  targetHref,
   wizardHref,
   wizardRoot,
   wizardTrail,
@@ -26,15 +27,17 @@ test("each step is a URL and the choices ride in the query", () => {
 
 test("a reload keeps the choices; malformed values count as not chosen", () => {
   assert.deepEqual(
-    parseChoices({ repo: "7", agent: AGENT, path: "image", since: "1700000000000" }),
+    parseChoices({ for: "eval", repo: "7", agent: AGENT, path: "image", since: "1700000000000" }),
     {
+      goal: "eval",
       repo: 7,
       agent: AGENT,
       path: "image",
       since: 1700000000000,
     },
   );
-  assert.deepEqual(parseChoices({ repo: "-1", agent: "x';drop", path: "vm" }), {
+  assert.deepEqual(parseChoices({ for: "x", repo: "-1", agent: "x';drop", path: "vm" }), {
+    goal: "sandbox",
     repo: null,
     agent: null,
     path: null,
@@ -44,29 +47,58 @@ test("a reload keeps the choices; malformed values count as not chosen", () => {
 
 test("a step without the choices before it goes back to the first missing one", () => {
   const none = parseChoices({});
-  assert.equal(reachableStep("build", none), "repository");
+  assert.equal(reachableStep("build", none), "agent");
+  assert.equal(reachableStep("sandbox", { ...none, agent: AGENT }), "agent");
   assert.equal(reachableStep("sandbox", { ...none, repo: 7 }), "agent");
   assert.equal(reachableStep("build", { ...none, repo: 7, agent: AGENT }), "sandbox");
   assert.equal(
-    reachableStep("build", { repo: 7, agent: AGENT, path: "simulated", since: null }),
+    reachableStep("build", {
+      goal: "sandbox",
+      repo: 7,
+      agent: AGENT,
+      path: "simulated",
+      since: null,
+    }),
     "build",
   );
+  // The list of everything that Ratel found needs no choice, and neither does the side step.
+  assert.equal(reachableStep("agent", none), "agent");
   assert.equal(reachableStep("repository", none), "repository");
 });
 
-test("the trail marks the steps and links back to the done ones", () => {
-  const trail = wizardTrail("p1", "sandbox", { repo: 7, agent: AGENT, path: null, since: null });
+test("the trail marks the steps and links back to the done ones, for the same goal", () => {
+  const choices = parseChoices({ for: "eval", repo: "7", agent: AGENT });
+  const trail = wizardTrail("p1", "sandbox", choices);
   assert.deepEqual(
     trail.map((item) => [item.label, item.state]),
     [
-      ["Repository", "done"],
-      ["Agent", "done"],
+      ["Agent or server", "done"],
       ["Sandbox", "current"],
       ["Build", "todo"],
     ],
   );
-  assert.equal(trail[1]?.href, "/project/p1/sandbox-builds/new/agent?repo=7");
-  assert.equal(trail[2]?.href, null);
+  assert.equal(trail[0]?.href, "/project/p1/sandbox-builds/new/agent?for=eval");
+  assert.equal(trail[1]?.href, null);
+  // Adding a repository is a side step: it leads back to the list.
+  assert.deepEqual(
+    wizardTrail("p1", "repository", choices).map((item) => [item.label, item.state]),
+    [
+      ["Agent or server", "done"],
+      ["Repository", "current"],
+    ],
+  );
+});
+
+test("a chosen server opens its own page, and a chosen agent the Sandbox step", () => {
+  const target = { id: AGENT, repositoryId: 7 };
+  assert.equal(
+    targetHref("p1", { ...target, kind: "mcp_server" }, "eval"),
+    `/project/p1/evals/servers/${AGENT}`,
+  );
+  assert.equal(
+    targetHref("p1", { ...target, kind: "agent" }, "eval"),
+    `/project/p1/sandbox-builds/new/sandbox?for=eval&repo=7&agent=${AGENT}`,
+  );
 });
 
 test("the build page has its own address", () => {

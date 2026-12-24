@@ -26,6 +26,7 @@ export {
 export { BUILDER_UNAVAILABLE_MESSAGE } from "./builder/domain/state";
 export { type SlackNotifyOptions, slackNotifyOptions } from "./builder/notify-options";
 export {
+  agentsWithSandbox,
   listPendingSandboxBuilds,
   type PendingSandboxBuild,
 } from "./builder/pending";
@@ -45,6 +46,7 @@ export {
   codeAgentPatchSchema,
   listCodeAgents,
   listDetectionStatuses,
+  readCodeAgents,
   redetectRepository,
   updateCodeAgent,
 } from "./code-agents/service";
@@ -133,7 +135,7 @@ export {
   type RepositoryCounts,
   repositoryStatusCounts,
 } from "./status/counts";
-export { type DisconnectResult, projectOrganizationId } from "./store";
+export { type DisconnectResult, listRepositoryLinks, projectOrganizationId } from "./store";
 export {
   commitChangeDeps,
   existingInstallationLink,
