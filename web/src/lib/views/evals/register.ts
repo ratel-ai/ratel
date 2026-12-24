@@ -33,10 +33,14 @@ export function createEvalsRegistration(deps: EvalsRegistrationDeps): Registrati
     workerLanes: () => [
       evalRunsLane({
         offForAll: deps.offForAll,
-        listRunning: (limit) => deps.experiments().experiments.listRunning(limit),
-        step: async (experiment, deadline) => {
-          if (!(await deps.enabled(experiment.projectId))) return false;
-          await deps.advance(experiment, deps.experiments(), deadline);
+        listRunning: (limit) => deps.experiments().experiments.listRunningIds(limit),
+        step: async ({ projectId, id }, deadline) => {
+          if (!(await deps.enabled(projectId))) return false;
+          const experiments = deps.experiments();
+          const experiment = await experiments.experiments.get(projectId, id);
+          if (experiment?.state === "running") {
+            await deps.advance(experiment, experiments, deadline);
+          }
           return true;
         },
         onError: logStepFailed,
@@ -84,7 +88,7 @@ export const evalsRegistration: Registration = createEvalsRegistration({
   now: Date.now,
 });
 
-function logStepFailed(experiment: Experiment, error: unknown): void {
+function logStepFailed(experiment: Pick<Experiment, "id" | "projectId">, error: unknown): void {
   logger.error(
     { project_id: experiment.projectId, experiment_id: experiment.id, err: error },
     "eval experiment step failed",
