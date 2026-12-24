@@ -160,6 +160,32 @@ ENV RATEL_COMPOSITION=cloud
 USER ratel
 CMD ["node", "web/server.js"]
 
+# --- evals: Ratel's own MCP server for its evals (scripts/mcp-eval-image/) --
+# One container with its databases and synthetic data, because an eval runs one container with no
+# network. The page of the server in Ratel chooses the stage `evals` by itself. No release
+# publishes it.
+FROM base AS evals-base
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=clickhouse/clickhouse-server:25.8 /usr/bin/clickhouse /usr/bin/clickhouse
+RUN mkdir /data && chown node:node /data
+
+FROM evals-base AS evals-seed
+COPY --from=source /app /app
+WORKDIR /app/web
+USER node
+RUN scripts/mcp-eval-image/seed.sh
+
+FROM evals-base AS evals
+COPY LICENSE NOTICE ./
+COPY --from=build-oss /app/web/.next/standalone ./standalone
+COPY web/scripts/mcp-eval-image web/scripts/mcp-eval-image
+COPY --from=evals-seed --chown=node:node /data /data
+USER node
+ENV PORT=3000
+EXPOSE 3000
+CMD ["/app/web/scripts/mcp-eval-image/serve.sh"]
+
 # One-shot demo data: the source tree with its dev tools, so the runtime targets stay without them.
 FROM source AS demo
 # As in runtime: the licence and the NOTICE at /app.
