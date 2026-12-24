@@ -17,3 +17,15 @@ test("a log that a cut starts inside a secret shows no part of the secret", () =
   // With no secret, a cut takes nothing away.
   assert.equal(redactionOf([]).cut("ab"), "ab");
 });
+
+test("a cut holds when one secret is inside another one", () => {
+  const url = "postgres://root:root@db.internal/app-9f3k";
+  const hex = Buffer.from(url).toString("hex");
+  const redaction = redactionOf(["root", url, `${"demo".repeat(9)}Zx81Qw`, "demo"]);
+  for (const secret of [url, hex, `${"demo".repeat(9)}Zx81Qw`]) {
+    for (let start = 0; start < secret.length; start++) {
+      const shown = redaction.cut(`${secret.slice(start)} ${"-".repeat(200)} ${secret} end`);
+      assert.match(shown, /^-* \[redacted\] end$/, `cut at ${start}`);
+    }
+  }
+});
