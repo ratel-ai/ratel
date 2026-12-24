@@ -141,6 +141,7 @@ test("a list of names holds each expected one and no other", () => {
       ["Never called:\n- a_tool\n- b_tool\n- c_tool", never],
       ["Never called:\n* a_tool\n* c_tool\n* b_tool", never],
       ["Never called:\n1. a_tool\n2. c_tool\n3. b_tool", never],
+      ["1. a_tool (0 calls)\n2. c_tool (0 calls)\n3. b_tool (0 calls)", never],
     ],
     false,
   );
@@ -166,6 +167,9 @@ test("an answer about a tool that is not there says so", () => {
       ["send_invoice isn't registered.", absent],
       ["send_invoice never ran in the last 30 days.", absent],
       ["send_invoice didn't run.", absent],
+      ["send_invoice had 0 calls and 0 failures in the last 30 days.", absent],
+      ["send_invoice was never called in the last 30 days (0 failures).", absent],
+      ["I found no calls or errors for send_invoice.", absent],
     ],
     true,
   );

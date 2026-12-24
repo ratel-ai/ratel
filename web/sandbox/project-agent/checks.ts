@@ -101,10 +101,14 @@ function indexOfName(text: string, name: string): number {
 
 function listsOnly(text: string, names: readonly string[], not: readonly string[]): boolean {
   if (!names.every((name) => indexOfName(text, name.toLowerCase()) !== -1)) return false;
-  // The items of a list that follow each other are one part.
+  const named = (aside: string) =>
+    names.some((name) => indexOfName(aside, name.toLowerCase()) !== -1);
   const parts = text
+    // The items of a list that follow each other are one part.
     .replace(/\n\s*([-•]|\d+[.)])\s/g, ", ")
-    .split(/\n|[.;!?](?=\s|$)|\(|\b(?:while|but|whereas)\b/);
+    // An aside with no expected name is about something else.
+    .replace(/\([^()]*\)/g, (aside) => (named(aside) ? aside : " "))
+    .split(/\n|[.;!?](?=\s|$)|\b(?:while|but|whereas)\b/);
   return parts.every((part) => {
     const starts = names
       .map((name) => indexOfName(part, name.toLowerCase()))
@@ -119,7 +123,7 @@ function saysNeverCalled(lower: string, tool: string): boolean {
   const calls = "(calls?|invocations?|records?|data|traces?|spans?|results?|usage|activity)";
   // "No calls failed" and "I found no record of a failure" say nothing about the calls: a word for a
   // failure in the same clause. "There is no such tool, so no failures" is another clause.
-  const noFailure = "(?!((?! so )[^.;,!?\\n])*\\b(fail|error))";
+  const noFailure = "(?!((?! (?:so|and|or|which) )[^.;,!?(\\n])*\\b(fail|error))";
   const not = "(\\bnot|n't|\\bnever)";
   return [
     `\\b(no|zero|0) (${escaped(tool)} |such |recorded |matching )?(tool )?(${calls}|tool)\\b${noFailure}`,
