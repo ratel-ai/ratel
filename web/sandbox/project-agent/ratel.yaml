@@ -1,37 +1,41 @@
-# The Project Agent (project_agent) on Ratel: one turn of a project agent thread, with every tool
-# and context function simulated. eval.ts is the entry; the Dockerfile holds its environment.
+# The Project Agent (project_agent) on Ratel: one case for each run, on a database with synthetic
+# data. The README has the build, the push and the scorers.
 # Reference: protocol/sandbox/v1 of ratel-sdk.
 #
-# tools: each run sets the mode of each tool. simulated answers from the fakes of eval.ts. The
-# agent's tools reach the app's database, so none of them may run live here.
+# tools: the reads are real, and the tools that write are simulated (writes.ts).
 # secrets: the names only. Set the values on Ratel, in the Secrets of the sandbox.
 name: project-agent
 image:
-  dockerfile: Dockerfile
-  context: .
+  # Built by `pnpm sandbox:project-agent:build` (in web/) from the target `evals-agent` of web/Dockerfile.
+  ref: ratel-project-agent-eval:latest
 run:
   mode: http
   port: 8080
-  timeoutSeconds: 300
+  timeoutSeconds: 600
 input:
   example:
-    message: Which runs failed today, and why?
+    case: question-runs-last-7-days
+    message: How many runs did our agent have in the last 7 days?
 params:
   model:
     type: enum
-    options: [claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5]
+    options: [claude-sonnet-5-5, claude-sonnet-5-6, claude-opus-5-6, claude-haiku-5-5]
     default: claude-sonnet-5-5
-    description: The strong model of the run (the app's default is claude-sonnet-5-5).
+    description: The strong model of the run. Production uses claude-sonnet-5-5.
+  effort:
+    type: enum
+    options: [default, low, medium, high]
+    default: default
+    description: The effort of the strong model. "default" sends none, as production does.
 secrets: [ANTHROPIC_API_KEY]
 tools:
-  search_capabilities: { mode: simulated }
-  invoke_tool: { mode: simulated }
+  search_capabilities: { mode: live }
+  invoke_tool: { mode: live }
+  recall_memory: { mode: live }
   propose_action: { mode: simulated }
   notify_team: { mode: simulated }
   remember: { mode: simulated }
-  recall_memory: { mode: simulated }
   create_requested_routine: { mode: simulated }
   notify_user: { mode: simulated }
-  recall_memory_context: { mode: simulated } # a context function: the memory recall
 network:
   allow: [api.anthropic.com]

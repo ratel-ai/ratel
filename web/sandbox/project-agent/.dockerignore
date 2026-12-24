@@ -1,3 +1,0 @@
-dist/*
-!dist/eval.mjs
-.env*
