@@ -77,7 +77,8 @@ export function chooseImage(
       : draftSettings({ ...draft, ...change }, dockerfiles);
   const follow = (field: "buildContext" | "port") => {
     const value = (settings: typeof old) => String(settings[field].value ?? "");
-    return draft[field] === value(old) ? value(next) : draft[field];
+    // An empty context is the default, so it follows too.
+    return draft[field] === value(old) || draft[field] === "" ? value(next) : draft[field];
   };
   return {
     ...draft,

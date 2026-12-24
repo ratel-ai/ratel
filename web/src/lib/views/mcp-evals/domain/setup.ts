@@ -27,9 +27,9 @@ export function setupOf(server: Server): SetupState {
   });
   if (problem) return at(null);
   if (image.building) return at("build", "running");
-  if (image.error !== null) return at("build", "failed");
+  // Also with an older image that is ready: a run would take that one, and not the new code.
+  if (image.error !== null || image.newest?.status === "failed") return at("build", "failed");
   if (!image.readyVersionId || image.outdated) {
-    if (image.newest?.status === "failed") return at("build", "failed");
     return at(!profileSet || profile.dockerfile === null ? "settings" : "build");
   }
   if (check.state === "running") return at("tools", "running");

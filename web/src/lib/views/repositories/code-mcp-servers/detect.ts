@@ -5,7 +5,7 @@ import { SCAN_LIMITS } from "../code-agents/domain/candidates";
 import { isDockerfile, isIgnored, isSecretPath } from "../code-agents/domain/paths";
 import type { RepositorySnapshot } from "../github/read";
 import { sourceDigester } from "./domain/digest";
-import { type DockerfileFacts, readDockerfile } from "./domain/dockerfile";
+import { type DockerfileFacts, indexFiles, readDockerfile } from "./domain/dockerfile";
 import { findServers, MAX_SERVERS } from "./domain/find-servers";
 import { planServers, type ServerWrite, type StoredServer } from "./domain/merge";
 
@@ -14,6 +14,9 @@ import { planServers, type ServerWrite, type StoredServer } from "./domain/merge
  * every source and each Dockerfile of the repository's tarball one time, with static rules and no
  * model call, and keeps only a digest of each file. It never throws: the agents of the same job are already stored.
  */
+
+/** The most Dockerfiles that one detection reads. */
+const MAX_READ_DOCKERFILES = 200;
 
 export type ServerDetection = {
   /** The entry point of each server found. */
@@ -47,15 +50,18 @@ export async function detectMcpServers(
       .filter((entry) => entry.type === "file")
       .map(({ path, size }) => ({ path, size }));
     const digester = sourceDigester(files);
-    const paths = new Set(files.map(({ path }) => path));
+    const index = indexFiles(files.map(({ path }) => path));
     const isBuild = (path: string) => isDockerfile(path) && !isIgnored(path) && !isSecretPath(path);
     const dockerfiles: DockerfileFacts[] = [];
     await snapshot.readFiles({
       keep: (path) => digester.keep(path) || isBuild(path),
       maxFileBytes: SCAN_LIMITS.fileBytes,
       accept(text, path) {
-        if (isBuild(path)) dockerfiles.push(readDockerfile(path, text, paths));
-        else digester.read(path, text);
+        if (isBuild(path)) {
+          if (dockerfiles.length < MAX_READ_DOCKERFILES) {
+            dockerfiles.push(readDockerfile(path, text, index));
+          }
+        } else digester.read(path, text);
         return false;
       },
     });

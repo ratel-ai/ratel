@@ -151,6 +151,8 @@ export type ServerEvalView = {
     } | null;
     /** The version that a run takes. */
     readyVersionId: string | null;
+    /** The commit of the image that runs take. */
+    ready: { commit: string | null; createdAt: string } | null;
     /** The Dockerfile, the stage or the context changed after the build of that version. */
     outdated: boolean;
   };
@@ -298,6 +300,9 @@ export async function getServer(
           }
         : null,
       readyVersionId: ready?.id ?? null,
+      ready: ready
+        ? { commit: ready.git?.commit ?? null, createdAt: ready.createdAt.toISOString() }
+        : null,
       outdated: ready ? imageOutdated(ready, found) : false,
     },
     check: checkOf(checkRun, found.evals?.checkedAt ?? null),

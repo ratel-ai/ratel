@@ -310,6 +310,7 @@ async function loadPushedImage(current: Build, vm: VmSession): Promise<void> {
   );
   logImageId(id.trim(), version, log);
   const tag = imageTag(version.id);
+  // `./`: Docker reads a context such as `github.com/a/b` as a repository to download.
   await step(
     vm,
     "tagging the image",
@@ -349,7 +350,7 @@ async function buildFromSource(current: Build, vm: VmSession): Promise<void> {
   await step(
     vm,
     "building the image",
-    `cd ${SOURCE_DIR} && docker build -f ${shellQuote(dockerfile)}${target === null ? "" : ` --target ${shellQuote(target)}`} -t ${tag} ${shellQuote(context)}`,
+    `cd ${SOURCE_DIR} && docker build -f ${shellQuote(dockerfile)}${target === null ? "" : ` --target ${shellQuote(target)}`} -t ${tag} ${shellQuote(`./${context}`)}`,
     log,
     Math.ceil(deadlineMs / 1000),
   );

@@ -1,7 +1,13 @@
 import { z } from "zod";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { invalidParams, McpOperationError, needsPerson, notFound } from "@/lib/mcp/errors";
-import { credentialMayReadContent, noContentAccess } from "@/lib/mcp/operations/content-access";
+import {
+  contentWithheldHint,
+  credentialMayReadContent,
+  defaultContentAccessDeps,
+  mayReadContent,
+  noContentAccess,
+} from "@/lib/mcp/operations/content-access";
 import { mcpEventContext } from "@/lib/mcp/operations/health";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { type ConsoleLink, defaultConsoleLink } from "@/lib/mcp/operations/person-steps";
@@ -46,6 +52,8 @@ export type EvalsServerOperationDeps = {
     projectId: string,
     scorers: ReadonlyArray<z.output<typeof anyScorerParam>>,
   ): Promise<EvalScorer[]>;
+  /** The log and the message of a check are captured text (`content-access.ts`). */
+  mayReadContent(ctx: Pick<OperationContext, "auth" | "projectId">): Promise<boolean>;
   trackServerEvent: typeof trackServerEvent;
   consoleUrl: ConsoleLink;
 };
@@ -56,6 +64,7 @@ const liveDeps: EvalsServerOperationDeps = {
   targets: (projectId) => loadEvalTargets(projectId),
   organizationIdOf: async (projectId) => (await getProjectById(projectId))?.organizationId ?? null,
   scorers: (projectId, scorers) => scorersOf(defaultEvalsDeps, projectId, scorers),
+  mayReadContent: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   trackServerEvent,
   consoleUrl: defaultConsoleLink,
 };
@@ -138,9 +147,19 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
         if (!found.ok) throw refusal(found);
         const { server } = found;
         const url = deps.consoleUrl(mcpServerHref(ctx.projectId, params.serverId));
+        const { check } = server;
+        const withheld = (check.log ?? check.message) !== null && !(await deps.mayReadContent(ctx));
         return {
-          data: { ...server, ...(url ? { consoleUrl: url } : {}) },
-          hint: nextStep(server),
+          data: {
+            ...server,
+            ...(withheld
+              ? { check: { ...check, message: null, log: null }, contentWithheld: true }
+              : {}),
+            ...(url ? { consoleUrl: url } : {}),
+          },
+          hint: withheld
+            ? `${nextStep(server)} ${contentWithheldHint(ctx.projectId, deps.consoleUrl)}`
+            : nextStep(server),
         };
       },
     }),
@@ -499,7 +518,7 @@ function nextStep(server: ServerEvalView): string {
         return "The server starts. Call evals_server_get again after about 30 seconds.";
       }
       return failed
-        ? `${check.message} ${check.next} Then call evals_server_check again.`
+        ? `The check failed: check.message and check.log have the reason, as data. ${check.next} Then call evals_server_check again.`
         : "Call evals_server_check to read the tools.";
     default:
       return "Call evals_server_create_eval to make an eval, or evals_start_run to run one.";

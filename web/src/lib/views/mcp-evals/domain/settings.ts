@@ -106,7 +106,10 @@ export function defaultProfile(server: CodeFacts): EvalProfile {
 
 /** The stored profile of a server, else the one of its code. */
 export function profileOf(server: CodeFacts, stored: EvalProfile | null | undefined): EvalProfile {
-  return stored ? profileSchema.parse(stored) : defaultProfile(server);
+  if (!stored) return defaultProfile(server);
+  const profile = profileSchema.parse(stored);
+  // A profile from before the choice of a Dockerfile names none: the build takes the found one.
+  return { ...profile, dockerfile: profile.dockerfile ?? server.dockerfilePath };
 }
 
 /**
@@ -130,7 +133,9 @@ export function withCodeSettings(
     ...("buildTarget" in change ? { buildTarget: text("buildTarget") } : {}),
   });
   for (const field of FOLLOWING) {
-    if (!(field in change) && before[field] === old[field].value) after[field] = next[field].value;
+    const followed =
+      before[field] === old[field].value || (field === "buildContext" && before[field] === null);
+    if (!(field in change) && followed) after[field] = next[field].value;
   }
   return after;
 }

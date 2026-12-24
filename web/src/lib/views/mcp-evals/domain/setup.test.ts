@@ -10,9 +10,10 @@ const READY = {
   error: null,
   newest: null,
   readyVersionId: "v1",
+  ready: { commit: null, createdAt: "" },
   outdated: false,
 };
-const NONE = { ...READY, readyVersionId: null };
+const NONE = { ...READY, readyVersionId: null, ready: null };
 const CHECK = { state: "none", message: null, next: null, log: null, at: null } as const;
 const TOOL = { name: "a", description: "", inputSchema: {}, readOnly: true };
 
@@ -46,6 +47,7 @@ test("a failed step stays the present one, and a changed image setting asks for 
   assert.equal(at({ image: { ...NONE, error: "No source." } }), "build failed");
   const newest = { id: "v", status: "failed", reason: "x", commit: null, createdAt: "" };
   assert.equal(at({ image: { ...NONE, newest } }), "build failed");
+  assert.equal(at({ image: { ...READY, newest } }), "build failed");
   assert.equal(at({ check: { ...CHECK, state: "failed" } }), "tools failed");
   assert.equal(at({ image: { ...READY, outdated: true } }), "build waiting");
 });

@@ -46,6 +46,14 @@ export function ServerView({
   const [creating, setCreating] = useState(false);
   const router = useRouter();
   const { setup } = server;
+  // A failure opens the settings one time, and keeps what a person already typed in them.
+  const failed = setup.state === "failed";
+  const [wasFailed, setWasFailed] = useState(failed);
+  const [settingsOpen, setSettingsOpen] = useState(failed);
+  if (failed !== wasFailed) {
+    setWasFailed(failed);
+    if (failed) setSettingsOpen(true);
+  }
   const busy = setup.state === "running";
   useEffect(() => {
     if (!busy) return;
@@ -118,10 +126,10 @@ export function ServerView({
         ) : null}
         {setup.step === "settings" ? null : (
           <Disclosure
-            key={`${setup.step} ${setup.state}`}
             title="Settings"
             hint={settingsLine(server)}
-            defaultOpen={setup.state === "failed"}
+            open={settingsOpen}
+            onOpenChange={setSettingsOpen}
           >
             {settings(false)}
           </Disclosure>
@@ -243,6 +251,11 @@ function ServerSetup({
       children: (
         <div className="flex flex-col gap-3">
           {body[id]}
+          {canEdit ? null : (
+            <p className="text-xs text-fg-subtle">
+              Your role can only read. Ask a member of the project who can edit to continue.
+            </p>
+          )}
           {change.error && id !== "settings" ? (
             <p role="alert" className="text-xs text-danger">
               {change.error}
@@ -264,7 +277,7 @@ function Blockers({ server }: { server: ServerEvalView }) {
   return (
     <Callout tone="warning" title="The server cannot start yet">
       {unset.length > 0
-        ? `Set a test value for ${unset.join(", ")} under Secrets, or remove it. `
+        ? `An admin sets a test value for ${unset.join(", ")} under Secrets, or removes it. `
         : null}
       {refused.length > 0
         ? `Production uses ${refused.join(", ")}. Take it off the network list, or permit it there.`
@@ -403,8 +416,8 @@ function ServerTools({
 
 /** The image that runs take, and when its tools were read. */
 function imageLine({ image, check, tools }: ServerEvalView, now: string): string {
-  if (!image.newest) return "No image yet.";
-  const { commit, createdAt } = image.newest;
+  if (!image.ready) return "No image yet.";
+  const { commit, createdAt } = image.ready;
   const built = `Image of ${commit ? `commit ${commit.slice(0, 7)}` : "your code"}, ${formatRelativeTime(createdAt, now)}.`;
   return check.at && tools.length > 0
     ? `${built} ${counted(tools.length)} read ${formatRelativeTime(check.at, now)}.`

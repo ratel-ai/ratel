@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { profileSchema } from "./profile";
-import { type CodeFacts, codeSettings, defaultProfile, withCodeSettings } from "./settings";
+import {
+  type CodeFacts,
+  codeSettings,
+  defaultProfile,
+  profileOf,
+  withCodeSettings,
+} from "./settings";
 
 const facts = (over: Partial<CodeFacts> = {}): CodeFacts => ({
   transports: ["http"],
@@ -93,6 +99,15 @@ test("a new Dockerfile or stage brings its own values, and keeps what a person s
     ...own,
     env: { A: "1" },
   });
+});
+
+test("a profile from before the choice of a Dockerfile takes the found one", () => {
+  const old = { transport: "http", port: 8080, path: "/mcp" } as never;
+  const profile = profileOf(facts({ container: null }), old);
+  assert.equal(profile.dockerfile, "web/Dockerfile");
+  // Its empty context is no choice of a person, so a new Dockerfile brings its own.
+  const moved = withCodeSettings(profile, { dockerfile: "tools/Dockerfile" }, facts());
+  assert.equal(moved.buildContext, "tools");
 });
 
 test("a Dockerfile and a stage take the checks of the build context", () => {

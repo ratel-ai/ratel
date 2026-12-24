@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isDockerfile } from "../../code-agents/domain/paths";
-import { type DockerfileFacts, readDockerfile } from "./dockerfile";
+import { type DockerfileFacts, indexFiles, readDockerfile } from "./dockerfile";
 
 const read = (text: string, path = "Dockerfile", files: string[] = [path]): DockerfileFacts =>
-  readDockerfile(path, text, new Set(files));
+  readDockerfile(path, text, indexFiles(files));
 const ports = (text: string) => read(text).stages.map(({ name, port }) => [name, port]);
 
 test("the port of a stage is its ENV PORT, then its EXPOSE, then the one of the stage below", () => {
@@ -71,6 +71,37 @@ test("the context is the nearest folder that has each file that the Dockerfile c
     path: "web",
     certain: true,
   });
+});
+
+test("a wildcard matches in one folder", () => {
+  const files = ["a/Dockerfile", "a/package.json", "a/package-lock.json", "a/src/x/y.ts"];
+  const certain = (copy: string) => read(`FROM a\n${copy}`, "a/Dockerfile", files).context.certain;
+  assert.ok(certain("COPY package*.json ./"));
+  assert.ok(certain("COPY ./src/? ./"));
+  assert.ok(certain("COPY s*c/ ./"));
+  assert.ok(!certain("COPY *.toml ./"));
+  assert.ok(!certain("COPY src/*.py ./"));
+});
+
+test("a hostile Dockerfile takes little time", () => {
+  const name = "a".repeat(200);
+  const files = Array.from({ length: 2_000 }, (_, index) => `${name}${index}`);
+  const index = indexFiles(files);
+  for (const text of [
+    `FROM a\n${`COPY ${"*a".repeat(60)}*b /x\n`.repeat(200)}`,
+    `FROM a\nCOPY ${"/".repeat(80_000)}x /y`,
+    `COPY${" ".repeat(80_000)}\r`,
+    "FROM a AS b\n".repeat(40_000),
+    "a\\\n".repeat(100_000),
+    `FROM a\nENV ${"PORT ".repeat(40_000)}`,
+    `FROM a\nCOPY ${"--x ".repeat(40_000)}`,
+    `FROM a\nRUN ${"<<".repeat(80_000)}`,
+  ]) {
+    const start = performance.now();
+    readDockerfile("d/Dockerfile", text, index);
+    const took = performance.now() - start;
+    assert.ok(took < 1_500, `${text.slice(0, 40)} took ${took} ms`);
+  }
 });
 
 test("a source file with the name is no Dockerfile", () => {
