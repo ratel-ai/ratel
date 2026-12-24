@@ -461,11 +461,11 @@ test("a threshold measured on one model holds for that exact model, and a settin
     await answered(0.85, { DECISION_PROVIDER: "typesafe", TYPESAFE_API_KEY: "k" }),
     false,
   );
-  for (const setting of [
-    { DECISION_MIN_CONFIDENCE: "0.9" },
-    { DECISION_MIN_CONFIDENCE_BY_VENDOR: "levanto=0.9" },
+  for (const [name, value] of [
+    ["DECISION_MIN_CONFIDENCE", "0.9"],
+    ["DECISION_MIN_CONFIDENCE_BY_VENDOR", "levanto=0.9"],
   ]) {
-    assert.equal(await answered(0.85, { ...sage("levanto-sage-2.1"), ...setting }), false);
+    assert.equal(await answered(0.85, { ...sage("levanto-sage-2.1"), [name]: value }), false, name);
   }
 });
 
