@@ -417,10 +417,10 @@ const CASE = (id: string): JudgeCase => ({
   stratum: "disputed",
 });
 
-test("the judge runs on a named vendor, and is strict until the engine is measured", async () => {
+test("the judge runs on a named vendor, and abstains below its threshold", async () => {
   const { seen, fetchImpl } = server(
     answer({ t0: 0.95, t1: 0.05 }),
-    answer({ t0: 0.85, t1: 0.15 }),
+    answer({ t0: 0.75, t1: 0.25 }),
   );
   const judge = judgeFromConfig(cfg(LEVANTO), {
     feature: "match_quality_judge",
@@ -433,9 +433,40 @@ test("the judge runs on a named vendor, and is strict until the engine is measur
   assert.equal(seen.length, 2);
   const byId = new Map(verdicts.map((verdict) => [verdict.id, verdict]));
   assert.equal(byId.get("1")?.entryId, "a");
-  // 0.85 clears the OpenAI engine's 0.8, but not an unmeasured engine's 0.9.
   assert.equal(byId.get("2")?.entryId, "");
-  assert.equal(byId.get("2")?.confidence, 0.85);
+  assert.equal(byId.get("2")?.confidence, 0.75);
+});
+
+test("a threshold measured on one model holds for that exact model, and a setting wins", async () => {
+  const answered = async (confidence: number, env: Record<string, string>) => {
+    const { fetchImpl } = server(answer({ t0: confidence, t1: 1 - confidence }));
+    const judge = judgeFromConfig(cfg(env), {
+      feature: "match_quality_judge",
+      fetchImpl,
+      sleep: noSleep,
+    });
+    const [verdict] = (await judge?.judge([CASE("1")], CORPUS)) ?? [];
+    assert.ok(verdict);
+    return verdict.entryId === "a";
+  };
+  const sage = (model: string) => ({ ...LEVANTO, DECISION_MODEL: model });
+  assert.equal(await answered(0.85, sage("levanto-sage-2.1")), true);
+  assert.equal(await answered(0.75, sage("levanto-sage-2.1")), false);
+  // Another release, or a model nobody measured, is held to 0.9.
+  for (const model of ["levanto-sage-2", "levanto-sage-2.2", "levanto-sage-2.1-mini"]) {
+    assert.equal(await answered(0.85, sage(model)), false, model);
+    assert.equal(await answered(0.95, sage(model)), true, model);
+  }
+  assert.equal(
+    await answered(0.85, { DECISION_PROVIDER: "typesafe", TYPESAFE_API_KEY: "k" }),
+    false,
+  );
+  for (const setting of [
+    { DECISION_MIN_CONFIDENCE: "0.9" },
+    { DECISION_MIN_CONFIDENCE_BY_VENDOR: "levanto=0.9" },
+  ]) {
+    assert.equal(await answered(0.85, { ...sage("levanto-sage-2.1"), ...setting }), false);
+  }
 });
 
 test("the judge's log lines name the vendor that answered, and OpenAI's keep their words", async () => {
@@ -477,10 +508,10 @@ test("DECISION_MIN_CONFIDENCE sets the threshold once the engine is measured", a
 });
 
 test("DECISION_MIN_CONFIDENCE is the configured vendor's only: another organization's vendor keeps its own", async () => {
-  const { fetchImpl } = server(answer({ t0: 0.85, t1: 0.15 }));
-  // The deployment names OpenAI and measured it at 0.8; an organization routed to Sage stays at 0.9.
+  const { fetchImpl } = server(answer({ t0: 0.7, t1: 0.3 }));
+  // The deployment names OpenAI and sets it to 0.6; an organization routed to Sage keeps Sage's own threshold.
   const judge = judgeFromConfig(
-    cfg({ OPENAI_API_KEY: "sk-openai", SAGE_API_KEY: "sage-key", DECISION_MIN_CONFIDENCE: "0.8" }),
+    cfg({ OPENAI_API_KEY: "sk-openai", SAGE_API_KEY: "sage-key", DECISION_MIN_CONFIDENCE: "0.6" }),
     { feature: "match_quality_judge", vendor: "levanto", fetchImpl, sleep: noSleep },
   );
   const [verdict] = (await judge?.judge([CASE("1")], CORPUS)) ?? [];
