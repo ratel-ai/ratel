@@ -354,33 +354,6 @@ for (const [model, base, cached, written, long] of [
   });
 }
 
-// Checked 2026-12-24, OpenAI standard tier and Google paid tier. Each row: 100k in + 100k out, 100k
-// cache reads, 100k cache writes, and 272k and 300k in + 10k out (at and over OpenAI's threshold).
-for (const [model, base, cached, written, atThreshold, over] of [
-  // $5/$30, cache $0.50, write $6.25; long $10/$45.
-  ["gpt-5.6-sol", 3.5, 0.05, 0.625, 1.66, 3.45],
-  ["gpt-5.6", 3.5, 0.05, 0.625, 1.66, 3.45],
-  // $30/$180, no cache discount; long $60/$270.
-  ["gpt-5.5-pro", 21, 3, 3, 9.96, 20.7],
-  // $4/$20, cache $0.20; no long rate.
-  ["gemini-4-argon", 2.4, 0.02, 0.4, 1.288, 1.4],
-] as const) {
-  test(`${model} is priced at its official rates of December 2026`, () => {
-    const input_tokens = 100_000;
-    assert.equal(costFor(model, { input_tokens, output_tokens: 100_000 }, C), base);
-    assert.equal(costFor(model, { input_tokens, cached_tokens: 100_000 }, C), cached);
-    assert.equal(costFor(model, { input_tokens, cache_write_tokens: 100_000 }, C), written);
-    const long = { output_tokens: 10_000 };
-    assert.equal(costFor(model, { ...long, input_tokens: 272_000 }, C), atThreshold);
-    assert.equal(costFor(model, { ...long, input_tokens: 300_000 }, C), over);
-  });
-}
-
-test("gpt-5.5-pro bills cache reads over 272k at the long input rate", () => {
-  const usage = { input_tokens: 300_000, output_tokens: 0, cached_tokens: 300_000 };
-  assert.equal(costFor("gpt-5.5-pro", usage, C), 18);
-});
-
 test("the Codex models double their cache rates over 272k prompt tokens", () => {
   // 300k prompt, 200k cache reads and 50k cache writes, 50k uncached; 10k out.
   const usage = {
@@ -452,6 +425,33 @@ test("a vendor prefix or letter case never prices an unknown model", () => {
   assert.equal(resolvePrice("anthropic/claude-sonnet-4-turbo"), null);
   assert.equal(resolvePrice("vendor/"), null);
   assert.equal(resolvePrice("/"), null);
+});
+
+// Checked 2026-12-24, OpenAI standard tier and Google paid tier. Each row: 100k in + 100k out, 100k
+// cache reads, 100k cache writes, and 272k and 300k in + 10k out (at and over OpenAI's threshold).
+for (const [model, base, cached, written, atThreshold, over] of [
+  // $5/$30, cache $0.50, write $6.25; long $10/$45.
+  ["gpt-5.6-sol", 3.5, 0.05, 0.625, 1.66, 3.45],
+  ["gpt-5.6", 3.5, 0.05, 0.625, 1.66, 3.45],
+  // $30/$180, no cache discount; long $60/$270.
+  ["gpt-5.5-pro", 21, 3, 3, 9.96, 20.7],
+  // $4/$20, cache $0.20; no long rate.
+  ["gemini-4-argon", 2.4, 0.02, 0.4, 1.288, 1.4],
+] as const) {
+  test(`${model} is priced at its official rates of December 2026`, () => {
+    const input_tokens = 100_000;
+    assert.equal(costFor(model, { input_tokens, output_tokens: 100_000 }, C), base);
+    assert.equal(costFor(model, { input_tokens, cached_tokens: 100_000 }, C), cached);
+    assert.equal(costFor(model, { input_tokens, cache_write_tokens: 100_000 }, C), written);
+    const long = { output_tokens: 10_000 };
+    assert.equal(costFor(model, { ...long, input_tokens: 272_000 }, C), atThreshold);
+    assert.equal(costFor(model, { ...long, input_tokens: 300_000 }, C), over);
+  });
+}
+
+test("gpt-5.5-pro bills cache reads over 272k at the long input rate", () => {
+  const usage = { input_tokens: 300_000, output_tokens: 0, cached_tokens: 300_000 };
+  assert.equal(costFor("gpt-5.5-pro", usage, C), 18);
 });
 
 /** A seeded PRNG, so the case mix is the same on each run. */
