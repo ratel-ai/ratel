@@ -72,7 +72,11 @@ export function TargetStep({
   const shown = filterTargets(all, search);
   const finding = useFinding(choices, repository, repositories, all.length);
   const addRepository = (
-    <Link href={wizardHref(projectId, "repository", { goal })} className={buttonVariants()}>
+    <Link
+      href={wizardHref(projectId, "repository", { goal })}
+      // With nothing in the list, this is the way on.
+      className={buttonVariants({ variant: targets.length === 0 ? "primary" : "secondary" })}
+    >
       <FolderGit2 aria-hidden />
       {WORDS.addRepository}
     </Link>
