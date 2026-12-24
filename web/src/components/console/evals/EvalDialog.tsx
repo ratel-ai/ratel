@@ -400,9 +400,10 @@ function initialDraft(
 ): EvalDraft {
   const empty = emptyEvalDraft(dialog, dialog.datasets[0]?.id ?? null);
   if (!edit) {
-    return dialog.sandboxes.some(({ name }) => name === chosen)
-      ? { ...empty, runtime: { kind: "sandbox", sandboxName: chosen ?? "", version: "latest" } }
-      : empty;
+    if (chosen === null) return empty;
+    // A sandbox that is not here any more selects none: another one would be a wrong agent.
+    const sandboxName = dialog.sandboxes.some(({ name }) => name === chosen) ? chosen : "";
+    return { ...empty, runtime: { kind: "sandbox", sandboxName, version: "latest" } };
   }
   const matrixOn = Object.keys(edit.matrix).length > 0;
   return {
