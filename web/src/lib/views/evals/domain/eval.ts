@@ -8,6 +8,7 @@ import {
 } from "@/lib/contracts/check";
 import type { ScorerDefinition } from "@/lib/views/scorers/types";
 import { PREDEFINED_KEYS } from "./predefined-scorers";
+import { type EvalTarget, SANDBOX_TARGET } from "./target";
 
 /**
  * An eval: a name, the task it checks (by id only), and its versions. A version holds the sandbox,
@@ -131,7 +132,13 @@ export const evalContentSchema = z.object({
   trials: z.number().int().min(1).max(MAX_EVAL_TRIALS).default(DEFAULT_EVAL_TRIALS),
   scorers: evalScorersSchema.default([]),
 });
-export type EvalContent = z.infer<typeof evalContentSchema>;
+export type EvalContent = z.infer<typeof evalContentSchema> & {
+  /**
+   * What the eval runs. Absent: a sandbox for a new eval, and the target that it has for an edit.
+   * It is not a field of the schema: no request sets it by itself.
+   */
+  target?: EvalTarget;
+};
 
 export const evalDetailsSchema = z.object({
   name: z.string().trim().min(1, "give the eval a name").max(MAX_EVAL_NAME_CHARS),
@@ -140,7 +147,8 @@ export const evalDetailsSchema = z.object({
 });
 export type EvalDetails = z.infer<typeof evalDetailsSchema>;
 
-export type EvalVersion = Omit<EvalContent, "datasetId"> & {
+export type EvalVersion = Omit<EvalContent, "datasetId" | "target"> & {
+  target: EvalTarget;
   /** Each version has its dataset. */
   datasetId: string;
   id: string;
@@ -240,8 +248,9 @@ function contentOf({
   params,
   trials,
   scorers,
+  target = SANDBOX_TARGET,
 }: StoredContent): StoredContent {
-  return { datasetId, sandboxName, sandboxVersionId, matrix, params, trials, scorers };
+  return { target, datasetId, sandboxName, sandboxVersionId, matrix, params, trials, scorers };
 }
 
 /** JSON with the keys of each object in order: Postgres stores jsonb keys in its own order. */
