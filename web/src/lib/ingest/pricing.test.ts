@@ -461,13 +461,18 @@ const at = (iso: string) => new Date(iso);
 test("a call has the price of its own day, up to the last UTC day of an earlier price", () => {
   const usage = { input_tokens: 100_000, output_tokens: 100_000 };
   for (const [model, day, usd] of [
-    // developers.openai.com/api/docs/changelog: $5/$30, $4/$20 from 2026-08-21 to 2026-11-30.
+    // OpenAI: $5/$30, then $4/$20 from 2026-08-21 to 2026-11-30, then $5/$30 again.
     ["gpt-5.6-sol", "2026-07-09T00:00:00Z", 3.5],
     ["gpt-5.6-sol", "2026-08-20T23:59:59.999Z", 3.5],
     ["gpt-5.6-sol", "2026-08-21T00:00:00Z", 2.4],
     ["gpt-5.6-sol", "2026-11-30T23:59:59.999Z", 2.4],
     ["gpt-5.6-sol", "2026-12-01T00:00:00Z", 3.5],
     ["gpt-5.6", "2026-11-30T12:00:00Z", 2.4],
+    // OpenAI: $2.50/$15 and $1/$6 until the price cut of 2026-07-30.
+    ["gpt-5.6-terra", "2026-07-29T23:59:59.999Z", 1.75],
+    ["gpt-5.6-terra", "2026-07-30T00:00:00Z", 1.4],
+    ["gpt-5.6-luna", "2026-07-29T23:59:59.999Z", 0.7],
+    ["gpt-5.6-luna", "2026-07-30T00:00:00Z", 0.14],
     // ai.google.dev/gemini-api/docs/changelog (2026-12-01) and /pricing.
     ["gemini-4-argon", "2026-11-30T23:59:59.999Z", 1.2],
     ["gemini-4-argon", "2026-12-01T00:00:00Z", 2.4],
@@ -494,6 +499,13 @@ test("an earlier price keeps its own cache and long-context rates", () => {
   };
   assert.equal(costFor("gpt-5.6-sol", usage, C, at("2026-11-30T12:00:00Z")), 1.36);
   assert.equal(costFor("gpt-5.6-sol", usage, C, at("2026-12-01T12:00:00Z")), 1.775);
+  // July: 50k * $5 + 200k * $0.50 + 50k * $6.25 + 10k * $22.50, and at $2, $0.20, $2.50 and $9.
+  assert.equal(costFor("gpt-5.6-terra", usage, C, at("2026-07-20T12:00:00Z")), 0.8875);
+  assert.equal(costFor("gpt-5.6-luna", usage, C, at("2026-07-20T12:00:00Z")), 0.355);
+  // Sonnet 5.5 cut only its cache reads, from $0.20 to $0.10, on 2026-10-07.
+  const read = { input_tokens: 1_000_000, output_tokens: 0, cached_tokens: 1_000_000 };
+  assert.equal(costFor("claude-sonnet-5-5", read, C, at("2026-10-06T23:59:59Z")), 0.2);
+  assert.equal(costFor("claude-sonnet-5-5", read, C, at("2026-10-07T00:00:00Z")), 0.1);
 });
 
 test("a project's own price has no date", () => {

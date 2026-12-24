@@ -32,6 +32,7 @@
 import "./load-env";
 import { parseArgs } from "node:util";
 
+import { checkClickHouseMigrations } from "@/lib/platform/clickhouse/readiness";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type CostChange,
@@ -51,6 +52,9 @@ async function main() {
   const projectId = values.project;
   const scope = projectId ? ` in project ${projectId}` : "";
   const log = { info: (line: string) => console.log(line) };
+
+  // As the app at its start: the reads and writes of the spans refuse a ClickHouse not checked.
+  await checkClickHouseMigrations();
 
   if (!values.reprice) {
     if (values["dry-run"] || values["exclude-organization"].length > 0) {

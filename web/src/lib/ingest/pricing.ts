@@ -35,8 +35,9 @@ export type ModelPrice = {
 
 /**
  * What a built-in price was before: the whole price of a call up to the end of `lastDay`.
- * `lastDay` (YYYY-MM-DD) is a UTC day. The providers name a day and no time zone, and Ratel groups
- * cost by UTC day (`getDailyCostSplit`), so each day of a model has one price.
+ * `lastDay` (YYYY-MM-DD) is a UTC day: Ratel groups cost by UTC day (`getDailyCostSplit`), so each
+ * day of a model has one price. The announcements of these prices name a day and no time zone. If a
+ * provider means Pacific time, the first 8 hours of the next UTC day still had the earlier price.
  */
 export type EarlierPrice = ModelPrice & { lastDay: string };
 
@@ -69,7 +70,16 @@ export const CURRENT_PRICES: PriceBook = Object.freeze({ overrides: Object.freez
 /** Where a resolved price came from: the project's own, or the built-in table. */
 export type ResolvedPrice = { key: string; price: ModelPrice; source: "custom" | "built-in" };
 
-/** The prices of GPT-5.6 Sol before the one of now: the launch price, then the promotion. */
+/**
+ * The prices of GPT-5.6 Sol before the one of now: the launch price, then the promotion.
+ * Sources of the earlier GPT-5.6 prices (checked 2026-12-24):
+ * - the launch prices, long context included: the price page of 2026-07-28,
+ *   https://web.archive.org/web/20260728103058/https://developers.openai.com/api/docs/pricing
+ * - Terra and Luna cut on 2026-07-30, Sol's promotion from 2026-08-21:
+ *   https://developers.openai.com/api/docs/changelog
+ * - the promotion "available until November 30, 2026": OpenAI's price page and Sol's model page,
+ *   until the promotion ended.
+ */
 const GPT_5_6_SOL_EARLIER: readonly EarlierPrice[] = [
   {
     lastDay: "2026-08-20",
@@ -119,7 +129,15 @@ export const MODEL_PRICES: Record<string, BuiltInPrice> = {
   "claude-opus-4-5": { input: 5, output: 25, cachedInput: 0.5, cacheWrite: 6.25 },
   "claude-opus-4-1": { input: 15, output: 75, cachedInput: 1.5, cacheWrite: 18.75 },
   "claude-opus-4": { input: 15, output: 75, cachedInput: 1.5, cacheWrite: 18.75 },
-  "claude-sonnet-5-5": { input: 2, output: 10, cachedInput: 0.1, cacheWrite: 2.5 },
+  // Cache reads cost $0.20 until 2026-10-07:
+  // https://platform.claude.com/docs/en/release-notes/overview (checked 2026-12-24).
+  "claude-sonnet-5-5": {
+    input: 2,
+    output: 10,
+    cachedInput: 0.1,
+    cacheWrite: 2.5,
+    earlier: [{ lastDay: "2026-10-06", input: 2, output: 10, cachedInput: 0.2, cacheWrite: 2.5 }],
+  },
   "claude-sonnet-5": { input: 2, output: 10, cachedInput: 0.2, cacheWrite: 2.5 },
   "claude-sonnet-4-6": { input: 3, output: 15, cachedInput: 0.3, cacheWrite: 3.75 },
   "claude-sonnet-4-5": { input: 3, output: 15, cachedInput: 0.3, cacheWrite: 3.75 },
@@ -190,8 +208,7 @@ export const MODEL_PRICES: Record<string, BuiltInPrice> = {
       cacheWrite: 0.25,
     },
   },
-  // `gpt-5.6` routes to Sol. Its promotional price ran from 2026-08-21 to 2026-11-30:
-  // https://developers.openai.com/api/docs/changelog (checked 2026-12-24).
+  // `gpt-5.6` routes to Sol.
   "gpt-5.6-sol": {
     input: 5,
     output: 30,
@@ -214,6 +231,22 @@ export const MODEL_PRICES: Record<string, BuiltInPrice> = {
     cachedInput: 0.2,
     cacheWrite: 2.5,
     longContext: { threshold: 272_000, input: 4, output: 18, cachedInput: 0.4, cacheWrite: 5 },
+    earlier: [
+      {
+        lastDay: "2026-07-29",
+        input: 2.5,
+        output: 15,
+        cachedInput: 0.25,
+        cacheWrite: 3.125,
+        longContext: {
+          threshold: 272_000,
+          input: 5,
+          output: 22.5,
+          cachedInput: 0.5,
+          cacheWrite: 6.25,
+        },
+      },
+    ],
   },
   "gpt-5.6-luna": {
     input: 0.2,
@@ -227,6 +260,16 @@ export const MODEL_PRICES: Record<string, BuiltInPrice> = {
       cachedInput: 0.04,
       cacheWrite: 0.5,
     },
+    earlier: [
+      {
+        lastDay: "2026-07-29",
+        input: 1,
+        output: 6,
+        cachedInput: 0.1,
+        cacheWrite: 1.25,
+        longContext: { threshold: 272_000, input: 2, output: 9, cachedInput: 0.2, cacheWrite: 2.5 },
+      },
+    ],
   },
   "gpt-5.5": {
     input: 5,
