@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { serversOf } from "../fixtures";
+import { readCode } from "./code";
 import { sourceDigester } from "./digest";
 
 const SDK = 'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";\n';
@@ -34,6 +35,47 @@ test("a regular expression literal hides no server, and a quote in one opens no 
     "const half = `a ${x / 2} b ${y / 2}`;",
   ]) {
     assert.deepEqual(read(`${SDK}${line}\n${SERVER}${TOOL}`), ACME, line);
+  }
+});
+
+test("a regular expression ends at its slash, on its line and within 500 characters", () => {
+  for (const [source, skeleton] of [
+    ["x = /ab/g;", "x = //g;"],
+    ["x = /[/]/;", "x = //;"],
+    ["x = /[[/]/;", "x = //;"],
+    ["x = /]/;", "x = //;"],
+    [String.raw`x = /a\/b/;`, "x = //;"],
+    [String.raw`x = /[\]/]/;`, "x = //;"],
+    [String.raw`x = /\[/;`, "x = //;"],
+    ["x = /[/;", "x = /[/;"],
+    ["x = /[/ + /b/;", "x = /[//b/;"],
+    ["x = /a\n/b/;", "x = /a\n/b/;"],
+    ["x = /[/a\ny = /b/;", "x = /[/a\ny = //;"],
+    ["x = /a\\\nb/;", "x = //;"],
+    ["x = /a", "x = /a"],
+    ["x = /", "x = /"],
+    ["x = /a\\", "x = /a\\"],
+    [`x = /${"-".repeat(499)}/;`, "x = //;"],
+    [`x = /${"-".repeat(500)}/;`, `x = /${"-".repeat(500)}/;`],
+  ]) {
+    assert.equal(readCode("a.ts", source).skeleton, skeleton, source);
+  }
+});
+
+test("slashes that open no regular expression do not read the rest of the line again", () => {
+  const length = 20_000;
+  for (const start of ["", "`${"]) {
+    const text = start + "/[".repeat(length / 2);
+    let reads = 0;
+    const counted = new Proxy(Object(text), {
+      get(target, key) {
+        if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as string;
+    readCode("a.ts", counted);
+    assert.ok(reads < 10 * length, `${start}: ${reads / length} reads of each character`);
   }
 });
 
