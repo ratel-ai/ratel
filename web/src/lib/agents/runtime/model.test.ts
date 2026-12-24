@@ -68,7 +68,12 @@ test("one step over the AI SDK runs the tool the model asked for and reports its
       output: { ok: true, data: [] },
     },
   ]);
-  assert.deepEqual(step.usage, { inputTokens: 120, outputTokens: 30, cachedTokens: 20 });
+  assert.deepEqual(step.usage, {
+    inputTokens: 120,
+    outputTokens: 30,
+    cachedTokens: 20,
+    cacheWriteTokens: 0,
+  });
   assert.deepEqual(
     step.responseMessages.map((m) => m.role),
     ["assistant", "tool"],
