@@ -55,6 +55,7 @@ async function span(
   usage: { input: number | null; output: number | null; cached?: number; written?: number },
   costUsd: string | null = null,
   extraAttributes: Record<string, unknown> = {},
+  startedAt = new Date(),
 ): Promise<string> {
   spanSeq += 1;
   const id = `b0000000-0000-4000-8000-${String(spanSeq).padStart(12, "0")}`;
@@ -72,8 +73,8 @@ async function span(
       name: "chat",
       kind: 1,
       spanClass: "llm_call",
-      startedAt: now,
-      endedAt: now,
+      startedAt,
+      endedAt: startedAt,
       durationMs: 1,
       statusCode: 0,
       model,
@@ -97,11 +98,12 @@ async function event(
   output: number,
   spanId: string | null = null,
   costUsd: string | null = null,
+  occurredAt: Date | null = new Date(),
 ): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
     `insert into events (project_id, occurred_at, model, input_tokens, output_tokens, cost_usd, trace_id, span_id)
-     values ($1, now(), $2, $3, $4, $7, $5, $6) returning id`,
-    [projectId, model, input, output, spanId ? "trace" : null, spanId, costUsd],
+     values ($1, $8, $2, $3, $4, $7, $5, $6) returning id`,
+    [projectId, model, input, output, spanId ? "trace" : null, spanId, costUsd, occurredAt],
   );
   const id = rows[0]!.id;
   await client.query(
@@ -360,6 +362,53 @@ test("re-pricing stored costs restates rows that have a cost at the current pric
     // A second run finds every row at its price and writes nothing.
     const again = await repriceStored(db, { projectId: PROJECT });
     assert.deepEqual([again.spans, again.events], [0, 0]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a re-price keeps the promotional price of a November call and corrects a December one", async () => {
+  const { client, db } = await setup();
+  try {
+    // gpt-5.6-sol: $4 per 1M input through 2026-11-30, $5 from 2026-12-01. 100k in, all stored at $4.
+    const usage = { input: 100_000, output: 0 };
+    const [november, december] = [
+      new Date("2026-11-30T23:59:59Z"),
+      new Date("2026-12-01T00:00:00Z"),
+    ];
+    const SOL = "gpt-5.6-sol";
+    const spanOn = (at: Date, cost: string | null = "0.400000") =>
+      span(client, PROJECT, SOL, usage, cost, {}, at);
+    const eventOn = (at: Date | null) =>
+      event(client, PROJECT, SOL, 100_000, 0, null, "0.400000", at);
+    const spans = [await spanOn(november), await spanOn(december)];
+    const events = [await eventOn(november), await eventOn(december)];
+    // No plausible time of its own: the day it arrived.
+    const clockless = [await spanOn(new Date(0)), await eventOn(null)] as const;
+
+    const result = await repriceStored(db, { projectId: PROJECT });
+    assert.deepEqual([result.spans, result.events], [2, 2]);
+    const spanCosts = () => Promise.all(spans.map((id) => spanCost(client, id)));
+    const both = (cost: string) => [cost, cost];
+    assert.deepEqual(await spanCosts(), ["0.400000", "0.500000"]);
+    assert.deepEqual(await eventCosts(client, events[0]!), both("0.400000"));
+    assert.deepEqual(await eventCosts(client, events[1]!), both("0.500000"));
+    assert.equal(await spanCost(client, clockless[0]), "0.500000");
+    assert.deepEqual(await eventCosts(client, clockless[1]), both("0.500000"));
+
+    // The first cost of an old call has the price of its day too.
+    const unpriced = [await spanOn(november, null), await spanOn(december, null)];
+    await repriceUnpriced(db, { projectId: PROJECT });
+    assert.equal(await spanCost(client, unpriced[0]!), "0.400000");
+    assert.equal(await spanCost(client, unpriced[1]!), "0.500000");
+
+    // A project's own price has no date; its reset gives each call the price of its day again.
+    const version = await saveModelPrice(PROJECT, SOL, { input: 1, output: 1 }, "user_1", db);
+    await repriceProjectModel(PROJECT, SOL, version, db);
+    assert.deepEqual(await spanCosts(), ["0.100000", "0.100000"]);
+    await deleteModelPrice(PROJECT, SOL, db);
+    await repriceProjectModel(PROJECT, SOL, null, db);
+    assert.deepEqual(await spanCosts(), ["0.400000", "0.500000"]);
   } finally {
     await client.close();
   }
