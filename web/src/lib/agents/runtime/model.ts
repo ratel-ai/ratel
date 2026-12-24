@@ -169,7 +169,7 @@ export function aiSdkAgentModel(
 /**
  * The prompt with its cache markers: Claude caches the tools, the system prompt and the messages up
  * to each one. Three of the four that a request may have:
- * - the system prompt, which another run of the project may read;
+ * - the system prompt, which another run with the same memory may read;
  * - the message before the last answer, where the step before this one ended. Claude looks back
  *   only about 20 blocks from a marker, and one step with many tool calls adds more than that;
  * - the last message, for the next step to read.

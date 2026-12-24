@@ -336,7 +336,8 @@ class Run {
 
   /**
    * Why the next model call may not run, or null when it may. The call's worst case (`estimate`,
-   * priced as if the cache held none of it and all of it is written) must fit in what is left of the budget.
+   * priced as if the cache holds none of its input and the call writes all of it) must fit in what
+   * is left of the budget. A call that writes no cache (a triage, a decision) costs less than that.
    */
   private async mayCall(
     model: string,

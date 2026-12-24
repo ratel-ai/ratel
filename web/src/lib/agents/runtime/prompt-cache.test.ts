@@ -257,6 +257,10 @@ for (const provider of PROVIDERS) {
 test("a model that only the budget rates name still has a price", () => {
   const usage = { inputTokens: 1_000_000, outputTokens: 0, cachedTokens: 0 };
   assert.equal(agentCallCostUsd("claude-sonnet-5-5-preview", usage), 2);
+  // The budget rates of this model have no write rate: a write is still 1.25 times the input.
+  const written = { ...usage, cacheWriteTokens: 1_000_000 };
+  assert.equal(agentCallCostUsd("claude-sonnet-5-5-preview", written), 2.5);
+  assert.equal(agentCallCostUsd("claude-sonnet-5-6", written), 2.5);
   assert.equal(agentCallCostUsd("no-such-model", usage), 0);
 });
 
