@@ -70,6 +70,30 @@ test("the row keeps the span's events and links", async () => {
   assert.deepEqual(h.spanRows[0].links, [LINK]);
 });
 
+test("a failed span keeps its status message and exception event", async () => {
+  const exception = {
+    name: "exception",
+    timeUnixMs: 1_700_000_000_050,
+    attributes: {
+      "exception.type": "AI_APICallError",
+      "exception.message": "Service unavailable",
+      "exception.stacktrace": "Error: 503",
+    },
+  };
+  const { h, deps } = harness();
+  await persist(deps, [
+    root({
+      name: "chat gpt-5",
+      statusCode: 2,
+      statusMessage: "Provider returned 503",
+      events: [exception],
+    }),
+  ]);
+  assert.equal(h.spanRows[0].statusCode, 2);
+  assert.equal(h.spanRows[0].statusMessage, "Provider returned 503");
+  assert.deepEqual(h.spanRows[0].events, [exception]);
+});
+
 test("a span with no event and no link stores neither", async () => {
   const { h, deps } = harness();
   await persist(deps, [root({ events: [], links: [] })]);

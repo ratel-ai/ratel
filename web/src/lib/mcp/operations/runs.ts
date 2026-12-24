@@ -62,6 +62,7 @@ import {
   type TraceWindow,
 } from "@/lib/synthesis/traces/queries";
 import { conversationMessages } from "@/lib/synthesis/traces/v2/conversation";
+import { spanErrorDetail } from "@/lib/synthesis/traces/v2/error-detail";
 import { logPresentation, salientAttributes } from "@/lib/synthesis/traces/v2/logs";
 import { buildRunSummary, MAX_SUMMARY_STEPS } from "@/lib/synthesis/traces/v2/run-summary";
 import {
@@ -462,19 +463,25 @@ function spanToolName(span: Pick<OtelSpan, "name" | "spanClass" | "attributes">)
  * What the step inspector shows beside the timeline, minus payloads: the kind
  * of step, its model or tool, cost, the error type when it failed, and the
  * search it ran. Fields that do not apply are omitted rather than sent as null,
- * and the search's text only when the caller may read captured text.
+ * and the error message, stack trace and search text only when the caller may
+ * read captured text.
  */
 export function spanFacts(span: OtelSpan, tracker: TruncationTracker, content: boolean) {
   const failed = span.statusCode === 2;
   const tool = spanToolName(span);
   const cost = toNumber(span.costUsd);
-  const errorType = failed ? stringAttribute(span.attributes, "error.type") : null;
+  const error = failed ? spanErrorDetail(span) : null;
+  const errorType = error?.type ?? null;
+  const errorMessage = content ? (error?.message ?? null) : null;
+  const errorStacktrace = content ? (error?.stacktrace ?? null) : null;
   return {
     step: stepKind(span),
     ...(span.model ? { model: span.model } : {}),
     ...(tool ? { toolName: tool } : {}),
     ...(cost !== null && cost > 0 ? { costUsd: round(cost, 6) } : {}),
     ...(errorType ? { errorType } : {}),
+    ...(errorMessage ? { errorMessage } : {}),
+    ...(errorStacktrace ? { errorStacktrace } : {}),
     ...(content && span.searchQuery
       ? { searchQuery: tracker.text(span.searchQuery, STEP_TITLE_CHARS) }
       : {}),
@@ -678,6 +685,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             ),
             kind: formatSpanKind(span.kind),
             status: formatSpanStatus(span.statusCode),
+            ...(content ? { statusMessage: span.statusMessage ?? null } : {}),
             startedAt: span.startedAt.toISOString(),
             durationMs: round(span.durationMs, 1),
             operationName: span.operationName,

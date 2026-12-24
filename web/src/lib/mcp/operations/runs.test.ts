@@ -189,6 +189,14 @@ interface SpanData {
   attributeCount: number;
   attributes: Text;
 }
+type ErrorSpanData = {
+  status: string;
+  statusMessage: string | null;
+  errorType?: string;
+  errorMessage?: string;
+  errorStacktrace?: string;
+  events?: { name: string; attributes: Text | null }[];
+};
 interface ConversationData {
   messageCount: number;
   contentCaptured: boolean;
@@ -280,6 +288,75 @@ test("get_span surfaces the inspector's facts and previews the tool payloads", a
     "payloads are not listed twice",
   );
   assert.equal(result.truncated, true);
+});
+
+test("get_span returns a failed model span's status message and exception event detail", async () => {
+  const exception = {
+    name: "exception",
+    timeUnixMs: T0 + 5,
+    attributes: {
+      "exception.type": "AI_APICallError",
+      "exception.message": "Service unavailable",
+      "exception.stacktrace": "Error: 503\n    at call",
+    },
+  };
+  const failedModel = span({
+    spanId: "failed-model",
+    spanClass: "llm_call",
+    name: "chat gpt-5",
+    model: "gpt-5",
+    statusCode: 2,
+    statusMessage: "Provider returned 503",
+    events: [exception],
+  });
+  const deps = {
+    getTraceSpansWithTruncation: async () => ({ spans: [root, failedModel], truncated: false }),
+  };
+  const result = ok<ErrorSpanData>(
+    await run("get_span", { traceId: TRACE, spanId: "failed-model" }, deps),
+  );
+  assert.equal(result.data.status, "Error");
+  assert.equal(result.data.statusMessage, "Provider returned 503");
+  assert.equal(result.data.errorType, "AI_APICallError", "error.type falls back to exception.type");
+  assert.equal(result.data.errorMessage, "Provider returned 503");
+  assert.equal(result.data.errorStacktrace, "Error: 503\n    at call");
+  assert.deepEqual(result.data.events, [
+    { name: "exception", at: new Date(T0 + 5).toISOString(), attributes: exception.attributes },
+  ]);
+});
+
+test("get_span returns error.type alone, and no error detail for a failed span with neither", async () => {
+  const onlyType = span({
+    spanId: "only-type",
+    statusCode: 2,
+    attributes: { "error.type": "timeout" },
+  });
+  const detailOnly = span({
+    spanId: "no-detail",
+    statusCode: 2,
+  });
+  const deps = {
+    getTraceSpansWithTruncation: async () => ({
+      spans: [root, onlyType, detailOnly],
+      truncated: false,
+    }),
+  };
+  const typed = ok<ErrorSpanData>(
+    await run("get_span", { traceId: TRACE, spanId: "only-type" }, deps),
+  );
+  assert.equal(typed.data.statusMessage, null);
+  assert.equal(typed.data.errorType, "timeout");
+  assert.equal("errorMessage" in typed.data, false);
+  assert.equal("errorStacktrace" in typed.data, false);
+
+  const blank = ok<ErrorSpanData>(
+    await run("get_span", { traceId: TRACE, spanId: "no-detail" }, deps),
+  );
+  assert.equal(blank.data.status, "Error");
+  assert.equal(blank.data.statusMessage, null);
+  assert.equal("errorType" in blank.data, false);
+  assert.equal("errorMessage" in blank.data, false);
+  assert.equal("errorStacktrace" in blank.data, false);
 });
 
 test("get_span returns the span's stored events and links, and neither key for a span without them", async () => {
@@ -808,6 +885,27 @@ const CONTENT_CASES = [
   { name: "a signed-in member, whatever the opt-in", caller: OAUTH, optIn: false, sees: true },
 ] as const;
 
+const failedModel = span({
+  spanId: "failed-model",
+  at: 3,
+  spanClass: "llm_call",
+  name: "chat gpt-5",
+  model: "gpt-5",
+  statusCode: 2,
+  statusMessage: "Provider secret 4111",
+  events: [
+    {
+      name: "exception",
+      timeUnixMs: T0 + 8,
+      attributes: {
+        "exception.type": "AI_APICallError",
+        "exception.message": "Provider secret message",
+        "exception.stacktrace": "stack secret",
+      },
+    },
+  ],
+});
+
 const searchStep = span({
   spanId: "search1",
   at: 2,
@@ -841,7 +939,7 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
     const deps: Partial<RunsOperationDeps> = {
       contentOptIn: async (projectId) => (asked.push(projectId), optIn),
       getTraceSpansWithTruncation: async () => ({
-        spans: [root, searchStep, modelCall, failedTool],
+        spans: [root, searchStep, modelCall, failedTool, failedModel],
         truncated: false,
       }),
       loadTurnDetail: async () => ({
@@ -866,6 +964,9 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
     const search = ok<{ title: string; searchQuery?: string; experimentAttributes: Text }>(
       await runAs(caller, "get_span", { traceId: TRACE, spanId: "search1" }, deps),
     );
+    const failed = ok<ErrorSpanData & { contentWithheld?: true }>(
+      await runAs(caller, "get_span", { traceId: TRACE, spanId: "failed-model" }, deps),
+    );
     const conversation = ok<
       ConversationData & {
         toolCalls: { name: string; arguments: string | null }[];
@@ -888,6 +989,11 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
         search.data.experimentAttributes["ratel.experiment.query"],
         "refund my order 1234",
       );
+      assert.equal(failed.data.statusMessage, "Provider secret 4111");
+      assert.equal(failed.data.errorType, "AI_APICallError");
+      assert.equal(failed.data.errorMessage, "Provider secret 4111");
+      assert.equal(failed.data.errorStacktrace, "stack secret");
+      assert.equal(failed.data.contentWithheld, undefined);
       assert.deepEqual(
         conversation.data.messages.map((message) => message.text),
         ["Where is order 1234?", "It shipped yesterday."],
@@ -919,6 +1025,11 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
       assert.equal(search.data.searchQuery, undefined);
       assert.equal(search.data.title, "Searched tools");
       assert.deepEqual(search.data.experimentAttributes, { "ratel.experiment.arm": "ratel" });
+      assert.equal(failed.data.statusMessage, undefined);
+      assert.equal(failed.data.errorType, "AI_APICallError", "the error type is a naming fact");
+      assert.equal(failed.data.errorMessage, undefined);
+      assert.equal(failed.data.errorStacktrace, undefined);
+      assert.equal(failed.data.contentWithheld, true);
       assert.equal(conversation.data.messageCount, 2);
       assert.deepEqual(conversation.data.messages, []);
       assert.deepEqual(

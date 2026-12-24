@@ -137,6 +137,21 @@ test("spans: content under every key, span events, the name and the ids are mask
   );
 });
 
+test("spans: the status message is masked with the span's other text", async () => {
+  const failed = span({
+    statusCode: 2,
+    statusMessage: "upstream refused the call for ana@example.com",
+  });
+  const { ingest, reports } = setup();
+
+  await ingest.enabled("p");
+  await ingest.spans("p", [failed]);
+
+  assert.equal(failed.statusMessage, "upstream refused the call for [EMAIL]");
+  assert.equal(failed.attributes[PII_REDACTED_KEY], 1);
+  assert.equal(reports[0]?.found, 1);
+});
+
 test("off: no row, a row that is off, or the switch off leave a batch as it was", async () => {
   const cases: [Partial<PiiIngestDeps>, StoredPiiSettings | null][] = [
     [{}, null],

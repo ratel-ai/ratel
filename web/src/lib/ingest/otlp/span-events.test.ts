@@ -88,6 +88,56 @@ test("the question asked in a wait for a person is content", () => {
   ]);
 });
 
+test("an exception event keeps its type, message and stack trace, and drops its content", () => {
+  const { value } = storedSpanEvents(
+    span({
+      statusCode: 2,
+      events: [
+        {
+          name: "exception",
+          timeUnixMs: 2,
+          attributes: {
+            "exception.type": "AI_APICallError",
+            "exception.message": "provider returned 503",
+            "exception.stacktrace": "Error: 503\n    at call",
+            "gen_ai.input.messages": "secret prompt",
+            "http.url": "https://provider.test/v1?token=x",
+          },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(value, [
+    {
+      name: "exception",
+      timeUnixMs: 2,
+      attributes: {
+        "exception.type": "AI_APICallError",
+        "exception.message": "provider returned 503",
+        "exception.stacktrace": "Error: 503\n    at call",
+      },
+    },
+  ]);
+});
+
+test("exception keys are not kept on another event", () => {
+  const { value } = storedSpanEvents(
+    span({
+      events: [
+        { name: "log", timeUnixMs: 1, attributes: { "exception.type": "Boom" } },
+        {
+          name: "ratel.hook",
+          timeUnixMs: 2,
+          attributes: { "ratel.hook.name": "PreToolUse", "exception.message": "not stored" },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(value, [
+    { name: "ratel.hook", timeUnixMs: 2, attributes: { "ratel.hook.name": "PreToolUse" } },
+  ]);
+});
+
 test("a span with no event stores null", () => {
   assert.deepEqual(storedSpanEvents(span()), { value: null, truncated: false });
 });
