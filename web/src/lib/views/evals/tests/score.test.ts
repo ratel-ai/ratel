@@ -433,6 +433,27 @@ test("a row with no expected answer is not scored: a gating scorer makes the tri
   assert.equal(scoreTrial(trial(), [NO_REFUND, advisory], new Map(), null).result, "pass");
 });
 
+test("the reason of long values shows the place where they differ", () => {
+  const long = (end: string) => ({ list: Array.from({ length: 200 }, (_, n) => n), z: end });
+  const pairs: [unknown, string][] = [
+    [`${"x".repeat(1_000)}got`, `${"x".repeat(1_000)}want`],
+    [long("got"), JSON.stringify(long("want"))],
+  ];
+  for (const [output, expected] of pairs) {
+    const [result] = scoreTrial(trial({ output }), [EXACT], new Map(), expected).scorers;
+    assert.equal(result?.status, "fail");
+    assert.match(result?.reason ?? "", /expected answer is .*want.*The value of output is .*got/);
+    assert.ok((result?.reason.length ?? 0) < 800);
+  }
+});
+
+test("JSON that is nested too deep to compare is not scored, and the scoring does not throw", () => {
+  const deep = "[".repeat(50_000) + "]".repeat(50_000);
+  const score = scoreTrial(trial({ output: deep }), [EXACT], new Map(), "[1]");
+  assert.equal(score.scorers[0]?.status, "not_scored");
+  assert.match(score.invalidReason ?? "", /nested too deep/);
+});
+
 test("only the output compares with the expected answer, and the check has no value of its own", () => {
   const parse = (config: object) =>
     evalScorerSchema.safeParse({ ...EXACT, definition: { kind: "check", config } }).success;

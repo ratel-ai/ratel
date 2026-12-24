@@ -280,7 +280,7 @@ const scorerParam = z.discriminatedUnion("kind", [
     op: z
       .enum(TRIAL_CHECK_OPERATORS)
       .describe(
-        "equals_expected compares the output, or one field of it, with the expected answer of the row. It takes no value, and no model runs.",
+        "equals_expected compares the output, or one field of it, with the expected answer of the row. It takes no value, and no model runs. A row with no expected answer is not scored, and a gating scorer then makes the trial invalid: give each row its expectedOutput.",
       ),
     value: z.union([z.string(), z.number(), z.boolean()]).optional(),
   }),

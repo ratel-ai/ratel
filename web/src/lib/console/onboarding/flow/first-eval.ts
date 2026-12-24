@@ -1,4 +1,5 @@
 import { MAX_EVAL_NAME_CHARS } from "@/lib/views/evals/domain/eval";
+import type { PredefinedKey } from "@/lib/views/evals/domain/predefined-scorers";
 import {
   checkEvalDraft,
   type FormContext,
@@ -8,6 +9,9 @@ import {
 
 /** How many recent traces the first eval runs on, unless the person types another number. */
 export const FIRST_EVAL_TRACES = 20;
+
+/** The first eval runs on traces, and a row from a trace has no expected answer to compare with. */
+const NEEDS_EXPECTED: PredefinedKey = "output_equals_expected";
 
 export type FirstEvalSetup =
   | { kind: "no_sandbox" }
@@ -21,7 +25,11 @@ export type FirstEvalSetup =
 export function firstEvalSetup(ctx: FormContext): FirstEvalSetup {
   if (ctx.sandboxes.length === 0) return { kind: "no_sandbox" };
   const runnable = ctx.library.filter(
-    (entry) => entry.source !== "eval" && entry.usable && entry.settings.length === 0,
+    (entry) =>
+      entry.source !== "eval" &&
+      entry.usable &&
+      entry.settings.length === 0 &&
+      !(entry.source === "predefined" && entry.id === NEEDS_EXPECTED),
   );
   const scorers = [
     ...runnable.filter(({ source }) => source === "project"),

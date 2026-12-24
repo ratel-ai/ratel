@@ -83,7 +83,7 @@ export const PREDEFINED_SCORERS = [
     key: "output_equals_expected",
     name: "Output equals the expected answer",
     description:
-      "The output is the expected answer of the row. Numbers compare as numbers, JSON as JSON. No model runs.",
+      "The output is the expected answer of the row. Numbers compare as numbers, JSON as JSON. No model runs. A row with no expected answer is not scored.",
     kind: "check",
     settings: [],
     build: () => check(OUTPUT_PATH, EQUALS_EXPECTED),
@@ -92,7 +92,7 @@ export const PREDEFINED_SCORERS = [
     key: "output_field_equals_expected",
     name: "Output field equals the expected answer",
     description:
-      "The output is JSON, and this field is the expected answer of the row. No model runs.",
+      "The output is JSON, and this field is the expected answer of the row. No model runs. A row with no expected answer is not scored.",
     kind: "check",
     settings: [FIELD],
     build: ({ field }) => check(`${OUTPUT_PREFIX}${field}`, EQUALS_EXPECTED),

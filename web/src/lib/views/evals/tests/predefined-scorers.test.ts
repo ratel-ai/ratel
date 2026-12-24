@@ -62,7 +62,8 @@ const EXPECTED: [string, unknown, string, "pass" | "fail"][] = [
   ["numbers compare as numbers", 200, "200.0", "pass"],
   ["another number", 201, "200", "fail"],
   ["a boolean", true, "true", "pass"],
-  ["no output", null, "null", "fail"],
+  ["a large id that differs in its last digit", "9007199254740993", "9007199254740992", "fail"],
+  ["the same large id", "9007199254740993", "9007199254740993", "pass"],
   ["an object with its keys in another order", { a: 1, b: [2] }, '{ "b": [2], "a": 1 }', "pass"],
   ["an object as JSON text", '{"a":1,"b":2}', '{"b":2,"a":1}', "pass"],
   ["an object with one more key", { a: 1, b: 2 }, '{"a":1}', "fail"],
@@ -81,6 +82,16 @@ for (const [name, output, expected, status] of EXPECTED) {
     );
   });
 }
+
+test("null is an answer of a field, and no output is not", () => {
+  const field = { field: "order" };
+  const trial = { ...TRIAL, output: { order: null } };
+  assert.equal(checkOn("output_field_equals_expected", field, trial, "null"), "pass");
+  assert.equal(checkOn("output_field_equals_expected", field, trial, "A200"), "fail");
+  const none = { ...TRIAL, output: null };
+  assert.equal(checkOn("output_equals_expected", {}, none, "null"), "fail");
+  assert.equal(checkOn("output_field_equals_expected", field, none, "null"), "fail");
+});
 
 test("Output field equals the expected answer: a field that is not there is a fail", () => {
   assert.equal(

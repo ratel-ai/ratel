@@ -126,16 +126,39 @@ function checkExpected(
   if (!expectedOutput?.trim()) {
     return { status: "not_scored", reason: "The row has no expected answer." };
   }
-  const expectedJson = jsonContainer(expectedOutput);
-  const actualJson = jsonContainer(actual);
-  const same =
-    expectedJson && actualJson
-      ? canonical(expectedJson) === canonical(actualJson)
-      : actual !== undefined && actual !== null && sameValue(actual, expectedOutput);
-  return {
-    status: same ? "pass" : "fail",
-    reason: `The expected answer is ${shown(expectedJson ?? expectedOutput)}. The value of ${path} is ${shown(actualJson ?? actual)}.`,
-  };
+  try {
+    const expectedJson = jsonContainer(expectedOutput);
+    const actualJson = jsonContainer(actual);
+    const same =
+      expectedJson && actualJson
+        ? canonical(expectedJson) === canonical(actualJson)
+        : equalsText(path, actual, expectedOutput);
+    const [left, right] = shownPair(expectedJson ?? expectedOutput, actualJson ?? actual);
+    return {
+      status: same ? "pass" : "fail",
+      reason: `The expected answer is ${left}. The value of ${path} is ${right}.`,
+    };
+  } catch (error) {
+    // The agent writes the output: its depth must not stop the scoring of the run.
+    if (!(error instanceof RangeError)) throw error;
+    return { status: "not_scored", reason: "The JSON is nested too deep to compare." };
+  }
+}
+
+function equalsText(path: string, actual: unknown, expected: string): boolean {
+  if (actual === undefined) return false;
+  // A field can have the answer null. An output that is null is no answer.
+  if (actual === null) return path !== OUTPUT_PATH && expected.trim() === "null";
+  // A number loses the last digits of a large integer, such as an id.
+  const left = largeInteger(actual);
+  const right = largeInteger(expected);
+  return left !== null && right !== null ? left === right : sameValue(actual, expected);
+}
+
+/** The value as an exact integer when a number cannot hold it. Null for any other value. */
+function largeInteger(value: unknown): bigint | null {
+  const text = String(value).trim();
+  return /^-?\d+$/.test(text) && !Number.isSafeInteger(Number(text)) ? BigInt(text) : null;
 }
 
 /** The JSON object or list that the value is, or that its text holds. Null for any other value. */
@@ -261,6 +284,24 @@ function shown(value: unknown): string {
   if (value === undefined) return "not there";
   const text = JSON.stringify(value) ?? "not there";
   return text.length > SHOWN_CHARS ? `${text.slice(0, SHOWN_CHARS)}…` : text;
+}
+
+/** Two values as text. Of long values, the part around the first place where they differ. */
+function shownPair(left: unknown, right: unknown): [string, string] {
+  const texts = [left, right].map((value) =>
+    value === undefined ? "not there" : canonical(value),
+  );
+  const [a = "", b = ""] = texts;
+  if (a === b || Math.max(a.length, b.length) <= SHOWN_CHARS) return [cut(a, 0), cut(b, 0)];
+  let at = 0;
+  while (a[at] === b[at]) at += 1;
+  const start = Math.max(0, at - SHOWN_CHARS / 3);
+  return [cut(a, start), cut(b, start)];
+}
+
+function cut(text: string, start: number): string {
+  const end = start + SHOWN_CHARS;
+  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${text.length > end ? "…" : ""}`;
 }
 
 function canonical(value: unknown): string {
