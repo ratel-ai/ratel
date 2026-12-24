@@ -113,7 +113,7 @@ test("an agent goes from the profile to an eval, and each answer says the next s
     assert.ok(read.ok);
     return read.hint ?? "";
   };
-  assert.match(await next(), /evals_server_build/);
+  assert.match(await next(), /guess: .*port, path\. Correct them.*evals_server_build/);
   assert.ok((await call("evals_server_build", {}, KEY_AUTH)).ok);
   assert.match(await next(), /image is building/);
   await addVersion(db, serverId);

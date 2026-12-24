@@ -18,6 +18,12 @@ const MAX_ENV = 100;
 const MAX_ENV_VALUE = 4_000;
 export const DEFAULT_SERVER_PORT = 8080;
 
+/** A path of the repository, from its root. It never leaves it. */
+const repositoryPath = z
+  .string()
+  .trim()
+  .regex(/^(?!\/)(?!.*(^|\/)\.\.(\/|$))[^\0\r\n]{1,500}$/, "Give a path inside the repository.");
+
 /** One host name: no scheme, no port, no wildcard and no IP address. */
 export const hostSchema = z
   .string()
@@ -30,16 +36,24 @@ export const hostSchema = z
 export const profileSchema = z
   .object({
     transport: z.enum(["http", "stdio"]),
+    /** The Dockerfile, from the root of the repository. Null: the one nearest to the server. */
+    dockerfile: repositoryPath
+      .refine((path) => !path.split("/").some((part) => part.startsWith("-")), {
+        message: "A part of the path must not start with -.",
+      })
+      .nullable()
+      .default(null),
+    /** The stage to build (`docker build --target`). Null: the last one. */
+    buildTarget: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/, "Give the name of one stage of the Dockerfile.")
+      .nullable()
+      .default(null),
     /**
      * The build context of the Dockerfile, from the root of the repository. Null: the folder of the
      * Dockerfile. A monorepo often needs `.`.
      */
-    buildContext: z
-      .string()
-      .trim()
-      .regex(/^(?!\/)(?!.*(^|\/)\.\.(\/|$))[^\0\r\n]{1,500}$/, "Give a path inside the repository.")
-      .nullable()
-      .default(null),
+    buildContext: repositoryPath.nullable().default(null),
     /** The port of the server in its container, as `$PORT` too. */
     port: z.number().int().min(1).max(65535).default(DEFAULT_SERVER_PORT),
     /** The path of the Streamable HTTP endpoint. */
@@ -95,16 +109,9 @@ export const profileSchema = z
   );
 export type EvalProfile = z.output<typeof profileSchema>;
 
-/** The profile of a server that nobody has set, from what its code shows. */
-export function defaultProfile(server: Pick<CodeMcpServerRow, "transports">): EvalProfile {
-  const stdioOnly =
-    server.transports.length > 0 && server.transports.every((one) => one === "stdio");
-  return profileSchema.parse({ transport: stdioOnly ? "stdio" : "http" });
-}
-
 /** Why evals of this server cannot start, with the next step, or null. */
 export function serverProblem(
-  server: Pick<CodeMcpServerRow, "dockerfilePath" | "status" | "transports">,
+  server: Pick<CodeMcpServerRow, "dockerfilePath" | "container" | "status" | "transports">,
 ): { reason: "no_dockerfile" | "missing" | "transport"; message: string; next: string } | null {
   if (server.status === "missing") {
     return {
@@ -113,7 +120,8 @@ export function serverProblem(
       next: "Read the repository again, then try again.",
     };
   }
-  if (!server.dockerfilePath) {
+  // A person can choose a Dockerfile that is not near the server.
+  if (!server.dockerfilePath && !server.container?.dockerfiles.length) {
     return {
       reason: "no_dockerfile",
       message:

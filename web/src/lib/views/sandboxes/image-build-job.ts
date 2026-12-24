@@ -8,7 +8,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { shellQuote } from "./container-run";
 import { secretNamesOf } from "./domain/config";
 import type { SmokeResult } from "./domain/contract";
-import { GATEWAY_BASE, GATEWAY_IMAGE, isServerName } from "./domain/server-image";
+import { buildTargetOf, GATEWAY_BASE, GATEWAY_IMAGE, isServerName } from "./domain/server-image";
 import { snapshotName } from "./domain/snapshot-name";
 import { bundleKey, type SandboxVersion } from "./domain/version";
 import type { BuildOutcome, BuildStore } from "./ports/build-store";
@@ -330,6 +330,7 @@ async function buildFromSource(current: Build, vm: VmSession): Promise<void> {
   const dockerfile =
     image && "dockerfile" in image ? (image.dockerfile ?? "Dockerfile") : "Dockerfile";
   const context = image && "context" in image ? (image.context ?? ".") : ".";
+  const target = buildTargetOf(version.config);
   log("> writing the source\n");
   const body = await deps.bundles.open(bundleKey(version));
   if (!body) throw new BuildFailed("The source tarball is not there. Build again.");
@@ -348,7 +349,7 @@ async function buildFromSource(current: Build, vm: VmSession): Promise<void> {
   await step(
     vm,
     "building the image",
-    `cd ${SOURCE_DIR} && docker build -f ${shellQuote(dockerfile)} -t ${tag} ${shellQuote(context)}`,
+    `cd ${SOURCE_DIR} && docker build -f ${shellQuote(dockerfile)}${target === null ? "" : ` --target ${shellQuote(target)}`} -t ${tag} ${shellQuote(context)}`,
     log,
     Math.ceil(deadlineMs / 1000),
   );

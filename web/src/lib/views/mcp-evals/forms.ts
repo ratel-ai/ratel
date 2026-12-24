@@ -1,4 +1,6 @@
+import type { DockerfileFacts } from "../repositories/code-mcp-servers/domain/dockerfile";
 import type { EvalProfile } from "./domain/profile";
+import { type CodeFacts, type CodeSettings, codeSettings } from "./domain/settings";
 import type { TraceCase } from "./trace-cases";
 
 /**
@@ -7,6 +9,9 @@ import type { TraceCase } from "./trace-cases";
  */
 export type ProfileDraft = {
   transport: EvalProfile["transport"];
+  dockerfile: string;
+  /** Empty: the last stage. */
+  buildTarget: string;
   port: string;
   path: string;
   /** One argument on each line. Empty: the command of the image. */
@@ -32,6 +37,8 @@ type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 export function profileDraftOf(profile: EvalProfile): ProfileDraft {
   return {
     transport: profile.transport,
+    dockerfile: profile.dockerfile ?? "",
+    buildTarget: profile.buildTarget ?? "",
     port: String(profile.port),
     path: profile.path,
     command: (profile.command ?? []).join("\n"),
@@ -43,6 +50,47 @@ export function profileDraftOf(profile: EvalProfile): ProfileDraft {
     tokenSecret: profile.tokenSecret ?? "",
     disposableData: profile.disposableData,
   };
+}
+
+/** What the code shows for the Dockerfile and the stage on the form. The path needs the server. */
+export function draftSettings(
+  draft: Pick<ProfileDraft, "dockerfile" | "buildTarget">,
+  dockerfiles: readonly DockerfileFacts[],
+): Omit<CodeSettings, "path"> {
+  const { path: _, ...settings } = codeSettings(factsOf(dockerfiles), {
+    dockerfile: draft.dockerfile || null,
+    buildTarget: draft.buildTarget || null,
+  });
+  return settings;
+}
+
+/** The form after a person chose a Dockerfile or a stage: what followed the old one follows the new. */
+export function chooseImage(
+  draft: ProfileDraft,
+  change: { dockerfile: string } | { buildTarget: string },
+  dockerfiles: readonly DockerfileFacts[],
+): ProfileDraft {
+  const old = draftSettings(draft, dockerfiles);
+  const next =
+    "dockerfile" in change
+      ? codeSettings(factsOf(dockerfiles), change)
+      : draftSettings({ ...draft, ...change }, dockerfiles);
+  const follow = (field: "buildContext" | "port") => {
+    const value = (settings: typeof old) => String(settings[field].value ?? "");
+    return draft[field] === value(old) ? value(next) : draft[field];
+  };
+  return {
+    ...draft,
+    buildTarget: next.buildTarget.value ?? "",
+    ...change,
+    buildContext: follow("buildContext"),
+    port: follow("port"),
+  };
+}
+
+function factsOf(dockerfiles: readonly DockerfileFacts[]): CodeFacts {
+  const container = { dockerfiles: [...dockerfiles], endpoint: null };
+  return { transports: [], dockerfilePath: null, container };
 }
 
 /** The fields of the profile that the form has. The hosts and the secret names have their own. */
@@ -60,6 +108,8 @@ export function profileOfDraft(
     ok: true,
     value: {
       transport: draft.transport,
+      dockerfile: draft.dockerfile || null,
+      buildTarget: draft.buildTarget || null,
       port: Number(draft.port),
       path: draft.path.trim(),
       command: command.length === 0 ? null : command,

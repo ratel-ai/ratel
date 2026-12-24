@@ -11,6 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { projects } from "@/lib/platform/projects/schema";
+import type { ServerContainerFacts } from "./domain/container";
 import type { ServerFramework, Transport } from "./domain/frameworks";
 import type { ServerLinkReason, ServerLinkSource, ServerUnlinked } from "./domain/score";
 
@@ -47,6 +48,8 @@ export const codeMcpServers = pgTable(
     /** It also takes tools whose names its own files do not show. */
     dynamicTools: boolean("dynamic_tools").notNull().default(false),
     dockerfilePath: text("dockerfile_path"),
+    /** The Dockerfiles with their stages, and the path of its endpoint. Null: found before Ratel read them. */
+    container: jsonb("container").$type<ServerContainerFacts>(),
     /** `detected` or `missing`. */
     status: text("status").$type<"detected" | "missing">().notNull(),
     /** Why the last scoring left it unlinked; null with a link, or before the first scoring. */
