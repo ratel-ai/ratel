@@ -31,6 +31,7 @@ export type FileIndex = {
 const MAX_CHARS = 200_000;
 const MAX_STAGES = 50;
 const MAX_SOURCES = 200;
+const MAX_SOURCE_CHARS = 1_000;
 const MAX_DEPTH = 30;
 const MAX_CHILDREN = 2_000;
 const MAX_STEPS = 20_000_000;
@@ -128,6 +129,7 @@ function sourcesOf(rest: string): string[] {
 
 /** Whether the context has the source. The names after the first one with a wildcard are not read. */
 function has({ budget, paths, children }: FileIndex, context: string, source: string): boolean {
+  if (source.length > MAX_SOURCE_CHARS) return false;
   const names = source.split("/");
   const wild = names.findIndex((name) => /[*?]/.test(name));
   if (wild === -1) return paths.has(under(context, source));
@@ -159,7 +161,7 @@ function matches(pattern: string, name: string, budget: FileIndex["budget"]): bo
       index = ++from;
     } else return false;
   }
-  while (pattern[at] === "*") at++;
+  while (pattern[at] === "*" && budget.steps-- > 0) at++;
   return at === pattern.length;
 }
 

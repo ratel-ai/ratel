@@ -74,7 +74,7 @@ export async function withServer<T>(
   work: (server: RunningServer) => Promise<T>,
 ): Promise<{ result: T; logs: string; cleaned: boolean }> {
   if (!UUID.test(input.runId)) throw new Error("the run id is not a UUID");
-  const names = namesOf(input.runId);
+  const names = namesOf(input.runId, input.profile.transport === "stdio");
   const redaction = redactionOf(Object.values(input.secrets));
   try {
     const server = await start(vm, input, names, redaction);
@@ -90,8 +90,9 @@ export async function withServer<T>(
 
 type Names = ReturnType<typeof namesOf>;
 
-function namesOf(runId: string) {
+function namesOf(runId: string, stdio: boolean) {
   return {
+    stdio,
     server: `mcp-server-${runId}`,
     gateway: `mcp-gateway-${runId}`,
     network: `mcp-net-${runId}`,
@@ -213,11 +214,11 @@ async function seed(vm: VmSession, command: string, names: Names, redaction: Red
   );
 }
 
-/** The end of the logs: the stderr of the server, and each decision of the gateway. Redacted. */
+/** The end of the logs: the output of the server (the stderr of a stdio server), and each decision of the gateway. Redacted. */
 async function logsOf(vm: VmSession, names: Names, redaction: Redaction): Promise<string> {
   const read = await vm.exec({
     // The stdout of a stdio server is its messages, not its logs.
-    command: `docker logs ${names.server} 2>&1 >/dev/null | tail -c ${LOG_BYTES}; echo; docker logs ${names.gateway} 2>&1 | tail -c 8192`,
+    command: `docker logs ${names.server} 2>&1${names.stdio ? " >/dev/null" : ""} | tail -c ${LOG_BYTES}; echo; docker logs ${names.gateway} 2>&1 | tail -c 8192`,
     timeoutS: SLACK_S,
   });
   return redaction.text(tailOf(read.stdout.trim()));

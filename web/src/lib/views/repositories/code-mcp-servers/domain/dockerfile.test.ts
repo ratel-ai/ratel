@@ -104,6 +104,20 @@ test("a hostile Dockerfile takes little time", () => {
   }
 });
 
+test("a long source takes little time in each of many Dockerfiles", () => {
+  const index = indexFiles(
+    Array.from({ length: 1_990 }, (_, at) => String.fromCodePoint(1_000 + at)),
+  );
+  const wide = `FROM a\nCOPY ?${"*".repeat(180_000)}x /x`;
+  const many = `FROM a\n${`COPY ?${"*".repeat(900)}x /x\n`.repeat(200)}`;
+  const deep = `FROM a\nCOPY ${"a/".repeat(90_000)}x /x`;
+  const start = performance.now();
+  for (let file = 0; file < 200; file++) {
+    readDockerfile(`${file}/Dockerfile`, [wide, many, deep][file % 3] ?? "", index);
+  }
+  assert.ok(performance.now() - start < 4_000, `${performance.now() - start} ms`);
+});
+
 test("the wildcards of all Dockerfiles share one budget", () => {
   const name = "a".repeat(200);
   const index = indexFiles([
