@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.22.0](https://github.com/ratel-ai/ratel/compare/v0.21.0...v0.22.0) (2026-12-24)
+
+
+### Features
+
+* **mcp-evals:** agent tasks on an MCP server ([#910](https://github.com/ratel-ai/ratel/issues/910)) ([b161ad8](https://github.com/ratel-ai/ratel/commit/b161ad8abd674e70b4703957cacd1d9707ce6979))
+* **mcp-evals:** cases from traces and the eval result on the map ([#911](https://github.com/ratel-ai/ratel/issues/911)) ([9bb2db6](https://github.com/ratel-ai/ratel/commit/9bb2db6c16d546027ac096af6bb803588e0a873c))
+* **mcp-evals:** direct calls on an MCP server ([#908](https://github.com/ratel-ai/ratel/issues/908)) ([a719785](https://github.com/ratel-ai/ratel/commit/a719785c1a774f7d11d47d6c0ccb0a8faac7862d))
+* **overview:** calmer isometric map with a continuous 2D view ([#906](https://github.com/ratel-ai/ratel/issues/906)) ([1fb852b](https://github.com/ratel-ai/ratel/commit/1fb852be319c9613de135122e29d80061635d039))
+
 ## [0.21.0](https://github.com/ratel-ai/ratel/compare/v0.20.1...v0.21.0) (2026-12-23)
 
 
