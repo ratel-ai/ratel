@@ -50,6 +50,10 @@ export async function setup(over: Partial<McpEvalDeps> = {}) {
     providerProblem: () => null,
     traceConsent: (projectId) => traceConsent(projectId, db),
     hasTraceRows: (projectId, versionIds) => hasTraceRows(projectId, versionIds, db),
+    agent: {
+      problem: async () => null,
+      run: async () => ({ ok: true, response: { output: "done" } }),
+    },
     startRun: async (versionId, input, { program, requestedBy }) => {
       started.push({ versionId, input, program, requestedBy });
       return { ok: true, run: { id: randomUUID() } as SandboxRun };

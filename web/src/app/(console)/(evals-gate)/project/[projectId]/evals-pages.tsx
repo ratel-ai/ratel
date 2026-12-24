@@ -87,9 +87,16 @@ export async function evalsPage(projectId: string, openNew: boolean): Promise<Re
 export async function serverPage(projectId: string, serverId: string): Promise<ReactNode> {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
-  const { project, canEdit, isAdmin } = context;
+  const { project, organization, canEdit, isAdmin } = context;
   const [found, dialog] = await span("load_server", project.id, () =>
-    Promise.all([getServer(project.id, serverId, mcpEvalDeps()), dialogData(project.id)]),
+    Promise.all([
+      getServer(
+        { projectId: project.id, organizationId: organization.id },
+        serverId,
+        mcpEvalDeps(),
+      ),
+      dialogData(project.id),
+    ]),
   );
   if (!found.ok) notFound();
   return (
@@ -203,8 +210,13 @@ async function pageContext(projectId: string) {
     };
   }
   if (!(await getSessionContext())) redirect("/");
-  const { project, role } = await getProjectScope(projectId);
-  return { project, isAdmin: role === "admin", canEdit: !(await isRestrictedBySupportSession()) };
+  const { project, organization, role } = await getProjectScope(projectId);
+  return {
+    project,
+    organization,
+    isAdmin: role === "admin",
+    canEdit: !(await isRestrictedBySupportSession()),
+  };
 }
 
 function span<T>(operation: string, projectId: string, work: () => Promise<T>): Promise<T> {

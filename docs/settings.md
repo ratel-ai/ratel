@@ -189,6 +189,7 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_EVAL_GATE_REPLAY` | `modelVendor.features.eval_gate_replay` | unset | The model of `eval_gate_replay`: Replays a recorded run with a fix applied |
 | `MODEL_FEATURE_EVAL_GATE_WHAT_IF` | `modelVendor.features.eval_gate_what_if` | unset | The model of `eval_gate_what_if`: Replays a session with a What-if change |
 | `MODEL_FEATURE_EVAL_GATE_STAND_IN` | `modelVendor.features.eval_gate_stand_in` | unset | The model of `eval_gate_stand_in`: Answers for a tool, and for the person, in a replay |
+| `MODEL_FEATURE_MCP_EVAL_AGENT` | `modelVendor.features.mcp_eval_agent` | unset | The model of `mcp_eval_agent`: The reference agent of an eval of an MCP server, at most 10 USD a day for an organization |
 | `MODEL_FEATURE_EVAL_GATE_JUDGE` | `modelVendor.features.eval_gate_judge` | unset | The model of `eval_gate_judge`: Judges a replayed run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_JUDGE` | `modelVendor.features.eval_gate_task_judge` | unset | The model of `eval_gate_task_judge`: Judges a live task run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_TEST_DRAFT` | `modelVendor.features.eval_gate_task_test_draft` | unset | The model of `eval_gate_task_test_draft`: Drafts a test from a run |

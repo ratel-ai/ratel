@@ -21,6 +21,9 @@ export type ProfileDraft = {
 
 export type CallDraft = { name: string; tool: string; args: string };
 
+/** A task for the reference agent: what the user asks, and the answer that is correct. */
+export type TaskDraft = { name: string; request: string; expected: string };
+
 type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export function profileDraftOf(profile: EvalProfile): ProfileDraft {
@@ -84,6 +87,23 @@ export function callRowsOf(
       return { ok: false, error: `${name}: the arguments are a JSON object, as {"id": "A1"}.` };
     }
     rows.push({ name, input: { tool: draft.tool, arguments: args } });
+  }
+  return { ok: true, value: rows };
+}
+
+/** The rows of an eval of agent tasks. */
+export function taskRowsOf(
+  drafts: readonly TaskDraft[],
+): Read<Array<{ name: string; input: string; expectedOutput: string | null }>> {
+  const rows = [];
+  for (const [index, draft] of drafts.entries()) {
+    const name = draft.name.trim() || `Task ${index + 1}`;
+    if (!draft.request.trim()) return { ok: false, error: `${name}: write the request.` };
+    rows.push({
+      name,
+      input: draft.request.trim(),
+      expectedOutput: draft.expected.trim() || null,
+    });
   }
   return { ok: true, value: rows };
 }

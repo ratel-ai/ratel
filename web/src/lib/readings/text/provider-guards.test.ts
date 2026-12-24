@@ -78,6 +78,7 @@ const VENDOR_SDK_ALLOWED = new Set([
   "agents/runtime/model.ts",
   "views/ask/model.ts",
   "views/eval-gate/models.ts",
+  "views/mcp-evals/agent/claude.ts",
   "views/repositories/code-agents/adapters/claude-facts-model.ts",
   "views/repositories/code-agents/fixtures.ts",
   "views/repositories/code-mcp-servers/fixtures.ts",

@@ -48,10 +48,13 @@ export function toolCallOf(
   const { isError, text, structured, error } = keptAnswer(answer);
   const base = { name, args, mode: "live" as const };
   if (isError) {
-    const message = (error ?? text).slice(0, 4_000) || "The tool answered with an error.";
+    // On one line: the judge reads it next to labels that text of the server must not imitate.
+    const message =
+      (error ?? text).replace(/\s+/g, " ").slice(0, 4_000) || "The tool answered with an error.";
     return { ...base, error: { code: "tool_error", message } };
   }
-  return { ...base, result: structured ?? text };
+  // As JSON, so a line break in the text stays inside its string where the judge reads it.
+  return { ...base, result: structured ?? { text } };
 }
 
 function keptAnswer(answer: ToolAnswer): ToolAnswer {

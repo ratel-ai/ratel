@@ -22,6 +22,8 @@ import { serverSandboxName } from "../sandboxes/domain/server-image";
 import type { SandboxVersion, VersionStatus } from "../sandboxes/domain/version";
 import type { VersionStore } from "../sandboxes/ports/version-store";
 import type { RunProgram } from "../sandboxes/runs";
+import { hasRequest } from "./agent/conversation";
+import type { ReferenceAgent } from "./agent/port";
 import { directCallSchema } from "./domain/direct-call";
 import { type HostState, hostStates } from "./domain/hosts";
 import {
@@ -33,7 +35,7 @@ import {
 } from "./domain/profile";
 import { decideEgress, type ResolveHost } from "./egress";
 import type { ProductionHosts } from "./production-hosts";
-import { directCall, readTools, type ServerWork, serverProgram } from "./program";
+import { agentTask, directCall, readTools, type ServerWork, serverProgram } from "./program";
 import {
   openProfileSecrets,
   type ProfileSecretsDeps,
@@ -59,6 +61,7 @@ export type McpEvalDeps = ProfileSecretsDeps & {
   /** Whether a person turned on content reading (`trace-consent.ts`). */
   traceConsent(projectId: string): Promise<boolean>;
   hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
+  agent: ReferenceAgent;
   /** Why this deployment runs no server, or null. */
   providerProblem(): string | null;
   startRun(
@@ -83,8 +86,8 @@ export type Refusal = {
 export type ProfileActor = { id: string; person: boolean; admin: boolean };
 export type Done<T> = ({ ok: true } & T) | Refusal;
 
-/** What an eval of a server can be here. Agent tasks come with the reference agent. */
-export const EVAL_KINDS = ["mcp_call"] as const satisfies readonly McpTargetKind[];
+/** What an eval of a server can be: a task for the reference agent, or direct calls. */
+export const EVAL_KINDS = ["mcp_task", "mcp_call"] as const satisfies readonly McpTargetKind[];
 
 export type ServerEvalView = {
   serverId: string;
@@ -131,6 +134,8 @@ export type ServerEvalView = {
   };
   tools: ServerTool[];
   evals: Array<{ id: string; name: string; kind: McpTargetKind }>;
+  /** Why agent tasks cannot run on this deployment, or null. Direct calls need no model. */
+  agentProblem: string | null;
 };
 
 /** What the container runs and what it can reach. */
@@ -161,7 +166,9 @@ export type ServerEvalInput = z.output<typeof serverEvalSchema>;
 
 /** A row of a direct call reads as one, before it is saved. */
 export function rowProblem(kind: McpTargetKind, input: unknown): string | null {
-  if (kind !== "mcp_call") return null;
+  if (kind === "mcp_task") {
+    return hasRequest(input) ? null : "Write the request that the agent gets.";
+  }
   const call = directCallSchema.safeParse(input);
   return call.success
     ? null
@@ -183,28 +190,31 @@ export async function listServers(projectId: string, deps: Pick<McpEvalDeps, "st
 }
 
 export async function getServer(
-  projectId: string,
+  subject: UsageSubject,
   serverId: string,
   deps: McpEvalDeps,
 ): Promise<Done<{ server: ServerEvalView }>> {
+  const { projectId } = subject;
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
   const profile = profileOf(found);
   const sandboxName = serverSandboxName(serverId);
-  const [production, permits, secretNames, versions, checkRun, evals] = await Promise.all([
-    deps.productionHosts(projectId, found.serverKey).catch((error: unknown) => {
-      logger.warn(
-        { project_id: projectId, server_id: serverId, err: error },
-        "production hosts not read",
-      );
-      return null;
-    }),
-    deps.store.permits(projectId, serverId),
-    setSecretNames(projectId, serverId, deps),
-    deps.versions.list(projectId, 1, { sandboxName }),
-    found.evals?.checkRunId ? deps.getRun(projectId, found.evals.checkRunId) : null,
-    deps.evals.list(projectId),
-  ]);
+  const [production, permits, secretNames, versions, checkRun, evals, agentProblem] =
+    await Promise.all([
+      deps.productionHosts(projectId, found.serverKey).catch((error: unknown) => {
+        logger.warn(
+          { project_id: projectId, server_id: serverId, err: error },
+          "production hosts not read",
+        );
+        return null;
+      }),
+      deps.store.permits(projectId, serverId),
+      setSecretNames(projectId, serverId, deps),
+      deps.versions.list(projectId, 1, { sandboxName }),
+      found.evals?.checkRunId ? deps.getRun(projectId, found.evals.checkRunId) : null,
+      deps.evals.list(projectId),
+      deps.agent.problem(subject),
+    ]);
   const ready = await deps.versions.newestReady(projectId, sandboxName);
   const [newest] = versions;
   return {
@@ -247,6 +257,7 @@ export async function getServer(
       check: checkOf(checkRun, found.evals?.checkedAt ?? null),
       tools: found.evals?.tools ?? [],
       evals: evalsOfServer(evals, serverId),
+      agentProblem,
     },
   };
 }
@@ -535,17 +546,18 @@ export async function planRun(
 }
 
 /** What a trial does with its row. */
-export function workOf(kind: McpTargetKind, input: unknown, profile: EvalProfile): ServerWork {
+export function workOf(
+  kind: McpTargetKind,
+  input: unknown,
+  profile: EvalProfile,
+  subject: UsageSubject,
+  { agent }: Pick<McpEvalDeps, "agent">,
+): ServerWork {
   switch (kind) {
     case "mcp_call":
       return directCall(input, profile);
     case "mcp_task":
-      return async () => ({
-        ok: false,
-        code: "no_agent",
-        message: "Agent tasks are not available here.",
-        notRun: true,
-      });
+      return agentTask(input, profile, subject, agent);
   }
 }
 

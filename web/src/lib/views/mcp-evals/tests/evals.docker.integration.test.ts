@@ -134,7 +134,7 @@ describe("evals of direct calls, end to end", {
 
     assert.ok((await checkServer(SUBJECT, serverId, "ana", deps)).ok);
     await Promise.all(pending.splice(0));
-    const view = await getServer(PROJECT_ID, serverId, deps);
+    const view = await getServer(SUBJECT, serverId, deps);
     assert.ok(view.ok);
     assert.equal(view.server.check.state, "done", view.server.check.message ?? "");
     assert.deepEqual(

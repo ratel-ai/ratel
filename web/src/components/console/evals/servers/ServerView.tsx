@@ -120,13 +120,13 @@ function ServerEvals({ projectId, server }: { projectId: string; server: ServerE
   return (
     <Section
       title="Evals"
-      description="A direct call runs one tool with fixed arguments, and checks its result."
+      description="An agent task gives a request to a reference agent that has the tools of the server. A direct call runs one tool with fixed arguments."
     >
       {server.evals.length === 0 ? (
         <p className="text-ui text-fg-subtle">No eval yet.</p>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-raised">
-          {server.evals.map(({ id, name, kind }) => (
+          {[...server.evals].sort(tasksFirst).map(({ id, name, kind }) => (
             <li key={id} className="flex items-center gap-3 px-4 py-2.5">
               <Link
                 href={evalHref(projectId, id)}
@@ -141,6 +141,10 @@ function ServerEvals({ projectId, server }: { projectId: string; server: ServerE
       )}
     </Section>
   );
+}
+
+function tasksFirst(a: { kind: string }, b: { kind: string }): number {
+  return Number(b.kind === "mcp_task") - Number(a.kind === "mcp_task");
 }
 
 function ServerImage({

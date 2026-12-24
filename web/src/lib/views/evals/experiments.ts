@@ -377,7 +377,10 @@ export async function scoreRun(
         input: version.input,
         earlierTurns: version.earlierTurns,
         expectedOutput: version.expectedOutput,
-        output: record.output,
+        // The answer to a task can quote text of the server. As JSON it is one line, so it cannot
+        // look like another part of what the judge reads.
+        output:
+          experiment.target.kind === "mcp_task" ? JSON.stringify(record.output) : record.output,
         toolCalls: record.toolCalls,
       },
       deps.judge,
