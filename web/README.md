@@ -24,7 +24,7 @@ src/              the app's code (Next.js src folder)
   instrumentation.ts, proxy.ts (Cloud, copied from the edition folder)  Next.js hooks; they sit beside app/
 public/           static files
 scripts/          dev, seed, migration and build scripts
-Dockerfile        targets `oss` and `cloud`; build context is the repository root
+Dockerfile        targets `oss`, `cloud` and `evals`; build context is the repository root
 next.config.ts    Cache Components (Partial Prefetching off), the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, the default security headers (no page can be framed; set HSTS where you terminate TLS), standalone output
 config.example.json  a sample config file (see Configuration)
 ```
@@ -301,6 +301,19 @@ gh workflow run nightly.yml --ref <branch>                 # the coverage of a b
 gh run download <run id> --name coverage --dir before      # the coverage of a run
 node web/scripts/test-shards/coverage.mjs compare before/coverage.json after/coverage.json
 ```
+
+### Evals of Ratel's own MCP server
+
+The target `evals` of `Dockerfile` runs the app, Postgres and ClickHouse in one container with no network,
+with the synthetic project Site Copilot (`scripts/mcp-eval-image/`). No release publishes it. When the
+repository is linked, the page of the server in Ratel chooses the stage, the port 3000 and the path
+`/api/mcp` by itself. Two settings need a person:
+
+1. Under Secrets, add `EVAL_API_KEY` with a new test value: `rtl_` and 32 or more letters or digits
+   (`printf 'rtl_%s' "$(openssl rand -hex 24)"`). Never use a key of a real deployment.
+2. Choose `EVAL_API_KEY` as the token of the server.
+
+The times of the data count back from the build. Build the image again when a case needs recent data.
 
 ## API keys and scopes
 
