@@ -14,6 +14,7 @@ import type { RunComparisonModel } from "@/lib/views/evals/run-comparison";
 import type { RunGridRow, RunPageModel, RunVariantCell } from "@/lib/views/evals/run-page";
 import { percent } from "@/lib/views/evals/score-chart";
 import { RunComparison } from "./RunComparison";
+import { useRefreshWhile } from "./use-refresh-while";
 
 const RESULT: Record<
   NonNullable<Trial["result"]>,
@@ -44,6 +45,7 @@ export function RunView({
   /** The playground at the version and the params of this run. Null: no button. */
   playgroundHref?: string | null;
 }) {
+  useRefreshWhile(model.state === "running");
   const matrix = model.variants.length > 1;
   // A finished run with failed trials: the tucked-away agent may offer to say what broke.
   const brokeRun = model.state !== "running" && model.counts.fail > 0;

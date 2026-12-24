@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { signSetupState } from "../setup-state";
-import { FakeGitHubApp } from "./fake";
+import { CheckoutGitHubApp, readCheckout } from "./checkout-fake";
+import type { FakeGitHubApp } from "./fake";
 
 /**
  * A fake GitHub for local development, to walk the linked repositories journey with no GitHub
@@ -53,13 +54,20 @@ export function localFakeAuthorizeLink(state: string): string {
   return `/api/github/setup?${new URLSearchParams({ code: LOCAL_FAKE_GITHUB.code, state })}`;
 }
 
-/** The fake App with the demo repository at one commit on `main`. */
-export function localFakeGitHubApp(): FakeGitHubApp {
+/**
+ * The fake App with the demo repository at one commit on `main`, and each git checkout of
+ * `GITHUB_APP_FAKE_CHECKOUTS` (paths, with a comma between) at its last commit.
+ */
+export function localFakeGitHubApp(env: Env = process.env): FakeGitHubApp {
   const files: Record<string, string> = JSON.parse(
     readFileSync(join(process.cwd(), "scripts", "demo-github-flow.repo.json"), "utf8"),
   );
   const sha = createHash("sha1").update(JSON.stringify(files)).digest("hex");
-  const app = new FakeGitHubApp().addRepository(LOCAL_FAKE_GITHUB.installationId, {
+  const paths = (env.GITHUB_APP_FAKE_CHECKOUTS ?? "").split(",").filter(Boolean);
+  const checkouts = paths.map((path, index) =>
+    readCheckout(path, LOCAL_FAKE_GITHUB.repositoryId + 1 + index),
+  );
+  const app = new CheckoutGitHubApp(checkouts).addRepository(LOCAL_FAKE_GITHUB.installationId, {
     id: LOCAL_FAKE_GITHUB.repositoryId,
     fullName: LOCAL_FAKE_GITHUB.fullName,
     defaultBranch: "main",
@@ -68,11 +76,17 @@ export function localFakeGitHubApp(): FakeGitHubApp {
     branches: { main: sha },
     commits: { [sha]: files },
   });
+  for (const { repository } of checkouts) {
+    app.addRepository(LOCAL_FAKE_GITHUB.installationId, repository);
+  }
   app.userCodes.set(LOCAL_FAKE_GITHUB.code, [
     {
       id: LOCAL_FAKE_GITHUB.installationId,
       account: LOCAL_FAKE_GITHUB.account,
-      repositoryIds: [LOCAL_FAKE_GITHUB.repositoryId],
+      repositoryIds: [
+        LOCAL_FAKE_GITHUB.repositoryId,
+        ...checkouts.map(({ repository }) => repository.id),
+      ],
     },
   ]);
   return app;

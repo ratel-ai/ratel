@@ -1,0 +1,47 @@
+<!-- ClickHouse of the image `evals`: one user on the loopback. The caches and the thread pools are small:
+     the container of an eval has 2 GB and at most 512 processes and threads. -->
+<clickhouse>
+  <logger><level>warning</level><console>1</console></logger>
+  <listen_host>127.0.0.1</listen_host>
+  <http_port>8123</http_port>
+  <tcp_port>9000</tcp_port>
+  <path>/data/clickhouse/</path>
+  <tmp_path>/data/clickhouse/tmp/</tmp_path>
+  <user_files_path>/data/clickhouse/user_files/</user_files_path>
+  <format_schema_path>/data/clickhouse/format_schemas/</format_schema_path>
+  <mark_cache_size>67108864</mark_cache_size>
+  <max_server_memory_usage>1200000000</max_server_memory_usage>
+  <max_concurrent_queries>50</max_concurrent_queries>
+  <background_pool_size>4</background_pool_size>
+  <background_schedule_pool_size>16</background_schedule_pool_size>
+  <background_common_pool_size>4</background_common_pool_size>
+  <background_fetches_pool_size>1</background_fetches_pool_size>
+  <background_move_pool_size>1</background_move_pool_size>
+  <background_message_broker_schedule_pool_size>1</background_message_broker_schedule_pool_size>
+  <background_distributed_schedule_pool_size>1</background_distributed_schedule_pool_size>
+  <background_buffer_flush_schedule_pool_size>1</background_buffer_flush_schedule_pool_size>
+  <max_thread_pool_size>200</max_thread_pool_size>
+  <merge_tree>
+    <number_of_free_entries_in_pool_to_lower_max_size_of_merge>2</number_of_free_entries_in_pool_to_lower_max_size_of_merge>
+    <number_of_free_entries_in_pool_to_execute_mutation>2</number_of_free_entries_in_pool_to_execute_mutation>
+    <number_of_free_entries_in_pool_to_execute_optimize_entire_partition>2</number_of_free_entries_in_pool_to_execute_optimize_entire_partition>
+  </merge_tree>
+  <custom_settings_prefixes>SQL_</custom_settings_prefixes>
+  <default_profile>default</default_profile>
+  <default_database>default</default_database>
+  <user_directories>
+    <users_xml><path>/app/web/scripts/mcp-eval-image/clickhouse.xml</path></users_xml>
+    <local_directory><path>/data/clickhouse/access/</path></local_directory>
+  </user_directories>
+  <profiles><default><max_threads>2</max_threads></default></profiles>
+  <quotas><default/></quotas>
+  <users>
+    <ratel>
+      <password>ratel</password>
+      <networks><ip>127.0.0.1</ip></networks>
+      <profile>default</profile>
+      <quota>default</quota>
+      <access_management>1</access_management>
+    </ratel>
+  </users>
+</clickhouse>

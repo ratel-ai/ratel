@@ -362,6 +362,9 @@ test("with a secret set, only an admin changes what the container runs and reach
     { seedCommand: "printenv | base64; exit 1" },
     { env: { NODE_OPTIONS: "--require=/tmp/x" } },
     { hosts: ["evil.example.com"] },
+    { dockerfile: "tools/Dockerfile" },
+    { buildTarget: "debug" },
+    { buildContext: "tools" },
   ];
   for (const by of [key, PERSON]) {
     // The value stays when its name goes, so the name does not open the way.
@@ -387,4 +390,62 @@ test("a change by a key ends a person's word that the data is disposable", async
   assert.equal(await save(key, { port: 9000 }), true);
   assert.equal(await save(PERSON, { env: { DB_HOST: "local" } }), true);
   assert.equal(await save(key, { env: { DB_HOST: "staging" } }), false);
+});
+
+test("the profile of a server that nobody set comes from its code, and a change of the image asks for a build", async () => {
+  const { db, deps, serverId: first } = await setup();
+  const serverId = await addServer(db, {
+    link: false,
+    folder: "web",
+    dockerfilePath: "web/Dockerfile",
+    container: {
+      dockerfiles: [
+        {
+          path: "web/Dockerfile",
+          stages: [
+            { name: "evals", port: 3000 },
+            { name: "demo", port: null },
+          ],
+          context: { path: ".", certain: true },
+        },
+        {
+          path: "tools/Dockerfile",
+          stages: [{ name: null, port: null }],
+          context: { path: "tools", certain: false },
+        },
+      ],
+      endpoint: { path: "/api/mcp", file: "web/app/api/mcp/route.ts", certain: true },
+    },
+  });
+  const read = async (id = serverId) => {
+    const found = await getServer(SUBJECT, id, deps);
+    assert.ok(found.ok);
+    return found.server;
+  };
+  const fresh = await read();
+  assert.deepEqual(
+    [fresh.profile.port, fresh.profile.path, fresh.profile.buildTarget, fresh.profileSet],
+    [3000, "/api/mcp", "evals", false],
+  );
+  assert.deepEqual(fresh.setup, { step: "settings", state: "waiting" });
+
+  const save = (dockerfile: string) =>
+    saveProfile(PROJECT_ID, serverId, PERSON, { dockerfile }, deps);
+  const unknown = await save("gone/Dockerfile");
+  assert.ok(!unknown.ok && unknown.reason === "invalid");
+  const saved = await save("tools/Dockerfile");
+  assert.ok(saved.ok);
+  assert.deepEqual(
+    [saved.profile.buildTarget, saved.profile.buildContext, saved.profile.port],
+    [null, "tools", 8080],
+  );
+  const { codeSettings } = await read();
+  assert.equal(codeSettings.port.certain, false);
+
+  // An image of other settings is not the one that the next run should take.
+  await addVersion(db, first);
+  assert.equal((await read(first)).image.outdated, false);
+  await saveProfile(PROJECT_ID, first, PERSON, { buildTarget: "evals" }, deps);
+  assert.equal((await read(first)).image.outdated, true);
+  assert.deepEqual((await read(first)).setup, { step: "build", state: "waiting" });
 });

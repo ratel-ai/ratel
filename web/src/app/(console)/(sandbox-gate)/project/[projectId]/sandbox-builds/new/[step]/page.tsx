@@ -1,29 +1,38 @@
+import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Page, PageHeader } from "@ratel/design-system/page-header";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { Suspense } from "react";
-import { AgentStep } from "@/components/console/sandboxes/create/AgentStep";
 import { BuildStep } from "@/components/console/sandboxes/create/BuildStep";
 import { RepositoryStep } from "@/components/console/sandboxes/create/RepositoryStep";
 import { SandboxStep } from "@/components/console/sandboxes/create/SandboxStep";
+import { TargetStep } from "@/components/console/sandboxes/create/TargetStep";
+import { PushImageDialog } from "@/components/console/sandboxes/NewSandboxDialog";
 import { SandboxBuildSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { FeatureOff } from "@/components/console/shell/FeatureOff";
+import { getConfig } from "@/config";
 import {
   parseChoices,
   parseStep,
   reachableStep,
   type WizardChoices,
+  type WizardGoal,
   type WizardStep,
   wizardHref,
   wizardTrail,
 } from "@/lib/console/sandboxes/create-wizard";
-import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
+import { TARGET_STEP_WORDS } from "@/lib/console/sandboxes/entry-words";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { showsTurnOnState } from "@/lib/platform/experimental-features";
+import { publicBaseUrl } from "@/lib/platform/public-url";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { loadEvalTargets } from "@/lib/views/eval-targets/load";
+import { evalsHref, newSandboxEvalHref } from "@/lib/views/evals/paths";
 import {
+  gitHubAppReady,
   installLink,
   listProjectRepositories,
   loadSetupStatus,
@@ -34,13 +43,9 @@ import {
 } from "@/lib/views/repositories";
 import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
+import { setupPromptFor } from "@/lib/views/sandboxes/setup-prompt";
 
-/** The title follows the project's builder: without one no page offers a simulated agent. */
-export async function generateMetadata({ params }: { params: Promise<{ projectId: string }> }) {
-  const { projectId } = await params;
-  const offer = await simulatedOffer(projectId).catch(() => "none" as const);
-  return { title: `${sandboxEntryWords(offer !== "none").wizardTitle} · Sandboxes` };
-}
+export const metadata = { title: "New sandbox or eval" };
 
 type CreateSimulatedAgentPageProps = {
   params: Promise<{ projectId: string; step: string }>;
@@ -48,9 +53,9 @@ type CreateSimulatedAgentPageProps = {
 };
 
 /**
- * The wizard that adds an agent from GitHub: Repository, Agent, Sandbox,
- * Build. Its words follow the edition's builder (`sandboxEntryWords`). The step is in the path and the choices in the query; a step whose earlier choice is
- * missing redirects to that step.
+ * The wizard of "New sandbox" and "New eval": the agents and the MCP servers that Ratel found, then
+ * for an agent Sandbox and Build. A server has its own page. The step is in the path and the
+ * choices in the query; a step whose earlier choice is missing redirects to that step.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
@@ -88,14 +93,15 @@ async function CreateSimulatedAgentPageContent({
 
   const scope = await requireProjectScope(projectId);
   const id = scope.project.id;
-  const [repositories, status, restricted] = await Promise.all([
+  if (step === "agent") return targetPage(scope, choices, await isRestrictedBySupportSession());
+  const [repositories, status, found, restricted] = await Promise.all([
     listProjectRepositories(id, repositoryLinkDeps()),
     loadSetupStatus(id),
+    step === "repository" ? loadEvalTargets(id) : null,
     isRestrictedBySupportSession(),
   ]);
   // Without a GitHub connection the Repository step connects GitHub and comes back to it.
   const connected = repositories.installations.length > 0 || repositories.linked.length > 0;
-  if (!connected && step !== "repository") redirect(wizardHref(id, "repository"));
   const canWrite = scope.role === "admin" && !restricted;
   const offer = await simulatedOffer(id);
   const builderAvailable = offer === "builder";
@@ -118,43 +124,42 @@ async function CreateSimulatedAgentPageContent({
             : await installLink({
                 projectId: id,
                 userId: scope.user.id,
-                returnTo: wizardHref(id, "repository"),
+                returnTo: wizardHref(id, "repository", { goal: choices.goal }),
               })
         }
         canWrite={canWrite}
+        goal={choices.goal}
         repositories={[
-          ...repositories.linked.map((r) => ({ ...r, linked: true })),
-          ...repositories.available.map((r) => ({ ...r, linked: false })),
+          // Those with results first, as the first step counts them.
+          ...(found?.repositories ?? []).flatMap((one) => {
+            const link = repositories.linked.find((r) => r.repositoryId === one.repositoryId);
+            return link ? [{ ...link, found: one }] : [];
+          }),
+          ...repositories.available.map((r) => ({ ...r, found: null })),
         ]}
       />
     );
-  } else if (step === "agent") {
-    if (!repository) return back("repository", {});
-    body = (
-      <AgentStep
-        projectId={id}
-        trail={trail}
-        choices={choices}
-        agents={repository.agents}
-        canWrite={canWrite}
-      />
-    );
   } else if (step === "sandbox") {
-    if (!repository || !agent) return back("agent", { repo: choices.repo });
+    if (!repository || !agent) return back("agent", { goal: choices.goal });
     body = (
       <SandboxStep
         projectId={id}
         trail={trail}
         choices={choices}
-        agent={agent}
+        agent={
+          agent.configPath === null
+            ? { ...agent, setupPrompt: setupPromptFor(agent.folder || ".") }
+            : agent
+        }
         repository={repository}
         canWrite={canWrite}
         builderAvailable={builderAvailable}
+        inCloud={getConfig().app.composition === "cloud"}
         ratelCloud={offer === "consent" ? { disclosure: RATEL_CLOUD_SIMULATED_DISCLOSURE } : null}
       />
     );
   } else {
-    if (!repository || !agent) return back("agent", { repo: choices.repo });
+    if (!repository || !agent) return back("agent", { goal: choices.goal });
     body = (
       <BuildStep
         projectId={id}
@@ -174,11 +179,69 @@ async function CreateSimulatedAgentPageContent({
       />
     );
   }
+  return <WizardPage projectId={id} goal={choices.goal} body={body} />;
+}
+
+/** The first step asks GitHub nothing, so its answer does not wait for GitHub. */
+async function targetPage(
+  { project, role }: Awaited<ReturnType<typeof requireProjectScope>>,
+  choices: WizardChoices,
+  restricted: boolean,
+): Promise<ReactNode> {
+  const [{ targets, repositories }, githubReady] = await Promise.all([
+    loadEvalTargets(project.id),
+    gitHubAppReady(),
+  ]);
+  return (
+    <WizardPage
+      projectId={project.id}
+      goal={choices.goal}
+      body={
+        <TargetStep
+          projectId={project.id}
+          trail={wizardTrail(project.id, "agent", choices)}
+          choices={choices}
+          targets={targets}
+          repositories={repositories}
+          githubReady={githubReady}
+          canWrite={role === "admin" && !restricted}
+          other={
+            choices.goal === "eval" ? (
+              <Link href={newSandboxEvalHref(project.id)} className={buttonVariants()}>
+                {TARGET_STEP_WORDS.existingSandbox}
+              </Link>
+            ) : (
+              <PushImageDialog
+                projectId={project.id}
+                projectName={project.name}
+                ratelUrl={publicBaseUrl()}
+              />
+            )
+          }
+        />
+      }
+    />
+  );
+}
+
+function WizardPage({
+  projectId,
+  goal,
+  body,
+}: {
+  projectId: string;
+  goal: WizardGoal;
+  body: ReactNode;
+}) {
   return (
     <Page>
       <PageHeader
-        title={sandboxEntryWords(offer !== "none").wizardTitle}
-        crumbs={[{ label: "Sandboxes", href: sandboxesHref(id) }]}
+        title={goal === "eval" ? "New eval" : "New sandbox"}
+        crumbs={
+          goal === "eval"
+            ? [{ label: "Evals", href: evalsHref(projectId) }]
+            : [{ label: "Sandboxes", href: sandboxesHref(projectId) }]
+        }
       />
       {body}
     </Page>

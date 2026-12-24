@@ -1,14 +1,15 @@
 "use client";
 
-import { Button } from "@ratel/design-system/button";
+import { buttonVariants } from "@ratel/design-system/button-variants";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { FilterBar, SearchInput } from "@ratel/design-system/filter-bar";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
 import { FlaskConical } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useState } from "react";
+import { wizardHref } from "@/lib/console/sandboxes/create-wizard";
 import { type EvalListRow, type EvalsPageModel, filterEvals } from "@/lib/views/evals/evals-page";
 import type { DialogData } from "@/lib/views/evals/pages-load";
 import { percent } from "@/lib/views/evals/score-chart";
@@ -19,26 +20,30 @@ import { SlotMark } from "./SlotMark";
 
 /**
  * The Evals page (decision `runs-per-eval`): how each eval scores over its runs, one line each,
- * then the evals with four columns. "New eval" opens the dialog; a run starts inside an eval.
+ * then the evals with four columns. "New eval" opens the list of the agents and the MCP servers; a run
+ * starts inside an eval.
  */
 export function EvalsList({
   model,
   dialog,
   canEdit,
-  openNew,
   children,
 }: {
   model: EvalsPageModel;
   dialog: DialogData;
   canEdit: boolean;
-  /** Opens "New eval" at once (the old address of the new-eval page). */
-  openNew: boolean;
   /** A section at the foot of the page (an edition's judge settings). */
   children?: ReactNode;
 }) {
   const router = useRouter();
+  const newEvalHref = wizardHref(model.projectId, "agent", { goal: "eval" });
   const [search, setSearch] = useState("");
-  const [open, setOpen] = useState(openNew);
+  // The address opens the dialog of an eval on a sandbox (`newSandboxEvalHref`). Next keeps this page
+  // while it is hidden, so a state from the first render would miss a later `?new=1`.
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const open = params.get("new") === "1";
+  const sandbox = params.get("sandbox");
   const rows = filterEvals(model.rows, search);
   const columns: Column<EvalListRow>[] = [
     {
@@ -87,9 +92,9 @@ export function EvalsList({
         description={EVALS_DESCRIPTION}
         actions={
           canEdit ? (
-            <Button variant="primary" onClick={() => setOpen(true)}>
+            <Link href={newEvalHref} className={buttonVariants({ variant: "primary" })}>
               New eval
-            </Button>
+            </Link>
           ) : null
         }
       />
@@ -122,7 +127,7 @@ export function EvalsList({
                 <EmptyState
                   icon={FlaskConical}
                   title="No eval yet"
-                  description={`An eval runs a dataset on a sandbox and scores each answer.${canEdit ? " Use New eval." : ""}`}
+                  description={`An eval tests an agent or an MCP server and scores each answer.${canEdit ? " Use New eval." : ""}`}
                 />
               ) : (
                 <EmptyState
@@ -138,11 +143,14 @@ export function EvalsList({
       </PageBody>
       {canEdit ? (
         <EvalDialog
-          key={open ? "open" : "closed"}
+          key={open ? `open ${sandbox}` : "closed"}
           projectId={model.projectId}
           dialog={dialog}
           open={open}
-          onOpenChange={setOpen}
+          sandbox={sandbox}
+          onOpenChange={(next) => {
+            if (!next) window.history.replaceState(null, "", pathname);
+          }}
         />
       ) : null}
     </Page>

@@ -4,6 +4,7 @@ import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { CodeBlock } from "@ratel/design-system/code";
 import { Pending } from "@ratel/design-system/pending";
+import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { Box, Cloud, Container, GitPullRequest, Hammer, KeyRound, Workflow } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -28,6 +29,7 @@ import {
   RATEL_CLOUD_CONSENT_WORDS as CLOUD_WORDS,
   IMAGE_SOURCE_WORDS,
   simulatedOptionLine,
+  UNPREPARED_AGENT_WORDS as UNPREPARED,
   SANDBOX_STEP_WORDS as WORDS,
 } from "@/lib/console/sandboxes/entry-words";
 import type { ImageSource } from "@/lib/views/repositories/source-build/image-source";
@@ -38,6 +40,8 @@ export type WizardSandboxAgent = {
   id: string;
   name: string;
   dockerfilePath: string | null;
+  /** Its `ratel.yaml`. Null: nothing says how to start the agent, so an image of it cannot answer. */
+  configPath: string | null;
   proposedPath: SandboxChoice;
   /** The image source to select first: `ratel_build` for an agent with a Dockerfile. */
   proposedImageSource?: ImageSource;
@@ -55,7 +59,7 @@ export type WizardSandboxRepository = {
 };
 
 /**
- * Step 3: how the agent's sandbox runs. `Simulated`: Ratel builds it from the code and the traces.
+ * Step 2: how the agent's sandbox runs. `Simulated`: Ratel builds it from the code and the traces.
  * `Your image`: the agent's CI pushes its Dockerfile. Only under it, the `Set up your CI` block:
  * the `RATEL_API_KEY` secret of GitHub Actions and the workflow pull request.
  * For an agent with a Dockerfile, `Your image` offers two sources: `Build on Ratel` (the default:
@@ -75,6 +79,7 @@ export function SandboxStep({
   canWrite,
   builderAvailable,
   ratelCloud = null,
+  inCloud = false,
 }: {
   projectId: string;
   trail: ReturnType<typeof wizardTrail>;
@@ -85,6 +90,8 @@ export function SandboxStep({
   builderAvailable: boolean;
   /** Set when the project must turn Ratel Cloud on before a simulated build: what goes there. */
   ratelCloud?: { disclosure: string } | null;
+  /** This deployment is Ratel Cloud: with no builder, `Simulated` is not somewhere else. */
+  inCloud?: boolean;
 }) {
   const router = useRouter();
   const options = sandboxOptions(agent.proposedPath, builderAvailable, ratelCloud !== null);
@@ -103,6 +110,8 @@ export function SandboxStep({
     agent.dockerfilePath ? (agent.proposedImageSource ?? "ratel_build") : "ci",
   );
   const ratelBuild = path === "image" && agent.dockerfilePath !== null && source === "ratel_build";
+
+  const unprepared = path === "image" && agent.configPath === null;
 
   /** Runs `work` as the action `id`, in one transition with what it refreshes or opens. */
   function act(id: string, work: () => Promise<void>) {
@@ -158,11 +167,21 @@ export function SandboxStep({
         if (!result.ok) return;
       }
       startTransition(() =>
-        router.push(wizardHref(projectId, "build", { repo: choices.repo, agent: agent.id, path })),
+        router.push(
+          wizardHref(projectId, "build", { ...choices, agent: agent.id, path, since: null }),
+        ),
       );
     });
   }
 
+  const setupPrompt = agent.setupPrompt ? (
+    <CodeBlock
+      caption={unprepared ? UNPREPARED.prompt : "Or give this prompt to your coding agent"}
+      samples={[{ label: "Prompt", code: agent.setupPrompt }]}
+      wrap
+      className="max-h-64 overflow-y-auto"
+    />
+  ) : null;
   const proposed = <Badge tone="info">Proposed</Badge>;
   return (
     <WizardFrame
@@ -173,12 +192,16 @@ export function SandboxStep({
         <>
           <Pending when={pending === "path"} reach="page" />
           <Button
-            variant="primary"
+            variant={unprepared ? "secondary" : "primary"}
             disabled={!canWrite || needsConsent}
             loading={pending === "path"}
             onClick={next}
           >
-            {ratelBuild ? IMAGE_SOURCE_WORDS.startBuild : "Continue"}
+            {ratelBuild
+              ? unprepared
+                ? UNPREPARED.buildAnyway
+                : IMAGE_SOURCE_WORDS.startBuild
+              : "Continue"}
           </Button>
         </>
       }
@@ -192,7 +215,7 @@ export function SandboxStep({
             value: "simulated" as const,
             icon: <Box aria-hidden strokeWidth={1.5} />,
             title: "Simulated",
-            meta: simulatedOptionLine(builderAvailable, ratelCloud !== null),
+            meta: simulatedOptionLine(builderAvailable, ratelCloud !== null, inCloud),
             aside: options.proposed === "simulated" ? proposed : null,
             disabled: options.disabled.includes("simulated"),
           },
@@ -229,6 +252,14 @@ export function SandboxStep({
               {CLOUD_WORDS.turnOn}
             </Button>
           </div>
+        </section>
+      ) : null}
+      {unprepared ? (
+        <section aria-label={UNPREPARED.title} className="flex flex-col gap-3">
+          <Callout tone="warning" title={UNPREPARED.title}>
+            {UNPREPARED.why(agent.dockerfilePath)} {UNPREPARED.next}
+          </Callout>
+          {setupPrompt}
         </section>
       ) : null}
       {path === "image" && agent.dockerfilePath ? (
@@ -323,14 +354,7 @@ export function SandboxStep({
               </a>
             ) : null}
           </div>
-          {agent.setupPrompt ? (
-            <CodeBlock
-              caption="Or give this prompt to your coding agent"
-              samples={[{ label: "Prompt", code: agent.setupPrompt }]}
-              wrap
-              className="max-h-64 overflow-y-auto"
-            />
-          ) : null}
+          {unprepared ? null : setupPrompt}
         </section>
       ) : null}
     </WizardFrame>

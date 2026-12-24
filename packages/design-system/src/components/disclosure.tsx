@@ -16,6 +16,8 @@ export function Disclosure({
   title = "Details",
   hint,
   defaultOpen = false,
+  open,
+  onOpenChange,
   children,
   className,
 }: {
@@ -23,11 +25,19 @@ export function Disclosure({
   /** One quiet line after the title: what is inside. */
   hint?: ReactNode;
   defaultOpen?: boolean;
+  /** With `onOpenChange`: the page holds the state. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <Collapsible.Root defaultOpen={defaultOpen} className={cn("flex flex-col", className)}>
+    <Collapsible.Root
+      defaultOpen={defaultOpen}
+      open={open}
+      onOpenChange={(next) => onOpenChange?.(next)}
+      className={cn("flex flex-col", className)}
+    >
       <Collapsible.Trigger className="group inline-flex h-8 items-center gap-1.5 self-start rounded-md pr-2 pl-1 text-ui font-medium text-fg-muted outline-none transition-colors duration-120 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
         <ChevronRight
           aria-hidden

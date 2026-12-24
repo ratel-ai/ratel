@@ -850,6 +850,15 @@ async function resolveCards(
   return { block: shown, line };
 }
 
+/** The next step of a server, as its page names it. */
+const SETUP_LINES: Record<NonNullable<ServerEvalView["setup"]["step"]>, string> = {
+  settings: "Next: check the settings.",
+  build: "Next: build the image.",
+  tools: "Next: read the tools.",
+  eval: "Next: make the first eval.",
+  done: "The page of the server says why.",
+};
+
 /** The evals of an MCP server, as its page shows them. The names of its tools stay out of the line. */
 async function resolveServer(
   index: number,
@@ -877,7 +886,8 @@ async function resolveServer(
     ready,
     line: ready
       ? "Evals can run."
-      : (server.problem?.message ?? "Evals cannot run yet. The page of the server says why."),
+      : (server.problem?.message ??
+        `Evals cannot run yet. ${SETUP_LINES[server.setup.step ?? "done"]}`),
     evals,
     moreEvals: server.evals.length - evals.length,
     facts: [

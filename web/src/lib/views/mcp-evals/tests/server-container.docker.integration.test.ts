@@ -246,14 +246,19 @@ describe("a server container", {
   test("a server that stops says so, with its logs", async () => {
     const profile = profileSchema.parse({
       transport: "http",
-      command: ["node", "-e", "console.error('no database'); process.exit(1)"],
+      command: [
+        "node",
+        "-e",
+        "console.error('no database'); console.log('wrong port'); process.exit(1)",
+      ],
     });
     await assert.rejects(
       using({ profile }, async () => null),
       (error) =>
         error instanceof ServerNotReady &&
         /stopped before/.test(error.message) &&
-        /no database/.test(error.logs),
+        /no database/.test(error.logs) &&
+        /wrong port/.test(error.logs),
     );
   });
 });

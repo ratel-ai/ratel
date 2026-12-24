@@ -68,7 +68,7 @@ export async function datasetPage(projectId: string, datasetId: string): Promise
   );
 }
 
-export async function evalsPage(projectId: string, openNew: boolean): Promise<ReactNode> {
+export async function evalsPage(projectId: string): Promise<ReactNode> {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project, canEdit } = context;
@@ -76,7 +76,7 @@ export async function evalsPage(projectId: string, openNew: boolean): Promise<Re
     Promise.all([loadEvalsPage(project.id), listServers(project.id, mcpEvalDeps())]),
   );
   return (
-    <EvalsList model={model} dialog={dialog} canEdit={canEdit} openNew={openNew && canEdit}>
+    <EvalsList model={model} dialog={dialog} canEdit={canEdit}>
       <ServersList projectId={project.id} servers={servers} />
       {await judgeSettings(project.id)}
     </EvalsList>
