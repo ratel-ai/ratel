@@ -122,7 +122,8 @@ test("the guide keeps its order, from the adapter to a comparison with the basel
     "## 2. Run `ratel init`",
     "## 3. Run `ratel doctor`",
     "Secrets section",
-    "`ratel push`",
+    "`RATEL_API_KEY`",
+    "Run `ratel push`",
     "`evals_create_dataset`",
     "`evals_create`",
     "`evals_start_run`",
@@ -148,7 +149,7 @@ test("the guide names environment variables and never asks for a secret value", 
 });
 
 test("the dataset step names content:read next to the evals scopes, as a person's step", () => {
-  const start = EVALS_SETUP_GUIDE.indexOf("## 6. Build a dataset from recent traces");
+  const start = EVALS_SETUP_GUIDE.indexOf("## 7. Build a dataset from recent traces");
   assert.ok(start >= 0, "the dataset step is in the guide");
   const end = EVALS_SETUP_GUIDE.indexOf("\n## ", start + 1);
   const step = EVALS_SETUP_GUIDE.slice(start, end < 0 ? undefined : end);
@@ -158,4 +159,20 @@ test("the dataset step names content:read next to the evals scopes, as a person'
   }
   assert.match(step, /person/i, "a person grants it, as with the secrets");
   assert.match(step, /Settings/, "and where: project Settings");
+});
+
+test("the key step names each scope that the sandbox push and evals routes check, and no other", () => {
+  const checked = Object.entries(BEARER_ROUTE_SCOPES)
+    .filter(([route]) => /^[A-Z]+ \/api\/v1\/(sandboxes|evals)(\/|$)/.test(route))
+    .map(([, scope]) => scope);
+  const step = /\n## 5\. A person makes the project key\n([\s\S]*?)\n## /.exec(
+    EVALS_SETUP_GUIDE,
+  )?.[1];
+  assert.ok(step, "the key step is in the guide, before the push");
+  const named = [...step.matchAll(/`([a-z_]+:[a-z]+)`/g)].map(([, scope]) => scope);
+  assert.deepEqual([...new Set(named)].sort(), [...new Set(checked)].sort());
+  for (const name of ["`RATEL_API_KEY`", "`RATEL_BASE_URL`", "/api/v1", "Settings › API keys"]) {
+    assert.ok(step.includes(name), `the key step names ${name}`);
+  }
+  assert.match(step, /`ratel connect`[^.]*only sends traces/);
 });
