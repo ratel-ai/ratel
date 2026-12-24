@@ -193,7 +193,7 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
       return row ? toVersion(row) : null;
     },
 
-    claimStarts({ id: experimentId, projectId }, open, now) {
+    claimStarts({ id: experimentId, projectId }, open, now, limit = open) {
       return db.transaction(async (tx) => {
         // One claim of a project at a time, so the count below is right.
         await tx.execute(
@@ -210,7 +210,7 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
               inArray(evalTrials.state, ["starting", "running"]),
             ),
           );
-        const room = open - (row?.open ?? 0);
+        const room = Math.min(open - (row?.open ?? 0), limit);
         if (room <= 0) return [];
         const next = await tx
           .select({ id: evalTrials.id })

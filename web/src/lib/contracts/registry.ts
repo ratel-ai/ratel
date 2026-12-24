@@ -94,13 +94,20 @@ export type EditionMcpOperation<Params extends z.ZodObject = z.ZodObject> = {
 export type WorkerLane = {
   name: string;
   concurrency: number;
+  /**
+   * The processes that run the lane (`APP_ROLE`). Absent: the worker and a persist-only process. An
+   * all-in-one process (`all`) has no worker loop, so it runs only the lanes that name it.
+   */
+  roles?: readonly WorkerLaneRole[];
   step(): Promise<{ done: number; failed: number }>;
 };
+
+export type WorkerLaneRole = "worker" | "persist" | "all";
 
 export type Registration = {
   jobs?: Record<string, JobHandler>;
   drainSteps?: DrainStep[];
-  /** Lanes the worker (and a persist-only process) runs; read once when the worker starts. */
+  /** Lanes the background processes run (`WorkerLane.roles`); read once when a process starts. */
   workerLanes?: () => WorkerLane[];
   /** MCP tools the edition adds (`lib/mcp/operations/edition.ts`). The open-source edition has none. */
   mcpOperations?: EditionMcpOperation[];
