@@ -61,6 +61,22 @@ async function setup(calls: Call[]) {
   return drizzle(client, { schema });
 }
 
+test("a day splits at the prices of that day", async () => {
+  // gpt-5.6-sol, 1:1 tokens: $4/$20 in November, $5/$30 in December.
+  const call = { model: "gpt-5.6-sol", input: 100_000, output: 100_000 };
+  const db = await setup([
+    { ...call, at: "2026-11-30T23:00:00Z", cost: 2.4 },
+    { ...call, at: "2026-12-01T01:00:00Z", cost: 3.5 },
+  ]);
+  const days = await getDailyCostSplit(PROJECT_ID, new Date("2026-11-01"), undefined, db as never);
+  const parts = (day: string) => {
+    const split = days.get(day);
+    return [split?.uncachedInputCost.toFixed(6), split?.outputCost.toFixed(6)];
+  };
+  assert.deepEqual(parts("2026-11-30"), ["0.400000", "2.000000"]);
+  assert.deepEqual(parts("2026-12-01"), ["0.500000", "3.000000"]);
+});
+
 test("each day's parts add up to its cost; cache reads null on a day no call reported them", async () => {
   const db = await setup([
     // Day 1: one cached call and one that reported no cache fields.

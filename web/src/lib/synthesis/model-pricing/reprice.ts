@@ -18,6 +18,7 @@ import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { EMITTER_COST_KEYS, plausibleCostUsd } from "@/lib/ingest/otlp/emitter-cost";
+import { callTime } from "@/lib/ingest/otlp/reconstruct";
 import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
 import { costFor, extendsByDate, type PriceBook, resolvePrice } from "@/lib/ingest/pricing";
 import { onlyClient } from "@/lib/platform/clickhouse/only";
@@ -39,10 +40,11 @@ import { recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh"
  * - {@link repriceUnpriced}: give a cost to every row stored without one whose
  *   model has a price now (`scripts/backfill-costs.ts`).
  * - {@link repriceStored}: restate every row stored with a cost at the prices
- *   of now, after a price correction (`scripts/backfill-costs.ts --reprice`).
+ *   of the table now, after a price correction (`scripts/backfill-costs.ts --reprice`).
  *
  * Costs are computed exactly as ingest does: `costFor` with the project's
- * price book, then the emitter's own cost for a call the book has no price
+ * price book and the time of the call (a built-in price can have earlier prices,
+ * each with its last day), then the emitter's own cost for a call the book has no price
  * for (AOBS-3). A row is written only when its cost changes at the stored
  * `numeric(12,6)` precision, or when an event's `event_metrics` cost differs
  * from it, so a re-run writes nothing. Rows are read in id order, a page at a
@@ -289,6 +291,8 @@ const STALE = Symbol("stale");
 interface PricedRow {
   id: string;
   projectId: string;
+  /** When the call happened, for its price ({@link callTime}). */
+  at: Date;
   /** The call's trace and span: a span's own, or the anchor span of an event. */
   traceId?: string | null;
   spanId?: string | null;
@@ -360,10 +364,12 @@ async function repriceEvents(
   for (;;) {
     // The cache-write count is not an `events` column: ingest read it off the
     // anchor span, which the event keeps by trace and span id (`anchorSpanKeys`).
-    const rows: PricedRow[] = await db
+    const found = await db
       .select({
         id: events.id,
         projectId: events.projectId,
+        occurredAt: events.occurredAt,
+        receivedAt: events.receivedAt,
         traceId: events.traceId,
         spanId: events.spanId,
         model: events.model,
@@ -382,7 +388,11 @@ async function repriceEvents(
       .where(and(where, hasUsage(events), after ? gt(events.id, after) : undefined))
       .orderBy(asc(events.id))
       .limit(PAGE);
-    if (rows.length === 0) return changed;
+    if (found.length === 0) return changed;
+    const rows: PricedRow[] = found.map(({ occurredAt, receivedAt, ...row }) => ({
+      ...row,
+      at: occurredAt ?? receivedAt,
+    }));
     await anchorSpanKeys(client, rows);
     after = rows[rows.length - 1]!.id;
     const written = await write(rows, async (tx, updates) => {
@@ -429,6 +439,7 @@ async function changedCosts(rows: readonly PricedRow[], prices: PricesFor): Prom
           cache_write_tokens: Number.isFinite(written) ? written : null,
         },
         book,
+        row.at,
         // As ingest: a call the book has no price for keeps the emitter's own cost.
       ) ?? storedEmitterCost(row.emitterCosts);
     const next = cost === null ? null : cost.toFixed(6);
@@ -554,7 +565,9 @@ const CH_EMITTER_COSTS = raw(
   `[${EMITTER_COST_KEYS.map((key) => `if(mapContains(attributes, '${key}'), attributes['${key}'], NULL)`).join(", ")}]`,
 );
 
-type ChPricedRow = Omit<PricedRow, "inputTokens" | "outputTokens" | "cachedTokens"> & {
+type ChPricedRow = Omit<PricedRow, "at" | "inputTokens" | "outputTokens" | "cachedTokens"> & {
+  startedMs: string | number;
+  receivedMs: string | number;
   inputTokens: string | number | null;
   outputTokens: string | number | null;
   cachedTokens: string | number | null;
@@ -569,6 +582,8 @@ async function clickHouseSpanPage(
   const rows = await chRows<ChPricedRow>(
     client,
     ch`SELECT id, project_id AS projectId, trace_id AS traceId, span_id AS spanId, model,
+        toUnixTimestamp64Milli(started_at) AS startedMs,
+        toUnixTimestamp64Milli(received_at) AS receivedMs,
         input_tokens AS inputTokens, output_tokens AS outputTokens, cached_tokens AS cachedTokens,
         ${CH_WRITTEN} AS written, ${CH_EMITTER_COSTS} AS emitterCosts,
         if(cost_usd IS NULL, NULL, toDecimalString(cost_usd, 6)) AS costUsd
@@ -580,8 +595,9 @@ async function clickHouseSpanPage(
       LIMIT ${raw(String(PAGE))}`,
   );
   const count = (value: string | number | null) => (value === null ? null : Number(value));
-  return rows.map((row) => ({
+  return rows.map(({ startedMs, receivedMs, ...row }) => ({
     ...row,
+    at: callTime(Number(startedMs), new Date(Number(receivedMs))),
     inputTokens: count(row.inputTokens),
     outputTokens: count(row.outputTokens),
     cachedTokens: count(row.cachedTokens),

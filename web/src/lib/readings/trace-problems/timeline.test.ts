@@ -230,3 +230,16 @@ test("a model call keeps how long it took only where its row carries it", () => 
   // A row without a time gives a model call without the field, as before.
   assert.equal("tookMs" in buildTimelines(session.rows)[0]!.modelCalls[0]!, false);
 });
+
+test("a model call stored with no cost has the price of its own day", () => {
+  const costOn = (day: string) =>
+    buildTimelines([
+      row("otlp_model_call", Date.parse(day), {
+        model: "gpt-5.6-sol",
+        inputTokens: 100_000,
+        outputTokens: 0,
+      }),
+    ])[0]!.modelCalls[0]!.costUsd;
+  assert.equal(costOn("2026-11-30T12:00:00Z"), 0.4);
+  assert.equal(costOn("2026-12-01T12:00:00Z"), 0.5);
+});

@@ -9,6 +9,7 @@ import {
 import { indexSpans } from "./attr-resolve";
 import { deriveSpanDimensions } from "./dimensions";
 import { modelCallTraceIds } from "./group";
+import { toRows } from "./reconstruct";
 import { type OtelSpanRow, toOtelSpanRows } from "./span-rows";
 import type { DecodedSpan } from "./types";
 
@@ -914,4 +915,33 @@ test("a model call that also names a decision stays a model call, with its cost"
   ]);
   assert.equal(row.spanClass, "llm_call");
   assert.notEqual(row.costUsd, null);
+});
+
+test("ingest prices a call at its own day, on the span and on the event alike", () => {
+  const receivedAt = new Date("2026-12-02T00:00:00Z");
+  const costsOn = (startUnixMs: number) => {
+    const call = span({
+      startUnixMs,
+      endUnixMs: startUnixMs + 1_000,
+      attributes: {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.request.model": "gpt-5.6-sol",
+        "gen_ai.usage.input_tokens": 100_000,
+        "gen_ai.usage.output_tokens": 0,
+      },
+    });
+    const [event] = toRows(
+      "project-1",
+      [{ anchor: call, detailsEvent: null, toolSpans: [] }],
+      {},
+      undefined,
+      receivedAt,
+    );
+    const [row] = toOtelSpanRows("project-1", [call], undefined, { receivedAt });
+    return [row?.costUsd, event?.event.costUsd, event?.metric.costUsd];
+  };
+  assert.deepEqual(costsOn(Date.parse("2026-11-30T23:00:00Z")), ["0.4", "0.4", "0.4"]);
+  assert.deepEqual(costsOn(Date.parse("2026-12-01T01:00:00Z")), ["0.5", "0.5", "0.5"]);
+  // A broken clock: the day it arrived.
+  assert.deepEqual(costsOn(0), ["0.5", "0.5", "0.5"]);
 });

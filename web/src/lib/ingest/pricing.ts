@@ -33,6 +33,16 @@ export type ModelPrice = {
   longContext?: { threshold: number } & Omit<ModelPrice, "longContext">;
 };
 
+/**
+ * What a built-in price was before: the whole price of a call up to the end of `lastDay`.
+ * `lastDay` (YYYY-MM-DD) is a UTC day. The providers name a day and no time zone, and Ratel groups
+ * cost by UTC day (`getDailyCostSplit`), so each day of a model has one price.
+ */
+export type EarlierPrice = ModelPrice & { lastDay: string };
+
+/** A built-in price: the one of now, and the ones before it, oldest first. */
+export type BuiltInPrice = ModelPrice & { earlier?: readonly EarlierPrice[] };
+
 /** A project's own prices, keyed by model id. They win over {@link MODEL_PRICES}. */
 export type PriceOverrides = Readonly<Record<string, ModelPrice>>;
 
@@ -59,6 +69,26 @@ export const CURRENT_PRICES: PriceBook = Object.freeze({ overrides: Object.freez
 /** Where a resolved price came from: the project's own, or the built-in table. */
 export type ResolvedPrice = { key: string; price: ModelPrice; source: "custom" | "built-in" };
 
+/** The prices of GPT-5.6 Sol before the one of now: the launch price, then the promotion. */
+const GPT_5_6_SOL_EARLIER: readonly EarlierPrice[] = [
+  {
+    lastDay: "2026-08-20",
+    input: 5,
+    output: 30,
+    cachedInput: 0.5,
+    cacheWrite: 6.25,
+    longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1, cacheWrite: 12.5 },
+  },
+  {
+    lastDay: "2026-11-30",
+    input: 4,
+    output: 20,
+    cachedInput: 0.4,
+    cacheWrite: 5,
+    longContext: { threshold: 272_000, input: 8, output: 30, cachedInput: 0.8, cacheWrite: 10 },
+  },
+];
+
 /**
  * The current table (RC-482): the built-in price of every customer model
  * call (see {@link PriceBook}). Keyed by model id. Lookup
@@ -68,8 +98,10 @@ export type ResolvedPrice = { key: string; price: ModelPrice; source: "custom" |
  * Add models here as they appear.
  * Models with no canonical price (Llama, which every host prices on its own)
  * stay out: a project prices them with its own overrides.
+ * When a price changes, move the old one to `earlier` with its last day, so a stored call keeps
+ * the price of its day. A change that a provider announced can go in before its day.
  */
-export const MODEL_PRICES: Record<string, ModelPrice> = {
+export const MODEL_PRICES: Record<string, BuiltInPrice> = {
   // Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-11-09).
   // cacheWrite is the 5-minute write rate (1.25x input). Cache hits are 0.1x
   // input, 0.05x on Opus 5.5 and Sonnet 5.5, 0.025x on Fable and Mythos 5.1 and 5.2.
@@ -158,13 +190,15 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
       cacheWrite: 0.25,
     },
   },
-  // Checked 2026-12-24: the promotional price ended on 2026-11-30. `gpt-5.6` routes to Sol.
+  // `gpt-5.6` routes to Sol. Its promotional price ran from 2026-08-21 to 2026-11-30:
+  // https://developers.openai.com/api/docs/changelog (checked 2026-12-24).
   "gpt-5.6-sol": {
     input: 5,
     output: 30,
     cachedInput: 0.5,
     cacheWrite: 6.25,
     longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1, cacheWrite: 12.5 },
+    earlier: GPT_5_6_SOL_EARLIER,
   },
   "gpt-5.6": {
     input: 5,
@@ -172,6 +206,7 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
     cachedInput: 0.5,
     cacheWrite: 6.25,
     longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1, cacheWrite: 12.5 },
+    earlier: GPT_5_6_SOL_EARLIER,
   },
   "gpt-5.6-terra": {
     input: 2,
@@ -242,12 +277,27 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
 
   // Google Gemini: https://ai.google.dev/gemini-api/docs/pricing (checked
   // 2026-11-09). Paid tier, standard, text input. cachedInput is the context
-  // caching rate (storage per hour is not a token price). The 3.6 and 3.8 Flash
-  // models are at introductory prices that double on the date noted: update
-  // them then.
-  "gemini-4-argon": { input: 4, output: 20, cachedInput: 0.2 }, // checked 2026-12-24
-  "gemini-3.8-flash": { input: 0.75, output: 3.75, cachedInput: 0.075 }, // 1.5/7.5/0.15 from 2027-01-01
-  "gemini-3.6-flash": { input: 0.75, output: 3.75, cachedInput: 0.075 }, // 1.5/7.5/0.15 from 2027-01-01
+  // caching rate (storage per hour is not a token price). The introductory
+  // prices and their last days: the same page and
+  // https://ai.google.dev/gemini-api/docs/changelog (checked 2026-12-24).
+  "gemini-4-argon": {
+    input: 4,
+    output: 20,
+    cachedInput: 0.2,
+    earlier: [{ lastDay: "2026-11-30", input: 2, output: 10, cachedInput: 0.1 }],
+  },
+  "gemini-3.8-flash": {
+    input: 1.5,
+    output: 7.5,
+    cachedInput: 0.15,
+    earlier: [{ lastDay: "2026-12-31", input: 0.75, output: 3.75, cachedInput: 0.075 }],
+  },
+  "gemini-3.6-flash": {
+    input: 1.5,
+    output: 7.5,
+    cachedInput: 0.15,
+    earlier: [{ lastDay: "2026-12-31", input: 0.75, output: 3.75, cachedInput: 0.075 }],
+  },
   "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cachedInput: 0.03 },
   "gemini-3.1-flash-lite": { input: 0.25, output: 1.5, cachedInput: 0.025 },
   "gemini-3.1-pro-preview": {
@@ -380,8 +430,9 @@ const DATE_SUFFIX = /^[-@](?:\d{4}-\d{2}-\d{2}|\d{8}|\d{4})(?:-v\d+(?::\d+)?)?$/
 export function priceFor(
   model: string | null | undefined,
   book?: PriceBook | null,
+  at?: Date,
 ): ModelPrice | null {
-  return resolvePrice(model, book)?.price ?? null;
+  return resolvePrice(model, book, at)?.price ?? null;
 }
 
 /**
@@ -389,16 +440,29 @@ export function priceFor(
  * The id as sent goes first. Then, when it differs, its normalized form: no
  * `vendor/` prefix (gateways such as OpenRouter send `anthropic/claude-…`) and
  * lower case (RP-1794).
+ * A built-in price is the one of the day `at`: pass the time of the call for each stored call.
+ * Absent or unreadable, it is today. A project's own price has no date.
  */
 export function resolvePrice(
   model: string | null | undefined,
   book?: PriceBook | null,
+  at?: Date,
 ): ResolvedPrice | null {
   if (!model) return null;
-  const resolved = resolveAsSent(model, book);
-  if (resolved) return resolved;
   const normalized = normalizeModelId(model);
-  return normalized && normalized !== model ? resolveAsSent(normalized, book) : null;
+  const resolved =
+    resolveAsSent(model, book) ??
+    (normalized && normalized !== model ? resolveAsSent(normalized, book) : null);
+  if (resolved?.source !== "built-in") return resolved;
+  return { ...resolved, price: priceOn(resolved.price, at) };
+}
+
+/** The price a built-in row had on the UTC day of `at`. */
+function priceOn(price: BuiltInPrice, at?: Date): ModelPrice {
+  if (!price.earlier) return price;
+  const time = at && Number.isFinite(at.getTime()) ? at : new Date();
+  const day = time.toISOString().slice(0, 10);
+  return price.earlier.find((earlier) => day <= earlier.lastDay) ?? price;
 }
 
 /** A model id without its `vendor/` prefixes, in lower case; empty when nothing is left. */
@@ -448,14 +512,16 @@ export type CostUsage = {
  * at full rate; `cached_tokens` and `cache_write_tokens` are treated as subsets
  * of `input_tokens` (OTel semconv: input counts every prompt token). A model with
  * `longContext` rates bills the whole call at them when `input_tokens` is over
- * the threshold.
+ * the threshold. `at` is the time of the call ({@link resolvePrice}); absent, the
+ * call is happening now.
  */
 export function costFor(
   model: string | null | undefined,
   usage: CostUsage | null | undefined,
   book?: PriceBook | null,
+  at?: Date,
 ): number | null {
-  return costAt(priceFor(model, book), usage);
+  return costAt(priceFor(model, book, at), usage);
 }
 
 /** What `usage` costs at `base`, rounded to the stored precision; null without a price or usage. */
