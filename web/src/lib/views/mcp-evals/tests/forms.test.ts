@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { profileSchema } from "../domain/profile";
-import { callRowsOf, profileDraftOf, profileOfDraft, taskRowsOf } from "../forms";
+import { callRowsOf, chooseImage, profileDraftOf, profileOfDraft, taskRowsOf } from "../forms";
 
 test("a profile goes through its form and stays the same", () => {
   const { hosts, secretNames, ...rest } = profileSchema.parse({
     transport: "stdio",
+    dockerfile: "web/Dockerfile",
+    buildTarget: "evals",
     port: 3000,
     command: ["node", "server.mjs", "--name=a b"],
     buildContext: ".",
@@ -42,4 +44,47 @@ test("a wrong line or wrong arguments say which one is wrong", () => {
     ok: true,
     value: [{ name: "Call 1", input: { tool: "t", arguments: {} } }],
   });
+});
+
+test("a Dockerfile or a stage that a person chooses brings its port and context, and keeps what they typed", () => {
+  const files = [
+    {
+      path: "web/Dockerfile",
+      stages: [
+        { name: "app", port: 3000 },
+        { name: "admin", port: 4000 },
+      ],
+      context: { path: ".", certain: true },
+    },
+    {
+      path: "bot/Dockerfile",
+      stages: [
+        { name: "evals", port: 5000 },
+        { name: "last", port: null },
+      ],
+      context: { path: "bot", certain: true },
+    },
+  ];
+  const draft = profileDraftOf(
+    profileSchema.parse({
+      transport: "http",
+      dockerfile: "web/Dockerfile",
+      buildTarget: "app",
+      buildContext: ".",
+      port: 3000,
+      path: "/api/mcp",
+    }),
+  );
+  const image = ({ dockerfile, buildTarget, buildContext, port, path }: typeof draft) =>
+    [dockerfile, buildTarget, buildContext, port, path].join(" ");
+  assert.equal(
+    image(chooseImage(draft, { buildTarget: "admin" }, files)),
+    "web/Dockerfile admin . 4000 /api/mcp",
+  );
+  assert.equal(
+    image(chooseImage(draft, { dockerfile: "bot/Dockerfile" }, files)),
+    "bot/Dockerfile evals bot 5000 /api/mcp",
+  );
+  const typed = { ...draft, port: "9999" };
+  assert.equal(chooseImage(typed, { buildTarget: "" }, files).port, "9999");
 });

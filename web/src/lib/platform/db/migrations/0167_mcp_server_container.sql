@@ -1,0 +1,1 @@
+ALTER TABLE "code_mcp_servers" ADD COLUMN "container" jsonb;

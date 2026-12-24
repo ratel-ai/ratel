@@ -23,6 +23,7 @@ test("the official TypeScript SDK: one server with the facts of its entry point 
       possibleTools: [],
       dynamicTools: false,
       dockerfilePath: "apps/docs/Dockerfile",
+      container: { dockerfiles: [], endpoint: null },
     },
   ]);
 });

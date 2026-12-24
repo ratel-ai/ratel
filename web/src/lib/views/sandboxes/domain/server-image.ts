@@ -1,3 +1,5 @@
+import type { RatelYaml } from "./config";
+
 /**
  * The image of an MCP server of the code, as evals run it (`views/mcp-evals`). It is a version like
  * the version of an agent: the same build, snapshots, VMs, limits and retention. Its sandbox has
@@ -15,6 +17,24 @@ export function serverSandboxName(serverId: string): string {
 /** Whether a sandbox name is the one of an MCP server. */
 export function isServerName(sandboxName: string): boolean {
   return sandboxName.startsWith(SERVER_PREFIX);
+}
+
+/**
+ * The stage of the Dockerfile that the build of a server takes. It is in the stored configuration of
+ * the version only: `ratel.yaml` has no such field, and a push that names one is refused.
+ */
+export function withBuildTarget(config: RatelYaml, target: string | null): RatelYaml {
+  if (target === null || !config.image || "ref" in config.image) return config;
+  const image: { dockerfile?: string; context?: string; target?: string } = {
+    ...config.image,
+    target,
+  };
+  return { ...config, image };
+}
+
+export function buildTargetOf(config: RatelYaml): string | null {
+  const { target } = (config.image ?? {}) as { target?: unknown };
+  return typeof target === "string" ? target : null;
 }
 
 /**
