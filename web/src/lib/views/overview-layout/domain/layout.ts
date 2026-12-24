@@ -77,13 +77,16 @@ export const WIDGET_TITLES: Readonly<Record<OverviewWidgetId, string>> = {
 /** The widgets that are offered: the page, the dialog and the default layout know no other. */
 export type OfferedWidgets = readonly OverviewWidget[];
 
-/** The metrics on top, then the topology, then the Health score with Needs attention beside it, then the alerts. */
+/**
+ * The metrics on top, then the topology, then the Health score with Needs attention beside it, then the alerts.
+ * At 11 rows the isometric map shows the numbers of its systems at first.
+ */
 export const WIDGET_CATALOG: OfferedWidgets = [
   { id: "metrics", min: { w: 8, h: 3 }, place: { x: 0, y: 0, w: 12, h: 3 } },
-  { id: "topology", min: { w: 4, h: 4 }, place: { x: 0, y: 3, w: 12, h: 7 } },
-  { id: "health", min: { w: 4, h: 5 }, place: { x: 0, y: 10, w: 4, h: 6 } },
-  { id: "attention", min: { w: 5, h: 3 }, place: { x: 4, y: 10, w: 8, h: 6 } },
-  { id: "alerts", min: { w: 4, h: 3 }, place: { x: 0, y: 16, w: 12, h: 4 } },
+  { id: "topology", min: { w: 4, h: 4 }, place: { x: 0, y: 3, w: 12, h: 11 } },
+  { id: "health", min: { w: 4, h: 5 }, place: { x: 0, y: 14, w: 4, h: 6 } },
+  { id: "attention", min: { w: 5, h: 3 }, place: { x: 4, y: 14, w: 8, h: 6 } },
+  { id: "alerts", min: { w: 4, h: 3 }, place: { x: 0, y: 20, w: 12, h: 4 } },
 ];
 
 export interface OverviewPlacement extends GridItem {
@@ -127,30 +130,9 @@ export const SETUP_CATALOG: OfferedWidgets = [
   })),
 ];
 
-/** The rows of the isometric map: at this height it shows the numbers of its systems at first. */
-const ISOMETRIC_MAP_ROWS = 11;
-
-/**
- * The widgets offered to a person: the setup's, when the agents are on for them. The isometric map
- * is higher by default than the flat one, and what is under it goes down.
- */
-export function offeredWidgets({
-  setup,
-  isometricMap = false,
-}: {
-  setup: boolean;
-  isometricMap?: boolean;
-}): OfferedWidgets {
-  const catalog = setup ? SETUP_CATALOG : WIDGET_CATALOG;
-  const map = catalog.find(({ id }) => id === "topology");
-  if (!isometricMap || !map) return catalog;
-  const { place } = map;
-  const more = ISOMETRIC_MAP_ROWS - place.h;
-  return catalog.map((widget) => {
-    if (widget === map) return { ...map, place: { ...place, h: ISOMETRIC_MAP_ROWS } };
-    if (widget.place.y < place.y + place.h) return widget;
-    return { ...widget, place: { ...widget.place, y: widget.place.y + more } };
-  });
+/** The widgets offered to a person: the setup's, when the agents are on for them. */
+export function offeredWidgets(setup: boolean): OfferedWidgets {
+  return setup ? SETUP_CATALOG : WIDGET_CATALOG;
 }
 
 /** What a person without a stored layout sees, with every widget offered. */

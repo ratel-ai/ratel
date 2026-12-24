@@ -9,9 +9,9 @@ import { nodeText, plural } from "../topology-text";
 import { type CardLink, IsoCanvas } from "./IsoCanvas";
 
 /**
- * The isometric map of a project's systems (behind `isometricMap`): a plate per GitHub repository
- * with a block per agent, what they call in front of it, and the lines between them. The facts of
- * a system are in its card. A list says all of it to a screen reader.
+ * The isometric map of a project's systems: a plate per GitHub repository with a block per agent,
+ * what they call in front of it, and the lines between them. The facts of a system are in its card.
+ * A list says all of it to a screen reader.
  */
 export function IsoMap({
   projectId,

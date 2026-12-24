@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { consoleWidgetBody } from "@/components/console/home/focused/console-widget-bodies";
-import type { WidgetData } from "@/components/console/home/focused/widget-bodies";
+import { type WidgetData, widgetBody } from "@/components/console/home/focused/widget-bodies";
 import { cardLinks, IsoMap } from "@/components/console/topology/iso/IsoMap";
 import { SystemCard } from "@/components/console/topology/iso/MapCards";
+import type { TracesSeen } from "@/lib/views/home/focused-load";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { findDsViolations } from "../../../../eslint-rules/ds-tokens.mjs";
 import { systemsMap } from "./iso/model";
@@ -64,14 +64,14 @@ const GRAPH: Topology = {
   omitted: { agents: 3, servers: 0, providers: 1, clients: 0, atLeast: false },
 };
 
-const map = (graph: Topology, linked = true) =>
+const map = (graph: Topology, linked = true, tracesSeen: TracesSeen | null = "in_window") =>
   render(
     createElement(IsoMap, {
       projectId: PROJECT_ID,
       graph,
       range: "30d",
       linked,
-      empty: { window: 30, tracesSeen: "in_window" },
+      empty: { window: 30, tracesSeen },
     }),
   );
 
@@ -138,13 +138,43 @@ test("a system opens its page and +N more the list, in the 30-day window", () =>
   assert.deepEqual(hrefs(false), [], "with the pages off, nothing is a link");
 });
 
-test("an empty map keeps its designed state", () => {
-  const text = visibleText(map({ ...GRAPH, nodes: [], edges: [] }));
-  assert.ok(text.includes("No agents or MCP servers in this window"));
+test("the list says who hands work to whom, and a cut read makes the rest a lower bound", () => {
+  const text = visibleText(
+    map({
+      ...GRAPH,
+      edges: [
+        { kind: "handoff", from: "agent:planner", to: "workflow:nightly", count: 4, errors: null },
+      ],
+      omitted: { agents: 3, servers: 1, providers: 0, clients: 0, atLeast: true },
+    }),
+  );
+  assert.ok(text.includes("Project agent hands work to note_writer: 4 handoffs"));
+  assert.ok(text.includes("Not drawn: at least 3 agents and 1 MCP server with less traffic."));
 });
 
-test("the isometricMap switch picks the map the widget draws", () => {
-  const data = (isometricMap: boolean): WidgetData => ({
+test("a map with no agent has no link to the agents", () => {
+  const servers = GRAPH.nodes.filter(({ kind }) => kind === "mcp");
+  const text = visibleText(map({ ...GRAPH, nodes: servers, edges: [] }));
+  assert.doesNotMatch(text, /See all agents/);
+  assert.match(text, /See all MCP servers/);
+});
+
+test("an empty map says what is missing, with a still drawing that is hidden from a screen reader", () => {
+  const empty = (seen: TracesSeen | null) => map({ ...GRAPH, nodes: [], edges: [] }, true, seen);
+  for (const seen of ["in_window", null] as const)
+    assert.match(
+      visibleText(empty(seen)),
+      /No agents or MCP servers in this window.*gen_ai\.agent\.name.*Set up tracing/,
+    );
+  assert.match(visibleText(empty("before")), /No traces in the last 30 days.*Set up tracing/);
+  const none = empty("none");
+  assert.match(visibleText(none), /No traces yet.*Send traces.*Set up tracing/);
+  assert.match(none, /aria-hidden="true"[^>]*><svg[^>]*data-topology-ghost/);
+  assert.doesNotMatch(none, /<text|animate-/);
+});
+
+test("the map widget of the Overview is the isometric map", () => {
+  const data: WidgetData = {
     project: { id: PROJECT_ID, name: "Support bot", slug: "support-bot", isDemo: false },
     root: `/project/${PROJECT_ID}`,
     window: 30,
@@ -153,12 +183,8 @@ test("the isometricMap switch picks the map the widget draws", () => {
     telemetryRead: true,
     hasTelemetry: true,
     tracesSeen: "in_window",
-    isometricMap,
     topology: GRAPH,
-  });
-  const on = render(consoleWidgetBody("topology", data(true), true) as never);
-  const off = render(consoleWidgetBody("topology", data(false), true) as never);
-  assert.ok(on.includes('data-topology="isometric"'));
-  assert.ok(!off.includes('data-topology="isometric"'));
-  assert.ok(off.includes('data-topology=""'), "off: the flat map");
+  };
+  const html = render(widgetBody("topology", data, true) as never);
+  assert.ok(html.includes('data-topology="isometric"'));
 });

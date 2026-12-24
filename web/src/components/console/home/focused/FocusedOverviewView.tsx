@@ -4,7 +4,6 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout } from "@ratel/design-system/states";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { consoleWidgetBodies } from "@/components/console/home/focused/console-widget-bodies";
 import {
   AddWidgetDialog,
   EditBar,
@@ -19,11 +18,10 @@ import {
 } from "@/components/console/home/focused/item-bodies";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
 import {
-  type InitialLayout,
   type LayoutActions,
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
-import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { type WidgetBodies, widgetBodies } from "@/components/console/home/focused/widget-bodies";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { FocusedOverviewBase, FocusedOverviewData } from "@/lib/views/home/focused-load";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
@@ -116,7 +114,7 @@ export function OverviewFrame({
   contextPanel,
 }: {
   project: FocusedOverviewData["project"];
-  initial: InitialLayout;
+  initial: LayoutSnapshot;
   /** Changes the layout; null where nobody may. */
   layoutActions: LayoutActions | null;
   /** The project has telemetry, or its promise: the layout is read-only until it lands true. */
@@ -214,9 +212,7 @@ export function OverviewBody({
   return (
     <OverviewWidgets
       hasTelemetry={read}
-      bodies={
-        read ? { ...consoleWidgetBodies(data, linked), ...itemBodies(data) } : ({} as WidgetBodies)
-      }
+      bodies={read ? { ...widgetBodies(data, linked), ...itemBodies(data) } : ({} as WidgetBodies)}
       items={read ? itemFrames(data) : {}}
       setup={setup}
       notice={notice}

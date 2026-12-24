@@ -165,7 +165,7 @@ test("a dashboard widget: added, moved and removed as on the web, with the clien
     name: "Runs",
     removed: false,
     x: 0,
-    y: 20,
+    y: 24,
     w: 6,
     h: 4,
   });

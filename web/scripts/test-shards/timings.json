@@ -1239,8 +1239,6 @@
   "src/lib/views/project-entities/mcp-model.test.ts": 0.02,
   "src/lib/views/project-entities/queries.integration.test.ts": 7.92,
   "src/lib/views/project-entities/tool-failures.test.ts": 0.02,
-  "src/lib/views/project-entities/topology-layout.test.ts": 0.04,
-  "src/lib/views/project-entities/topology-map.test.ts": 0.09,
   "src/lib/views/project-entities/topology.integration.test.ts": 6.35,
   "src/lib/views/project-entities/topology.test.ts": 0.01,
   "src/lib/views/project-profile/copy.test.ts": 0.01,

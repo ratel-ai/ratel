@@ -84,10 +84,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
   },
   {
-    key: "isometricMap",
-    note: "The console's Overview draws its map isometric: one plate per GitHub repository with a block per agent or workflow, the MCP servers, LLM providers and MCP clients around them, a mark on each system that needs a look, and a card with its failures, cost, p95 time and evals. get_overview gives the same graph.",
-  },
-  {
     key: "fixRequests",
     note: "Improvements ask a person to act through one request per fix: a fix that is ready or blocked opens a request and one linked card. list_fix_requests reads them, decide_fix_request answers one, and list_fixes and get_fix give each fix's stage.",
   },
