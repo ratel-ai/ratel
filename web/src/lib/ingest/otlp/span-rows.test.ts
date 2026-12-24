@@ -643,7 +643,7 @@ test("a call with no book price stores the cost the emitter sent (AOBS-3)", () =
 });
 
 test("a Claude alias call stores its alias price", () => {
-  // opus prices as claude-opus-5-5: $4 per 1M input.
+  // opus prices as claude-opus-5-6: $4 per 1M input.
   assert.equal(
     costOf({
       "gen_ai.request.model": "opus",
