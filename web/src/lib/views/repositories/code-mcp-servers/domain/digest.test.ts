@@ -75,6 +75,7 @@ test("slashes that open no regular expression do not read the rest of the line a
       },
     }) as string;
     readCode("a.ts", counted);
+    assert.ok(reads >= length, "the proxy counts the reads");
     assert.ok(reads < 10 * length, `${start}: ${reads / length} reads of each character`);
   }
 });

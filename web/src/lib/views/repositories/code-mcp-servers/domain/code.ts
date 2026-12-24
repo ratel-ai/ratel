@@ -5,7 +5,8 @@
  * server in a comment or in a string is never one.
  *
  * It runs in the worker on code that nobody checked, so every step is linear in the file: one pass
- * reads the characters, one the brackets, and no rule may look further than {@link REACH}.
+ * reads the characters, one the ends of the regular expressions (at the first slash that can open
+ * one), one the brackets, and no rule may look further than {@link REACH}.
  * The agents have a reader of their own (`key-anchors.ts`): a change here changes no agent.
  */
 
@@ -38,7 +39,7 @@ export type Code = {
   stringAt(at: number): string | null;
 };
 
-/** Where the regular expression that starts at an offset ends, or -1 when its line has no end for it. */
+/** Where the regular expression that starts at an offset ends; -1 for no end on its line or in reach. */
 type RegexEnd = (from: number) => number;
 
 type Lexed = { skeleton: string; strings: Map<number, string> };
