@@ -207,6 +207,8 @@ test("a funnel has 2 to 8 steps, each with a condition the contract knows", () =
     [steps({ ...check, value: "fast" }), /compares with a number/],
     [steps({ ...check, value: undefined }), /a value to compare with/],
     [steps({ ...check, op: "exists" }), /compares with nothing/],
+    // A trace has no expected answer: only a trial of an eval does.
+    [steps({ type: "attribute", path: "duration_ms", op: "equals_expected" }), /invalid at/],
     [steps(scorer), /a result or a least score/],
     [steps({ ...scorer, result: "passed", atLeast: 2 }), /a result or a least score/],
     [steps({ ...scorer, scorer: { id: "x" }, result: "passed" }), /Unknown scorer/],

@@ -1,4 +1,9 @@
-import { type CheckConfig, OUTPUT_PATH, OUTPUT_PREFIX } from "@/lib/contracts/check";
+import {
+  EQUALS_EXPECTED,
+  OUTPUT_PATH,
+  OUTPUT_PREFIX,
+  type TrialCheckConfig,
+} from "@/lib/contracts/check";
 import type { PresetKind } from "@/lib/views/scorers/types";
 
 /**
@@ -12,7 +17,7 @@ type Setting = { name: string; type: "string" | "number"; description: string };
 type Settings = Readonly<Record<string, string | number>>;
 /** A definition that an eval can run: a check, or a judge that answers yes or no. */
 type EvalDefinition =
-  | { kind: "check"; config: CheckConfig }
+  | { kind: "check"; config: TrialCheckConfig }
   | { kind: "judge"; config: { prompt: string; output: "boolean" } };
 
 export type PredefinedScorer = {
@@ -73,6 +78,24 @@ export const PREDEFINED_SCORERS = [
     kind: "check",
     settings: [FIELD, { ...VALUE, description: "The value of the field." }],
     build: ({ field, value }) => check(`${OUTPUT_PREFIX}${field}`, "eq", value),
+  },
+  {
+    key: "output_equals_expected",
+    name: "Output equals the expected answer",
+    description:
+      "The output is the expected answer of the row. Numbers compare as numbers, JSON as JSON. No model runs.",
+    kind: "check",
+    settings: [],
+    build: () => check(OUTPUT_PATH, EQUALS_EXPECTED),
+  },
+  {
+    key: "output_field_equals_expected",
+    name: "Output field equals the expected answer",
+    description:
+      "The output is JSON, and this field is the expected answer of the row. No model runs.",
+    kind: "check",
+    settings: [FIELD],
+    build: ({ field }) => check(`${OUTPUT_PREFIX}${field}`, EQUALS_EXPECTED),
   },
   {
     key: PRESET.expected_tool,
@@ -167,7 +190,7 @@ export function buildPredefined(key: string, settings: Settings): BuildResult {
 
 function check(
   path: string,
-  op: "contains" | "eq" | "ne" | "exists" | "lte",
+  op: "contains" | "eq" | "ne" | "exists" | "lte" | typeof EQUALS_EXPECTED,
   value?: string | number,
 ): EvalDefinition {
   // The settings are checked by `buildPredefined`. A check of an eval has no trace attribute.

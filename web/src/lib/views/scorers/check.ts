@@ -32,9 +32,9 @@ export function runCheck(config: CheckConfig, trace: ScorerTrace): ScoreOutcome 
   const expected = config.value ?? "";
   switch (config.op) {
     case "eq":
-      return verdict(itemsOf(actual).some((item) => same(item, expected)));
+      return verdict(itemsOf(actual).some((item) => sameValue(item, expected)));
     case "ne":
-      return verdict(!itemsOf(actual).some((item) => same(item, expected)));
+      return verdict(!itemsOf(actual).some((item) => sameValue(item, expected)));
     case "contains":
       return verdict(itemsOf(actual).some((item) => includes(item, expected)));
     case "gt":
@@ -73,7 +73,7 @@ function itemsOf(value: unknown): readonly unknown[] {
 }
 
 /** Two numbers compare as numbers ("200" equals 200); anything else compares as text. */
-function same(actual: unknown, expected: CheckValue): boolean {
+export function sameValue(actual: unknown, expected: CheckValue): boolean {
   const left = numberOf(actual);
   const right = numberOf(expected);
   if (left !== null && right !== null) return left === right;

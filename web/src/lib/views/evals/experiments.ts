@@ -388,7 +388,7 @@ export async function scoreRun(
     judged.set(id, outcome);
   });
   await Promise.all(judges);
-  const score = scoreTrial(record, scorers, judged);
+  const score = scoreTrial(record, scorers, judged, version.expectedOutput);
   return { ...base, result: score.result, reason: score.invalidReason, scorers: score.scorers };
 }
 

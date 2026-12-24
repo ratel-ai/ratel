@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { CheckConfig } from "@/lib/contracts/check";
 import { evalJudgeContract } from "@/lib/contracts/eval-judge.contract";
 import { createDecisionJudge } from "../adapters/decision-judge";
-import type { EvalScorer } from "../domain/eval";
+import { type EvalScorer, evalScorerSchema } from "../domain/eval";
 import { freezeEvalRun, freezeSuite } from "../domain/experiment";
 import {
   checkTrial,
@@ -401,4 +401,43 @@ test("with no engine configured there is no judge and no outbound call", async (
   const port = createDecisionJudge(() => null, fetchImpl);
   assert.equal(await port.judgeFor({ organizationId: "o", projectId: "p" }), null);
   assert.equal(calls, 0);
+});
+
+const EXACT: EvalScorer = {
+  id: "exact",
+  name: "Exact",
+  gating: true,
+  definition: { kind: "check", config: { path: "output", op: "equals_expected" } },
+};
+
+test("a failed comparison with the expected answer names both values", () => {
+  const score = scoreTrial(trial({ output: "reject" }), [EXACT], new Map(), "refund");
+  assert.equal(score.result, "fail");
+  assert.equal(
+    score.scorers[0]?.reason,
+    'The expected answer is "refund". The value of output is "reject".',
+  );
+});
+
+test("a row with no expected answer is not scored: a gating scorer makes the trial invalid", () => {
+  for (const expected of [null, "", "  "]) {
+    const score = scoreTrial(trial({ output: null }), [EXACT], new Map(), expected);
+    assert.equal(score.scorers[0]?.status, "not_scored");
+    assert.equal(score.result, "invalid");
+    assert.equal(
+      score.invalidReason,
+      "The gating scorer Exact has no result: The row has no expected answer.",
+    );
+  }
+  const advisory = { ...EXACT, gating: false };
+  assert.equal(scoreTrial(trial(), [NO_REFUND, advisory], new Map(), null).result, "pass");
+});
+
+test("only the output compares with the expected answer, and the check has no value of its own", () => {
+  const parse = (config: object) =>
+    evalScorerSchema.safeParse({ ...EXACT, definition: { kind: "check", config } }).success;
+  assert.ok(parse({ path: "output", op: "equals_expected" }));
+  assert.ok(parse({ path: "output.route", op: "equals_expected" }));
+  assert.ok(!parse({ path: "tools", op: "equals_expected" }));
+  assert.ok(!parse({ path: "output", op: "equals_expected", value: "refund" }));
 });

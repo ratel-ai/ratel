@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { CHECK_OPERATORS } from "@/lib/contracts/check";
+import { TRIAL_CHECK_OPERATORS } from "@/lib/contracts/check";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, needsPerson, notFound } from "@/lib/mcp/errors";
@@ -277,7 +277,11 @@ const scorerParam = z.discriminatedUnion("kind", [
       .describe(
         "What the check reads: output, output.<field>, tools, duration_ms, cost_usd, input_tokens, output_tokens, total_tokens or tool_arguments.<tool>.<field>.",
       ),
-    op: z.enum(CHECK_OPERATORS),
+    op: z
+      .enum(TRIAL_CHECK_OPERATORS)
+      .describe(
+        "equals_expected compares the output, or one field of it, with the expected answer of the row. It takes no value, and no model runs.",
+      ),
     value: z.union([z.string(), z.number(), z.boolean()]).optional(),
   }),
   z.object({
@@ -733,7 +737,9 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           .string()
           .max(20_000)
           .optional()
-          .describe("The answer that is correct, as text. A judge reads it."),
+          .describe(
+            "The answer that is correct, as text. A judge reads it, and equals_expected compares with it.",
+          ),
         scorers: z
           .array(scorerParam)
           .max(20)

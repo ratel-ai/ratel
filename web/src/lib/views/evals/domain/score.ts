@@ -2,12 +2,14 @@ import { createHash } from "node:crypto";
 import {
   ATTRIBUTE_PREFIX,
   type CheckConfig,
+  EQUALS_EXPECTED,
   OUTPUT_PATH,
   OUTPUT_PREFIX,
   TOOL_ARGUMENTS_PREFIX,
+  type TrialCheckConfig,
 } from "@/lib/contracts/check";
-import { runCheck } from "@/lib/views/scorers/check";
-import type { ScorerDefinition, ScorerTrace } from "@/lib/views/scorers/types";
+import { runCheck, sameValue } from "@/lib/views/scorers/check";
+import type { ScorerTrace } from "@/lib/views/scorers/types";
 import type { EvalScorer } from "./eval";
 
 /** What one trial did: what the scorers read. */
@@ -30,7 +32,7 @@ export type JudgeRefusal = "not_configured" | "refused_budget" | "no_answer" | "
 export type ScorerResult = {
   scorerId: string;
   name: string;
-  kind: ScorerDefinition["kind"];
+  kind: EvalScorer["definition"]["kind"];
   gating: boolean;
   status: "pass" | "fail" | "not_scored";
   reason: string;
@@ -51,13 +53,17 @@ export type ScorerSnapshot = EvalScorer & { hash: string };
 /**
  * The result of a trial from its scorers. A gating scorer that fails makes it `fail`. Otherwise a
  * gating scorer with no result makes it `invalid`. An advisory scorer never changes it.
+ * `expectedOutput` is the expected answer of the row, null when it has none.
  */
 export function scoreTrial(
   trial: TrialRecord,
   scorers: readonly EvalScorer[],
   judged: ReadonlyMap<string, JudgeOutcome>,
+  expectedOutput: string | null = null,
 ): TrialScore {
-  const results = scorers.map((scorer) => scoreOne(trial, scorer, judged.get(scorer.id)));
+  const results = scorers.map((scorer) =>
+    scoreOne(trial, scorer, judged.get(scorer.id), expectedOutput),
+  );
   const gating = results.filter((result) => result.gating);
   const unscored = gating.find(({ status }) => status === "not_scored");
   if (gating.some(({ status }) => status === "fail")) {
@@ -71,7 +77,7 @@ export function scoreTrial(
 }
 
 /** The content hash of a definition. The order of the keys does not matter. */
-export function definitionHash(definition: ScorerDefinition): string {
+export function definitionHash(definition: EvalScorer["definition"]): string {
   return createHash("sha256").update(canonical(definition)).digest("hex");
 }
 
@@ -81,10 +87,13 @@ export function snapshotOf(scorer: EvalScorer): ScorerSnapshot {
 
 /** Runs one check of the shared contract on a trial. */
 export function checkTrial(
-  config: CheckConfig,
+  { op, ...rest }: TrialCheckConfig,
   trial: TrialRecord,
+  expectedOutput: string | null = null,
 ): { status: ScorerResult["status"]; reason: string } {
-  const actual = valueAt(config.path, trial);
+  const actual = valueAt(rest.path, trial);
+  if (op === EQUALS_EXPECTED) return checkExpected(rest.path, actual, expectedOutput);
+  const config: CheckConfig = { ...rest, op };
   const words = `${config.path} ${config.op}${config.value === undefined ? "" : ` ${config.value}`}`;
   if (config.path === "tools" && (config.op === "eq" || config.op === "ne")) {
     // A tool name is a name, not a number: its exact text, so "01" is not the tool "1".
@@ -104,6 +113,42 @@ export function checkTrial(
   return { status: "fail", reason: `${words}: the value is ${shown(actual)}.` };
 }
 
+/**
+ * The exact comparison with the expected answer, which a row keeps as text. Two JSON objects or
+ * lists compare as JSON values. All other values compare as `eq` compares one value, so a list
+ * that only has the expected answer in it is not equal to it.
+ */
+function checkExpected(
+  path: string,
+  actual: unknown,
+  expectedOutput: string | null,
+): { status: ScorerResult["status"]; reason: string } {
+  if (!expectedOutput?.trim()) {
+    return { status: "not_scored", reason: "The row has no expected answer." };
+  }
+  const expectedJson = jsonContainer(expectedOutput);
+  const actualJson = jsonContainer(actual);
+  const same =
+    expectedJson && actualJson
+      ? canonical(expectedJson) === canonical(actualJson)
+      : actual !== undefined && actual !== null && sameValue(actual, expectedOutput);
+  return {
+    status: same ? "pass" : "fail",
+    reason: `The expected answer is ${shown(expectedJson ?? expectedOutput)}. The value of ${path} is ${shown(actualJson ?? actual)}.`,
+  };
+}
+
+/** The JSON object or list that the value is, or that its text holds. Null for any other value. */
+function jsonContainer(value: unknown): object | null {
+  if (typeof value === "object") return value;
+  if (typeof value !== "string" || !/^\s*[[{]/.test(value)) return null;
+  try {
+    return JSON.parse(value) as object;
+  } catch {
+    return null;
+  }
+}
+
 const USAGE: ReadonlySet<string> = new Set([
   "cost_usd",
   "input_tokens",
@@ -117,9 +162,12 @@ function scoreOne(
   trial: TrialRecord,
   { id, name, gating, definition }: EvalScorer,
   judged: JudgeOutcome | undefined,
+  expectedOutput: string | null,
 ): ScorerResult {
   const base = { scorerId: id, name, kind: definition.kind, gating };
-  if (definition.kind === "check") return { ...base, ...checkTrial(definition.config, trial) };
+  if (definition.kind === "check") {
+    return { ...base, ...checkTrial(definition.config, trial, expectedOutput) };
+  }
   if (!judged) return { ...base, status: "not_scored", reason: "The judge did not run." };
   if (judged.status === "not_scored") {
     return { ...base, status: "not_scored", reason: judged.reason };
