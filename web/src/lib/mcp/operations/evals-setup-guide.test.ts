@@ -169,8 +169,9 @@ test("the key step names each scope that the sandbox push and evals routes check
     EVALS_SETUP_GUIDE,
   )?.[1];
   assert.ok(step, "the key step is in the guide, before the push");
-  const named = [...step.matchAll(/`([a-z_]+:[a-z]+)`/g)].map(([, scope]) => scope);
-  assert.deepEqual([...new Set(named)].sort(), [...new Set(checked)].sort());
+  // The list of the scopes only: the text after it names the scopes of a connect code too.
+  const named = [...step.matchAll(/^ {2}- .*\(`([a-z_]+:[a-z]+)`\)$/gm)].map(([, scope]) => scope);
+  assert.deepEqual(named.sort(), [...new Set(checked)].sort());
   for (const name of ["`RATEL_API_KEY`", "`RATEL_BASE_URL`", "/api/v1", "Settings › API keys"]) {
     assert.ok(step.includes(name), `the key step names ${name}`);
   }

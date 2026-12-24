@@ -39,14 +39,14 @@ Fix what it reports and run it again until it passes.
 
 ## 5. A person makes the project key
 
-The \`ratel\` commands from here on need a key of this project. Ask the person to do this one time, before the push:
+The \`ratel\` commands from here on need a key of this project. It is for these commands, not for your MCP connection. Ask the person to do this one time, before the push:
 
 - Make a key in Settings › API keys, with the access Custom and only these scopes:
 ${KEY_SCOPES.map((scope) => `  - ${API_KEY_SCOPE_INFO[scope].label} (\`${scope}\`)`).join("\n")}
 - Set the key as \`RATEL_API_KEY\` in the environment of the commands.
 - Set \`RATEL_BASE_URL\` to the API root of this Ratel server, with /api/v1: \`https://<server>/api/v1\`.
 
-A dataset from recent traces needs one more scope. Step 7 names it: read that step before you ask, so the person makes the key one time.
+A dataset from recent traces can need one more scope. Step 7 names it: read that step before you ask, so the person makes the key one time.
 
 The person sets the key themself. Never ask for its value, never print it, never write it in a file, never commit it.
 
