@@ -6,6 +6,7 @@ import { cn } from "@ratel/design-system/cn";
 import { Section } from "@ratel/design-system/section";
 import { Plus, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { backgroundRead } from "@/lib/console/background-read";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { RunRow, VersionRow } from "@/lib/views/sandboxes/page-model";
 import {
@@ -20,11 +21,13 @@ import {
   paramDraftOf,
   paramsOfDraft,
 } from "@/lib/views/sandboxes/run-form";
+import { olderOfOriginIds, repeatedVersionIds } from "@/lib/views/sandboxes/version-label";
 import { Composer } from "./playground/Composer";
 import { type LaneIndex, LaneMark, preview, UserMessage } from "./playground/chat";
 import { LaneSettings } from "./playground/LaneSettings";
 import { Reply } from "./playground/Reply";
 import { TurnDiff } from "./playground/TurnDiff";
+import { VersionName } from "./VersionName";
 
 const POLL_MS = 1_500;
 const STATUS: Record<RunRow["status"], { label: string; tone: Tone }> = {
@@ -67,6 +70,8 @@ export function SandboxPlayground({
   now: string;
 }) {
   const ready = versions.filter((version) => version.status === "ready");
+  // Over every push, not only the ready ones, so that a version has one name in each part here.
+  const older = olderOfOriginIds(versions);
   const presetVersion = ready.find((candidate) => candidate.id === preset?.versionId);
   const laneOf = (version: VersionRow | undefined, given?: Record<string, unknown>): Lane => ({
     versionId: version?.id ?? "",
@@ -101,12 +106,14 @@ export function SandboxPlayground({
     if (!activeIds) return;
     const timer = setInterval(async () => {
       const fetched = await Promise.all(
-        activeIds.split(",").map(async (runId) => {
-          const response = await fetch(`/api/projects/${projectId}/sandboxes/runs/${runId}`).catch(
-            () => null,
-          );
-          return response?.ok ? ((await response.json()) as RunRow) : null;
-        }),
+        activeIds.split(",").map((runId) =>
+          backgroundRead(async () => {
+            const response = await fetch(
+              `/api/projects/${projectId}/sandboxes/runs/${runId}`,
+            ).catch(() => null);
+            return response?.ok ? ((await response.json()) as RunRow) : null;
+          }),
+        ),
       );
       setById((current) => {
         const next = { ...current };
@@ -315,6 +322,7 @@ export function SandboxPlayground({
                       lane={index as LaneIndex}
                       showLane={compare}
                       ready={ready}
+                      older={older}
                       version={version}
                       params={lane.params}
                       errors={lane.errors}
@@ -416,6 +424,8 @@ function CellView({
       showLane={compare}
       run={run}
       version={versions.find((version) => version.id === run.versionId)}
+      withId={repeatedVersionIds(versions, olderOfOriginIds(versions)).has(run.versionId)}
+      byCommit={olderOfOriginIds(versions).has(run.versionId)}
       canSave={canSave}
     />
   );
@@ -435,7 +445,8 @@ function EmptyChat({
   now: string;
   onContinue?: (run: RunRow) => void;
 }) {
-  const names = new Map(versions.map((version) => [version.id, version.name]));
+  const byId = new Map(versions.map((version) => [version.id, version]));
+  const older = olderOfOriginIds(versions);
   return (
     <div className="flex flex-col gap-3">
       <p className="py-6 text-center text-ui text-fg-subtle">
@@ -459,9 +470,15 @@ function EmptyChat({
                   <span className="min-w-0 flex-1 truncate text-ui text-fg">
                     {preview(run.input)}
                   </span>
-                  <span className="text-xs text-fg-subtle">
-                    {names.get(run.versionId) ?? run.versionId.slice(0, 8)}
-                  </span>
+                  <VersionName
+                    // A version past the list keeps its id: the name needs its row.
+                    version={
+                      byId.get(run.versionId) ?? { id: run.versionId, commit: null, dirty: false }
+                    }
+                    byCommit={older.has(run.versionId)}
+                    // A narrow screen keeps the input: the version is in the reply.
+                    className="hidden max-w-[40%] shrink-0 text-xs sm:flex"
+                  />
                   <span className="text-xs text-fg-faint">
                     {formatRelativeTime(run.createdAt, now)}
                   </span>

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedSpans, seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -59,14 +61,31 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
       ('${TURN_1}', '${PROJECT}', 2, 'invoke', 'invoke_start', '${INVOKE_EVENT}', '2026-10-20T10:00:04Z', '2026-10-20T10:00:04Z', null, null, null, 'tool', 'get_trace', 'ok'),
       ('${TURN_2}', '${PROJECT}', 1, 'invoke', 'invoke_start', '${PRUNED_EVENT}', '2026-10-20T10:05:01Z', '2026-10-20T10:05:01Z', null, null, null, 'tool', 'get_trace', 'error'),
       ('${OTHER_TURN}', '${OTHER_PROJECT}', 1, 'invoke', 'invoke_start', '${INVOKE_EVENT}', '2026-10-20T10:00:04Z', '2026-10-20T10:00:04Z', null, null, null, 'tool', 'other_tool', 'ok');
-    insert into trace_events (id, project_id, type, client_event_id, trace_id, occurred_at, query, payload) values
-      ('${SEARCH_EVENT}', '${PROJECT}', 'search', 'c1', 'tr1', '2026-10-20T10:00:02Z', '${SECRET}', '{}'),
-      ('${INVOKE_EVENT}', '${PROJECT}', 'invoke_start', 'c2', 'tr1', '2026-10-20T10:00:04Z', null, '{}');
     insert into events (id, project_id, trace_id, occurred_at, model, finish_reason, input_tokens, output_tokens, cached_tokens, cost_usd, latency_ms, payload) values
       ('${CALL_WITH_TEXT}', '${PROJECT}', 'tr1', '2026-10-20T10:00:01Z', 'm', 'tool_use', 1200, 40, 0, 0.012, 800, '${withText}'),
       ('${CALL_COUNTS_ONLY}', '${PROJECT}', 'tr1', '2026-10-20T10:00:03Z', 'm', 'tool_use', 1500, 30, 1000, 0.008, 700, '${countsOnly}'),
       ('${OTHER_PROJECT_CALL}', '${OTHER_PROJECT}', 'tr1', '2026-10-20T10:00:03Z', 'm', 'stop', 9, 9, 0, 0.001, 1, '${withText}');
   `);
+  const event = (
+    id: string,
+    type: string,
+    clientEventId: string,
+    at: string,
+    query: string | null,
+  ) => ({
+    id,
+    projectId: PROJECT,
+    type,
+    clientEventId,
+    traceId: "tr1",
+    occurredAt: new Date(at),
+    query,
+    payload: {},
+  });
+  await seedTraceEvents([
+    event(SEARCH_EVENT, "search", "c1", "2026-10-20T10:00:02Z", SECRET),
+    event(INVOKE_EVENT, "invoke_start", "c2", "2026-10-20T10:00:04Z", null),
+  ]);
   return { client, db: drizzle(client, { schema }) as unknown as Db };
 }
 
@@ -154,7 +173,6 @@ test("a live session opens: its open turn is listed with the closed ones (AOBS-3
 
 /** Spans of the trace `tr1` (turn 1): the root, the tool call and what the test adds. */
 async function addSpans(
-  client: PGlite,
   spans: {
     n: number;
     at: string;
@@ -167,24 +185,25 @@ async function addSpans(
   }[],
   project = PROJECT,
 ) {
-  for (const span of spans)
-    await client.query(
-      `insert into otel_spans (id, project_id, trace_id, span_id, parent_span_id, name, kind,
-         span_class, operation_name, started_at, ended_at, duration_ms, status_code, attributes, events)
-       values (gen_random_uuid(), $1, 'tr1', $2, $3, 'a span', 1, $4, $5, $6::timestamptz,
-         $6::timestamptz + $7 * interval '1 millisecond', $7, 1, $8, $9)`,
-      [
-        project,
-        `s${span.n}`,
-        span.parent === null ? null : `s${span.parent ?? 1}`,
-        span.spanClass ?? "other",
-        span.operation ?? null,
-        span.at,
-        span.ms,
-        JSON.stringify(span.attributes),
-        span.events ? JSON.stringify(span.events) : null,
-      ],
-    );
+  await seedSpans(
+    spans.map((span) => ({
+      id: randomUUID(),
+      projectId: project,
+      traceId: "tr1",
+      spanId: `s${span.n}`,
+      parentSpanId: span.parent === null ? null : `s${span.parent ?? 1}`,
+      name: "a span",
+      kind: 1,
+      spanClass: span.spanClass ?? "other",
+      operationName: span.operation ?? null,
+      startedAt: new Date(span.at),
+      endedAt: new Date(new Date(span.at).getTime() + span.ms),
+      durationMs: span.ms,
+      statusCode: 1,
+      attributes: span.attributes,
+      events: (span.events ?? null) as never,
+    })),
+  );
 }
 const ROOT_SPAN = {
   n: 1,
@@ -226,15 +245,15 @@ test("a decision span is a step of its turn, with its counts, its items and the 
       ],
     };
     const before = await loadSessionTimeline(PROJECT, "s1", db);
-    await addSpans(client, [ROOT_SPAN, TOOL_SPAN]);
+    await addSpans([ROOT_SPAN, TOOL_SPAN]);
     assert.deepEqual(
       await loadSessionTimeline(PROJECT, "s1", db),
       before,
       "no decision, no change",
     );
 
-    await addSpans(client, [decision]);
-    await addSpans(client, [decision], OTHER_PROJECT);
+    await addSpans([decision]);
+    await addSpans([decision], OTHER_PROJECT);
     const timeline = await loadSessionTimeline(PROJECT, "s1", db);
     assert.deepEqual(
       timeline?.steps.map((step) => step.kind),

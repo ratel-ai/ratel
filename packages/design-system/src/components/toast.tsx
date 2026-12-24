@@ -134,7 +134,7 @@ const VIEWPORT: Record<ToasterPlacement, string> = {
 };
 
 const CORNER_ROOT =
-  "rounded-xl border border-line bg-overlay p-3 text-fg shadow-overlay transition-[translate,opacity] duration-200 ease-enter data-starting-style:translate-y-2 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-120 motion-reduce:transition-none";
+  "rounded-xl bg-overlay p-3 text-fg shadow-overlay transition-[translate,opacity] duration-200 ease-enter data-starting-style:translate-y-2 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-120 motion-reduce:transition-none";
 // Docked: the glass of what floats over the page, in a pile. Each one further back is a step higher
 // and smaller, at the front one's height and with its words hidden, as the app's own pile of cards
 // (the floating agent's), which the toasts stand in front of when it shows. It comes in from below,

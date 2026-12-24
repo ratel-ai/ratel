@@ -40,3 +40,5 @@ run stores edges and sets for both scopes, replaces the previous run, defers beh
 and completes with the crafter seam empty). Run them with
 `npx -y node@24 --import tsx --test --test-force-exit lib/readings/tool-explorer/*.test.ts`
 from `src`.
+
+`errorMessagesFor` reads the events' error messages from ClickHouse (ADR-0025).

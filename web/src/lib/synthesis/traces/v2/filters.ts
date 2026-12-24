@@ -23,6 +23,7 @@ import type {
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 import { pack, unpack } from "../compact-json";
 import { formatDuration, formatInteger, formatMoney } from "./format";
+import { RELEASE_SIDE_PARAM } from "./release-side";
 
 /**
  * `rollup` is the bar on Sessions and Turns
@@ -118,6 +119,8 @@ const packedClause = z.object({
   status: z.enum(["failed", "ok"]).optional(),
   minCostUsd: z.number().optional(),
   minTokens: z.number().optional(),
+  minDurationMs: z.number().optional(),
+  minTtftMs: z.number().optional(),
   properties: z.record(z.string(), z.array(z.string())).optional(),
   withoutProperties: packedValues,
 });
@@ -164,10 +167,15 @@ const ROLLUP_FILTER_PARAMS_LIST = [
   "facetEnvironment",
   "minCostUsd",
   "minTokens",
+  // RTL-2424: an alert's matching traces; no menu sets them.
+  "minDurationMs",
+  "minTtftMs",
   "facetUser",
   "facetSession",
   "facetTask",
   "facetCommit",
+  // RAT-2231: Before · During · After of a picked release (`release-side.ts`).
+  RELEASE_SIDE_PARAM,
   NO_PROPERTY,
   "and",
 ] as const;
@@ -301,12 +309,18 @@ export function filterChips(
       ),
       ...propertyParams(params).map((param) =>
         param === RELEASE_PARAM
-          ? multi(params, param, "Release is", shortRelease)
+          ? releaseChip(params)
           : multi(params, param, `${param.slice(PROPERTY_PREFIX.length)} is`),
       ),
       multi(params, NO_PROPERTY, "No value of"),
       measure(params, "Cost", "minCostUsd", "maxCostUsd", (value) => formatMoney(value)),
       measure(params, "Tokens", "minTokens", "maxTokens", (value) => formatInteger(value)),
+      measure(params, "Duration", "minDurationMs", "maxDurationMs", (value) =>
+        formatDuration(value),
+      ),
+      measure(params, "Time to first token", "minTtftMs", "maxTtftMs", (value) =>
+        formatDuration(value),
+      ),
       clausesChip(params, options),
     ]);
   }
@@ -638,6 +652,8 @@ export function traceFilterFromSearch(
   const status = rollupStatus(params) ?? undefined;
   const minCostUsd = numberParam(params.get("minCostUsd"));
   const minTokens = numberParam(params.get("minTokens"));
+  const minDurationMs = numberParam(params.get("minDurationMs"));
+  const minTtftMs = numberParam(params.get("minTtftMs"));
   const and = furtherClauses(params)
     .map((clause) => traceFilterFromSearch(clause, options))
     .filter((clause) => Object.keys(clause).length > 0);
@@ -655,6 +671,8 @@ export function traceFilterFromSearch(
     status,
     minCostUsd: minCostUsd ?? undefined,
     minTokens: minTokens ?? undefined,
+    minDurationMs: minDurationMs ?? undefined,
+    minTtftMs: minTtftMs ?? undefined,
     properties: propertiesOf(params, values),
     withoutProperties: values(NO_PROPERTY),
     and,
@@ -981,6 +999,8 @@ export function searchFromTraceFilter(filter: TraceFilter): string {
   if (filter.status) params.set("status", filter.status);
   if (filter.minCostUsd !== undefined) params.set("minCostUsd", String(filter.minCostUsd));
   if (filter.minTokens !== undefined) params.set("minTokens", String(filter.minTokens));
+  if (filter.minDurationMs !== undefined) params.set("minDurationMs", String(filter.minDurationMs));
+  if (filter.minTtftMs !== undefined) params.set("minTtftMs", String(filter.minTtftMs));
   for (const [name, values] of Object.entries(filter.properties ?? {}))
     for (const value of values) params.append(`${PROPERTY_PREFIX}${name}`, value);
   for (const name of filter.withoutProperties ?? []) params.append(NO_PROPERTY, name);
@@ -1004,6 +1024,12 @@ export function unpackFilter(value: string): TraceFilter | null {
     unpack(value.slice(PACKED_CLAUSE.length), MAX_PACKED_BYTES),
   );
   return parsed.success ? parsed.data : {};
+}
+
+/** The Release chip; removing it drops the Before · After side too (RAT-2231). */
+function releaseChip(params: URLSearchParams): FilterChipModel | null {
+  const chip = multi(params, RELEASE_PARAM, "Release is", shortRelease);
+  return chip ? { ...chip, params: [...chip.params, RELEASE_SIDE_PARAM] } : null;
 }
 
 /** A release as people read it: the app release inside the version, else the value itself. */

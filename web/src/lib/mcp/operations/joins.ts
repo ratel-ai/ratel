@@ -1,12 +1,19 @@
 import { z } from "zod";
 import { listSkills } from "@/lib/catalog/queries";
-import {
+import type {
   listSearchQueriesForSkillHit,
   listSkillsSearchedButNeverInvoked,
   listTopErroringTools,
   listTopSearchQueries,
 } from "@/lib/ingest/trace-events/queries";
 import { endUserIdParam, projectScoped } from "@/lib/mcp/operations/params";
+import {
+  listSearchQueriesForSkillHitCh,
+  listSkillsSearchedButNeverInvokedCh,
+  listTopErroringToolsCh,
+  listTopSearchQueriesCh,
+  onTraceStore,
+} from "@/lib/mcp/operations/trace-events-clickhouse";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
@@ -29,11 +36,18 @@ export interface JoinsOperationDeps {
   listSkills: typeof listSkills;
 }
 
+/** Each telemetry read from ClickHouse (ADR-0025). */
 export const defaultJoinsDeps: JoinsOperationDeps = {
-  listSkillsSearchedButNeverInvoked,
-  listTopSearchQueries,
-  listTopErroringTools,
-  listSearchQueriesForSkillHit,
+  listSkillsSearchedButNeverInvoked: (projectId, opts) =>
+    onTraceStore((client) => listSkillsSearchedButNeverInvokedCh(client, projectId, opts)),
+  listTopSearchQueries: (projectId, opts) =>
+    onTraceStore((client) => listTopSearchQueriesCh(client, projectId, opts)),
+  listTopErroringTools: (projectId, opts) =>
+    onTraceStore((client) => listTopErroringToolsCh(client, projectId, opts)),
+  listSearchQueriesForSkillHit: (projectId, skillId, limit, opts) =>
+    onTraceStore((client) =>
+      listSearchQueriesForSkillHitCh(client, projectId, skillId, limit, opts),
+    ),
   listSkills,
 };
 

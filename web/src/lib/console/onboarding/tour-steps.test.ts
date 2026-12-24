@@ -13,7 +13,14 @@ import { createElement } from "react";
 import { prerenderToNodeStream } from "react-dom/static";
 import { SidebarContent, tourAnchor } from "@/components/console/shell/Sidebar";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
-import { isSpotlightable, resolveTourSteps, TOUR_STEPS } from "@/lib/console/onboarding/tour-steps";
+import {
+  AGENT_TOUR_TARGET,
+  DEMO_AGENT_QUESTION,
+  isSpotlightable,
+  resolveTourSteps,
+  TOUR_STEPS,
+  tourStepsFor,
+} from "@/lib/console/onboarding/tour-steps";
 import type { ShellSession } from "@/lib/console/shell-view";
 
 /**
@@ -51,13 +58,13 @@ test("the tour walks the rail in its own order", () => {
     "agent-health",
     "nav-traces",
     "nav-catalog",
-    "nav-quality",
+
     "command-palette",
   ]);
 
   assert.deepEqual(
     resolveTourSteps(TOUR_STEPS, (target) => rail.has(target)).map((step) => step.id),
-    ["v2-overview", "agent-health", "v2-traces", "v2-catalog", "v2-quality", "command-palette"],
+    ["v2-overview", "agent-health", "v2-traces", "v2-catalog", "command-palette"],
   );
 });
 
@@ -67,7 +74,7 @@ test("every navigation step names an item of the project rail", () => {
   const navSteps = TOUR_STEPS.filter((step) => step.target.startsWith("nav-"));
   assert.deepEqual(
     navSteps.map((step) => step.target),
-    ["nav-overview", "nav-traces", "nav-catalog", "nav-quality"],
+    ["nav-overview", "nav-traces", "nav-catalog"],
   );
   {
     const rail = consoleNav({ projectId: "project", additions: [] });
@@ -144,7 +151,8 @@ test("the sidebar renders an anchor for every step that is not about the demo pr
     for await (const chunk of prelude) html += chunk;
     return html;
   };
-  const steps = TOUR_STEPS.filter((step) => !step.demoOnly);
+  // The agent's steps point at the floating agent, which the shell renders beside the rail.
+  const steps = TOUR_STEPS.filter((step) => !step.demoOnly && step.target !== AGENT_TOUR_TARGET);
   const html = await sidebar(false);
   for (const step of steps)
     assert.match(
@@ -167,12 +175,51 @@ test("a page with no tour targets resolves to no steps", () => {
   );
 });
 
-test("the demo step is the only one gated on the demo project", () => {
+test("the steps about the demo's own data are the ones gated on the demo project", () => {
   const demoOnly = TOUR_STEPS.filter((step) => step.demoOnly);
   assert.deepEqual(
     demoOnly.map((step) => step.id),
-    ["demo-notice"],
+    ["demo-notice", "agent-needs-you", "agent-try"],
   );
+});
+
+test("the tour ends on the project agent: what it is, then a question about the demo to ask it", () => {
+  const ids = tourStepsFor(TOUR_STEPS, { isDemoProject: true, agentHasModel: true }).map(
+    (step) => step.id,
+  );
+  assert.deepEqual(ids.slice(-3), ["agent-needs-you", "agent-widget", "agent-try"]);
+  const real = tourStepsFor(TOUR_STEPS, { isDemoProject: false, agentHasModel: true });
+  assert.deepEqual(
+    real.filter((step) => step.target === AGENT_TOUR_TARGET).map((step) => step.id),
+    ["agent-widget"],
+  );
+  assert.ok(real.every((step) => !step.demoOnly));
+});
+
+test("only the last step offers the demo question, to put in the agent's box and not send", () => {
+  const steps = tourStepsFor(TOUR_STEPS, { isDemoProject: true, agentHasModel: false });
+  const offering = steps.filter((step) => step.agentPrompt);
+  assert.deepEqual(
+    offering.map((step) => step.id),
+    ["agent-try"],
+  );
+  assert.equal(offering[0]?.agentPrompt?.prompt, DEMO_AGENT_QUESTION);
+  assert.equal(steps.at(-1)?.id, "agent-try");
+});
+
+test("without a model the agent's steps say what to set, and with one they do not", () => {
+  const without = tourStepsFor(TOUR_STEPS, { isDemoProject: true, agentHasModel: false });
+  const withModel = tourStepsFor(TOUR_STEPS, { isDemoProject: true, agentHasModel: true });
+  for (const id of ["agent-widget", "agent-try"]) {
+    const off = without.find((step) => step.id === id);
+    const on = withModel.find((step) => step.id === id);
+    assert.match(off?.body ?? "", /ANTHROPIC_API_KEY/, id);
+    assert.doesNotMatch(on?.body ?? "", /ANTHROPIC_API_KEY/, id);
+  }
+  // The other steps read the same either way.
+  const same = (step: { id: string }) =>
+    !step.id.startsWith("agent-") || step.id === "agent-health";
+  assert.deepEqual(without.filter(same), withModel.filter(same));
 });
 
 // The rail renders the anchor only while `cloud-agent-health` is on, so a

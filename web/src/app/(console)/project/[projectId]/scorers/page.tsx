@@ -1,15 +1,21 @@
-import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
+import { ScorerList } from "@/components/console/scorers/ScorerList";
+import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { dashboardsHref } from "@/lib/views/dashboards/links";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { loadScorerPicker, UNREAD_SCORERS } from "@/lib/views/scorers/picker";
 import { resolveScorersPage } from "./context";
-
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
-/** No page lists scorers: each is picked where it is used. An old link to the list opens Dashboards. */
-export default async function ScorersPage({ params }: { params: Promise<{ projectId: string }> }) {
+export const metadata = { title: "Scorers" };
+type Props = { params: Promise<{ projectId: string }> };
+export default function ScorersPage(props: Props) {
+  return (
+    <Suspense fallback={<EntityListSkeleton title={metadata.title} />}>
+      <Scorers {...props} />
+    </Suspense>
+  );
+}
+async function Scorers({ params }: Props) {
   const page = await resolveScorersPage((await params).projectId);
   if (!page)
     return (
@@ -17,5 +23,17 @@ export default async function ScorersPage({ params }: { params: Promise<{ projec
         Scorers need a database. Set DATABASE_URL to connect one.
       </DatabaseUnavailable>
     );
-  redirect(dashboardsHref(page.projectId));
+
+  const { projectId } = page;
+  const data = await loadOrFallback({
+    operation: "scorers_list",
+    distinctId: `project:${projectId}`,
+    fallback: UNREAD_SCORERS,
+    load: () => loadScorerPicker(projectId),
+  });
+  return (
+    <ScorerPickerProvider key={projectId} projectId={projectId} data={data}>
+      <ScorerList />
+    </ScorerPickerProvider>
+  );
 }

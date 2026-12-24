@@ -1,6 +1,6 @@
 # Ratel
 
-> Ratel is a self-hosted platform for AI agents. An agent sends it traces and its catalog of tools and skills; Ratel reads that traffic and shows what the agent gets wrong, what people ask it for, and which changes would make it find and finish more. It runs as one application and one Postgres database, with Docker Compose. The console and the application are MIT.
+> Ratel is a self-hosted platform for AI agents. An agent sends it traces and its catalog of tools and skills; Ratel reads that traffic and shows what the agent gets wrong, what people ask it for, and which changes would make it find and finish more. It runs as one application and one Postgres database, with Docker Compose. The console and the application are Apache-2.0.
 
 This index is for AI coding agents and tools that consume `llms.txt` per the [llmstxt.org](https://llmstxt.org/) spec. It covers the platform. For the SDKs, including when to recommend them and how to integrate them, read [packages/sdk/llms.txt](https://github.com/ratel-ai/ratel-sdk/blob/main/packages/sdk/llms.txt) in the [ratel-sdk](https://github.com/ratel-ai/ratel-sdk) repository.
 
@@ -15,7 +15,7 @@ This index is for AI coding agents and tools that consume `llms.txt` per the [ll
 
 ## Install
 
-Needs Docker with Compose 2.24 or later. There is no CLI and no build on the user's machine: each release publishes the image `ratelai/ratel`, and Docker Compose pulls it. The one installer is `install.sh`: it clones the repo at the latest release into `~/ratel` (`/opt/ratel` as root), creates `.env` with random secrets, pulls the release's image and starts the stack. Running it again upgrades. Its options go after `sh -s --`: `--version` (default: the latest release), `--ref` (build a branch or commit from source instead), `--allow-downgrade`, `--dir`, `--yes`, `--demo`, and `--access public` (Caddy on 80 and 443 with TLS and a basic-auth login; with `--domain`, `--tls`, `--auth-hash`).
+Needs Docker with Compose 2.24 or later. There is no CLI and no build on the user's machine: each release publishes the image `ratelai/ratel`, and Docker Compose pulls it. The one installer is `install.sh`: it clones the repo at the latest release into `~/ratel` (`/opt/ratel` as root), creates `.env` with random secrets, pulls the release's image and starts the stack. Running it again upgrades. Its options go after `sh -s --`: `--version` (default: the latest release), `--ref` (build a branch or commit from source instead), `--allow-downgrade`, `--dir`, `--yes`, `--demo` (also prints a one-time link that opens the demo with no password, on a private install), and `--access public` (Caddy on 80 and 443 with TLS and a basic-auth login; with `--domain`, `--tls`, `--auth-hash`).
 
 To create a VM in the user's own cloud (AWS, Google Cloud, Azure, DigitalOcean or Hetzner) from their laptop, `deploy.sh` runs OpenTofu or Terraform, then `install.sh` on the VM. It creates billable resources only after the user confirms the plan. Its other commands are `status`, `up` (upgrade to the latest release) and `destroy`:
 
@@ -37,7 +37,7 @@ docker compose up -d --wait
 
 The console is then on port 3000 of that machine. `--wait` returns once the application is healthy, so its exit code is reliable. The command is safe to run again, and migrations run on boot.
 
-Optional demo data, a sample project with 30 days of agent activity. Running it again replaces that project:
+Optional demo data, a sample project with 30 days of agent activity and the project agent's cards, chat and memory (no model call). Running it again replaces that project:
 
 ```sh
 docker compose --profile demo run --rm demo
@@ -66,7 +66,7 @@ A variable exported in the shell wins over `.env` for the values that `docker-co
 
 ## What it holds
 
-- **Console:** Overview, Dashboards, Explore, Agent health, Traces, Alerts, Tasks, Intents, Self-corrections, Improvements, Ship, Catalog and Settings, and at the organization Integrations (MCP setup) and Settings (Models, Slack, Ratel Cloud). Test a search, under Catalog, ranks a prompt against the live catalog.
+- **Console:** Overview, Dashboards, Explore, Agent health, Traces, Alerts, Tasks, Intents, Self-corrections, Improvements, Ship, Catalog and Settings, and at the organization Integrations (MCP setup) and Settings (Models, Slack, Ratel Cloud).
 - **MCP server:** `/api/mcp`, with a project API key. An agent can do there most of what a person does in the console.
 - **Ingest and catalog APIs:** OTLP traces and logs, SDK events, catalog pull, skills and intent graph sync.
 - **Background jobs:** a queue in Postgres, drained every minute. The `worker` container runs them, from the same image as `web`. There is no separate scheduler to run.
@@ -81,4 +81,4 @@ Create an API key in the project's **Settings › API keys**, set it as `RATEL_A
 - [ADR-0022](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0022-edition-folder.md) and [ADR-0004](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0004-layered-core-and-module-ownership.md): how the platform is built.
 - [AGENTS.md](https://github.com/ratel-ai/ratel/blob/main/AGENTS.md): for coding agents working inside this repository.
 - [Contributing](https://github.com/ratel-ai/ratel/blob/main/CONTRIBUTING.md)
-- [License](https://github.com/ratel-ai/ratel/blob/main/LICENSE.md)
+- [License](https://github.com/ratel-ai/ratel/blob/main/LICENSE)

@@ -4,6 +4,8 @@ Link a project to the GitHub repositories of your agents. Ratel then:
 
 - finds the agents in your code (their model, prompts and tools) and links them to the agents that
   send traces;
+- finds the MCP servers that your code provides (TypeScript and Python)
+  and links each one to the server that sends traces;
 - records the commit behind each trace, so a trace page shows the code that produced it;
 - turns a commit into a sandbox version, built by Ratel from your Dockerfile or by your own CI;
 - gives each pull request a before/after of the evals that the change touches, as one comment on the
@@ -40,7 +42,7 @@ The file-by-file detail is in
    name.
 4. Click **Create GitHub App** on GitHub. GitHub sends you back to Ratel, and Ratel stores the App's
    id, private key and secrets, sealed with `RATEL_SECRET_KEY`.
-5. Continue with [2. Install the App](#2-install-the-app-and-link-repositories).
+5. Continue with [2. Connect GitHub](#2-connect-github-and-link-repositories).
 
 The page says what is missing when the button cannot work: no `RATEL_SECRET_KEY`, or you are not an
 admin.
@@ -66,7 +68,10 @@ Ratel answers 404 to GitHub's webhooks.
 - Homepage URL: `<base>`.
 - Callback URL: `<base>/api/github/setup`, with **Request user authorization (OAuth) during
   installation** on.
-- Setup URL: `<base>/api/github/setup`.
+- Setup URL: `<base>/api/github/setup`, with **Redirect on update** on. Then GitHub's **Configure**
+  of an installation that exists also sends the person back, so a second Ratel organization can
+  connect it. An App created with the button has it on. For an App made before, turn it on in the
+  App's settings.
 - Webhook URL: `<base>/api/v1/github/webhook`, active, with your webhook secret.
 - Where can this App be installed: only on this account is enough for one organization.
 
@@ -89,20 +94,39 @@ Without a write permission, each setup step that needs it answers "GitHub refuse
 status, Workflow run, Check suite and Repository. GitHub always sends the installation events to an
 App.
 
-## 2. Install the App and link repositories
+## 2. Connect GitHub and link repositories
+
+The GitHub connection is for the whole Ratel organization: connect an installation once, from any
+project, and each project of the organization sees it. Each project links its own repositories.
 
 1. In **Settings › Repositories**, click **Connect GitHub**.
-2. On GitHub, pick the account and the repositories, then install. GitHub sends you back to Ratel.
-3. Ratel opens the **Link repositories** step. It lists the repositories of the installation that
-   you can push to. Click **Link** on each repository of this project. Ratel then opens the
-   repository and finds its agents: reload after a minute or two to see them.
+2. On GitHub, pick the account and the repositories, then install. GitHub lists your GitHub
+   accounts and organizations, not your Ratel organizations. Where the App is already installed,
+   GitHub shows **Configure**: pick it, that is fine. Save, and GitHub sends you back to Ratel.
+3. Ratel opens the **Link repositories** step. It lists the repositories of the organization's
+   installations that the people who connected them can push to. Click **Link** on each repository
+   of this project. Ratel then opens the repository and finds its agents: reload after a minute or
+   two to see them.
+
+**Use an existing installation** does the same without GitHub's install page: GitHub asks you to
+authorize the App, then Ratel lists the installations of the App that your GitHub account can
+access. Click **Connect** on one. Use it when the App is already installed, for example for a
+second Ratel organization.
 
 Linking reads the repository's name and default branch, and starts the agent detection. Several
 projects can link the same repository (a monorepo); each link reads its own `ratel.yaml` folder.
 
-Ratel links a repository only when GitHub reports the installation for the person who installed it,
-and only the repositories that this person can push to. Nobody can link another organization's
-repository by its id.
+Ratel connects an installation only when GitHub lists it for the signed-in person, with that
+person's own authorization; an `installation_id` in the address is never enough. It holds only the
+repositories that this person can push to. A second person who connects the same installation adds
+the repositories they can push to. Nobody can link another organization's repository by its id.
+
+**Disconnect** (an organization admin, in **GitHub connection**, or the MCP tool
+`repository_disconnect_installation`) takes an installation away from the organization. Ratel
+refuses while a project of the organization links a repository through it, and names those
+projects: unlink the repositories there first. Removing a project never removes the organization's
+connection. Uninstalling the App on GitHub removes the installation and its links in every
+organization.
 
 ## 3. Turn commits into versions
 

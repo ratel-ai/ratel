@@ -424,7 +424,7 @@ function TemplatePreview({
 
       <section aria-label="Widgets" className="flex flex-col gap-2">
         <h3 className="text-ui font-medium text-fg">{widgetCount(template.widgets.length)}</h3>
-        <ol className="flex flex-col divide-y divide-line rounded-lg border border-line">
+        <ol className="flex flex-col divide-y divide-line rounded-lg border border-line bg-raised">
           {template.widgets.map((widget, index) => (
             <li
               // A template may hold two widgets of one title.

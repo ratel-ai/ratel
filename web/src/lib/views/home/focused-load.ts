@@ -1,9 +1,5 @@
 import { projectRoot } from "@/lib/console/navigation";
 import type { DailyAggregateRow } from "@/lib/ingest/otlp/queries";
-import {
-  supplementaryReadTimeoutMs,
-  withStatementTimeout,
-} from "@/lib/platform/db/statement-timeout";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import type { RecentBurst } from "@/lib/readings/session-issues/bursts";
@@ -14,7 +10,6 @@ import {
   applyPlanLimits,
   type HealthPageModel,
   healthReadiness,
-  LOW_CONFIDENCE_FLOOR,
   parseWindowDays,
   type WindowDays,
 } from "@/lib/readings/trace-signals/view";
@@ -88,6 +83,7 @@ import {
   readSdkPrevious,
   readTasksGlance,
   readTelemetry,
+  readTopologyMap,
   readTraces,
   type SdkActivity,
   type SdkDay,
@@ -99,8 +95,7 @@ import {
   type OverviewLayout,
   visibleWidgets,
 } from "@/lib/views/overview-layout/domain/layout";
-import { readTopology, type Topology } from "@/lib/views/project-entities/topology";
-import { createTopologyReads } from "@/lib/views/project-entities/topology-reads";
+import type { Topology } from "@/lib/views/project-entities/topology";
 
 /**
  * The recap Overview's reads: when telemetry last arrived, and what the widgets
@@ -690,20 +685,7 @@ export const FOCUSED_READS: FocusedReads = {
   sdkPrevious: readSdkPrevious,
   // The same reading as Agent health's.
   health: readHealth,
-  topology: (at) =>
-    withStatementTimeout(
-      (db) =>
-        readTopology(
-          at.projectId,
-          at.current,
-          createTopologyReads(db, { organizationId: at.organization.id, projectId: at.projectId }),
-        ),
-      {
-        operation: "overview_focused_topology",
-        timeoutMs: supplementaryReadTimeoutMs(),
-        db: at.db,
-      },
-    ),
+  topology: readTopologyMap,
   fixes: readFixes,
   pendingRewrites: readPendingRewrites,
   bursts: readBursts,

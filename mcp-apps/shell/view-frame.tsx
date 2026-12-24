@@ -14,7 +14,7 @@ import { type RatelView, useRatelView } from "./bridge";
 import type { ToolSuccess } from "./state";
 
 /** What the server's error codes mean to someone looking at the view. */
-const ERROR_TITLES: Record<string, string> = {
+export const ERROR_TITLES: Record<string, string> = {
   unauthorized: "Sign in again",
   forbidden: "Not available for this account",
   not_found: "Not found",

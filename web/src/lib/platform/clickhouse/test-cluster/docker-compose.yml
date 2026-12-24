@@ -1,0 +1,25 @@
+# Two replicas of one shard and one Keeper: the read-after-write test
+# (`read-after-write.integration.test.ts`). Start: docker compose -f <this file> -p ratel-ch-cluster up -d
+# Then (run with --test-force-exit): TEST_CLICKHOUSE_URL=http://ratel:ratel@localhost:18301 TEST_CLICKHOUSE_CLUSTER=ratel_test
+#       TEST_CLICKHOUSE_REPLICA_URL=http://ratel:ratel@localhost:18302
+services:
+  keeper:
+    image: clickhouse/clickhouse-keeper:25.8-alpine
+    volumes:
+      - ./keeper.xml:/etc/clickhouse-keeper/keeper_config.d/keeper.xml:ro
+  replica1:
+    image: clickhouse/clickhouse-server:25.8-alpine
+    depends_on: [keeper]
+    environment: { REPLICA: replica1 }
+    volumes:
+      - ./server.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./users.xml:/etc/clickhouse-server/users.d/ratel.xml:ro
+    ports: ["18301:8123"]
+  replica2:
+    image: clickhouse/clickhouse-server:25.8-alpine
+    depends_on: [keeper]
+    environment: { REPLICA: replica2 }
+    volumes:
+      - ./server.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./users.xml:/etc/clickhouse-server/users.d/ratel.xml:ro
+    ports: ["18302:8123"]

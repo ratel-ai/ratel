@@ -284,12 +284,13 @@ jobs:
           scripts/quick-start.test.mjs
           scripts/install.test.mjs
           scripts/reset-password.test.mjs
+          scripts/demo-link.test.mjs
           scripts/deploy.test.mjs
           scripts/deploy-buttons.test.mjs
-      - name: Shellcheck install.sh and reset-password.sh
-        run: shellcheck -s sh install.sh scripts/reset-password.sh
+      - name: Shellcheck install.sh, reset-password.sh and demo-link.sh
+        run: shellcheck -s sh install.sh scripts/reset-password.sh scripts/demo-link.sh
 
-  # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
+  # @ratel/platform tests (PGlite, and the ClickHouse the trace data needs), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.
   # web/scripts/test-shards/ splits the files by measured time. When the shards drift apart, run
   # `pnpm --filter @ratel/platform test:timings <run id> …` and commit the new times. The slow files
@@ -304,6 +305,17 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    services:
+      clickhouse: &clickhouse-service
+        image: clickhouse/clickhouse-server:25.8-alpine
+        env:
+          CLICKHOUSE_USER: ratel
+          CLICKHOUSE_PASSWORD: ratel
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports: ["8123:8123"]
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune platform-test .
@@ -318,11 +330,17 @@ jobs:
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_SHARD: ${{ matrix.shard }}/10
+          # Two files at a time: ClickHouse runs on the same four cores.
+          TEST_CONCURRENCY: 2
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: pnpm --filter @ratel/platform test:ci
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
   # direct send stores, the two ingest queues at once on one database, a REBUILD racing the
-  # worker, and the turn build racing an open ingest (two connections, which PGlite does not have).
+  # worker, two batches with the same trace events at once, and the turn build racing an open
+  # ingest, and the demo seed replacing a project while a job writes for it (two connections,
+  # which PGlite does not have).
+  # The Kafka client is `@confluentinc/kafka-javascript` (ADR-0031).
   kafka-ingest:
     name: kafka-ingest (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
@@ -356,6 +374,7 @@ jobs:
           KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
           KAFKA_MESSAGE_MAX_BYTES: 8388608
         ports: ["9092:9092"]
+      clickhouse: *clickhouse-service
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune kafka-ingest .
@@ -371,37 +390,36 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_KAFKA_BROKERS: localhost:9092
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
-          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc
+          --import ./scripts/test-clickhouse.mts --test --test-force-exit
           --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
+          src/lib/ingest/trace-events/consolidate-race.test.ts
           src/lib/ledger/turns/build-job.concurrency.test.ts
+          src/lib/console/seed/replace-project.concurrency.test.ts
 
-  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper and the read
-  # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
-  # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
+  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper, the read
+  # side of RQL (views, the user of RQL and its row policies, the executor) and the telemetry
+  # readers of the console, against a real server.
+  # ClickHouse is required (ADR-0025): every job that runs web tests starts it, and a test in CI
+  # fails rather than skip without TEST_CLICKHOUSE_URL (`lib/platform/clickhouse/test-support.ts`).
+  # Shard 1 also runs the app (the verify skill), and ends with a count of the six Postgres trace
+  # tables: each must be dropped or hold 0 rows.
   clickhouse:
     name: clickhouse (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
     if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'clickhouse') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
     services:
-      clickhouse:
-        image: clickhouse/clickhouse-server:25.8-alpine
-        env:
-          CLICKHOUSE_USER: ratel
-          CLICKHOUSE_PASSWORD: ratel
-          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
-        ports: ["8123:8123"]
-        options: >-
-          --ulimit nofile=262144:262144
-          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
+      clickhouse: *clickhouse-service
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune clickhouse .
@@ -417,27 +435,44 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
-          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc
+          --import ./scripts/test-clickhouse.mts --test --test-force-exit
           --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
-          src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
+          "src/lib/synthesis/traces/clickhouse/*.test.ts"
           src/lib/views/agents/tests/clickhouse-activity.integration.test.ts
+          src/lib/views/agents/tests/clickhouse-agent-reads.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp.integration.test.ts
-      # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
-      # project backfill (`clickhouse-backfill-fixture.ts`).
-      - name: RQL integration tests on ClickHouse
+          src/lib/views/repositories/clickhouse-reads.integration.test.ts
+          src/lib/views/task-evals/clickhouse-readers.integration.test.ts
+          src/lib/synthesis/quality/quality-reads-clickhouse.integration.test.ts
+          src/lib/views/health/clickhouse-trace-events.integration.test.ts
+          src/lib/views/home/clickhouse-trace-events.integration.test.ts
+          src/lib/views/intents/clickhouse-trace-events.integration.test.ts
+          src/lib/views/scorers/clickhouse-trace-events.integration.test.ts
+          src/lib/views/scorers/sweep-tasks-clickhouse.integration.test.ts
+          src/lib/views/eval-gate/clickhouse-trace-events.integration.test.ts
+          src/lib/views/quality/trace-events-clickhouse.integration.test.ts
+          src/lib/views/adaptive-ranking/clickhouse-trace-events.integration.test.ts
+          src/lib/synthesis/match-quality/trace-events-clickhouse.integration.test.ts
+          src/lib/synthesis/catalog/trace-events-clickhouse.integration.test.ts
+          src/lib/mcp/operations/trace-events-clickhouse.integration.test.ts
+          src/lib/views/project-entities/clickhouse-mcp-prefilter.integration.test.ts
+          src/lib/readings/intent-engine/clickhouse-only.integration.test.ts
+      # RTL-2252: the app on its own Postgres and ClickHouse: the migrations, the seed through the
+      # OTLP route, the drain, the summary sweep, two MCP reads (one of them RQL). Its last step
+      # fails unless otel_spans, otel_logs, otel_trace_summaries, trace_scores, trace_events and
+      # trace_event_hits are dropped or hold 0 rows. No browser on the runner.
+      - name: The app, with the trace data in ClickHouse alone
+        if: matrix.shard == 1
         env:
-          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
-          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
-          TEST_RQL_ENGINE: clickhouse
-        run: >
-          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
-          --test-shard=${{ matrix.shard }}/2
-          --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
-          src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
-          src/lib/synthesis/rql/tests/subquery.integration.test.ts
+          VERIFY_OUT: ${{ runner.temp }}/verify-clickhouse
+        run: .claude/skills/verify/verify.sh --no-browser
+      - name: Logs of the app run
+        if: failure() && matrix.shard == 1
+        run: tail -n 200 "${{ runner.temp }}"/verify-clickhouse/*.log
 
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.
@@ -449,7 +484,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune deploy .
       - name: Shellcheck deploy.sh
-        run: shellcheck -s sh deploy.sh deploy/terraform/check.sh
+        run: shellcheck -s sh deploy.sh deploy/terraform/check.sh deploy/cloudformation/launch-test.sh
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
@@ -470,7 +505,7 @@ jobs:
       # The one-click templates: CloudFormation with cfn-lint, ARM decompiled to Bicep and built,
       # which fails on an invalid template or a wrong property type.
       - name: cfn-lint
-        run: pipx run cfn-lint deploy/cloudformation/ratel.yaml
+        run: pipx run cfn-lint deploy/cloudformation/ratel.yaml deploy/cloudformation/ratel-production.yaml
       # Through `az bicep`: the CLI installs bicep where it wants, not always ~/.azure/bin.
       - name: ARM template
         run: |
@@ -539,6 +574,15 @@ jobs:
           tables=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
             "select count(*) from information_schema.tables where table_schema = 'public'")
           test "$tables" -gt 0
+      - name: The image ships the licence and the notice
+        # Apache-2.0 section 4: a copy of the image must carry LICENSE and NOTICE (its third-party
+        # attributions too). The files at /app must be the ones of this checkout.
+        run: for file in LICENSE NOTICE; do docker run --rm --entrypoint cat ratel-web "/app/$file" | cmp - "$file"; done
+      - name: The image loads the native Kafka client
+        # `@confluentinc/kafka-javascript` loads librdkafka from the prebuilt binary that its install
+        # script fetched for this platform (ADR-0031), through the server's own copy of the package.
+        # The image build runs the same check; this one proves it on the image that runs here.
+        run: docker run --rm --entrypoint node --volume "$PWD/web/scripts/check-kafka-client.mjs:/tmp/check-kafka-client.mjs:ro" ratel-web /tmp/check-kafka-client.mjs /app/web
       - name: Scan the image (fixable HIGH and CRITICAL in app dependencies)
         # Same build as above, no second one. Operating-system packages are listed but do not
         # gate: the base tag moves under us and a Debian fix lands before the Node image does.
@@ -594,7 +638,7 @@ jobs:
           docker compose --profile demo build demo & demo=$!
           docker compose up --detach --wait --wait-timeout 180
           wait $demo
-      - name: Console and sample project
+      - name: Console and onboarding
         run: |
           # The admin of the step before, from .env: a step does not see the variables of another one.
           # The password is masked there.
@@ -639,32 +683,45 @@ jobs:
           jar.save(ignore_discard=True)
           print("signed in")
           PY
-          # `/` streams its redirect to the project (HTTP 200, docs/adr/0023-streamed-not-found.md),
-          # so curl follows it as the browser does: the target is in the page's NEXT_REDIRECT.
+          # `/` streams its redirect (HTTP 200, docs/adr/0023-streamed-not-found.md), so curl
+          # follows it as the browser does: the target is in the page's NEXT_REDIRECT. An empty
+          # organization has no project yet: the entry is the onboarding.
           root=$(curl --fail --silent --show-error --cookie "$jar" http://127.0.0.1:3000/)
           target=$(grep -o -m1 'NEXT_REDIRECT;[a-z]*;/[^;]*' <<<"$root" | cut -d';' -f3)
-          test -n "$target"
+          echo "/ signed in: $target"
+          test "$target" = "/onboarding"
           # Read the whole page before matching: the console streams, and grep --quiet stops
           # reading at the first match, which fails curl's next write under pipefail.
-          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" "http://127.0.0.1:3000$target")"
+          grep --quiet 'What does your agent do?' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" "http://127.0.0.1:3000$target")"
           # The organization is a constant and the accounts are the login's own `local_*`
-          # tables: the open-source schema has none of Cloud's identity tables. The first signed-in
-          # visit seeds the sample project (one project, one seed mark), and only once: a restart
-          # and a second visit add nothing.
+          # tables: the open-source schema has none of Cloud's identity tables. The visit to the
+          # onboarding makes the sample project after its response (one project, one seed mark),
+          # and a restart with a second visit makes no other one.
           counts() {
             docker compose exec -T db psql -U ratel -d ratel -Atc \
               "select (select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('organizations', 'users', 'memberships')), (select count(*) from projects), (select count(*) from sample_project_seeds)"
           }
+          for _ in $(seq 60); do [ "$(counts)" = "0|1|1" ] && break; sleep 2; done
           test "$(counts)" = "0|1|1"
           docker compose up --detach --wait --wait-timeout 120
           curl --fail --silent --show-error --location --output /dev/null --cookie "$jar" http://127.0.0.1:3000/
+          curl --fail --silent --show-error --location --output /dev/null --cookie "$jar" http://127.0.0.1:3000/onboarding
+          sleep 5
           test "$(counts)" = "0|1|1"
+      - name: The image loads the native Kafka client
+        # `@confluentinc/kafka-javascript` loads librdkafka from the prebuilt binary that its install
+        # script fetched for this platform (ADR-0031), through the server's own copy of the package.
+        # The image build runs the same check; this one proves it on the image that runs here.
+        run: docker run --rm --entrypoint node --volume "$PWD/web/scripts/check-kafka-client.mjs:/tmp/check-kafka-client.mjs:ro" ratel-web /tmp/check-kafka-client.mjs /app/web
       - name: Demo data
         run: |
           docker compose --profile demo run --rm demo
           turns=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
             "select count(*) from trace_turns t join projects p on p.id = t.project_id where p.is_demo and t.status = 'closed'")
           test "$turns" -gt 0
+      - name: The demo image ships the licence and the notice
+        # As in platform-compose: the published ratelai/ratel-demo is a copy of the source too.
+        run: for file in LICENSE NOTICE; do docker run --rm --entrypoint cat ratel-demo "/app/$file" | cmp - "$file"; done
       - name: Jobs ran only in the worker
         # Logs are read whole first: a grep that stops early would end `docker compose logs` on a
         # closed pipe, and pipefail fails the step.

@@ -22,28 +22,50 @@ import type {
 import { AgentInstructions } from "./AgentInstructions";
 import { AffectsLinks } from "./FixAffects";
 import { EffectList, EffectValue, EvidenceValue } from "./FixCells";
+import {
+  AffectedAnswer,
+  type FixReviewOf,
+  MetricStrip,
+  ReviewHeader,
+  ReviewSection,
+  VerificationNote,
+} from "./FixReview";
 import { FixTraces } from "./FixTraces";
 import { KIND_MOTION_STYLES, KindMotion } from "./KindMotion";
 import { FIX_KIND_ICONS } from "./kind-icons";
+import { PromptEditChange } from "./PromptEditChange";
 
 /**
  * One fix in the Panel, visual first: the kind's mark and the effect as a big
  * figure with its evidence, the actions, what it touches as pins, a rewrite's
  * before and after, the issues it resolves as compact rows, then the change.
  * The derivations and the drafted change's facts wait behind "Details".
+ *
+ * With `review` (RTL-2306, `fixRequests`) the panel is example first, in the order a reviewer
+ * decides in: the stage, the answer the fix changes, the live metric next to the eval results,
+ * what Ratel verified or what needs attention, the proposed change, the evidence and the history
+ * (closed), the eval results in full, then the decision and the actions at its foot.
  */
 export function FixDetail({
   fix,
   actions,
   projectId,
   gate,
+  request,
+  test,
   shipped = null,
   proven = false,
+  review = null,
+  history,
 }: {
   fix: Fix;
   actions: ReactNode;
   projectId?: string;
   gate?: ReactNode;
+  /** What the fix asks of a person now and its past decisions (`fixRequests`), at the top. */
+  request?: ReactNode;
+  /** A prompt edit's sandbox test (RTL-2304): test results, apart from the live metrics. */
+  test?: ReactNode;
   /**
    * Proven fixes (`sessionIssues`): the fix's title first and its effect under the actions, the
    * instructions for a coding agent shown in a box with their copy button, the issues'
@@ -52,15 +74,36 @@ export function FixDetail({
   proven?: boolean;
   /** Its newest shipment (RC-72); null when it has not shipped. */
   shipped?: FixShipped | null;
+  /** The example-first panel (`fixRequests`, RTL-2306); null keeps the panel as before. */
+  review?: FixReviewOf | null;
+  /** The fix's past decisions, under Evidence and history in the example-first panel. */
+  history?: ReactNode;
 }) {
   const detail = fix.detail;
+  if (review) {
+    return (
+      <ExampleFirst
+        fix={fix}
+        review={review}
+        actions={actions}
+        projectId={projectId}
+        gate={gate}
+        decision={request}
+        history={history}
+        test={test}
+        shipped={shipped}
+        proven={proven}
+      />
+    );
+  }
   return (
     <div
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-7"
       data-fix-detail={fix.id}
       data-fix-source={fix.source}
       data-fix-group={fix.group}
     >
+      {request ?? null}
       {/* Where it came from (RC-45). */}
       {projectId ? <FixSource projectId={projectId} fix={fix} /> : null}
       {proven ? (
@@ -73,9 +116,13 @@ export function FixDetail({
         <MeasuredSection measured={detail.measured} />
       ) : null}
       {gate ?? null}
+      {test ?? null}
       <AffectsLinks subject={fix.subject} />
       {detail.source === "rewrite" ? (
         <BeforeAfter detail={detail} applied={fix.status === "applied"} />
+      ) : null}
+      {detail.source === "prompt" ? (
+        <PromptEditChange fixId={fix.id} detail={detail} projectId={projectId} />
       ) : null}
       <IssuesSection fix={fix} />
       {proven && projectId ? <FixTraces projectId={projectId} fix={fix} /> : null}
@@ -93,11 +140,112 @@ export function FixDetail({
   );
 }
 
+/** The panel in the order of the review (RTL-2306): see `FixDetail`. */
+function ExampleFirst({
+  fix,
+  review,
+  actions,
+  projectId,
+  gate,
+  decision,
+  history,
+  test,
+  shipped,
+  proven,
+}: {
+  fix: Fix;
+  review: FixReviewOf;
+  actions: ReactNode;
+  projectId?: string;
+  gate?: ReactNode;
+  decision?: ReactNode;
+  history?: ReactNode;
+  test?: ReactNode;
+  shipped: FixShipped | null;
+  proven: boolean;
+}) {
+  const detail = fix.detail;
+  return (
+    <div
+      className="flex flex-col gap-6"
+      data-fix-detail={fix.id}
+      data-fix-source={fix.source}
+      data-fix-group={fix.group}
+      data-fix-layout="example-first"
+    >
+      {review.face ? <ReviewHeader face={review.face} /> : null}
+      <AffectedAnswer fix={fix} example={review.example} />
+      {review.face ? <MetricStrip face={review.face} /> : null}
+      <VerificationNote review={review} />
+      <ProposedChange fix={fix} projectId={projectId} proven={proven} />
+      <Disclosure title="Evidence and history" hint="where it comes from, its numbers, decisions">
+        <div className="flex flex-col gap-6">
+          {projectId ? <FixSource projectId={projectId} fix={fix} /> : null}
+          <Hero fix={fix} actions={null} />
+          {shipped ? <ShippedSection shipped={shipped} /> : null}
+          {detail.source === "session" && detail.measured ? (
+            <MeasuredSection measured={detail.measured} />
+          ) : null}
+          <AffectsLinks subject={fix.subject} />
+          <IssuesSection fix={fix} />
+          {proven && projectId ? <FixTraces projectId={projectId} fix={fix} /> : null}
+          {detail.source === "session" ? <SessionFigures figures={detail.figures} /> : null}
+          {detail.source === "session" && detail.agent ? (
+            <AgentFinding agent={detail.agent} />
+          ) : null}
+          {fix.session ? <SessionEvidence session={fix.session} short={proven} /> : null}
+          {detail.source === "craft" ? <CraftDetails detail={detail} fix={fix} /> : null}
+          {history ?? null}
+        </div>
+      </Disclosure>
+      {test || gate ? (
+        <ReviewSection title="Eval results" hint="test cases, not live runs">
+          {test ?? null}
+          {gate ?? null}
+        </ReviewSection>
+      ) : null}
+      <footer className="flex flex-col gap-3 border-t border-line pt-4" data-fix-review-footer>
+        {decision ?? null}
+        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+      </footer>
+    </div>
+  );
+}
+
+/** The change itself, as each source states it: a diff, a rewrite, the drafted change or the steps. */
+function ProposedChange({
+  fix,
+  projectId,
+  proven,
+}: {
+  fix: Fix;
+  projectId?: string;
+  proven: boolean;
+}) {
+  const detail = fix.detail;
+  return (
+    <>
+      {detail.source === "rewrite" ? (
+        <BeforeAfter detail={detail} applied={fix.status === "applied"} />
+      ) : null}
+      {detail.source === "prompt" ? (
+        <PromptEditChange fixId={fix.id} detail={detail} projectId={projectId} />
+      ) : null}
+      {detail.source === "craft" ? <CraftChange fix={fix} detail={detail} short={proven} /> : null}
+      {detail.source === "session" && detail.suggestions && detail.suggestions.length > 0 ? (
+        <SuggestedChange suggestions={detail.suggestions} caveat={detail.caveat} short={proven} />
+      ) : detail.source === "issue" || detail.source === "intent" || detail.source === "session" ? (
+        <IssueChange detail={detail} />
+      ) : null}
+    </>
+  );
+}
+
 function DetailSection({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">
-      <h3 id={id} className="text-xs font-medium text-fg-subtle">
+      <h3 id={id} className="text-ui font-semibold text-fg">
         {title}
       </h3>
       {children}
@@ -235,7 +383,7 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
           ) : null}
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2">{actions}</div>
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </section>
   );
 }
@@ -495,7 +643,7 @@ function CraftChange({
   return (
     <DetailSection title="The change">
       <div
-        className="flex items-center gap-3 rounded-lg border border-line bg-raised px-3 py-2"
+        className="flex items-center gap-4 rounded-lg border border-line px-4 py-3"
         data-fix-motion=""
       >
         <style>{KIND_MOTION_STYLES}</style>
@@ -504,7 +652,7 @@ function CraftChange({
           {detail.plain || `${fix.kindLabel}, as it changes your agent's calls.`}
         </p>
       </div>
-      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-fg-muted marker:text-fg-subtle">
+      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-pretty text-fg-muted marker:text-fg-subtle marker:tabular-nums">
         {detail.change.map((step) => (
           <li key={step}>{step}</li>
         ))}
@@ -616,7 +764,7 @@ function Suggestion({ suggestion, lead }: { suggestion: SessionSuggestion; lead:
   return (
     <div className="flex flex-col gap-2" data-fix-suggestion={suggestion.basis}>
       <p className={lead ? "text-ui font-medium text-fg" : "text-ui text-fg"}>{suggestion.what}</p>
-      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-fg-muted marker:text-fg-subtle">
+      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-pretty text-fg-muted marker:text-fg-subtle marker:tabular-nums">
         {suggestion.steps.map((step) => (
           <li key={step}>{step}</li>
         ))}
@@ -771,7 +919,7 @@ function IssueChange({ detail }: { detail: Pick<IssueDetail, "changes" | "caveat
     <DetailSection title="The change">
       <ul className="flex flex-col gap-1.5">
         {detail.changes.map((change) => (
-          <li key={change} className="text-ui text-fg">
+          <li key={change} className="text-sm leading-5 text-pretty text-fg">
             {change}
           </li>
         ))}

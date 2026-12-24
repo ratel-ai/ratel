@@ -3,6 +3,7 @@
 import { cn } from "@ratel/design-system/cn";
 import { IntentPin, TaskPin, ToolPin } from "@ratel/design-system/entity";
 import type { MouseEvent, ReactNode } from "react";
+import { type RowPin, rowSubject } from "@/lib/views/fixes/review";
 import type { FixSubject } from "@/lib/views/fixes/types";
 
 /**
@@ -15,82 +16,55 @@ import type { FixSubject } from "@/lib/views/fixes/types";
  * named from people's asks.
  */
 
-type Param = "tool" | "task" | "topic";
+type Param = RowPin["param"];
 
 const WORD: Readonly<Record<Param, string>> = { tool: "tool", task: "task", topic: "intent" };
 
-/** Pins a row shows before "+N". */
-const ROW_PINS = 2;
+const PIN_TEXT =
+  "h-5 border-transparent bg-transparent px-0 text-xs text-fg-subtle group-hover/pin:text-fg group-hover/pin:underline";
 
-interface PinSpec {
-  key: string;
-  param: Param;
-  value: string;
-  pin: (className: string) => ReactNode;
+/** A row's pin: a task with its color square and its chain of steps, a tool in mono, an intent in plain words. */
+function rowPin(pin: RowPin, className: string): ReactNode {
+  if (pin.param === "task")
+    return <TaskPin name={pin.label} slot={pin.color ?? null} className={className} />;
+  if (pin.param === "tool") return <ToolPin name={pin.label} className={className} />;
+  return (
+    <span className={cn("inline-flex min-w-0 items-center", className)}>
+      <span className="min-w-0 truncate">{pin.label}</span>
+    </span>
+  );
 }
 
 /**
- * A row's pins, one line: the tools it changes (a task's steps are its task
- * when there are many), then the task when there is room, else what it is
- * about. The rest are counted.
+ * What a row touches, quiet under its title, on one line (`rowSubject`): the
+ * tools the title leaves out, else the task and the intent, then "+N". Each
+ * name truncates. A click filters the list to that tool, task or intent.
  */
-function rowPins(subject: FixSubject): { pins: PinSpec[]; more: number } {
-  const tools = subject.tools.map(
-    (tool): PinSpec => ({
-      key: `tool:${tool.id}`,
-      param: "tool",
-      value: tool.id,
-      pin: (className) => <ToolPin name={tool.label} className={className} />,
-    }),
-  );
-  const tasks = subject.tasks.map(
-    (task): PinSpec => ({
-      key: `task:${task.id}`,
-      param: "task",
-      value: task.id,
-      pin: (className) => <TaskPin name={task.label} slot={task.color} className={className} />,
-    }),
-  );
-  const intents = subject.topics.map(
-    (topic): PinSpec => ({
-      key: `topic:${topic.id}`,
-      param: "topic",
-      value: topic.id,
-      pin: (className) => <IntentPin name={topic.label} className={className} />,
-    }),
-  );
-  if (tools.length === 0) {
-    const context = [...tasks, ...intents];
-    return { pins: context.slice(0, ROW_PINS), more: Math.max(0, context.length - ROW_PINS) };
-  }
-  // A long chain of steps is one task: its pin says more than three tool names cut short,
-  // and the title already counts the steps. The Panel lists every tool.
-  if (tools.length > ROW_PINS && tasks.length > 0) return { pins: [tasks[0]!], more: 0 };
-  const shown = tools.slice(0, ROW_PINS);
-  if (shown.length < ROW_PINS && tasks.length > 0) shown.push(tasks[0]!);
-  return { pins: shown, more: Math.max(0, tools.length - ROW_PINS) };
-}
-
-const PIN_HOVER = "group-hover/pin:border-line-strong group-hover/pin:text-fg";
-
-/** One table row's subject as pins on one line; a click filters the list to that tool, task or intent. */
 export function AffectsPins({
   subject,
+  title,
   hrefFor,
   onFilter,
 }: {
   subject: FixSubject;
+  /** The row's title: a tool it names is not pinned again. */
+  title: string;
   hrefFor: (param: Param, value: string) => string;
   onFilter: (param: Param, value: string) => void;
 }) {
-  const { pins, more } = rowPins(subject);
-  if (pins.length === 0) return <span className="text-fg-faint">Whole project</span>;
+  const { pins, more } = rowSubject(subject, title);
+  if (pins.length === 0) {
+    // The title names the fix's only tools: nothing more to say.
+    return subject.tools.length > 0 ? null : (
+      <span className="text-xs text-fg-faint">Whole project</span>
+    );
+  }
   return (
-    <span className="flex min-w-0 items-center gap-1">
-      {pins.map((spec) => (
+    <span className="flex h-5 min-w-0 items-center gap-3" data-fix-pins="">
+      {pins.map((pin) => (
         <a
-          key={spec.key}
-          href={hrefFor(spec.param, spec.value)}
+          key={`${pin.param}:${pin.id}`}
+          href={hrefFor(pin.param, pin.id)}
           onClick={(event: MouseEvent<HTMLAnchorElement>) => {
             if (
               event.defaultPrevented ||
@@ -102,18 +76,18 @@ export function AffectsPins({
             )
               return;
             event.preventDefault();
-            onFilter(spec.param, spec.value);
+            onFilter(pin.param, pin.id);
           }}
           className="group/pin inline-flex max-w-full min-w-0 shrink rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
-          <span className="sr-only">Show fixes for the {WORD[spec.param]} </span>
-          {spec.pin(cn("max-w-full shrink", PIN_HOVER))}
+          <span className="sr-only">Show fixes for the {WORD[pin.param]} </span>
+          {rowPin(pin, cn("max-w-full shrink", PIN_TEXT))}
         </a>
       ))}
       {more > 0 ? (
         <span className="shrink-0 text-xs text-fg-subtle tabular-nums">
           +{more}
-          <span className="sr-only"> more {more === 1 ? "tool" : "tools"}</span>
+          <span className="sr-only"> more</span>
         </span>
       ) : null}
     </span>

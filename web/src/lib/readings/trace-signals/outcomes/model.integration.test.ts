@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ClosedQuestionClient, ClosedQuestionRequest } from "@/lib/contracts/closed-questions";
 import { listClosedTurnsPage } from "@/lib/ledger/closed-turns";
+import { seedSpans, seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { AskDeps } from "@/lib/readings/trace-signals/outcomes/ask";
 import {
   loadOutcomeVerdicts,
@@ -138,27 +139,46 @@ const SAID: Said[] = [
 
 async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, fixtures());
-  await client.query(
-    `update trace_events set error_message = 'Task "RS-202" not found' where type = 'invoke_error'`,
+  await seedLedger(client, db, fixtures(), (row) =>
+    row.type === "invoke_error" ? { ...row, errorMessage: 'Task "RS-202" not found' } : row,
   );
   for (const said of SAID) {
-    const at = new Date(said.at).toISOString();
+    const at = new Date(said.at);
     const trace = `tr-${said.turnId}`;
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, turn_id, payload)
-       values ($1::uuid, $2::uuid, 'turn_start', $3, $4::timestamptz, $4::timestamptz, $8::text, $5, $6::text, jsonb_build_object('user_message', $7::text, 'turn_id', $6::text))`,
-      [randomUUID(), PROJECT_ID, said.session, at, trace, said.turnId, said.text, randomUUID()],
-    );
+    await seedTraceEvents([
+      {
+        id: randomUUID(),
+        projectId: PROJECT_ID,
+        type: "turn_start",
+        sessionId: said.session,
+        occurredAt: at,
+        receivedAt: at,
+        clientEventId: randomUUID(),
+        traceId: trace,
+        turnId: said.turnId,
+        payload: { user_message: said.text, turn_id: said.turnId },
+      },
+    ]);
     if (!said.reply) continue;
     const output = JSON.stringify([
       { role: "assistant", parts: [{ type: "text", content: said.reply }], finish_reason: "stop" },
     ]);
-    await client.query(
-      `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes)
-       values ($1::uuid, $2::uuid, $3, $4, 'chat model', 3, 'llm', $5::timestamptz, $5::timestamptz, 900, 0, jsonb_build_object('gen_ai.output.messages', $6::text))`,
-      [randomUUID(), PROJECT_ID, trace, randomUUID().replaceAll("-", "").slice(0, 16), at, output],
-    );
+    await seedSpans([
+      {
+        id: randomUUID(),
+        projectId: PROJECT_ID,
+        traceId: trace,
+        spanId: randomUUID().replaceAll("-", "").slice(0, 16),
+        name: "chat model",
+        kind: 3,
+        spanClass: "llm",
+        startedAt: at,
+        endedAt: at,
+        durationMs: 900,
+        statusCode: 0,
+        attributes: { "gen_ai.output.messages": output },
+      },
+    ]);
   }
   return { client, db };
 }
@@ -243,11 +263,9 @@ async function run(
       reasoning: "off",
       ...ask,
     },
-    loadMessages: (id, sessionIds, range) => (
-      loaded(), loadSessionMessages(id, sessionIds, range, db)
-    ),
+    loadMessages: (id, sessionIds, range) => (loaded(), loadSessionMessages(id, sessionIds, range)),
     loadReplies: (id, traceIds) => (loaded(), loadReplies(id, traceIds, db)),
-    loadQueries: (id, eventIds) => (loaded(), loadSearchQueries(id, eventIds, db)),
+    loadQueries: (id, eventIds) => (loaded(), loadSearchQueries(id, eventIds)),
   });
   const questionsSwitch = async () => {
     if (options.loads) options.loads.flag += 1;
@@ -264,8 +282,8 @@ async function run(
           ...wired,
           listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
           loadBasis: async (p, w) => chooseRunBasis(await loadRunBasisCounts(p, w, db)),
-          loadErrors: (p, ids) => loadErrorMessages(p, ids, db),
-          loadSearchQueries: (p, ids) => loadSearchQueries(p, ids, db),
+          loadErrors: (p, ids) => loadErrorMessages(p, ids),
+          loadSearchQueries: (p, ids) => loadSearchQueries(p, ids),
           loadLastCalls: (p, ids) => loadLastCalls(p, ids, db),
           replaceTurnRows: (p, range, rows, when) => replaceTurnOutcomes(p, range, rows, when, db),
           loadSessionTurns: (p, ids) => loadSessionTurns(p, ids, db),

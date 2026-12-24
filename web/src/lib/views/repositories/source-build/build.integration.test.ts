@@ -248,6 +248,40 @@ test("a source build makes a ready version from the commit through docker build,
   assert.equal(typeof usage?.seconds, "number");
 });
 
+test("the version of a pull request build shows the branch, number and title its event named", async () => {
+  script();
+  const d = deps();
+  const { build: started } = await startSourceBuild(
+    {
+      projectId: PROJECT_ID,
+      codeAgentId: t.codeAgentId,
+      commitSha: SHA,
+      trigger: "pull_request",
+      pullRequest: 12,
+      branch: "fix/refund-once",
+      pullRequestTitle: "Never refund an order twice",
+    },
+    d,
+  );
+  await runSourceBuild(PROJECT_ID, { buildId: started.id }, d);
+  const row = await d.builds.get(started.id);
+  assert.ok(row?.sandboxVersionId);
+  const version = await d.versions.get(PROJECT_ID, row.sandboxVersionId);
+  assert.deepEqual(version?.origin, {
+    branch: "fix/refund-once",
+    pullRequest: 12,
+    pullRequestTitle: "Never refund an order twice",
+  });
+});
+
+test("a source build started by hand names no branch it does not know", async () => {
+  script();
+  const d = deps();
+  const row = await build(d);
+  assert.ok(row.sandboxVersionId);
+  assert.equal((await d.versions.get(PROJECT_ID, row.sandboxVersionId))?.origin, null);
+});
+
 test("a second start at the same commit reuses the build", async () => {
   script();
   const d = deps();

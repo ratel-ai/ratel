@@ -56,6 +56,7 @@ type Row = AgentTreeRow<AgentListItem>;
  * (a sort by a column flattens it), and the handoff map beside it.
  */
 export function AgentsView({
+  workflows = false,
   agents,
   handoffs,
   filters,
@@ -64,6 +65,7 @@ export function AgentsView({
   showHidden,
   now,
 }: {
+  workflows?: boolean;
   /** Null: the read failed. */
   agents: AgentListItem[] | null;
   handoffs: Handoff[];
@@ -92,13 +94,14 @@ export function AgentsView({
   }, [tree, sort, search]);
   const totalCost = (agents ?? []).reduce((sum, agent) => sum + agent.costUsd, 0);
 
-  const header = <PageHeader title="Agents" actions={<WindowControl filters={filters} />} />;
+  const title = workflows ? "Workflows" : "Agents";
+  const header = <PageHeader title={title} actions={<WindowControl filters={filters} />} />;
   if (agents === null) {
     return (
       <Page>
         {header}
         <PageBody wide>
-          <Callout tone="danger" title="Agents could not be loaded">
+          <Callout tone="danger" title={`${title} could not be loaded`}>
             The read failed. Reload the page to try again.
           </Callout>
         </PageBody>
@@ -113,7 +116,7 @@ export function AgentsView({
   const columns: Column<Row>[] = [
     {
       id: "name",
-      header: "Agent",
+      header: workflows ? "Workflow" : "Agent",
       ...sortColumn("name"),
       defaultDirection: "asc",
       cell: (row) => <AgentCell row={row} />,
@@ -188,12 +191,12 @@ export function AgentsView({
     <Page>
       {header}
       <PageBody wide>
-        {agents.length > 0 ? <AgentsKpis tree={tree} handoffs={handoffs} /> : null}
+        {agents.length > 0 ? <AgentsKpis title={title} tree={tree} handoffs={handoffs} /> : null}
         <div className="flex flex-col gap-4">
           <EntityFilters
             search={search}
             onSearch={setSearch}
-            placeholder="Filter agents…"
+            placeholder={workflows ? "Filter workflows…" : "Filter agents…"}
             filters={filters}
             end={
               <>
@@ -217,7 +220,7 @@ export function AgentsView({
           <div className="flex flex-col gap-6 lg:flex-row lg:flex-wrap lg:items-start">
             <div className="max-lg:min-w-0 lg:grow-999 lg:basis-0">
               <DataTable
-                caption="Agents"
+                caption={title}
                 // Under lg the sidebar leaves less than the columns need: the table scrolls.
                 className="max-lg:overflow-x-auto"
                 columns={columns}
@@ -228,11 +231,21 @@ export function AgentsView({
                 empty={
                   <EmptyState
                     icon={Bot}
-                    title={search ? "No agent matches" : "No agents in this window"}
+                    title={
+                      workflows
+                        ? search
+                          ? "No workflow matches"
+                          : "No workflows in this window"
+                        : search
+                          ? "No agent matches"
+                          : "No agents in this window"
+                    }
                     description={
                       search
-                        ? "Clear the search to see every agent."
-                        : "Agents show once spans name them (gen_ai.agent.name) or a handoff is seen. Try a longer window."
+                        ? "Clear the search to see all results."
+                        : workflows
+                          ? "Workflows appear when a trace reports an invoke_workflow operation."
+                          : "Agents show once spans name them (gen_ai.agent.name) or a handoff is seen. Try a longer window."
                     }
                   />
                 }
@@ -252,7 +265,15 @@ export function AgentsView({
 }
 
 /** The KPI band: agents, entry runs with their trend, cost and its top share, failed runs, handoffs. */
-function AgentsKpis({ tree, handoffs }: { tree: readonly Row[]; handoffs: readonly Handoff[] }) {
+function AgentsKpis({
+  tree,
+  handoffs,
+  title,
+}: {
+  title: string;
+  tree: readonly Row[];
+  handoffs: readonly Handoff[];
+}) {
   const entries = tree.filter((row) => row.depth === 0);
   const subAgents = tree.length - entries.length;
   const runs = entries.reduce((sum, row) => sum + row.agent.calls, 0);
@@ -273,7 +294,7 @@ function AgentsKpis({ tree, handoffs }: { tree: readonly Row[]; handoffs: readon
     <StatRow
       stats={[
         {
-          label: "Agents",
+          label: title,
           value: formatInteger(tree.length),
           hint:
             subAgents > 0 ? (

@@ -1,11 +1,10 @@
-import { and, asc, eq } from "drizzle-orm";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { sessionPageTitle } from "@/lib/synthesis/traces/v2/run-noun";
 import type { ReplayDb } from "@/lib/views/session-replay/load";
 import { loadSessionChat } from "./load";
-import type { SessionChat } from "./model";
 import { loadTurnTraceIds } from "./turn-traces";
 
 /**
@@ -65,24 +64,6 @@ export async function loadTraceSession(
   };
 }
 
-/**
- * The whole session a turn's trace belongs to, as the replay page reads it,
- * and the trace's own turn in it (null when the chat does not hold it). Null
- * when no turn of the project holds the trace.
- */
-export async function loadTraceSessionChat(
-  projectId: string,
-  traceId: string,
-  { readContent }: { readContent: boolean },
-  db: ReplayDb = getDb(),
-): Promise<{ chat: SessionChat; turnIndex: number | null } | null> {
-  const turn = await findTraceTurn(projectId, traceId, db);
-  if (!turn) return null;
-  const chat = await loadSessionChat(projectId, turn.sessionId, { readContent }, db);
-  if (!chat) return null;
-  return { chat, turnIndex: chat.turns.find((item) => item.turnId === turn.id)?.turnIndex ?? null };
-}
-
 async function findTraceTurn(
   projectId: string,
   traceId: string,
@@ -96,18 +77,24 @@ async function findTraceTurn(
     )
     .limit(1);
   if (otlp) return otlp;
+  const events = await readTraceEvents(db, projectId, { traceIds: [traceId] }, ["id"]);
+  if (events.length === 0) return null;
   const [runtime] = await db
     .select({ id: traceTurns.id, sessionId: traceTurns.sessionId })
-    .from(traceEvents)
-    .innerJoin(
-      traceTurnSteps,
-      and(eq(traceTurnSteps.projectId, projectId), eq(traceTurnSteps.traceEventId, traceEvents.id)),
-    )
+    .from(traceTurnSteps)
     .innerJoin(
       traceTurns,
       and(eq(traceTurns.projectId, projectId), eq(traceTurns.id, traceTurnSteps.turnId)),
     )
-    .where(and(eq(traceEvents.projectId, projectId), eq(traceEvents.traceId, traceId)))
+    .where(
+      and(
+        eq(traceTurnSteps.projectId, projectId),
+        inArray(
+          traceTurnSteps.traceEventId,
+          events.map((event) => event.id),
+        ),
+      ),
+    )
     .orderBy(asc(traceTurns.startedAt))
     .limit(1);
   return runtime ?? null;

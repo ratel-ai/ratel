@@ -20,7 +20,7 @@ export function PropertyBlockNote({
     <div className="relative">
       <div
         role="status"
-        className="absolute top-1 left-0 z-popover flex w-72 items-start gap-2 rounded-md border border-line bg-overlay px-2.5 py-2 text-xs text-fg shadow-overlay"
+        className="absolute top-1 left-0 z-popover flex w-72 items-start gap-2 rounded-lg bg-overlay px-2.5 py-2 text-xs text-fg shadow-overlay"
       >
         <span
           aria-hidden

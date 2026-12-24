@@ -51,7 +51,7 @@ export function WidgetSkeleton({ label }: { label?: string }) {
 
 /**
  * The header's own actions while the Overview's data loads: the telemetry status (a dot and a few
- * words), the 7 / 30 days switch, then Edit. Also the streamed page's fallback for them.
+ * words), then Edit. Also the streamed page's fallback for them.
  */
 export function OverviewStatusSkeleton() {
   return (
@@ -60,7 +60,6 @@ export function OverviewStatusSkeleton() {
         <span className="size-1.5 shrink-0 rounded-full bg-hover" />
         <TextPlaceholder className="w-24" />
       </span>
-      <Skeleton className="h-7.5 w-28" />
       <Skeleton className="h-7 w-16" />
     </>
   );

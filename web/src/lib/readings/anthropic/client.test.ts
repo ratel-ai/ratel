@@ -351,3 +351,45 @@ test("on the Anthropic API, the caller's retry setting is kept as is", async () 
   );
   assert.equal(calls(), 1);
 });
+
+test("on Bedrock US, a call goes to the US profile in N. Virginia and never uses the API key", async () => {
+  const { fetch, seen } = fakeFetch();
+  const client = anthropicClient(
+    { fetch, maxRetries: 0 },
+    cfg({ ANTHROPIC_API_KEY: "sk-must-not-leak" }),
+    "bedrock-us",
+  );
+
+  await client!.messages.create({ ...params, model: "claude-sonnet-5-5" });
+
+  const url = new URL(seen[0]!.url);
+  assert.equal(url.hostname, "bedrock-runtime.us-east-1.amazonaws.com");
+  assert.equal(decodeURIComponent(url.pathname), "/model/us.anthropic.claude-sonnet-5-5/invoke");
+  assert.equal(seen[0]!.headers.get("x-api-key"), null);
+});
+
+test("ANTHROPIC_BACKEND=bedrock-us serves the deployment from the US profiles", async () => {
+  const env = cfg({ ANTHROPIC_BACKEND: "bedrock-us" });
+  assert.equal(anthropicBackend(env), "bedrock-us");
+  assert.equal(anthropicConfigured(env), true);
+  const { fetch, seen } = fakeFetch();
+  await anthropicClient({ fetch, maxRetries: 0 }, env)!.messages.create({
+    ...params,
+    model: "claude-haiku-5-5",
+  });
+  assert.equal(
+    decodeURIComponent(new URL(seen[0]!.url).pathname),
+    "/model/us.anthropic.claude-haiku-5-5/invoke",
+  );
+});
+
+test("on Bedrock US, a bearer token gives no client, and a model with no US profile is not found", async () => {
+  assert.equal(anthropicClient({}, cfg({ AWS_BEARER_TOKEN_BEDROCK: "t" }), "bedrock-us"), null);
+  const { fetch } = fakeFetch();
+  const client = anthropicClient({ fetch, maxRetries: 0 }, cfg({}), "bedrock-us");
+  await assert.rejects(
+    client!.messages.create({ ...params, model: "claude-fable-5-2" }),
+    (err: unknown) =>
+      err instanceof Anthropic.NotFoundError && /US inference profile/.test(String(err)),
+  );
+});

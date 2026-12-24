@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
 import type { ProblemAnalysis, ProblemEventRow } from "@/lib/readings/trace-problems/types";
 import {
@@ -11,7 +11,6 @@ import {
 } from "./problems-demo";
 import { insertProblemsDemo, problemsDemoTraceRows } from "./problems-demo-store";
 
-const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const WINDOW_MS = PROBLEMS_DEMO_DAYS * 86_400_000;
@@ -23,14 +22,14 @@ interface StoredRow {
   at_ms: string | number;
   invocation_id: string | null;
   tool_id: string | null;
-  took_ms: number | null;
+  took_ms: string | number | null;
   error: string | null;
   args_bytes: string | number | null;
   arg_hash: string | null;
   requested_tool_id: string | null;
   model: string | null;
-  input_tokens: number | null;
-  output_tokens: number | null;
+  input_tokens: string | number | null;
+  output_tokens: string | number | null;
   cost_usd: string | number | null;
 }
 
@@ -82,24 +81,21 @@ function comparable(analysis: ProblemAnalysis) {
   };
 }
 
-test("the demo is stored as an SDK or OpenTelemetry export leaves it, and reads back to the same issues", async () => {
-  const client = await createMigratedPGlite();
-  await client.exec(`
-    insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
-    insert into projects (id, organization_id, name, slug, is_demo)
-    values ('${PROJECT_ID}', '${ORGANIZATION_ID}', 'Harbor Desk', 'problems-demo', true);
-  `);
+test("the demo is stored as an SDK or OpenTelemetry export leaves it, and reads back to the same issues", async (t) => {
+  // The unit files of a shard share one ClickHouse: start from empty tables, and leave them empty.
+  await clearTraceTables();
+  t.after(clearTraceTables);
   const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
-  assert.equal(await insertProblemsDemo(client, PROJECT_ID, demo.events), demo.events.length);
+  assert.equal(await insertProblemsDemo(PROJECT_ID, demo.events), demo.events.length);
 
-  const lanes = await client.query<{ ingest_source: string; type: string; n: number }>(
-    `select ingest_source, type, count(*)::int as n from trace_events where project_id = $1 group by 1, 2 order by 1, 2`,
-    [PROJECT_ID],
+  const lanes = await chTestRows<{ ingest_source: string; type: string; n: number }>(
+    `SELECT ingest_source, type, toInt32(count()) AS n FROM trace_events FINAL
+      WHERE project_id = '${PROJECT_ID}' AND is_deleted = 0 GROUP BY 1, 2 ORDER BY 1, 2`,
   );
   const counted = (source: string, type: string) =>
     demo.events.filter((event) => event.ingestSource === source && event.type === type).length;
   assert.deepEqual(
-    lanes.rows.map((row) => [row.ingest_source, row.type, row.n]),
+    lanes.map((row) => [row.ingest_source, row.type, row.n]),
     [
       ["otlp", "invoke_end", counted("otlp", "invoke_end")],
       ["otlp", "otlp_model_call", counted("otlp", "otlp_model_call")],
@@ -111,34 +107,33 @@ test("the demo is stored as an SDK or OpenTelemetry export leaves it, and reads 
   );
 
   // The fields the detectors read, as a reader of `trace_events` asks for them.
-  const stored = await client.query<StoredRow>(
-    `select id::text as id, type, session_id,
-            (extract(epoch from coalesce(occurred_at, received_at)) * 1000)::bigint as at_ms,
-            invocation_id, tool_id, took_ms,
-            coalesce(error_message, payload->>'error') as error,
-            (payload->>'args_size_bytes')::bigint as args_bytes,
-            payload->>'arg_hash' as arg_hash,
-            payload->>'requested_tool_id' as requested_tool_id,
-            payload->>'model' as model,
-            input_tokens, output_tokens, cost_usd
-       from trace_events where project_id = $1`,
-    [PROJECT_ID],
+  const stored = await chTestRows<StoredRow>(
+    `SELECT id, type, session_id,
+        toUnixTimestamp64Milli(coalesce(occurred_at, received_at)) AS at_ms,
+        invocation_id, tool_id, took_ms,
+        coalesce(error_message, JSONExtract(payload, 'error', 'Nullable(String)')) AS error,
+        JSONExtract(payload, 'args_size_bytes', 'Nullable(Int64)') AS args_bytes,
+        JSONExtract(payload, 'arg_hash', 'Nullable(String)') AS arg_hash,
+        JSONExtract(payload, 'requested_tool_id', 'Nullable(String)') AS requested_tool_id,
+        JSONExtract(payload, 'model', 'Nullable(String)') AS model,
+        input_tokens, output_tokens, toString(cost_usd) AS cost_usd
+      FROM trace_events FINAL WHERE project_id = '${PROJECT_ID}' AND is_deleted = 0`,
   );
-  const rows: ProblemEventRow[] = stored.rows.map((row) => ({
+  const rows: ProblemEventRow[] = stored.map((row) => ({
     id: row.id,
     type: row.type,
     sessionId: row.session_id,
     at: Number(row.at_ms),
     invocationId: row.invocation_id,
     toolId: row.tool_id,
-    tookMs: row.took_ms,
+    tookMs: number(row.took_ms),
     error: row.error,
     argsBytes: number(row.args_bytes),
     argHash: row.arg_hash,
     requestedToolId: row.requested_tool_id,
     model: row.model,
-    inputTokens: row.input_tokens,
-    outputTokens: row.output_tokens,
+    inputTokens: number(row.input_tokens),
+    outputTokens: number(row.output_tokens),
     costUsd: number(row.cost_usd),
   }));
   // The event key orders ties in memory and the row id orders them here, so the ids go in under the same names.
@@ -153,11 +148,15 @@ test("the demo is stored as an SDK or OpenTelemetry export leaves it, and reads 
   assert.deepEqual(comparable(read), comparable(built));
   assert.ok(read.problems.length > 0 && read.totals.costUsd !== null);
 
-  // A rerun writes the same ids: the second insert collides instead of doubling the rows.
+  // A rerun writes the same ids: the rows are replaced, not doubled.
   assert.deepEqual(
     problemsDemoTraceRows(PROJECT_ID, demo.events),
     problemsDemoTraceRows(PROJECT_ID, buildProblemsDemo({ anchorMs: ANCHOR_MS }).events),
   );
-  await assert.rejects(insertProblemsDemo(client, PROJECT_ID, demo.events.slice(0, 1)));
-  await client.close();
+  await insertProblemsDemo(PROJECT_ID, demo.events.slice(0, 1));
+  const [total] = await chTestRows<{ n: number }>(
+    `SELECT toInt32(count()) AS n FROM trace_events FINAL
+      WHERE project_id = '${PROJECT_ID}' AND is_deleted = 0`,
+  );
+  assert.equal(total?.n, demo.events.length);
 });

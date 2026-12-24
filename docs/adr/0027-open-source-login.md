@@ -29,7 +29,7 @@ check as a wrong password. Each email and each client address get 10 tries a min
 
 **D2: named accounts in one organization, each an admin or a member.** The accounts are the
 open-source session adapter's tables (`web/src/lib/adapters/oss/accounts/schema.ts`):
-`local_accounts`, `local_sessions` and `local_setup_tokens`. The `local_` prefix keeps them apart
+`local_accounts`, `local_sessions`, `local_setup_tokens` and `local_demo_launches`. The `local_` prefix keeps them apart
 from the Cloud edition's own users. The core reads none of them.
 
 **D3: no mail server.** An admin invites a person with a single-use link that they copy, from
@@ -74,7 +74,35 @@ the data. The runtime image has no script runner, so the hash is made by `node` 
 container and written by `psql` in the `db` container; a test holds the hash to `verifyPassword`.
 
 A laptop install works the same way: there is no mode that opens the console without a login, on
-127.0.0.1 or anywhere else.
+127.0.0.1 or anywhere else. The one exception is the demo launch link below, and it opens only
+demo data.
+
+**Demo launch link.** `install.sh --demo` on a private install opens the demo with no password.
+It sets `RATEL_DEMO_LAUNCH=1` in `.env` and runs `scripts/demo-link.sh`, which makes a token inside
+Postgres, keeps only its SHA-256 in `local_demo_launches` and prints `/demo?token=…`. The page has
+one button, so a browser that loads the address ahead of time does not use the link. The button
+uses the token once, within 15 minutes, and signs the browser in with a normal session as the
+*demo visitor*: the account `demo-visitor`, a member with no password (`demo@ratel.invalid`), made
+on the first launch. A launch is refused, and every session of the demo visitor ends, unless all
+of these are true on each request:
+
+1. `RATEL_DEMO_LAUNCH=1`. The installer sets it only for a private install with `--demo` and
+   removes it for `--access public`. Cloud never loads this login.
+2. The install has an admin, so the setup page stays first.
+3. Every project is a demo (`projects.is_demo`), and one exists. A real project closes the demo.
+
+The demo visitor is always a member, whatever its row says, and cannot be made an admin. On the
+sample project it has a member's permissions, under the same checks, quotas and budgets: it writes,
+makes API keys, runs evaluations and the playground, and talks to the project agent, which calls
+the configured model. It cannot create a project (`SessionPort.mayCreateProjects`): a new project
+would end its demo, and the key that comes with one would outlive the demo in a project that is
+not a sample. Its keys are keys of a demo project, so they never reach a real project. A closed
+demo deletes the visitor's sessions, so they do not come back when the real project goes or the
+setting returns. OIDC never signs in as it. Work
+with no session (an agent's background run) does not reach it once the demo closes. Making a link
+needs shell access to the host, as a password reset does. No request header opens it: the token
+is the only credential. A demo visitor on an install with real data would need a project scope in
+the core. The demo-only rule keeps the demo apart without one.
 
 **Sessions** are rows in `local_sessions`. The cookie `ratel_session` holds a random token, and the
 row holds only its SHA-256. A session lasts 14 days. Sign-out (`POST /logout`) deletes the row. The
@@ -101,6 +129,7 @@ proxy when it is present. Never both. Without a live session:
 | `/api/internal/**` | `RATEL_INTERNAL_SECRET` |
 | `/share/**` | the token in the shared link |
 | `/login`, `/setup`, `/join`, `/logout`, `/maintenance` | none: the login's own pages |
+| `/demo` | the token of a one-time demo launch link |
 | `/_next/**` | none: Next's build output |
 | `/icon.png`, `/og.png`, `/favicon.ico`, `/robots.txt`, and the images in `/agent/` and `/badgers/` | none: the files of `web/public` |
 

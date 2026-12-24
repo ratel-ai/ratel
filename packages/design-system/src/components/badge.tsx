@@ -5,11 +5,11 @@ import { cn } from "../cn";
 export type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "accent";
 
 const badgeVariants = cva(
-  "inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium whitespace-nowrap [&_svg]:size-3",
+  "inline-flex h-5 shrink-0 align-middle items-center gap-1 rounded-md px-1.5 text-xs font-medium whitespace-nowrap [&_svg]:size-3",
   {
     variants: {
       tone: {
-        neutral: "border border-line text-fg-muted",
+        neutral: "bg-selected/60 text-fg-muted",
         success: "bg-success-subtle text-success",
         warning: "bg-warning-subtle text-warning",
         danger: "bg-danger-subtle text-danger",
@@ -56,7 +56,12 @@ export function StatusDot({
   className?: string;
 }) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5 text-ui text-fg-muted", className)}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 align-middle text-ui text-fg-muted",
+        className,
+      )}
+    >
       <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT[tone])} />
       {label}
     </span>

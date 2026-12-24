@@ -4,6 +4,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import {
@@ -15,6 +17,7 @@ import { dismissCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
 import { loadFixes } from "./load";
 import { fixSeams } from "./seams";
 import { findFix } from "./select";
+import { loadTopicInputs } from "./topics";
 
 /**
  * Owned (ADR-0004): the tool crafter's drafts and quality's rewrites arrive through `fixSeams`,
@@ -225,6 +228,101 @@ test("the issue and topic sources read into one list, linked by subject; a seam 
   await client.close();
 });
 
+test("the page reads the topics with nested loops off", async () => {
+  const { client } = await setup();
+  await seedSources(client);
+  const queries: { sql: string; params: unknown[] }[] = [];
+  const db = drizzle(client, {
+    schema,
+    logger: { logQuery: (sql, params) => queries.push({ sql, params }) },
+  }) as unknown as Db;
+  await loadFixes({
+    projectId: PROJECT,
+    organization: await organization(db),
+    now: NOW,
+    deps: { db },
+  });
+
+  const read = queries.findIndex(({ sql }) => sql.includes('join "trace_turn_steps"'));
+  assert.ok(read > 0);
+  // The settings of the transaction that the read runs in.
+  const settings = queries.slice(0, read).findLast(({ sql }) => sql.includes("set_config"));
+  assert.ok(settings);
+  assert.equal(settings.params[settings.params.indexOf("enable_nestloop") + 1], "off");
+  await client.close();
+});
+
+test("a topic's tool and task shares count its turns once, from the rows of its project only", async () => {
+  const { client, db } = await setup();
+  await seedSources(client);
+  const other = "11111111-1111-4111-8111-111111111112";
+  const first = "99999999-9999-4999-8999-999999999991";
+  const second = "99999999-9999-4999-8999-999999999992";
+  const foreign = "99999999-9999-4999-8999-999999999993";
+  await client.query(
+    `insert into projects (id, organization_id, name, slug) values ($1, $2, 'Other', 'other')`,
+    [other, ORG],
+  );
+  await client.query(`update trace_turns set workflow_id = 'wf_assign' where id = $1`, [first]);
+  await client.query(
+    `insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at, workflow_id)
+     values ($1, $2, 's2', 'k2', 'declared', 'runtime', 'closed', $5, $5, $5, null),
+            ($3, $4, 's3', 'k3', 'declared', 'runtime', 'closed', $5, $5, $5, 'wf_other')`,
+    [second, PROJECT, foreign, other, ago(3)],
+  );
+  await client.query(
+    `insert into trace_turn_topics (turn_id, project_id, topic_id, verdict, started_at)
+     values ($1, $2, 'topic_orders', 'topic', $4), ($3, $2, 'topic_orders', 'topic', $4)`,
+    [second, PROJECT, foreign, ago(3)],
+  );
+  // The first turn runs lookup_order a second time. The last two steps belong to the other project.
+  await client.query(
+    `insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, target_type, target_id, outcome)
+     values ($1, $2, 2, 'invoke', 'invoke_start', gen_random_uuid(), $5, $5, 'tool', 'lookup_order', 'ok'),
+            ($1, $4, 3, 'invoke', 'invoke_start', gen_random_uuid(), $5, $5, 'tool', 'notify', 'ok'),
+            ($3, $4, 1, 'invoke', 'invoke_start', gen_random_uuid(), $5, $5, 'tool', 'notify', 'ok')`,
+    [first, PROJECT, foreign, other, ago(3)],
+  );
+
+  assert.deepEqual(await loadTopicInputs(PROJECT, db, NOW), [
+    {
+      id: "topic_orders",
+      label: "Order status",
+      turns: 3,
+      toolShares: { lookup_order: 1 / 3 },
+      taskShares: { wf_assign: 1 / 3 },
+    },
+  ]);
+  await client.close();
+});
+
+test("the topics' tool counts can read the steps from the tool call index alone", async () => {
+  const { client } = await setup(createFreshPGlite);
+  await seedSources(client);
+  let read: { sql: string; params: unknown[] } | undefined;
+  const db = drizzle(client, {
+    schema,
+    logger: {
+      logQuery: (sql, params) => {
+        if (sql.includes('join "trace_turn_steps"')) read = { sql, params };
+      },
+    },
+  }) as unknown as Db;
+  await loadTopicInputs(PROJECT, db, NOW);
+  assert.ok(read);
+  await client.exec("vacuum analyze trace_turn_steps");
+  // The page reads with nested loops off. The other two would win on a table this small.
+  await client.exec(
+    "set enable_nestloop = off; set enable_seqscan = off; set enable_bitmapscan = off;",
+  );
+  const plan = await client.query<{ "QUERY PLAN": string }>(`explain ${read.sql}`, read.params);
+  assert.match(
+    plan.rows.map((row) => row["QUERY PLAN"]).join("\n"),
+    /Index Only Scan using trace_turn_steps_tool_calls_idx/,
+  );
+  await client.close();
+});
+
 test("the crafter's pending draft is a fix with its gain, window and evidence; dismissed, it is gone; a failing read is named", async () => {
   const { client, db } = await setup(createFreshPGlite);
   await seedSources(client);
@@ -412,6 +510,8 @@ test("a skill gap read that fails is named, and the rest still lists", async () 
 
 /** Upstream's savings cases (#323), on the crafter's seeded merge of the hand-over task's tools. */
 async function savingsSetup(): Promise<{ client: PGlite; db: Db }> {
+  // The model calls are in the test process's ClickHouse, which the tests share: each starts empty.
+  await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE trace_events" });
   const { client, db } = await setup();
   await seedSources(client);
   await seedDrafts(client);
@@ -464,11 +564,22 @@ test("task savings use measured usage from linked runs in the signal window", as
          values ($1, $2, $2, 'declared', 'runtime', 'closed', 'wf_assign', $3, $4, $4)`,
         [PROJECT, session, at, end],
       );
-      await client.query(
-        `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, ingest_source, client_event_id, took_ms, input_tokens, output_tokens, payload)
-         values (gen_random_uuid(), $1, 'otlp_model_call', $2, $3, $3, 'otlp', $2, 100, 2000, 500, '{"model":"claude-sonnet-4-6"}'::jsonb)`,
-        [PROJECT, session, at],
-      );
+      await seedTraceEvents([
+        {
+          id: crypto.randomUUID(),
+          projectId: PROJECT,
+          type: "otlp_model_call",
+          sessionId: session,
+          occurredAt: new Date(at),
+          receivedAt: new Date(at),
+          ingestSource: "otlp",
+          clientEventId: session,
+          tookMs: 100,
+          inputTokens: 2000,
+          outputTokens: 500,
+          payload: { model: "claude-sonnet-4-6" },
+        },
+      ]);
     }
     const model = await loadFixes({
       projectId: PROJECT,
@@ -500,11 +611,19 @@ test("a task with untimed and unpriced model calls has no token or cost share", 
       `update trace_turns set workflow_id = 'wf_assign', ended_at = started_at + interval '1 second' where project_id = $1`,
       [PROJECT],
     );
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, ingest_source, client_event_id, payload)
-       values (gen_random_uuid(), $1, 'otlp_model_call', 's1', $2, $2, 'otlp', 'unknown-usage', '{}'::jsonb)`,
-      [PROJECT, ago(3)],
-    );
+    await seedTraceEvents([
+      {
+        id: crypto.randomUUID(),
+        projectId: PROJECT,
+        type: "otlp_model_call",
+        sessionId: "s1",
+        occurredAt: new Date(ago(3)),
+        receivedAt: new Date(ago(3)),
+        ingestSource: "otlp",
+        clientEventId: "unknown-usage",
+        payload: {},
+      },
+    ]);
     const model = await loadFixes({
       projectId: PROJECT,
       organization: await organization(db),

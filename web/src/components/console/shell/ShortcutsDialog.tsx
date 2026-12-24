@@ -2,7 +2,7 @@
 
 import { Dialog, DialogContent } from "@ratel/design-system/dialog";
 import { Kbd } from "@ratel/design-system/kbd";
-import type { NavItem } from "@/lib/console/navigation";
+import { type NavItem, shortcutJumps } from "@/lib/console/navigation";
 
 /** Every shortcut on one card (DESIGN.md, Keyboard first). The jumps come from the rail. */
 export function ShortcutsDialog({
@@ -14,7 +14,7 @@ export function ShortcutsDialog({
   onOpenChange: (open: boolean) => void;
   items: readonly NavItem[];
 }) {
-  const jumps = items.filter((item) => item.shortcut);
+  const jumps = shortcutJumps(items);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title="Keyboard shortcuts">
@@ -29,12 +29,8 @@ export function ShortcutsDialog({
         </div>
         {jumps.length > 0 ? (
           <div className="grid gap-x-8 gap-y-2 border-t border-line pt-4 text-ui sm:grid-cols-2">
-            {jumps.map((item) => (
-              <Row
-                key={item.id}
-                keys={["G", (item.shortcut ?? "").toUpperCase()]}
-                label={item.label}
-              />
+            {jumps.map((jump) => (
+              <Row key={jump.key} keys={["G", jump.key.toUpperCase()]} label={jump.label} />
             ))}
           </div>
         ) : null}

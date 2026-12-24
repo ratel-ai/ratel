@@ -11,6 +11,13 @@ import {
 import { projects } from "@/lib/platform/projects/schema";
 import type { AskOutcome, AskTarget, DraftedWidget, RefusedWidget } from "./domain";
 
+/**
+ * What an ask was for: the widgets of Ask in words, or one alert or one scorer the project agent's
+ * model drafted from words (`agent-draft.ts`). An alert or a scorer ask stores no draft: it is a
+ * row of the limits and of what the drafts cost.
+ */
+export type StoredAskTarget = AskTarget | "alert" | "scorer";
+
 /** What a draft gave, as the ask stores it. */
 export interface StoredDraft {
   widgets: DraftedWidget[];
@@ -34,7 +41,7 @@ export const askRequests = pgTable(
     actor: text("actor").notNull(),
     // Where the ask came from: `console` or `mcp`.
     surface: text("surface").$type<"console" | "mcp">().notNull(),
-    target: text("target").$type<AskTarget>().notNull(),
+    target: text("target").$type<StoredAskTarget>().notNull(),
     // The dashboard of a widget ask, or the dashboard a dashboard ask made. Null before one is made.
     dashboardId: uuid("dashboard_id"),
     // The ids of the widgets the ask made, once it made a dashboard: their later changes set the outcome.

@@ -13,22 +13,28 @@ import {
   type CodeAgentPatch,
   channelListed,
   codeAgentPatchSchema,
+  connectOfferedInstallation,
+  disconnectInstallation,
   finishedSetup,
   type ImageSource,
   type LinkedRepository,
   linkProjectRepository,
   loadSetupStatus,
+  type McpServerLinkChoice,
+  mcpServerLinkChoiceSchema,
   type NotifyChoice,
   openSetupPullRequest,
   provisionCiKey,
   type RatelCloudSimulatedSetting,
   type RepositorySetupDeps,
   redetectRepository,
+  repositoryConnectionDeps,
   repositoryLinkDeps,
   repositorySetupDeps,
   type SandboxPath,
   type SetupRefusal,
   setImageSource,
+  setMcpServerLink,
   setRatelCloudSimulatedFor,
   setSandboxBuildNotify,
   setSandboxPath,
@@ -114,6 +120,88 @@ export async function unlinkRepositoryAction(
 }
 
 /**
+ * Connects one of the installations GitHub listed for the reader (`Use an existing installation`)
+ * to the organization: each project of it then sees the installation. A browser only: the offer
+ * comes from the reader's own GitHub authorization, which an MCP client cannot give.
+ */
+export async function connectInstallationAction(
+  projectId: string,
+  offerId: string,
+  installationId: number,
+): Promise<RepositoryActionResult & { account?: string }> {
+  const scope = await writableScope(projectId);
+  if ("error" in scope) return scope;
+  const result = await connectOfferedInstallation(
+    { offerId, installationId, userId: scope.user.id, projectId: scope.project.id },
+    repositoryConnectionDeps(async (userId, id) =>
+      userId === scope.user.id && id === scope.project.id ? scope.organization.id : null,
+    ),
+  );
+  if (!result.ok) {
+    return {
+      ok: false,
+      error:
+        result.reason === "not_offered"
+          ? "GitHub did not list this installation for you. Use an existing installation again."
+          : "This list expired. Use an existing installation again.",
+    };
+  }
+  await trackServerEvent(
+    "feature.repositories.installation_connected",
+    {
+      externalId: scope.user.externalId,
+      orgId: scope.organization.id,
+      projectId: scope.project.id,
+    },
+    { installation_id: result.installationId, surface: "console" },
+  );
+  revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`);
+  return { ok: true, account: result.account };
+}
+
+/**
+ * Takes an installation away from the organization; refused while a project of it links a
+ * repository through it (MCP: `repository_disconnect_installation`). An admin's decision.
+ */
+export async function disconnectInstallationAction(
+  projectId: string,
+  installationId: number,
+): Promise<RepositoryActionResult> {
+  const scope = await writableScope(projectId);
+  if ("error" in scope) return scope;
+  if (scope.role !== "admin") {
+    return {
+      ok: false,
+      error: "Only an organization admin disconnects a GitHub installation. Ask an admin.",
+    };
+  }
+  const result = await disconnectInstallation(
+    { organizationId: scope.organization.id, installationId },
+    repositoryConnectionDeps(),
+  );
+  if (!result.ok) {
+    return {
+      ok: false,
+      error:
+        result.reason === "linked"
+          ? `These projects link repositories through it: ${result.projects.join(", ")}. Unlink them first.`
+          : "This installation is not connected to the organization.",
+    };
+  }
+  await trackServerEvent(
+    "feature.repositories.installation_disconnected",
+    {
+      externalId: scope.user.externalId,
+      orgId: scope.organization.id,
+      projectId: scope.project.id,
+    },
+    { installation_id: installationId, surface: "console" },
+  );
+  revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`);
+  return { ok: true };
+}
+
+/**
  * Corrects a code agent; each field given is kept as the customer's, and `agentKey` sets a manual
  * link (MCP: `code_agent_update`).
  */
@@ -136,6 +224,44 @@ export async function updateCodeAgentAction(
       projectId: scope.project.id,
     },
     { code_agent_id: codeAgentId, fields: result.changed, surface: "console" },
+  );
+  revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`);
+  return { ok: true };
+}
+
+/**
+ * Sets the link of an MCP server of the code: a server key of the traces, no link, or Ratel's own
+ * decision again (MCP: `code_mcp_server_update`).
+ */
+export async function setMcpServerLinkAction(
+  projectId: string,
+  serverId: string,
+  choice: McpServerLinkChoice,
+): Promise<RepositoryActionResult> {
+  const scope = await writableScope(projectId);
+  if ("error" in scope) return scope;
+  const parsed = mcpServerLinkChoiceSchema.safeParse(choice);
+  if (!parsed.success) return { ok: false, error: "Choose a server from the list." };
+  const result = await setMcpServerLink(scope.project.id, serverId, parsed.data);
+  if (!result.ok) {
+    return {
+      ok: false,
+      error:
+        result.reason === "key_taken"
+          ? `This server is linked by hand to ${result.by}. Change that link first.`
+          : result.reason === "unknown_key"
+            ? "Choose a server from the list."
+            : "This MCP server was not found.",
+    };
+  }
+  await trackServerEvent(
+    "feature.repositories.mcp_server_link_changed",
+    {
+      externalId: scope.user.externalId,
+      orgId: scope.organization.id,
+      projectId: scope.project.id,
+    },
+    { server_id: serverId, link: parsed.data.link, surface: "console" },
   );
   revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`);
   return { ok: true };

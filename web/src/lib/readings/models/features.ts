@@ -13,6 +13,7 @@ import type { ModelTier } from "@/lib/contracts/models";
 /** A setting that has always named a Claude model, by its path in `config.ts`. */
 export type ClaudeModelSetting =
   | "models.analyst"
+  | "models.agentCheap"
   | "models.traceWorkflowLabel"
   | "models.topicsLabel"
   | "models.intentEngineName"
@@ -86,6 +87,14 @@ export const FEATURES = [
     does: "Drafts a fix for one finding",
   },
   {
+    id: "prompt_edit_draft",
+    kind: "text",
+    tier: "standard",
+    settings: ["evalGate.draftModel"],
+    claudeDefault: SONNET,
+    does: "Drafts a minimal edit to a prompt from failed runs that used it",
+  },
+  {
     id: "eval_gate_replay",
     kind: "chat",
     tier: "deep",
@@ -110,6 +119,13 @@ export const FEATURES = [
     does: "Answers for a tool, and for the person, in a replay",
   },
   {
+    id: "mcp_eval_agent",
+    kind: "chat",
+    tier: "standard",
+    claudeDefault: SONNET,
+    does: "The reference agent of an eval of an MCP server, at most 10 USD a day for an organization",
+  },
+  {
     id: "eval_gate_judge",
     kind: "text",
     tier: "fast",
@@ -130,6 +146,24 @@ export const FEATURES = [
     tier: "fast",
     claudeDefault: HAIKU,
     does: "Drafts a test from a run",
+  },
+  {
+    id: "alert_draft",
+    kind: "text",
+    tier: "fast",
+    // The project agent's own model: an alert drafted from words runs where the agent runs.
+    settings: ["models.agentCheap"],
+    claudeDefault: HAIKU,
+    does: "Drafts an alert from a sentence, on the project agent's model",
+  },
+  {
+    id: "scorer_draft",
+    kind: "text",
+    tier: "fast",
+    // The project agent's own model, as `alert_draft`.
+    settings: ["models.agentCheap"],
+    claudeDefault: HAIKU,
+    does: "Drafts a scorer's criteria from a sentence, on the project agent's model",
   },
   {
     id: "session_issue_judge",

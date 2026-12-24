@@ -1,22 +1,35 @@
 import { getConfig } from "@/config";
+import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
 import { publicBaseUrl } from "@/lib/platform/public-url";
 import { queueDetection } from "./code-agents/queue";
+import type { ConnectionDeps } from "./connection";
 import type { CommitChangeDeps } from "./events/commit-change";
 import { listGithubEvents } from "./events/store";
 import { configuredGitHubApp } from "./github/app";
 import { saveStoredGitHubApp } from "./github/credentials-store";
-import { LOCAL_FAKE_GITHUB, localFakeGitHubOn, localFakeInstallLink } from "./github/local-fake";
+import {
+  LOCAL_FAKE_GITHUB,
+  localFakeAuthorizeLink,
+  localFakeGitHubOn,
+  localFakeInstallLink,
+} from "./github/local-fake";
 import { buildGitHubAppManifest, convertManifestCode } from "./github/manifest";
 import { type ManifestCallbackDeps, signManifestState } from "./github/manifest-flow";
 import { loadGitHubAppSettings, rememberStoredGitHubApp } from "./github/settings";
 import type { LinkDeps } from "./links";
 import { safeReturnTo } from "./return-to";
+import type { SetupDeps } from "./setup";
 import { signSetupState } from "./setup-state";
 import {
-  linkRepository,
+  disconnectOrganizationInstallation,
+  findInstallationOffer,
+  grantOrganizationInstallation,
+  linkGrantedRepository,
   listRepositoryLinks,
+  organizationInstallations,
   projectInstallations,
+  saveInstallationOffer,
   unlinkRepository,
 } from "./store";
 
@@ -35,12 +48,46 @@ export function repositoryLinkDeps(): LinkDeps {
     app: configuredGitHubApp(),
     installations: (projectId) => projectInstallations(projectId),
     links: (projectId) => listRepositoryLinks(projectId),
-    link: (input) => linkRepository(input),
+    link: (input) => linkGrantedRepository(input),
     unlink: (projectId, repositoryId) => unlinkRepository(projectId, repositoryId),
     detect: async (projectId, repositoryId) => {
       await queueDetection({ projectId, repositoryId });
     },
   };
+}
+
+/**
+ * The organization's GitHub connection on the database. `organizationOf` checks that the person
+ * signed in now is a member of the project's organization (the console's project scope).
+ */
+export function repositoryConnectionDeps(
+  organizationOf: ConnectionDeps["organizationOf"] = sessionOrganizationOf,
+): ConnectionDeps {
+  return {
+    organizationOf,
+    findOffer: (offerId, userId) => findInstallationOffer(offerId, userId),
+    grantInstallation: (input) => grantOrganizationInstallation(input),
+    organizationInstallations: (organizationId) => organizationInstallations(organizationId),
+    disconnect: (organizationId, installationId) =>
+      disconnectOrganizationInstallation(organizationId, installationId),
+  };
+}
+
+/** The setup callback (`app/api/github/setup`) on the database, GitHub and the session. */
+export async function setupCallbackDeps(): Promise<SetupDeps> {
+  return {
+    secret: await setupStateSecret(),
+    app: configuredGitHubApp(),
+    organizationOf: sessionOrganizationOf,
+    grantInstallation: (input) => grantOrganizationInstallation(input),
+    offerInstallations: (input) => saveInstallationOffer(input),
+  };
+}
+
+/** The organization of the project when `userId` is the person signed in now and a member of it. */
+async function sessionOrganizationOf(userId: string, projectId: string): Promise<string | null> {
+  const scope = await findProjectScope(projectId);
+  return scope !== null && scope.user.id === userId ? scope.organization.id : null;
 }
 
 /**
@@ -65,6 +112,49 @@ export async function installLink(input: {
   const returnTo = safeReturnTo(input.projectId, input.returnTo);
   const state = signSetupState({ ...input, returnTo }, clientSecret);
   return `https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new?${new URLSearchParams({ state })}`;
+}
+
+/**
+ * Whether this install has its GitHub App (or the local fake): `installLink` then gives a link.
+ * The onboarding hides its GitHub step where it does not: making the App is an admin's setup.
+ */
+export async function gitHubAppReady(): Promise<boolean> {
+  if (localFakeGitHubOn()) return true;
+  if (!configuredGitHubApp()) return false;
+  const { appSlug, clientId, clientSecret } = await loadGitHubAppSettings();
+  return Boolean(appSlug && clientId && clientSecret);
+}
+
+/**
+ * The in-app `Use an existing installation`: GitHub's authorization of the App (no install page),
+ * with a signed `state` valid for 10 minutes. GitHub sends the person back to the setup URL with
+ * an OAuth code, and the setup offers the installations GitHub lists for them. Null until the App
+ * and its OAuth client are configured.
+ */
+export async function existingInstallationLink(input: {
+  projectId: string;
+  userId: string;
+}): Promise<string | null> {
+  if (localFakeGitHubOn()) {
+    return localFakeAuthorizeLink(signSetupState(input, LOCAL_FAKE_GITHUB.secret));
+  }
+  const { clientId, clientSecret } = await loadGitHubAppSettings();
+  if (!configuredGitHubApp() || !clientId || !clientSecret) return null;
+  return authorizeUrl(clientId, signSetupState(input, clientSecret));
+}
+
+/**
+ * Where the setup sends a person whom GitHub sent back without an OAuth code: GitHub's
+ * authorization, which comes back to the setup URL (the App's first callback URL) with one.
+ */
+export async function githubAuthorizeLink(state: string): Promise<string | null> {
+  if (localFakeGitHubOn()) return localFakeAuthorizeLink(state);
+  const { clientId } = await loadGitHubAppSettings();
+  return clientId ? authorizeUrl(clientId, state) : null;
+}
+
+function authorizeUrl(clientId: string, state: string): string {
+  return `https://github.com/login/oauth/authorize?${new URLSearchParams({ client_id: clientId, state })}`;
 }
 
 /**

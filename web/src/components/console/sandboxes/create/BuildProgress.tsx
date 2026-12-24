@@ -247,7 +247,7 @@ function NotifyCard({
   return (
     <section
       aria-labelledby="notify-title"
-      className="flex flex-col gap-3 rounded-lg border border-line p-4"
+      className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4"
     >
       <h3 id="notify-title" className="flex items-center gap-2 text-sm font-semibold text-fg">
         <Bell aria-hidden className="size-4 text-fg-subtle" />

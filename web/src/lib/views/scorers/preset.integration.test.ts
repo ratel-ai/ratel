@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -28,7 +30,9 @@ import { type SweepOptions, sweepScorers } from "./sweep";
 import type { ScorerDraft } from "./types";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
-const PROJECT = "11111111-1111-4111-8111-111111111111";
+/** Each setup is a project of its own: the test process's ClickHouse keeps earlier tests' rows. */
+let PROJECT = "11111111-1111-4111-8111-111111111111";
+let setups = 0;
 const TASK = "task-a";
 
 /** Two runs of the task: a short clean one, and a long one that ends on a failed call. */
@@ -150,9 +154,20 @@ test("a trace of an open run is held for later, and a trace of no run gets no pr
   const { client, db, addRun, scored } = await setup();
   try {
     await addRun({ ...RUNS[0]!, status: "open" });
-    await client.exec(`insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms,
-        has_error, input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at)
-      values ('${PROJECT}', 'loose', now(), 5, false, 0, 0, 0, now(), now() - interval '60 seconds')`);
+    await seedTraceSummaries([
+      {
+        projectId: PROJECT,
+        traceId: "loose",
+        startedAt: new Date(),
+        durationMs: 5,
+        hasError: false,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: "0",
+        spansMaxReceivedAt: new Date(),
+        updatedAt: new Date(Date.now() - 60_000),
+      },
+    ]);
     const id = await scorer(client, db, { kind: "ends_well" });
     const result = await sweepScorers({}, db);
     assert.deepEqual((await scored(id)).size, 0);
@@ -327,6 +342,8 @@ function traceOf(n: number) {
 }
 
 async function setup() {
+  setups += 1;
+  PROJECT = `11111111-1111-4111-8111-${String(setups).padStart(12, "0")}`;
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Test', 'test');
@@ -383,12 +400,22 @@ async function setup() {
        values ($1, $2, $3, $4, $5)`,
       [PROJECT, end.toISOString(), run.finish, run.costUsd, trace],
     );
-    await client.query(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-         input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at)
-       values ($1, $2, $3, $4, false, 1, 1, $5, now(), now() - interval '60 seconds')`,
-      [PROJECT, trace, start.toISOString(), run.durationMs, run.costUsd],
-    );
+    await seedTraceSummaries([
+      {
+        projectId: PROJECT,
+        traceId: trace,
+        startedAt: start,
+        durationMs: run.durationMs,
+        hasError: false,
+        inputTokens: 1,
+        outputTokens: 1,
+        costUsd: String(run.costUsd),
+        spansMaxReceivedAt: new Date(),
+        updatedAt: new Date(Date.now() - 60_000),
+      },
+    ]);
+    // The trace's task list, as the ledger writes it after its turns.
+    await writeTurnTracesToClickHouse(db, PROJECT, [turnId(run.n)]);
   };
   /** A scorer's results by trace: true for a pass. */
   const scored = async (scorerId: string) =>

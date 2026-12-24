@@ -1,11 +1,8 @@
 "use client";
 
-import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import type { Column } from "@ratel/design-system/data-table";
-import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
 import { Pending } from "@ratel/design-system/pending";
 import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
@@ -17,20 +14,22 @@ import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAgentPageView } from "@/components/console/agent/PageContext";
 import { SessionChatTranscript } from "@/components/console/session-chat/SessionChatView";
-import { RelativeTime, TruncatedText } from "@/components/console/traces/cells";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { TracesEmpty } from "@/components/console/traces/TracesEmpty";
-import { TracesHeader } from "@/components/console/traces/TracesHeader";
 import { TracesListTable } from "@/components/console/traces/TracesListTable";
+import { TracesTabLayout } from "@/components/console/traces/TracesTabLayout";
+import { TracesTimePicker } from "@/components/console/traces/TracesTimePicker";
+import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { TraceFilterFacets } from "@/lib/synthesis/traces/trace-filters";
-import { rollupFilterQuery, withoutFilters } from "@/lib/synthesis/traces/v2/filters";
+import {
+  rollupFilterQuery,
+  withoutFilters,
+  withRangePreset,
+} from "@/lib/synthesis/traces/v2/filters";
 import { formatDuration, formatInteger, formatMoney } from "@/lib/synthesis/traces/v2/format";
-import type {
-  SessionListPage,
-  SessionListRow,
-  SessionStatus,
-} from "@/lib/synthesis/traces/v2/sessions-list";
+import type { SessionListPage, SessionListRow } from "@/lib/synthesis/traces/v2/sessions-list";
+import type { TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
   SESSION_ID_ATTRIBUTE,
   SESSION_ID_PROMPT,
@@ -45,14 +44,8 @@ import type { AskCopy } from "@/lib/views/project-profile/copy";
 import { fetchSessionPanelChat } from "@/lib/views/session-chat/panel-client";
 import type { SessionPanelChatResult } from "@/lib/views/session-chat/panel-route";
 import { sessionTraceHref } from "@/lib/views/session-chat/peek";
+import { SESSION_STATUS_LABEL, sessionColumns } from "./session-columns";
 import { TabSummary } from "./TabSummary";
-
-export const SESSION_STATUS_LABEL: Readonly<Record<SessionStatus, string>> = {
-  active: "Active",
-  failed: "Failed",
-  completed: "Completed",
-};
-const SESSION_STATUS_TONE = { active: "info", failed: "danger", completed: "success" } as const;
 
 /** Reads the next page; the sessions route unless a test stubs it. */
 /** `entities`: `cloud-project-entities`, so the next page keeps the Agent and MCP server filters (RC-790). */
@@ -71,8 +64,14 @@ export type LoadSessionPanelChat = (
 
 export interface SessionListViewProps {
   projectId: string;
-  /** More actions for the page header. */
+  /** The header's right side: Explore. */
   actions?: ReactNode;
+  /** The tab's window (RTL-25): the list, the filters and the summary read it. */
+  timeWindow: TraceTimeWindow;
+  /** The latest session activity in any window, when this window is empty. */
+  latestAt?: string | null;
+  /** A wider preset that holds the latest session, when this window is empty. */
+  widerPreset?: { id: RangePreset; label: string } | null;
   filter: SessionsFilter;
   rows: readonly SessionListRow[];
   nextCursor: string | null;
@@ -134,17 +133,14 @@ export function SessionListView(props: SessionListViewProps) {
     },
   );
   return (
-    <Page>
-      <TracesHeader
-        projectId={projectId}
-        search={search}
-        timeWindow={null}
-        onSearchChange={go}
-        actions={props.actions}
-      />
-      <PageBody wide className="gap-4">
-        <TabSummary projectId={projectId} tab="sessions" />
-        <div className="flex flex-wrap items-center gap-2" data-sessions-filters>
+    <TracesTabLayout
+      projectId={projectId}
+      search={search}
+      explore={props.actions}
+      timePicker={<TracesTimePicker timeWindow={props.timeWindow} onSearchChange={go} />}
+      summary={<TabSummary projectId={projectId} tab="sessions" timeWindow={props.timeWindow} />}
+      filters={
+        <div className="contents" data-sessions-filters>
           <SegmentedControl
             label="Show sessions"
             value={filter}
@@ -166,77 +162,87 @@ export function SessionListView(props: SessionListViewProps) {
             />
           ) : null}
         </div>
-        {props.unavailable ? (
-          // A failed read is a Callout in place; the rest of the page still works (DESIGN.md, Errors).
-          <Callout
-            tone="danger"
-            title="The sessions did not load"
+      }
+    >
+      {props.unavailable ? (
+        // A failed read is a Callout in place; the rest of the page still works (DESIGN.md, Errors).
+        <Callout
+          tone="danger"
+          title="The sessions did not load"
+          action={
+            <Button variant="secondary" size="sm" onClick={refresh}>
+              Try again
+            </Button>
+          }
+        >
+          Reading the list took too long. The summary above still works.
+        </Callout>
+      ) : empty === "no-failed" ? (
+        <div className="rounded-lg border border-line bg-raised" data-sessions-empty="no-failed">
+          <EmptyState
+            title="No failed sessions"
+            description="No session ended on a failed run."
             action={
-              <Button variant="secondary" size="sm" onClick={refresh}>
-                Try again
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => go((current) => withSessionsFilter(current, "all"))}
+              >
+                Show all sessions
               </Button>
             }
-          >
-            Reading the list took too long. The summary above still works.
-          </Callout>
-        ) : empty === "no-failed" ? (
-          <div className="rounded-lg border border-line" data-sessions-empty="no-failed">
-            <EmptyState
-              title="No failed sessions"
-              description="No session ended on a failed run."
-              action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => go((current) => withSessionsFilter(current, "all"))}
-                >
-                  Show all sessions
-                </Button>
-              }
-            />
-          </div>
-        ) : empty === "filtered" ? (
-          <div className="rounded-lg border border-line" data-sessions-empty="filtered">
-            <EmptyState
-              title="No sessions match"
-              description="No session has a turn that matches these filters."
-              action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    go((current) => withoutFilters("rollup", current, { entities: props.entities }))
-                  }
-                >
-                  Clear filters
-                </Button>
-              }
-            />
-          </div>
-        ) : empty === "no-sessions" ? (
-          <div className="rounded-lg border border-line" data-sessions-empty="no-sessions">
-            <NoSessionsEmpty projectId={projectId} />
-          </div>
-        ) : empty ? (
-          <div className="rounded-lg border border-line" data-sessions-empty={empty}>
-            <TracesEmpty
-              kind={empty}
-              unit="runs"
-              projectId={projectId}
-              hasApiKey={props.hasApiKey}
-            />
-          </div>
-        ) : (
-          <SessionList
-            // A new first page (another filter, or a refresh) starts the list again.
-            key={`${filter}:${props.rows[0]?.id ?? ""}:${props.nextCursor ?? ""}`}
-            {...props}
-            search={search}
-            pending={pending}
           />
-        )}
-      </PageBody>
-    </Page>
+        </div>
+      ) : empty === "filtered" ? (
+        <div className="rounded-lg border border-line bg-raised" data-sessions-empty="filtered">
+          <EmptyState
+            title="No sessions match"
+            description="No session has a turn that matches these filters."
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  go((current) => withoutFilters("rollup", current, { entities: props.entities }))
+                }
+              >
+                Clear filters
+              </Button>
+            }
+          />
+        </div>
+      ) : empty === "no-sessions" ? (
+        <div className="rounded-lg border border-line" data-sessions-empty="no-sessions">
+          <NoSessionsEmpty projectId={projectId} />
+        </div>
+      ) : empty ? (
+        <div className="rounded-lg border border-line bg-raised" data-sessions-empty={empty}>
+          <TracesEmpty
+            kind={empty}
+            unit={empty === "outside-window" ? "sessions" : "runs"}
+            projectId={projectId}
+            hasApiKey={props.hasApiKey}
+            latestAt={props.latestAt}
+            onWiden={
+              props.widerPreset
+                ? {
+                    label: `Show ${props.widerPreset.label.toLowerCase()}`,
+                    run: () => go((current) => withRangePreset(current, props.widerPreset!.id)),
+                  }
+                : undefined
+            }
+          />
+        </div>
+      ) : (
+        <SessionList
+          // A new first page (another filter, or a refresh) starts the list again.
+          key={`${filter}:${props.timeWindow.since}:${props.timeWindow.until}:${props.rows[0]?.id ?? ""}:${props.nextCursor ?? ""}`}
+          {...props}
+          search={search}
+          pending={pending}
+        />
+      )}
+    </TracesTabLayout>
   );
 }
 
@@ -397,15 +403,13 @@ function SessionList({
   );
 }
 
-const NOT_CAPTURED = "Not captured";
-
-/** The Sessions columns of decision sessions-first, after the shared ID column. */
+/** The Sessions table: its columns (`session-columns.tsx`), then the ID. */
 export function SessionListTable({
   rows,
   now,
   openId,
   onOpen,
-  emptyMessage = NOT_CAPTURED,
+  emptyMessage,
 }: {
   rows: readonly SessionListRow[];
   now: string;
@@ -414,89 +418,12 @@ export function SessionListTable({
   /** What a session without a message reads as; "Not captured" by default. */
   emptyMessage?: string;
 }) {
-  const columns: Column<SessionListRow>[] = [
-    {
-      id: "status",
-      header: "Status",
-      width: "7.5rem",
-      cell: (row) => (
-        <StatusDot
-          tone={SESSION_STATUS_TONE[row.status]}
-          label={SESSION_STATUS_LABEL[row.status]}
-        />
-      ),
-    },
-    {
-      id: "first",
-      header: "First message",
-      // The flexible column: it takes the room left and truncates inside it.
-      className: "w-full max-w-0 min-w-48",
-      cell: (row) => (
-        <TruncatedText
-          text={row.firstMessage ?? emptyMessage}
-          className={row.firstMessage ? "text-fg" : "text-fg-subtle"}
-        />
-      ),
-    },
-    {
-      id: "last",
-      header: "Last turn",
-      width: "16rem",
-      className: "max-w-64",
-      cell: (row) => (
-        <TruncatedText
-          text={row.lastTurn ?? emptyMessage}
-          className={row.lastTurn ? "text-fg-muted" : "text-fg-subtle"}
-        />
-      ),
-    },
-    {
-      id: "turns",
-      header: "Turns",
-      align: "right",
-      width: "4.5rem",
-      cell: (row) => formatInteger(row.turns),
-    },
-    {
-      id: "duration",
-      header: "Duration",
-      align: "right",
-      width: "6.5rem",
-      className: "whitespace-nowrap",
-      cell: (row) => formatDuration(row.durationMs),
-    },
-    {
-      id: "started",
-      header: "Started",
-      width: "8.5rem",
-      cell: (row) => <RelativeTime value={row.startedAt} now={now} />,
-    },
-    {
-      id: "updated",
-      header: "Last update",
-      width: "8.5rem",
-      cell: (row) => <RelativeTime value={row.lastActivityAt} now={now} />,
-    },
-    {
-      id: "tokens",
-      header: "Tokens",
-      align: "right",
-      width: "6.5rem",
-      cell: (row) => formatInteger(row.tokens),
-    },
-    {
-      id: "cost",
-      header: "Cost",
-      align: "right",
-      width: "6rem",
-      cell: (row) => formatMoney(row.costUsd),
-    },
-  ];
   return (
     <TracesListTable
       caption="Sessions"
       idOf={(row: SessionListRow) => row.id}
-      columns={columns}
+      idLast
+      columns={sessionColumns({ now, emptyMessage })}
       rows={rows}
       rowKey={(row) => row.id}
       onRowOpen={onOpen}
@@ -676,6 +603,12 @@ async function fetchSessionListPage(
   const params = rollupFilterQuery(search, { entities });
   params.set(SESSIONS_FILTER_PARAM, filter);
   params.set("cursor", cursor);
+  // RTL-25: and the same window.
+  const current = new URLSearchParams(search.replace(/^\?/, ""));
+  for (const name of ["range", "from", "to"]) {
+    const value = current.get(name);
+    if (value !== null) params.set(name, value);
+  }
   const response = await fetch(
     `/api/projects/${encodeURIComponent(projectId)}/traces/sessions?${params.toString()}`,
   );

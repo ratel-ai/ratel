@@ -2,6 +2,8 @@ import { and, asc, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { sourceConditions } from "@/lib/ledger/closed-turns";
 import { traceTurns } from "@/lib/ledger/schema";
 import type { TurnSourceFilter } from "@/lib/ledger/types";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type BoundReadDb,
@@ -27,6 +29,7 @@ import {
   samplesOf,
   summarizeBreakdown,
 } from "@/lib/views/intents/breakdown";
+import { traceEventsFrom } from "@/lib/views/traces/trace-events-table";
 
 /**
  * Reading the engine's levels back under our Intents (`./breakdown.ts`).
@@ -162,19 +165,31 @@ async function readTopicTurns(
 const byIndex = (rows: AskRow[]) =>
   rows.sort((a, b) => a.askIndex - b.askIndex).map((r) => r.clusterId);
 
-/** Search-read turns: the first search step with a query, then its frames. */
+/**
+ * Search-read turns: the first search step with a query, then its frames. The search events come
+ * from ClickHouse (RTL-2267).
+ */
 async function searchAsks(
+  projectId: string,
   turns: readonly TopicTurn[],
   db: BoundReadDb,
   budget: Budget,
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
+  if (turns.length === 0) return out;
+  const client = await telemetryReadClient();
   for (const chunk of chunks(turns.map((t) => t.turnId))) {
     budget();
+    const events = await traceEventsFrom(
+      client,
+      projectId,
+      ch`id IN ${await searchEventIds(chunk, db)}`,
+      ["id", "query"],
+    );
     const first = await db.execute<{ turn_id: string; trace_event_id: string }>(sql`
       select distinct on (s.turn_id) s.turn_id, s.trace_event_id
         from trace_turn_steps s
-        join trace_events e on e.id = s.trace_event_id
+        join ${events} e on e.id = s.trace_event_id
        where s.turn_id in (${sql.join(
          chunk.map((id) => sql`${id}::uuid`),
          sql`, `,
@@ -197,6 +212,18 @@ async function searchAsks(
     for (const [turnId, list] of grouped) out.set(turnId, byIndex(list));
   }
   return out;
+}
+
+/** The events of these turns' search steps. */
+async function searchEventIds(turnIds: readonly string[], db: BoundReadDb): Promise<string[]> {
+  const rows = await db.execute<{ trace_event_id: string }>(sql`
+    select distinct s.trace_event_id::text as trace_event_id from trace_turn_steps s
+     where s.turn_id in (${sql.join(
+       turnIds.map((id) => sql`${id}::uuid`),
+       sql`, `,
+     )}) and s.kind = 'search'
+  `);
+  return rows.rows.map((row) => row.trace_event_id);
 }
 
 /** User-message turns (declared): the message the turn scope sent, then its frames. */
@@ -327,7 +354,7 @@ export async function readBreakdownInput(
   const bySource = (source: string) => turns.filter((t) => t.source === source);
   // One after another: the transaction is one connection.
   const frames = new Map<string, string[]>([
-    ...(await searchAsks(bySource("search"), db, budget)),
+    ...(await searchAsks(projectId, bySource("search"), db, budget)),
     ...(await messageAsks(projectId, bySource("user"), db, budget)),
     ...(await promptAsks(projectId, bySource("prompt"), db, budget)),
   ]);

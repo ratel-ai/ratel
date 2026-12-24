@@ -1,4 +1,4 @@
-# Upload the CloudFormation template to S3 for the README's "Launch Stack" button.
+# Upload the CloudFormation templates to S3 for the "Launch Stack" links (README, docs/self-hosting).
 # CloudFormation's quick-create page takes a template URL only from S3.
 #
 # One-time setup (the owner, in the AWS account that hosts the template):
@@ -35,8 +35,10 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_TEMPLATES_ROLE_ARN }}
           aws-region: us-east-1
-      - name: Upload the template
+      - name: Upload the templates
         run: |
           bucket=$(node -e 'import("./scripts/deploy-buttons.mjs").then((m) => console.log(m.TEMPLATE_BUCKET))')
-          aws s3 cp deploy/cloudformation/ratel.yaml "s3://$bucket/cloudformation/ratel.yaml" \
-            --content-type text/yaml --cache-control max-age=300
+          for template in ratel.yaml ratel-production.yaml; do
+            aws s3 cp "deploy/cloudformation/$template" "s3://$bucket/cloudformation/$template" \
+              --content-type text/yaml --cache-control max-age=300
+          done

@@ -58,8 +58,8 @@ export type SetupLink = {
   /** The workflows that the setup pull request writes, per image agent. */
   setupWorkflows: SetupWorkflow[];
   /**
-   * The project's grant of the link's installation still holds the repository, and the grant was
-   * made with push access (`project_github_installations.push_access`). Ratel keeps no GitHub
+   * The organization's grant of the link's installation holds the repository with push access
+   * (`organization_github_installations.push_repository_ids`). Ratel keeps no GitHub
    * token of the person, so this is the check before each write, not a new call to GitHub.
    */
   granted: boolean;

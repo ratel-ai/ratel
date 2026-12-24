@@ -5,6 +5,7 @@ import {
   LANGUAGES,
   type Language,
 } from "./frameworks";
+import type { KeyAnchor } from "./key-anchors";
 import {
   basename,
   dirname,
@@ -26,13 +27,15 @@ import {
 /** A file of the tree; `size` is in bytes when the tree gave it. */
 export type TreeFile = { path: string; size?: number };
 
-/** A folder that holds an agent, as the static rules see it. */
+/** A folder that holds an agent, or a place where its code sets an agent key, as the static rules see it. */
 export type Candidate = {
   /** The project's folder; `""` is the repository's root. */
   folder: string;
   language: Language;
+  /** The agent key of the traces that the entry point sets; `""` or absent for an agent found by its folder. */
+  agentKey?: string;
   framework: FrameworkId;
-  /** The source file that defines the agent. */
+  /** The source file that defines the agent, or that sets its agent key. */
   entryPoint: string;
   manifestPath: string;
   /** The nearest Dockerfile in the folder or above it. */
@@ -44,7 +47,8 @@ export type Candidate = {
 /** What the static rules read at most: the files, and the size of one file. */
 export const SCAN_LIMITS = { files: 400, fileBytes: 256 * 1024 } as const;
 
-type Project = { folder: string; language: Language; manifestPath: string };
+/** A folder with a manifest: one project of the tree. */
+export type Project = { folder: string; language: Language; manifestPath: string };
 
 /** Names that usually hold an agent's definition: they win a tie for the entry point. */
 const ENTRY_NAMES = new Set([
@@ -149,8 +153,58 @@ export function findCandidates(
   return candidates;
 }
 
+/**
+ * The agents found where the code sets an agent key of the traces: one per anchor, in the project
+ * that holds the anchor's file. The project must hold an agent by {@link findCandidates} (its
+ * framework is the agent's), or the anchor's file must import an agent framework itself. An anchor
+ * outside any project, or in a project with no agent framework, is no agent: `eligible` says it
+ * before the anchors are chosen, so a key goes to a file that can hold its agent.
+ */
+export function keyedPlaces(
+  files: readonly TreeFile[],
+  byFolder: readonly Candidate[],
+  contents: ReadonlyMap<string, string>,
+): { eligible(path: string): boolean; candidate(anchor: KeyAnchor): Candidate | null } {
+  const projects = projectsOf(files);
+  const placeOf = (path: string) => {
+    const language = LANGUAGES.find((lang) => isSource(path, lang));
+    const project = language ? ownerOf(path, language, projects) : null;
+    if (!language || !project) return null;
+    const own = importedFrameworks(language, contents.get(path) ?? "")[0];
+    const folderAgent = byFolder.find(
+      (c) => c.language === language && c.folder === project.folder,
+    );
+    const framework = own ?? folderAgent?.framework;
+    return framework ? { language, project, framework } : null;
+  };
+  return {
+    eligible: (path) => placeOf(path) !== null,
+    candidate(anchor) {
+      const place = placeOf(anchor.path);
+      if (!place) return null;
+      const { language, project, framework } = place;
+      return {
+        folder: project.folder,
+        language,
+        agentKey: anchor.agentKey,
+        framework,
+        entryPoint: anchor.path,
+        manifestPath: project.manifestPath,
+        dockerfilePath: nearest(files, project.folder, isDockerfile),
+        configPath: nearest(files, project.folder, isRatelConfig),
+      };
+    },
+  };
+}
+
+/** Whether a path is a source of a project of the tree: no test, no dependency, no secret. */
+export function projectSources(files: readonly TreeFile[]): (path: string) => boolean {
+  const projects = projectsOf(files);
+  return (path) => LANGUAGES.some((language) => ownerOf(path, language, projects) !== null);
+}
+
 /** The projects of the tree: one per folder and language, with its manifest. */
-function projectsOf(files: readonly TreeFile[]): Project[] {
+export function projectsOf(files: readonly TreeFile[]): Project[] {
   const byKey = new Map<string, Project>();
   for (const { path } of files) {
     const language = MANIFESTS[basename(path)];
@@ -167,7 +221,11 @@ function projectsOf(files: readonly TreeFile[]): Project[] {
 }
 
 /** The deepest project of the language that holds a source file, or null. */
-function ownerOf(path: string, language: Language, projects: readonly Project[]): Project | null {
+export function ownerOf(
+  path: string,
+  language: Language,
+  projects: readonly Project[],
+): Project | null {
   if (isIgnored(path) || isSecretPath(path) || !isSource(path, language)) return null;
   let owner: Project | null = null;
   for (const project of projects) {
@@ -178,7 +236,7 @@ function ownerOf(path: string, language: Language, projects: readonly Project[])
 }
 
 /** The file in `folder` or the nearest folder above it that matches, preferring the plain name. */
-function nearest(
+export function nearest(
   files: readonly TreeFile[],
   folder: string,
   matches: (path: string) => boolean,
@@ -197,7 +255,7 @@ function parentOf(folder: string): string | null {
   return folder === "" ? null : dirname(folder);
 }
 
-function byEntryPreference(a: string, b: string): number {
+export function byEntryPreference(a: string, b: string): number {
   return entryRank(a) - entryRank(b) || depth(a) - depth(b) || a.localeCompare(b);
 }
 

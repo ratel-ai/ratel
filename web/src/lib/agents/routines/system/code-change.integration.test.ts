@@ -13,6 +13,8 @@ import { messageText } from "@/lib/agents/threads/types";
 import { NOTIFY_TOOL_ID, withCardTools } from "@/lib/agents/tools/cards";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import type { McpAuthContext } from "@/lib/mcp/auth";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import { createDrizzleRoutineStore, type StartedRun } from "../store";
 import { codeChangeOf } from "./code-change";
@@ -104,18 +106,22 @@ async function deliver(
 
 /** `count` traces from `start`, one a minute, the first `errors` of them failing. */
 async function traces(start: string, count: number, errors: number) {
-  const rows: string[] = [];
+  const rows = [];
   for (let i = 0; i < count; i += 1) {
-    const startedAt = new Date(at(start).getTime() + i * 60_000).toISOString();
-    rows.push(
-      `('${PROJECT}', 't-${start}-${i}', '${startedAt}', 800, ${i < errors}, 10, 5, 0.01, now())`,
-    );
+    const startedAt = new Date(at(start).getTime() + i * 60_000);
+    rows.push({
+      projectId: PROJECT,
+      traceId: `t-${start}-${i}`,
+      startedAt,
+      durationMs: 800,
+      hasError: i < errors,
+      inputTokens: 10,
+      outputTokens: 5,
+      costUsd: "0.01",
+      spansMaxReceivedAt: startedAt,
+    });
   }
-  await client.exec(`
-    insert into otel_trace_summaries
-      (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, spans_max_received_at)
-    values ${rows.join(",")};
-  `);
+  await seedTraceSummaries(rows);
 }
 
 type Step = (input: { messages: ModelMessage[]; tools: ToolSet }) => Promise<StepResult>;
@@ -338,7 +344,7 @@ test("a failed deployment waits for its settle time, then updates the commit's o
 });
 
 test("a push with nothing notable since makes no card and no model call", async () => {
-  await client.exec("delete from otel_trace_summaries");
+  await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE traces" });
   await deliver(
     [{ delivery: "p4", type: "push", sha: sha("4"), branch: "main", at: "11:01", message: "Docs" }],
     at("11:02"),

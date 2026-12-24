@@ -1,10 +1,13 @@
-import { and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, type SQL, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { apiKeys, projects } from "@/lib/platform/projects/schema";
 import {
   type CommitStatus,
+  type GithubInstallationOfferRow,
   githubDeliveries,
-  type ProjectGithubInstallationRow,
+  githubInstallationOffers,
+  type OrganizationGithubInstallationRow,
+  organizationGithubInstallations,
   type ProjectRepositoryRow,
   projectGithubInstallations,
   projectRepositories,
@@ -16,6 +19,11 @@ export type RepositoryDb = Pick<
   ReturnType<typeof getDb>,
   "select" | "insert" | "update" | "delete"
 >;
+
+/** How long a person may pick from the installations GitHub listed for them. */
+export const INSTALLATION_OFFER_TTL_MS = 10 * 60_000;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type LinkInput = {
   projectId: string;
@@ -53,6 +61,41 @@ export async function linkRepository(input: LinkInput, db: RepositoryDb = getDb(
       ],
       set: values,
     });
+}
+
+/**
+ * Links a repository only while the project's organization holds it in its grant of the
+ * installation; false otherwise. The grant row is locked (`for share`) until the link is written,
+ * so a disconnect (`disconnectOrganizationInstallation`, which locks it `for update`) either runs
+ * first, and this finds no grant, or waits, and then finds the link and refuses.
+ */
+export async function linkGrantedRepository(
+  input: LinkInput,
+  db: Pick<ReturnType<typeof getDb>, "transaction"> = getDb(),
+): Promise<boolean> {
+  if (input.installationId === null) return false;
+  const installationId = input.installationId;
+  return db.transaction(async (tx) => {
+    const [grant] = await tx
+      .select({ installationId: organizationGithubInstallations.installationId })
+      .from(organizationGithubInstallations)
+      .innerJoin(
+        projects,
+        eq(projects.organizationId, organizationGithubInstallations.organizationId),
+      )
+      .where(
+        and(
+          eq(projects.id, input.projectId),
+          eq(organizationGithubInstallations.installationId, installationId),
+          sql`${input.repositoryId} = any(${organizationGithubInstallations.repositoryIds})`,
+        ),
+      )
+      .limit(1)
+      .for("share", { of: organizationGithubInstallations });
+    if (!grant) return false;
+    await linkRepository(input, tx);
+    return true;
+  });
 }
 
 /**
@@ -277,13 +320,15 @@ export async function releaseDelivery(
 }
 
 /**
- * Lets a project link the repositories of an installation (or updates who granted it). The
- * repositories are the ones the person can push to (`userInstallation`), so the row is marked
- * `pushAccess`.
+ * Connects an installation to an organization, or adds to its connection: each project of the
+ * organization may then link the repositories it holds. The repositories are the ones the person
+ * can push to (`userInstallations`), so they join both `repository_ids` and
+ * `push_repository_ids`. A second connection (another member, or the same one later) only adds
+ * repositories: a member with less access never takes away what another member connected.
  */
-export async function grantInstallation(
+export async function grantOrganizationInstallation(
   input: {
-    projectId: string;
+    organizationId: string;
     installationId: number;
     account: string;
     repositoryIds: number[];
@@ -291,40 +336,190 @@ export async function grantInstallation(
   },
   db: RepositoryDb = getDb(),
 ): Promise<void> {
+  const ids = [...new Set(input.repositoryIds)].sort((a, b) => a - b);
+  const table = organizationGithubInstallations;
   await db
-    .insert(projectGithubInstallations)
-    .values({ ...input, pushAccess: true })
+    .insert(table)
+    .values({
+      organizationId: input.organizationId,
+      installationId: input.installationId,
+      account: input.account,
+      repositoryIds: ids,
+      pushRepositoryIds: ids,
+      grantedBy: input.grantedBy,
+    })
     .onConflictDoUpdate({
-      target: [projectGithubInstallations.projectId, projectGithubInstallations.installationId],
+      target: [table.organizationId, table.installationId],
       set: {
         account: input.account,
-        repositoryIds: input.repositoryIds,
-        pushAccess: true,
+        repositoryIds: sql`array(select distinct r from unnest(${table.repositoryIds} || excluded.repository_ids) r order by r)`,
+        pushRepositoryIds: sql`array(select distinct r from unnest(${table.pushRepositoryIds} || excluded.push_repository_ids) r order by r)`,
         grantedBy: input.grantedBy,
       },
     });
 }
 
-/** The installations a project may link from, in the order they were granted. */
+/** The installations an organization connected, in the order they were connected. */
+export async function organizationInstallations(
+  organizationId: string,
+  db: RepositoryDb = getDb(),
+): Promise<OrganizationGithubInstallationRow[]> {
+  return db
+    .select()
+    .from(organizationGithubInstallations)
+    .where(eq(organizationGithubInstallations.organizationId, organizationId))
+    .orderBy(
+      asc(organizationGithubInstallations.grantedAt),
+      asc(organizationGithubInstallations.installationId),
+    );
+}
+
+/** The organization of a project, or null for an unknown project. */
+export async function projectOrganizationId(
+  projectId: string,
+  db: RepositoryDb = getDb(),
+): Promise<string | null> {
+  if (!UUID.test(projectId)) return null;
+  const [row] = await db
+    .select({ organizationId: projects.organizationId })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  return row?.organizationId ?? null;
+}
+
+/** The installations a project may link from: the ones its organization connected. */
 export async function projectInstallations(
   projectId: string,
   db: RepositoryDb = getDb(),
-): Promise<ProjectGithubInstallationRow[]> {
-  return db
+): Promise<OrganizationGithubInstallationRow[]> {
+  const rows = await db
+    .select({ grant: organizationGithubInstallations })
+    .from(organizationGithubInstallations)
+    .innerJoin(
+      projects,
+      eq(projects.organizationId, organizationGithubInstallations.organizationId),
+    )
+    .where(eq(projects.id, projectId))
+    .orderBy(
+      asc(organizationGithubInstallations.grantedAt),
+      asc(organizationGithubInstallations.installationId),
+    );
+  return rows.map(({ grant }) => grant);
+}
+
+export type DisconnectResult =
+  | { ok: true }
+  | { ok: false; reason: "not_found" }
+  /** Projects of the organization still link repositories through it: their names. */
+  | { ok: false; reason: "linked"; projects: string[] };
+
+/**
+ * Takes an installation away from an organization, only while no project of the organization
+ * links a repository through it. The grant row is locked (`for update`) first, so a link written
+ * at the same time (`linkGrantedRepository`, which locks it `for share`) is either seen here, and
+ * the disconnect refuses, or finds no grant. Disconnecting never unlinks.
+ */
+export async function disconnectOrganizationInstallation(
+  organizationId: string,
+  installationId: number,
+  db: Pick<ReturnType<typeof getDb>, "transaction"> = getDb(),
+): Promise<DisconnectResult> {
+  const grantOf = and(
+    eq(organizationGithubInstallations.organizationId, organizationId),
+    eq(organizationGithubInstallations.installationId, installationId),
+  );
+  return db.transaction(async (tx) => {
+    const [grant] = await tx
+      .select({ installationId: organizationGithubInstallations.installationId })
+      .from(organizationGithubInstallations)
+      .where(grantOf)
+      .limit(1)
+      .for("update");
+    if (!grant) return { ok: false, reason: "not_found" } as const;
+    const linked = await tx
+      .select({ name: projects.name })
+      .from(projectRepositories)
+      .innerJoin(projects, eq(projects.id, projectRepositories.projectId))
+      .where(
+        and(
+          eq(projects.organizationId, organizationId),
+          eq(projectRepositories.installationId, installationId),
+        ),
+      )
+      .orderBy(asc(projects.name));
+    if (linked.length > 0) {
+      return {
+        ok: false,
+        reason: "linked",
+        projects: [...new Set(linked.map(({ name }) => name))],
+      } as const;
+    }
+    await tx.delete(organizationGithubInstallations).where(grantOf);
+    return { ok: true } as const;
+  });
+}
+
+/** Keeps the installations GitHub listed for a person, for 10 minutes; returns the offer's id. */
+export async function saveInstallationOffer(
+  input: {
+    userId: string;
+    organizationId: string;
+    projectId: string;
+    installations: Array<{ id: number; account: string; repositoryIds: number[] }>;
+  },
+  db: RepositoryDb = getDb(),
+  now: Date = new Date(),
+): Promise<string> {
+  await db.delete(githubInstallationOffers).where(lt(githubInstallationOffers.expiresAt, now));
+  const [row] = await db
+    .insert(githubInstallationOffers)
+    .values({
+      ...input,
+      installations: input.installations.map(({ id, account, repositoryIds }) => ({
+        id,
+        account,
+        repositoryIds,
+      })),
+      expiresAt: new Date(now.getTime() + INSTALLATION_OFFER_TTL_MS),
+    })
+    .returning({ id: githubInstallationOffers.id });
+  return row.id;
+}
+
+/** The person's offer while it lives; null for another person's, an expired or a bad id. */
+export async function findInstallationOffer(
+  offerId: string,
+  userId: string,
+  now: Date = new Date(),
+  db: RepositoryDb = getDb(),
+): Promise<GithubInstallationOfferRow | null> {
+  if (!UUID.test(offerId)) return null;
+  const [row] = await db
     .select()
-    .from(projectGithubInstallations)
-    .where(eq(projectGithubInstallations.projectId, projectId))
-    .orderBy(asc(projectGithubInstallations.grantedAt));
+    .from(githubInstallationOffers)
+    .where(
+      and(
+        eq(githubInstallationOffers.id, offerId),
+        eq(githubInstallationOffers.userId, userId),
+        gt(githubInstallationOffers.expiresAt, now),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
 }
 
 /**
- * The installation is gone (deleted or suspended): every project loses it and every link made
- * through it. Returns the links it removed.
+ * The installation is gone (deleted or suspended): every organization loses it and every link
+ * made through it. Returns the links it removed.
  */
 export async function revokeInstallation(
   installationId: number,
   db: RepositoryDb = getDb(),
 ): Promise<Array<{ projectId: string; repositoryId: number }>> {
+  await db
+    .delete(organizationGithubInstallations)
+    .where(eq(organizationGithubInstallations.installationId, installationId));
   await db
     .delete(projectGithubInstallations)
     .where(eq(projectGithubInstallations.installationId, installationId));

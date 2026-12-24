@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
+import { seenModels } from "@/lib/ingest/model-pricing/seen-models-cache";
 import {
   type ModelPricingDeps,
   type ModelPricingResult,
@@ -74,6 +75,10 @@ function deps(): ModelPricingDeps {
             project_id: projectId,
             operation: "model_price_reprice",
           });
+        } finally {
+          // A price changes the seen models' counts only once the re-price restates the stored
+          // calls (also in part, when it fails): from now on, the next load counts them again.
+          seenModels.invalidate(projectId);
         }
       }),
     track: ({ externalId, projectId, model, action }) =>

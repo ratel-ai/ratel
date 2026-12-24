@@ -40,7 +40,8 @@ export type EvalRunRow = {
   state: "running" | "completed";
   datasetId: string | null;
   sandboxVersionId: string;
-  sandboxName: string;
+  /** Null for a run of an MCP server. */
+  sandboxName: string | null;
   scorers: string[];
   params: Record<string, unknown>;
   variants: Variant[];

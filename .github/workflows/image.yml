@@ -84,7 +84,7 @@ jobs:
             org.opencontainers.image.title=${{ matrix.title }}
             org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.vendor=Ratel
-            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.licenses=Apache-2.0
             org.opencontainers.image.documentation=https://github.com/${{ github.repository }}#readme
           annotations: |
             org.opencontainers.image.title=${{ matrix.title }}
@@ -235,6 +235,17 @@ jobs:
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U ratel -d ratel" --health-interval 5s --health-timeout 3s --health-retries 15
+      # ClickHouse is required: the app does not start without CLICKHOUSE_URL (ADR-0025).
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8-alpine
+        env:
+          CLICKHOUSE_USER: ratel
+          CLICKHOUSE_PASSWORD: ratel
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports: ['8123:8123']
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
     steps:
       - name: Pull and run the pushed image
         env:
@@ -244,7 +255,9 @@ jobs:
           # The image refuses the public default secrets; this throwaway database has them.
           docker run -d --name ratel --network host \
             -e DATABASE_URL=postgres://ratel:ratel@127.0.0.1:5432/ratel -e DATABASE_SSL=disable \
-            -e RATEL_INSECURE_DEFAULTS=1 -e DATABASE_MIGRATE_ON_BOOT=1 "$REF"
+            -e RATEL_INSECURE_DEFAULTS=1 -e DATABASE_MIGRATE_ON_BOOT=1 \
+            -e CLICKHOUSE_URL=http://127.0.0.1:8123 -e CLICKHOUSE_USER=ratel -e CLICKHOUSE_PASSWORD=ratel \
+            -e CLICKHOUSE_RQL_PASSWORD=ratel_rql "$REF"
       - name: Wait for /api/health
         run: |
           for _ in $(seq 60); do

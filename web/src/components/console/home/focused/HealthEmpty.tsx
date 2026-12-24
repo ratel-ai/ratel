@@ -32,9 +32,7 @@ export function HealthEmpty({
       figure={<EmptyScoreRing />}
       title={title}
       description={description}
-      action={
-        traces ? <TracesAction {...at} /> : <EmptyAction href={href}>Open Agent health</EmptyAction>
-      }
+      action={traces ? <TracesAction /> : <EmptyAction href={href}>Open Agent health</EmptyAction>}
       note={
         traces || note ? (
           <span className="flex flex-col items-center gap-1">

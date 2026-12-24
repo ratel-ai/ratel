@@ -1,8 +1,9 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { and, eq, inArray } from "drizzle-orm";
 import { loadStepsByTurn } from "@/lib/ledger/closed-turns";
 import { traceTurns } from "@/lib/ledger/schema";
 import type { TurnSource } from "@/lib/ledger/types";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { EvidenceTurn, SignalKind } from "@/lib/readings/trace-signals/view";
 import { type LiveEvent, storyOf } from "@/lib/views/health/signals/story";
@@ -46,7 +47,7 @@ export async function loadEvidenceTurns(
   const turns = await loadTurnHeads(projectId, turnIds, db);
   const steps = await loadStepsByTurn([...turns.keys()], db);
   const eventIds = [...new Set([...steps.values()].flat().map((s) => s.traceEventId))];
-  const events = await loadLiveEvents(projectId, eventIds, db);
+  const events = await loadLiveEvents(projectId, eventIds);
 
   for (const request of wanted) {
     const stories = request.turnIds.flatMap((turnId) => {
@@ -93,31 +94,31 @@ async function loadTurnHeads(
   return out;
 }
 
-async function loadLiveEvents(
+export async function loadLiveEvents(
   projectId: string,
   eventIds: readonly string[],
-  db: EvidenceDb,
 ): Promise<Map<string, LiveEvent>> {
   const out = new Map<string, LiveEvent>();
+  if (eventIds.length === 0) return out;
+  const client = await telemetryReadClient();
   for (let i = 0; i < eventIds.length; i += ID_CHUNK) {
-    const rows = await db
-      .select({
-        id: traceEvents.id,
-        query: traceEvents.query,
-        traceId: traceEvents.traceId,
-        resultEmpty: sql<
-          boolean | null
-        >`case jsonb_typeof(${traceEvents.payload} -> 'result_empty') when 'boolean' then (${traceEvents.payload} ->> 'result_empty')::boolean end`,
-      })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          inArray(traceEvents.id, eventIds.slice(i, i + ID_CHUNK)),
-        ),
-      );
+    const chunk = eventIds.slice(i, i + ID_CHUNK);
+    const rows = await chRows<{
+      id: string;
+      query: string | null;
+      traceId: string | null;
+      resultEmpty: boolean | number | null;
+    }>(
+      client,
+      ch`SELECT id, query, trace_id AS traceId,
+          if(JSONType(payload, 'result_empty') = 'Bool',
+            JSONExtractBool(payload, 'result_empty'), NULL) AS resultEmpty
+        FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND id IN ${chunk}`,
+    );
     for (const row of rows) {
-      out.set(row.id, { query: row.query, traceId: row.traceId, resultEmpty: row.resultEmpty });
+      const resultEmpty = row.resultEmpty == null ? null : Boolean(row.resultEmpty);
+      out.set(row.id, { query: row.query, traceId: row.traceId, resultEmpty });
     }
   }
   return out;

@@ -54,7 +54,7 @@ const FILES = {
   "README.md": "readme",
   "AGENTS.md": "agents",
   "CHANGELOG.md": "changes",
-  "LICENSE.md": "licence",
+  "LICENSE": "licence",
   "llms.txt": "index",
   "docs/adr/0001.md": "decision",
   "docs/schemas/query.schema.json": "{}",
@@ -92,6 +92,14 @@ const changes = {
     legs: [],
   },
   "the README (a script test reads it)": { files: { "README.md": "x" }, legs: ["platform-checks"] },
+  "the verify script (the run with the setting on reads it)": {
+    files: { ".claude/skills/verify/verify.sh": "x", ".claude/skills/verify/mint-key.mts": "x" },
+    legs: ["clickhouse"],
+  },
+  "the AWS production guide and the upload workflow (a script test reads them)": {
+    files: { "docs/self-hosting/aws-production.md": "x", ".github/workflows/deploy-templates.yml": "x" },
+    legs: ["platform-checks"],
+  },
   "a JSON schema under docs/ (a test reads it)": {
     files: { "docs/schemas/query.schema.json": "x" },
     legs: NAMES,
@@ -101,7 +109,7 @@ const changes = {
   "the lockfile": { files: { "pnpm-lock.yaml": "x" }, legs: NAMES },
   "a script": { files: { "scripts/link-ee.mjs": "x" }, legs: NAMES },
   "the Dockerfile": { files: { "web/Dockerfile": "x" }, legs: NAMES },
-  "the licence": { files: { "LICENSE.md": "x" }, legs: NAMES },
+  "the licence": { files: { "LICENSE": "x" }, legs: NAMES },
   "a new workflow": { files: { ".github/workflows/new.yml": "x" }, legs: NAMES },
   "a new action": { files: { ".github/actions/new/action.yml": "x" }, legs: NAMES },
   "a new path at the root": { files: { "new/file": "x" }, legs: NAMES },

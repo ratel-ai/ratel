@@ -25,6 +25,7 @@ import {
   unscored,
 } from "./domain/experiment";
 import { type JudgeOutcome, scoreTrial, type TrialRecord } from "./domain/score";
+import { isMcpTarget, type McpTarget, SANDBOX_TARGET } from "./domain/target";
 import { type JudgeDeps, judgeTrial } from "./judge";
 import type { CaseStore } from "./ports/case-store";
 import type { DatasetStore } from "./ports/dataset-store";
@@ -51,6 +52,26 @@ export type SandboxPort = {
   missingSecrets?: (projectId: string, version: SandboxVersionSummary) => Promise<string[]>;
 };
 
+/**
+ * How the runs of an MCP server start and end. It has the shape of {@link SandboxPort} where an
+ * experiment uses it, so the trials, the scorers and the limits are the same.
+ */
+export type McpServerPort = {
+  /** The version of the image that a run of the server takes, or why it cannot run. */
+  runtime(
+    subject: UsageSubject,
+    target: McpTarget,
+    asked: string | undefined,
+  ): Promise<
+    { ok: true; version: SandboxVersionSummary } | Extract<StartExperimentResult, { ok: false }>
+  >;
+  runs(target: McpTarget): Pick<SandboxPort, "startRun" | "getRun">;
+  /** Whether a person of the project chose that Ratel may use the text of its traces in these evals. */
+  mayUseTraces(projectId: string): Promise<boolean>;
+  /** Whether one of these rows is a copy of a trace. */
+  hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
+};
+
 export type ExperimentDeps = {
   experiments: ExperimentStore;
   cases: Pick<CaseStore, "list">;
@@ -60,6 +81,8 @@ export type ExperimentDeps = {
   /** The traces that a query dataset resolves when a run starts. */
   traces: TraceSource;
   sandboxes: SandboxPort;
+  /** Absent: no eval of an MCP server runs. */
+  mcpServers?: McpServerPort;
   judge: JudgeDeps;
   now: () => Date;
 };
@@ -126,6 +149,16 @@ export const OPEN_TRIALS = 20;
 export const CLAIM_STOPPED_MS = 10 * 60_000;
 /** The running experiments of one project. */
 export const MAX_RUNNING_EXPERIMENTS = 10;
+/**
+ * The longest time that the VM start budgets of a minute and an hour hold a trial back. Each step
+ * of the drain tries the start again. After this time the trial is invalid, with the limit name.
+ */
+export const MAX_START_WAIT_MS = 30 * 60_000;
+/** The VM start budgets that free a unit in a short time: a refusal waits, not ends the trial. */
+const WAITING_LIMITS: readonly string[] = [
+  "sandbox_account_vm_starts_per_minute",
+  "sandbox_account_vm_starts_per_hour",
+];
 const PARALLEL = 5;
 const LATEST_OF = 100;
 
@@ -203,6 +236,7 @@ export async function startExperiment(
     datasetId: null,
     variants: [],
     changes: {},
+    target: SANDBOX_TARGET,
     sandboxVersionId: version.id,
     sandboxName: version.name,
     name: name ?? null,
@@ -242,6 +276,10 @@ export function advanceExperiment(
   deps: ExperimentDeps,
   deadline: Date | null = null,
 ): Promise<{ started: number; finished: number; closed: boolean }> {
+  // Left for a process that has the servers: this one would close its trials as invalid.
+  if (isMcpTarget(experiment.target) && !deps.mcpServers) {
+    return Promise.resolve({ started: 0, finished: 0, closed: false });
+  }
   const attributes = {
     "project.id": experiment.projectId,
     "eval.experiment_id": experiment.id,
@@ -318,7 +356,8 @@ export async function scoreRun(
     })),
     costUsd: record.costUsd,
     durationMs: record.durationMs,
-    traceId: run.traceId ?? result.traceId,
+    // A run of an MCP server has no trace.
+    traceId: run.traceId ?? (result.traceId || null),
   };
   if (run.status !== "completed") {
     const error = result.error
@@ -338,7 +377,10 @@ export async function scoreRun(
         input: version.input,
         earlierTurns: version.earlierTurns,
         expectedOutput: version.expectedOutput,
-        output: record.output,
+        // The answer to a task can quote text of the server. As JSON it is one line, so it cannot
+        // look like another part of what the judge reads.
+        output:
+          experiment.target.kind === "mcp_task" ? JSON.stringify(record.output) : record.output,
         toolCalls: record.toolCalls,
       },
       deps.judge,
@@ -361,7 +403,7 @@ async function startTrial(
     const version = await deps.experiments.caseVersion(trial.caseVersionId);
     if (!version) throw new Error("the case version is missing");
     // The earlier turns are part of the input, not of the params.
-    const started = await deps.sandboxes.startRun(
+    const started = await runsOf(experiment, deps).startRun(
       experiment.sandboxVersionId,
       runInputOf(version),
       {
@@ -370,19 +412,31 @@ async function startTrial(
         requestedBy: `${EVAL_TRIAL_PREFIX}${trial.id}`,
         params: paramsOfTrial(experiment, trial),
         fixtures: version.toolFixtures,
+        ...(experiment.changes.prompts ? { promptPins: experiment.changes.prompts } : {}),
+        // All trials of the version go to one VM: a trial that finds it full starts later.
+        whenVmFull: "queue",
       },
     );
     if (started.ok) {
       sandboxRunId = started.run.id;
       return await deps.experiments.markRunning(trial.id, sandboxRunId);
     }
-    // A place gets free when a run ends. The other limits do not change in the time of a run.
+    // A place gets free when a run ends.
     if (
-      started.reason === "limit_reached" &&
-      started.limit === "sandbox_concurrent_instances" &&
-      started.max > 0
+      started.reason === "vm_busy" ||
+      (started.reason === "limit_reached" &&
+        started.limit === "sandbox_concurrent_instances" &&
+        started.max > 0)
     ) {
       return await deps.experiments.releaseStart(trial.id);
+    }
+    // A unit of the budget of a minute or an hour gets free soon. The daily limits do not change
+    // in the time of a run.
+    if (started.reason === "limit_reached" && WAITING_LIMITS.includes(started.limit)) {
+      const since = trial.startWaitingSince;
+      if (!since || deps.now().getTime() - since.getTime() <= MAX_START_WAIT_MS) {
+        return await deps.experiments.releaseStart(trial.id, deps.now());
+      }
     }
     const why =
       started.reason === "limit_reached" ? `${started.limit}: ${started.message}` : started.message;
@@ -402,6 +456,16 @@ async function startTrial(
   }
 }
 
+/** Where the trials of an experiment run. */
+function runsOf(
+  { target }: Pick<Experiment, "target">,
+  deps: Pick<ExperimentDeps, "sandboxes" | "mcpServers">,
+): Pick<SandboxPort, "startRun" | "getRun"> {
+  if (!isMcpTarget(target)) return deps.sandboxes;
+  if (!deps.mcpServers) throw new Error("evals of MCP servers are not wired");
+  return deps.mcpServers.runs(target);
+}
+
 /** Scores a trial whose run ended. False when the run has not ended, or another process has it. */
 async function finishTrial(
   experiment: Experiment,
@@ -410,7 +474,7 @@ async function finishTrial(
 ): Promise<boolean> {
   const { projectId } = experiment;
   const run = trial.sandboxRunId
-    ? await deps.sandboxes.getRun(projectId, trial.sandboxRunId)
+    ? await runsOf(experiment, deps).getRun(projectId, trial.sandboxRunId)
     : null;
   if (run?.status === "queued" || run?.status === "running") return false;
   if (!(await deps.experiments.claimScoring(trial.id, deps.now()))) return false;
@@ -464,14 +528,20 @@ function chooseEvals(
   sandboxName: string,
 ): { ok: true; evals: EvalDefinition[] } | Extract<StartExperimentResult, { ok: false }> {
   const ofSandbox = (one: EvalDefinition) => {
-    const wanted = currentVersion(one).sandboxName;
-    return wanted === null || wanted === sandboxName;
+    const { target, sandboxName: wanted } = currentVersion(one);
+    return !isMcpTarget(target) && (wanted === null || wanted === sandboxName);
   };
   if (names === undefined) return { ok: true, evals: all.filter(ofSandbox) };
   const evals: EvalDefinition[] = [];
   for (const wanted of new Set(names)) {
     const found = all.find((one) => one.name === wanted || one.id === wanted);
     if (!found) return refused("not_found", `There is no eval named "${wanted}".`);
+    if (isMcpTarget(currentVersion(found).target)) {
+      return refused(
+        "wrong_sandbox",
+        `The eval "${found.name}" runs an MCP server, not a sandbox. Start a run of that eval.`,
+      );
+    }
     if (!ofSandbox(found)) {
       const other = currentVersion(found).sandboxName;
       return refused(

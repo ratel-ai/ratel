@@ -11,6 +11,7 @@ import * as tables from "@/lib/platform/db/tables";
 import { MIGRATIONS_DIR, USAGE_FIXTURE_SQL } from "@/lib/platform/db/test-migrations";
 import { reapStaleIngestBatches } from "../queries";
 import {
+  committedOffsets,
   type Deployment,
   drainLane,
   dumpTables,
@@ -18,6 +19,7 @@ import {
   envelopeOf,
   eventsBody,
   FAST_POLICY,
+  holdTraceStore,
   ingestEvents,
   ingestLogs,
   ingestThroughLane,
@@ -26,14 +28,15 @@ import {
   modelCallBody,
   SEED_SQL,
   type Sent,
+  testKafkaClients,
 } from "../test-support";
-import { createKafkaClient } from "./client";
 import { createKafkaQueue } from "./kafka-queue";
 
 /**
  * One project sends the same telemetry both ways at once (ADR-0010): through a gateway to Kafka, and to the
  * routes with ADR-0009's queue on. Both workers store it at the same time, over a real server. Needs
- * `TEST_KAFKA_BROKERS` and `TEST_POSTGRES_URL` (a server on which databases can be made).
+ * `TEST_KAFKA_BROKERS`, `TEST_POSTGRES_URL` (a server on which databases can be made) and
+ * `TEST_CLICKHOUSE_URL` (the trace data).
  */
 const brokers = process.env.TEST_KAFKA_BROKERS?.split(",");
 const server = process.env.TEST_POSTGRES_URL;
@@ -84,7 +87,7 @@ async function serverDeployment(url: string): Promise<ServerDeployment> {
     query: (text: string, params?: unknown[]) => pool.query(text, params),
     exec: (text: string) => pool.query(text),
   } as unknown as Deployment["client"];
-  return {
+  const deployment: ServerDeployment = {
     client,
     db: drizzle(pool, { schema: tables }) as unknown as Deployment["db"],
     logs: [],
@@ -102,11 +105,24 @@ async function serverDeployment(url: string): Promise<ServerDeployment> {
       await admin.end();
     },
   };
+  // The trace data is in the test process's ClickHouse: this deployment takes it, empty, and the
+  // dumps of the one before keep its trace rows.
+  await holdTraceStore(deployment);
+  return deployment;
 }
 
-/** Without the raw copies (one per accepted request) and the usage counter, which are compared apart. */
+/**
+ * Without the raw copies (one per accepted request) and the usage counter, which are compared apart.
+ */
 async function rowsOf(deployment: Deployment) {
-  const { otlp_raw_exports: raw, test_event_usage: usage, ...dump } = await dumpTables(deployment);
+  // `trace_event_commits` has one row per write that committed: a batch tried again after a kill
+  // adds one, though its events are stored once.
+  const {
+    otlp_raw_exports: raw,
+    test_event_usage: usage,
+    trace_event_commits: _commits,
+    ...dump
+  } = await dumpTables(deployment);
   // A record without a time takes the time of accept, or of the store.
   dump.otel_logs = dump.otel_logs.map((row) =>
     row.includes('"ratel.note"') ? row.replace(/"occurred_at":"[^"]+"/, '"occurred_at":null') : row,
@@ -120,7 +136,7 @@ async function rowsOf(deployment: Deployment) {
 }
 
 async function broker(servers: string[]) {
-  const kafka = await createKafkaClient({ brokers: servers, security: "plaintext" });
+  const { client, kafka } = await testKafkaClients(servers);
   const admin = kafka.admin();
   await admin.connect();
   const topic = `both-${randomUUID()}`;
@@ -133,24 +149,11 @@ async function broker(servers: string[]) {
     ],
   });
   const high = async (name: string) => Number((await admin.fetchTopicOffsets(name))[0]?.high ?? 0);
-  // On a broker that just started, the group's coordinator is still being placed: the first fetch can
-  // be answered NOT_COORDINATOR or COORDINATOR_NOT_AVAILABLE, which kafkajs marks retriable.
-  const committed = async () => {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return Number(
-          (await admin.fetchOffsets({ groupId, topics: [topic] }))[0].partitions[0].offset,
-        );
-      } catch (error) {
-        if (attempt >= 40 || !(error as { retriable?: boolean }).retriable) throw error;
-        await wait(250);
-      }
-    }
-  };
+  const committed = () => committedOffsets(admin, groupId, topic);
   return {
     admin,
     open: () =>
-      createKafkaQueue(kafka, {
+      createKafkaQueue(client, {
         topic,
         topics: async () => [topic],
         groupId,
@@ -212,6 +215,9 @@ if (!brokers || !server) {
       await ingestLogs(once, SENT.logs);
       await ingestEvents(once, SENT.events);
       const expected = await rowsOf(once);
+      // The trace rows come from ClickHouse: a dump without them would compare nothing.
+      for (const table of ["otel_spans", "otel_logs", "trace_events"])
+        assert.ok(expected.dump[table].length > 0, `a direct send stores ${table} in ClickHouse`);
       await once.end();
 
       const t = await broker(brokers);

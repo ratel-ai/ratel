@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { type TurnFixture, turn } from "@/lib/ledger/test-support";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import type { AgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadLatestSetup, projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
@@ -31,37 +33,37 @@ const PLUS: AgentHealthLimits = {
 };
 let spanCounter = 0;
 
-async function rootSpan(
-  client: PGlite,
+/** The run's root span and one tool span under it, as OTLP ingest stores them. */
+function rootSpans(
   fixture: TurnFixture,
   traceId: string,
   root: { version: string; failed: boolean },
-): Promise<void> {
-  const at = fixture.rows()[0]!.occurredAt!.toISOString();
-  const insert = async (parent: string | null, operation: string, attributes: object) => {
+): (NewOtelSpan & { projectId: string })[] {
+  const at = fixture.rows()[0]!.occurredAt!;
+  const span = (parent: string | null, operation: string, attributes: Record<string, unknown>) => {
     spanCounter += 1;
-    const spanId = spanCounter.toString(16).padStart(16, "0");
-    await client.query(
-      `insert into otel_spans (id, project_id, trace_id, span_id, parent_span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, operation_name, attributes)
-       values ($1, $2, $3, $4, $5, $6, 1, 'other', $7, $7, 10, 0, $6, $8::jsonb)`,
-      [
-        `00000000-0000-4000-8000-${spanCounter.toString().padStart(12, "0")}`,
-        PROJECT_ID,
-        traceId,
-        spanId,
-        parent,
-        operation,
-        at,
-        JSON.stringify(attributes),
-      ],
-    );
-    return spanId;
+    return {
+      id: `00000000-0000-4000-8000-${spanCounter.toString().padStart(12, "0")}`,
+      projectId: PROJECT_ID,
+      traceId,
+      spanId: spanCounter.toString(16).padStart(16, "0"),
+      parentSpanId: parent,
+      name: operation,
+      kind: 1,
+      spanClass: "other",
+      startedAt: at,
+      endedAt: at,
+      durationMs: 10,
+      statusCode: 0,
+      operationName: operation,
+      attributes,
+    };
   };
-  const id = await insert(null, "invoke_agent", {
+  const rootRow = span(null, "invoke_agent", {
     "service.version": root.version,
     "ratel.run.outcome": root.failed ? "failed" : "ok",
   });
-  await insert(id, "execute_tool", { "gen_ai.agent.name": "codex" });
+  return [rootRow, span(rootRow.spanId, "execute_tool", { "gen_ai.agent.name": "codex" })];
 }
 
 async function agentHost(client: PGlite, db: Db): Promise<void> {
@@ -75,11 +77,12 @@ async function agentHost(client: PGlite, db: Db): Promise<void> {
       .end("task_get")
       .end("plan_update"),
   );
-  await seedLedger(client, db, fixtures);
-  await client.exec(
-    `update trace_events set ingest_source = 'otlp', payload = '{"derived_from":"otlp"}'::jsonb`,
-  );
-  for (const [i, run] of runs.entries()) await rootSpan(client, fixtures[i]!, `host-${i}`, run);
+  await seedLedger(client, db, fixtures, (row) => ({
+    ...row,
+    ingestSource: "otlp",
+    payload: { derived_from: "otlp" },
+  }));
+  await seedSpans(runs.flatMap((run, i) => rootSpans(fixtures[i]!, `host-${i}`, run)));
 }
 
 /** The signal run's deps, its spans read from the test database. */

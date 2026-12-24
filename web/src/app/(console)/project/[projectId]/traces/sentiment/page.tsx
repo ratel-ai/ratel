@@ -16,7 +16,7 @@ import {
 } from "@/lib/views/traces/sentiment/page-paths";
 import { sentimentPageScope } from "@/lib/views/traces/sentiment/page-scope";
 
-export const metadata = { title: "Sentiment analysis" };
+export const metadata = { title: "Sentiment" };
 
 type SentimentAnalysisPageProps = {
   params: Promise<{ projectId: string }>;

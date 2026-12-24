@@ -20,7 +20,7 @@ export function FocusedGap({ gap, lane }: { gap: PageGap; lane: "sdk" | "otel" }
   const copy = previewCopy(gap, lane);
   return (
     <Section title="Health score">
-      <div className="rounded-lg border border-line" data-health-gap={gap}>
+      <div className="rounded-lg border border-line bg-raised" data-health-gap={gap}>
         <EmptyState
           icon={gap === "mixed_runs" ? Shuffle : Wrench}
           title={copy.title}

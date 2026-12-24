@@ -25,7 +25,6 @@ import {
 import { descriptionsHref, plural } from "@/lib/views/quality/model";
 import { OutcomeBadge } from "./Outcome";
 import { missRows, RankingList } from "./RankingList";
-import { TestSearch } from "./TestSearch";
 
 const SEARCH_PARAM = "q";
 const OUTCOME_PARAM = "outcome";
@@ -316,7 +315,6 @@ export function MissDetail({ projectId, row }: { projectId: string; row: MissRow
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <TestSearch projectId={projectId} test={row.test} />
         {row.traceHref ? (
           <Link href={row.traceHref} className={buttonVariants({ variant: "ghost", size: "sm" })}>
             <SquareArrowOutUpRight aria-hidden className="size-3.5" />

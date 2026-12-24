@@ -32,8 +32,9 @@ function recordingDb(rows: (text: string) => unknown[] = () => []) {
   return { db, statements };
 }
 
+/** A reader of a copied table that stays in Postgres (a read-back of the trace data throws). */
 const reader: TableReader = {
-  table: "spans",
+  table: "scorers",
   keyExpr: "id",
   read: async (_db, projectId, keys, version) =>
     keys.map((key) => ({ project_id: projectId, id: key, version, is_deleted: 0, _key: key })),
@@ -68,9 +69,9 @@ test("without a ClickHouse URL no ClickHouse write runs: no read, no client", as
     assert.deepEqual(statements, [], "nothing is read for ClickHouse");
 
     // The statement runs, and only it.
-    await executeAndWrite(db, reader, sql`delete from otel_spans returning project_id, 'a'`);
+    await executeAndWrite(db, reader, sql`delete from trace_scorers returning project_id, 'a'`);
     assert.equal(statements.length, 1);
-    assert.match(statements[0] ?? "", /delete from otel_spans/);
+    assert.match(statements[0] ?? "", /delete from trace_scorers/);
 
     assert.equal(await withClickHouseWrites(db, async () => 42), 42);
   });

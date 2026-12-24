@@ -23,11 +23,13 @@
  *                      30-minute idle window passes (set TRACE_TURNS_IDLE_CLOSE_MS=1000 for one
  *                      more tick to close them, so 4 ticks read everything)
  *
- * Writes through the traces route handler in-process, so `events`,
- * `trace_events` and `otel_spans` get exactly the rows live ingest writes, and the
+ * Writes through the traces route handler in-process, so `events` and ClickHouse's
+ * `trace_events` and `spans` get exactly the rows live ingest writes, and the
  * turn-ledger build is enqueued the way the route enqueues it. Idempotent: the project
  * is deleted (with everything it owns) and created again under the same id before
- * anything is sent. The rest of the pipeline joins as its modules land.
+ * anything is sent. The rest of the pipeline joins as its modules land. Then the project agent's
+ * demo rows (`lib/agents/demo/site-copilot.ts`): cards in Needs you, an answered chat and
+ * Memory, written from the sent traces with no model call.
  *
  * Refuses a database that is not on this machine. Prints counts, never text.
  */
@@ -36,9 +38,12 @@ import { assertLocalDatabase } from "@/lib/console/seed/local-database";
 import { settleProjectQueue } from "@/lib/console/seed/settle-queue";
 import { resolveSeedOrganization } from "@/lib/console/seed/replace-project";
 import { parseSeedArgs } from "@/lib/console/seed/seed-args";
+import { seedSiteCopilotAgent } from "@/lib/agents/demo/site-copilot";
 import { SITE_COPILOT_DAYS } from "@/lib/console/seed/site-copilot-otlp";
 import { SITE_COPILOT_PROJECT_NAME, seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
 import { runDrainTick } from "@/lib/jobs/drain";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
@@ -83,11 +88,16 @@ async function storedCounts(
   const db = getDb();
   const [events] = (await db.execute<{ n: number }>(sql`select count(*)::int as n from events where project_id = ${projectId}`))
     .rows;
-  const [spans] = (
-    await db.execute<{ n: number }>(sql`select count(*)::int as n from otel_spans where project_id = ${projectId}`)
-  ).rows;
-  const types = await db.execute<{ type: string; n: number }>(
-    sql`select type, count(*)::int as n from trace_events where project_id = ${projectId} group by type order by type`,
+  // The spans and the trace events are in ClickHouse, their only store.
+  const clickHouse = await telemetryReadClient();
+  const [spans] = await chRows<{ n: string }>(
+    clickHouse,
+    ch`SELECT count() AS n FROM spans FINAL WHERE project_id = ${projectId} AND is_deleted = 0`,
+  );
+  const types = await chRows<{ type: string; n: string }>(
+    clickHouse,
+    ch`SELECT type, count() AS n FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND is_deleted = 0 GROUP BY type ORDER BY type`,
   );
   const turns = await db.execute<{ status: string; n: number }>(
     sql`select status, count(*)::int as n from trace_turns where project_id = ${projectId} group by status order by status`,
@@ -124,8 +134,8 @@ async function storedCounts(
   );
   return {
     events: events?.n ?? 0,
-    spans: spans?.n ?? 0,
-    traceEvents: Object.fromEntries(types.rows.map((row) => [row.type, row.n])),
+    spans: Number(spans?.n ?? 0),
+    traceEvents: Object.fromEntries(types.map((row) => [row.type, Number(row.n)])),
     turns: Object.fromEntries(turns.rows.map((row) => [row.status, row.n])),
     graphs: graphs?.n ?? 0,
     clusters: Object.fromEntries(clusters.rows.map((row) => [`level ${row.level}`, row.n])),
@@ -153,7 +163,13 @@ async function seed() {
   // One tick drains only the jobs queued before it started, so build, run and what the run
   // queues take one tick each (one more when the idle close is what closes the last turns).
   const ticks = await drain(args.drain, seeded.projectId);
-  return { org, windowDays, ...seeded, ticks, stored: await storedCounts(seeded.projectId) };
+  // What the project agent would have left by now (Needs you, a chat, Memory), from the
+  // traces just sent and with no model call: the demo has no model key.
+  const agent = await seedSiteCopilotAgent(
+    { projectId: seeded.projectId, organizationId: org.id, nowMs: seeded.rendered.window.endMs },
+    db,
+  );
+  return { org, windowDays, ...seeded, ticks, agent, stored: await storedCounts(seeded.projectId) };
 }
 
 function report(out: Awaited<ReturnType<typeof seed>>): string {
@@ -175,7 +191,7 @@ function report(out: Awaited<ReturnType<typeof seed>>): string {
     `   accepted: ${Object.entries(out.accepted)
       .map(([key, n]) => `${key} ${n}`)
       .join(", ")}`,
-    `   stored: events ${stored.events}, otel_spans ${stored.spans}, trace_events ${
+    `   stored: events ${stored.events}, spans ${stored.spans}, trace_events ${
       Object.entries(stored.traceEvents)
         .map(([type, n]) => `${type} ${n}`)
         .join(", ") || "none"
@@ -211,6 +227,7 @@ function report(out: Awaited<ReturnType<typeof seed>>): string {
         .map(([verdict, n]) => `${verdict} ${n}`)
         .join(", ") || "none"
     }`,
+    `   project agent: ${out.agent.cards} cards in Needs you, ${out.agent.threads} threads (${out.agent.messages} messages), ${out.agent.memory} memory items`,
     `   failed calls: ${top(s.failedCalls, 12)}`,
     `   after a failure: retried ${s.behaviors.retry}, switched ${s.behaviors.switch}, gave up ${s.behaviors.gaveUp}`,
     `   tasks planted (runs): ${top(s.chains, 9)}`,

@@ -46,7 +46,7 @@ export function SidebarLayout({
 /** The links' scrolling column. */
 export function railClassName(collapsed: boolean): string {
   return cn(
-    "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-2 py-1",
+    "flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-2 py-1",
     collapsed && "items-center",
   );
 }
@@ -55,7 +55,7 @@ export function railClassName(collapsed: boolean): string {
 export const FOOT_CLASS_NAME = "shrink-0 border-t border-line p-2";
 
 export const SEARCH_BOX_CLASS_NAME =
-  "flex h-8 w-full items-center gap-2 rounded-md border border-line bg-app px-2 text-ui text-fg-subtle outline-none transition-colors duration-120 hover:border-line-strong hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus";
+  "flex h-8 w-full items-center gap-2 rounded-md border border-line bg-field px-2 text-ui text-fg-subtle outline-none transition-colors duration-120 hover:border-line-strong hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus";
 
 /** What the search box shows: the same words before and after the shell lands. */
 export function SearchBoxContent() {
@@ -155,7 +155,7 @@ function RowPlaceholder({
   return (
     <span
       className={cn(
-        "flex h-8 items-center gap-2 rounded-md px-2 text-ui",
+        "flex h-[30px] items-center gap-2.5 rounded-md px-2 text-ui",
         collapsed && "w-8 justify-center px-0",
         active && "bg-selected",
       )}
@@ -192,9 +192,7 @@ export function RailPlaceholder({
       {railSections(list).map(({ id, items }) => (
         <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
           {items[0]?.sectionLabel && !collapsed ? (
-            <span className="px-2 pt-1 pb-1 text-xs font-medium text-fg-faint">
-              {items[0].sectionLabel}
-            </span>
+            <span className="px-2 pb-1 text-xs text-fg-subtle">{items[0].sectionLabel}</span>
           ) : null}
           {items.map((item) => {
             const children = item.children ?? [];

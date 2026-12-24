@@ -110,7 +110,7 @@ export function Panel({
           onKeyDown={onKeyDown}
           initialFocus={initialFocus}
           className={cn(
-            "fixed inset-y-2 right-2 flex flex-col overflow-hidden rounded-xl border border-line bg-overlay text-fg shadow-dialog outline-none focus-visible:outline-none",
+            "fixed inset-y-2 right-2 flex flex-col overflow-hidden rounded-2xl bg-overlay text-fg shadow-dialog outline-none focus-visible:outline-none",
             layer === "dialog" ? "z-dialog" : "z-panel",
             size === "wide" ? "w-[min(48rem,calc(100vw-1rem))]" : "w-[min(36rem,calc(100vw-1rem))]",
             "transition-[translate,opacity] duration-200 ease-enter data-starting-style:translate-x-6 data-starting-style:opacity-0",

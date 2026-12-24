@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { jobs } from "@/lib/jobs/schema";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { enqueueEarlyFirstReading } from "@/lib/readings/trace-signals/signals/compute-job";
@@ -44,6 +45,8 @@ const MINUTE = 60_000;
 type Db = ReturnType<typeof getDb>;
 
 async function setup(): Promise<{ client: PGlite; db: Db }> {
+  // The trace events are stored in ClickHouse: every test starts with empty tables.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -163,11 +166,17 @@ async function count(client: PGlite, sql: string): Promise<number> {
   return result.rows[0]?.n ?? 0;
 }
 
-async function maxReceived(client: PGlite): Promise<string> {
-  const result = await client.query<{ t: string }>(
-    `select max(received_at)::text as t from trace_events where project_id = '${PROJECT_ID}'`,
+/** Whether the build cursor is the newest `received_at` of the project's events, to the microsecond. */
+async function cursorAtNewestEvent(client: PGlite): Promise<boolean> {
+  const [newest] = await chTestRows<{ t: string }>(
+    `SELECT concat(toString(max(received_at)), '+00') AS t FROM trace_events FINAL
+      WHERE project_id = '${PROJECT_ID}'`,
   );
-  return result.rows[0]?.t ?? "";
+  const result = await client.query<{ same: boolean }>(
+    "select trace_turns_built_through = $1::timestamptz as same from projects where id = $2",
+    [newest?.t, PROJECT_ID],
+  );
+  return result.rows[0]?.same === true;
 }
 
 test("the first build seeds from the window and sets the cursor to the last received_at", async () => {
@@ -186,7 +195,8 @@ test("the first build seeds from the window and sets the cursor to the last rece
   assert.equal(result.events, 4);
   assert.equal(result.turnsWritten, 2);
   assert.equal(result.stepsWritten, 3);
-  assert.equal((await getTraceTurnsCursor(PROJECT_ID, db))?.raw, await maxReceived(client));
+  assert.ok(await getTraceTurnsCursor(PROJECT_ID, db));
+  assert.equal(await cursorAtNewestEvent(client), true);
   const turn = await client.query<{
     search_count: number;
     invoke_count: number;
@@ -322,7 +332,7 @@ test("pruning trace_events leaves the turn ledger intact", async () => {
   await ingest(db, [search("q", ["a", "b"]), ...invocation("b")]);
   await buildProjectTraceTurns(PROJECT_ID, deps(db));
 
-  await client.exec(`delete from trace_events`);
+  await clearTraceTables();
 
   assert.equal(await count(client, `select count(*)::int as n from trace_turns`), 1);
   assert.equal(await count(client, `select count(*)::int as n from trace_turn_steps`), 2);
@@ -527,7 +537,8 @@ test("a backlog larger than the page budget continues in a freshly enqueued job"
     deps(db, [], { pageLimit: 1, maxPages: 5 }),
   );
   assert.equal(rest.continued, false);
-  assert.equal((await getTraceTurnsCursor(PROJECT_ID, db))?.raw, await maxReceived(client));
+  assert.ok(await getTraceTurnsCursor(PROJECT_ID, db));
+  assert.equal(await cursorAtNewestEvent(client), true);
   assert.equal(
     await count(client, `select search_count::int as n from trace_turns`),
     3,

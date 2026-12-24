@@ -222,16 +222,20 @@ export type ClickHouseMigrationFailure = {
  * as before. A ClickHouse error does not: it is logged as `clickhouse_migration_failed` with the
  * file and the error text, the later ClickHouse migrators do not run, and the step ends. The app
  * then leaves ClickHouse unused until the journals are complete (`readiness.ts`). Returns the
- * ClickHouse failure, or null.
+ * ClickHouse failure, or null. With `clickHouseRequired` (the app's boot and `scripts/migrate.mts`:
+ * ClickHouse is the only store of the trace data), a ClickHouse error is logged and then thrown,
+ * as a Postgres error is.
  */
 export async function runMigrationStep({
   postgres,
   clickhouse,
+  clickHouseRequired = false,
   onClickHouseFailure = (failure) =>
     getLogger("clickhouse").error(failure, "clickhouse_migration_failed"),
 }: {
   postgres: () => Promise<unknown>;
   clickhouse: readonly (() => Promise<unknown>)[];
+  clickHouseRequired?: boolean;
   onClickHouseFailure?: (failure: ClickHouseMigrationFailure) => void;
 }): Promise<ClickHouseMigrationFailure | null> {
   await postgres();
@@ -245,6 +249,7 @@ export async function runMigrationStep({
         error: error instanceof Error ? error.message : String(error),
       };
       onClickHouseFailure(failure);
+      if (clickHouseRequired) throw error;
       return failure;
     }
   }

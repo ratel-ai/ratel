@@ -169,6 +169,7 @@ test("a good code is claimed once for an ingest key named after the host", async
     tracesUrl: "https://ratel.example.com/v1/traces",
     project: { id: PROJECT.id, name: PROJECT.name },
     traceUrlTemplate: `https://ratel.example.com/project/${PROJECT.id}/traces/{traceId}`,
+    onboardingUrl: `https://ratel.example.com/onboarding/${PROJECT.id}`,
   });
   assert.deepEqual(h.issued, [
     {
@@ -328,6 +329,36 @@ test("the device flow: pending, approved, then the key once", async () => {
   assert.equal(h.issued[0]?.source, "connect_device");
 
   assert.equal((await poll()).status, 410, "once");
+});
+
+test("a device names its project: the name rides to /connect, not into the grant", async () => {
+  const h = harness({}, []);
+  const started = await handleDeviceRequest(
+    post("/api/v1/connect/device", {
+      client: "ratel-cli",
+      host: "box",
+      name: " shop\u0007 agent ",
+    }),
+    h.deps,
+  );
+  const device = (await started.json()) as Record<string, string>;
+  assert.equal(
+    device.verificationUrlComplete,
+    `https://ratel.example.com/connect?code=${device.userCode}&name=shop%20agent`,
+  );
+  const long = await handleDeviceRequest(
+    post("/api/v1/connect/device", { client: "ratel-cli", name: "x".repeat(200) }),
+    h.deps,
+  );
+  const named = new URL(
+    String(((await long.json()) as Record<string, string>).verificationUrlComplete),
+  );
+  assert.equal(named.searchParams.get("name"), "x".repeat(60));
+});
+
+test("the key comes with the project's onboarding link", async () => {
+  const body = (await (await claim({ code: CODE }, harness())).json()) as Record<string, unknown>;
+  assert.equal(body.onboardingUrl, `https://ratel.example.com/onboarding/${PROJECT.id}`);
 });
 
 test("a denied device is 403, an expired one 410, a malformed code 400", async () => {

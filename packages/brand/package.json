@@ -4,7 +4,7 @@
   "private": true,
   "description": "Ratel brand: palette, fonts and logo assets for both editions.",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "exports": {
     "./tokens.css": "./src/tokens.css",
     "./theme.css": "./src/theme.css",

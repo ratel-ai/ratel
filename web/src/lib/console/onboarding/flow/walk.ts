@@ -1,4 +1,11 @@
-import { isOnboardingStep, type OnboardingFlow, type OnboardingStepId, skippable } from "./steps";
+import {
+  flowOfSteps,
+  isOnboardingStep,
+  ONBOARDING_STEPS,
+  type OnboardingFlow,
+  type OnboardingStepId,
+  skippable,
+} from "./steps";
 
 /**
  * How the console walks the flow: `/onboarding/<projectId>?step=<id>` shows one step at a time
@@ -75,6 +82,22 @@ export function flowHref(projectId: string): string {
   return `/onboarding/${encodeURIComponent(projectId)}`;
 }
 
+/**
+ * The closing screen of the first run (`?step=ready`): what is set, what happens next, and the
+ * way into the project. It is the walk's end and no step of the flow: nothing is done on it.
+ */
+export const READY = "ready";
+
+export function readyHref(projectId: string): string {
+  return `${flowHref(projectId)}?step=${READY}`;
+}
+
+/**
+ * The steps the closing screen offers as connections (`readyRows`): each is done in the flow's
+ * card and comes back to that screen, which then offers the other one.
+ */
+export const READY_OFFERS: ReadonlySet<OnboardingStepId> = new Set(["slack", "github"]);
+
 /** A step's address in the console's flow. */
 export function flowStepHref(projectId: string, step: OnboardingStepId): string {
   return `${flowHref(projectId)}?step=${step}`;
@@ -97,10 +120,18 @@ export function checklistDone(flow: OnboardingFlow): number {
 
 /**
  * The checklist shows while a step is left for the person to do. Complete, dismissed, or waiting
- * only on background work (a detection, a build), it hides.
+ * only on background work (a detection, a build), it hides. It also hides while the first trace
+ * is still to come: the Overview then shows its one guide to send it, and a list of a dashboard,
+ * an alert and a scorer to add would be asking for things that have no runs to work on yet.
  */
 export function checklistVisible(flow: OnboardingFlow): boolean {
+  if (flow.steps.some((step) => step.id === "traces" && step.state === "todo")) return false;
   return flow.next !== null;
+}
+
+/** The flow as a page shows it that asks for `id` somewhere else: without that step. */
+export function withoutStep(flow: OnboardingFlow, id: OnboardingStepId): OnboardingFlow {
+  return flowOfSteps(flow.steps.filter((step) => step.id !== id));
 }
 
 /**
@@ -112,4 +143,14 @@ export function dismissedSteps(flow: OnboardingFlow): OnboardingStepId[] {
   return flow.steps
     .filter((step) => step.state !== "done" && step.state !== "skipped" && skippable(step.id))
     .map((step) => step.id);
+}
+
+/**
+ * The first trace is awaited: its step is still to do (a skipped one is not awaited) and the page
+ * shows a step after it. The flow then says so in its pill, and the person goes on meanwhile. On
+ * a step before it (the sample) nothing is awaited yet: the person has not been asked for it.
+ */
+export function awaitsFirstTrace(flow: OnboardingFlow, shown: OnboardingStepId): boolean {
+  if (ONBOARDING_STEPS.indexOf(shown) <= ONBOARDING_STEPS.indexOf("traces")) return false;
+  return flow.steps.some((step) => step.id === "traces" && step.state === "todo");
 }

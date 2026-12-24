@@ -6,6 +6,8 @@ import {
   authorizeAgent,
 } from "@/lib/agents/threads/actions";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
+import { isFixHandoff, isFixPublish, publishedOf } from "@/lib/views/fix-requests/handoff";
+import { SETUP_CARD_REFUSAL, type SetupCard } from "./connect-github";
 import { DEFER_PRESETS, type DeferPreset, deferUntil } from "./defer";
 import {
   type CardResolution,
@@ -18,7 +20,7 @@ import {
   visibleTo,
 } from "./domain";
 import { type CardView, memberCards, view } from "./list";
-import { isCardShortId } from "./prompt";
+import { cardShortId, isCardShortId } from "./prompt";
 import type { CardStore, ResolveResult, UserCardSettings } from "./store";
 import type { Card, CardLinkRow } from "./types";
 
@@ -40,6 +42,8 @@ export type ApplyResult = { ok: true; data: unknown } | { ok: false; message: st
 
 export interface CardActionDeps extends AgentAccessDeps {
   store: CardStore;
+  /** Ratel's own card in the member's list (`connect-github.ts`); absent: none. */
+  setup?: SetupCard;
   audit: Pick<AuditStore, "record">;
   /**
    * Why this approver may not run the card's call, or null when they may (`rights.ts`). Asked
@@ -52,6 +56,8 @@ export interface CardActionDeps extends AgentAccessDeps {
   postToThread(card: Card, text: string): Promise<void>;
   /** Keep what the member's answer teaches (spec 7): reject, accept and skip become memory. */
   learn?(signal: CardSignal): Promise<void>;
+  /** A rejected card's own request, when it has one: a fix's request is rejected too (RTL-2302). */
+  onRejected?(card: Card): Promise<void>;
   surface: CardSurface;
   now(): Date;
 }
@@ -80,7 +86,15 @@ export async function listAgentCards(raw: unknown, deps: CardActionDeps): Promis
   const access = await authorizeAgent(input.projectId, deps);
   if (!access.ok) return access;
   const { actor, projectId } = access.subject;
-  return { ok: true, ...(await memberCards(deps.store, projectId, actor, deps.now())) };
+  const { setup } = deps;
+  const listed = await memberCards(
+    deps.store,
+    projectId,
+    actor,
+    deps.now(),
+    setup && (() => setup.read(access.subject)),
+  );
+  return { ok: true, ...listed };
 }
 
 /** One card, also one the member skipped, acked or deferred. */
@@ -88,6 +102,7 @@ export async function readAgentCard(raw: unknown, deps: CardActionDeps): Promise
   const input = record(raw);
   const access = await authorizeAgent(input.projectId, deps);
   if (!access.ok) return access;
+  if (namesSetupCard(input.cardId, deps)) return setupView(access.subject, deps);
   const found = await cardIdOf(input.cardId, access.subject, deps);
   if (!found.ok) return found;
   return cardView(access.subject, found.cardId, deps);
@@ -101,6 +116,14 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
   const action = ACTIONS.find((entry) => entry === input.action);
   if (!action) return INVALID;
   const { subject } = access;
+  if (namesSetupCard(input.cardId, deps)) {
+    const shown = await setupView(subject, deps);
+    if (!shown.ok) return shown;
+    if (action !== "skip") return { ok: false, error: SETUP_CARD_REFUSAL };
+    // The member's own choice about Ratel, not about a finding: no memory learns from it.
+    await deps.setup?.dismiss(subject);
+    return setupView(subject, deps);
+  }
   const found = await cardIdOf(input.cardId, subject, deps);
   if (!found.ok) return found;
   const { cardId } = found;
@@ -112,6 +135,14 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
     case "accept":
       return accept(subject, card, actor, deps, seenKey(input.seen));
     case "reject": {
+      // A fix's hand-off asks no approval: Dismiss is the member's own skip, on every surface.
+      if (card.status === "open" && !memberActions(card).includes("reject")) {
+        return {
+          ok: false,
+          error:
+            "A hand-off has nothing to reject. Dismiss it or defer it: it leaves only your list.",
+        };
+      }
       const feedback = typeof input.feedback === "string" ? input.feedback.trim() : "";
       if (feedback.length > MAX_FEEDBACK_LENGTH) {
         return { ok: false, error: `Feedback can have ${MAX_FEEDBACK_LENGTH} characters.` };
@@ -122,6 +153,7 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
         ...(feedback ? { feedback } : {}),
       });
       if (!rejected.ok) return refusal(rejected);
+      await deps.onRejected?.(rejected.card);
       await deps.learn?.({
         card: rejected.card,
         signal: "reject",
@@ -215,6 +247,18 @@ const SURFACE_WORDS: Record<CardSurface, string> = {
   mcp: "through MCP",
 };
 
+/** Whether a request names Ratel's own card, by its full or its short id. */
+function namesSetupCard(raw: unknown, deps: CardActionDeps): boolean {
+  if (!deps.setup || typeof raw !== "string") return false;
+  const id = raw.toLowerCase();
+  return id === deps.setup.id || id === cardShortId(deps.setup.id);
+}
+
+async function setupView(subject: AgentSubject, deps: CardActionDeps): Promise<CardResult> {
+  const card = await deps.setup?.read(subject);
+  return card ? { ok: true, card } : MISSING;
+}
+
 /**
  * The id of the card a request names: a full id as it is, or the one card of the project whose id
  * starts with a short id (`prompt.ts`), among the cards the member sees. A short id that two cards
@@ -305,13 +349,29 @@ async function accept(
       now: actor.at,
     });
   }
-  await deps.postToThread(
-    finished,
-    applied.ok
-      ? `${subject.name} accepted this card. ${action.operationId} ran as the Project Agent.`
-      : `${subject.name} accepted this card, but ${action.operationId} failed: ${applied.message} Ask me to propose a fix and try again.`,
-  );
+  await deps.postToThread(finished, threadLine(subject.name, action, applied));
   return cardView(subject, card.id, deps);
+}
+
+/** What the card's thread says after an accept: who, what ran, and how it went. */
+function threadLine(
+  name: string,
+  action: NonNullable<Card["action"]>,
+  applied: ApplyResult,
+): string {
+  if (isFixPublish(action)) {
+    const published = applied.ok ? publishedOf(applied.data) : null;
+    return applied.ok
+      ? `${name} approved and published this prompt edit${published ? ` as ${published.promptName} v${published.version}` : ""}. Restore brings the old version back.`
+      : `${name} tried to approve & publish this prompt edit, but it failed: ${applied.message} Nothing was published; the request is still open on the fix's panel.`;
+  }
+  return applied.ok
+    ? isFixHandoff(action)
+      ? `${name} handed the fix off to their coding agent. Ratel applies nothing: the fix is Handed off until it is marked shipped.`
+      : `${name} accepted this card. ${action.operationId} ran as the Project Agent.`
+    : isFixHandoff(action)
+      ? `${name} tried to hand the fix off to their coding agent, but it failed: ${applied.message}`
+      : `${name} accepted this card, but ${action.operationId} failed: ${applied.message} Ask me to propose a fix and try again.`;
 }
 
 async function cardView(

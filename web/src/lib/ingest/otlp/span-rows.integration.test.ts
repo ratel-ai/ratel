@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { findStoredOtelSpans, insertOtelSpans } from "@/lib/ingest/otlp/queries";
+import { clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { getTraceFacets, type TraceQueriesDb } from "@/lib/synthesis/traces/queries";
@@ -31,6 +32,7 @@ const SPAN: DecodedSpan = {
 };
 
 async function facets() {
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -48,6 +50,7 @@ test("the environment facet returns the resource's deployment.environment.name",
 });
 
 test("an insert says how many new rows each trace got, and a lookup finds the stored ones", async () => {
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -70,7 +73,7 @@ test("an insert says how many new rows each trace got, and a lookup finds the st
   const id = otelSpanRowId(PROJECT_ID, SPAN);
   const stored = await findStoredOtelSpans(
     PROJECT_ID,
-    [{ id }, { id: otelSpanRowId(PROJECT_ID, { ...SPAN, spanId: "0".repeat(15) + "1" }) }],
+    [{ id }, { id: otelSpanRowId(PROJECT_ID, { ...SPAN, spanId: `${"0".repeat(15)}1` }) }],
     db,
   );
   assert.deepEqual([...stored], [id]);

@@ -24,13 +24,19 @@ import { GEN_AI } from "./constants";
 import { deriveSpanDimensions, NO_SPAN_DIMENSIONS, type SpanDimensionsById } from "./dimensions";
 import { groupSpans } from "./group";
 import { normalizeAiSdkSpans } from "./normalize-ai-sdk";
+import { codexSpans } from "./normalize-codex";
 import { toRows } from "./reconstruct";
 import { normalizeSemconvAliases } from "./semconv/aliases";
 import { rejoinStoredModelCalls } from "./semconv/gen-ai-log-join";
 import type { GenAiLogStore } from "./semconv/gen-ai-log-store";
-import { attachGenAiLogEvents, distinctSpanKeys } from "./semconv/gen-ai-logs";
+import {
+  attachGenAiLogEvents,
+  distinctSpanKeys,
+  type TimeWindow,
+  windowAround,
+} from "./semconv/gen-ai-logs";
 import { type OtelSpanRow, otelSpanRowId, toOtelSpanRows } from "./span-rows";
-import type { DecodedSpan } from "./types";
+import type { AttrMap, DecodedSpan } from "./types";
 
 /** Optional monthly-event counter; the entitlements port owns the real one. */
 type IncrementEventUsage = (organizationId: string, n: number) => Promise<void>;
@@ -144,6 +150,15 @@ export interface PersistSpansDeps extends TraceAnalysisDeps {
    * read before the standard ones. Absent, or when it throws (no mapping known), the standard keys only.
    */
   attributeMappings?: (projectId: string) => Promise<AttributeMappings>;
+  /**
+   * The prompt version of each model call, inferred from its system text (`lib/ingest/prompt-match`,
+   * ADR-0030), as attributes by span id. Absent, or when it throws, none: the spans are stored as
+   * they are.
+   */
+  promptMatch?: (
+    projectId: string,
+    spans: readonly DecodedSpan[],
+  ) => Promise<ReadonlyMap<string, AttrMap>>;
 }
 
 /**
@@ -281,6 +296,13 @@ async function storeDecodedSpans(
     });
     deps.captureFailure(err);
   }
+  // Codex CLI's model calls and tool calls, from its `codex.*` span events (#793). Fail open too.
+  try {
+    spans = [...spans, ...codexSpans(spans)];
+  } catch (err) {
+    logError("codex normalization failed", err, { project_id: projectId });
+    deps.captureFailure(err);
+  }
 
   // Trace meters before anything is stored: a trace's first batch decides it for every later one.
   // A dropped trace stores nothing; an ingested-only one stores its spans and calls but writes no
@@ -335,11 +357,18 @@ async function storeDecodedSpans(
     skipAnalysis.size === 0 ? spans : spans.filter((span) => !skipAnalysis.has(span.traceId));
 
   // Logs before spans: content sent as `gen_ai` log records that are already
-  // stored joins its span as span events. Fail open: the call stays without them.
+  // stored joins its span as span events. Fail open: the call is stored without them, and
+  // `rejoinLateGenAiLogs` reads the logs again at the end of the batch. Null: no count is known.
   let genAiLogsRead: number | null = null;
+  // Both reads cover the days of the batch's spans only.
+  const genAiLogWindow = windowAround(spans.flatMap((span) => [span.startUnixMs, span.endUnixMs]));
   if (deps.genAiLogs) {
     try {
-      const logs = await deps.genAiLogs.findLogs(projectId, distinctSpanKeys(spans));
+      const logs = await deps.genAiLogs.findLogs(
+        projectId,
+        distinctSpanKeys(spans),
+        genAiLogWindow,
+      );
       genAiLogsRead = logs.length;
       attachGenAiLogEvents(spans, logs);
     } catch (err) {
@@ -358,6 +387,10 @@ async function storeDecodedSpans(
 
   // The project's own session id keys, the same for the redaction and for every row builder below.
   const sessionKeys = await mappedSessionKeys(projectId, deps);
+
+  // The prompt version of each model call, from its system text, before the redaction masks the
+  // text: only the version is stored. Fail open.
+  const promptMatches = await matchedPrompts(spans, projectId, deps);
 
   // Personal data out, before any row is built: every key is there now (the canonical ones and
   // the vendor ones they were copied from, and the content that arrived as log records). Fail
@@ -482,6 +515,7 @@ async function storeDecodedSpans(
       dimensions,
       properties,
       sessionKeys,
+      promptMatches,
     });
     if (spanRows.length > 0) {
       if (spanConflict === "update") {
@@ -512,7 +546,13 @@ async function storeDecodedSpans(
 
   const rejoined = await rejoinLateGenAiLogs(
     spans,
-    genAiLogsRead,
+    {
+      logsRead: genAiLogsRead,
+      window: genAiLogWindow,
+      // A call stored before (a redelivery, or a resend) keeps its stored payload: the insert
+      // does not change it, so the logs this batch read must restate it.
+      callsStoredBefore: accepted < rows.length,
+    },
     projectId,
     organization,
     deps,
@@ -599,27 +639,52 @@ async function spanProperties(
   }
 }
 
+/** The batch's inferred prompt versions. Fails open: a failure stores the spans without them. */
+async function matchedPrompts(
+  spans: DecodedSpan[],
+  projectId: string,
+  deps: PersistSpansDeps,
+): Promise<ReadonlyMap<string, AttrMap> | undefined> {
+  if (!deps.promptMatch) return undefined;
+  try {
+    return await deps.promptMatch(projectId, spans);
+  } catch (err) {
+    deps.logError("prompt match failed", err, { project_id: projectId });
+    deps.captureFailure(err);
+    return undefined;
+  }
+}
+
 /**
  * A log export stored while this batch was stored: its restate read no
  * `otel_spans` yet, and this batch read no logs. Both sides store first and
  * read after, so at least one of them sees the other: here, more log records
  * than the first read means the export missed the call, so restate it.
- * Fails open, like the first read: false when it failed.
+ *
+ * Every stored call of the logs is restated when the first read failed (`logsRead` null:
+ * the calls were stored without the logs), and when the first read found logs but some calls
+ * were stored before (the insert kept their payload). A failed read or restate returns false: a
+ * redelivered batch then fails and is sent again; a live request stays stored (fail open).
  */
 async function rejoinLateGenAiLogs(
   spans: DecodedSpan[],
-  logsRead: number | null,
+  {
+    logsRead,
+    window,
+    callsStoredBefore,
+  }: { logsRead: number | null; window: TimeWindow | undefined; callsStoredBefore: boolean },
   projectId: string,
   organization: Organization | null,
   deps: PersistSpansDeps,
   receivedAt: Date | undefined,
 ): Promise<boolean> {
   const { findLogs, findSpans, restateCalls } = deps.genAiLogs ?? {};
-  if (logsRead === null || !findLogs || !findSpans || !restateCalls) return true;
+  if (!findLogs || !findSpans || !restateCalls) return true;
+  const restateAll = logsRead === null || (logsRead > 0 && callsStoredBefore);
   try {
-    const logs = await findLogs(projectId, distinctSpanKeys(spans));
-    if (logs.length <= logsRead) return true;
-    await rejoinStoredModelCalls(projectId, organization, distinctSpanKeys(logs), {
+    const logs = await findLogs(projectId, distinctSpanKeys(spans), window);
+    if (logs.length === 0 || (!restateAll && logs.length <= (logsRead ?? 0))) return true;
+    await rejoinStoredModelCalls(projectId, organization, logs, {
       store: { findLogs, findSpans, restateCalls },
       ...(deps.modelPricing ? { modelPricing: deps.modelPricing } : {}),
       captureFailure: deps.captureFailure,

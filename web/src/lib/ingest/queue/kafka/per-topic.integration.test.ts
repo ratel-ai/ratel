@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import confluent from "@confluentinc/kafka-javascript";
 import { envelope } from "@/lib/ingest/queue/port/test-support/conformance";
-import { createKafkaClient } from "./client";
+import { committedOffsets, testKafkaClients } from "../test-support";
 import { createKafkaQueue } from "./kafka-queue";
 import { createPerTopicKafkaQueue } from "./per-topic";
 
@@ -13,7 +14,7 @@ if (!brokers) {
   test("kafka per topic", { skip: "TEST_KAFKA_BROKERS is not set" }, () => undefined);
 } else {
   const setup = async () => {
-    const kafka = await createKafkaClient({ brokers, security: "plaintext" });
+    const { client, kafka } = await testKafkaClients(brokers);
     const admin = kafka.admin();
     await admin.connect();
     const run = randomUUID().slice(0, 8);
@@ -22,18 +23,14 @@ if (!brokers) {
       topics: [a, b, `${a}.dead`, `${b}.dead`].map((topic) => ({ topic, numPartitions: 1 })),
     });
     const publishTo = (topic: string) =>
-      createKafkaQueue(kafka, {
+      createKafkaQueue(client, {
         topic,
         topics: async () => [],
         groupId: "-",
         deadLetterTopic: "-",
       });
-    const committed = async (topic: string) =>
-      Number(
-        (await admin.fetchOffsets({ groupId: `ratel-ingest.${topic}`, topics: [topic] }))[0]
-          .partitions[0].offset,
-      );
-    return { kafka, admin, a, b, publishTo, committed };
+    const committed = (topic: string) => committedOffsets(admin, `ratel-ingest.${topic}`, topic);
+    return { client, kafka, admin, a, b, publishTo, committed };
   };
 
   test("a topic goes on at the offset its group committed, and one that leaves stops after the message in hand", async () => {
@@ -42,16 +39,15 @@ if (!brokers) {
     const sent = [envelope(randomUUID()), envelope(randomUUID()), envelope(randomUUID())];
     for (const message of sent) await toA.publish(message);
     // The other reader of the group (the relay) has delivered the first two.
-    await t.admin.setOffsets({
-      groupId: `ratel-ingest.${t.a}`,
-      topic: t.a,
-      partitions: [{ partition: 0, offset: "2" }],
-    });
+    const relay = t.kafka.consumer({ kafkaJS: { groupId: `ratel-ingest.${t.a}` } });
+    await relay.connect();
+    await relay.commitOffsets([{ topic: t.a, partition: 0, offset: "2" }]);
+    await relay.disconnect();
 
     let topics: string[] = [];
     const seen: string[] = [];
     let hold: Promise<void> | undefined;
-    const queue = createPerTopicKafkaQueue(t.kafka, {
+    const queue = createPerTopicKafkaQueue(t.client, {
       topics: async () => topics,
       groupId: "ratel-ingest.{topic}",
       deadLetterTopic: "{topic}.dead",
@@ -92,7 +88,8 @@ if (!brokers) {
     await until(async () => (await t.committed(t.a)) === 4);
     await until(
       async () =>
-        (await t.admin.describeGroups([`ratel-ingest.${t.a}`])).groups[0].state !== "Stable",
+        (await t.admin.describeGroups([`ratel-ingest.${t.a}`])).groups[0].state !==
+        confluent.ConsumerGroupStates.STABLE,
     );
     assert.equal(seen.includes(after.id), false, "nothing after the message in hand");
     const late = envelope(randomUUID());
@@ -109,7 +106,7 @@ if (!brokers) {
   test("a message that cannot pass goes to its topic's own dead-letter topic", async () => {
     const t = await setup();
     const toA = t.publishTo(t.a);
-    const queue = createPerTopicKafkaQueue(t.kafka, {
+    const queue = createPerTopicKafkaQueue(t.client, {
       topics: async () => [t.a],
       groupId: "ratel-ingest.{topic}",
       deadLetterTopic: "{topic}.dead",
@@ -127,7 +124,7 @@ if (!brokers) {
     const toA = t.publishTo(t.a);
     let fails = false;
     const seen: string[] = [];
-    const queue = createPerTopicKafkaQueue(t.kafka, {
+    const queue = createPerTopicKafkaQueue(t.client, {
       topics: async () => {
         if (fails) throw new Error("db down");
         return [t.a];

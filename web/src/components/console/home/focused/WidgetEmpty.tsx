@@ -16,7 +16,6 @@ import type { OverviewWindow } from "@/lib/views/home/overview-model";
 
 /** What decides how a person gets data into an empty widget. */
 export interface EmptyWindow {
-  root: string;
   window: OverviewWindow;
   tracesSeen: TracesSeen | null;
 }
@@ -87,11 +86,9 @@ export function WidgetEmpty({
   );
 }
 
-/** Where the traces are outside the window, a longer window; else how to send them. */
-export function TracesAction({ root, window, tracesSeen }: EmptyWindow) {
-  return tracesSeen === "before" && window === 7 ? (
-    <EmptyAction href={`${root}?range=30d`}>Show 30 days</EmptyAction>
-  ) : (
+/** How to send traces: the page has no longer window to offer. */
+export function TracesAction() {
+  return (
     <Link
       href={TRACES_DOCS}
       target="_blank"

@@ -25,6 +25,7 @@ import {
   type RunChanges,
   type Variant,
 } from "./domain/experiment";
+import { isMcpTarget } from "./domain/target";
 import {
   type ExperimentDeps,
   missingSecrets,
@@ -67,6 +68,8 @@ export type EvalRunChanges = {
   /** Replaces the matrix of the eval. `{}`: no matrix. */
   matrix?: ParamMatrix;
   trials?: number;
+  /** The prompt version id of each prompt name that the trials read, for this run only. */
+  prompts?: Record<string, string>;
 };
 
 const LATEST_OF = 100;
@@ -92,9 +95,11 @@ export async function startEvalRun(
   );
   if (!definition) return refused("not_found", `There is no eval named "${wanted}".`);
   const version = currentVersion(definition);
-  const runtime = await findRuntime(projectId, version, changes, deps);
+  const runtime = await findRuntime(subject, version, changes, deps);
   if (!runtime.ok) return runtime;
-  const unset = await missingSecrets(projectId, runtime.version, deps);
+  const unset = isMcpTarget(version.target)
+    ? null
+    : await missingSecrets(projectId, runtime.version, deps);
   if (unset) return unset;
   // The scorers of one run follow the rules of the scorers of an eval: unique ids, few judges.
   const asked = changes.scorers ? evalScorersSchema.safeParse(changes.scorers) : null;
@@ -117,9 +122,20 @@ export async function startEvalRun(
       ? version.datasetId
       : await findDatasetId(projectId, changes.dataset, deps);
   if (datasetId === null) return refused("not_found", `There is no dataset "${changes.dataset}".`);
-  const rows = await datasetRows(projectId, datasetId, { startedBy, mayCopyContent }, deps);
+  // An eval of an MCP server has a stricter rule for the text of traces than the other evals.
+  const traces =
+    !isMcpTarget(version.target) || (await deps.mcpServers?.mayUseTraces(projectId)) === true;
+  const rows = await datasetRows(
+    projectId,
+    datasetId,
+    { startedBy, mayCopyContent: mayCopyContent && traces },
+    deps,
+  );
   if (!rows.ok) return rows;
   const added = changes.rows ?? [];
+  if (!traces && (await fromTraces(projectId, rows.rows, added, deps))) {
+    return refused("no_content_access", NO_TRACE_CONSENT);
+  }
   const trials = changes.trials ?? version.trials;
   const count = (rows.rows.length + added.length) * Math.max(1, variants.variants.length) * trials;
   if (rows.rows.length + added.length === 0) {
@@ -146,8 +162,9 @@ export async function startEvalRun(
       datasetId,
       variants: variants.variants,
       changes: changesOf(changes, datasetId),
+      target: version.target,
       sandboxVersionId: runtime.version.id,
-      sandboxName: runtime.version.name,
+      sandboxName: isMcpTarget(version.target) ? null : runtime.version.name,
       name: name ?? null,
       labelFilter: null,
       gitCommit: runtime.version.git?.commit ?? "",
@@ -210,8 +227,9 @@ export async function startEachEvalRun(
   }
   const runs: EachRunPart[] = [];
   for (const definition of chosen.evals) {
-    const own = currentVersion(definition).sandboxName;
-    const other = version !== null && own !== null && own !== version.name;
+    const { target, sandboxName: own } = currentVersion(definition);
+    const server = isMcpTarget(target);
+    const other = version !== null && (server || (own !== null && own !== version.name));
     const result = await startEvalRun(
       subject,
       {
@@ -225,7 +243,7 @@ export async function startEachEvalRun(
     );
     const part = { eval: definition.name, evalId: definition.id };
     const note = other
-      ? `The version ${version.id} is of the sandbox ${version.name}. This eval runs on ${own}, so it took its own runtime.`
+      ? `The version ${version.id} is of the sandbox ${version.name}. This eval runs on ${server ? "an MCP server" : own}, so it took its own runtime.`
       : null;
     runs.push(
       result.ok
@@ -243,8 +261,9 @@ function chooseEach(
 ): { ok: true; evals: EvalDefinition[] } | Refusal {
   if (names === undefined) {
     const ofSandbox = (one: EvalDefinition) => {
-      const own = currentVersion(one).sandboxName;
-      return sandbox === undefined || own === null || own === sandbox;
+      const { target, sandboxName: own } = currentVersion(one);
+      if (sandbox === undefined) return true;
+      return !isMcpTarget(target) && (own === null || own === sandbox);
     };
     return { ok: true, evals: all.filter(ofSandbox) };
   }
@@ -267,11 +286,18 @@ function withoutVersion(changes: StartEachEvalRun["changes"] & object) {
  * else the newest ready version of the sandbox of the eval.
  */
 async function findRuntime(
-  projectId: string,
+  subject: UsageSubject,
   version: EvalVersion,
   { sandboxVersion: asked, sandbox }: Pick<EvalRunChanges, "sandboxVersion" | "sandbox">,
-  { sandboxes }: ExperimentDeps,
+  { sandboxes, mcpServers }: ExperimentDeps,
 ): Promise<{ ok: true; version: SandboxVersionSummary } | Refusal> {
+  const { projectId } = subject;
+  if (isMcpTarget(version.target)) {
+    return (
+      (await mcpServers?.runtime(subject, version.target, asked)) ??
+      refused("not_ready", "Evals of MCP servers are not available here.")
+    );
+  }
   const wanted = asked ?? version.sandboxVersionId ?? "latest";
   const sandboxName = version.sandboxName ?? sandbox ?? null;
   if (wanted === "latest") {
@@ -348,6 +374,20 @@ async function datasetRows(
   };
 }
 
+const NO_TRACE_CONSENT =
+  "A row of the dataset is a copy of a trace. An eval of an MCP server uses the text of traces only when a person turned on content reading in the settings of the project. Turn it on, or write the rows by hand.";
+
+async function fromTraces(
+  projectId: string,
+  rows: readonly EvalCase[],
+  added: readonly NewRow[],
+  { mcpServers }: ExperimentDeps,
+): Promise<boolean> {
+  if (added.some((row) => row.kind === "trace" && row.turnId !== null)) return true;
+  const ids = rows.flatMap(({ versions }) => versions.map(({ id }) => id));
+  return ids.length > 0 && (await mcpServers?.hasTraceRows(projectId, ids)) !== false;
+}
+
 /** A dataset of the project by its id, else by its name. */
 async function findDatasetId(
   projectId: string,
@@ -368,6 +408,7 @@ function changesOf(changes: EvalRunChanges, datasetId: string): RunChanges {
     ...(changes.params === undefined ? {} : { params: changes.params }),
     ...(changes.matrix === undefined ? {} : { matrix: changes.matrix }),
     ...(changes.trials === undefined ? {} : { trials: changes.trials }),
+    ...(changes.prompts === undefined ? {} : { prompts: changes.prompts }),
   };
 }
 

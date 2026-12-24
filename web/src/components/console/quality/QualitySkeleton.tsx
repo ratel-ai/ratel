@@ -1,6 +1,6 @@
 import { PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import { QUALITY_SOURCES, qualityTabLabel, visibleTabs } from "@/lib/views/quality/model";
 import { HeadlinePlaceholder } from "./QualityFrame";
 import { QualityTabsSkeleton } from "./QualityTabsSkeleton";
@@ -18,7 +18,7 @@ export function QualitySkeleton() {
       <span className="sr-only">Loading quality…</span>
       <PageHeader
         title="Quality"
-        crumbs={improvementsCrumbs()}
+        crumbs={catalogCrumbs()}
         description={<HeadlinePlaceholder />}
         actions={
           <>

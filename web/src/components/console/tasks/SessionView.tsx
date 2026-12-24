@@ -102,7 +102,7 @@ export function SessionTimeline({
     >
       <div data-task-session={sessionId}>
         {turns.length === 0 ? (
-          <div className="rounded-lg border border-line dot-grid-backdrop">
+          <div className="rounded-lg border border-line bg-raised dot-grid-backdrop">
             <EmptyState
               emblem
               title="No closed turns"

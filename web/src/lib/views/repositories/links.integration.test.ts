@@ -33,7 +33,7 @@ const deps = (): LinkDeps => ({
   app,
   installations: (projectId) => store.projectInstallations(projectId, db),
   links: (projectId) => store.listRepositoryLinks(projectId, db),
-  link: (input) => store.linkRepository(input, db),
+  link: (input) => store.linkGrantedRepository(input, db),
   unlink: (projectId, repositoryId) => store.unlinkRepository(projectId, repositoryId, db),
 });
 
@@ -49,19 +49,19 @@ before(async () => {
   `);
 });
 beforeEach(async () => {
-  await client.exec("delete from project_repositories; delete from project_github_installations");
-  for (const projectId of [SUPPORT, BILLING]) {
-    await store.grantInstallation(
-      {
-        projectId,
-        installationId: 77,
-        account: "acme",
-        repositoryIds: [4242, 5151],
-        grantedBy: "user_ana",
-      },
-      db,
-    );
-  }
+  await client.exec(
+    "delete from project_repositories; delete from organization_github_installations",
+  );
+  await store.grantOrganizationInstallation(
+    {
+      organizationId: ORG,
+      installationId: 77,
+      account: "acme",
+      repositoryIds: [4242, 5151],
+      grantedBy: "user_ana",
+    },
+    db,
+  );
 });
 after(async () => {
   await client.close();
@@ -93,9 +93,9 @@ test("a project links 2 repositories, listed with their installation and default
   ]);
 
   // Each installation has the type of its account. One that GitHub refuses is not reachable.
-  const grant = { projectId: SUPPORT, account: "a", repositoryIds: [], grantedBy: "user_ana" };
+  const grant = { organizationId: ORG, account: "a", repositoryIds: [], grantedBy: "user_ana" };
   for (const installationId of [91, 92, 93])
-    await store.grantInstallation({ ...grant, installationId }, db);
+    await store.grantOrganizationInstallation({ ...grant, installationId }, db);
   const { installations } = await listProjectRepositories(SUPPORT, deps());
   assert.deepEqual(
     installations.map((one) => [one.installationId, one.accountType, one.reachable]).sort(),
@@ -115,11 +115,12 @@ test("one repository is linked to 2 projects", async () => {
   assert.deepEqual(links.map((l) => l.projectId).sort(), [SUPPORT, BILLING].sort());
 });
 
-test("a repository of the installation that the person who granted it cannot reach is not available", async () => {
-  // An org-wide installation: the person who set it up reaches only acme/support-agent.
-  await store.grantInstallation(
+test("a repository of the installation that no member who connected it reaches is not available", async () => {
+  // An org-wide installation: the person who connected it reaches only acme/support-agent.
+  await client.exec("delete from organization_github_installations");
+  await store.grantOrganizationInstallation(
     {
-      projectId: SUPPORT,
+      organizationId: ORG,
       installationId: 77,
       account: "acme",
       repositoryIds: [4242],
@@ -135,7 +136,7 @@ test("a repository of the installation that the person who granted it cannot rea
   );
 });
 
-test("a repository of an installation the project was not granted cannot be linked", async () => {
+test("a repository of an installation the organization did not connect cannot be linked", async () => {
   assert.deepEqual(await link(SUPPORT, 6262), { ok: false, reason: "not_available" });
   assert.deepEqual(await link(SUPPORT, 999), { ok: false, reason: "not_available" });
   assert.equal((await store.listRepositoryLinks(SUPPORT, db)).length, 0);
@@ -194,7 +195,7 @@ test("an installation_repositories webhook that removes a repository removes its
   assert.equal((await store.listRepositoryLinks(SUPPORT, db)).length, 1);
 });
 
-test("an installation webhook that deletes the installation removes its links and grants", async () => {
+test("an installation webhook that deletes the installation removes its links and its connection", async () => {
   await link(SUPPORT, 4242);
   await link(SUPPORT, 5151);
 
@@ -209,7 +210,7 @@ test("an installation webhook that deletes the installation removes its links an
   assert.deepEqual(await store.projectInstallations(SUPPORT, db), []);
 });
 
-test("a deleted installation with no links and no repository list still loses its grants", async () => {
+test("a deleted installation with no links and no repository list still leaves the organization", async () => {
   const result = await deliver("installation", { action: "deleted", installation: { id: 77 } });
   assert.equal(result.status, 202);
   assert.deepEqual(await store.projectInstallations(SUPPORT, db), []);

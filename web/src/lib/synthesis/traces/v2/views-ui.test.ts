@@ -68,7 +68,16 @@ function runsProps(overrides: Partial<RunsViewProps> = {}): RunsViewProps {
   return {
     projectId: PROJECT,
     now: NOW,
-    timeWindow: { preset: "7d", from: "2026-10-09", to: "2026-10-15", today: "2026-10-15" },
+    timeWindow: {
+      preset: "7d",
+      from: "2026-10-09",
+      to: "2026-10-15",
+      today: "2026-10-15",
+      since: "2026-10-09T00:00:00.000Z",
+      until: "2026-10-16T00:00:00.000Z",
+      fromText: "2026-10-09 00:00:00",
+      toText: "2026-10-16 00:00:00",
+    },
     rows: [
       run(TRACE_A, {
         status: "failed",
@@ -139,7 +148,7 @@ test("the Runs page is one frame: a single h1, its tabs, one filter row, the num
     "a number's hint sits under it",
   );
   assert.match(html, /<caption class="sr-only">Turns<\/caption>/);
-  assert.match(html, /aria-label="Time window: Last 7 days"/);
+  assert.match(html, /aria-label="Time range: Last 7 days, UTC"/);
   assert.doesNotMatch(html, /uppercase/, "no tracked eyebrows");
   assert.doesNotMatch(html, /text-\[(?:9|10|11)px\]/, "nothing under 12px");
   assert.doesNotMatch(html, /\u2014/, "no em dashes");
@@ -147,12 +156,30 @@ test("the Runs page is one frame: a single h1, its tabs, one filter row, the num
 
 test("a one-day window on today reads as Today; other custom windows show their days and a way back", () => {
   const today = renderRuns("?range=custom&from=2026-10-15&to=2026-10-15", {
-    timeWindow: { preset: "custom", from: "2026-10-15", to: "2026-10-15", today: "2026-10-15" },
+    timeWindow: {
+      preset: "custom",
+      from: "2026-10-15",
+      to: "2026-10-15",
+      today: "2026-10-15",
+      since: "2026-10-15T00:00:00.000Z",
+      until: "2026-10-16T00:00:00.000Z",
+      fromText: "2026-10-15 00:00:00",
+      toText: "2026-10-16 00:00:00",
+    },
   });
-  assert.match(today, /aria-label="Time window: Today \(UTC\)"/);
+  assert.match(today, /aria-label="Time range: Today, UTC"/);
   assert.doesNotMatch(today, />Reset range</, "today is a window, not a zoom");
   const oneDay = renderRuns("?range=custom&from=2026-10-15&to=2026-10-15", {
-    timeWindow: { preset: "custom", from: "2026-10-15", to: "2026-10-15", today: "2026-10-15" },
+    timeWindow: {
+      preset: "custom",
+      from: "2026-10-15",
+      to: "2026-10-15",
+      today: "2026-10-15",
+      since: "2026-10-15T00:00:00.000Z",
+      until: "2026-10-16T00:00:00.000Z",
+      fromText: "2026-10-15 00:00:00",
+      toText: "2026-10-16 00:00:00",
+    },
     volume: buildVolumeModel({
       from: "2026-10-15",
       to: "2026-10-15",
@@ -170,19 +197,28 @@ test("a one-day window on today reads as Today; other custom windows show their 
     "a wider window zooms on a bar",
   );
   const zoomed = renderRuns("?range=custom&from=2026-10-09&to=2026-10-11", {
-    timeWindow: { preset: "custom", from: "2026-10-09", to: "2026-10-11", today: "2026-10-15" },
+    timeWindow: {
+      preset: "custom",
+      from: "2026-10-09",
+      to: "2026-10-11",
+      today: "2026-10-15",
+      since: "2026-10-09T00:00:00.000Z",
+      until: "2026-10-12T00:00:00.000Z",
+      fromText: "2026-10-09 00:00:00",
+      toText: "2026-10-12 00:00:00",
+    },
   });
-  assert.match(zoomed, /aria-label="Time window: Oct 9 to Oct 11"/);
+  assert.match(zoomed, /aria-label="Time range: Oct 9 to Oct 11, UTC"/);
   assert.match(zoomed, />Reset range</);
 });
 
-test("rows read as status words, the ask or the run's name, and up to three tools", () => {
+test("rows read as status words, the ask or the run's name, and one tool in mono (RTL-25)", () => {
   const html = renderRuns();
   assert.match(html, /Failed/);
   assert.match(html, /Completed/);
   assert.match(html, /Where is order 1234\?/);
-  assert.match(html, /lookup_order/);
-  assert.match(html, />\+1</, "the fourth tool is counted, not shown");
+  assert.match(html, /class="min-w-0 truncate font-mono text-xs text-fg-muted">lookup_order</);
+  assert.match(html, />\+3</, "the other tools are counted, not shown");
   assert.doesNotMatch(html, />notify</);
   assert.match(html, /aria-label="Pick support-agent to compare"/);
   assert.match(
@@ -475,7 +511,8 @@ test("Details shows raw names; Ranking appears only with records; a long run say
   assert.match(ranking, /Variant candidate/);
   assert.match(ranking, /\(comparison\)/, "a shadow arm reads as the comparison variant");
   assert.match(ranking, /Same first pick/);
-  assert.doesNotMatch(ranking, /\bshadow\b/i);
+  // The role must stay out of labels. CSS classes can contain box-shadow.
+  assert.doesNotMatch(ranking.replace(/ class="[^"]*"/g, ""), /\bshadow\b/i);
   const cut = renderTrace({ truncated: true });
   assert.match(cut, /role="note"[^>]*>(?:(?!<\/div>).)*longer than 5,000 spans/);
 });

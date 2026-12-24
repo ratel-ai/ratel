@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NO_FACTS, templateCards } from "@/lib/views/dashboards/templates/data";
 import type { TemplateCard } from "@/lib/views/dashboards/templates/types";
-import { dashboardChoices, ownDashboardName } from "./dashboard-choices";
+import { dashboardChoices, dashboardTitleFrom, ownDashboardName } from "./dashboard-choices";
 
 const card = (over: Partial<TemplateCard>): TemplateCard => ({
   id: "t",
@@ -34,15 +34,34 @@ test("the step proposes the templates page's templates, the ones the data fills 
   );
 });
 
-test("a project with no data still gets every template, each saying what it lacks", () => {
+test("the step shows at most three templates under the describe field, the filled ones first", () => {
   const empty = dashboardChoices(templateCards(NO_FACTS));
-  const all = templateCards(NO_FACTS).filter((card) => !card.property);
-  assert.equal(empty.length, all.length);
-  assert.ok(empty.length > 4, "the whole catalog, not a short pick");
+  assert.equal(empty.length, 3, "a short pick, not the whole catalog");
   assert.ok(
     empty.some((choice) => choice.missing.length > 0),
     "with no data, a template says why",
   );
+  const many = dashboardChoices([
+    card({ id: "a", has: false, missing: ["No traces yet"] }),
+    card({ id: "b" }),
+    card({ id: "c" }),
+    card({ id: "d" }),
+  ]);
+  assert.deepEqual(
+    many.map((choice) => choice.id),
+    ["b", "c", "d"],
+  );
+});
+
+test("a dashboard described in words gets a short title from them", () => {
+  assert.equal(dashboardTitleFrom("  cost and errors by model  "), "Cost and errors by model");
+  assert.equal(dashboardTitleFrom("errors\nand more"), "Errors");
+  const long = dashboardTitleFrom(
+    "show me cost per model and the slowest tools and the error rate per environment each day",
+  );
+  assert.ok(long.length <= 60, long);
+  assert.ok(!long.endsWith(" "), long);
+  assert.equal(dashboardTitleFrom("   "), "");
 });
 
 test("each choice has its name and what it shows", () => {

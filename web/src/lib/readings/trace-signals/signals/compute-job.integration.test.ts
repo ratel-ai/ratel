@@ -31,6 +31,7 @@ import {
 import { awaitedFixes } from "@/lib/readings/trace-signals/signals/data-fixes";
 import {
   count,
+  countClickHouse,
   type Db,
   jobDeps,
   PROJECT_ID,
@@ -553,10 +554,7 @@ test("fixture rows helper stays in step with the seeded ledger", async () => {
   const fixtures = [fresh().search(["a"]).invoke("a")];
   const { client, db } = await setupDb();
   await seedLedger(client, db, fixtures);
-  assert.equal(
-    await count(client, `select count(*) as n from trace_events`),
-    fixtureRows(fixtures).rows.length,
-  );
+  assert.equal(await countClickHouse("trace_events"), fixtureRows(fixtures).rows.length);
   assert.equal(
     await count(client, `select count(*) as n from trace_turns where status = 'closed'`),
     1,
@@ -783,4 +781,18 @@ test("each reading stores its Health score, and the page reads it with the chang
     (await listOpenSignals(PROJECT_ID, db)).length,
     "every open issue counts, before the plan cuts the list",
   );
+
+  // A reading whose window holds no turns stores no score: with nothing read, nothing costs
+  // points, and a near-100 in the history would read as a jump the agent never made.
+  const quiet = await computeProjectTraceSignals(
+    PROJECT_ID,
+    { trigger: "scheduled" },
+    jobDeps(db, new Date(NOW.getTime() + 365 * 24 * 60 * 60_000), [], { storeHealthScore }),
+  );
+  assert.equal(quiet.outcome, "completed");
+  assert.equal(quiet.turnsScanned, 0);
+  const empty = await latestSignalRun(PROJECT_ID, db);
+  assert.ok(empty);
+  assert.equal(empty.id, quiet.runId);
+  assert.equal((empty.summary as { healthScore?: unknown }).healthScore, undefined);
 });

@@ -34,32 +34,18 @@ export const CORE_FLAGS = [
   // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
   // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
   "unifiedRunStatus",
-  // Owner: rstagi (RP-1800). Agent health figures read the window they show: issues recomputed on
-  // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
-  // failures. Remove once on for every organization.
-  "healthFixedWindow",
-  // Owner: marcelloghiozzi. The onboarding flow: its steps read from the project's data, the
-  // onboarding MCP operations, and an empty organization landing on /onboarding instead of the
-  // sample project. Remove once on for every organization.
-  "onboardingFlow",
   // Owner: marcelloghiozzi. `ratel connect`: a coding agent gets a project's ingest key into `.env`
   // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
   // once on for every organization.
   "agentConnect",
-  // Owner: berca (RTL-2168, ADR-0025 stage 4). RQL runs on ClickHouse for the tables of
-  // `synthesis/rql/domain/engine.ts`; alert runs stay on Postgres. Needs a ClickHouse URL and the RQL
-  // password. Remove with the Postgres side of RQL (stage 6).
-  "rqlClickhouse",
-  // Owner: berca (RTL-2168). A sample of RQL runs also runs on the other engine and logs a
-  // difference in rows; the answer never changes. Remove with `rqlClickhouse`.
-  "rqlClickhouseShadow",
-  // Owner: rstagi (RTL-17, RTL-18, ADR-0025 stage 5). The Overview map (agents and MCP servers),
-  // the Agents page and `list_agents` read ClickHouse. Needs a ClickHouse URL and migrated
-  // telemetry tables. Remove with the Postgres side of the telemetry reads (stage 6).
-  "agentsClickhouse",
-  // Owner: rstagi (RTL-17). A sample of these reads also runs on the other store and logs
-  // a difference; the answer never changes. Remove with `agentsClickhouse`.
-  "agentsClickhouseShadow",
+  // Owner: rstagi (RTL-2302). Improvements ask a person to act through one card per fix: a fix
+  // that is ready or blocked opens one request, linked to the fix and to its card. Remove once it
+  // is on for every organization.
+  "fixRequests",
+  // Owner: rstagi (RTL-2428). The project agent investigates each alert that fires: the event
+  // triage run is tied to the incident, its finding is stored on the incident and posted in the
+  // Slack thread of the alert message. Remove once it is on for every organization.
+  "alertInvestigation",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

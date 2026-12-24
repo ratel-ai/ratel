@@ -2,7 +2,7 @@ import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
 import { codeAgents } from "../code-agents/schema";
-import { projectGithubInstallations, projectRepositories } from "../schema";
+import { projectRepositories } from "../schema";
 import type { ImageSource } from "../source-build/image-source";
 import type { CodeAgentForSetup, SandboxPath, SetupLink, SetupWorkflow } from "./service";
 
@@ -10,7 +10,7 @@ type Db = Pick<ReturnType<typeof getDb>, "select" | "insert" | "update">;
 
 /**
  * The setup's view of a linked repository: its installation, default branch, CI key id, and
- * whether the project's push grant of the installation still holds it.
+ * whether the organization's grant of the installation holds it with push access.
  */
 export async function setupLink(
   projectId: string,
@@ -27,12 +27,13 @@ export async function setupLink(
       configPath: projectRepositories.configPath,
       ciApiKeyId: projectRepositories.ciApiKeyId,
       setupWorkflows: projectRepositories.setupWorkflows,
+      // Spelled out: in a one-table select, Drizzle leaves the table off each column.
       granted: sql<boolean>`exists (
-        select 1 from ${projectGithubInstallations}
-        where ${projectGithubInstallations.projectId} = ${projectRepositories.projectId}
-          and ${projectGithubInstallations.installationId} = ${projectRepositories.installationId}
-          and ${projectGithubInstallations.pushAccess}
-          and ${projectRepositories.repositoryId} = any(${projectGithubInstallations.repositoryIds})
+        select 1 from organization_github_installations g
+        join projects p on p.organization_id = g.organization_id
+        where p.id = project_repositories.project_id
+          and g.installation_id = project_repositories.installation_id
+          and project_repositories.repository_id = any(g.push_repository_ids)
       )`,
     })
     .from(projectRepositories)

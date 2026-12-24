@@ -62,6 +62,15 @@ export function isInside(path: string, folder: string): boolean {
   return folder === "" || path.startsWith(`${folder}/`);
 }
 
+/** How many leading folders two paths share: `a/b/x.ts` and `a/b/c/y.ts` share 2. */
+export function sharedFolders(a: string, b: string): number {
+  const left = a.split("/").slice(0, -1);
+  const right = b.split("/").slice(0, -1);
+  let shared = 0;
+  while (shared < left.length && shared < right.length && left[shared] === right[shared]) shared++;
+  return shared;
+}
+
 /** Whether a path is under a folder of dependencies or build output. */
 export function isIgnored(path: string): boolean {
   return path.split("/").some((part) => IGNORED_DIRS.has(part));
@@ -108,6 +117,20 @@ const TEST_DIR = /(^|\/)(tests?|__tests__|e2e|fixtures|examples?)\//;
 export function isSource(path: string, language: Language): boolean {
   if (!SOURCE_EXTENSIONS[language].test(path)) return false;
   return !TEST_FILE.test(basename(path)) && !TEST_DIR.test(path);
+}
+
+/**
+ * Test data, mocks, seeds and stories: they copy the strings of the real code, so the search of
+ * the agent keys never reads them (`fixtures.ts`, `user.fixture.ts`, `__mocks__/`, `seed/`).
+ */
+const FIXTURE_DIR =
+  /(^|\/)(__fixtures__|__mocks__|fixtures?|mocks?|seeds?|stories|storybook|testdata|testing|test-support|test-utils)\//;
+const FIXTURE_FILE =
+  /(^|[._-])(fixtures?|mocks?|seeds?|stories|setup|test-support|test-utils|fake)(\.[\w-]+)?\.[cm]?[jt]sx?$|^(conftest|fixtures?|mocks?|seeds?|fake)\.py$/;
+
+/** Whether a path is test data, a mock, a seed or a story: no agent key is searched in it. */
+export function isFixturePath(path: string): boolean {
+  return FIXTURE_DIR.test(path) || FIXTURE_FILE.test(basename(path));
 }
 
 /** Lock files: long, and they say nothing the manifest does not. */

@@ -21,12 +21,7 @@ import type { ProblemsPageRequest } from "@/lib/views/health/session-issues/page
 import { buildProblemsPage } from "@/lib/views/health/session-issues/page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "@/lib/views/health/session-issues/paths";
 import { chainFolding } from "@/lib/views/health/workflows-view";
-import {
-  type HealthOperationDeps,
-  healthOperations,
-  loadHealthIssueRows,
-  rowAbout,
-} from "./health";
+import { type HealthOperationDeps, healthOperations, rowAbout } from "./health";
 import { shownOpenSignals } from "./loop/read";
 
 /**
@@ -355,6 +350,51 @@ test("get_agent_health's Health score and per-issue points go to the view only",
     bare.rows.length > 0 && bare.rows.every((item) => item.points === null),
     "the rows still go, worth no points",
   );
+});
+
+test("get_agent_health's view has no score and no rows while the page shows no reading", async () => {
+  // A reading of an earlier window still holds a score and open issues; the page shows its state.
+  const signals = [signal(1, { kind: "error_loop", severity: 0.5 })];
+  const score = healthScoreView(
+    signals.map((item) => ({ id: item.id, kind: item.kind, severity: item.severity, turns: 0 })),
+    0,
+    [{ version: 2, value: 78 }],
+  );
+  type View = {
+    score: unknown;
+    points: Record<string, number>;
+    rows: unknown[];
+    line: string;
+    early: boolean;
+  };
+  const viewOf = async (over: Partial<HealthOperationDeps>) =>
+    ((await harness(over).run("get_agent_health", {}, true)) as DispatchSuccess)
+      .view as unknown as View;
+
+  const outside = await viewOf({
+    loadHealthModel: async () => ({ ...model(signals), turns: 0, score }),
+    loadPageState: async () => ({
+      kind: "outside_window",
+      turns: 56,
+      imported: false,
+      firstDay: "2026-11-25",
+      lastDay: "2026-11-25",
+      suggestion: { days: 30, plan: "growth" },
+    }),
+  });
+  assert.equal(outside.score, null);
+  assert.deepEqual(outside.points, {});
+  assert.deepEqual(outside.rows, []);
+  assert.equal(outside.early, false);
+  assert.match(outside.line, /^No runs in the last 7\sdays\. Your 56 turns/);
+
+  // Without a decided state, the page's own fallback: no turns is nothing yet.
+  const undecided = await viewOf({
+    loadHealthModel: async () => ({ ...model(signals), turns: 0, score }),
+    loadPageState: async () => null,
+  });
+  assert.equal(undecided.score, null);
+  assert.deepEqual(undecided.rows, []);
 });
 
 test("get_agent_health's view carries the page's rows: one per kind, worth what fixing all of it wins back", async () => {
@@ -883,61 +923,6 @@ test("a row says what it is about: a count, its tools and how many more, or its 
   assert.equal(rowAbout({ tools: tools([]), scope: null }), null);
 });
 
-test("the page's Issues rows load on their own for another tool's view: default window, the plan's cut, Agent health on", async () => {
-  const signals = [
-    signal(1, { kind: "latency_outlier", severity: 0.3 }),
-    signal(2, { kind: "latency_outlier", severity: 0.2 }),
-    signal(3, { kind: "error_loop", severity: 0.5 }),
-  ];
-  const score = healthScoreView(
-    signals.map((item) => ({ id: item.id, kind: item.kind, severity: item.severity, turns: 150 })),
-    400,
-    [],
-  );
-  const loaded = { ...model(signals), score };
-  const windows: number[] = [];
-  const on = {
-    getOrganization: async () => proOrg,
-    agentHealthEnabled: async () => true,
-    loadHealthModel: async (_projectId: string, windowDays: number) => {
-      windows.push(windowDays);
-      return loaded;
-    },
-  } as unknown as Pick<
-    HealthOperationDeps,
-    "getOrganization" | "agentHealthEnabled" | "loadHealthModel"
-  >;
-
-  const read = await loadHealthIssueRows(PROJECT, on);
-  assert.equal(read!.kind, "health_issue_rows");
-  assert.deepEqual(windows, [7], "the page's default window");
-  // The same rows get_agent_health sends its own view.
-  const { run } = harness({ loadHealthModel: async () => loaded });
-  const card = ((await run("get_agent_health", {}, true)) as DispatchSuccess).view as unknown as {
-    rows: unknown[];
-    line: string;
-  };
-  assert.deepEqual(read!.rows, card.rows);
-  assert.equal(read!.line, card.line);
-  assert.equal(read!.rows.length, 2, "one row per kind");
-
-  assert.equal(
-    await loadHealthIssueRows(PROJECT, { ...on, agentHealthEnabled: async () => false }),
-    null,
-    "Agent health off",
-  );
-  assert.equal(
-    await loadHealthIssueRows(PROJECT, { ...on, getOrganization: async () => null }),
-    null,
-    "no organization",
-  );
-  assert.equal(
-    await loadHealthIssueRows(PROJECT, { ...on, loadHealthModel: async () => null }),
-    null,
-    "the model could not be read",
-  );
-});
-
 /** The Session issues page over the demo's reading, as the page's own read builds it. */
 function sessionIssuesPage(request: ProblemsPageRequest) {
   const anchor = Date.UTC(2026, 10, 9, 12);
@@ -1037,14 +1022,14 @@ test("Session issues off for the organization refuses as forbidden and reads not
   assert.equal(read, 0);
 });
 
-// RP-1800 (`healthFixedWindow`): the figures name the window they read.
+// RP-1800: the figures name the window they read.
 const BASIS = {
   window: { since: "2026-10-29T00:00:00.000Z", until: "2026-11-05T00:00:00.000Z" },
   turnsScanned: 155,
   computedAt: "2026-11-05T00:00:00.000Z",
 };
 
-test("get_agent_health with healthFixedWindow: the window, turnsScanned and computedAt with each figure", async () => {
+test("get_agent_health: the window, turnsScanned and computedAt with each figure", async () => {
   const loaded = { ...model([signal(1), signal(2)]), figureBasis: BASIS };
   const { run } = harness({ loadHealthModel: async () => loaded });
   const out = data<{
@@ -1063,7 +1048,6 @@ test("get_agent_health with healthFixedWindow: the window, turnsScanned and comp
 test("get_agent_health passes since and until to the reading, never wider than the plan", async () => {
   const ranges: unknown[] = [];
   const { run } = harness({
-    fixedWindowOn: async () => true,
     loadHealthModel: async (_p, _d, _l, _profile, range) => {
       ranges.push(range);
       return model([]);
@@ -1080,25 +1064,7 @@ test("get_agent_health passes since and until to the reading, never wider than t
   ]);
 });
 
-test("get_agent_health with healthFixedWindow off: since and until are ignored, as before", async () => {
-  const ranges: unknown[] = [];
-  const { run } = harness({
-    fixedWindowOn: async () => false,
-    loadHealthModel: async (_p, _d, _l, _profile, range) => {
-      ranges.push(range);
-      return model([]);
-    },
-  });
-  data(
-    await run("get_agent_health", {
-      since: "2026-10-27T00:00:00.000Z",
-      until: "2026-10-20T00:00:00.000Z",
-    }),
-  );
-  assert.deepEqual(ranges, [undefined]);
-});
-
-test("get_agent_health with healthFixedWindow off: no window, no basis, as before", async () => {
+test("get_agent_health of a model with no basis: no window, no basis", async () => {
   const { run } = harness();
   const out = data<Record<string, unknown> & { issues: object[]; tiles: object[] }>(
     await run("get_agent_health", {}),
@@ -1191,11 +1157,11 @@ async function goldenRun(over: Partial<HealthOperationDeps> = {}) {
   return JSON.parse(JSON.stringify(await run("get_agent_health", {})));
 }
 
-test("get_agent_health with healthFixedWindow off: the output from before RP-1800, plus the import issue (RP-1802)", async () => {
+test("get_agent_health of a model with no basis: the output from before RP-1800, plus the import issue (RP-1802)", async () => {
   const golden = JSON.parse(
-    readFileSync(new URL("../__fixtures__/agent-health-flag-off.json", import.meta.url), "utf8"),
+    readFileSync(new URL("../__fixtures__/agent-health-no-basis.json", import.meta.url), "utf8"),
   );
-  for (const out of [await goldenRun(), await goldenRun({ fixedWindowOn: async () => false })]) {
+  for (const out of [await goldenRun()]) {
     const { importIssues, ...rest } = out.data;
     assert.equal(importIssues.length, 1);
     const claim: string = importIssues[0].claim;

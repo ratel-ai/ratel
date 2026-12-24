@@ -103,7 +103,7 @@ export function TraceTimeline({
     <div
       // On a phone the box is shorter and hands the scroll on to the page at
       // its ends, so a swipe never gets stuck inside it.
-      className="max-h-[60dvh] min-w-0 overflow-auto rounded-lg border border-line md:max-h-[calc(100dvh-16rem)] md:overscroll-contain"
+      className="max-h-[60dvh] min-w-0 overflow-auto rounded-lg border border-line bg-raised md:max-h-[calc(100dvh-16rem)] md:overscroll-contain"
       data-timeline
     >
       <div className="min-w-[44rem]">

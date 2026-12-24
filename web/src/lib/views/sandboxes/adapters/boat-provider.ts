@@ -5,6 +5,7 @@ import { snapshotPrefix, snapshotVersionId } from "../domain/snapshot-name";
 import {
   type ExecRequest,
   type ExecResult,
+  markVmCreated,
   ProviderAtCapacity,
   ProviderRateLimited,
   ProviderRefused,
@@ -53,6 +54,22 @@ const STOPPED = new Set(["archiving", "archived", "error"]);
 const AT_CAPACITY = new Set(["limit_reached", "member_limit_reached"]);
 /** A 403 of the plan, not of the key: e.g. `trial_saved_snapshots_not_allowed`, `machine_class_plan_required`. */
 const PLAN_REFUSAL = /^trial_|_plan_required$/;
+/**
+ * What a scoped API key lacks, by the code of its 403, in words that name no service. The `evals`
+ * preset holds each action that Ratel calls. The `ci` preset lacks `network.write`, which a VM with
+ * an allow-list network needs.
+ */
+const KEY_REFUSALS: ReadonlyMap<string, string> = new Map([
+  [
+    "api_key_action_forbidden",
+    "the sandbox API key lacks an action (api_key_action_forbidden). The key needs the evals preset (sandbox.create, snapshot.read, network.write).",
+  ],
+  [
+    "api_key_sandbox_forbidden",
+    "the sandbox API key cannot reach this machine or snapshot (api_key_sandbox_forbidden). Use a key that is not limited to some sandboxes or environments.",
+  ],
+  ["api_key_expired", "the sandbox API key expired (api_key_expired)."],
+]);
 /** A command sent while the VM still starts. Sending it again is safe. */
 const NOT_READY_YET = new Set(["boat_starting", "sandbox_starting"]);
 const DEPLOYMENT_LABEL = "ratel-deployment";
@@ -112,7 +129,7 @@ export function createBoatProvider(options: BoatProviderOptions): SandboxProvide
           // The TTL of the VM still ends it.
           logger.warn({ vm_ref: vmRef, error_type: errorType(failure) }, "vm not deleted");
         });
-        throw error;
+        throw markVmCreated(error);
       }
     },
 
@@ -492,24 +509,27 @@ function errorOf(response: Response, body: unknown): Error {
     );
   }
   if (status >= 500) return new ProviderUnavailable(`The sandbox service failed (${detail}).`);
-  if (status === 401)
-    return new ProviderRefused(`The sandbox service refused the API key (${detail}).`, status);
+  const safe = safeCode(code) ? code : undefined;
+  if (status === 401) {
+    const message = `The sandbox service refused the API key (${detail}).`;
+    return new ProviderRefused(message, status, undefined, safe);
+  }
   if (status === 402) {
-    return new ProviderRefused(`The sandbox service account needs billing (${detail}).`, status);
+    const message = `The sandbox service account needs billing (${detail}).`;
+    return new ProviderRefused(message, status, undefined, safe);
   }
   if (status === 403 && PLAN_REFUSAL.test(code)) {
-    return new ProviderRefused(
-      `The plan of the sandbox service account does not allow this call (${detail}).`,
-      status,
-    );
+    const message = `The plan of the sandbox service account does not allow this call (${detail}).`;
+    return new ProviderRefused(message, status, undefined, safe);
   }
   if (status === 403) {
-    return new ProviderRefused(
-      `The sandbox service refused a permission of the API key (${detail}).`,
-      status,
-    );
+    const message = `The sandbox service refused a permission of the API key (${detail}).`;
+    const why = KEY_REFUSALS.get(code);
+    const reason = why ? `The sandbox service refused the request: ${why}` : undefined;
+    return new ProviderRefused(message, status, reason, safe);
   }
-  return new ProviderRefused(`The sandbox service refused the call (${detail}).`, status);
+  const message = `The sandbox service refused the call (${detail}).`;
+  return new ProviderRefused(message, status, undefined, safe);
 }
 
 function retryAfterOf(response: Response, body: unknown): number | null {

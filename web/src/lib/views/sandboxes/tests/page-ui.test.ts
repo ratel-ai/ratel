@@ -26,6 +26,7 @@ const version = (over: Partial<VersionRow> = {}): VersionRow => ({
   reason: null,
   commit: COMMIT,
   dirty: false,
+  origin: null,
   createdAt: NOW,
   buildLog: "> install command 1 (npm install)\n",
   smoke: null,
@@ -321,7 +322,6 @@ test("Versions is one row a version: commit, state, configuration, age, and why 
   for (const words of [
     "Commit Status Configuration Pushed",
     COMMIT.slice(0, 7),
-    "newest",
     "Ready",
     "Failed",
     "install command 1 failed.",
@@ -391,6 +391,7 @@ test("a lane names the params that differ from the defaults of its version", () 
           lane: 1,
           showLane: true,
           ready: [version()],
+          older: new Set<string>(),
           version: version(),
           params,
           errors: {},
@@ -402,8 +403,8 @@ test("a lane names the params that differ from the defaults of its version", () 
       ),
     );
   const defaults = { model: "small", temperature: "0.2", strict: true, persona: "" };
-  assert.match(lane(defaults), /^\s*B b1c2d3e newest\s*$/);
-  assert.match(lane({ ...defaults, model: "large" }), /B b1c2d3e newest model=large/);
+  assert.match(lane(defaults), /^\s*B b1c2d3e\s*$/);
+  assert.match(lane({ ...defaults, model: "large" }), /B b1c2d3e model=large/);
   assert.doesNotMatch(lane({ ...defaults, model: "large" }), /temperature=/);
 });
 
@@ -525,10 +526,46 @@ test("the rail shows Sandboxes with the flag on only, at the list address", asyn
   const ofOn = items.map((item) => item.id);
   assert.ok(!ofOff.includes("sandboxes"));
   assert.deepEqual(
-    ofOn.filter((id) => id !== "sandboxes"),
+    ofOn.filter((id) => id !== "sandboxes" && id !== "evals"),
     ofOff,
+  );
+  assert.deepEqual(
+    nav(true)
+      .find((i) => i.id === "evals")
+      ?.children?.map((i) => i.id),
+    ["sandboxes"],
   );
   const entry = items.find((item) => item.id === "sandboxes");
   assert.equal(entry?.label, "Sandboxes");
   assert.equal(entry?.href, "/project/p1/sandboxes");
+});
+
+test("Versions names a branch once, on its newest push: an older push is named by its commit", () => {
+  const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
+  const older = `bbbbbbb${COMMIT.slice(7)}`;
+  const versions = [
+    version({ origin }),
+    version({ id: "77777777-7777-4777-8777-777777777777", commit: older, origin }),
+  ];
+  const page = html({ versions }, "versions");
+  const text = visibleText(page);
+  assert.equal(text.split("fix/refunds").length - 1, 1, "the branch shows once");
+  assert.ok(text.includes("bbbbbbb"), "the older push shows its commit");
+  assert.ok(!/\bnewest\b/.test(text), "no newest tag");
+  assert.ok(page.includes("bbbbbbb · version 77777777"), "its tooltip keeps the origin");
+});
+
+test("a version is named by its branch and pull request number, then its commit, in the Playground and Versions", () => {
+  const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
+  const versions = [version({ origin }), version({ id: "77777777-7777-4777-8777-777777777777" })];
+  for (const section of ["playground", "versions"] as const) {
+    const text = visibleText(html({ versions }, section));
+    assert.ok(text.includes("fix/refunds"), `${section}: names the branch`);
+    assert.ok(text.includes("#123"), `${section}: names the pull request`);
+    assert.ok(
+      !text.includes("Fix refunds"),
+      `${section}: keeps the pull request title in the tooltip`,
+    );
+    assert.ok(text.includes(COMMIT.slice(0, 7)), `${section}: keeps the commit`);
+  }
 });

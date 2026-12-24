@@ -1,17 +1,25 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
-import { createPgRqlExecutor, type RqlPool } from "../adapters/pg-executor";
+import {
+  seedSpans,
+  seedTraceEvents,
+  seedTraceSummaries,
+} from "@/lib/platform/clickhouse/seed/test-support";
 import { compileRql, describeRqlSchema } from "../compile";
 import { createRqlGate, runRql } from "../run";
-import { pglitePool } from "./test-support";
+import {
+  clickHouseTime,
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "./clickhouse-support";
 
 /**
- * RP-1811 on Postgres (PGlite, every migration): the per-run columns of rql.traces, the trace,
- * cache and stop columns of rql.events, and rql.tool_calls for a project that sends only SDK
+ * RP-1811 on ClickHouse: the per-run columns of rql.traces, the trace, cache and stop columns of
+ * rql.events, and rql.tool_calls for a project that sends only SDK
  * events.
  *
- * Project OTEL has one trace t1: an llm_call span with its model call in public.events (cache
+ * Project OTEL has one trace t1: an llm_call span with its model call in model_calls (cache
  * writes 300, finish_reason length) and a tool span. Project SDK has no span: 3 calls of search
  * (one failed) and 1 of fetch, from the SDK.
  */
@@ -20,76 +28,101 @@ const NOW = new Date();
 const OTEL = randomUUID();
 const SDK = randomUUID();
 
-let pool: RqlPool & { end(): Promise<void> };
+let ch: RqlTestClickHouse;
 
 before(async () => {
-  pool = await pglitePool();
-  const client = await pool.connect();
-  const q = (text: string, values: unknown[]) => client.query({ text, values });
-  const at = new Date(NOW.getTime() - 3_600_000).toISOString();
-  try {
-    for (const project of [OTEL, SDK]) {
-      await q("insert into projects (id, organization_id, name, slug) values ($1, $2, $3, $3)", [
-        project,
-        randomUUID(),
-        `p-${project.slice(0, 8)}`,
-      ]);
-    }
-    await q(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-         input_tokens, output_tokens, cost_usd, models, tools, spans_max_received_at, tool_calls,
-         llm_calls, first_input_tokens, idle_ms, max_gap_ms, finish_reason)
-       values ($1, 't1', $2, 900, false, 1200, 80, 0.01, '{m}', '{search,fetch}', now(), 2, 1,
-         1200, 150, 100, 'length')`,
-      [OTEL, at],
-    );
-    const span = (spanId: string, spanClass: string) =>
-      q(
-        `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class,
-           started_at, ended_at, duration_ms, status_code, attributes)
-         values (gen_random_uuid(), $1, 't1', $2, $2, 1, $3, $4, $4, 10, 1, '{}')`,
-        [OTEL, spanId, spanClass, at],
-      );
-    await span("llm", "llm_call");
-    await span("tool", "tool");
-    // The model call that ingest stored for the llm span, and one of another trace.
-    for (const [trace, spanId, writes] of [
-      ["t1", "llm", 300],
-      ["t2", "llm", 999],
-    ] as const) {
-      await q(
-        `insert into events (project_id, received_at, occurred_at, provider, model, finish_reason,
-           input_tokens, output_tokens, cache_write_tokens, trace_id, span_id)
-         values ($1, $2, $2, 'p', 'm', 'length', 1200, 80, $3, $4, $5)`,
-        [OTEL, at, writes, trace, spanId],
-      );
-    }
-    for (const [tool, type] of [
-      ["search", "invoke_end"],
-      ["search", "invoke_end"],
-      ["search", "invoke_error"],
-      ["fetch", "invoke_end"],
-    ]) {
-      await q(
-        `insert into trace_events (id, project_id, type, occurred_at, ingest_source,
-           client_event_id, tool_id, took_ms, payload)
-         values (gen_random_uuid(), $1, $2, $3, 'runtime', gen_random_uuid()::text, $4, 40, '{}')`,
-        [SDK, type, at, tool],
-      );
-    }
+  const at = new Date(NOW.getTime() - 3_600_000);
+  await seedTraceSummaries([
+    {
+      projectId: OTEL,
+      traceId: "t1",
+      startedAt: at,
+      durationMs: 900,
+      hasError: false,
+      inputTokens: 1200,
+      outputTokens: 80,
+      costUsd: "0.01",
+      models: ["m"],
+      tools: ["search", "fetch"],
+      spansMaxReceivedAt: new Date(),
+      toolCalls: 2,
+      llmCalls: 1,
+      firstInputTokens: 1200,
+      idleMs: 150,
+      maxGapMs: 100,
+      finishReason: "length",
+    },
+  ]);
+  const span = (spanId: string, spanClass: string) => ({
+    id: randomUUID(),
+    projectId: OTEL,
+    traceId: "t1",
+    spanId,
+    name: spanId,
+    kind: 1,
+    spanClass,
+    startedAt: at,
+    endedAt: at,
+    durationMs: 10,
+    statusCode: 1,
+    attributes: {},
+  });
+  await seedSpans([span("llm", "llm_call"), span("tool", "tool")]);
+  ch = await createProcessRqlClickHouse();
+  // The model call that ingest stored for the llm span, and one of another trace.
+  await ch.insert(
+    "model_calls",
+    (
+      [
+        ["t1", "llm", 300],
+        ["t2", "llm", 999],
+      ] as const
+    ).map(([trace, spanId, writes]) => {
+      const id = randomUUID();
+      return {
+        project_id: OTEL,
+        dedupe_hash: id,
+        id,
+        trace_id: trace,
+        span_id: spanId,
+        occurred_at: clickHouseTime(at),
+        received_at: clickHouseTime(at),
+        provider: "p",
+        model: "m",
+        finish_reason: "length",
+        input_tokens: 1200,
+        output_tokens: 80,
+        cache_write_tokens: writes,
+        version: 1,
+        _key: id,
+      };
+    }),
+  );
+  const event = (type: string, tool: string | null, clientEventId: string = randomUUID()) => ({
+    id: randomUUID(),
+    projectId: SDK,
+    type,
+    occurredAt: at,
+    ingestSource: "runtime",
+    clientEventId,
+    toolId: tool,
+    payload: {},
+  });
+  await seedTraceEvents([
+    ...(
+      [
+        ["search", "invoke_end"],
+        ["search", "invoke_end"],
+        ["search", "invoke_error"],
+        ["fetch", "invoke_end"],
+      ] as const
+    ).map(([tool, type]) => ({ ...event(type, tool), tookMs: 40 })),
     // Not a tool call: a search event, and an invoke with no tool.
-    await q(
-      `insert into trace_events (id, project_id, type, occurred_at, ingest_source, client_event_id,
-         tool_id, payload)
-       values (gen_random_uuid(), $1, 'search', $2, 'runtime', 'x1', null, '{}'),
-              (gen_random_uuid(), $1, 'invoke_end', $2, 'runtime', 'x2', null, '{}')`,
-      [SDK, at],
-    );
-  } finally {
-    client.release();
-  }
+    event("search", null, "x1"),
+    event("invoke_end", null, "x2"),
+  ]);
 });
-after(() => pool.end());
+after(() => ch.drop());
 
 test("traces gives the per-run rollup columns", async () => {
   const result = await run(
@@ -144,7 +177,7 @@ async function run(project: string, query: string): Promise<{ rows: unknown[][] 
   const result = await runRql(
     compiled,
     { projectId: project },
-    { executor: createPgRqlExecutor(pool), gate: createRqlGate(), observe: async () => {} },
+    { executor: ch.executor, gate: createRqlGate(), observe: async () => {} },
   );
   assert.ok(result.ok, `${query}: ${JSON.stringify(result)}`);
   return result;

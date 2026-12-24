@@ -12,6 +12,7 @@ import {
   MAX_TAGS,
   type RepositoryRef,
   splitFullName,
+  TarballTooLargeError,
   type TreeEntry,
   type TreeEntryType,
 } from "./port";
@@ -21,7 +22,7 @@ export type OctokitGitHubAppOptions = {
   appId: string;
   /** PEM. Escaped `\n` are read as new lines. */
   privateKey: string;
-  /** The App's OAuth client, for `userInstallation`. Without it that call refuses. */
+  /** The App's OAuth client, for `userInstallations`. Without it that call refuses. */
   clientId?: string;
   clientSecret?: string;
   /** GitHub Enterprise: `https://<host>/api/v3`. */
@@ -100,10 +101,10 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
   return {
     installationToken,
 
-    userInstallation: (code, installationId) =>
-      call("user_installation", installationId, async () => {
+    userInstallations: (code) =>
+      call("user_installations", null, async () => {
         if (!options.clientId || !options.clientSecret) {
-          throw new GitHubAppError("user_installation", null);
+          throw new GitHubAppError("user_installations", null);
         }
         // The person's token lives only for this call: it is never stored.
         const user = await appAuth({ type: "oauth-user", code });
@@ -112,22 +113,32 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
           octokit.rest.apps.listInstallationsForAuthenticatedUser,
           { per_page: 100 },
         );
-        const installation = installations.find((candidate) => candidate.id === installationId);
-        if (!installation) return null;
-        const repositories = await octokit.paginate(
-          octokit.rest.apps.listInstallationReposForAuthenticatedUser,
-          { installation_id: installationId, per_page: 100 },
+        // One installation GitHub refuses (suspended, SAML SSO, a limit) never hides the others.
+        const settled = await Promise.allSettled(
+          installations.map(async (installation) => {
+            const repositories = await octokit.paginate(
+              octokit.rest.apps.listInstallationReposForAuthenticatedUser,
+              { installation_id: installation.id, per_page: 100 },
+            );
+            // GitHub also lists the repositories the person can only read: the App writes to a
+            // repository of the grant (its secret, the setup branch), so only push or admin counts.
+            const writable = repositories.filter(
+              (repository) => repository.permissions?.push || repository.permissions?.admin,
+            );
+            return {
+              id: installation.id,
+              account: accountLogin(installation.account),
+              repositoryIds: writable.map((repository) => repository.id),
+            };
+          }),
         );
-        // GitHub also lists the repositories the person can only read: the App writes to a
-        // repository of the grant (its secret, the setup branch), so only push or admin counts.
-        const writable = repositories.filter(
-          (repository) => repository.permissions?.push || repository.permissions?.admin,
+        const listed = settled.flatMap((result) =>
+          result.status === "fulfilled" ? [result.value] : [],
         );
-        return {
-          id: installation.id,
-          account: accountLogin(installation.account),
-          repositoryIds: writable.map((repository) => repository.id),
-        };
+        // Every one refused (a limit, a bad token): an error, never an empty list that looks true.
+        const refused = settled.find((result) => result.status === "rejected");
+        if (listed.length === 0 && refused) throw refused.reason;
+        return listed;
       }),
 
     listInstallationRepositories: (installationId) =>
@@ -221,10 +232,25 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
         }
       }),
 
-    downloadTarball: (repository, sha) =>
+    downloadTarball: (repository, sha, options = {}) =>
       onRepository("download_tarball", repository, async (octokit, owner, repo) => {
-        const { data } = await octokit.rest.repos.downloadTarballArchive({ owner, repo, ref: sha });
-        return new Uint8Array(data as ArrayBuffer);
+        const { maxBytes } = options;
+        if (maxBytes === undefined) {
+          const { data } = await octokit.rest.repos.downloadTarballArchive({
+            owner,
+            repo,
+            ref: sha,
+          });
+          return new Uint8Array(data as ArrayBuffer);
+        }
+        // The body as a stream, stopped past the limit: a large archive never fills the memory.
+        const { data } = await octokit.rest.repos.downloadTarballArchive({
+          owner,
+          repo,
+          ref: sha,
+          request: { parseSuccessResponseBody: false },
+        });
+        return readCapped(data as unknown as ReadableStream<Uint8Array>, maxBytes);
       }),
 
     compareCommits: (repository, base, head) =>
@@ -372,7 +398,8 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
  */
 async function call<T>(
   operation: string,
-  installationId: number,
+  /** Null for a call that runs as a person, not as one installation. */
+  installationId: number | null,
   work: () => Promise<T>,
 ): Promise<T> {
   return withFeatureSpan(
@@ -382,12 +409,12 @@ async function call<T>(
       try {
         return await work();
       } catch (error) {
-        throw error instanceof GitHubAppError
+        throw error instanceof GitHubAppError || error instanceof TarballTooLargeError
           ? error
           : new GitHubAppError(operation, statusOf(error));
       }
     },
-    { attributes: { "github.installation_id": installationId } },
+    installationId === null ? {} : { attributes: { "github.installation_id": installationId } },
   );
 }
 
@@ -424,4 +451,26 @@ function ownerType(owner: unknown): { ownerType?: AccountType } {
 function statusOf(error: unknown): number | null {
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" ? status : null;
+}
+
+/** A stream's bytes, or a {@link TarballTooLargeError} once they pass `maxBytes`. */
+export async function readCapped(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new TarballTooLargeError(maxBytes);
+    }
+    chunks.push(value);
+  }
+  // A Buffer is a Uint8Array: no second copy of the archive.
+  return Buffer.concat(chunks, total);
 }

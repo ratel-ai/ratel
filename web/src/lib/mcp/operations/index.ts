@@ -12,6 +12,7 @@ import { agentSlackOperations } from "@/lib/mcp/operations/agent-slack";
 import { agentsOperations } from "@/lib/mcp/operations/agents";
 import { calibrationOperations } from "@/lib/mcp/operations/calibration";
 import { catalogOperations } from "@/lib/mcp/operations/catalog";
+import { codeMcpServerOperations } from "@/lib/mcp/operations/code-mcp-servers";
 import { developerOperations } from "@/lib/mcp/operations/developer";
 import {
   adaptEditionOperations,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/mcp/operations/edition";
 import { evalDatasetsOperations } from "@/lib/mcp/operations/eval-datasets";
 import { evalsOperations } from "@/lib/mcp/operations/evals";
+import { evalsServerOperations } from "@/lib/mcp/operations/evals-servers";
 import { experimentOperations } from "@/lib/mcp/operations/experiments";
 import { healthOperations } from "@/lib/mcp/operations/health";
 import { improvementOperations } from "@/lib/mcp/operations/improvement";
@@ -31,8 +33,10 @@ import {
   loopEvalSetWriteOperations,
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
+import { mapShapesOperations } from "@/lib/mcp/operations/map-shapes";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { memberOperations } from "@/lib/mcp/operations/members";
+import { agentDraftOperations } from "@/lib/mcp/operations/monitoring/agent-drafts";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
@@ -62,7 +66,6 @@ import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { onboardingOperations } from "@/lib/mcp/operations/onboarding";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
-import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
@@ -75,6 +78,7 @@ import { runsOperations } from "@/lib/mcp/operations/runs";
 import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
+import { showOperations } from "@/lib/mcp/operations/show";
 import { toolCallOperations } from "@/lib/mcp/operations/tool-calls";
 import {
   toolCrafterOperations,
@@ -84,11 +88,18 @@ import { toolExplorerOperations } from "@/lib/mcp/operations/tool-explorer";
 import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
-import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
+import {
+  buildRegistry,
+  listedWithoutViews,
+  type McpOperation,
+  type Registry,
+} from "@/lib/mcp/registry";
 import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
 import { archiveOperations } from "./archive";
 import { issueFindingOperations } from "./issue-finding";
+import { fixRequestOperations } from "./loop/fix-requests";
+import { promptEditOperations } from "./loop/prompt-edits";
 
 const SANDBOX_BUILD_PREFIX = "sandbox_build_";
 
@@ -101,7 +112,7 @@ export interface AssembleOptions {
    */
   evals?: boolean;
   /**
-   * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
+   * List the ClickHouse tool (`get_clickhouse_sync_status`).
    * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
    */
   clickhouse?: boolean;
@@ -119,8 +130,8 @@ export interface AssembleOptions {
    * `projectAgentToolset`: only the Project Agent's own toolset may call them. Off, they do not exist.
    */
   sessionIssueAgent?: boolean;
-  /** List the onboarding tools (`onboardingFlow` of the caller). Off, they do not exist. */
-  onboarding?: boolean;
+  /** List `list_fix_requests` and `decide_fix_request` (`fixRequests` of the caller). Off, they do not exist. */
+  fixRequests?: boolean;
 }
 
 /** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -142,7 +153,8 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
-    ...(options.onboarding ? onboardingOperations() : []),
+    // A person's setup tools: the agents' own toolsets never had them.
+    ...(options.projectAgentToolset ? [] : [...onboardingOperations(), ...agentDraftOperations()]),
     ...overviewOperations(),
     ...catalogOperations(),
     ...agentConfigOperations(),
@@ -171,14 +183,19 @@ export function assembleOperations(
     ...developerOperations(),
     ...toolCallOperations(),
     ...joinsOperations(),
-    ...playgroundOperations(),
     ...shipOperations(),
     // The simulated sandbox builds (`sandbox_build_*`) make sandboxes, so they come with `evals`.
     ...repositoryOperations().filter(
       (operation) => options.evals || !operation.id.startsWith(SANDBOX_BUILD_PREFIX),
     ),
+    ...codeMcpServerOperations(),
     ...(options.evals
-      ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
+      ? [
+          ...sandboxOperations(),
+          ...evalsOperations(),
+          ...evalDatasetsOperations(),
+          ...evalsServerOperations(),
+        ]
       : []),
     ...(options.projectAgentToolset
       ? []
@@ -198,10 +215,13 @@ export function assembleOperations(
     ...scorerReadOperations(),
     ...alertReadOperations(),
     ...dashboardReadOperations(),
+    // A card of what the reads above answer, for a client that shows views.
+    ...showOperations(),
     ...rqlOperations(),
     ...askOperations(),
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
+    ...mapShapesOperations(),
     ...propertyReadOperations(),
     ...attributeMappingReadOperations(),
     ...writeOperations(),
@@ -209,6 +229,7 @@ export function assembleOperations(
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
     ...loopWriteOperations(),
+    ...(options.fixRequests ? [...fixRequestOperations(), ...promptEditOperations()] : []),
     ...loopTaskWriteOperations(),
     ...loopEvalSetWriteOperations(),
     ...scorerWriteOperations(),
@@ -225,12 +246,12 @@ export function assembleOperations(
 
 /**
  * How many tools an agent is offered with these switches: every operation but
- * the app-only ones (registered for MCP Apps views alone), plus `whoami`. With
- * no switches it is the flag-off count, which flag-off.test.ts pins to the
+ * the ones for MCP Apps views alone (a view's own reads, `show`), plus `whoami`.
+ * With no switches it is the flag-off count, which flag-off.test.ts pins to the
  * server's own tools/list.
  */
 export function agentToolCount(options: AssembleOptions = {}): number {
-  return assembleOperations(options).filter((operation) => !operation.appOnly).length + 1;
+  return assembleOperations(options).filter(listedWithoutViews).length + 1;
 }
 
 /** The switches that add tools to an agent's list, as the MCP route decides them. */
@@ -238,6 +259,7 @@ const TOOL_SWITCHES = {
   evals: "evals",
   sessionIssues: "sessionIssues",
   issueArchive: "sessionIssues",
+  fixRequests: "fixRequests",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

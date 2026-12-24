@@ -1,20 +1,18 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { isInvokeSpan } from "@/lib/ingest/otlp/agent-run-span";
 import { promptOf } from "@/lib/ingest/otlp/prompt-text";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
 import type { AttrMap } from "@/lib/ingest/otlp/types";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
-import { projectParam } from "@/lib/platform/db/project-param";
+import * as fromClickHouse from "./clickhouse/readers";
 import { listCapturedAsks } from "./payload-content";
 import type { TraceQueriesDb } from "./queries";
 import { toolNameFromSpanName } from "./v2/span-kind";
 
 /**
  * What the v2 Runs list shows for one page of runs beyond their summary rows,
- * in reads bounded by the `(project_id, trace_id)` index. The page runs each
+ * read from the ClickHouse spans by the page's trace ids. The page runs each
  * read under its own timeout, so a slow one costs the page only its own
- * column. The project is a `projectParam`: the page's keys pick the index, also
- * in a project that the planner's statistics do not know.
+ * column.
  */
 
 /** The ask, when the customer captures message content, and whether the run has ended. */
@@ -39,24 +37,12 @@ export interface RunAsk {
 export async function listRunTools(
   projectId: string,
   traceIds: readonly string[],
-  db: TraceQueriesDb = getDb(),
+  _db?: TraceQueriesDb,
 ): Promise<Map<string, string[]>> {
   const ids = [...new Set(traceIds)];
   if (ids.length === 0) return new Map();
 
-  const toolName = sql<string>`case when left(${otelSpans.name}, 13) = 'execute_tool ' then ${otelSpans.name} else coalesce(nullif(btrim(${otelSpans.attributes} ->> 'gen_ai.tool.name'), ''), ${otelSpans.name}) end`;
-  const rows = await db
-    .select({ traceId: otelSpans.traceId, tool: toolName })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectParam(projectId)),
-        inArray(otelSpans.traceId, ids),
-        eq(otelSpans.spanClass, "tool"),
-      ),
-    )
-    .groupBy(otelSpans.traceId, toolName)
-    .orderBy(otelSpans.traceId, sql`min(${otelSpans.startedAt})`, toolName);
+  const rows = await fromClickHouse.listRunToolRows(await telemetryReadClient(), projectId, ids);
 
   // Rows arrive per run in first-call order; the span-name cleanup can merge
   // two raw names into one tool, which keeps its first place.
@@ -94,59 +80,22 @@ export async function listRunAsks(
   const ids = [...new Set(traceIds)];
   if (ids.length === 0) return new Map();
 
-  const inRuns = and(
-    eq(otelSpans.projectId, projectParam(projectId)),
-    inArray(otelSpans.traceId, ids),
+  const { modelCalls, roots } = await fromClickHouse.listRunAskSpans(
+    await telemetryReadClient(),
+    projectId,
+    ids,
   );
-  const firstPerRun = (where: ReturnType<typeof and>) =>
-    db
-      .selectDistinctOn([otelSpans.traceId], { traceId: otelSpans.traceId, id: otelSpans.id })
-      .from(otelSpans)
-      .where(where)
-      .orderBy(otelSpans.traceId, otelSpans.startedAt, otelSpans.spanId);
-  const [modelCalls, roots] = await Promise.all([
-    firstPerRun(and(inRuns, eq(otelSpans.spanClass, "llm_call"))),
-    firstPerRun(and(inRuns, isNull(otelSpans.parentSpanId))),
-  ]);
+  const askOf = (attributes: Record<string, unknown> | undefined): string | null =>
+    attributes ? promptOf(attributes as AttrMap)?.trim() || null : null;
 
-  const picked = [...modelCalls, ...roots];
-  const attributeRows =
-    picked.length > 0
-      ? await db
-          .select({ id: otelSpans.id, attributes: otelSpans.attributes })
-          .from(otelSpans)
-          .where(
-            and(
-              eq(otelSpans.projectId, projectParam(projectId)),
-              inArray(
-                otelSpans.id,
-                picked.map((row) => row.id),
-              ),
-            ),
-          )
-      : [];
-  const attributesById = new Map(attributeRows.map((row) => [row.id, row.attributes]));
-  const askOf = (row: { id: string } | undefined): string | null => {
-    const attributes = row ? attributesById.get(row.id) : undefined;
-    return attributes ? promptOf(attributes as AttrMap)?.trim() || null : null;
-  };
-
-  const modelCallByRun = new Map(modelCalls.map((row) => [row.traceId, row]));
-  const rootByRun = new Map(roots.map((row) => [row.traceId, row]));
   // The first model call wins; the top-level span is the fallback. An
   // agent or workflow root's own ask (invoke_*) wins over both (RC-740).
-  const rootIsAgentRun = (id: string) => {
-    const row = rootByRun.get(id);
-    return isInvokeSpan(
-      row ? (attributesById.get(row.id) as Record<string, unknown> | undefined) : undefined,
-    );
-  };
   const fromSpans = new Map(
     ids.map((id) => [
       id,
-      rootIsAgentRun(id)
-        ? (askOf(rootByRun.get(id)) ?? askOf(modelCallByRun.get(id)))
-        : (askOf(modelCallByRun.get(id)) ?? askOf(rootByRun.get(id))),
+      isInvokeSpan(roots.get(id))
+        ? (askOf(roots.get(id)) ?? askOf(modelCalls.get(id)))
+        : (askOf(modelCalls.get(id)) ?? askOf(roots.get(id))),
     ]),
   );
   const withoutAsk = ids.filter((id) => fromSpans.get(id) === null);
@@ -157,7 +106,7 @@ export async function listRunAsks(
   return new Map(
     ids.map((id) => [
       id,
-      { prompt: fromSpans.get(id) ?? captured.get(id) ?? null, hasRoot: rootByRun.has(id) },
+      { prompt: fromSpans.get(id) ?? captured.get(id) ?? null, hasRoot: roots.has(id) },
     ]),
   );
 }

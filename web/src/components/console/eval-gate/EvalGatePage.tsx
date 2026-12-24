@@ -43,10 +43,7 @@ export function EvalGatePage({ model }: { model: EvalGatePageModel }) {
     <Page>
       <PageHeader
         title={title}
-        crumbs={fixesCrumbs(model.projectId).map((crumb) =>
-          // Fixes opens this fix in the list when it is still open.
-          crumb.label === "Fixes" && model.fix ? { ...crumb, href: model.fix.href } : crumb,
-        )}
+        crumbs={fixesCrumbs(model.projectId, model.fix?.href)}
         description={EVAL_GATE_DESCRIPTION}
         actions={
           model.set ? (
@@ -83,7 +80,7 @@ export function EvalGatePage({ model }: { model: EvalGatePageModel }) {
         )}
 
         {!model.set ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <EmptyState
               emblem
               title="Not simulated yet"
@@ -325,7 +322,7 @@ function ChangeSection({ model, root }: { model: EvalGatePageModel; root: string
 function HistorySection({ history }: { history: EvalRunSummary[] }) {
   return (
     <Section title="Earlier simulations">
-      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-raised">
         {history.map((run) => {
           const verdict = run.verdict ? VERDICT_WORDS[run.verdict] : null;
           return (

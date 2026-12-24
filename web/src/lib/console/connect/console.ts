@@ -105,7 +105,7 @@ export type DecideDeviceInput =
   | { userCode: string; decision: "deny" };
 
 export type DecideDeviceState =
-  | { ok: true; decision: "approved" | "denied"; projectName?: string }
+  | { ok: true; decision: "approved" | "denied"; projectId?: string; projectName?: string }
   | { ok: false; error: string };
 
 const NOT_WAITING =
@@ -143,6 +143,48 @@ export async function decideConnectDevice(
     now,
   );
   return approved
-    ? { ok: true, decision: "approved", projectName: scope.project.name }
+    ? {
+        ok: true,
+        decision: "approved",
+        projectId: scope.project.id,
+        projectName: scope.project.name,
+      }
     : { ok: false, error: NOT_WAITING };
+}
+
+export interface CreateAndApproveDeps extends ConnectConsoleDeps {
+  /** Whether `agentConnect` is on for the organization the project would go to. */
+  organizationEnabled(organizationId: string): Promise<boolean>;
+  /** The console's project creation (name rules, plan cap, refusals), with no key. */
+  createProject(input: {
+    name: string;
+    organizationId: string;
+  }): Promise<{ ok: true; id: string } | { ok: false; error: string }>;
+}
+
+/**
+ * /connect with no project for the device yet: a new project, and the device approved for it, in
+ * one consent. Nothing is made for a device that is not waiting. The MCP `create_project` makes
+ * the same project; the approval stays a person's (`parity.ts`).
+ */
+export async function createProjectAndApproveDevice(
+  input: { userCode: string; name: string; organizationId: string },
+  deps: CreateAndApproveDeps,
+): Promise<DecideDeviceState> {
+  if (await deps.actingAs()) return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
+  const userCode = parseUserCode(input?.userCode);
+  if (!userCode) return { ok: false, error: "That is not a device code. It looks like WDJB-MJHT." };
+  const organizationId = typeof input.organizationId === "string" ? input.organizationId : "";
+  if (!organizationId || !(await deps.organizationEnabled(organizationId))) {
+    return { ok: false, error: UNAVAILABLE };
+  }
+  if (!(await deps.findPendingDevice(userCode, deps.now()))) {
+    return { ok: false, error: NOT_WAITING };
+  }
+  const created = await deps.createProject({
+    name: typeof input.name === "string" ? input.name : "",
+    organizationId,
+  });
+  if (!created.ok) return created;
+  return decideConnectDevice({ userCode, decision: "approve", projectId: created.id }, deps);
 }

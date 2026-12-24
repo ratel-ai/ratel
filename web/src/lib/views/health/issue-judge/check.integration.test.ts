@@ -3,8 +3,8 @@ import { after, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { resolveConfig } from "@/config";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { fakeTextModel } from "@/lib/readings/models/fake";
 import { errorTemplate } from "@/lib/readings/trace-problems/fingerprint";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
@@ -15,6 +15,7 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
+import { chTestRows, seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
 import {
   CHECK_MIN_ANSWERED,
@@ -34,7 +35,6 @@ import { readIssueFinding, saveFinding } from "./store";
  */
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR_MS + HOUR);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
@@ -50,7 +50,7 @@ after(async () => {
 async function seeded(): Promise<{ client: PGlite; db: Db; issue: CheckIssue; findingId: string }> {
   const { client, db } = await setupDb();
   opened.push(client);
-  await insertProblemsDemo(client, PROJECT_ID, demo.events);
+  await seedProblemsDemo(PROJECT_ID, demo.events);
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "scheduled" },
@@ -180,7 +180,7 @@ test("the pass rule: 70% with the issue, at most a third of that without, 10 ans
 });
 
 test("a planted true cause passes and is stored as Supported with its counts", async () => {
-  const { client, db, issue, findingId } = await seeded();
+  const { db, issue, findingId } = await seeded();
   const { client: questions } = trueCause();
   const result = await checkFinding(
     PROJECT_ID,
@@ -204,9 +204,9 @@ test("a planted true cause passes and is stored as Supported with its counts", a
   const asked = [...(result.asked?.with ?? []), ...(result.asked?.without ?? [])];
   const judged = new Set(issue.readSessionIds);
   for (const sessionId of asked) assert.ok(!judged.has(sessionId), sessionId);
-  const { rows } = await client.query<{ session_id: string }>(
-    `select distinct session_id from trace_events where project_id = '${PROJECT_ID}' and tool_id = 'get_order' and session_id = any($1)`,
-    [asked],
+  const rows = await chTestRows<{ session_id: string }>(
+    ch`SELECT DISTINCT session_id FROM trace_events FINAL
+      WHERE project_id = ${PROJECT_ID} AND tool_id = 'get_order' AND session_id IN ${asked}`,
   );
   assert.equal(rows.length, asked.length);
 });
@@ -303,13 +303,17 @@ test("a second check of the same question on the same sessions answers from the 
 });
 
 test("without content the engine reads no message; a check the budget refuses asks nothing and stores nothing", async () => {
-  const { client, db, issue, findingId } = await seeded();
+  const { db, issue, findingId } = await seeded();
   const errors = (
-    await client.query<{ error: string }>(
-      `select distinct coalesce(error_message, payload->>'error') as error from trace_events
-        where project_id = '${PROJECT_ID}' and tool_id = 'get_order' and coalesce(error_message, payload->>'error') is not null`,
+    await chTestRows<{ error: string }>(
+      ch`SELECT DISTINCT error FROM (
+        SELECT coalesce(error_message, if(JSONType(payload, 'error') = 'String', JSONExtractString(payload, 'error'),
+          if(JSONHas(payload, 'error') AND JSONType(payload, 'error') != 'Null',
+            JSONExtractRaw(payload, 'error'), NULL))) AS error
+        FROM trace_events FINAL WHERE project_id = ${PROJECT_ID} AND tool_id = 'get_order'
+      ) WHERE error IS NOT NULL`,
     )
-  ).rows
+  )
     .map((row) => row.error)
     // A message with no id, number or quoted value in it is its own template, which may be shown.
     .filter((error) => errorTemplate(error) !== error);
@@ -400,12 +404,12 @@ test("through the job: with the flag off nothing is asked; on, a judged cause is
 test("with fewer than CHECK_MIN_ANSWERED sessions on a side, nothing is asked or reserved, and the cause stays a Hypothesis", async () => {
   const { client, db, issue, findingId } = await seeded();
   // Leave 3 sessions with the failure: the rest are recorded as read.
-  const failed = await client.query<{ session_id: string }>(
-    `select distinct session_id from trace_events
-      where project_id = $1 and tool_id = 'get_order' and type like '%error%'`,
-    [PROJECT_ID],
+  const failed = await chTestRows<{ session_id: string }>(
+    ch`SELECT DISTINCT session_id FROM trace_events FINAL
+      WHERE project_id = ${PROJECT_ID} AND tool_id = 'get_order' AND type LIKE '%error%'
+      ORDER BY session_id`,
   );
-  const ids = failed.rows.map((row) => row.session_id);
+  const ids = failed.map((row) => row.session_id);
   assert.ok(ids.length > 3);
   const few = engine((content) => (FAILED_LOOKUP.test(content) ? "yes" : "no"));
   const result = await checkFinding(

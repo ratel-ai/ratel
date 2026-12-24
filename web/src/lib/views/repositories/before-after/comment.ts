@@ -1,11 +1,13 @@
 import type { CaseStatus, CompareRefusal, Comparison } from "@/lib/views/evals/domain/compare";
+import { runHref } from "@/lib/views/evals/paths";
 import type { AgentChange } from "./agents";
 import { type Check, type CheckRun, short } from "./check";
 
 /**
  * The PR comment of a check, as Markdown: one per pull request, rewritten at each state (RTL-413).
  * It names the agents the change changes and what changed in each (RAT-2216), says what Ratel
- * does after the merge, and, only when the change has evals, their before/after. It holds agent,
+ * does once a release or deploy runs the code (a merge alone ships nothing), and, only when the
+ * change has evals, their before/after. It holds agent,
  * eval and case names, file paths, pass counts, the reasons of the selection and links to Ratel,
  * never the content of a row, a trace or a prompt: a pull request can be public. The port adds
  * the hidden marker that finds the comment again (`commentMarkerOf`).
@@ -31,9 +33,9 @@ export type CommentLinks = {
 type OverallVerdict = Comparison["verdict"];
 
 export function renderComment(check: Check, comparisons: Comparisons, links: CommentLinks): string {
-  const title = `### Ratel before/after · \`${short(check.headSha)}\``;
+  const title = `### Ratel · \`${short(check.headSha)}\``;
   const evals = hasEvals(check)
-    ? ["", "#### Evals before/after", "", ...body(check, comparisons, links)]
+    ? ["", "#### 🧪 Evals", "", ...body(check, comparisons, links)]
     : [];
   return [
     title,
@@ -52,43 +54,55 @@ const hasEvals = (check: Check) =>
   check.runs.length > 0 || (check.selection?.evals ?? []).length > 0;
 
 /** Code files a line names, at most. */
-const MAX_FILES = 3;
+const MAX_FILES = 2;
 
 function agentLines(agents: readonly AgentChange[]): string[] {
   return [
-    `**This pull request changes ${count(agents.length, "agent")}.**`,
-    "",
+    `🤖 **${count(agents.length, "agent")} changed**`,
     ...agents.map((agent) => {
-      const where = agent.folder ? `in \`${code(agent.folder)}\`` : "at the repository's root";
-      return `- **${text(agent.name)}** ${where}: ${whatChanged(agent).join("; ")}`;
+      const where = agent.folder ? `\`${code(agent.folder)}\`` : "repo root";
+      return `- **${text(agent.name)}** (${where}): ${whatChanged(agent).join(", ")}`;
     }),
   ];
 }
 
-/** What changed in one agent, only what the diff shows. */
+/** What changed in one agent, only what the diff shows. Paths are relative to the agent's folder. */
 function whatChanged(agent: AgentChange): string[] {
-  const parts = agent.prompts.map((prompt) => `prompt \`${code(prompt)}\` changed`);
+  const inFolder = (path: string) => `\`${code(relative(path, agent.folder))}\``;
+  const parts: string[] = [];
+  if (agent.prompts.length > 0) {
+    parts.push(
+      `${plural(agent.prompts.length, "prompt")} ${agent.prompts.map(inFolder).join(", ")}`,
+    );
+  }
   if (agent.tools.length > 0) {
     const names = agent.tools.map((tool) => `\`${code(tool)}\``).join(", ");
-    parts.push(`${agent.tools.length === 1 ? "tool" : "tools"} ${names} changed`);
+    parts.push(`${plural(agent.tools.length, "tool")} ${names}`);
   }
   if (agent.model?.to) {
     parts.push(`model \`${code(agent.model.from)}\` → \`${code(agent.model.to)}\``);
   } else if (agent.model) {
-    parts.push(`the line that sets model \`${code(agent.model.from)}\` changed`);
+    parts.push(`model line \`${code(agent.model.from)}\``);
   }
   if (agent.files.length > 0) {
-    const shown = agent.files.slice(0, MAX_FILES).map((path) => `\`${code(path)}\``);
-    const more = agent.files.length - shown.length;
-    const list =
-      more > 0 ? `${shown.join(", ")} and ${count(more, "more file")}` : shown.join(", ");
-    parts.push(`code changed in ${list}`);
+    const shown = agent.files.slice(0, MAX_FILES).map(inFolder).join(", ");
+    const more = agent.files.length - MAX_FILES;
+    parts.push(`code in ${shown}${more > 0 ? ` +${more} more` : ""}`);
   }
   return parts;
 }
 
+/** A path inside the agent's folder without the folder: the line already names it. */
+function relative(path: string, folder: string): string {
+  const prefix = folder ? `${folder.replace(/\/+$/, "")}/` : "";
+  return prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path;
+}
+
+const plural = (n: number, word: string) => (n === 1 ? word : `${word}s`);
+
+/** A merge ships nothing: Ratel compares versions once a release or a deploy runs the code. */
 function nextLine(check: Check, links: CommentLinks): string {
-  return `**What Ratel does next:** after this pull request merges and deploys, Ratel tags the traces of the new version and compares them with the previous version (errors, cost, quality) in [Agent health](${links.origin}/project/${check.projectId}/health).`;
+  return `🚢 **A merge is not a deploy.** Once a release or deploy runs this code, Ratel compares it with the previous version (errors, cost, quality) in [Agent health](${links.origin}/project/${check.projectId}/health).`;
 }
 
 function body(check: Check, comparisons: Comparisons, links: CommentLinks): string[] {
@@ -190,10 +204,8 @@ function evalTable(check: Check, comparisons: Comparisons, links: CommentLinks):
     "|---|---|---|---|",
     ...check.runs.map((run) => {
       const [before, after] = scores(run, comparisons[run.evalId] ?? null);
-      const name =
-        run.before && run.after
-          ? `[${cell(run.eval)}](${compareUrl(check, run, links)})`
-          : cell(run.eval);
+      const url = compareUrl(check, run, links);
+      const name = url ? `[${cell(run.eval)}](${url})` : cell(run.eval);
       const why = run.error ? `not run: ${run.error}` : (reasons.get(run.evalId) ?? []).join("; ");
       return `| ${name} | ${before} | ${after} | ${cell(why)} |`;
     }),
@@ -250,11 +262,20 @@ const STATUS: Record<CaseStatus, string> = {
 const status = (value: CaseStatus | undefined) => (value ? STATUS[value] : "—");
 
 function footer(check: Check): string {
-  return `<sub>Ratel comments on pull requests that change an agent. PR #${check.pullRequest}, check \`${check.id}\`.</sub>`;
+  return `<sub>Ratel comments on PRs that change an agent · PR #${check.pullRequest} · check \`${check.id}\`</sub>`;
 }
 
-export function compareUrl(check: Pick<Check, "projectId">, run: CheckRun, links: CommentLinks) {
-  return `${links.origin}/project/${check.projectId}/evals/experiments/${run.after}/compare?against=${run.before}`;
+/**
+ * The run page of the after run, compared with the before run, or null until both runs exist.
+ * Straight to the page: an old address would need a redirect, one hop more for each reader.
+ */
+export function compareUrl(
+  check: Pick<Check, "projectId">,
+  run: Pick<CheckRun, "evalId" | "before" | "after">,
+  links: CommentLinks,
+): string | null {
+  if (!run.before || !run.after) return null;
+  return `${links.origin}${runHref(check.projectId, run.evalId, run.after)}?against=${run.before}`;
 }
 
 /** The build page of the check's source build (`buildPageHref` of the console). */

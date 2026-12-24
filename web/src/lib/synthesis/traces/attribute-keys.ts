@@ -1,19 +1,20 @@
-import { sql } from "drizzle-orm";
 import { USER_KEYS } from "@/lib/ingest/otlp/attr-resolve";
 import { isContentAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import { isCredentialKey } from "@/lib/ingest/otlp-raw/redact";
 import { namesContentOrLocation } from "@/lib/ingest/properties/keys";
-import { getDb } from "@/lib/platform/db/client";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
+import type { getDb } from "@/lib/platform/db/client";
 import { sliceWellFormed } from "@/lib/readings/text/well-formed";
+import * as fromClickHouse from "./clickhouse/readers";
 
 /**
  * The attribute keys of a project's spans (RP-1118): what `attributes['key']` of RQL can read.
  * Trace properties (`lib/ingest/properties`) list only the keys a project can index, so they leave
  * out `gen_ai.*`, `ratel.*` and the other keys a span row keeps.
  *
- * The read is bounded: it takes the newest `sampleSpans` spans of the window from the index
- * `otel_spans_project_started_trace_idx`, and expands the attributes of those rows only. The cost
- * does not grow with the window or with the size of the project.
+ * The read is bounded: it takes the newest `sampleSpans` spans of the window from the ClickHouse
+ * `spans` table, and expands the attributes of those rows only. The cost does not grow with the
+ * window or with the size of the project.
  */
 
 export const ATTRIBUTE_KEY_LIMITS = Object.freeze({
@@ -62,14 +63,7 @@ export interface AttributeKeys {
   truncated: boolean;
 }
 
-interface KeyRow {
-  sampled: number;
-  key: string | null;
-  spans: number | null;
-  distinct_values: number | null;
-  types: Record<string, number> | null;
-  top_values: string[] | null;
-}
+type KeyRow = fromClickHouse.AttributeKeyRow;
 
 type AttributeKeysDb = Pick<ReturnType<typeof getDb>, "execute">;
 
@@ -84,70 +78,17 @@ const USER_KEY_SET: ReadonlySet<string> = new Set(USER_KEYS);
 export async function listAttributeKeys(
   projectId: string,
   window: { since: Date; until: Date },
-  db: AttributeKeysDb = getDb(),
+  _db?: AttributeKeysDb,
   limits: { sampleSpans?: number; keys?: number } = {},
 ): Promise<AttributeKeys> {
   const sampleSpans = limits.sampleSpans ?? ATTRIBUTE_KEY_LIMITS.sampleSpans;
   const keyLimit = limits.keys ?? ATTRIBUTE_KEY_LIMITS.defaultKeys;
-  const result = await db.execute(sql`
-    with sample as materialized (
-      select
-        case
-          when span_class = 'llm_call' then 'llm_call'
-          when span_class = 'tool' then 'tool_call'
-          when span_class = 'ratel_search' then 'search'
-          when operation_name in ('invoke_agent', 'create_agent') then 'agent_run'
-          else 'other'
-        end as type,
-        attributes
-      from otel_spans
-      where project_id = ${projectId}::uuid
-        and started_at >= ${window.since.toISOString()}::timestamptz
-        and started_at < ${window.until.toISOString()}::timestamptz
-      order by started_at desc
-      limit ${sampleSpans}
-    ),
-    pairs as materialized (
-      select s.type, a.key, left(a.value #>> '{}', ${ATTRIBUTE_KEY_LIMITS.valueChars + 1}) as value
-      from sample s
-      cross join lateral jsonb_each(s.attributes) a
-      where jsonb_typeof(s.attributes) = 'object'
-        and length(a.key) <= ${ATTRIBUTE_KEY_LIMITS.keyChars}
-    ),
-    keys as (
-      select key, count(*)::int as spans, count(distinct value)::int as distinct_values
-      from pairs
-      group by key
-    ),
-    types as (
-      select key, jsonb_object_agg(type, n) as types
-      from (select key, type, count(*)::int as n from pairs group by key, type) by_type
-      group by key
-    ),
-    top_values as (
-      select key, jsonb_agg(value order by n desc, value) as top_values
-      from (
-        select key, value, count(*) as n,
-          row_number() over (partition by key order by count(*) desc, value) as rank
-        from pairs
-        where value is not null
-        group by key, value
-      ) ranked
-      where rank <= ${ATTRIBUTE_KEY_LIMITS.valuesPerKey}
-      group by key
-    )
-    select c.sampled, k.key, k.spans, k.distinct_values, k.types, k.top_values
-    from (select count(*)::int as sampled from sample) c
-    left join (
-      select keys.key, keys.spans, keys.distinct_values, types.types, top_values.top_values
-      from keys
-      join types using (key)
-      left join top_values using (key)
-      order by keys.spans desc, keys.key
-      limit ${keyLimit + 1}
-    ) k on true
-    order by k.spans desc nulls last, k.key`);
-  const rows = rowsOf<KeyRow>(result);
+  const rows = await fromClickHouse.listAttributeKeyRows(
+    await telemetryReadClient(),
+    projectId,
+    window,
+    { ...ATTRIBUTE_KEY_LIMITS, sampleSpans, keys: keyLimit },
+  );
   const sampled = Number(rows[0]?.sampled ?? 0);
   const keys = rows.filter((row) => row.key !== null).map(shown);
   return {
@@ -205,8 +146,4 @@ function cut(value: string): string {
   return value.length <= ATTRIBUTE_KEY_LIMITS.valueChars
     ? value
     : `${sliceWellFormed(value, ATTRIBUTE_KEY_LIMITS.valueChars)}…`;
-}
-
-function rowsOf<T>(result: unknown): T[] {
-  return ((result as { rows?: T[] }).rows ?? result) as T[];
 }

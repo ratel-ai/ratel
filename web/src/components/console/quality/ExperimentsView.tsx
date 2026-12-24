@@ -37,7 +37,7 @@ export function ExperimentsView({
   if (data === null) return <LoadFailed what="experiments" />;
   if (data.rows.length === 0) {
     return (
-      <div className="rounded-lg border border-line" data-tab="experiments">
+      <div className="rounded-lg border border-line bg-raised" data-tab="experiments">
         <EmptyState
           emblem
           title={`No experiments in ${windowPhrase}`}
@@ -139,7 +139,7 @@ function OpenExperiment({
         }
       >
         {disagreements.length === 0 ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <EmptyState
               icon={CircleCheck}
               title="The variants agreed on every search"

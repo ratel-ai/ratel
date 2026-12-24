@@ -19,7 +19,12 @@ import { readTopology, type Topology } from "./topology";
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
-const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+/**
+ * Each seed is a project of its own: the test process's ClickHouse keeps the spans of the earlier
+ * tests, and the tests reuse span ids.
+ */
+let PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+let seeds = 0;
 const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
 const DAY = 86_400_000;
 const T0 = Date.parse("2026-11-10T00:00:00.000Z");
@@ -233,6 +238,47 @@ test("when only one side knows the caller, the call is that caller's", async () 
   );
 });
 
+test("each system has its kind, repository, cost, p95 and evals; providers and MCP clients are nodes", async () => {
+  const { client, db } = await seeded();
+  try {
+    await seedSystems(client, db);
+    const graph = await read(db);
+    const node = (id: string) => graph.nodes.find((each) => each.id === id);
+    assert.equal(node("agent:claude")?.kind, "agent");
+    assert.equal(node("agent:nightly")?.kind, "workflow", "a root invoke_workflow is a workflow");
+    assert.deepEqual(
+      ["agent:claude", "agent:Explore", "agent:Plan", "agent:nightly", "mcp:board"].map(
+        (id) => node(id)?.repo ?? null,
+      ),
+      ["acme/agents", "acme/agents", null, null, null],
+      "the linked agent and its sub-agents are in the repository; the others are not",
+    );
+    assert.deepEqual(
+      { count: node("llm:anthropic")?.count, errorRate: node("llm:anthropic")?.errorRate },
+      { count: 3, errorRate: 1 / 3 },
+    );
+    assert.equal(node("llm:anthropic")?.costUsd, 0.8, "the cost pipeline's figure, not the spans'");
+    assert.equal(node("agent:claude")?.costUsd, 0.5, "the price of its calls");
+    assert.equal(node("agent:nightly")?.costUsd, 0.25);
+    assert.equal(node("agent:Plan")?.costUsd, null, "no priced call");
+    assert.equal(node("mcp:board")?.p95Ms, 50);
+    assert.equal(node("agent:claude")?.p95Ms !== null, true);
+    assert.deepEqual(node("agent:claude")?.evals, { correct: 2 / 3, cases: 3 });
+    assert.equal(node("agent:Explore")?.evals, null, "evals follow the code agent, not its repo");
+    assert.deepEqual(
+      { kind: node("client:codex")?.kind, count: node("client:codex")?.count },
+      { kind: "client", count: 2 },
+    );
+    const all = edges(graph);
+    assert.deepEqual(all["agent:claude > llm:anthropic"], [2, 1]);
+    assert.deepEqual(all["agent:nightly > llm:anthropic"], [1, 0]);
+    assert.deepEqual(all["client:codex > mcp:board"], [2, 1]);
+    assert.deepEqual(all["client:claude-code > mcp:board"], [1, 0]);
+  } finally {
+    await client.close();
+  }
+});
+
 const boardEdges = (spans: NewOtelSpan[]) => serverEdges("board", spans);
 
 /** The seed's edges to one server, with more spans. */
@@ -281,11 +327,99 @@ const provided = (server: string, failed = false): Partial<NewOtelSpan> => ({
   ...(failed ? { statusCode: 2 } : {}),
 });
 
+/**
+ * Beside the seed: a workflow `nightly`; three Anthropic calls (two of `claude`, one failed, and one
+ * of `nightly`), priced on the spans and by the cost pipeline, which has one more call; three server-side `board` calls from two MCP clients;
+ * `claude` linked to `acme/agents` with `Explore` as its sub-agent; a newest eval run of its
+ * sandbox with 2 of 3 cases correct, and an older one.
+ */
+async function seedSystems(client: PGlite, db: TestDb): Promise<void> {
+  const llm = (agentKey: string, cost: string, failed = false): Partial<NewOtelSpan> => ({
+    name: "chat claude",
+    spanClass: "llm_call",
+    providerName: "anthropic",
+    agentKey,
+    agentSource: "sdk",
+    costUsd: cost,
+    ...(failed ? { statusCode: 2 } : {}),
+  });
+  const served = (mcpClient: string, failed = false): Partial<NewOtelSpan> => ({
+    ...provided("board", failed),
+    mcpClient,
+  });
+  await insertOtelSpans(
+    PROJECT_ID,
+    [
+      span(30, 1_000, 6, {
+        name: "invoke_workflow nightly",
+        operationName: "invoke_workflow",
+        agentKey: "nightly",
+        agentSource: "sdk",
+      }),
+      span(31, 1_100, 6, { ...llm("nightly", "0.25"), parentSpanId: spanId(30) }),
+      span(32, 120, 1, llm("claude", "0.2")),
+      span(33, 130, 1, llm("claude", "0.3", true)),
+      span(34, 2_000, 7, served("codex")),
+      span(35, 2_100, 7, served("codex", true)),
+      span(36, 2_200, 7, served("claude-code")),
+    ],
+    db,
+  );
+  // The pipeline's rows of the three calls, and one more call it priced with no span.
+  const priced = [
+    [31, 6, 0.25],
+    [32, 1, 0.2],
+    [33, 1, 0.3],
+    [37, 8, 0.05],
+  ];
+  for (const [index, trace, cost] of priced) {
+    const eventId = `00000000-0000-4000-9000-${index.toString(16).padStart(12, "0")}`;
+    await client.exec(`
+      insert into events (id, project_id, received_at, occurred_at, provider, model, cost_usd, trace_id, span_id)
+      values ('${eventId}', '${PROJECT_ID}', '${new Date(T0 + 1_000).toISOString()}',
+        '${new Date(T0 + 1_000).toISOString()}', 'anthropic', 'claude', ${cost},
+        '${trace.toString(16).padStart(32, "0")}', '${spanId(index)}');
+      insert into event_metrics (event_id, project_id, event_time, tokens_by_category, splits, cost_usd, categorizer_version)
+      values ('${eventId}', '${PROJECT_ID}', '${new Date(T0 + 1_000).toISOString()}', '{}', '{}', ${cost}, 1);
+    `);
+  }
+  await client.exec(`
+    insert into project_repositories (project_id, repository_id, full_name, default_branch, linked_by)
+    values ('${PROJECT_ID}', 7, 'acme/agents', 'main', 'test');
+    insert into code_agents (id, project_id, repository_id, folder, language, agent_key, name, entry_point,
+      framework, detected_at_sha, status)
+    values ('44444444-4444-4444-8444-444444444444', '${PROJECT_ID}', 7, '', 'typescript', 'claude',
+      'Claude Main', 'src/index.ts', 'ai-sdk', 'abc', 'detected');
+    insert into code_agent_links (code_agent_id, project_id, agent_key, source, confidence, sub_agents)
+    values ('44444444-4444-4444-8444-444444444444', '${PROJECT_ID}', 'claude', 'manual', 1, '{Explore}');
+  `);
+  const run = async (id: string, at: number, results: string[]) => {
+    await client.exec(`
+      insert into eval_experiments (id, project_id, organization_id, sandbox_version_id, sandbox_name,
+        git_commit, git_dirty, params, trials_per_case, case_versions, scorer_snapshots, started_by,
+        state, created_at, finished_at)
+      values ('${id}', '${PROJECT_ID}', '${ORGANIZATION_ID}', '55555555-5555-4555-8555-555555555555',
+        'claude-main', 'abc', false, '{}', 1, '[]', '{}', 'test', 'completed',
+        '${new Date(T0 + at).toISOString()}', '${new Date(T0 + at + 1).toISOString()}');
+    `);
+    for (const [position, result] of results.entries())
+      await client.exec(`
+        insert into eval_trials (experiment_id, case_version_id, position, index, state, result)
+        values ('${id}', '66666666-6666-4666-8666-${position.toString(16).padStart(12, "0")}',
+          ${position}, 0, 'done', '${result}');
+      `);
+  };
+  await run("77777777-7777-4777-8777-000000000001", 1_000, ["fail", "fail", "fail"]);
+  await run("77777777-7777-4777-8777-000000000002", 2_000, ["pass", "pass", "fail"]);
+}
+
 function spanId(index: number): string {
   return index.toString(16).padStart(16, "0");
 }
 
 async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
+  seeds += 1;
+  PROJECT_ID = `11111111-1111-4111-8111-${String(seeds).padStart(12, "0")}`;
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');

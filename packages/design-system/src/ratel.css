@@ -14,8 +14,8 @@
   --color-cream-dim: var(--ds-fg-muted);
   --color-warm-muted: var(--ds-fg-subtle);
   --font-display: var(--font-sans);
-  /* Geist Mono in place of the pixel face, which renders jagged in Chrome. */
-  --font-pixel: var(--font-mono);
+  /* The brand's pixel face, for the figures that matter (`numeral`): big and on whole pixels. */
+  --font-pixel: "Geist Pixel Square", var(--font-geist-mono), ui-monospace, monospace;
   /* The etched dot texture: full strength behind panels and cards, soft behind a page title. */
   --pixel-grid-image: radial-gradient(circle at center, var(--color-forest-300) 1px, transparent 1.5px);
   --pixel-grid-image-soft: radial-gradient(
@@ -32,21 +32,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Uppercase mono micro-label. */
+/* A quiet label over a title or a value: sentence case, the body face. */
 .eyebrow {
-  font-family: var(--font-pixel);
-  -webkit-font-smoothing: antialiased;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: 0.6875rem;
-  color: var(--color-warm-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  color: var(--ds-fg-subtle);
 }
 
 /* A card that rises into place on load. Reduced motion gets the final state. */
 @keyframes card-in {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -56,7 +54,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .card-enter {
-    animation: card-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: card-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 }
 
@@ -151,13 +149,11 @@
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
-    filter: blur(4px);
+    transform: scale(0.98);
   }
   to {
     opacity: 1;
     transform: none;
-    filter: blur(0);
   }
 }
 
@@ -172,11 +168,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .dialog-enter {
-    animation: dialog-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: dialog-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .dialog-scrim-enter {
-    animation: dialog-scrim-in 0.18s ease-out both;
+    animation: dialog-scrim-in 0.15s ease-out both;
   }
 }
 
@@ -341,4 +337,27 @@
   .live-dot {
     animation: live-dot 1.4s ease-in-out infinite;
   }
+}
+
+/* A table inside a card, a panel or a dialog: the surface around it is the frame already. */
+:is(.bg-raised, .bg-overlay, [data-slot="panel"], [role="dialog"]) [data-slot="data-table"] {
+  border-width: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* A bordered box on the page is a card: it takes the card's surface unless it names its own. */
+main :is(.rounded-lg, .rounded-xl).border.border-line:not([class*="bg-"], [data-slot]) {
+  background-color: var(--ds-raised);
+}
+
+/*
+ * Icons draw one line at every size, as thick as the letters beside them (Geist at 13 px). An icon
+ * that needs more, such as a check on a fill, sets `--icon-stroke`. Those inside a drawing scale
+ * with it.
+ */
+svg.lucide:not(svg svg) :is(path, line, polyline, polygon, rect, circle, ellipse) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: var(--icon-stroke, 1.15px);
 }

@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { events } from "@/lib/ingest/otlp/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { getDb } from "@/lib/platform/db/client";
 import type { ReplayDb } from "@/lib/views/session-replay/load";
 import { type CallView, parseCallPayload } from "./inspect";
@@ -57,11 +57,7 @@ export async function loadStepContent(
   }
   let query: string | null = null;
   if (request.searchEventId && UUID.test(request.searchEventId)) {
-    const [row] = await db
-      .select({ query: traceEvents.query })
-      .from(traceEvents)
-      .where(and(eq(traceEvents.projectId, projectId), eq(traceEvents.id, request.searchEventId)))
-      .limit(1);
+    const [row] = await readTraceEvents(db, projectId, { ids: [request.searchEventId] }, ["query"]);
     query = row?.query ?? null;
   }
   return { calls, query };

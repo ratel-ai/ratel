@@ -7,7 +7,7 @@ Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
       - Label: { default: Access }
-        Parameters: [AccessMode, LoginPassword, Domain, WebCidr]
+        Parameters: [AccessMode, LoginPassword, AdminEmail, Domain, WebCidr]
       - Label: { default: VM }
         Parameters: [InstanceType, KeyName, SshCidr, Version, Ref]
 
@@ -24,6 +24,12 @@ Parameters:
     AllowedPattern: "^$|^[A-Za-z0-9._~-]{12,64}$"
     ConstraintDescription: 12 to 64 letters, digits or . _ ~ -
     Description: "public: the console password for user ratel. Empty in private mode."
+  AdminEmail:
+    Type: String
+    Default: admin@localhost
+    AllowedPattern: "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$"
+    ConstraintDescription: an email address
+    Description: "The console's first admin, in a release with a console sign-in. The install makes its password: see the output AdminSignIn."
   Domain:
     Type: String
     Default: ""
@@ -53,7 +59,7 @@ Parameters:
     Default: latest
     AllowedPattern: "^(latest|edge|[0-9]+\\.[0-9]+\\.[0-9]+(-[A-Za-z0-9.]+)?)$"
     ConstraintDescription: X.Y.Z, latest or edge
-    Description: "The Ratel release to run: X.Y.Z, or latest. The VM pins what latest is at its first boot."
+    Description: "The Ratel release to install: X.Y.Z, or latest. Read at the first boot only: to upgrade, rerun the installer on the VM, not a stack update."
   Ref:
     Type: String
     Default: ""
@@ -91,8 +97,17 @@ Resources:
           - !If [HasSsh, { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref SshCidr }, !Ref AWS::NoValue]
         - - !If [HasSsh, { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref SshCidr }, !Ref AWS::NoValue]
 
+  # The stack waits for the install: the user data signals its exit code, so a failed install
+  # fails the stack. A policy of creation only: an update of an older stack does not wait.
+  # All data is on this VM's disk, and an update that changes ImageId replaces the VM: the
+  # default ImageId is the newest Ubuntu image at each update. Retain keeps the replaced VM and
+  # its disk, so the data can be copied off it. Delete that VM by hand afterwards.
   Instance:
     Type: AWS::EC2::Instance
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: Delete
+    CreationPolicy:
+      ResourceSignal: { Timeout: PT30M }
     Properties:
       ImageId: !Ref ImageId
       InstanceType: !Ref InstanceType
@@ -110,6 +125,17 @@ Resources:
             # Ratel bootstrap (deploy/cloudformation): hashes the password, then runs install.sh.
             set -eu
             export HOME=/root
+            export RATEL_ADMIN_EMAIL='${AdminEmail}'
+            # Tells CloudFormation how the install ended. Without the helper no signal is sent,
+            # and the stack fails at its timeout.
+            signal() {
+              code=$?
+              /opt/cfn/bin/cfn-signal -e "$code" --stack '${AWS::StackName}' --resource Instance --region '${AWS::Region}' || true
+            }
+            trap signal EXIT
+            apt-get update -q && apt-get install -yq python3-venv
+            python3 -m venv /opt/cfn
+            /opt/cfn/bin/pip install -q https://s3.amazonaws.com/cloudformation-examples/aws-cfn-bootstrap-py3-latest.tar.gz
             access='${AccessMode}'
             access_args="--access private"
             ref='${Ref}'
@@ -138,8 +164,11 @@ Resources:
 Outputs:
   Url:
     Condition: IsPublic
-    Description: The console. Log in as user ratel with LoginPassword. The install takes 5 to 10 minutes.
+    Description: The console. Log in as user ratel with LoginPassword. The stack is complete when the install is done.
     Value: !If [HasDomain, !Sub "https://${Domain}", !Sub "https://${Address}.sslip.io"]
+  AdminSignIn:
+    Description: "A release with a console sign-in asks for AdminEmail and a password that the install made. Read it once in the EC2 console (the instance, Actions, Monitor and troubleshoot, Get system log: the line 'Console: sign in as'), or on the VM in /opt/ratel/.env (RATEL_ADMIN_PASSWORD)."
+    Value: !Ref AdminEmail
   PublicIp:
     Value: !Ref Address
   Tunnel:

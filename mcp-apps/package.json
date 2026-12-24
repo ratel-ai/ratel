@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "The MCP Apps views: each view built into one self-contained HTML document, listed in dist/views.json for the MCP server in web/.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "exports": {
     ".": {
@@ -24,6 +24,8 @@
     "@ratel/design-system": "workspace:*",
     "geist": "^1.9.2",
     "lucide-react": "^1.77.0",
+    "motion": "15.0.3",
+    "preact": "^11.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

@@ -6,6 +6,8 @@ import { findTracesWithModelCalls, insertOtelSpans } from "@/lib/ingest/otlp/que
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { toOtelSpanRows } from "@/lib/ingest/otlp/span-rows";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
+import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { chTestCommand, chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 
@@ -13,9 +15,9 @@ const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 
 type Db = NonNullable<Parameters<typeof insertOtelSpans>[2]>;
-type LoggedQuery = { query: string; params: unknown[] };
 
-async function setup(queryLog?: LoggedQuery[]): Promise<{ client: PGlite; db: Db }> {
+async function setup(): Promise<{ client: PGlite; db: Db }> {
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug)
@@ -23,16 +25,7 @@ async function setup(queryLog?: LoggedQuery[]): Promise<{ client: PGlite; db: Db
     insert into projects (id, organization_id, name, slug)
     values ('${PROJECT_ID}', '${ORGANIZATION_ID}', 'Agent', 'agent');
   `);
-  const db = queryLog
-    ? drizzle(client, {
-        schema,
-        logger: {
-          logQuery(query, params) {
-            queryLog.push({ query, params });
-          },
-        },
-      })
-    : drizzle(client, { schema });
+  const db = drizzle(client, { schema });
   return { client, db: db as unknown as Db };
 }
 
@@ -75,49 +68,8 @@ function span(overrides: Partial<NewOtelSpan> = {}): NewOtelSpan {
   };
 }
 
-test("otel ingest tables use fixed-threshold planner maintenance", async () => {
-  const { client } = await setup();
-
-  const result = await client.query<{
-    relname: string;
-    reloptions: string[];
-  }>(`
-    select relname, reloptions
-      from pg_class
-     where relname in ('otel_logs', 'otel_spans', 'otel_trace_summaries')
-     order by relname
-  `);
-
-  assert.deepEqual(result.rows, [
-    {
-      relname: "otel_logs",
-      reloptions: [
-        "autovacuum_analyze_scale_factor=0.0",
-        "autovacuum_analyze_threshold=1000",
-        "autovacuum_vacuum_scale_factor=0.05",
-      ],
-    },
-    {
-      relname: "otel_spans",
-      reloptions: [
-        "autovacuum_analyze_scale_factor=0.0",
-        "autovacuum_analyze_threshold=1000",
-        "autovacuum_vacuum_scale_factor=0.05",
-      ],
-    },
-    {
-      relname: "otel_trace_summaries",
-      reloptions: [
-        "autovacuum_analyze_scale_factor=0.0",
-        "autovacuum_analyze_threshold=1000",
-        "autovacuum_vacuum_scale_factor=0.05",
-      ],
-    },
-  ]);
-});
-
 test("mapped decoded spans persist promoted GenAI and experiment columns", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   const decoded: DecodedSpan = {
     traceId: "0123456789abcdef0123456789abcdef",
     spanId: "0123456789abcdef",
@@ -148,28 +100,17 @@ test("mapped decoded spans persist promoted GenAI and experiment columns", async
     accepted: 1,
   });
 
-  const result = await client.query<{
-    project_id: string;
-    span_class: string;
-    operation_name: string;
-    provider_name: string;
-    model: string;
-    input_tokens: number;
-    output_tokens: number;
-    cached_tokens: number;
-    cost_usd: string;
-    experiment_name: string;
-    experiment_arm: string;
-    experiment_role: string;
-    experiment_attrs: Record<string, unknown>;
-  }>(`
-    select project_id, span_class, operation_name, provider_name, model,
-           input_tokens, output_tokens, cached_tokens, cost_usd::text,
-           experiment_name, experiment_arm, experiment_role, experiment_attrs
-      from otel_spans
-  `);
+  const rows = (
+    await chTestRows<{ experiment_attrs: string }>(`
+      SELECT project_id, span_class, operation_name, provider_name, model,
+             toInt32(input_tokens) AS input_tokens, toInt32(output_tokens) AS output_tokens,
+             toInt32(cached_tokens) AS cached_tokens, toString(cost_usd) AS cost_usd,
+             experiment_name, experiment_arm, experiment_role, experiment_attrs
+        FROM spans FINAL
+    `)
+  ).map((row) => ({ ...row, experiment_attrs: JSON.parse(row.experiment_attrs) }));
 
-  assert.deepEqual(result.rows, [
+  assert.deepEqual(rows, [
     {
       project_id: PROJECT_ID,
       span_class: "llm_call",
@@ -179,7 +120,7 @@ test("mapped decoded spans persist promoted GenAI and experiment columns", async
       input_tokens: 1_000,
       output_tokens: 200,
       cached_tokens: 400,
-      cost_usd: "0.009200",
+      cost_usd: "0.0092",
       experiment_name: "search-ranking-v2",
       experiment_arm: "candidate",
       experiment_role: "shadow",
@@ -213,54 +154,6 @@ test("replaying a span batch is idempotent", async () => {
     accepted: 0,
   });
 });
-
-test("a 1001-span export is split into statements of at most 500 rows", async () => {
-  const queryLog: LoggedQuery[] = [];
-  const { db } = await setup(queryLog);
-  const rows = Array.from({ length: 1_001 }, (_, i) =>
-    span({
-      id: `00000000-0000-8000-8000-${i.toString(16).padStart(12, "0")}`,
-      spanId: i.toString(16).padStart(16, "0"),
-    }),
-  );
-
-  assert.deepEqual(await insertOtelSpans(PROJECT_ID, rows, db), {
-    accepted: 1_001,
-  });
-
-  const inserts = queryLog.filter(({ query }) => query.startsWith('insert into "otel_spans"'));
-  assert.deepEqual(
-    inserts.map(({ query }) => insertedRowCount(query)),
-    [500, 500, 1],
-  );
-});
-
-test("a failed later chunk rolls back earlier span inserts", async () => {
-  const { client, db } = await setup();
-  const rows = Array.from({ length: 501 }, (_, i) =>
-    span({
-      id:
-        i === 500 ? "invalid-uuid" : `00000000-0000-8000-8000-${i.toString(16).padStart(12, "0")}`,
-      spanId: i.toString(16).padStart(16, "0"),
-    }),
-  );
-
-  await assert.rejects(insertOtelSpans(PROJECT_ID, rows, db));
-
-  const result = await client.query<{ count: number }>(
-    "select count(*)::int as count from otel_spans",
-  );
-  assert.equal(result.rows[0]?.count, 0);
-});
-
-function insertedRowCount(query: string): number {
-  const valuesStart = query.indexOf(" values ");
-  const conflictStart = query.indexOf(" on conflict", valuesStart);
-  assert.notEqual(valuesStart, -1, "insert has a values clause");
-  assert.notEqual(conflictStart, -1, "insert has an on conflict clause");
-  const values = query.slice(valuesStart + " values ".length, conflictStart);
-  return (values.match(/\), \(/g)?.length ?? 0) + 1;
-}
 
 test("findTracesWithModelCalls returns only traces with a stored non-agent, non-embeddings llm_call", async () => {
   const { db } = await setup();
@@ -309,9 +202,9 @@ test("findTracesWithModelCalls returns only traces with a stored non-agent, non-
 });
 
 test("live ingest keeps the stored span on conflict: a retried export changes nothing", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   await insertOtelSpans(PROJECT_ID, [span()], db);
-  const before = await client.query(`select received_at from otel_spans`);
+  const before = await chTestRows<{ received_at: string }>(`SELECT received_at FROM spans FINAL`);
 
   const retried = await insertOtelSpans(
     PROJECT_ID,
@@ -326,23 +219,25 @@ test("live ingest keeps the stored span on conflict: a retried export changes no
   );
 
   assert.deepEqual(retried, { accepted: 0 });
-  const { rows } = await client.query<{
+  const rows = await chTestRows<{
     span_class: string;
     operation_name: string | null;
-    attributes: object;
-    received_at: Date;
-  }>(`select span_class, operation_name, attributes, received_at from otel_spans`);
+    attributes_json: string;
+    received_at: string;
+  }>(`SELECT span_class, operation_name, attributes_json, received_at FROM spans FINAL`);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].span_class, "other");
   assert.equal(rows[0].operation_name, null);
-  assert.deepEqual(rows[0].attributes, {});
-  assert.deepEqual(rows[0].received_at, (before.rows[0] as { received_at: Date }).received_at);
+  assert.deepEqual(JSON.parse(rows[0].attributes_json), {});
+  assert.equal(rows[0].received_at, before[0].received_at);
 });
 
 test("an import rewrite updates every decoded column of a stored span and counts it as updated, not accepted", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   await insertOtelSpans(PROJECT_ID, [span()], db);
-  await client.query(`update otel_spans set received_at = now() - interval '1 day'`);
+  await chTestCommand(`INSERT INTO spans
+    SELECT * REPLACE (received_at - INTERVAL 1 DAY AS received_at, version + 1 AS version)
+    FROM spans FINAL`);
 
   const rewritten = await insertOtelSpans(
     PROJECT_ID,
@@ -366,30 +261,35 @@ test("an import rewrite updates every decoded column of a stored span and counts
   );
 
   assert.deepEqual(rewritten, { accepted: 1, updated: 1 });
-  const { rows } = await client.query<Record<string, unknown>>(
-    `select name, span_class, operation_name, parent_span_id, status_code, duration_ms, model, input_tokens,
-       cost_usd, attributes, received_at > now() - interval '1 minute' as received_now
-     from otel_spans where id = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa'`,
+  const [row] = await chTestRows<Record<string, unknown> & { attributes_json: string }>(
+    `SELECT name, span_class, operation_name, parent_span_id, toInt32(status_code) AS status_code,
+       duration_ms, model, toInt32(input_tokens) AS input_tokens, toString(cost_usd) AS cost_usd,
+       attributes_json, received_at > now64(6) - INTERVAL 1 MINUTE AS received_now
+     FROM spans FINAL WHERE id = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa'`,
   );
-  assert.deepEqual(rows[0], {
-    name: "kb.search",
-    span_class: "tool",
-    operation_name: "execute_tool",
-    parent_span_id: "1111111111111111",
-    status_code: 2,
-    duration_ms: 400,
-    model: "m",
-    input_tokens: 7,
-    cost_usd: "0.010000",
-    attributes: { "ratel.tool.inferred": true },
-    // A newer receipt time: the trace summary sweep recomputes the trace.
-    received_now: true,
-  });
-  assert.equal(await countRows(client), 2);
+  const { attributes_json, ...stored } = row;
+  assert.deepEqual(
+    { ...stored, attributes: JSON.parse(attributes_json), received_now: row.received_now === 1 },
+    {
+      name: "kb.search",
+      span_class: "tool",
+      operation_name: "execute_tool",
+      parent_span_id: "1111111111111111",
+      status_code: 2,
+      duration_ms: 400,
+      model: "m",
+      input_tokens: 7,
+      cost_usd: "0.01",
+      attributes: { "ratel.tool.inferred": true },
+      // A newer receipt time: the trace summary sweep recomputes the trace.
+      received_now: true,
+    },
+  );
+  assert.equal(await countRows(), 2);
 });
 
 test("a span whose text holds a NUL or half of a surrogate pair is stored without it", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   // A text cut in the middle of an emoji keeps one half of the pair.
   const halfPair = "\ud83d";
 
@@ -411,27 +311,28 @@ test("a span whose text holds a NUL or half of a surrogate pair is stored withou
   );
 
   assert.deepEqual(stored, { accepted: 1 });
-  const { rows } = await client.query<{
+  const rows = await chTestRows<{
     name: string;
     service_name: string;
-    attributes: Record<string, unknown>;
-    experiment_attrs: Record<string, unknown>;
-    started_at: Date;
-  }>(`select name, service_name, attributes, experiment_attrs, started_at from otel_spans`);
+    attributes_json: string;
+    experiment_attrs: string;
+    started_at: string;
+  }>(`SELECT name, service_name, attributes_json, experiment_attrs, started_at FROM spans FINAL`);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].name, "agent.run");
   assert.equal(rows[0].service_name, "fixture\ufffd");
-  assert.deepEqual(rows[0].attributes, {
+  assert.deepEqual(JSON.parse(rows[0].attributes_json), {
     "gen_ai.prompt": "hello \ufffd",
     key: "nulinside",
     nested: { list: ["cut \ufffd", "whole \ud83d\ude00"] },
   });
-  assert.deepEqual(rows[0].experiment_attrs, { note: "a\ufffdb" });
+  assert.deepEqual(JSON.parse(rows[0].experiment_attrs), { note: "a\ufffdb" });
   // A date is not text: it is stored as it was given.
-  assert.deepEqual(rows[0].started_at, new Date("2026-07-29T12:00:00.000Z"));
+  assert.deepEqual(fromChDateTime(rows[0].started_at), new Date("2026-07-29T12:00:00.000Z"));
 });
 
-async function countRows(client: PGlite): Promise<number> {
-  const { rows } = await client.query<{ n: number }>(`select count(*)::int as n from otel_spans`);
-  return rows[0].n;
+/** How many spans are stored (in ClickHouse). */
+async function countRows(): Promise<number> {
+  const [row] = await chTestRows<{ n: number }>(`SELECT toInt32(count()) AS n FROM spans FINAL`);
+  return row.n;
 }

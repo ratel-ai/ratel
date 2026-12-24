@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
 import { alertReadOperations, alertWriteOperations } from "./alerts";
 import { dashboardReadOperations, dashboardWriteOperations } from "./dashboards";
 import { rqlOperations } from "./rql";
 import {
+  clearTraceData,
   insertTrace,
   type Monitoring,
   monitoring,
@@ -38,11 +40,7 @@ before(async () => {
     ["c".repeat(32), { organization: "globex", plan: "pro" }],
   ];
   for (const [traceId, values] of plans) {
-    await insertTrace(m.client, traceId, 100);
-    await m.client.query("update otel_trace_summaries set properties = $1 where trace_id = $2", [
-      JSON.stringify(values),
-      traceId,
-    ]);
+    await insertTrace(m.client, traceId, 100, false, { properties: values });
   }
   await m.client.exec(`
     insert into trace_property_keys (project_id, name, state, source, seen_count) values
@@ -97,17 +95,10 @@ test("run_rql reads an indexed property, and refuses one that is not indexed wit
 
 test("run_rql and query_monitoring read the properties of the caller's project only: another project's values never show", async () => {
   // Project B has a trace with values of a name A indexes and of a name only B indexes.
-  await m.client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at, properties)
-     values ($1, $2, $3, 100, false, 1, 1, 0, $3, $3, $4::jsonb)`,
-    [
-      OTHER,
-      "d".repeat(32),
-      new Date(NOW.getTime() - 3_600_000),
-      JSON.stringify({ plan: "enterprise", organization: "initech", secret_plan: "leak" }),
-    ],
-  );
+  await insertTrace(m.client, "d".repeat(32), 100, false, {
+    projectId: OTHER,
+    properties: { plan: "enterprise", organization: "initech", secret_plan: "leak" },
+  });
   try {
     const mine = await m.data<{ rows: unknown[][] }>("run_rql", {
       text: "select properties['plan'] as plan, properties['organization'] as organization, count(*) as traces from traces group by plan, organization order by plan, organization",
@@ -158,7 +149,7 @@ test("run_rql and query_monitoring read the properties of the caller's project o
       ["globex", 1],
     ]);
   } finally {
-    await m.client.query("delete from otel_trace_summaries where project_id = $1", [OTHER]);
+    await clearTraceData(OTHER);
   }
 });
 
@@ -325,6 +316,18 @@ test("query_monitoring, change_dashboard and change_alert take a metric's task f
       ('${PROJECT}', 's', 'otlp:${"b".repeat(32)}', 'otlp', 'otlp', 'closed', now(), now(), now(), 'refund'),
       ('${OTHER}', 's', 'otlp:${"c".repeat(32)}', 'otlp', 'otlp', 'closed', now(), now(), now(), 'secret');
   `);
+  // The traces' task lists are read from ClickHouse (`trace_tasks`), written as the ledger writes them.
+  for (const projectId of [PROJECT, OTHER]) {
+    const turns = await m.client.query<{ id: string }>(
+      "select id from trace_turns where project_id = $1",
+      [projectId],
+    );
+    await writeTurnTracesToClickHouse(
+      m.db,
+      projectId,
+      turns.rows.map(({ id }) => id),
+    );
+  }
   const query = {
     version: 1,
     kind: "metric",

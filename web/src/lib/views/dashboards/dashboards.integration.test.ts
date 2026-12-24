@@ -8,13 +8,17 @@ import {
   metricQuery,
   type SqlQuery,
 } from "@/lib/contracts/query";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { type MetricsDb, metricSeams, runQuery } from "@/lib/synthesis/metrics/query";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { changeDashboard, type DashboardActionDeps } from "@/lib/views/dashboards/actions";
 import { loadWidget, loadWidgets } from "@/lib/views/dashboards/data";
 import { dashboardDocumentSchema, exportDashboard } from "@/lib/views/dashboards/document";
@@ -70,6 +74,8 @@ const query = (change: object) => ({ query: { ...WIDGET.query, ...change } });
 
 let client: Awaited<ReturnType<typeof createMigratedPGlite>>;
 let db: DashboardsDb & MetricsDb;
+/** RQL over the test process's ClickHouse, where the traces are seeded. */
+let rql: RqlTestClickHouse;
 
 before(async () => {
   client = await createMigratedPGlite();
@@ -79,9 +85,37 @@ before(async () => {
     insert into projects (id, organization_id, name, slug) values
       ('${PROJECT}', '${ORG}', 'Agent', 'agent'), ('${OTHER}', '${ORG}', 'Other', 'other');
   `);
+  rql = await createProcessRqlClickHouse();
 });
 beforeEach(() => client.exec("delete from dashboards"));
-after(() => client.close());
+after(async () => {
+  await rql.drop();
+  await client.close();
+});
+
+/** A trace summary in ClickHouse, started at `at`. */
+function seedTrace(
+  traceId: string,
+  at: string,
+  fields: { models?: string[]; environment?: string } = {},
+) {
+  const started = new Date(at);
+  return seedTraceSummaries([
+    {
+      projectId: PROJECT,
+      traceId,
+      startedAt: started,
+      durationMs: 500,
+      hasError: false,
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: "0",
+      spansMaxReceivedAt: started,
+      updatedAt: started,
+      ...fields,
+    },
+  ]);
+}
 
 test("create, rename and delete a dashboard", async () => {
   const id = await created("  Latency  ");
@@ -343,16 +377,11 @@ test("the filters and the range a dashboard opens with are saved with who saved 
 
 test("a dashboard filter narrows every widget, on top of its own filter", async () => {
   const at = "2026-11-02T10:00:00Z";
-  const insert = (id: string, models: string, environment: string) =>
-    client.query(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-         input_tokens, output_tokens, cost_usd, models, environment, spans_max_received_at, updated_at)
-       values ($1, $2, $3, 500, false, 1, 1, 0, $4, $5, $3, $3)`,
-      [PROJECT, id, at, models, environment],
-    );
-  await insert("t1", "{gpt}", "prod");
-  await insert("t2", "{gpt,haiku}", "prod");
-  await insert("t3", "{haiku}", "staging");
+  const insert = (id: string, models: string[], environment: string) =>
+    seedTrace(id, at, { models, environment });
+  await insert("t1", ["gpt"], "prod");
+  await insert("t2", ["gpt", "haiku"], "prod");
+  await insert("t3", ["haiku"], "staging");
   const shown = [
     metricQuery("trace_count", "count"),
     metricQuery("trace_count", "count", { filters: { models: ["gpt"] } }),
@@ -440,18 +469,13 @@ test("export, then import into another project, gives an equal dashboard", async
 });
 
 test("context data of two environments stays whole under a dashboard filter; a trace widget does not", async () => {
-  await client.exec("delete from otel_trace_summaries");
+  await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE traces" });
   const at = "2026-11-12T10:00:00Z";
   for (const [traceId, environment, tokens] of [
     ["c1", "prod", 10],
     ["c2", "staging", 5],
   ] as const) {
-    await client.query(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-         input_tokens, output_tokens, cost_usd, environment, spans_max_received_at, updated_at)
-       values ($1, $2, $3, 500, false, 1, 1, 0, $4, $3, $3)`,
-      [PROJECT, traceId, at, environment],
-    );
+    await seedTrace(traceId, at, { environment });
     const event = await client.query<{ id: string }>(
       `insert into events (project_id, occurred_at, dedupe_hash, trace_id)
        values ($1, $2, $3, $3) returning id`,
@@ -511,9 +535,10 @@ test("a widget that does not fit the metric catalog or its chart is refused", as
 test("a sql widget: saved, loaded, refused by RQL, exported and imported", async () => {
   metricSeams.sql = sqlQueryRunner({
     run: {
-      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      executor: rql.executor,
       gate: createRqlGate(),
       observe: async () => {},
+      organizationOf: async () => ORG,
     },
   });
   const id = await created("RQL");
@@ -558,6 +583,7 @@ test("a sql widget: saved, loaded, refused by RQL, exported and imported", async
     columns: [{ name: "traces", type: "integer" }],
     rows: [[0]],
     truncated: false,
+    shape: { table: "traces", entity: null, columns: [{}] },
   });
   const wrong = { ...stored, query: sqlWidgetQuery("select * from spans") };
   const refusal = await loadWidget(PROJECT, wrong, scope, db as never);

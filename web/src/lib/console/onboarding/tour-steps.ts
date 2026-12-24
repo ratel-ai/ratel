@@ -25,6 +25,12 @@
  * dropped. Agent health is a top-level project entry in Monitor, so
  * its row is on screen wherever the tour runs (a folded entry would be
  * skipped, see `isSpotlightable`).
+ *
+ * The tour ends on the project agent: the demo's cards that wait in Needs you (`needs-you`, only
+ * while cards show), the floating agent (`project-agent`, on every project page while it is not
+ * hidden) and a question about the demo's own data that the last step puts in the agent's box.
+ * The tour never sends it: the member does, so the tour itself never calls a model. A deployment
+ * with no model for the agent gets `bodyWithoutModel`, which says what to set (`tourStepsFor`).
  */
 
 /** Where the card prefers to sit. Flipped at runtime when it would overflow. */
@@ -40,7 +46,20 @@ export interface TourStep {
   placement: TourPlacement;
   /** Present only when the step describes the demo project's own data. */
   demoOnly?: boolean;
+  /** The body when this deployment has no model for the agent (`agentModelConfig`). */
+  bodyWithoutModel?: string;
+  /** A button that ends the tour and opens the project agent with `prompt` in its box, not sent. */
+  agentPrompt?: { label: string; prompt: string };
 }
+
+/** The floating agent's anchor (`FloatingAgent.tsx`). */
+export const AGENT_TOUR_TARGET = "project-agent";
+/** The demo's question for the agent. The demo seed answers it in a chat (`agents/demo/site-copilot.ts`). */
+export const DEMO_AGENT_QUESTION = "Why does track_material_delivery fail so often?";
+/** The tour covers the page, so the agent opens after it. */
+const OPEN_AGENT = "After the tour, click it or press ⌘E (Ctrl+E on Windows and Linux).";
+const NO_MODEL =
+  "This install has no model for the agent yet: set ANTHROPIC_API_KEY (or ANTHROPIC_BACKEND=bedrock) in .env and restart.";
 
 export const TOUR_STEPS: readonly TourStep[] = [
   {
@@ -67,15 +86,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: "v2-catalog",
     target: "nav-catalog",
-    title: "Catalog: what your agent can use",
-    body: "Your tools and skills, the one description you edit, and a search box to test how they are found.",
-    placement: "right",
-  },
-  {
-    id: "v2-quality",
-    target: "nav-quality",
-    title: "Quality: was the right tool picked",
-    body: "Searches that missed, the rewrites that would fix them, and the experiments behind both.",
+    title: "Context: what your agent can use",
+    body: "Review prompts, tools, skills and models. Open Tools & Skills to see Adaptive Ranking.",
     placement: "right",
   },
   {
@@ -93,7 +105,48 @@ export const TOUR_STEPS: readonly TourStep[] = [
     body: "Search by name or by what you are trying to do: try “spans”, “credits”, or “API key”.",
     placement: "right",
   },
+  {
+    id: "agent-needs-you",
+    target: "needs-you",
+    title: "The agent leaves cards for you",
+    body: "Here the agent left cards from the demo's traces. Accept a proposal to apply it, with no model call, or use Copy prompt to hand a card to Claude Code.",
+    placement: "bottom",
+    demoOnly: true,
+  },
+  {
+    id: "agent-widget",
+    target: AGENT_TOUR_TARGET,
+    title: "Ask the project agent",
+    body: `It reads this project's traces, health and context. ${OPEN_AGENT} Enter works with you on this page. ⌘Enter asks in the background, and the answer comes back as a card.`,
+    bodyWithoutModel: `It reads this project's traces, health and context. ${OPEN_AGENT} ${NO_MODEL} Until then it answers with what to set, and its cards still work.`,
+    placement: "top",
+  },
+  {
+    id: "agent-try",
+    target: AGENT_TOUR_TARGET,
+    title: "Try a question about the demo",
+    body: `Ask the agent puts “${DEMO_AGENT_QUESTION}” in its box. Send it: the agent reads the failed traces and answers from them.`,
+    bodyWithoutModel: `Ask the agent puts “${DEMO_AGENT_QUESTION}” in its box. ${NO_MODEL} Without a model, a sent question gets only a note on what to set.`,
+    placement: "top",
+    demoOnly: true,
+    agentPrompt: { label: "Ask the agent", prompt: DEMO_AGENT_QUESTION },
+  },
 ];
+
+/**
+ * The steps for this project and deployment, before the page is read: the demo's steps only on
+ * the demo project, and the agent's no-model text when the agent has no model.
+ */
+export function tourStepsFor(
+  steps: readonly TourStep[],
+  { isDemoProject, agentHasModel }: { isDemoProject: boolean; agentHasModel: boolean },
+): TourStep[] {
+  return steps
+    .filter((step) => !step.demoOnly || isDemoProject)
+    .map((step) =>
+      !agentHasModel && step.bodyWithoutModel ? { ...step, body: step.bodyWithoutModel } : step,
+    );
+}
 
 /**
  * The steps that can actually run: those whose target is on the page, in

@@ -10,6 +10,9 @@ invites, roles and removal, the last admin always kept), in the `local_*` tables
 (`accounts/schema.ts`), with their own small pool (`accounts/db.ts`: the platform's client is a
 higher layer). `accounts/oidc.ts` is the sign-in with an OpenID Connect provider (PKCE, state,
 nonce, the ID token checked with Node's `crypto`, the allowed domains and emails).
+`accounts/demo.ts` is the demo launch link: a one-time token that `scripts/demo-link.sh` keeps,
+used once at `/demo` for a session of the demo visitor. `accounts/demo-state.ts` is its rule, which
+`store.ts` checks on each session of the visitor: `RATEL_DEMO_LAUNCH=1` and only demo projects.
 `accounts/routes.ts` names the routes that need no session. `oss/proxy.ts` guards
 every other request; `scripts/link-ee.mjs` copies `oss/proxy-entry.ts` to `web/src/proxy.ts` when
 `ee/src` is absent, so the Cloud edition never runs it.
@@ -30,3 +33,7 @@ They call Ratel Cloud only through the client that the core gives them (`contrac
 is its shape). `views/repositories/ratel-cloud/` sets them for a project only with the key, the
 project's setting on and the service on in Ratel Cloud. Their tests run the core contract tests
 against the fake Ratel Cloud server (`views/sandboxes/tests/fake-ratel-cloud-server.ts`).
+
+`oss/provider-routing.ts` is the provider routing (ADR-0034): every organization gets the decision
+vendor and the Claude backend that the configuration names. Its test holds it to the resolution
+from before the port, for each setting.

@@ -3,7 +3,7 @@ import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { authenticateApiKey } from "@/lib/platform/api-keys/authenticate";
-import { APP_NAME } from "@/lib/platform/app-config";
+import { APP_NAME, BASE_URL } from "@/lib/platform/app-config";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { resolvePlanId } from "@/lib/platform/entitlements";
 import type { Organization } from "@/lib/platform/organizations";
@@ -135,7 +135,7 @@ export function editionOAuthVerifier(
     if (!verdict.ok) {
       return refused(
         verdict.reason === "unlinked"
-          ? `No ${APP_NAME} account is linked to this identity. Sign in to the console once, then retry.`
+          ? `No ${APP_NAME} account is linked to this identity. Open ${BASE_URL} once to finish signing up, then authenticate again.`
           : "Invalid or expired credential. Re-authenticate with your MCP client.",
       );
     }

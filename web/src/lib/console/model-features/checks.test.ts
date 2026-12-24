@@ -44,6 +44,8 @@ const GOOD: Record<string, string> = {
     '{"topics":[{"name":"Invoice payments","description":"Whether an invoice is paid.","groups":[1]},{"name":"Equipment rental","description":"Renting machines.","groups":[2]}]}',
   match_quality_analyst: ANALYST,
   eval_gate_fix_draft: ANALYST,
+  prompt_edit_draft:
+    '{"rationale":"It refunds twice.","edits":[{"find":"Be brief.","replace":"Be brief. Never refund twice."}]}',
   eval_gate_stand_in: '{"booking":"ABC123","seat":"14C"}',
   eval_gate_judge: '{"pass":true}',
   eval_gate_task_judge: '{"pass":true}',
@@ -51,6 +53,10 @@ const GOOD: Record<string, string> = {
     '```json\n{"name":"Window seat request","ask":"Can I get a window seat on booking ABC123?","expected":{"tool":"change_seat","maxToolCalls":3,"maxSelfCorrections":0,"maxLatencyMs":null,"maxCostUsd":null},"criteria":"Finds the booking, then changes the seat."}\n```',
   session_issue_judge:
     '{"verdict":"real","problem":"The booking lookup fails.","cause":"The agent sends the reference in lower case.","check":"Does the agent send a lower-case reference?","fix":null,"evidence":[{"sessionId":"s1","eventId":"e2"}]}',
+  alert_draft:
+    '{"name":"Error rate goes up","measure":"error_rate","aggregation":"rate","operator":"above","threshold":5,"windowMinutes":60}',
+  scorer_draft:
+    '{"name":"Refunds safely","criteria":"The agent confirms the order before a refund."}',
 };
 
 /** What a model that does not serve them answers. */
@@ -60,12 +66,15 @@ const BAD: Record<string, string> = {
   topics_names: '{"topics":[]}',
   match_quality_analyst: '{"diagnosis":{"headline":"","points":[]},"proposals":[]}',
   eval_gate_fix_draft: '{"diagnosis":{"headline":"x","points":[]},"proposals":[]}',
+  prompt_edit_draft: '{"rationale":"x","edits":[{"find":"absent","replace":"y"}]}',
   eval_gate_stand_in: " ",
   eval_gate_judge: '{"pass":false}',
   eval_gate_task_judge: '{"pass":false}',
   eval_gate_task_test_draft: "I cannot draft that.",
   session_issue_judge:
     '{"verdict":"real","problem":"p","cause":null,"check":"q","fix":null,"evidence":[{"sessionId":"s9","eventId":"e2"}]}',
+  alert_draft: '{"name":"x","measure":"nothing"}',
+  scorer_draft: '{"name":"x","criteria":""}',
 };
 
 function textModel(answers: Record<string, string>, context: ModelContext): TextModel {
@@ -206,6 +215,9 @@ test("a key the vendor refuses marks the vendor down; a bad answer does not", as
 
 test("a model that serves every feature passes every check, and each says what it read", async () => {
   const results = await runAll(GOOD, "find_booking", "right");
+  // The one feature that runs on Claude only: another vendor is told so.
+  assert.equal(results.get("mcp_eval_agent")?.refused, true);
+  results.delete("mcp_eval_agent");
   for (const [id, result] of results) assert.equal(result.ok, true, `${id}: ${result.answer}`);
   assert.equal(results.get("workflow_label")?.answer, "Close out a release");
   assert.equal(results.get("intent_names")?.answer, "Create a task · Refund an order");

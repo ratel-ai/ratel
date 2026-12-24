@@ -1,6 +1,6 @@
 /**
  * The agents of a project as entities (RC-775): each agent key ingest derives
- * on `otel_spans.agent_key` (RC-772), with its volume, cost, errors and
+ * on `spans.agent_key` (RC-772), with its volume, cost, errors and
  * latency, the tools and MCP servers it uses, and the handoffs between agents
  * (`caller_agent_key -> agent_key`).
  *
@@ -12,11 +12,13 @@ export interface AgentWindow {
   since: Date;
   /** Exclusive. */
   until: Date;
-  /** Narrows to the traces of one environment (`otel_trace_summaries.environment`); the agents stay the same entities. */
+  /** Narrows to the traces of one environment (`traces.environment`); the agents stay the same entities. */
   environment?: string | null;
 }
 
 export interface AgentRow {
+  /** An explicit workflow invocation for this key in the selected window. */
+  workflow?: boolean;
   /** The agent's key: a merge target reads the spans of every key merged into it. */
   key: string;
   /** Its override name (RC-776), else the key. */
@@ -103,7 +105,7 @@ export function roundMs(value: number | string | null): number {
   return Math.round(Number(value ?? 0) * 100) / 100;
 }
 
-/** A cost to the millionth of a dollar, the precision `otel_spans.cost_usd` keeps. */
+/** A cost to the millionth of a dollar, the precision `spans.cost_usd` keeps. */
 export function roundUsd(value: number | string | null): number {
   return Math.round(Number(value ?? 0) * 1_000_000) / 1_000_000;
 }

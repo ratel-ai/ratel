@@ -71,7 +71,7 @@ export const FRAMEWORKS: readonly FrameworkRule[] = [
   },
 ];
 
-const TS_SPECIFIER =
+export const TS_SPECIFIER =
   /(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|^\s*import\s+)["']([^"']+)["']/gm;
 
 /** The frameworks a source file imports, in {@link FRAMEWORKS} order. */

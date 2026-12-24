@@ -107,7 +107,7 @@ function ExampleCard({
 }) {
   const [reply, retry] = useReply(projectId, example);
   return (
-    <li className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
+    <li className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4 shadow-card">
       <p className="text-xs text-fg-subtle">
         <span className="font-medium text-fg-muted">{example.kindLabel}</span> · {example.context}
       </p>

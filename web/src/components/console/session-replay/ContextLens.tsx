@@ -19,7 +19,7 @@ const PART_COLOR: Record<LensPart, string> = {
   tool_results: "bg-chart-6",
   user_input: "bg-fg-muted",
   memory: "bg-fg-faint",
-  unattributed: "bg-line-strong",
+  unattributed: "bg-mark-faint",
 };
 
 const MARKER_ICON: Record<MarkerKind, typeof Layers> = {

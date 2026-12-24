@@ -46,6 +46,8 @@ export const SERVER_EVENT_NAMES = [
   "demo_project_seeded",
   "demo_project_seed_failed",
   "onboarding_tour_finished",
+  "onboarding_step_viewed",
+  "onboarding_step_skipped",
   "mcp_operation_executed",
   "mcp_operation_denied",
   "what_if_submitted",
@@ -114,6 +116,12 @@ export const SERVER_EVENT_NAMES = [
   "fix_eval_run",
   "fix_experiment_created",
   "fix_shipped",
+  // RTL-2302 (`fixRequests`): a person decided a fix's request, on the panel, MCP or a card.
+  "fix_request_decided",
+  // RTL-2303: a proposed prompt edit published, restored, or sent as a pull request.
+  "prompt_edit_applied",
+  // RTL-2304: a person or a key started the sandbox test of a fix.
+  "fix_test_started",
   "agent_override_updated",
   "sandbox_version_pushed",
   "sandbox_run_started",
@@ -139,11 +147,16 @@ export const SERVER_EVENT_NAMES = [
   "feature.alerts.recovered",
   "feature.alerts.delivery_failed",
   "feature.alerts.skipped",
+  "feature.alerts.incident_opened",
+  "feature.alerts.incident_resolved",
   "feature.rql.query_run",
   "feature.repositories.linked",
   "feature.repositories.unlinked",
+  "feature.repositories.installation_connected",
+  "feature.repositories.installation_disconnected",
   "feature.repositories.code_agent_corrected",
   "feature.repositories.code_agents_redetected",
+  "feature.repositories.mcp_server_link_changed",
   "feature.repositories.before_after_posted",
   "feature.repositories.sandbox_built",
   "feature.repositories.sandbox_build_started",
@@ -155,6 +168,11 @@ export const SERVER_EVENT_NAMES = [
   "feature.repositories.ci_key_provisioned",
   "feature.repositories.setup_pr_opened",
   "feature.repositories.setup_completed",
+  "feature.mcp_evals.profile_saved",
+  "feature.mcp_evals.host_permission_changed",
+  "feature.mcp_evals.build_asked",
+  "feature.mcp_evals.check_started",
+  "feature.mcp_evals.eval_created",
   "dashboard_changed",
 ] as const;
 
@@ -278,6 +296,10 @@ export type ProductEventProperties = {
   };
   demo_project_seed_failed: { reason: string };
   onboarding_tour_finished: { outcome: string; last_step_id: string; steps_viewed: number };
+  // The onboarding flow's funnel (`console/onboarding/flow/step-events.ts`): a step shown in a
+  // state, once per tab, and a step skipped. `project_age_s`: seconds since the project was made.
+  onboarding_step_viewed: { step: string; state: string; project_age_s: number | null };
+  onboarding_step_skipped: { step: string; project_age_s: number | null };
   mcp_servers_viewed: { view: "list" | "detail"; servers: number; environment_filtered: boolean };
   agents_viewed: {
     view: "list" | "detail";

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
@@ -11,18 +11,17 @@ import {
   type ListTracesOptions,
   listTraces,
 } from "@/lib/synthesis/traces/queries";
-import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import {
   defaultTraceFilterFacetWindow,
   getTraceFilterFacets,
-  traceFacetsQuery,
 } from "@/lib/synthesis/traces/trace-filters";
 import {
   type ListSessionListOptions,
   listSessionList,
   sessionListPageQuery,
 } from "@/lib/synthesis/traces/v2/sessions-list";
+import { clearTraceData, traceClickHouse } from "./clickhouse/test-support";
 
 /**
  * RC-505: the Sessions and Turns filters read the per-trace rollup. Seeded:
@@ -44,18 +43,15 @@ type TestDb = Parameters<typeof listTraces>[2] &
   NonNullable<Parameters<typeof insertOtelSpans>[2]>;
 
 test("the summary sweep fills each trace's models, tools, service and environment", async () => {
-  const { client, db } = await seeded();
+  const { client } = await seeded();
   try {
-    const rows = await db
-      .select({
-        traceId: otelTraceSummaries.traceId,
-        models: otelTraceSummaries.models,
-        tools: otelTraceSummaries.tools,
-        serviceName: otelTraceSummaries.serviceName,
-        environment: otelTraceSummaries.environment,
-      })
-      .from(otelTraceSummaries)
-      .orderBy(asc(otelTraceSummaries.traceId));
+    const rows = await summaryRows<{
+      traceId: string;
+      models: string[];
+      tools: string[];
+      serviceName: string | null;
+      environment: string | null;
+    }>(ch`trace_id AS traceId, models, tools, service_name AS serviceName, environment`);
     assert.deepEqual(rows, [
       {
         traceId: traceId(1),
@@ -102,6 +98,28 @@ test("filter by model and by tool narrows the Turns list", async () => {
     assert.deepEqual(await ids({ minCostUsd: 0.1 }), [traceId(2)]);
     assert.deepEqual(await ids({ minTokens: 100 }), [traceId(3)]);
     assert.deepEqual(await ids({ models: ["gpt-4o"], tools: ["refund"] }), []);
+  } finally {
+    await client.close();
+  }
+});
+
+test("RTL-2424: a minimum duration and time to first token narrow the Turns list", async () => {
+  const { client, db } = await seeded({
+    // Trace 2 runs 5 s; trace 3's call has its first token after 900 ms.
+    20: { endedAt: new Date(T0 + 15_000), durationMs: 5_000 },
+    31: { ttftMs: 900 },
+  });
+  try {
+    const ids = async (traces: ListTracesOptions["traces"]) =>
+      (await listTraces(PROJECT_ID, { ...WINDOW, traces }, db)).items
+        .map((item) => item.traceId)
+        .sort();
+    assert.deepEqual(await ids({ minDurationMs: 1_000 }), [traceId(2)]);
+    assert.deepEqual(await ids({ minTtftMs: 500 }), [traceId(3)]);
+    assert.deepEqual(await ids({ minTtftMs: 1_000 }), []);
+    assert.deepEqual(await ids({ and: [{ minDurationMs: 1_000 }, { status: "failed" }] }), [
+      traceId(2),
+    ]);
   } finally {
     await client.close();
   }
@@ -210,9 +228,6 @@ test("facet values for a project and window come from one rollup query", async (
         { value: "staging", count: 1 },
       ],
     });
-    const text = JSON.stringify(traceFacetsQuery(PROJECT_ID, WINDOW, 10));
-    assert.match(text, /otel_trace_summaries/);
-    assert.doesNotMatch(text, /otel_spans/);
   } finally {
     await client.close();
   }
@@ -266,10 +281,13 @@ const SHA_B = "b".repeat(40);
  * trace 2 release 3.11.0, commit B (no tag); trace 3 release 3.11.0, no commit.
  */
 async function seededWithReleases() {
-  const { client, db } = await seeded();
+  const release = (version: string) => ({ properties: { release: version } });
+  const { client, db } = await seeded({
+    10: release("3.10.2"),
+    20: release("3.11.0"),
+    30: release("3.11.0"),
+  });
   await client.exec(`
-    update otel_trace_summaries set properties = '{"release": "3.10.2"}'::jsonb where trace_id = '${traceId(1)}';
-    update otel_trace_summaries set properties = '{"release": "3.11.0"}'::jsonb where trace_id in ('${traceId(2)}', '${traceId(3)}');
     insert into trace_commits (project_id, trace_id, sha, source, confidence, ref) values
       ('${PROJECT_ID}', '${traceId(1)}', '${SHA_A}', 'release_tag', 0.9, 'v3.10.2'),
       ('${PROJECT_ID}', '${traceId(2)}', '${SHA_B}', 'attribute', 1, null);
@@ -331,10 +349,12 @@ test("the release and commit facet values are newest first, with counts, and onl
   }
 });
 
-async function seeded(): Promise<{
+/** The seeded traces; `extra` adds fields to the spans of the given indexes before they are stored. */
+async function seeded(extra: Record<number, Partial<NewOtelSpan>> = {}): Promise<{
   client: Awaited<ReturnType<typeof createMigratedPGlite>>;
   db: TestDb;
 }> {
+  await clearTraceData();
   const client = await createMigratedPGlite();
   const db = drizzle(client, { schema }) as unknown as TestDb;
   await client.exec(`
@@ -398,7 +418,7 @@ async function seeded(): Promise<{
         spanClass: "tool",
         name: "execute_tool refund",
       }),
-    ],
+    ].map((row) => ({ ...row, ...extra[Number.parseInt(row.spanId, 16)] })),
     db,
   );
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
@@ -467,31 +487,40 @@ function span(index: number, overrides: Partial<NewOtelSpan> & { at: number }): 
 
 // — RC-790: agents and MCP servers ————————————————————————————————————————
 
-/** The seeded traces, with entity dimensions on their spans, swept again. */
-async function seededWithEntities() {
-  const { client, db } = await seeded();
-  await client.exec(`
-    update otel_spans set agent_key = 'supervisor', received_at = now() - interval '1 second' where trace_id in ('${traceId(1)}', '${traceId(2)}');
-    update otel_spans set agent_key = 'researcher' where span_id = '${spanId(11)}';
-    update otel_spans set mcp_server = 'orders-mcp', mcp_role = 'consumed' where span_id = '${spanId(12)}';
-    update otel_spans set agent_key = 'billing-agent', received_at = now() - interval '1 second' where trace_id = '${traceId(3)}';
-    update otel_spans set mcp_server = 'payments-mcp', mcp_role = 'consumed' where span_id = '${spanId(32)}';
-  `);
-  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
-  return { client, db };
+/** The seeded traces, with entity dimensions on their spans. */
+function seededWithEntities() {
+  const agent = (agentKey: string) => ({ agentKey });
+  const server = (agentKey: string, mcpServer: string) => ({
+    agentKey,
+    mcpServer,
+    mcpRole: "consumed",
+  });
+  return seeded({
+    10: agent("supervisor"),
+    11: agent("researcher"),
+    12: server("supervisor", "orders-mcp"),
+    20: agent("supervisor"),
+    21: agent("supervisor"),
+    30: agent("billing-agent"),
+    31: agent("billing-agent"),
+    32: server("billing-agent", "payments-mcp"),
+  });
+}
+
+/** The columns `select` of the project's ClickHouse `traces` rows, by trace id. */
+function summaryRows<T>(select: ReturnType<typeof ch>): Promise<T[]> {
+  return chRows<T>(
+    traceClickHouse(),
+    ch`SELECT ${select} FROM traces FINAL WHERE project_id = ${PROJECT_ID} ORDER BY trace_id`,
+  );
 }
 
 test("the summary sweep fills each trace's agents and MCP servers from its spans", async () => {
-  const { client, db } = await seededWithEntities();
+  const { client } = await seededWithEntities();
   try {
-    const rows = await db
-      .select({
-        traceId: otelTraceSummaries.traceId,
-        agents: otelTraceSummaries.agents,
-        mcpServers: otelTraceSummaries.mcpServers,
-      })
-      .from(otelTraceSummaries)
-      .orderBy(asc(otelTraceSummaries.traceId));
+    const rows = await summaryRows<{ traceId: string; agents: string[]; mcpServers: string[] }>(
+      ch`trace_id AS traceId, agents, mcp_servers AS mcpServers`,
+    );
     assert.deepEqual(rows, [
       { traceId: traceId(1), agents: ["researcher", "supervisor"], mcpServers: ["orders-mcp"] },
       { traceId: traceId(2), agents: ["supervisor"], mcpServers: [] },
@@ -547,10 +576,6 @@ test("the agent and MCP server facet values are read only when the entity filter
     ]);
     const off = await getTraceFilterFacets(PROJECT_ID, WINDOW, db);
     assert.deepEqual(Object.keys(off).sort(), ["environment", "model", "service", "tool"]);
-    assert.doesNotMatch(
-      JSON.stringify(traceFacetsQuery(PROJECT_ID, WINDOW, 10)),
-      /agents|mcp_servers/,
-    );
   } finally {
     await client.close();
   }

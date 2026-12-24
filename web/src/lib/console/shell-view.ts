@@ -37,9 +37,9 @@ export type ShellSession = {
 export type ShellSwitches = {
   /** The edition's `hiddenOrganizationNav` paths, per organization slug. */
   hiddenOrganizationNav: Record<string, readonly string[]>;
-  /** `sentimentAnalysis` (RC-357): the organizations whose projects show Sentiment analysis under Traces. */
+  /** `sentimentAnalysis` (RC-357): the organizations whose projects show Sentiment under Insights. */
   sentimentOrganizations?: readonly string[];
-  /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Agent health. */
+  /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Insights. */
   hallucinationOrganizations?: readonly string[];
   /** The organizations with `sandboxes` on: their rail shows Sandboxes. */
   sandboxOrganizations?: readonly string[];

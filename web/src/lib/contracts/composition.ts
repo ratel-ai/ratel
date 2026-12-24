@@ -16,6 +16,7 @@ import type {
 } from "@/lib/contracts/imported-runs";
 import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
 import type { OnboardingPort } from "@/lib/contracts/onboarding";
+import type { ProviderRoutingPort } from "@/lib/contracts/provider-routing";
 import type { RegistryPort } from "@/lib/contracts/registry";
 import type { RemoteVmProvider } from "@/lib/contracts/remote-vms";
 import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
@@ -167,13 +168,14 @@ export type EditionUi = {
    */
   ScopeSwitcher?: ComponentType<{ projects: readonly EditionProject[]; collapsed: boolean }>;
   /**
-   * The first-run screen's art (`/onboarding`): the full-bleed backdrop and the badge heading its
-   * naming step. Without it, the core's soft light and the mark.
+   * The first-run screen's art (`/onboarding`): the full-bleed backdrop. Without it, the core's
+   * soft light.
    */
   OnboardingArt?: {
     /** Follows the flow: it may fill with `level` and react when `step` changes. */
     Backdrop: ComponentType<OnboardingBackdropProps>;
-    Emblem: ComponentType<{ tone?: "coral" | "mint" }>;
+    /** No longer drawn by the core (the naming step from before the flow had it). */
+    Emblem?: ComponentType<{ tone?: "coral" | "mint" }>;
   };
   /**
    * A short line under the signed-in person's name and email at the top of the account menu (Cloud:
@@ -315,7 +317,11 @@ export type CompositionPorts = {
   session: SessionPort;
   entitlements: EntitlementsPort;
   telemetry: TelemetryPort;
-  embeddingProvider: EmbeddingProviderPort;
+  /**
+   * Deprecated: no core code calls it since "Test a search" was removed. Optional so an edition
+   * that still supplies it type-checks; the core ignores it. Remove once no edition supplies it.
+   */
+  embeddingProvider?: EmbeddingProviderPort;
   registry: RegistryPort;
   /**
    * Absent in the open-source edition. The core calls it once at startup, before the first
@@ -445,12 +451,17 @@ export type CompositionPorts = {
    * settings. With it, the edition supplies the app and the settings show no app fields.
    */
   slackApp?: SlackAppPort;
+  /**
+   * Which decision vendor and which Claude backend serve each organization (ADR-0034). Absent, the
+   * core's adapter (`lib/adapters/oss/provider-routing.ts`) gives every organization what the
+   * configuration names. Read through `providersFor` (`lib/platform/provider-routing.ts`).
+   */
+  providerRouting?: ProviderRoutingPort;
 };
 
 export const PORT_NAMES = [
   "session",
   "entitlements",
   "telemetry",
-  "embeddingProvider",
   "registry",
 ] as const satisfies readonly (keyof CompositionPorts)[];

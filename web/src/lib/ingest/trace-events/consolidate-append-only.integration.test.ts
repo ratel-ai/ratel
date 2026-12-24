@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { insertTraceEvents, type TraceDb } from "@/lib/ingest/trace-events/queries";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listIntentGraphRuntimeStatus } from "@/lib/readings/intent-graph/queries";
@@ -20,6 +21,8 @@ const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const TS = Date.parse("2026-11-01T00:00:00Z");
 
 async function setup() {
+  // The trace events are stored in ClickHouse: every test starts with empty tables.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG_ID}', 'Acme', 'acme');
@@ -51,7 +54,7 @@ function storedOtlpRow(eventId: string) {
 }
 
 test("an append-only fact never replaces a stored row with the same event id", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   await insertTraceEvents(PROJECT_ID, [storedOtlpRow("evt-known")], db);
 
   const forged = fact({ type: "search", query: "forged", hits: [], event_id: "evt-known" });
@@ -59,14 +62,14 @@ test("an append-only fact never replaces a stored row with the same event id", a
     accepted: 0,
   });
 
-  const rows = await client.query<{ ingest_source: string; query: string }>(
-    `select ingest_source, query from trace_events`,
+  const rows = await chTestRows<{ ingest_source: string; query: string }>(
+    "SELECT ingest_source, query FROM trace_events FINAL",
   );
-  assert.deepEqual(rows.rows, [{ ingest_source: "otlp", query: "the customer's real query" }]);
+  assert.deepEqual(rows, [{ ingest_source: "otlp", query: "the customer's real query" }]);
 });
 
 test("an append-only fact never deletes another row that shares its event id", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   await insertTraceEvents(
     PROJECT_ID,
     [{ ...storedOtlpRow("evt-shared"), clientEventId: "otlp-projection" }],
@@ -76,11 +79,11 @@ test("an append-only fact never deletes another row that shares its event id", a
   const forged = fact({ type: "search", query: "forged", hits: [], event_id: "evt-shared" });
   await insertTraceEvents(PROJECT_ID, [forged], db, { appendOnly: true });
 
-  const rows = await client.query<{ client_event_id: string }>(
-    `select client_event_id from trace_events order by client_event_id`,
+  const rows = await chTestRows<{ client_event_id: string }>(
+    "SELECT client_event_id FROM trace_events FINAL ORDER BY client_event_id",
   );
   assert.deepEqual(
-    rows.rows.map((row) => row.client_event_id),
+    rows.map((row) => row.client_event_id),
     ["evt-shared", "otlp-projection"],
     "the customer's row stays; the new fact is only added",
   );
@@ -111,7 +114,7 @@ test("without append-only the same fact does open the era (the comparison the te
 });
 
 test("an append-only status event is stored but never written to the ranking status", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   const status = fact({
     type: "usage_ranking_status",
     status: "inactive",
@@ -126,14 +129,14 @@ test("an append-only status event is stored but never written to the ranking sta
     { accepted: 1 },
   );
   assert.deepEqual(await listIntentGraphRuntimeStatus(PROJECT_ID, db as never), []);
-  const stored = await client.query(
-    `select 1 from trace_events where type = 'usage_ranking_status'`,
+  const stored = await chTestRows(
+    "SELECT 1 FROM trace_events FINAL WHERE type = 'usage_ranking_status'",
   );
-  assert.equal(stored.rows.length, 1);
+  assert.equal(stored.length, 1);
 });
 
 test("an append-only batch still stores its new events", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   const batch = [
     fact({ type: "search", query: "a", hits: [], event_id: "evt-a" }),
     fact({ type: "search", query: "b", hits: [], event_id: "evt-b" }),
@@ -141,6 +144,6 @@ test("an append-only batch still stores its new events", async () => {
   assert.deepEqual(await insertTraceEvents(PROJECT_ID, batch, db, { appendOnly: true }), {
     accepted: 2,
   });
-  const rows = await client.query(`select 1 from trace_events`);
-  assert.equal(rows.rows.length, 2);
+  const rows = await chTestRows("SELECT 1 FROM trace_events FINAL");
+  assert.equal(rows.length, 2);
 });

@@ -24,7 +24,6 @@ import {
   listTraces,
   type TraceAggregateSummary,
 } from "@/lib/synthesis/traces/queries";
-import { listRunAsks, listRunTools, type RunAsk } from "@/lib/synthesis/traces/run-details";
 import { getTraceFilterFacets } from "@/lib/synthesis/traces/trace-filters";
 import {
   hasFilters,
@@ -33,18 +32,23 @@ import {
   traceFilterFromSearch,
   withoutRollupFilters,
 } from "@/lib/synthesis/traces/v2/filters";
-import { runStats, toRunRow } from "@/lib/synthesis/traces/v2/runs";
-import { buildVolumeModel, needsHourlyVolume } from "@/lib/synthesis/traces/v2/volume";
+import { runStats } from "@/lib/synthesis/traces/v2/runs";
+import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
-  exactInstants,
+  buildVolumeModel,
+  clipVolumeModel,
+  needsHourlyVolume,
+} from "@/lib/synthesis/traces/v2/volume";
+import {
   resolveTraceListView,
   resolveTraceRange,
   serializeTraceCursor,
   type TraceListSearchParams,
-  toTraceSummaryView,
 } from "@/lib/synthesis/traces/view";
-import { exactly } from "@/lib/views/dashboards/range";
+import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
+import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
+import { loadRunRows } from "@/lib/views/traces/run-rows";
 import { traceProfileFor } from "@/lib/views/traces/trace-profile";
 
 const EXPERIMENT_MODE: Readonly<Record<ExperimentMode, string>> = {
@@ -82,9 +86,13 @@ export async function RunsPageV2({
   const view = resolveTraceListView(paramsOf(withoutRollupFilters(search, filterOptions)), now);
   view.queryOptions = {
     ...view.queryOptions,
-    traces: traceFilterFromSearch(search, filterOptions),
+    // RAT-2231: Before or After a picked release reads the project's releases.
+    traces: await withReleaseSideFilter(
+      project.id,
+      search,
+      traceFilterFromSearch(search, filterOptions),
+    ),
   };
-  const exact = exactInstants(params);
   const distinctId = `project:${project.id}`;
   const timeoutMs = supplementaryReadTimeoutMs();
   const hourly = needsHourlyVolume(view.range.days.length);
@@ -166,33 +174,7 @@ export async function RunsPageV2({
     traceProfileFor(project.id),
   ]);
 
-  // Separate reads under separate timeouts: a slow one costs only its own column.
-  const traceIds = page.items.map((item) => item.traceId);
-  const [tools, asks] =
-    traceIds.length > 0
-      ? await Promise.all([
-          loadOrFallback<Map<string, string[]> | null>({
-            operation: "trace_run_tools",
-            distinctId,
-            fallback: null,
-            load: () =>
-              withStatementTimeout((db) => listRunTools(project.id, traceIds, db), {
-                operation: "trace_run_tools",
-                timeoutMs,
-              }),
-          }),
-          loadOrFallback<Map<string, RunAsk> | null>({
-            operation: "trace_run_asks",
-            distinctId,
-            fallback: null,
-            load: () =>
-              withStatementTimeout((db) => listRunAsks(project.id, traceIds, db), {
-                operation: "trace_run_asks",
-                timeoutMs,
-              }),
-          }),
-        ])
-      : [new Map<string, string[]>(), new Map<string, RunAsk>()];
+  const { rows, detailsUnavailable } = await loadRunRows(project.id, page.items, unified);
 
   let empty: TracesEmptyKind | null = null;
   let latestRunAt: string | null = null;
@@ -233,47 +215,29 @@ export async function RunsPageV2({
       projectId={project.id}
       profile={profile}
       actions={
-        <>
-          {exact ? (
-            <span className="text-xs text-fg-subtle">
-              {instantLabel(exact.since)} to {instantLabel(exact.until)} UTC
-            </span>
-          ) : null}
-          <ExploreLink
-            href={exploreTracesHref(
-              project.id,
-              search,
-              exact ? exactly(exact.since, exact.until) : view.range,
-            )}
-          />
-        </>
+        <ExploreLink
+          href={exploreTracesHref(project.id, search, resolveWidgetRange(params, now))}
+        />
       }
       now={now.toISOString()}
-      timeWindow={{
-        preset: view.range.preset,
-        from: view.range.from,
-        to: view.range.to,
-        today: now.toISOString().slice(0, 10),
-      }}
-      rows={page.items.map((item) =>
-        toRunRow(
-          toTraceSummaryView(item),
-          {
-            tools: tools?.get(item.traceId) ?? [],
-            prompt: asks?.get(item.traceId)?.prompt ?? null,
-            // Unknown when the read failed: then no run is called incomplete.
-            hasRoot: asks?.get(item.traceId)?.hasRoot,
-          },
-          unified,
-        ),
-      )}
+      timeWindow={traceTimeWindow(params, view.range, now)}
+      rows={rows}
       stats={aggregate ? runStats(aggregate) : null}
       volume={
         aggregate
-          ? buildVolumeModel({ from: view.range.from, to: view.range.to, points: aggregate.volume })
+          ? // RTL-25: the chart covers the window itself, not the whole days around it.
+            clipVolumeModel(
+              buildVolumeModel({
+                from: view.range.from,
+                to: view.range.to,
+                points: aggregate.volume,
+              }),
+              view.range.since,
+              view.range.until,
+            )
           : null
       }
-      detailsUnavailable={tools === null || asks === null}
+      detailsUnavailable={detailsUnavailable}
       facets={facets}
       filterTab="rollup"
       entities={filterOptions.entities}
@@ -311,9 +275,4 @@ function windowQuery(range: { preset: string; from: string; to: string }): strin
   return range.preset === "custom"
     ? `?range=custom&from=${range.from}&to=${range.to}`
     : `?range=${range.preset}`;
-}
-
-/** "2026-11-24 12:00": seconds only where there are some. */
-function instantLabel(at: Date): string {
-  return at.toISOString().slice(0, 19).replace("T", " ").replace(/:00$/, "");
 }

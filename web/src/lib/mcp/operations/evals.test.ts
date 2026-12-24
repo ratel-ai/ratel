@@ -96,6 +96,7 @@ function evalDefinition(input: Partial<NewEval> = {}): EvalDefinition {
     createdAt: T0,
     versions: [
       {
+        target: { kind: "sandbox" },
         ...content,
         datasetId: EVAL,
         id: EVAL_VERSION,
@@ -117,6 +118,7 @@ function experiment(overrides: Partial<Experiment> = {}): Experiment {
     datasetId: null,
     variants: [],
     changes: {},
+    target: { kind: "sandbox" },
     sandboxVersionId: "sv-1",
     sandboxName: "support-agent",
     name: null,

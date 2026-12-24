@@ -6,14 +6,17 @@ import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import type { getDb } from "@/lib/platform/db/client";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
 import { metricSeams, type SqlResult } from "@/lib/synthesis/metrics/query";
-import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
+import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { inProcessAstParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
 import { compileRql, RQL_LIMITS } from "@/lib/synthesis/rql/compile";
 import type { RqlExecution, RqlExecutor } from "@/lib/synthesis/rql/ports/executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate, createRqlPlaces, RQL_POOL_PLACES } from "@/lib/synthesis/rql/run";
-import { idle, pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
+import { idle } from "@/lib/synthesis/rql/tests/test-support";
 import { evaluateAlerts } from "@/lib/views/alerts/evaluate";
 import { alertFormQuery } from "@/lib/views/alerts/parse-rule";
 import { measureSqlValue } from "@/lib/views/alerts/sql-value";
@@ -25,9 +28,9 @@ import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 
 /**
  * The major findings of the review of RQL in Explore, dashboards and alerts: each as the case that
- * showed it. Every query runs on PGlite through the RQL path; a held executor stands for a slow one.
- * No limit of the product counts the time of the machine here: the clock stands still unless a test
- * moves it, and the texts are parsed in this process with no deadline.
+ * showed it. Every query runs on ClickHouse through the RQL path; a held executor stands for a slow one.
+ * No limit of the product counts the time of the machine here: the clock (`Date`) stands still unless
+ * a test moves it, and the texts are parsed in this process with no deadline.
  */
 
 const OTHER = "33333333-3333-4333-8333-333333333333";
@@ -38,6 +41,7 @@ type Db = ReturnType<typeof getDb>;
 
 let database: Awaited<ReturnType<typeof traceDatabase>>;
 let real: RqlExecutor;
+let ch: RqlTestClickHouse;
 
 before(async () => {
   database = await traceDatabase();
@@ -53,11 +57,17 @@ before(async () => {
       root: { durationMs: 100, serviceName: "api", attributes: { big: "x".repeat(3000) } },
     });
   await database.seed(traces);
-  real = createPgRqlExecutor(pglitePoolOf(database.client));
+  ch = await createProcessRqlClickHouse();
+  real = ch.executor;
   useExecutor(real);
-  mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW });
+  // The clock stands still; `setTimeout` stays real, as the ClickHouse client needs it.
+  mock.timers.enable({ apis: ["Date"], now: NOW });
 });
-after(() => database.client.close());
+after(async () => {
+  mock.timers.reset();
+  await ch.drop();
+  await database.client.close();
+});
 
 function useExecutor(executor: RqlExecutor, alertGate = createRqlGate(1)) {
   metricSeams.sql = sqlQueryRunner({
@@ -74,7 +84,7 @@ function useExecutor(executor: RqlExecutor, alertGate = createRqlGate(1)) {
   });
 }
 
-/** The project's trace properties from PGlite: a text that names `attributes` reads them. */
+/** The project's trace properties from Postgres: a text that names `attributes` reads them. */
 const properties = (projectId: string) => loadStoredPropertyNames(projectId, database.db);
 
 /** An executor that answers once `release` is called: the reads it holds (`reads`) wait for it. */

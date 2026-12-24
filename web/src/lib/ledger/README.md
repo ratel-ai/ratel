@@ -12,8 +12,7 @@ turns, never from raw events, so a 90-day window survives the 30-day event prune
 | `hash.ts` | salted hashes of a query and an end user; the ledger stores neither in the clear (`TRACE_SIGNALS_HASH_SALT`) |
 | `same-ask.ts` | whether two searches ask for the same thing: the retry, detour and first-try rules |
 | `turns/` | the pure pipeline (`normalize` → `segment` → `attribute` → `aggregate`, driven by `build-turn`), its queries, and `build-job`; test data: `real-fixtures.ts` (recorded OTLP exports) and `tool-count-fixtures.ts` (the trace shapes the tool-count tests ingest) |
-| `turns/agent-run-backfill.ts` | `pnpm backfill:agent-runs --project <id> [--apply] [--since] [--until] [--batch-size] [--pause-ms]`: writes the missing `agent_run` rows of runs that were stored before ingest wrote one for each run, when the removed `toolRunInsights` switch was off (a dry run without `--apply`; a second run adds nothing), and queues a build. The turn of a run closes when it is built, with no idle wait |
-| `turns/sources.ts` | the source of each turn: `agent_key` and `mcp_server` of its root spans in `otel_spans`, filled when the build writes a page. `turns/backfill-sources.ts`: the `backfill_turn_sources` job fills older turns in small batches, once per project |
+| `turns/sources.ts` | the source of each turn: `agent_key` and `mcp_server` of its root spans (ClickHouse `spans`), filled when the build writes a page. `turns/backfill-sources.ts`: the `backfill_turn_sources` job fills older turns in small batches, once per project |
 | `closed-turns.ts`, `turn-pages.ts` | the reader the readings use: closed turns paged by `(ended_at, id)` with their steps, under a time budget |
 | `run-trigger.ts` | why a signal run was asked for; a queued build may carry such a request |
 | `register.ts` | the `build_trace_turns` job and the `trace_turns_build_enqueue` before-step |
@@ -38,3 +37,13 @@ session (`loadRunTraceTurns`). A turn moves when ingest finds the session later
 the ledger has enough closed turns) and `onBacklogProgress` (a first reading from the last
 week while an older backlog still builds). `readings/trace-signals/register.ts` sets them when the
 registry loads; the ledger never imports L4. Owned files and why are listed in `lib/README.md`.
+
+**Reads of the trace data.** The trace events, spans and logs are read from ClickHouse
+(`turns/clickhouse-reads.ts`, `closed-turns.ts`): the event page, its hits, the unbuilt count, the
+due projects, `hasEventsSince`, `hasModelCallsSince` and `hasRunSpansSince`. The turns, steps and the build cursor stay
+in Postgres. The page horizon is the same: an event writer takes `lock table trace_event_commits in row
+exclusive mode` in its Postgres transaction and stamps `received_at` from the Postgres clock, so the
+oldest open writer still holds back the page. `turns/sources.ts` reads the event traces and spans
+from ClickHouse, the trace reanalysis (`turns/trace-reanalysis.ts`) reads the stored spans there,
+and `trace_tasks` are built from the ClickHouse events. The agent-run backfill (it walked the spans
+in Postgres) is gone with the Postgres trace tables (RTL-2281).

@@ -7,8 +7,9 @@
  *
  *   pnpm --filter @ratel/platform seed:problems [organization-id]
  *
- * Writes rows straight to the database, so it needs no running server, and
- * nothing has to be computed afterwards: the issues are read from the events.
+ * Writes rows straight to ClickHouse (the trace events' only store), so it
+ * needs no running server, and nothing has to be computed afterwards: the
+ * issues are read from the events.
  *
  * Idempotent: the project is deleted (with everything it owns) and created
  * again under the same id first, ending now. Refuses a database that is not
@@ -24,6 +25,7 @@ import {
 } from "@/lib/console/seed/problems-demo";
 import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import { replaceProject, resolveSeedOrganization } from "@/lib/console/seed/replace-project";
+import { checkClickHouseMigrations } from "@/lib/platform/clickhouse/readiness";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
@@ -52,18 +54,9 @@ async function seed() {
     name: PROBLEMS_DEMO_NAME,
     isDemo: true,
   });
-  const client = await db.$client.connect();
-  let rows = 0;
-  try {
-    await client.query("begin");
-    rows = await insertProblemsDemo(client, project.id, demo.events);
-    await client.query("commit");
-  } catch (err) {
-    await client.query("rollback");
-    throw err;
-  } finally {
-    client.release();
-  }
+  // The events are in ClickHouse, their only store (ADR-0025).
+  await checkClickHouseMigrations();
+  const rows = await insertProblemsDemo(project.id, demo.events);
   const analysis = analyzeProblems(problemsDemoRows(demo.events), {
     windowMs: PROBLEMS_DEMO_DAYS * DAY_MS,
   });

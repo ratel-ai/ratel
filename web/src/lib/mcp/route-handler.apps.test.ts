@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { resetConfigForTests, resolveConfig } from "@/config";
 import { buildMcpAppCatalog, type McpAppCatalog } from "@/lib/mcp/apps/catalog";
 import { VIEW_SESSION_PREFIX } from "@/lib/mcp/apps/client-views";
@@ -20,6 +20,17 @@ import { createMcpRouteHandler, type McpRouteDeps } from "@/lib/mcp/route-handle
 import { asToolResult, VIEW_INSTRUCTIONS, viewHint } from "@/lib/mcp/server";
 import { STAGE_META_KEY } from "@/lib/mcp/stages";
 import { createTokenBucketRateLimiter } from "@/lib/platform/rate-limit";
+
+// The pinned tools/list is the list without a ClickHouse URL: the test preload's URL would add the
+// operator's ClickHouse tools (monitoring/clickhouse.test.ts has them), and these tests read no
+// telemetry.
+const clickHouseUrl = process.env.CLICKHOUSE_URL;
+delete process.env.CLICKHOUSE_URL;
+resetConfigForTests();
+after(() => {
+  if (clickHouseUrl !== undefined) process.env.CLICKHOUSE_URL = clickHouseUrl;
+  resetConfigForTests();
+});
 
 /**
  * MCP Apps over the real POST /api/mcp handler (`mcpApps`): with the
@@ -444,19 +455,53 @@ test("the real gate reads mcpApps: on lists the views, unset serves main's serve
   assert.deepEqual((await call(flagOff, "resources/list")).body, pinned.resourcesList);
 });
 
-test("flag on: the replay's step content tool is listed for the views only; flag off it is not there", async () => {
-  const on = (await call(flagOn, "tools/list")).body.result.tools as Array<{
-    name: string;
-    _meta?: Record<string, unknown>;
-  }>;
-  assert.deepEqual(on.find((tool) => tool.name === "get_session_step_content")?._meta, {
-    ui: { visibility: ["app"] },
-  });
-  const off = (await call(flagOff, "tools/list")).body.result.tools as Array<{ name: string }>;
-  assert.equal(
-    off.some((tool) => tool.name === "get_session_step_content"),
-    false,
+test("show is there only with mcpApps on, for a client that shows views", async () => {
+  // The catalog binds show as the built views do; the gate is the real one, through deps.
+  const withShow = buildMcpAppCatalog(
+    [...VIEWS, { view: "show", html: HTML, bindings: [{ tool: "show" }] }],
+    new Set([...PINNED_TOOLS.map((tool) => tool.name), "show"]),
   );
+  const gate = (mcpApps: boolean) =>
+    deps({
+      appCatalog: () => withShow,
+      mcpApps: (caller) =>
+        mcpAppsEnabled(caller, resolveConfig({ override: { flags: { mcpApps } } })),
+    });
+  const card = {
+    name: "show",
+    arguments: {
+      projectId: PROJECT,
+      blocks: [{ kind: "run", traceId: "x" }, { kind: "health" }, { kind: "run", traceId: "y" }],
+    },
+  };
+  const names = (body: { result: { tools: Array<{ name: string }> } }) =>
+    body.result.tools.map((tool) => tool.name);
+
+  const on = gate(true);
+  const session =
+    (await call(on, "initialize", INITIALIZE_WITH_VIEWS)).response.headers.get("mcp-session-id") ??
+    "";
+  const listed = (await call(on, "tools/list", {}, { "mcp-session-id": session })).body.result
+    .tools as Array<{ name: string; _meta?: Record<string, unknown> }>;
+  assert.deepEqual(listed.find((tool) => tool.name === "show")?._meta?.ui, {
+    resourceUri: "ui://ratel/show",
+  });
+  // Registered: show's own card rule answers (3 blocks that are not number), not "unknown tool".
+  const ruled = (await call(on, "tools/call", card, { "mcp-session-id": session })).body;
+  assert.match(JSON.stringify(ruled), /At most 2 blocks that are not number/);
+  // A client without views gets main's list.
+  assert.equal(names((await call(on, "tools/list")).body).includes("show"), false);
+
+  const off = gate(false);
+  const offSession = (await call(off, "initialize", INITIALIZE_WITH_VIEWS)).response.headers.get(
+    "mcp-session-id",
+  );
+  assert.equal(offSession, null);
+  assert.equal(names((await call(off, "tools/list")).body).includes("show"), false);
+  const refused = (await call(off, "tools/call", card)).body;
+  assert.doesNotMatch(JSON.stringify(refused), /At most 2 blocks/);
+  assert.match(JSON.stringify(refused), /show/);
+  assert.ok(refused.error || refused.result?.isError, "a call to show is refused");
 });
 
 test("a result's view data reaches _meta only, never the text or structuredContent the agent reads", () => {

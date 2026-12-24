@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
 import { createPiiIngest } from "@/lib/ingest/pii/ingest";
 import { DEFAULT_PII_SETTINGS } from "@/lib/ingest/pii/settings";
@@ -16,11 +15,11 @@ import {
   SESSION,
   send,
   span,
-  T0,
   TRACE,
   tool,
   workflow,
 } from "@/lib/ledger/turns/run-sessions-test-support";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listSessionList } from "@/lib/synthesis/traces/v2/sessions-list";
@@ -37,6 +36,8 @@ const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
 const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
 
 async function setup(): Promise<Db> {
+  // The spans and the events are stored in ClickHouse: every test starts with empty tables.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -158,7 +159,9 @@ for (const [order, exports] of ORDERS([chat(EMAIL), tool(EMAIL), tool(null, 5)])
       await send(db, spans, { redaction: redaction() });
       await build(db);
     }
-    const stored = await db.select({ session: otelSpans.sessionId }).from(otelSpans);
+    const stored = await chTestRows<{ session: string | null }>(
+      "SELECT session_id AS session FROM spans FINAL",
+    );
     const [token, ...others] = new Set(stored.flatMap((row) => row.session ?? []));
     assert.match(token ?? "", /^\[EMAIL_[0-9a-f]{16}\]$/);
     assert.deepEqual(others, []);

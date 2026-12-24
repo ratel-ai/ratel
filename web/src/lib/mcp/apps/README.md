@@ -1,6 +1,6 @@
 # MCP Apps on the Ratel MCP server
 
-Interactive views for MCP hosts (Claude, ChatGPT, VS Code…), per the MCP Apps
+The interactive view for MCP hosts (Claude, ChatGPT, VS Code…), per the MCP Apps
 extension (SEP-1865). Behind the `mcpApps` flag (`flag.ts`; `flags.mcpApps` in `web/src/config.ts`), one switch
 for the whole deployment: on by default in the open-source edition
 (`OSS_DEFAULT_ON` in `lib/contracts/feature-flags.ts`) and off by default in the others.
@@ -10,13 +10,13 @@ resources/list against `../__fixtures__/flag-off-protocol.json`.
 
 ## How it fits
 
-- **Views** are built from `mcp-apps/views/<view>/` (the `@ratel/mcp-apps` package) into one
-  self-contained HTML document each (`pnpm --filter @ratel/mcp-apps build`). The build writes
+- **The view** is built from `mcp-apps/views/show/` (the `@ratel/mcp-apps` package) into one
+  self-contained HTML document (`pnpm --filter @ratel/mcp-apps build`). It is the card of the
+  `show` tool, the only view. The build writes
   `mcp-apps/dist/views.json` (gitignored): an array of
   `McpAppView` (`types.ts`): `{ view, title?, description?, html, bindings[] }`.
-- **Bindings** live next to each view in `views/<view>/bindings.ts`: the tools
-  that view renders, each with a view-specific `config` (columns, filters,
-  formats). The server never reads `config`.
+- **Bindings** live next to the view in `views/show/bindings.ts`: the tools it
+  renders (`show`), each with an optional view-specific `config`. The server never reads `config`.
 - **Load** (`load.ts`): read once per process and checked against every tool
   the server can register (`catalog.ts`). A binding to a tool that does not
   exist, or a tool bound to two views, throws `McpAppCatalogError`; tests and
@@ -30,6 +30,10 @@ resources/list against `../__fixtures__/flag-off-protocol.json`.
 - **Clients** (`client-views.ts`): the server is stateless, so whether a client
   shows views travels in the session id issued at its `initialize`
   (`ratel-views-<uuid>`), or in the capabilities a request carries.
+- **Map shapes** (`map-atlases.ts`): the atlases a map draws are not in the view's HTML. A view reads
+  one through the app-only `get_map_shapes` (`../operations/map-shapes.ts`) when it first draws a
+  map; the shapes come in the result's `_meta`, as an app-only tool's result always does for a
+  client that shows views.
 
 ## How a view receives its binding config
 
@@ -47,8 +51,8 @@ its data from `structuredContent`.
 
 ## The view's own model
 
-Some tools load more for their view than the model needs (get_trace's TraceView
-props, get_session's SessionChat): `OperationResult.view`. The server puts it in
+Some tools load more for the view than the model needs (get_dashboard's grid,
+get_agent_health's Health score, which `show`'s blocks read): `OperationResult.view`. The server puts it in
 the result's `_meta["sh.ratel/view"]`, never in content or `structuredContent`,
 because hosts pass those two to the model and `_meta` only to the view. So
 content and `structuredContent` are byte-identical with the switch on or off.
@@ -56,7 +60,21 @@ The shell (`mcp-apps/shell/state.ts` readToolResult) puts it back on the result
 a view sees as `result.view`, for results from the host and from the view's own
 tool calls alike.
 
-## Adding a view to a tool
+## Tools for views only
 
-Add `{ tool: "<operation id>", config }` to the view's `bindings.ts`. Nothing on
-the server changes.
+Two kinds of tool exist only for views, and a client without views never lists them:
+
+- **App-only** (`appOnly`): the view's own read, such as `get_map_shapes`. Listed with the
+  switch on, marked `_meta.ui.visibility: ["app"]`, so the host keeps it from the model.
+- **Views-only** (`viewsOnly`): `show` (`../operations/show.ts`), a tool the model calls to draw
+  its view. Listed only to a client that shows views (`client-views.ts`), with the switch on and
+  the tool bound to a built view (`../server.ts`). The flag-off surface, a client without views and
+  the project's agent (`lib/agents/tools/toolset.ts`) do not have it.
+
+`listedWithoutViews` (`../registry.ts`) is the test for both; the tool counts and the flag-off
+fixtures leave them out.
+
+## Adding a figure
+
+A new figure is a block of `show`: its schema and its reader in `../show/blocks.ts`, its drawing in
+`mcp-apps/views/show/main.tsx`. No tool other than `show` is bound to the view.

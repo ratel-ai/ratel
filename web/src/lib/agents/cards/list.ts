@@ -1,3 +1,4 @@
+import type { NeedsYouSetup } from "@/lib/views/home/needs-you";
 import {
   type CardStatus,
   type MemberAction,
@@ -21,11 +22,15 @@ const LIST_LIMIT = 100;
 const LISTED: readonly CardStatus[] = ["open", "applying", "resolved", "failed", "acknowledged"];
 
 /** A card as one member sees it: their own state and the actions that apply. */
-export type CardView = Card & {
+export type CardView = Omit<Card, "threadId"> & {
+  /** Null for a card of Ratel's own (`setup`). */
+  threadId: string | null;
   myState: UserCardState | null;
   actions: MemberAction[];
   links: CardLinkRow[];
   origin: CardOrigin | null;
+  /** Ratel's own card (`connect-github.ts`); null for a card of the agent. */
+  setup: NeedsYouSetup | null;
 };
 
 export async function memberCards(
@@ -33,12 +38,13 @@ export async function memberCards(
   projectId: string,
   actor: string,
   now: Date,
+  /** Reads Ratel's own card for the member; absent, the list has only the agent's. */
+  readSetup?: () => Promise<CardView | null>,
 ): Promise<{ cards: CardView[]; settings: UserCardSettings }> {
-  const cards = await store.listCards(projectId, {
-    statuses: LISTED,
-    limit: LIST_LIMIT,
-    viewer: actor,
-  });
+  const [cards, setup] = await Promise.all([
+    store.listCards(projectId, { statuses: LISTED, limit: LIST_LIMIT, viewer: actor }),
+    readSetup?.(),
+  ]);
   const ids = cards.map((card) => card.id);
   const [states, links, settings, origins] = await Promise.all([
     store.userStates(actor, ids),
@@ -52,9 +58,13 @@ export async function memberCards(
     return settings.showResolvedByOthers || !byOther;
   });
   return {
-    cards: orderCards(listed, links).map((card) =>
-      view(card, states.get(card.id), links, origins.get(card.id)),
-    ),
+    cards: [
+      ...orderCards(listed, links).map((card) =>
+        view(card, states.get(card.id), links, origins.get(card.id)),
+      ),
+      // Last, whatever the others are: it is an offer, not a finding.
+      ...(setup && visibleTo(setup, setup.myState ?? undefined, now) ? [setup] : []),
+    ],
     settings,
   };
 }
@@ -72,5 +82,6 @@ export function view(
     myState: state ?? null,
     actions: memberActions(card),
     links: links.filter((link) => link.fromCardId === card.id || link.toCardId === card.id),
+    setup: null,
   };
 }

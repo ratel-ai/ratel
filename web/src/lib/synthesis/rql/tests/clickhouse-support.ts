@@ -2,7 +2,11 @@ import { randomBytes } from "node:crypto";
 import type { ClickHouseClient } from "@clickhouse/client";
 import { openClickHouse } from "@/lib/platform/clickhouse/client";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
-import { createTestClickHouse, type TestClickHouse } from "@/lib/platform/clickhouse/test-support";
+import {
+  createTestClickHouse,
+  type TestClickHouse,
+  testProcessClickHouse,
+} from "@/lib/platform/clickhouse/test-support";
 import { createClickHouseRqlExecutor } from "../adapters/clickhouse-executor";
 import { RQL_CLICKHOUSE_TABLES } from "../clickhouse/access";
 import { migrateRqlClickHouse } from "../clickhouse/migrate";
@@ -10,8 +14,8 @@ import type { RqlExecutor } from "../ports/executor";
 
 /**
  * The read side of RQL on the ClickHouse server of `TEST_CLICKHOUSE_URL`, for one test file: a
- * throwaway telemetry database, its RQL views database, and a user of RQL of its own (with its
- * role, profile and row policies). `drop()` removes all of them.
+ * telemetry database, its RQL views database, and a user of RQL of its own (with its role, profile
+ * and row policies). `drop()` removes all of them, and the telemetry database when it made it.
  */
 export interface RqlTestClickHouse {
   telemetry: TestClickHouse;
@@ -27,8 +31,11 @@ export interface RqlTestClickHouse {
   drop(): Promise<void>;
 }
 
-export async function createRqlTestClickHouse(): Promise<RqlTestClickHouse> {
-  const telemetry = await createTestClickHouse();
+export async function createRqlTestClickHouse(
+  options: { telemetry?: TestClickHouse } = {},
+): Promise<RqlTestClickHouse> {
+  const own = !options.telemetry;
+  const telemetry = options.telemetry ?? (await createTestClickHouse());
   const suffix = randomBytes(6).toString("hex");
   const rqlDatabase = `rql_test_${suffix}`;
   const user = `rql_test_${suffix}`;
@@ -59,9 +66,23 @@ export async function createRqlTestClickHouse(): Promise<RqlTestClickHouse> {
       await admin.command({ query: `DROP SETTINGS PROFILE IF EXISTS ${name(`${user}_profile`)}` });
       await admin.command({ query: `DROP ROLE IF EXISTS ${name(`${user}_reader`)}` });
       await admin.command({ query: `DROP DATABASE IF EXISTS ${name(rqlDatabase)}` });
-      await telemetry.drop();
+      if (own) await telemetry.drop();
     },
   };
+}
+
+/**
+ * RQL over the ClickHouse database of this test process (`testProcessClickHouse()`), which the
+ * seed helpers (`platform/clickhouse/seed/test-support.ts`) and the app's own writers write.
+ * `drop()` removes the views and the user of RQL, never that database.
+ */
+export async function createProcessRqlClickHouse(): Promise<RqlTestClickHouse> {
+  const telemetry = testProcessClickHouse();
+  if (!telemetry)
+    throw new Error(
+      "TEST_CLICKHOUSE_URL is not set: RQL runs on ClickHouse, start one (docker compose up -d clickhouse)",
+    );
+  return createRqlTestClickHouse({ telemetry });
 }
 
 /** A time `hoursAgo` hours before `now`, as ClickHouse reads a DateTime64 in JSONEachRow. */

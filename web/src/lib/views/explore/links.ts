@@ -58,10 +58,7 @@ export function exploreTracesHref(
   search: string,
   range: DashboardRange | null,
 ): string {
-  // RAT-2217: a metric has no commit filter, so the Traces page's Commit filter stays behind.
-  const { commits: _commits, ...all }: TraceFilter = traceFilterFromSearch(search, {
-    entities: true,
-  });
+  const all = metricFilter(traceFilterFromSearch(search, { entities: true }));
   const { environments, services, models, agents, ...own } = all;
   const bar = Object.fromEntries(
     Object.entries({ environments, services, models, agents }).filter(([, values]) => values),
@@ -69,4 +66,14 @@ export function exploreTracesHref(
   const inBar = dashboardFiltersSchema.safeParse(bar).success;
   const panel = startPanel((inBar ? own : all) as Parameters<typeof startPanel>[0]);
   return explorePanelHref(projectId, panel, { filters: inBar ? bar : {}, range });
+}
+
+/**
+ * The filter without what a metric cannot say: the commits (RAT-2217) and the duration and
+ * first-token minimums of an alert's matching traces (RTL-2424). A clause left empty goes too.
+ */
+function metricFilter(filter: TraceFilter): TraceFilter {
+  const { commits: _commits, minDurationMs: _duration, minTtftMs: _ttft, and, ...kept } = filter;
+  const clauses = (and ?? []).map(metricFilter).filter((clause) => Object.keys(clause).length > 0);
+  return clauses.length > 0 ? { ...kept, and: clauses } : kept;
 }

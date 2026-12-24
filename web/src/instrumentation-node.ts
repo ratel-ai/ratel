@@ -205,13 +205,17 @@ export async function reportRequestError(
 }
 
 /**
- * This process's settings (`web/src/config.ts`), read first at boot. An invalid value exits with
- * the ConfigError that names it, like a bad composition: never serve a misconfigured server.
+ * This process's settings (`web/src/config.ts`), read first at boot. An invalid value, or no
+ * `telemetry.clickhouse.url` (ClickHouse is required), exits with the ConfigError that names it,
+ * like a bad composition: never serve a misconfigured server.
  */
 export async function bootConfig(): Promise<Config> {
   try {
-    const { getConfig } = await import("@/config");
-    return getConfig();
+    const { checkClickHouseRequired, getConfig } = await import("@/config");
+    const config = getConfig();
+    // `next build` has no server to reach: only a process that serves checks.
+    if (process.env.NEXT_PHASE !== "phase-production-build") checkClickHouseRequired(config);
+    return config;
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);
@@ -353,9 +357,8 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
       console.error(error instanceof Error ? error.message : error);
       process.exit(1);
     }
-    // The telemetry tables in ClickHouse (ADR-0025), only with `telemetry.clickhouse.url`: the
-    // driver loads in here, never without one. A failure is logged and the server goes on with
-    // Postgres; the readiness check below keeps ClickHouse unused.
+    // The telemetry tables in ClickHouse (ADR-0025), the only store of the trace data: a failure
+    // is logged and the server stops.
     const { clickHouseMigratesOnBoot } = await import("@/lib/jobs/boot-plan");
     if (clickHouseMigratesOnBoot()) {
       const { runClickHouseMigrations, runMigrationStep } = await import(
@@ -369,6 +372,8 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
           () => runClickHouseMigrations({ settings }),
           () => migrateRqlClickHouse({ settings }),
         ],
+        // ClickHouse is the only store of the trace data: a server must not start without it.
+        clickHouseRequired: true,
       });
       if (!failure) console.log("[clickhouse] telemetry tables and RQL views are up to date");
     }
@@ -377,8 +382,8 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
     const skipped = skippedMigrationMessage(plan.role);
     if (skipped) console.log(skipped);
   }
-  // Whether the ClickHouse migrations are complete: until they are, no dual write, no copy step,
-  // and RQL runs on Postgres (ADR-0025). Every role checks; nothing loads without a ClickHouse URL.
+  // Whether the ClickHouse migrations are complete: until they are, no ClickHouse write runs and
+  // a batch of trace data fails and is tried again (ADR-0025). Every role checks.
   if (getConfig().telemetry.clickhouse.url) {
     await import("@/lib/synthesis/rql/clickhouse/migrate");
     const { checkClickHouseMigrations } = await import("@/lib/platform/clickhouse/readiness");

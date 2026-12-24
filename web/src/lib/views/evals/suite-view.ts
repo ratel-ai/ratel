@@ -38,7 +38,8 @@ export type SuiteRow = EvalScore & {
 export type SuiteTable = {
   runId: string;
   state: Compared["experiment"]["state"];
-  sandboxName: string;
+  /** Null for a run of an MCP server. */
+  sandboxName: string | null;
   createdAt: string;
   /** The run that the deltas compare with. Null: no baseline, or this run is the baseline. */
   baselineId: string | null;

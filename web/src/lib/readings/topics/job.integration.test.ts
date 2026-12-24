@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { listClosedTurnsPage } from "@/lib/ledger/closed-turns";
@@ -20,6 +21,7 @@ import {
   saveTopicReading,
   topicReadingInFlight,
 } from "@/lib/readings/topics/queries";
+import { type SeedEvent, seedEvents } from "@/lib/readings/trace-event-test-support";
 import {
   type Db,
   PROJECT_ID,
@@ -102,6 +104,28 @@ function specs(): Spec[] {
   return out;
 }
 
+/** An event of the project, as `seedEvents` writes it to ClickHouse. */
+function event(row: Omit<SeedEvent, "id" | "projectId" | "receivedAt">): SeedEvent {
+  return {
+    id: randomUUID(),
+    projectId: PROJECT_ID,
+    receivedAt: row.occurredAt ?? undefined,
+    ...row,
+  };
+}
+
+/** The `turn_start` event that carries a turn's user message. */
+function turnStart(session: string, at: number, index: number, message: string): SeedEvent {
+  return event({
+    type: "turn_start",
+    sessionId: session,
+    occurredAt: new Date(at),
+    clientEventId: `start-${index}`,
+    ingestSource: "runtime",
+    payload: { type: "turn_start", turn_id: `turn-${index}`, user_message: message },
+  });
+}
+
 async function seed(): Promise<{ client: PGlite; db: Db; byMessage: Map<string, string[]> }> {
   const { client, db } = await setupDb();
   const all = specs();
@@ -115,23 +139,7 @@ async function seed(): Promise<{ client: PGlite; db: Db; byMessage: Map<string, 
     return spec.fails ? fixture.error(spec.tool) : fixture;
   });
   await seedLedger(client, db, fixtures);
-  for (const [index, spec] of all.entries()) {
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, ingest_source, payload)
-       values (gen_random_uuid(), $1, 'turn_start', $2, $3, $3, $4, 'runtime', $5::jsonb)`,
-      [
-        PROJECT_ID,
-        spec.session,
-        new Date(spec.at).toISOString(),
-        `start-${index}`,
-        JSON.stringify({
-          type: "turn_start",
-          turn_id: `turn-${index}`,
-          user_message: spec.message,
-        }),
-      ],
-    );
-  }
+  await seedEvents(all.map((spec, index) => turnStart(spec.session, spec.at, index, spec.message)));
   const turns = (
     await client.query<{ id: string; turn_key: string }>(`select id, turn_key from trace_turns`)
   ).rows;
@@ -153,7 +161,7 @@ function deps(
     readingStart: (p, w, max) => readingStart(p, w, max, db),
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
     loadAsks: (p, ids) => loadAskSourcesByTurn(p, ids, db),
-    loadModelOnlyTraces: (p, w, closed, max) => loadModelOnlyTraces(p, w, closed, max, db),
+    loadModelOnlyTraces,
     loadRefusedTraces: (p, ids) => loadRefusedTraces(p, ids, db),
     idleCloseMs: 30 * MINUTE,
     hashSalt: "test-salt",
@@ -433,36 +441,48 @@ test("a trace of model calls alone is an ask too: read from its prompt, counted 
   const { client, db } = await seed();
   const trace = "a".repeat(32);
   const at = new Date(START + 9 * 60 * MINUTE);
-  for (const [index, payload] of [
-    { type: "otlp_model_call", prompt: "check the delivery status of the crane" },
-    { type: "otlp_model_call" },
-  ].entries()) {
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, span_id, ingest_source, payload)
-       values (gen_random_uuid(), $1, 'otlp_model_call', 'conv-9', $2, $2, $3, $4, $5, 'otlp', $6::jsonb)`,
-      [
-        PROJECT_ID,
-        new Date(at.getTime() + index * 1_000).toISOString(),
-        `model-${index}`,
-        trace,
-        `span-${index}`,
-        JSON.stringify(payload),
-      ],
-    );
-  }
-  // A trace with a tool call makes a ledger turn, so it is never read as model-only.
-  await client.query(
-    `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, ingest_source, payload)
-     values (gen_random_uuid(), $1, 'otlp_model_call', 'conv-8', $2, $2, 'model-x', $3, 'otlp', $4::jsonb),
-            (gen_random_uuid(), $1, 'invoke_end', 'conv-8', $2, $2, 'tool-x', $3, 'otlp', '{}'::jsonb)`,
-    [PROJECT_ID, at.toISOString(), "b".repeat(32), JSON.stringify({ prompt: "rent a lift" })],
-  );
+  const other = "b".repeat(32);
+  await seedEvents([
+    ...[
+      { type: "otlp_model_call", prompt: "check the delivery status of the crane" },
+      { type: "otlp_model_call" },
+    ].map((payload, index) =>
+      event({
+        type: "otlp_model_call",
+        sessionId: "conv-9",
+        occurredAt: new Date(at.getTime() + index * 1_000),
+        clientEventId: `model-${index}`,
+        traceId: trace,
+        spanId: `span-${index}`,
+        ingestSource: "otlp",
+        payload,
+      }),
+    ),
+    // A trace with a tool call makes a ledger turn, so it is never read as model-only.
+    event({
+      type: "otlp_model_call",
+      sessionId: "conv-8",
+      occurredAt: at,
+      clientEventId: "model-x",
+      traceId: other,
+      ingestSource: "otlp",
+      payload: { prompt: "rent a lift" },
+    }),
+    event({
+      type: "invoke_end",
+      sessionId: "conv-8",
+      occurredAt: at,
+      clientEventId: "tool-x",
+      traceId: other,
+      ingestSource: "otlp",
+      payload: {},
+    }),
+  ]);
   const traces = await loadModelOnlyTraces(
     PROJECT_ID,
     { from: new Date(START), to: NOW },
     new Date(NOW.getTime() - 30 * MINUTE),
     100,
-    db,
   );
   assert.deepEqual(
     traces.map((t) => [t.traceId, t.sessionId, t.prompt]),
@@ -523,19 +543,19 @@ test("a turn that looked something up but whose reply says the agent could not d
   const turns = (
     await client.query<{ id: string; turn_key: string }>(`select id, turn_key from trace_turns`)
   ).rows;
-  for (const turn of turns) {
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, ingest_source, payload)
-       values (gen_random_uuid(), $1, 'otlp_model_call', 's', $2, $2, $3, $4, 'otlp', $5::jsonb)`,
-      [
-        PROJECT_ID,
-        new Date(START).toISOString(),
-        `m-${turn.id}`,
-        turn.turn_key.slice("otlp:".length),
-        JSON.stringify({ prompt: "rent a scissor lift for monday" }),
-      ],
-    );
-  }
+  await seedEvents(
+    turns.map((turn) =>
+      event({
+        type: "otlp_model_call",
+        sessionId: "s",
+        occurredAt: new Date(START),
+        clientEventId: `m-${turn.id}`,
+        traceId: turn.turn_key.slice("otlp:".length),
+        ingestSource: "otlp",
+        payload: { prompt: "rent a scissor lift for monday" },
+      }),
+    ),
+  );
   const result = await assignProjectTopics(PROJECT_ID, deps(db, []));
   assert.equal(result.refused, 1);
   const reading = await loadTopicReading(PROJECT_ID, db);
@@ -588,23 +608,11 @@ async function seedPatterns(): Promise<{ client: PGlite; db: Db }> {
     return fixture;
   });
   await seedLedger(client, db, fixtures);
-  for (const [index, spec] of all.entries()) {
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, ingest_source, payload)
-       values (gen_random_uuid(), $1, 'turn_start', $2, $3, $3, $4, 'runtime', $5::jsonb)`,
-      [
-        PROJECT_ID,
-        `p${index}`,
-        new Date(START + index * 60 * MINUTE).toISOString(),
-        `start-${index}`,
-        JSON.stringify({
-          type: "turn_start",
-          turn_id: `turn-${index}`,
-          user_message: spec.message,
-        }),
-      ],
-    );
-  }
+  await seedEvents(
+    all.map((spec, index) =>
+      turnStart(`p${index}`, START + index * 60 * MINUTE, index, spec.message),
+    ),
+  );
   await client.query(
     `insert into trace_signal_runs (project_id, trigger, status, window_days, window_start, window_end, summary)
      values ($1, 'manual', 'completed', 30, now() - interval '30 days', now(), $2::jsonb)`,

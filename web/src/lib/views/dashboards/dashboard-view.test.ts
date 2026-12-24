@@ -6,9 +6,14 @@ import { type ComponentProps, createElement } from "react";
 import { DashboardView } from "@/components/console/dashboards/DashboardView";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { metricQuery } from "@/lib/contracts/query";
+import { dashboardTimeWindow } from "@/lib/views/dashboards/time-window";
 import type { DashboardWidget } from "@/lib/views/dashboards/types";
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { PROJECT_ID, render } from "@/lib/views/tasks/test-support";
+
+/** The default 7 days, as the page resolves it. */
+const NOW = new Date("2026-11-24T12:00:00.000Z");
+const TIME = dashboardTimeWindow({ range: "7d" }, null, NOW);
 
 /** A dashboard on the shared card grid, in view mode and in edit mode. */
 
@@ -99,8 +104,35 @@ test("a support session sees the properties of an open widget and cannot save th
   assert.doesNotMatch(open, />Save</);
 });
 
+test("the header has the shared time picker, with the range of the address (RTL-35)", () => {
+  const relative = dashboardTimeWindow({ from: "now-6h", to: "now" }, "30d", NOW);
+  const text = html({ timeWindow: relative.picker, range: relative.range });
+  assert.match(text, /data-time-range-picker/);
+  assert.match(text, /aria-label="Time range: Last 6 hours, UTC"/);
+  assert.match(text, /data-agent-anchor="time-range"/);
+});
+
+test("Save as default offers a day preset, and never a relative or exact range (RTL-35)", () => {
+  const saved = { filters: {}, range: "30d" as const };
+  const with_ = (search: Parameters<typeof dashboardTimeWindow>[0]) => {
+    const time = dashboardTimeWindow(search, saved.range, NOW);
+    return html({
+      dashboard: { id: "d1", name: "Board", defaults: saved },
+      timeWindow: time.picker,
+      range: time.range,
+    });
+  };
+  assert.match(with_({ range: "14d" }), />Save as default</);
+  for (const search of [
+    { from: "now-6h", to: "now" },
+    { range: "exact", from: "2026-11-23T06:00:00.000Z", to: "2026-11-23T18:00:00.000Z" },
+    { range: "custom", from: "2026-11-01", to: "2026-11-03" },
+    {},
+  ])
+    assert.doesNotMatch(with_(search), /Save as default/, JSON.stringify(search));
+});
+
 function html(props: Partial<ComponentProps<typeof DashboardView>> = {}, search = ""): string {
-  const at = "2026-11-24T12:00:00.000Z";
   return render(
     createElement(DashboardView, {
       projectId: PROJECT_ID,
@@ -109,7 +141,8 @@ function html(props: Partial<ComponentProps<typeof DashboardView>> = {}, search 
       problem: null,
       widgets: WIDGETS.map((widget) => ({ widget, result: null })),
       facets: { model: [], tool: [], service: [], environment: [] },
-      timeWindow: { preset: "7d", from: at, to: at, today: "2026-11-24" },
+      timeWindow: TIME.picker,
+      range: TIME.range,
       draft: null,
       ...props,
     }),

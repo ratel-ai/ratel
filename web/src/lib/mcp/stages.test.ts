@@ -4,6 +4,7 @@ import { assembleOperations } from "@/lib/mcp/operations";
 import { STAGE_META_KEY, stageMeta, TOOL_STAGES } from "@/lib/mcp/stages";
 import { isLineageStage } from "@/lib/views/lineage/types";
 
+// The operator's ClickHouse tools are left out, as in contract.test.ts.
 const published = [
   "whoami",
   ...new Set([
@@ -11,10 +12,14 @@ const published = [
       evals: true,
       sessionIssues: true,
       issueArchive: true,
+      fixRequests: true,
+      clickhouse: false,
     }).map((operation) => operation.id),
-    ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true }).map(
-      (operation) => operation.id,
-    ),
+    ...assembleOperations({
+      projectAgentToolset: true,
+      sessionIssueAgent: true,
+      clickhouse: false,
+    }).map((operation) => operation.id),
   ]),
 ];
 

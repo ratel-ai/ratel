@@ -174,7 +174,7 @@ function MemoryRow({
   };
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-line p-4">
+    <li className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-4">
       {editing ? (
         <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-2">
           <Field label="Content">
@@ -271,7 +271,7 @@ function NewItemForm({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="flex flex-col gap-3 rounded-lg border border-line p-4"
+      className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4"
       aria-label="New memory item"
     >
       <Field label="For">

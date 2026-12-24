@@ -8,6 +8,7 @@ import {
   selectionLink,
   selectionMark,
 } from "@ratel/design-system/link-selection";
+import { Menu, MenuContent, MenuGroup, MenuLinkItem, MenuTrigger } from "@ratel/design-system/menu";
 import { DIM_FOR_SCOPE } from "@ratel/design-system/pending-reach";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
@@ -25,6 +26,7 @@ import { railShape, shellRail, shellScope } from "@/lib/console/shell-view";
 import { carriedHref } from "@/lib/views/sources/param";
 import { AccountMenu } from "./AccountMenu";
 import { AnalysisFreshness } from "./AnalysisFreshness";
+import { iconMotionHandlers } from "./icon-motion";
 import { NAV_ICONS } from "./nav-icons";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import {
@@ -266,13 +268,18 @@ export function RailView({
       {railSections(items).map(({ id, items: sectionItems }) => (
         <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
           {sectionItems[0]?.sectionLabel && !collapsed ? (
-            <span className="px-2 pt-1 pb-1 text-xs font-medium text-fg-faint">
-              {sectionItems[0].sectionLabel}
-            </span>
+            <span className="px-2 pb-1 text-xs text-fg-subtle">{sectionItems[0].sectionLabel}</span>
           ) : null}
           {sectionItems.map((item) =>
             item.children?.length && !collapsed ? (
               <RailGroup key={item.id} item={item} activeId={activeId} onNavigate={onNavigate} />
+            ) : item.children?.length ? (
+              <RailGroupMenu
+                key={item.id}
+                item={item}
+                activeId={activeId}
+                onNavigate={onNavigate}
+              />
             ) : (
               <RailLink
                 key={item.id}
@@ -378,6 +385,7 @@ function RailLink({
     <Link
       href={item.href}
       data-tour={tourAnchor(item)}
+      {...iconMotionHandlers}
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? item.label : undefined}
       onClick={(event) => {
@@ -385,14 +393,15 @@ function RailLink({
         onNavigate?.();
       }}
       className={cn(
-        "group flex h-8 items-center gap-2 rounded-md px-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
+        "group flex h-[30px] items-center gap-2.5 rounded-md px-2 text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
         collapsed && "w-8 justify-center px-0",
-        active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
+        active ? "bg-selected font-medium text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
         selectionLink(active),
       )}
     >
       <Icon
         aria-hidden
+        data-nav-icon={item.icon}
         strokeWidth={1.5}
         className={cn(
           "size-4 shrink-0 transition-colors duration-120",
@@ -413,6 +422,61 @@ function RailLink({
     >
       {link}
     </Tooltip>
+  );
+}
+
+/**
+ * A group in the collapsed rail: its icon opens a menu of its pages, so each page stays one click
+ * away when the rail shows icons only.
+ */
+function RailGroupMenu({
+  item,
+  activeId,
+  onNavigate,
+}: {
+  item: NavItem;
+  activeId: string | null;
+  onNavigate?: () => void;
+}) {
+  const Icon = NAV_ICONS[item.icon];
+  const active = isActive(item, activeId);
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label={item.label}
+        data-tour={tourAnchor(item)}
+        {...iconMotionHandlers}
+        className={cn(
+          "group flex h-[30px] items-center w-8 justify-center rounded-md text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
+          active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
+        )}
+      >
+        <Icon
+          aria-hidden
+          data-nav-icon={item.icon}
+          strokeWidth={1.5}
+          className={cn(
+            "size-4 shrink-0",
+            active ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
+          )}
+        />
+      </MenuTrigger>
+      <MenuContent side="right">
+        <MenuGroup label={item.label}>
+          {(item.children ?? []).map((child) => (
+            <MenuLinkItem
+              key={child.id}
+              render={<Link href={child.href} />}
+              aria-current={child.id === activeId ? "page" : undefined}
+              closeOnClick
+              onClick={() => onNavigate?.()}
+            >
+              {child.label}
+            </MenuLinkItem>
+          ))}
+        </MenuGroup>
+      </MenuContent>
+    </Menu>
   );
 }
 
@@ -441,6 +505,7 @@ function RailGroup({
         <Link
           href={item.href}
           data-tour={tourAnchor(item)}
+          {...iconMotionHandlers}
           aria-current={item.id === activeId ? "page" : undefined}
           onClick={(event) => {
             keepSource(event, item.href);
@@ -448,15 +513,16 @@ function RailGroup({
             onNavigate?.();
           }}
           className={cn(
-            "flex h-8 flex-1 items-center gap-2 rounded-md pr-8 pl-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
+            "flex h-[30px] flex-1 items-center gap-2.5 rounded-md pr-8 pl-2 text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
             item.id === activeId
-              ? "bg-selected text-fg"
+              ? "bg-selected font-medium text-fg"
               : "text-fg-muted hover:bg-hover hover:text-fg",
             selectionLink(item.id === activeId),
           )}
         >
           <Icon
             aria-hidden
+            data-nav-icon={item.icon}
             strokeWidth={1.5}
             className={cn(
               "size-4 shrink-0 transition-colors duration-120",

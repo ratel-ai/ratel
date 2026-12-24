@@ -1,6 +1,5 @@
 "use client";
 
-import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Checkbox } from "@ratel/design-system/checkbox";
@@ -10,16 +9,14 @@ import { LinkPending } from "@ratel/design-system/link-pending";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
 import { withSort } from "@/lib/synthesis/traces/v2/filters";
-import { formatDuration, formatInteger } from "@/lib/synthesis/traces/v2/format";
-import { experimentLabel } from "@/lib/synthesis/traces/v2/logs";
+import { formatInteger } from "@/lib/synthesis/traces/v2/format";
 import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
-import { RUN_STATUS_LABEL, RUN_STATUS_TONE, type RunRow } from "@/lib/synthesis/traces/v2/runs";
-import { RelativeTime, ToolBadges, TruncatedText } from "./cells";
+import type { RunRow } from "@/lib/synthesis/traces/v2/runs";
+import { type RunSort, runColumns } from "./run-columns";
 import { TracesListTable } from "./TracesListTable";
 
-export type RunSort = "started" | "duration" | "tokens" | "cost";
+export type { RunSort } from "./run-columns";
 
 /**
  * The Runs list (DESIGN.md, Lists): a row opens the run's Panel (click or
@@ -85,80 +82,7 @@ export function RunsTable({
         );
       },
     },
-    {
-      id: "status",
-      header: "Status",
-      width: "7.5rem",
-      cell: (row) => (
-        <StatusDot tone={RUN_STATUS_TONE[row.status]} label={RUN_STATUS_LABEL[row.status]} />
-      ),
-    },
-    {
-      id: "run",
-      header: noun.one,
-      // The flexible column: it takes the room left and truncates inside it.
-      // Narrow screens scroll the table sideways rather than crush this column.
-      className: "w-full max-w-0 min-w-48",
-      cell: (row) => <TruncatedText text={row.title} className="text-fg" />,
-    },
-    {
-      id: "started",
-      header: "Started",
-      width: "8.5rem",
-      sortHref: sortHref("started"),
-      defaultDirection: "desc",
-      cell: (row) => <RelativeTime value={row.startedAt} now={now} />,
-    },
-    {
-      id: "duration",
-      header: "Duration",
-      align: "right",
-      width: "6.5rem",
-      sortHref: sortHref("duration"),
-      cell: (row) => formatDuration(row.durationMs),
-    },
-    {
-      id: "tools",
-      header: "Tools",
-      width: "17rem",
-      className: "max-w-[17rem]",
-      cell: (row) => <ToolBadges tools={row.tools} />,
-    },
-    {
-      id: "tokens",
-      header: "Tokens",
-      align: "right",
-      width: "6.5rem",
-      sortHref: sortHref("tokens"),
-      cell: (row) => formatInteger(row.tokens),
-    },
-    {
-      id: "cost",
-      header: "Cost",
-      align: "right",
-      width: "6rem",
-      sortHref: sortHref("cost"),
-      cell: (row) => costLabel(row.costUsd, row.unpricedCalls ?? 0),
-    },
-    ...(showExperiment
-      ? [
-          {
-            id: "experiment",
-            header: "Experiment",
-            width: "12rem",
-            className: "max-w-48",
-            cell: (row: RunRow) => (
-              <TruncatedText
-                text={
-                  experimentLabel({ experimentName: row.experiment, experimentArm: row.variant }) ??
-                  ""
-                }
-                className="text-fg-muted"
-              />
-            ),
-          } satisfies Column<RunRow>,
-        ]
-      : []),
+    ...runColumns({ now, sortHref, showExperiment }),
   ];
 
   const table = {
@@ -171,8 +95,8 @@ export function RunsTable({
     sort,
     empty,
   };
-  // RC-503: Turns shares the Sessions layout, its ID first.
-  return <TracesListTable {...table} idOf={(row) => row.id} columns={columns} />;
+  // RC-503: Turns shares the Sessions layout: what was asked first, its ID last.
+  return <TracesListTable {...table} idOf={(row) => row.id} idLast columns={columns} />;
 }
 
 /**
@@ -194,7 +118,7 @@ export function CompareBar({
       <div
         role="region"
         aria-label={`Compare ${noun.lowerMany}`}
-        className="pointer-events-auto flex items-center gap-2 rounded-xl border border-line bg-overlay py-1.5 pr-1.5 pl-4 shadow-overlay"
+        className="pointer-events-auto flex items-center gap-2 rounded-xl bg-overlay py-1.5 pr-1.5 pl-4 shadow-overlay"
       >
         <p aria-live="polite" className="text-ui text-fg">
           {picked.length === 2

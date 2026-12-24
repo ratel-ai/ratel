@@ -32,6 +32,18 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    # ClickHouse is required: the trace data is stored there (ADR-0025).
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8-alpine
+        env:
+          CLICKHOUSE_USER: ratel
+          CLICKHOUSE_PASSWORD: ratel
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports: ["8123:8123"]
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -46,6 +58,7 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_SHARD: ${{ matrix.shard }}/10
           TEST_NIGHTLY_DIR: ${{ runner.temp }}/nightly
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
           # Two files at a time, not four. The coverage makes code up to two times slower, and the
           # RQL tests use a parser that has 15 s of parse time per minute.
           TEST_CONCURRENCY: 2

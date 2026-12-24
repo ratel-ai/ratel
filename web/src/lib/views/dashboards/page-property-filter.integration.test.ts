@@ -5,7 +5,7 @@ import type { FlowResult } from "@/lib/synthesis/metrics/flow";
 import type { FunnelResult } from "@/lib/synthesis/metrics/funnel";
 import type { GeographyResult } from "@/lib/synthesis/metrics/geography";
 import type { StepFlowResult } from "@/lib/synthesis/metrics/step-flow";
-import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { loadWidget, loadWidgets } from "@/lib/views/dashboards/data";
 import { shownFilters } from "@/lib/views/dashboards/filters";
 import type { WidgetInput } from "@/lib/views/dashboards/types";

@@ -17,7 +17,7 @@ import {
 } from "./test-support";
 
 /**
- * The eight telemetry tables (ADR-0025, "The tables"), on a database migrated with the real files.
+ * The ten telemetry tables (ADR-0025, "The tables"), on a database migrated with the real files.
  * Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 type Table = { sortingKey: string; partitionKey: string; row: Record<string, unknown> };
@@ -69,12 +69,60 @@ const TABLES: Record<string, Table> = {
       source: "sdk",
     },
   },
+  trace_events: {
+    sortingKey: "project_id, id",
+    partitionKey: "",
+    row: {
+      project_id: P,
+      id: "e1",
+      type: "search",
+      received_at: T0,
+      event_time: T0,
+      client_event_id: "c1",
+      payload: "{}",
+    },
+  },
+  trace_event_hits: {
+    sortingKey: "project_id, trace_event_id, rank",
+    partitionKey: "",
+    row: {
+      project_id: P,
+      trace_event_id: "e1",
+      rank: 0,
+      id: "h1",
+      target_type: "tool",
+      target_id: "search",
+      event_time: T0,
+      received_at: T0,
+    },
+  },
   trace_tasks: {
     sortingKey: "project_id, trace_id",
     partitionKey: "",
     row: { project_id: P, trace_id: "t1", tasks: ["a"], trace_started_at: T0, updated_at: T0 },
   },
 };
+
+/**
+ * The tables ClickHouse derives from `spans` (ADR-0029): the agent run rollup, its marks, its queue
+ * and its coverage, with their engines and keys; and the views that fill the first two.
+ */
+const DERIVED_TABLES: Record<string, { engine: string; sortingKey: string; partitionKey: string }> =
+  {
+    agent_run_rollup: {
+      engine: "ReplacingMergeTree",
+      sortingKey: "project_id, day, trace_id",
+      partitionKey: "toYYYYMM(day)",
+    },
+    agent_run_marks: {
+      engine: "ReplacingMergeTree",
+      sortingKey: "project_id, day, trace_id",
+      partitionKey: "toYYYYMM(day)",
+    },
+    agent_run_rollup_queue: { engine: "MergeTree", sortingKey: "marked_at", partitionKey: "" },
+    agent_run_rollup_coverage: { engine: "MergeTree", sortingKey: "recorded_at", partitionKey: "" },
+  };
+const VIEWS = ["agent_run_rollup_marks", "agent_run_rollup_queue_feed"];
 
 let db: TestClickHouse | undefined;
 before(async () => {
@@ -90,7 +138,7 @@ async function rows<T>(query: string, params: Record<string, unknown> = {}): Pro
   return result.json<T>();
 }
 
-test("a migrated database has the eight tables, with their keys and partitions", {
+test("a migrated database has the ten tables and the derived ones, with their keys and partitions", {
   skip: CLICKHOUSE_SKIP,
 }, async () => {
   const shown = await rows<{ name: string }>("SHOW TABLES");
@@ -99,7 +147,7 @@ test("a migrated database has the eight tables, with their keys and partitions",
       .map((row) => row.name)
       .filter((name) => name !== "ratel_migrations")
       .sort(),
-    Object.keys(TABLES).sort(),
+    [...Object.keys(TABLES), ...Object.keys(DERIVED_TABLES), ...VIEWS].sort(),
   );
   const meta = await rows<{
     name: string;
@@ -110,6 +158,19 @@ test("a migrated database has the eight tables, with their keys and partitions",
     "SELECT name, engine, sorting_key, partition_key FROM system.tables WHERE database = currentDatabase() AND name != 'ratel_migrations'",
   );
   for (const table of meta) {
+    if (VIEWS.includes(table.name)) {
+      assert.equal(table.engine, "MaterializedView", table.name);
+      continue;
+    }
+    const derived = DERIVED_TABLES[table.name];
+    if (derived) {
+      assert.deepEqual(
+        { engine: table.engine, sortingKey: table.sorting_key, partitionKey: table.partition_key },
+        derived,
+        table.name,
+      );
+      continue;
+    }
     const want = TABLES[table.name];
     assert.ok(want, table.name);
     assert.equal(table.engine, "ReplacingMergeTree", table.name);
@@ -141,12 +202,44 @@ test("with a cluster, each table is Replicated and created ON CLUSTER", () => {
   for (const migration of readClickHouseMigrations()) {
     const sql = renderClickHouseSql(migration.sql, "ratel");
     assert.match(sql, /ON CLUSTER `ratel`/, migration.name);
+    // A migration that changes a table (ALTER) creates no engine.
     if (!/CREATE TABLE/.test(sql)) continue;
-    assert.match(
-      sql,
-      /ENGINE = ReplicatedReplacingMergeTree\('[^']+', '\{replica\}', version, is_deleted\)/,
-      migration.name,
-    );
+    const engines = [...sql.matchAll(/ENGINE = (\w+)/g)].map((match) => match[1]);
+    assert.ok(engines.length > 0, migration.name);
+    for (const engine of engines) assert.match(engine ?? "", /^Replicated/, migration.name);
+    if (!/agent_run_/.test(sql)) {
+      assert.match(
+        sql,
+        /ENGINE = ReplicatedReplacingMergeTree\('[^']+', '\{replica\}', version, is_deleted\)/,
+        migration.name,
+      );
+    }
+  }
+});
+
+test("the rollup migration on a database with no span covers all time", {
+  skip: CLICKHOUSE_SKIP,
+}, async () => {
+  const fresh = await createTestClickHouse();
+  try {
+    const result = await fresh.client.query({
+      query: "SELECT toUnixTimestamp64Milli(covered_since) AS at FROM agent_run_rollup_coverage",
+      format: "JSONEachRow",
+    });
+    assert.deepEqual(await result.json(), [{ at: 0 }]);
+  } finally {
+    await fresh.drop();
+  }
+});
+
+test("the agent run rollup migration is safe to run twice", { skip: CLICKHOUSE_SKIP }, async () => {
+  assert.ok(db);
+  const migration = readClickHouseMigrations().find(
+    (file) => file.name === "0011_agent_run_rollup",
+  );
+  assert.ok(migration);
+  for (const statement of splitStatements(renderClickHouseSql(migration.sql))) {
+    await db.client.command({ query: statement });
   }
 });
 

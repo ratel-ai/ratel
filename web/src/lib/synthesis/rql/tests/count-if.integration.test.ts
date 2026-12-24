@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import type { RqlPool } from "../adapters/pg-executor";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import { compileRql } from "../compile";
 import { createRqlGate, runRql } from "../run";
-import { testRqlExecutor } from "./clickhouse-backfill-fixture";
-import { pglitePoolOf } from "./test-support";
+import { createProcessRqlClickHouse, type RqlTestClickHouse } from "./clickhouse-support";
 
 /**
  * A count of the rows that match a condition is exact, and a HAVING filter keeps every row that
@@ -30,21 +27,13 @@ const FIVE_OR_MORE = [
   ["s-6-of-6", 6],
 ];
 
-let pglite: PGlite;
-let pool: RqlPool & { end(): Promise<void> };
-let engine: Awaited<ReturnType<typeof testRqlExecutor>>;
+let ch: RqlTestClickHouse;
 
 before(async () => {
-  pglite = await createMigratedPGlite();
-  pool = pglitePoolOf(pglite);
-  await seed(pool);
-  // The engine of `TEST_RQL_ENGINE`: on ClickHouse, the seed arrives through the backfill.
-  engine = await testRqlExecutor(pglite, pool, [PROJECT]);
+  await seed();
+  ch = await createProcessRqlClickHouse();
 });
-after(async () => {
-  await engine.close();
-  await pool.end();
-});
+after(() => ch.drop());
 
 test("rate(condition) * count(*) is the exact count, so HAVING loses no group", async () => {
   for (const product of ["rate(has_error) * count(*)", "count(*) * rate(has_error)"]) {
@@ -88,31 +77,29 @@ async function run(query: string): Promise<{ columns: unknown; rows: unknown[][]
   const result = await runRql(
     compiled,
     { projectId: PROJECT },
-    { executor: engine.executor, gate: createRqlGate(), observe: async () => {} },
+    { executor: ch.executor, gate: createRqlGate(), observe: async () => {} },
   );
   assert.ok(result.ok, `${query}: ${JSON.stringify(result)}`);
   return result;
 }
 
-async function seed(target: RqlPool): Promise<void> {
-  const client = await target.connect();
-  const q = (text: string, values: unknown[]) => client.query({ text, values });
-  try {
-    await q("insert into projects (id, organization_id, name, slug) values ($1, $2, $3, $3)", [
-      PROJECT,
-      randomUUID(),
-      `p-${PROJECT.slice(0, 8)}`,
-    ]);
-    for (const { session, failed, traces } of SESSIONS) {
-      await q(
-        `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-           input_tokens, output_tokens, cost_usd, models, session_id, spans_max_received_at)
-         select $1, $2 || '-' || n, $3, 100, n <= $4, 10, 5, 0.5, '{}', $2, now()
-         from generate_series(1, $5::int) as n`,
-        [PROJECT, session, new Date(NOW.getTime() - 3_600_000).toISOString(), failed, traces],
-      );
-    }
-  } finally {
-    client.release();
-  }
+async function seed(): Promise<void> {
+  const startedAt = new Date(NOW.getTime() - 3_600_000);
+  await seedTraceSummaries(
+    SESSIONS.flatMap(({ session, failed, traces }) =>
+      Array.from({ length: traces }, (_, i) => ({
+        projectId: PROJECT,
+        traceId: `${session}-${i + 1}`,
+        startedAt,
+        durationMs: 100,
+        hasError: i + 1 <= failed,
+        inputTokens: 10,
+        outputTokens: 5,
+        costUsd: "0.5",
+        models: [],
+        sessionId: session,
+        spansMaxReceivedAt: new Date(),
+      })),
+    ),
+  );
 }

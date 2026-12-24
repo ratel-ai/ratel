@@ -26,6 +26,7 @@ export const CONFIG_DEFAULTS = {
   database: {
     poolMax: 10,
     connectTimeoutMs: 15_000,
+    idleTimeoutMs: 60_000,
     queryTimeoutMs: 120_000,
     readTimeoutMs: 15_000,
     supplementaryReadTimeoutMs: 5_000,
@@ -44,7 +45,11 @@ export const CONFIG_DEFAULTS = {
   },
   selfTelemetry: {},
   telemetry: {
-    clickhouse: { database: "ratel", requestTimeoutMs: 30_000, rqlUser: "ratel_rql" },
+    clickhouse: {
+      database: "ratel",
+      requestTimeoutMs: 30_000,
+      rqlUser: "ratel_rql",
+    },
   },
   ingest: {
     queue: "direct",
@@ -250,6 +255,7 @@ export const CONFIG_DEFAULTS = {
     boatVmType: "small",
     vmIdleSeconds: 300,
     keepVersions: 5,
+    mcpEvalsOnLocalDocker: false,
     limits: SANDBOX_DEFAULT_LIMITS,
   },
   topics: {

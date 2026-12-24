@@ -25,7 +25,7 @@ export function Hero({ model }: { model: SelfCorrectionsPageModel }) {
   return (
     <section
       aria-label="Self-corrections at a glance"
-      className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-5"
+      className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-4 shadow-card"
       data-corrections-hero=""
     >
       <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
@@ -37,7 +37,7 @@ export function Hero({ model }: { model: SelfCorrectionsPageModel }) {
                 <dt className="text-xs font-medium whitespace-nowrap text-fg-subtle">
                   {shortLabel(stat.label)}
                 </dt>
-                <dd className="text-lg font-semibold text-fg tabular-nums">{stat.value}</dd>
+                <dd className="text-base font-semibold text-fg tabular-nums">{stat.value}</dd>
               </div>
             ) : null,
           )}
@@ -46,7 +46,7 @@ export function Hero({ model }: { model: SelfCorrectionsPageModel }) {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-4">
         <ul
           aria-label="By kind"
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex flex-wrap items-center gap-x-6 gap-y-1"
           data-kind-strip={kinds.length}
         >
           {kinds.map((row) => {
@@ -54,7 +54,7 @@ export function Hero({ model }: { model: SelfCorrectionsPageModel }) {
             return (
               <li
                 key={row.kind}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-app px-2 text-xs text-fg-muted"
+                className="inline-flex h-7 items-center gap-1.5 text-ui text-fg-muted"
                 data-kind={row.kind}
               >
                 <Icon aria-hidden strokeWidth={1.5} className="size-3.5 shrink-0 text-fg-subtle" />

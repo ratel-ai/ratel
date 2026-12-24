@@ -433,6 +433,26 @@ export function sessionIssueLink(
     : { days: holds, visible: true, ...where };
 }
 
+/**
+ * The window a fix's links to its issue's sessions open on (`sessionIssues`). Those links carry no
+ * time of their own, so the session page reads the window back from now: it must reach the oldest
+ * session the issue names, which can be up to the issue's own window before its last sighting. The
+ * first window the plan allows that does; the issue link's window when none does.
+ */
+export function sessionExamplesDays(
+  issue: Pick<SessionIssueInput, "windowDays" | "lastSeenAt">,
+  link: SessionIssueLink,
+  window?: SessionIssueWindow | null,
+): WindowDays {
+  if (!window) return link.days;
+  const oldest = issue.lastSeenAt - issue.windowDays * DAY_MS;
+  return (
+    WINDOW_DAY_OPTIONS.filter((days) => days >= link.days && days <= window.planDays).find(
+      (days) => oldest >= window.now - days * DAY_MS,
+    ) ?? link.days
+  );
+}
+
 /** Said in the fix when its issue is older than the page can show: when it was last seen, and what the page shows. */
 export function lastSeenNote(issue: Pick<SessionIssueInput, "lastSeenAt">, days: number): string {
   const day = new Date(issue.lastSeenAt).toLocaleDateString("en-US", {

@@ -6,7 +6,16 @@
 export type DetectionStatus =
   | { state: "queued" }
   | { state: "running" }
-  | { state: "done"; sha: string; found: number; at: string }
+  | {
+      state: "done";
+      sha: string;
+      found: number;
+      at: string;
+      /** What the detection could not read: a failed key search, or agents with no model facts. */
+      problem?: string;
+      /** The MCP servers it found, and what it could not read of them; absent when it did not look. */
+      mcpServers?: { found: number; problem?: string };
+    }
   | { state: "skipped"; reason: string; at: string }
   | { state: "failed"; at: string };
 
@@ -23,10 +32,26 @@ export function toDetectionStatus(row: DetectionJobRow): DetectionStatus | null 
   const at = (row.finishedAt ?? new Date(0)).toISOString();
   if (row.status === "error") return { state: "failed", at };
   if (row.status !== "done") return null;
-  const result = row.result as { sha?: unknown; found?: unknown; skipped?: unknown } | null;
+  const result = row.result as {
+    sha?: unknown;
+    found?: unknown;
+    skipped?: unknown;
+    factsErrors?: unknown;
+    keySearchError?: unknown;
+    mcpServers?: unknown;
+  } | null;
   if (typeof result?.skipped === "string") return { state: "skipped", reason: result.skipped, at };
   if (typeof result?.sha === "string" && Array.isArray(result.found)) {
-    return { state: "done", sha: result.sha, found: result.found.length, at };
+    const problem = problemOf(result.keySearchError, result.factsErrors);
+    const mcpServers = serversOf(result.mcpServers);
+    return {
+      state: "done",
+      sha: result.sha,
+      found: result.found.length,
+      at,
+      ...(problem ? { problem } : {}),
+      ...(mcpServers ? { mcpServers } : {}),
+    };
   }
   return null;
 }
@@ -43,4 +68,21 @@ export function latestByRepository(
     if (status) out[repositoryId] = status;
   }
   return out;
+}
+
+/** The failed key search first, else how many agents lack model facts and the first error. */
+function problemOf(keySearchError: unknown, factsErrors: unknown): string | null {
+  if (typeof keySearchError === "string" && keySearchError) return keySearchError;
+  const errors = Array.isArray(factsErrors)
+    ? factsErrors.filter((e): e is { error: string } => typeof e?.error === "string")
+    : [];
+  if (errors.length === 0) return null;
+  const agents = errors.length === 1 ? "1 agent has" : `${errors.length} agents have`;
+  return `${agents} no model, prompts or tools: ${errors[0].error}`;
+}
+
+function serversOf(result: unknown): { found: number; problem?: string } | null {
+  const { found, error } = (result ?? {}) as { found?: unknown; error?: unknown };
+  if (!Array.isArray(found)) return null;
+  return { found: found.length, ...(typeof error === "string" ? { problem: error } : {}) };
 }

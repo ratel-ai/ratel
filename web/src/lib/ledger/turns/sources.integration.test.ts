@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedSpans, seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { StepDraft, TurnDraft } from "../types";
@@ -19,6 +22,8 @@ const T0 = new Date("2026-12-01T10:00:00Z");
 type Db = ReturnType<typeof getDb>;
 
 async function setup(): Promise<{ client: PGlite; db: Db }> {
+  // The spans and the events are stored in ClickHouse: every test starts with empty tables.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -30,7 +35,7 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
 
 let spanSeq = 0;
 async function span(
-  client: PGlite,
+  _client: PGlite,
   traceId: string,
   over: {
     parent?: string | null;
@@ -42,23 +47,26 @@ async function span(
 ): Promise<void> {
   spanSeq += 1;
   const started = new Date(T0.getTime() + (over.offsetMs ?? spanSeq));
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, parent_span_id, name, kind,
-       span_class, started_at, ended_at, duration_ms, status_code, attributes,
-       agent_key, mcp_server, mcp_role)
-     values (gen_random_uuid(), $1, $2, $3, $4, 'span', 1, 'other', $5, $5, 0, 0, '{}'::jsonb,
-       $6, $7, $8)`,
-    [
-      PROJECT_ID,
+  await seedSpans([
+    {
+      id: randomUUID(),
+      projectId: PROJECT_ID,
       traceId,
-      `span-${spanSeq}`,
-      over.parent ?? null,
-      started.toISOString(),
-      over.agentKey ?? null,
-      over.mcpServer ?? null,
-      over.mcpRole ?? null,
-    ],
-  );
+      spanId: `span-${spanSeq}`,
+      parentSpanId: over.parent ?? null,
+      name: "span",
+      kind: 1,
+      spanClass: "other",
+      startedAt: started,
+      endedAt: started,
+      durationMs: 0,
+      statusCode: 0,
+      attributes: {},
+      agentKey: over.agentKey ?? null,
+      mcpServer: over.mcpServer ?? null,
+      mcpRole: over.mcpRole ?? null,
+    },
+  ]);
 }
 
 function turn(turnKey: string, steps: StepDraft[] = []): TurnDraft {
@@ -182,13 +190,17 @@ test("a root with no agent takes the agent of the trace's first span that names 
 test("a runtime turn takes the source of the traces of its steps' events", async () => {
   const { client, db } = await setup();
   await span(client, "t-runtime", { agentKey: "sdk-agent" });
-  const { rows } = await client.query<{ id: string }>(
-    `insert into trace_events (id, project_id, type, client_event_id, payload, trace_id)
-     values (gen_random_uuid(), $1, 'skill_invoke', 'c-1', '{}'::jsonb, 't-runtime') returning id`,
-    [PROJECT_ID],
-  );
-  const eventId = rows[0]?.id;
-  assert.ok(eventId);
+  const eventId = randomUUID();
+  await seedTraceEvents([
+    {
+      id: eventId,
+      projectId: PROJECT_ID,
+      type: "skill_invoke",
+      clientEventId: "c-1",
+      payload: {},
+      traceId: "t-runtime",
+    },
+  ]);
 
   await write(db, [turn("inferred:e-1", [invokeStep(eventId)])]);
 

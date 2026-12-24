@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { dashboardsHref } from "@/lib/views/dashboards/links";
+import { scorersHref } from "@/lib/views/scorers/paths";
 import { topLevelTasksHref } from "@/lib/views/tasks/paths";
 import { resolveScorersPage } from "../context";
 
@@ -11,7 +11,7 @@ export const instant = false;
 
 /**
  * A scorer is created where it is used. An old link from a task (`?task=`) opens that task, whose
- * scoring section creates one; any other opens Dashboards.
+ * scoring section creates one; any other opens Scorers.
  */
 export default async function NewScorerPage({
   params,
@@ -31,6 +31,6 @@ export default async function NewScorerPage({
   redirect(
     typeof task === "string" && task
       ? topLevelTasksHref(page.projectId, task)
-      : dashboardsHref(page.projectId),
+      : scorersHref(page.projectId),
   );
 }

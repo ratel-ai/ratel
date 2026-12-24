@@ -120,3 +120,47 @@ in **Settings › Developer**, not in the answer.
 
 To turn Kafka off again, remove `INGEST_KAFKA_WRITE` first and restart `web`. Let the worker read
 the topic to its end, then remove `INGEST_QUEUE=kafka`.
+
+## 6. The Kafka client
+
+The writer and the reader use `@confluentinc/kafka-javascript`, which runs librdkafka
+([ADR 0031](../adr/0031-kafka-client-confluent.md)). It puts a project's records in the partition of
+the Java client's hash, as the gateway does, so a project's records keep their order.
+
+### Upgrade from a release with KafkaJS
+
+Releases before ADR 0031 used KafkaJS, and up to this release the client was a setting,
+`INGEST_KAFKA_CLIENT`. That setting is gone: remove it from `.env` and from the `environment` of
+`web` and `worker`. A process that still has it ignores it.
+
+The new client uses the same consumer groups and committed offsets, so the upgrade changes no data.
+A group runs one assignment protocol that all of its members support. A KafkaJS worker from before
+ADR 0031 offers only `RoundRobinAssigner`, and the new client offers `roundrobin`. While an old
+worker is in the group, the broker refuses a new worker with `Inconsistent group protocol`. The new
+worker tries again, and reads once the last old worker has left. Nothing is lost. To keep that wait
+short, stop the old workers before the new ones start, or come from a release with ADR 0031's shared
+assigner, whose KafkaJS workers offer both names.
+
+### A long broker outage
+
+A worker keeps its group session for 10 s without the broker. After a longer outage, the broker
+drops the old members, the group rebalances, and the worker reads on about 10 s after the broker is
+back. A local test with a 90 s pause measured 11 s. No record is lost or skipped. Records written
+during the outage wait in the sender (the gateway or the SDK) and are sent again.
+
+### Check it after an upgrade
+
+1. The worker log shows librdkafka's lines, with a `facility` field, such as
+   `"facility":"BINDING"` and `Received rebalance event ... 'Local: Assign partitions'`. A line with
+   `Inconsistent group protocol` means that an old KafkaJS worker is still in the group.
+2. Send a test trace (section 5). It answers `202` and shows in the console.
+3. The consumer lag goes back to 0. `LAG` is the records not stored yet, per partition:
+
+   ```sh
+   docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+     --bootstrap-server localhost:9092 --describe --group ratel-ingest
+   ```
+
+   With `{topic}` in `INGEST_KAFKA_GROUP_ID`, give the group of each topic.
+4. `docker compose logs --since 10m worker` has no `ingest_message_dead_lettered` or
+   `ingest_store_unavailable` lines, and the dead-letter topic does not grow (section 5).

@@ -44,7 +44,7 @@ import { PropertyFilterFields } from "@/components/console/properties/PropertyFi
 import { useScorers } from "@/components/console/scorers/ScorerPickerProvider";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
-import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
+import { TracesTimePicker } from "@/components/console/traces/TracesTimePicker";
 import { useSettled } from "@/components/console/use-settled";
 import { dashboardPageView, SAVING_PAGE_ACTIONS } from "@/lib/agents/page/context";
 import { dashboardsCrumbs } from "@/lib/console/crumbs";
@@ -52,13 +52,8 @@ import { placeWords } from "@/lib/console/grid/edit-mode";
 import { type GridItem, type GridStep, stepped } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
-import {
-  filterChips,
-  type TraceFilterBarFacets,
-  withRangePreset,
-} from "@/lib/synthesis/traces/v2/filters";
-import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
-import { DEFAULT_TRACE_RANGE } from "@/lib/synthesis/traces/view";
+import { filterChips, type TraceFilterBarFacets } from "@/lib/synthesis/traces/v2/filters";
+import type { TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import { BUILT_BY_ASK_PARAM } from "@/lib/views/ask/outcome";
 import {
   collapseStep,
@@ -78,10 +73,12 @@ import {
 import { cardOf, layoutsOf, MIN_WIDGET } from "@/lib/views/dashboards/layout";
 import {
   ADD_SCORER_PARAM,
+  type DashboardRange,
   dashboardsHref,
   searchFromTraceFilter,
 } from "@/lib/views/dashboards/links";
 import { isBroken } from "@/lib/views/dashboards/stored-widget";
+import { savedRangeOf } from "@/lib/views/dashboards/time-window";
 import type {
   BrokenWidget,
   DashboardDefaults,
@@ -125,6 +122,7 @@ export function DashboardView({
   widgets,
   facets: streamedFacets,
   timeWindow,
+  range,
   draft,
   ask = false,
   leftOut = [],
@@ -141,7 +139,10 @@ export function DashboardView({
   widgets: readonly { widget: DashboardWidget; result: StreamedResult }[];
   /** The filter values, or their promise: none are offered until they land. */
   facets: TraceFilterBarFacets | Promise<TraceFilterBarFacets>;
-  timeWindow: TimeWindow;
+  /** The shared time picker's window (RTL-35). */
+  timeWindow: TraceTimeWindow;
+  /** The range of the links, previews and the agent: instants for an exact or relative range. */
+  range: DashboardRange;
   /** A widget to start adding as the page opens, from a scorer's page. */
   draft: WidgetInput | null;
   /** This deployment can draft widgets from words: the new widget dialog has its ask field. */
@@ -177,7 +178,6 @@ export function DashboardView({
   const [deleting, setDeleting] = useState(false);
   const dashboardId = dashboard.id;
   const { defaults } = dashboard;
-  // Fixed days are not a default: the saved range stays.
   const [placed, showLayouts] = useOptimistic(
     widgets.map(({ widget }) => widget),
     (current, layouts: Record<string, GridPosition>) =>
@@ -186,7 +186,8 @@ export function DashboardView({
   const resultOf = new Map(widgets.map(({ widget, result }) => [widget.id, result]));
   const shown: DashboardDefaults = {
     filters,
-    range: shownRange(timeWindow.preset, defaults.range),
+    // Only a day preset is a default: days, instants and relative ranges keep the saved range.
+    range: savedRangeOf(timeWindow.preset, defaults.range),
   };
 
   /** A change of the page filter: in the address, unless a widget cannot take it. */
@@ -223,7 +224,7 @@ export function DashboardView({
   useAgentPageView(
     dashboardPageView({
       dashboard: { id: dashboardId, name: dashboard.name },
-      range: timeWindow,
+      range,
       filters,
       widgets: placed.map((widget) =>
         isBroken(widget)
@@ -263,8 +264,7 @@ export function DashboardView({
     },
   );
 
-  const servedKey =
-    expandedStored && expanded ? previewKey(expanded.widget, timeWindow, filters) : null;
+  const servedKey = expandedStored && expanded ? previewKey(expanded.widget, range, filters) : null;
   const servedResult = expandedStored ? (resultOf.get(expandedStored.id) ?? null) : null;
 
   // A draft from a scorer's page opens in the new widget dialog; its parameter leaves the address.
@@ -455,16 +455,7 @@ export function DashboardView({
           crumbs={dashboardsCrumbs(projectId)}
           actions={
             <>
-              <TimeWindowMenu
-                anchor="time-range"
-                timeWindow={timeWindow}
-                onToday={() =>
-                  go((current) =>
-                    withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
-                  )
-                }
-                onSelect={(preset) => go((current) => withRangePreset(current, preset))}
-              />
+              <TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />
               <Menu>
                 <MenuTrigger
                   render={
@@ -589,7 +580,7 @@ export function DashboardView({
                 projectId={projectId}
                 initial={expanded.widget}
                 facets={facets}
-                range={timeWindow}
+                range={range}
                 filters={filters}
                 saving={saving}
                 readOnly={readOnly}
@@ -700,12 +691,12 @@ export function DashboardView({
                                 projectId={projectId}
                                 widget={widget}
                                 filters={filters}
-                                range={timeWindow}
+                                range={range}
                                 exploreHref={
                                   !widget.missingScorer
                                     ? explorePanelHref(projectId, widget, {
                                         filters,
-                                        range: timeWindow,
+                                        range,
                                       })
                                     : null
                                 }
@@ -722,7 +713,7 @@ export function DashboardView({
                             projectId={projectId}
                             widget={widget}
                             result={result}
-                            range={timeWindow}
+                            range={range}
                             filters={filters}
                             missingScorer={widget.missingScorer}
                           />
@@ -751,7 +742,7 @@ export function DashboardView({
         startChosen={start !== null}
         ask={ask}
         facets={facets}
-        range={timeWindow}
+        range={range}
         filters={filters}
         saving={saving}
         onSave={addWidget}
@@ -840,15 +831,6 @@ function LeftOutNote({
 /** What a stored widget is, without its place on the grid. */
 function inputOf({ id: _, layout: __, missingScorer: ___, ...widget }: Widget): WidgetInput {
   return widget;
-}
-
-/** The default range reads as no choice of its own. */
-function shownRange(
-  preset: TimeWindow["preset"],
-  saved: DashboardDefaults["range"],
-): DashboardDefaults["range"] {
-  if (preset === "custom") return saved;
-  return saved === null && preset === DEFAULT_TRACE_RANGE ? null : preset;
 }
 
 /** A filtered widget says so: its number is not the whole project's. */

@@ -78,7 +78,7 @@ test("the rail's shape before the switches: the project's sections, their labels
     shape.list.map(({ id }) => id),
     switched.items.filter(({ section }) => section !== "footer").map(({ id }) => id),
   );
-  assert.ok(shape.list.some(({ sectionLabel }) => sectionLabel === "Monitor"));
+  assert.ok(shape.list.some(({ sectionLabel }) => sectionLabel === "Investigate"));
   assert.ok(shape.footer.length > 0, "the footer's own items (MCP)");
   // An organization page draws the organization's rail.
   assert.ok(railShape(NAV, "/org/acme").list.every(({ href }) => !href.startsWith("/project/")));

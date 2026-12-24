@@ -74,7 +74,8 @@ export function buildGitHubAppManifest(baseUrl: string): GitHubAppManifest {
     redirect_url: `${base}${GITHUB_MANIFEST_PATH}`,
     callback_urls: [setupUrl],
     setup_url: setupUrl,
-    setup_on_update: false,
+    // GitHub sends the person back after `Configure` of an installation that exists too.
+    setup_on_update: true,
     request_oauth_on_install: true,
     public: false,
     default_permissions: GITHUB_APP_PERMISSIONS,

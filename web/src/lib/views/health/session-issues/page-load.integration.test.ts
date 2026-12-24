@@ -2,23 +2,24 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import {
   buildProblemsDemo,
   problemsDemoEventId,
   problemsDemoRows,
 } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { type BoundReadDb, supplementaryReadTimeoutMs } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import {
   DEFAULT_PROBLEM_ROW_LIMIT,
-  problemEventsQuery,
   problemRowLimit,
   readProblemEvents,
   readSessionProblemEvents,
   readToolMedians,
 } from "@/lib/readings/session-issues/queries";
+import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
 import { analyzeProblems, detectInstances } from "@/lib/readings/trace-problems/analyze";
 import { toolMedians } from "@/lib/readings/trace-problems/detect-session";
 import { errorGroupId } from "@/lib/readings/trace-problems/errors";
@@ -31,6 +32,7 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
+import { seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { loadProblemsPage, readProblemsPage, unavailableProblemsPage } from "./page-load";
 import { buildProblemsPage } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY, type ProblemsQuery } from "./paths";
@@ -87,27 +89,28 @@ function seeded(): Promise<{ client: PGlite; db: Db }> {
         ('${OTHER_PROJECT_ID}', '${ORGANIZATION_ID}', 'Other', 'other'),
         ('${EMPTY_PROJECT_ID}', '${ORGANIZATION_ID}', 'Empty', 'empty');
     `);
-    await insertProblemsDemo(client, PROJECT_ID, demo.events);
-    await insertProblemsDemo(client, OTHER_PROJECT_ID, demo.events.slice(0, 40));
+    await seedProblemsDemo(PROJECT_ID, demo.events);
+    await seedProblemsDemo(OTHER_PROJECT_ID, demo.events.slice(0, 40));
     const insert = (
       projectId: string,
       type: string,
       sessionId: string | null,
       payload: Record<string, unknown>,
     ) =>
-      client.query(
-        `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, tool_id, took_ms, payload)
-         values ($1, $2, $3, $4, $5, $5, $6, 'crm_lookup', 40, $7::jsonb)`,
-        [
-          randomUUID(),
+      seedTraceEvents([
+        {
+          id: randomUUID(),
           projectId,
           type,
           sessionId,
-          new Date(ANCHOR_MS - DAY).toISOString(),
-          randomUUID(),
-          JSON.stringify(payload),
-        ],
-      );
+          occurredAt: new Date(ANCHOR_MS - DAY),
+          receivedAt: new Date(ANCHOR_MS - DAY),
+          clientEventId: randomUUID(),
+          toolId: "crm_lookup",
+          tookMs: 40,
+          payload,
+        },
+      ]);
     // In the project and the window, but not what the detectors read: a call outside any session, and an event of another type.
     await insert(PROJECT_ID, "invoke_end", null, {});
     await insert(PROJECT_ID, "upstream_connect", "ses-other-type", {});
@@ -259,45 +262,11 @@ test("another project reads its own rows only, and one with none is empty", asyn
   assert.deepEqual(page.counts, { issues: 0 });
 });
 
-test("the payload column is not selected: its fields are picked in the database", async () => {
+test("the read picks the payload's fields, and the prompt stays in the database", async () => {
   const { db } = await seeded();
-  const query = problemEventsQuery(OTHER_PROJECT_ID, window(30), 100);
-  // Every mention of the payload picks one field out of it.
-  const text = new PgDialect().sqlToQuery(query).sql;
-  assert.ok(text.includes("payload"));
-  assert.doesNotMatch(text, /payload(?!->>?')/);
-  assert.doesNotMatch(text, /select\s+\*|\.\*/);
-
-  const raw = await db.execute<Record<string, unknown>>(query);
-  assert.equal(raw.rows.length, 41);
-  for (const row of raw.rows) {
-    assert.deepEqual(Object.keys(row).sort(), [
-      "arg_hash",
-      "args_bytes",
-      "at_ms",
-      "cached_tokens",
-      "cost_usd",
-      "error",
-      "finish_reason",
-      "id",
-      "input_tokens",
-      "invocation_id",
-      "model",
-      "output_tokens",
-      "requested_tool_id",
-      "result_captured",
-      "result_error",
-      "segment",
-      "session_id",
-      "took_ms",
-      "tool_id",
-      "trace_id",
-      "type",
-    ]);
-  }
-  assert.ok(!JSON.stringify(raw.rows).includes(PROMPT));
-
   const { rows } = await readProblemEvents(db, OTHER_PROJECT_ID, window(30));
+  assert.equal(rows.length, 41);
+  assert.ok(!JSON.stringify(rows).includes(PROMPT));
   const modelCall = rows.find((row) => row.sessionId === "ses-prompt")!;
   assert.equal(modelCall.model, "claude-sonnet-4-5");
   assert.equal(
@@ -534,6 +503,39 @@ test("a session opened from an issue finds the same events the window's reading 
     id: "nonsense",
     kind: null,
   });
+
+  // An issue read across sessions that no one session shows: the session whole, when it is one
+  // of the stored issue's examples, and "not in this session" for any other.
+  const other = timelines.find((timeline) => timeline.sessionId !== clean.sessionId)!;
+  const [stored] = await db
+    .insert(traceSessionIssues)
+    .values({
+      projectId: PROJECT_ID,
+      kind: "time_limit_cut",
+      subjectKey: "runs",
+      severity: "medium",
+      occurrences: 3,
+      calls: 3,
+      sessions: 1,
+      toolMs: 0,
+      argsBytes: 0,
+      exampleSessionIds: [clean.sessionId],
+      windowDays: 30,
+      firstSeenAt: NOW,
+      lastSeenAt: NOW,
+    })
+    .returning({ id: traceSessionIssues.id });
+  const example = await marks(clean.sessionId, "time_limit_cut:runs");
+  assert.equal(example.state, "example");
+  assert.ok(example.state === "example");
+  assert.equal(example.kind, "time_limit_cut");
+  assert.ok(example.steps.length >= 1);
+  assert.deepEqual(await marks(other.sessionId, "time_limit_cut:runs"), {
+    state: "not_found",
+    id: "time_limit_cut:runs",
+    kind: "time_limit_cut",
+  });
+  await db.delete(traceSessionIssues).where(eq(traceSessionIssues.id, stored!.id));
   assert.deepEqual(
     await readSessionIssue(db, {
       projectId: EMPTY_PROJECT_ID,

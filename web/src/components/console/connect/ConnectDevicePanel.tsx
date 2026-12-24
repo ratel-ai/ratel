@@ -8,8 +8,13 @@ import { Select } from "@ratel/design-system/select";
 import { Callout } from "@ratel/design-system/states";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
-import { approveDeviceAction, denyDeviceAction } from "@/app/(console)/connect/actions";
+import {
+  approveDeviceAction,
+  createProjectAndApproveDeviceAction,
+  denyDeviceAction,
+} from "@/app/(console)/connect/actions";
 import type { PendingDeviceView } from "@/lib/console/connect/console";
+import { initialProjectChoice, NEW_PROJECT } from "@/lib/console/connect/project-choice";
 import { CONNECT_PAGE_DESCRIPTION, CONNECT_PAGE_TITLE } from "./copy";
 
 type ProjectOption = { id: string; name: string; group?: string; sample?: boolean };
@@ -24,28 +29,39 @@ const STAMP = new Intl.DateTimeFormat("en-GB", {
 
 /**
  * The device flow's approval: the code the terminal shows, what asked for it, the project its key
- * is for, then Approve or Deny. Deciding is once; the device's next poll gets the key or the
- * refusal.
+ * is for (an existing one, or a new one named here), then Approve or Deny. Deciding is once; the
+ * device's next poll gets the key or the refusal.
  */
 export function ConnectDevicePanel({
   code,
   device,
   projects,
   initialProjectId,
+  suggestedName = "",
+  organizations = [],
 }: {
   code: string;
   device: PendingDeviceView | null;
   projects: readonly ProjectOption[];
   initialProjectId: string | null;
+  /** The new project's name the CLI suggests (its folder). */
+  suggestedName?: string;
+  /** The organizations a new project can go to. */
+  organizations?: readonly { id: string; name: string }[];
 }) {
   const router = useRouter();
   const [typed, setTyped] = useState(code);
-  const [projectId, setProjectId] = useState(
-    projects.find((project) => project.id === initialProjectId)?.id ??
-      // A real project before the sample one.
-      (projects.find((project) => !project.sample) ?? projects[0])?.id ??
-      "",
+  const [projectId, setProjectId] = useState(() =>
+    initialProjectChoice({
+      projects,
+      initialProjectId,
+      suggestedName,
+      organizationCount: organizations.length,
+    }),
   );
+  const [name, setName] = useState(suggestedName);
+  const [organizationId, setOrganizationId] = useState(organizations[0]?.id ?? "");
+  const creating = projectId === NEW_PROJECT;
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [pending, startTransition] = useTransition();
@@ -61,9 +77,15 @@ export function ConnectDevicePanel({
     setError(null);
     startTransition(async () => {
       const result =
-        decision === "approve"
-          ? await approveDeviceAction({ userCode: device.userCode, projectId })
-          : await denyDeviceAction({ userCode: device.userCode });
+        decision === "deny"
+          ? await denyDeviceAction({ userCode: device.userCode })
+          : creating
+            ? await createProjectAndApproveDeviceAction({
+                userCode: device.userCode,
+                name,
+                organizationId,
+              })
+            : await approveDeviceAction({ userCode: device.userCode, projectId });
       if (!result.ok) {
         setError(result.error);
         return;
@@ -107,17 +129,22 @@ export function ConnectDevicePanel({
               <dt className="text-fg-muted">Asked at</dt>
               <dd className="tabular-nums">{STAMP.format(new Date(device.requestedAt))}</dd>
             </dl>
-            {projects.length > 0 ? (
+            {projects.length > 0 || organizations.length > 0 ? (
               <Field label="Project" description="The device gets an ingest-only key for it.">
                 {(control) => (
                   <Select
                     id={control.id}
-                    options={projects.map((project) => ({
-                      value: project.id,
-                      label: project.name,
-                      group: project.group,
-                      detail: project.sample ? "sample" : undefined,
-                    }))}
+                    options={[
+                      ...projects.map((project) => ({
+                        value: project.id,
+                        label: project.name,
+                        group: project.group,
+                        detail: project.sample ? "sample" : undefined,
+                      })),
+                      ...(organizations.length > 0
+                        ? [{ value: NEW_PROJECT, label: "New project" }]
+                        : []),
+                    ]}
                     value={projectId}
                     onValueChange={setProjectId}
                     disabled={pending}
@@ -128,14 +155,52 @@ export function ConnectDevicePanel({
             ) : (
               <Callout tone="info">Create a project first: the key belongs to one.</Callout>
             )}
+            {creating ? (
+              <>
+                <Field label="Name" className="max-w-md">
+                  {(control) => (
+                    <Input
+                      {...control}
+                      name="project-name"
+                      value={name}
+                      placeholder="Support agent"
+                      autoComplete="off"
+                      data-1p-ignore
+                      data-lpignore="true"
+                      spellCheck={false}
+                      maxLength={60}
+                      disabled={pending}
+                      onChange={(event) => setName(event.currentTarget.value)}
+                    />
+                  )}
+                </Field>
+                {organizations.length > 1 ? (
+                  <Field label="Workspace">
+                    {(control) => (
+                      <Select
+                        id={control.id}
+                        options={organizations.map((organization) => ({
+                          value: organization.id,
+                          label: organization.name,
+                        }))}
+                        value={organizationId}
+                        onValueChange={setOrganizationId}
+                        disabled={pending}
+                        className="w-full max-w-md"
+                      />
+                    )}
+                  </Field>
+                ) : null}
+              </>
+            ) : null}
             {error ? <Callout tone="danger">{error}</Callout> : null}
             <div className="flex gap-2">
               <Button
                 variant="primary"
                 onClick={() => decide("approve")}
-                disabled={pending || !projectId}
+                disabled={pending || !projectId || (creating && name.trim().length < 2)}
               >
-                Approve
+                {creating ? "Create and approve" : "Approve"}
               </Button>
               <Button variant="secondary" onClick={() => decide("deny")} disabled={pending}>
                 Deny

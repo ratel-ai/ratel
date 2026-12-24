@@ -73,6 +73,213 @@
     }
   },
   {
+    "name": "onboarding_setup_guide",
+    "title": "Read the onboarding guide",
+    "description": "Use this tool first to set up Ratel for an agent: it returns, as Markdown, how to create the project, walk its onboarding steps with onboarding_status and connect the agent's folder with ratel connect.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "title": "Read the onboarding guide",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "create_project",
+    "title": "Create a project",
+    "description": "Creates a project (one agent) in an organization you belong to, with the console's rules and the plan's project limit. It returns the project, never a key: the agent's key comes from `npx @ratel-ai/cli connect`. Needs a signed-in person (OAuth), not a project API key.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The project's name: the agent's, 2 to 60 characters."
+        },
+        "organizationId": {
+          "description": "The organization. Optional when you belong to one only.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "workspaceName": {
+          "description": "The workspace's name, for its first project, as the console's naming step asks the person who made it. Ignored once the workspace has a project; the edition may refuse it.",
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "annotations": {
+      "title": "Create a project",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "onboarding_status",
+    "title": "Read a project's onboarding steps",
+    "description": "The project's onboarding steps in order (name, the sample, traces, an import of past runs, dashboards and alert, then for later scorer, Slack, GitHub, sandbox and evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Read a project's onboarding steps",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "onboarding_skip_step",
+    "title": "Skip an onboarding step",
+    "description": "Changes the onboarding: marks a step of the project skipped, when the person does not want it, or (skipped false) brings it back. A step done later reads as done anyway. The name step cannot be skipped.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "step": {
+          "type": "string",
+          "enum": [
+            "name",
+            "sample",
+            "traces",
+            "backfill",
+            "dashboards",
+            "alert",
+            "scorer",
+            "slack",
+            "github",
+            "sandbox",
+            "evals"
+          ],
+          "description": "The step, as onboarding_status names it."
+        },
+        "skipped": {
+          "description": "False brings the step back. Default true.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "step"
+      ]
+    },
+    "annotations": {
+      "title": "Skip an onboarding step",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "draft_alert",
+    "title": "Draft an alert from words",
+    "description": "Drafts one alert from a sentence, or from a description of the agent: a name, a metric query, above or below, a threshold in the metric's unit (a rate from 0 to 1) and a window. summary reads the condition in words. Calls the project agent's model, under the limits of draft_widgets. Saves nothing: keep it with change_alert (create), adding destinationIds.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "words": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "What the alert watches and when it fires, at most 500 characters."
+        }
+      },
+      "required": [
+        "words"
+      ]
+    },
+    "annotations": {
+      "title": "Draft an alert from words",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "draft_scorer",
+    "title": "Draft a scorer from words",
+    "description": "Drafts one scorer from a sentence, or from a description of the agent: a name and the criteria a judge checks each run against, pass or fail. Calls the project agent's model, under the limits of draft_widgets. Saves nothing: keep it with change_scorer (create) as a judge scorer with these criteria as its prompt.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "words": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "What a good run does, or what the agent does, at most 500 characters."
+        }
+      },
+      "required": [
+        "words"
+      ]
+    },
+    "annotations": {
+      "title": "Draft a scorer from words",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
     "name": "get_overview",
     "title": "Get the Overview",
     "description": "Reads the Overview of a project as the signed-in person sees it: its widgets with their data, the dashboard widgets on it and the layout. Give widget, or dashboardId and widgetId, to read only that widget, also if it is removed. Without them, a removed widget has no data. With an API key, the layout is the default. Example: {\"widget\": \"health\", \"range\": \"30d\"}.",
@@ -108,8 +315,8 @@
           "maxLength": 100
         },
         "range": {
-          "default": "7d",
-          "description": "The window of the data: 7 days or 30 days.",
+          "default": "30d",
+          "description": "The window of the data: 7 days or 30 days. The Overview page shows 30 days.",
           "type": "string",
           "enum": [
             "7d",
@@ -665,7 +872,7 @@
   {
     "name": "publish_prompt",
     "title": "Publish prompt",
-    "description": "Publish a prompt: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version.",
+    "description": "Publish a prompt: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version. Pass version to publish an older version again (a restore); it makes a new version. A candidate from list_prompt_versions is not published here: decide_fix_request with publish: true approves and publishes its tested fix.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -686,6 +893,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
+        },
+        "version": {
+          "description": "An older version to publish again (restore). Not with candidateId.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "candidateId": {
+          "description": "Refused: a candidate is published by decide_fix_request with publish: true, once its test passed.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
         }
       },
       "required": [
@@ -740,6 +959,41 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "list_prompt_versions",
+    "title": "List prompt versions",
+    "description": "A prompt's history, newest first: each version it had (its text, status, what made it and who) and each candidate that waits to be published (candidate: true, no version yet). publish_prompt with version restores an older one; a candidate is published by decide_fix_request with publish: true.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "List prompt versions",
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -2923,7 +3177,7 @@
   {
     "name": "list_calibration_mismatches",
     "title": "Calibration mismatches",
-    "description": "The individual real queries where two arms returned different rankings, with both rankings and how they differ. This is the concrete work list for improving retrieval: take a query from here, reproduce it with test_retrieval, and test a description change against it.",
+    "description": "The individual real queries where two arms returned different rankings, with both rankings and how they differ. This is the concrete work list for improving retrieval: take a query from here, open it with get_selection, and check list_description_rewrites for a rewrite of the tool it missed.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3060,7 +3314,7 @@
   {
     "name": "get_selection",
     "title": "Selection inspector",
-    "description": "One shadow-tested search in full: the query, both arms' rankings with scores, how far they agreed at k, each arm's outcome and duration, its trace id, and its lifecycle records. Take a selectionId from list_calibration_mismatches or get_quality; reproduce it with test_retrieval.",
+    "description": "One shadow-tested search in full: the query, both arms' rankings with scores, how far they agreed at k, each arm's outcome and duration, its trace id, and its lifecycle records. Take a selectionId from list_calibration_mismatches or get_quality.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4314,142 +4568,6 @@
     }
   },
   {
-    "name": "test_retrieval",
-    "title": "Test retrieval against the live catalog",
-    "description": "Rank a query against this project's real catalog, once as stored and once with proposed description edits applied, and return the difference. Nothing is written: this is how to check a rewrite fixes a query before saving it with update_skill or set_catalog_override. Mode bm25 is free; embeddings and hybrid call the embedding provider, cost money, and are metered tighter.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "projectId": {
-          "description": "Project id. Optional with a project API key, which implies it.",
-          "type": "string",
-          "minLength": 36,
-          "maxLength": 36
-        },
-        "query": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 1000,
-          "description": "The prompt to rank, ideally a real one from calibration or search history."
-        },
-        "mode": {
-          "default": "bm25",
-          "description": "bm25 is free; embeddings and hybrid spend the embedding provider budget.",
-          "type": "string",
-          "enum": [
-            "bm25",
-            "embeddings",
-            "hybrid"
-          ]
-        },
-        "topKSkills": {
-          "default": 5,
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "topKTools": {
-          "default": 5,
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "embeddingWeight": {
-          "default": 0.5,
-          "description": "How much the embedding score counts in hybrid mode.",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
-        },
-        "drafts": {
-          "default": {
-            "skill": {},
-            "tool": {}
-          },
-          "description": "Unsaved edits to test, keyed by skill name or tool name. Send only the kind you are editing. Omit entirely to rank the catalog as it stands.",
-          "type": "object",
-          "properties": {
-            "skill": {
-              "default": {},
-              "type": "object",
-              "propertyNames": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "description": {
-                    "description": "Replacement retrieval text to test. Not saved.",
-                    "type": "string",
-                    "maxLength": 4096
-                  },
-                  "tags": {
-                    "maxItems": 64,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 128
-                    }
-                  }
-                }
-              }
-            },
-            "tool": {
-              "default": {},
-              "type": "object",
-              "propertyNames": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "description": {
-                    "description": "Replacement retrieval text to test. Not saved.",
-                    "type": "string",
-                    "maxLength": 4096
-                  },
-                  "tags": {
-                    "maxItems": 64,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 128
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "includeSyncedTools": {
-          "default": true,
-          "description": "Include runtime-synced tool definitions in the bench.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "query"
-      ]
-    },
-    "annotations": {
-      "title": "Test retrieval against the live catalog",
-      "readOnlyHint": true
-    },
-    "execution": {
-      "taskSupport": "forbidden"
-    },
-    "_meta": {
-      "sh.ratel/stage": "improve"
-    }
-  },
-  {
     "name": "list_shipments",
     "title": "List shipments",
     "description": "The Ship page: changes that went live, newest first (shipments recorded with mark_fix_shipped and applied description rewrites), each with the fix it came from and, for the newest few, its trail back to the run it started from. Use get_lineage for any other object.",
@@ -4640,7 +4758,7 @@
   {
     "name": "repository_list",
     "title": "List linked repositories",
-    "description": "Use this tool to see the GitHub repositories of a project. It returns the linked repositories with their App installation and default branch (where Ratel finds and builds agents), the installations of the project, and the repositories of those installations that are not linked yet.",
+    "description": "Use this tool to see the GitHub repositories of a project. It returns this project's linked repositories with their installation and default branch, the GitHub App installations connected to the project's organization (each project of it sees the same ones), and the repositories of those installations that this project has not linked yet.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4664,7 +4782,7 @@
   {
     "name": "repository_link",
     "title": "Link a repository",
-    "description": "Use this tool to link a GitHub repository to a project, so Ratel reads its code at each commit. Give a repositoryId from the available list of repository_list. Ratel takes its name and default branch from GitHub. Changes data.",
+    "description": "Use this tool to link a GitHub repository to a project, so Ratel reads its code at each commit. Give a repositoryId from the available list of repository_list: a repository of an installation connected to the project's organization. The link is for this project only. Ratel takes its name and default branch from GitHub. Changes data.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4699,7 +4817,7 @@
   {
     "name": "repository_unlink",
     "title": "Unlink a repository",
-    "description": "Use this tool to unlink a GitHub repository from a project. Ratel stops reading it for the project. The commits it recorded stay. Changes data.",
+    "description": "Use this tool to unlink a GitHub repository from a project. Ratel stops reading it for this project only; the organization keeps its GitHub connection. The commits it recorded stay. Changes data.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4732,9 +4850,44 @@
     }
   },
   {
+    "name": "repository_disconnect_installation",
+    "title": "Disconnect a GitHub installation",
+    "description": "Use this tool to disconnect a GitHub App installation from the project's organization, so no project of it links its repositories. Refused while a project links a repository through it: the error names those projects (unlink there first). The App stays installed on GitHub. Give an installationId from repository_list. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "installationId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the installation. repository_list gives the ids."
+        }
+      },
+      "required": [
+        "installationId"
+      ]
+    },
+    "annotations": {
+      "title": "Disconnect a GitHub installation",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "code_agent_list",
     "title": "List code agents",
-    "description": "Use this tool to see the agents Ratel found in the code of a project's linked repositories. Each has its folder, entry point, language, framework, model, prompts, tools and MCP servers, Dockerfile, the commit it was found at, the fields a person corrected, and its linked agent key with the source and the confidence of the link.",
+    "description": "Use this tool to see the agents Ratel found in the code of linked repositories: folder, entry point, framework, model, prompts, tools, Dockerfile, corrected fields, and the linked agent key with its source and confidence. codeKey is the agent key its code sets (one app can hold many). detections is each repository's last scan, with a problem when it could not read everything.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5332,6 +5485,86 @@
     }
   },
   {
+    "name": "code_mcp_server_list",
+    "title": "List MCP servers in the code",
+    "description": "Use this tool to see the MCP servers that the code of linked repositories provides: entry point, framework, transports, tools, and the linked server key of the traces with the reasons, or why there is no link. moreTools: its files do not name all of its tools. list_mcp_servers gives the traffic of a key.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "repositoryId": {
+          "description": "GitHub's id of the repository. repository_list gives the ids.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "annotations": {
+      "title": "List MCP servers in the code",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "code_mcp_server_update",
+    "title": "Correct the link of an MCP server",
+    "description": "Use this tool to correct which server of the traces an MCP server of the code is. link manual sets the serverKey that you give, none says that the server is not in the traces, and auto lets Ratel decide again. A manual link or none stays when Ratel reads the code again. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "serverId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The id of the MCP server. code_mcp_server_list gives it."
+        },
+        "link": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "none",
+            "auto"
+          ]
+        },
+        "serverKey": {
+          "description": "With link manual: a key of serverKeys in code_mcp_server_list.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "serverId",
+        "link"
+      ]
+    },
+    "annotations": {
+      "title": "Correct the link of an MCP server",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "send_agent_message",
     "title": "Message the project agent",
     "description": "Send a message to the project's agent, in a new thread or in an existing one. The agent answers in the background with the project's read tools. Then call get_agent_thread to read the answer. A message sent while it works steers or follows the answer in progress.",
@@ -5554,7 +5787,7 @@
   {
     "name": "list_agent_cards",
     "title": "List the Needs you cards",
-    "description": "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply.",
+    "description": "The project agent's cards for the caller, in the order of the Overview's Needs you: open proposals, then notifications and cards others resolved; severity, then recency. Each has its title, summary, evidence, the proposal's operation call, who resolved it, and the actions that apply. fix: a fix's stage, metric and evals. setup: Ratel's own offer, last and not in count; a person opens its href.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5578,7 +5811,7 @@
   {
     "name": "get_agent_card",
     "title": "Read a Needs you card",
-    "description": "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id.",
+    "description": "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id. A card with setup takes skip only: it dismisses the card for you in the whole organization.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -7001,7 +7234,8 @@
             "limit",
             "direct",
             "model",
-            "agent_fix"
+            "agent_fix",
+            "prompt-edit"
           ]
         },
         "tool": {
@@ -7371,6 +7605,124 @@
     },
     "annotations": {
       "title": "Get an alert",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "get_alert_traces",
+    "title": "Get an alert's matching traces",
+    "description": "The traces of an alert's window that fail its per-trace check, as the alert page links them: failed traces for an error rate, traces at or over the threshold for latency, first token, average cost or tokens, a scorer's failing results, else every trace. Gives the Traces and Explore links and the RQL text for run_rql.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "alertId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "An alert id from list_alerts."
+        },
+        "at": {
+          "description": "When the window ends, such as a fire's `at` from get_alert. Default: now.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      },
+      "required": [
+        "alertId"
+      ]
+    },
+    "annotations": {
+      "title": "Get an alert's matching traces",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "list_incidents",
+    "title": "List incidents",
+    "description": "The project's alert incidents, the open ones first, then the newest: one per fire of an alert rule, open until the rule recovers (or is deleted). Each has the rule's condition at the fire, when it opened and resolved, the value that fired, the worst value while open and its console page. alertId keeps one alert's. get_incident reads one as its page shows it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "alertId": {
+          "description": "Only this alert's incidents, as its page lists them.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "limit": {
+          "default": 25,
+          "description": "Maximum rows to return (max 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "annotations": {
+      "title": "List incidents",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "get_incident",
+    "title": "Get an incident",
+    "description": "One alert incident, as its console page shows it: the rule's condition at the fire, its value and peak, when it opened and resolved, its timeline and its window (since, until). Links over that window: its traces, the traces that fail the rule's check (with matchingRql for run_rql), the rule's measure in Explore, and the related dashboards. Find incident ids with list_incidents.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "incidentId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "An incident id from list_incidents."
+        }
+      },
+      "required": [
+        "incidentId"
+      ]
+    },
+    "annotations": {
+      "title": "Get an incident",
       "readOnlyHint": true
     },
     "execution": {
@@ -10147,6 +10499,16 @@
             "destinationIds": {
               "description": "From list_alert_destinations. Empty: it notifies nobody.",
               "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 36,
+                "maxLength": 36
+              }
+            },
+            "dashboardIds": {
+              "description": "Dashboards pinned on the alert, from list_dashboards: get_incident shows them with each incident. Empty: none pinned.",
+              "maxItems": 10,
               "type": "array",
               "items": {
                 "type": "string",

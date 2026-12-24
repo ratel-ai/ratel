@@ -1,17 +1,16 @@
 import { z } from "zod";
-import {
-  listToolCallStats,
-  type ToolCallStat,
-  type ToolCallStatsFilters,
+import type {
+  ToolCallStat,
+  ToolCallStatsFilters,
 } from "@/lib/ingest/runtime-events/tool-call-stats";
 import { projectScoped } from "@/lib/mcp/operations/params";
+import { listToolCallStatsCh, onTraceStore } from "@/lib/mcp/operations/trace-events-clickhouse";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
-import { readTimeoutMs, withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 
 /**
- * Per-tool call figures from `trace_events` (RP-1805). Kept apart from `observability.ts`, whose
+ * Per-tool call figures from `trace_events` (RP-1805), read from ClickHouse (ADR-0025). Kept apart from `observability.ts`, whose
  * tool reads (`list_invoked_tools`, `get_cost_by_tool`) use `event_metrics` and so return nothing
  * for a project that sends only SDK events.
  */
@@ -23,10 +22,7 @@ export interface ToolCallOperationDeps {
 
 export const defaultToolCallDeps: ToolCallOperationDeps = {
   listToolCallStats: (projectId, filters) =>
-    withStatementTimeout((db) => listToolCallStats(projectId, filters, db), {
-      operation: "mcp_tool_call_stats",
-      timeoutMs: readTimeoutMs(),
-    }),
+    onTraceStore((client) => listToolCallStatsCh(client, projectId, filters)),
   now: () => new Date(),
 };
 

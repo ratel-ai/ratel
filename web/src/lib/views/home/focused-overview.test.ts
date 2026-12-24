@@ -471,7 +471,12 @@ test("no traces: each widget says so, asks for traces, and none of them looks li
     await load({ ...nothing, telemetry: TELEMETRY(new Date("2026-11-01T00:00:00.000Z")) }),
   );
   assert.deepEqual(emptyOf(older).slice(0, 2), ["metrics", "topology-window"]);
-  assert.match(older, new RegExp(`href="/project/${PROJECT_ID}\\?range=30d"`));
+  assert.doesNotMatch(
+    older,
+    new RegExp(`href="/project/${PROJECT_ID}\\?range=`),
+    "no other window",
+  );
+  assert.match(visibleText(older), /Set up tracing/);
   assert.doesNotMatch(visibleText(older), /No traces yet/);
 });
 
@@ -610,7 +615,7 @@ test("each failed read costs its own part only", async () => {
 
   const noHealth = page(await load({ health: fail }));
   assert.match(visibleText(noHealth), /The Health score did not load/);
-  assert.match(noHealth, /data-topology-node="agent"/);
+  assert.match(noHealth, /data-topology="isometric"/);
 
   const noRuns = visibleText(page(await load({ traces: fail })));
   assert.match(noRuns, /These numbers did not load/);
@@ -623,8 +628,16 @@ test("each failed read costs its own part only", async () => {
   for (const over of [{ telemetry: fail }, { telemetry: NO_SPANS, sdkLatestAt: fail }]) {
     const html = page(await load(over));
     assert.doesNotMatch(html, /SETUP GUIDE|No data yet/, "unread is not empty");
-    assert.match(html, /data-topology-node="agent"/);
+    assert.match(html, /data-topology="isometric"/);
   }
+});
+
+test("the header has no time window switch: the Overview is always the last 30 days", async () => {
+  const html = page(await load({}, { window: 30 }));
+  assert.doesNotMatch(html, /Time window/);
+  assert.doesNotMatch(visibleText(html), /7 days/);
+  assert.doesNotMatch(html, new RegExp(`href="/project/${PROJECT_ID}\\?range=`));
+  assert.match(html, /traces\?range=30d/, "links carry the 30 days to Traces");
 });
 
 test("the skeleton and the tour say the recap", () => {

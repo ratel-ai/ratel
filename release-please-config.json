@@ -12,7 +12,8 @@
       "extra-files": [
         { "type": "json", "path": "web/package.json", "jsonpath": "$.version" },
         { "type": "generic", "path": "docker-compose.yml" },
-        { "type": "generic", "path": ".env.example" }
+        { "type": "generic", "path": ".env.example" },
+        { "type": "generic", "path": "deploy/cloudformation/ratel-production.yaml" }
       ]
     }
   }

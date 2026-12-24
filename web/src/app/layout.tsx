@@ -13,6 +13,7 @@ import { htmlThemeAttributes, THEME_SCRIPT } from "@/lib/console/theme/theme";
 import { APP_NAME, appConfigScript, BASE_URL } from "@/lib/platform/app-config";
 import { defaultLinkPreview, siteMetadata } from "@/lib/platform/site-metadata";
 import "./globals.css";
+import "../components/console/agent/conversation.css";
 
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
 // Remove this opt-out after verifying the segment passes validation without it.

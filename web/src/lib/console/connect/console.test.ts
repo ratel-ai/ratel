@@ -5,10 +5,12 @@ import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-sessi
 import { CONNECT_CODE_PATTERN, hashConnectSecret } from "./codes";
 import {
   type ConnectConsoleDeps,
+  createProjectAndApproveDevice,
   decideConnectDevice,
   mintConnectCode,
   readPendingDevice,
 } from "./console";
+import { initialProjectChoice, NEW_PROJECT } from "./project-choice";
 import type { ConnectGrant, NewConnectGrant } from "./schema";
 
 const NOW = new Date("2026-12-10T12:00:00Z");
@@ -135,7 +137,7 @@ test("approving binds the device to a project the person can reach; denying need
       { userCode: "WDJB-MJHT", decision: "approve", projectId: PROJECT.id },
       d,
     ),
-    { ok: true, decision: "approved", projectName: "Shop agent" },
+    { ok: true, decision: "approved", projectId: PROJECT.id, projectName: "Shop agent" },
   );
   assert.deepEqual(await decideConnectDevice({ userCode: "wdjb-mjht", decision: "deny" }, d), {
     ok: true,
@@ -177,4 +179,82 @@ test("no approval for a project out of reach, a device not waiting, or in a supp
     deps({ enabledFor: async () => false }).d,
   );
   assert.equal(off.ok, false);
+});
+
+test("a new project is made and the device approved for it in one step", async () => {
+  const made: unknown[] = [];
+  const { d, decisions } = deps();
+  const result = await createProjectAndApproveDevice(
+    { userCode: "wdjb-mjht", name: "Shop agent", organizationId: PROJECT.organizationId },
+    {
+      ...d,
+      organizationEnabled: async (id) => id === PROJECT.organizationId,
+      createProject: async (input) => {
+        made.push(input);
+        return { ok: true, id: PROJECT.id };
+      },
+    },
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    decision: "approved",
+    projectId: PROJECT.id,
+    projectName: "Shop agent",
+  });
+  assert.deepEqual(made, [{ name: "Shop agent", organizationId: PROJECT.organizationId }]);
+  assert.deepEqual(decisions, [
+    ["d1", { status: "approved", projectId: PROJECT.id, decidedBy: "user_1" }],
+  ]);
+});
+
+test("no project is made for a device not waiting, an organization that is off, or a support session", async () => {
+  const made: unknown[] = [];
+  const base = {
+    ...deps().d,
+    organizationEnabled: async () => true,
+    createProject: async (input: { name: string; organizationId: string }) => {
+      made.push(input);
+      return { ok: true as const, id: PROJECT.id };
+    },
+  };
+  const input = { userCode: "WDJB-MJHT", name: "Shop agent", organizationId: "org" };
+  const gone = await createProjectAndApproveDevice({ ...input, userCode: "BCDF-GHJK" }, base);
+  assert.equal(gone.ok, false);
+  const off = await createProjectAndApproveDevice(input, {
+    ...base,
+    organizationEnabled: async () => false,
+  });
+  assert.equal(off.ok, false);
+  const support = await createProjectAndApproveDevice(input, {
+    ...base,
+    actingAs: async () => ({}),
+  });
+  assert.deepEqual(support, { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE });
+  const refused = await createProjectAndApproveDevice(input, {
+    ...base,
+    createProject: async () => ({ ok: false, error: "Name is too long (max 60 characters)." }),
+  });
+  assert.deepEqual(refused, { ok: false, error: "Name is too long (max 60 characters)." });
+  assert.deepEqual(made, []);
+});
+
+test("/connect preselects the linked project, else a new one for a suggested name or no own project", () => {
+  const own = { id: "own" };
+  const sample = { id: "sample", sample: true };
+  const choice = (over: Partial<Parameters<typeof initialProjectChoice>[0]>) =>
+    initialProjectChoice({
+      projects: [sample, own],
+      initialProjectId: null,
+      suggestedName: "",
+      organizationCount: 1,
+      ...over,
+    });
+  assert.equal(choice({ initialProjectId: "own", suggestedName: "shop" }), "own");
+  assert.equal(choice({ suggestedName: "shop" }), NEW_PROJECT, "a new repo gets a new project");
+  assert.equal(choice({ suggestedName: "  " }), "own");
+  assert.equal(choice({ initialProjectId: "gone" }), "own");
+  assert.equal(choice({ projects: [sample] }), NEW_PROJECT);
+  assert.equal(choice({ suggestedName: "shop", organizationCount: 0 }), "own");
+  assert.equal(choice({ projects: [sample], organizationCount: 0 }), "sample");
+  assert.equal(choice({ projects: [], organizationCount: 0 }), "");
 });

@@ -1,6 +1,6 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
-import { SUMMARY_TITLE } from "@/components/console/health/v2/summary-model";
+import { SUMMARY_HEADER_TYPE, SUMMARY_TITLE } from "@/components/console/health/v2/summary-model";
 
 /**
  * Agent health while it loads, in the page's own order: the header, the score
@@ -13,15 +13,19 @@ export function SummarySkeleton() {
       <span role="status" className="sr-only">
         Loading Agent health…
       </span>
-      <PageHeader title={SUMMARY_TITLE} description="What your agent gets wrong." />
+      <PageHeader
+        title={SUMMARY_TITLE}
+        {...SUMMARY_HEADER_TYPE}
+        description="What your agent gets wrong."
+      />
       <PageBody>
         <div aria-hidden className="flex flex-col gap-8" data-summary-skeleton="">
-          <div className="flex flex-col gap-6 rounded-lg border border-line bg-raised p-5 sm:flex-row sm:items-center sm:gap-8 sm:p-6">
-            <Skeleton className="size-40 rounded-full" />
+          <div className="flex items-center gap-5 rounded-lg border border-line bg-raised p-6 shadow-card sm:gap-7">
+            <Skeleton className="size-32 shrink-0 rounded-full" />
             <div className="flex flex-1 flex-col gap-3">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-6 w-56" />
-              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-6 w-56 max-w-full" />
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-8 w-32" />
             </div>
           </div>
           <div className="flex flex-col gap-3">

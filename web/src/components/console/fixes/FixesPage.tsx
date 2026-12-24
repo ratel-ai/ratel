@@ -3,7 +3,7 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
+import type { FixStageView } from "@/lib/agents/fix-requests/view";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { ArchivedFix } from "@/lib/views/fixes/archived";
@@ -13,14 +13,24 @@ import type { FixesModel, FixSource } from "@/lib/views/fixes/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
 import { ArchivedFixes } from "./ArchivedFixes";
 import { FixesList } from "./FixesList";
+import type { FixReview } from "./FixReview";
 import { SavingsSummary } from "./SavingsSummary";
 
 /**
- * Fixes (DESIGN.md, One question per page): what should I change? The
- * savings lead, then the filters, one table per thing you do, and the Panel.
+ * Fixes (DESIGN.md, One question per page): what should I change? A review
+ * queue: how many fixes wait and the filters, then the fixes a test on past
+ * runs measured, then the ones not tested yet, and the Panel. What the fixes
+ * would save follows the list.
  */
 
 export const FIXES_DESCRIPTION = "Changes that would make your agent find and finish more.";
+
+/**
+ * This page's header in the redesign's type (Gian's PageHeader): the title at -0.01em, the line
+ * under it at the `text-ui` size in `fg-subtle`. Scoped here: the shared PageHeader keeps its defaults.
+ */
+export const FIXES_HEADER =
+  "[&_h1]:tracking-[-0.01em] [&>p]:-mt-1.5 [&>p]:text-ui [&>p]:text-fg-subtle";
 
 const SOURCE_WORDS: Record<FixSource, string> = {
   rewrite: "description rewrites",
@@ -28,6 +38,7 @@ const SOURCE_WORDS: Record<FixSource, string> = {
   issue: "issues from Agent health",
   intent: "skills for your intents",
   session: "session issues",
+  prompt: "prompt edits",
 };
 
 export function FixesPage({
@@ -40,6 +51,8 @@ export function FixesPage({
   progress = null,
   archived = null,
   releases = [],
+  requests = null,
+  review = null,
 }: {
   projectId: string;
   model: FixesModel;
@@ -56,6 +69,10 @@ export function FixesPage({
   archived?: readonly ArchivedFix[] | null;
   /** The project's releases, oldest first, for the release filter; empty shows none. */
   releases?: readonly ReleaseMark[];
+  /** Each fix's stage and requests (`fixRequests`); null when the switch is off. */
+  requests?: Readonly<Record<string, FixStageView>> | null;
+  /** The panel's example-first view (`fixRequests`, RTL-2306); null when the switch is off. */
+  review?: FixReview | null;
 }) {
   const root = `/project/${encodeURIComponent(projectId)}`;
   const empty = model.open.length === 0 && model.applied.length === 0;
@@ -63,8 +80,8 @@ export function FixesPage({
   return (
     <Page>
       <PageHeader
-        title="Fixes"
-        crumbs={improvementsCrumbs(projectId)}
+        className={FIXES_HEADER}
+        title="Need you"
         description={FIXES_DESCRIPTION}
         actions={<AnalysisStatus projectId={projectId} section="fixes" initial={progress} />}
       />
@@ -75,7 +92,7 @@ export function FixesPage({
           </Callout>
         ) : null}
         {empty && working ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <EmptyState
               working
               title="Looking for fixes"
@@ -83,7 +100,7 @@ export function FixesPage({
             />
           </div>
         ) : empty ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <EmptyState
               emblem
               title="No fixes yet"
@@ -97,21 +114,10 @@ export function FixesPage({
                   Open Agent health
                 </Link>
               }
-              secondary={
-                model.rewritesOn ? (
-                  <Link
-                    href={`${root}/quality`}
-                    className="rounded-md text-ui text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    Analyse searches on Quality
-                  </Link>
-                ) : null
-              }
             />
           </div>
         ) : (
           <>
-            <SavingsSummary savings={model.stats.savings} />
             <FixesList
               model={model}
               now={now}
@@ -120,7 +126,10 @@ export function FixesPage({
               taskSimulations={taskSimulations}
               archive={archived !== null}
               releases={releases}
+              requests={requests}
+              review={review}
             />
+            <SavingsSummary savings={model.stats.savings} />
           </>
         )}
         {archived ? <ArchivedFixes projectId={projectId} archived={archived} now={now} /> : null}
@@ -138,7 +147,7 @@ function listOf(items: readonly string[]): string {
 export function FixesNoDatabase() {
   return (
     <Page>
-      <PageHeader title="Fixes" description={FIXES_DESCRIPTION} />
+      <PageHeader className={FIXES_HEADER} title="Need you" description={FIXES_DESCRIPTION} />
       <PageBody>
         <Callout tone="warning" title="No database connected yet">
           Fixes become available once setup finishes.

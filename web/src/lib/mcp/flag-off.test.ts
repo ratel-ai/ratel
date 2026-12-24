@@ -4,7 +4,12 @@ import { test } from "node:test";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { McpAuthContext } from "./auth";
 import { agentToolCount, assembleOperations } from "./operations";
-import { buildRegistry, type McpOperation, type OperationContext } from "./registry";
+import {
+  buildRegistry,
+  listedWithoutViews,
+  type McpOperation,
+  type OperationContext,
+} from "./registry";
 import { createRatelMcpServer } from "./server";
 import { SingleMessageTransport } from "./transport";
 
@@ -74,20 +79,20 @@ test("flag off: every registered tool runs without forView and answers exactly a
     await send(make(), { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })
   )[0] as unknown as { result: { tools: { name: string; _meta?: Record<string, unknown> }[] } };
   const names = new Set(listed.result.tools.map((tool) => tool.name));
-  const appOnly = operations
-    .filter((operation) => operation.appOnly)
+  const forViews = operations
+    .filter((operation) => !listedWithoutViews(operation))
     .map((operation) => operation.id);
-  assert.ok(appOnly.includes("get_session_step_content"));
-  for (const id of appOnly)
-    assert.equal(names.has(id), false, `${id} is app-only: absent with the flag off`);
+  assert.ok(forViews.includes("show"));
+  for (const id of forViews)
+    assert.equal(names.has(id), false, `${id} is for views: absent with the flag off`);
   for (const tool of listed.result.tools)
     assert.equal(tool._meta?.ui, undefined, `${tool.name} carries no ui _meta`);
 
-  const callable = operations.filter((operation) => !operation.appOnly);
+  const callable = operations.filter(listedWithoutViews);
   assert.equal(
     names.size,
     callable.length + 1,
-    "every operation but the app-only ones, and whoami",
+    "every operation but the ones for views, and whoami",
   );
   for (const operation of callable) {
     const [reply] = await send(make(), {
@@ -148,5 +153,6 @@ test("the flag-off tool count is the flag-off tools/list, as main's", async () =
   const pinned = JSON.parse(
     readFileSync(new URL("./__fixtures__/tools-list.json", import.meta.url), "utf8"),
   ) as unknown[];
-  assert.equal(agentToolCount(), pinned.length, "main's tools-list.json");
+  // Main's list was taken without a ClickHouse URL: the operator's ClickHouse tools are not in it.
+  assert.equal(agentToolCount({ clickhouse: false }), pinned.length, "main's tools-list.json");
 });

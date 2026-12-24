@@ -4,7 +4,7 @@
   "private": true,
   "description": "Ratel design system: semantic tokens and UI primitives for both editions.",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "exports": {
     "./styles.css": "./src/styles.css",
     "./cn": "./src/cn.ts",
@@ -35,15 +35,17 @@
     "tailwind-merge": "^3.7.1"
   },
   "peerDependencies": {
-    "next": "16.4.6",
+    "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "next": "16.4.6",
+    "jsdom": "^31.3.0",
+    "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwindcss": "^4.3.5",

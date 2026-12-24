@@ -1,6 +1,6 @@
-import { type SQL, sql } from "drizzle-orm";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
-import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { previewRows } from "./clickhouse-reads";
 
 /**
  * What a session mapping would do, read from the spans a project stored in the last days: how many
@@ -29,7 +29,7 @@ const NEARLY = 0.9;
  * What a mask leaves of a value (`ingest/pii/mask.ts`): a label (`[EMAIL]`) or starred characters.
  * Not a hashed token (`[EMAIL_3f9a1c]`), which is one for each value.
  */
-const MASK = String.raw`\[(?![A-Z0-9_]+_[0-9a-f]{6,16}\])[A-Z][A-Z0-9_]*\]|\*`;
+export const MASK = String.raw`\[(?![A-Z0-9_]+_[0-9a-f]{6,16}\])[A-Z][A-Z0-9_]*\]|\*`;
 /** A key on fewer of the traces than this leaves most of them as they are. */
 const FEW = 0.5;
 
@@ -94,6 +94,7 @@ export interface SessionPreview {
 }
 
 export interface PreviewOptions {
+  /** Unused: the callers still pass their database handle. */
   db?: ReturnType<typeof getDb>;
   now?: Date;
   limits?: Partial<Record<keyof typeof PREVIEW_LIMITS, number>>;
@@ -102,33 +103,15 @@ export interface PreviewOptions {
 export async function previewSessionKeys(
   projectId: string,
   keys: readonly string[],
-  { db, now = new Date(), limits: over }: PreviewOptions = {},
+  { now = new Date(), limits: over }: PreviewOptions = {},
 ): Promise<SessionPreview> {
   const limits = { ...PREVIEW_LIMITS, ...over };
   const from = new Date(now.getTime() - PREVIEW_DAYS * 86_400_000);
-  const result = await withStatementTimeout(
-    (tx) => tx.execute(previewQuery(projectId, keys, { from, to: now }, limits)),
-    {
-      operation: "attribute_mapping_preview",
-      timeoutMs: limits.timeoutMs,
-      ...(db ? { db } : {}),
-    },
-  );
-  const rows = rowsOf<{
-    mapped: string | null;
-    values: number;
-    seen: boolean[];
-    current: string | null;
-    masked: boolean;
-    sampled: boolean;
-  }>(result);
+  const client = await telemetryReadClient();
+  const { rows, sampled } = await previewRows(client, projectId, keys, { from, to: now }, limits);
   return {
     window: { from: from.toISOString(), to: now.toISOString() },
-    ...summarizePreview(
-      keys,
-      rows.map((row) => ({ ...row, values: Number(row.values) })),
-      rows[0]?.sampled === true,
-    ),
+    ...summarizePreview(keys, rows, sampled),
   };
 }
 
@@ -207,77 +190,7 @@ function sessionsOf(ids: readonly (string | null)[]): PreviewSessions {
   };
 }
 
-/**
- * One row per trace. The value of a trace is the one ingest would choose: the first key of the
- * mapping that a span has, the root's value first, then the first in start order. The keys read are
- * the scalar attributes that spans store (`isKeptAttributeKey`), the resource's included.
- */
-function previewQuery(
-  projectId: string,
-  keys: readonly string[],
-  window: { from: Date; to: Date },
-  limits: { recentSpans: number; traces: number; spans: number },
-): SQL {
-  const names = sql.join(
-    keys.map((key, rank) => sql`(${rank}::int, ${key}::text)`),
-    sql`, `,
-  );
-  const seen = sql.join(
-    keys.map((_, rank) => sql`coalesce(bool_or(${rank}::int = any(s.ranks)), false)`),
-    sql`, `,
-  );
-  const canonical = sql.raw("(s.parent_span_id is null) desc, s.started_at, s.span_id");
-  return sql`
-    with keys (rank, key) as (values ${names}),
-    recent as (
-      select trace_id, started_at from otel_spans
-      where project_id = ${projectId}::uuid
-        and started_at >= ${window.from.toISOString()}::timestamptz
-        and started_at <= ${window.to.toISOString()}::timestamptz
-      order by started_at desc
-      limit ${limits.recentSpans + 1}
-    ),
-    traces as (
-      select trace_id, max(started_at) as last from recent group by trace_id
-      order by last desc limit ${limits.traces + 1}
-    ),
-    read as (
-      select s.trace_id, s.parent_span_id, s.started_at, s.span_id, s.session_id,
-        s.session_key_rank, v.ranks, v.ranks[1] as rank, v.value
-      from (select trace_id from traces order by last desc limit ${limits.traces}) t
-      join otel_spans s on s.project_id = ${projectId}::uuid and s.trace_id = t.trace_id
-      left join lateral (
-        select array_agg(k.rank order by k.rank) as ranks,
-          (array_agg(left(btrim(s.attributes ->> k.key), 256) order by k.rank))[1] as value
-        from keys k
-        where jsonb_typeof(s.attributes -> k.key) in ('string', 'number', 'boolean')
-          and btrim(s.attributes ->> k.key) <> ''
-      ) v on true
-      limit ${limits.spans + 1}
-    ),
-    ranked as (
-      select r.*, min(r.rank) over (partition by r.trace_id) as best from read r
-    )
-    select
-      (array_agg(s.value order by ${canonical}) filter (where s.rank = s.best))[1] as mapped,
-      coalesce((array_agg(s.value ~ ${MASK} order by ${canonical})
-        filter (where s.rank = s.best))[1], false) as masked,
-      count(distinct s.value) filter (where s.rank = s.best)::int as "values",
-      array[${seen}] as seen,
-      (array_agg(s.session_id order by s.session_key_rank nulls last, ${canonical})
-        filter (where s.session_id is not null))[1] as current,
-      (select count(*) from recent) > ${limits.recentSpans}
-        or (select count(*) from traces) > ${limits.traces}
-        or (select count(*) from read) > ${limits.spans} as sampled
-    from ranked s
-    group by s.trace_id`;
-}
-
 /** `part / whole` with two decimals, and 0 for nothing. */
 function share(part: number, whole: number): number {
   return whole === 0 ? 0 : Math.round((part / whole) * 100) / 100;
-}
-
-function rowsOf<T>(result: unknown): T[] {
-  return (result as { rows?: T[] }).rows ?? (result as T[]);
 }

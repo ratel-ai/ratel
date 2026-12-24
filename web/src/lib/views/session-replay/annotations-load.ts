@@ -1,6 +1,8 @@
-import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
-import { eventMetrics, events, otelLogs } from "@/lib/ingest/otlp/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
+import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { queryKey } from "@/lib/synthesis/match-quality/labels";
@@ -89,7 +91,7 @@ export async function loadSessionLens(
   ]);
   const [labels, calibrationMismatches] = await Promise.all([
     loadLabels(projectId, searchSteps, searchEvents, db),
-    loadCalibrationMismatches(projectId, searchSteps, searchEvents, db),
+    loadCalibrationMismatches(projectId, searchSteps, searchEvents),
   ]);
 
   const usedTools = new Set<string>();
@@ -204,28 +206,14 @@ async function loadSearchEvents(
   db: ReplayDb,
 ): Promise<Map<string, SearchEvent>> {
   const out = new Map<string, SearchEvent>();
-  for (let i = 0; i < eventIds.length; i += ID_CHUNK) {
-    const rows = await db
-      .select({
-        id: traceEvents.id,
-        traceId: traceEvents.traceId,
-        occurredAt: traceEvents.occurredAt,
-        query: traceEvents.query,
-      })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          inArray(traceEvents.id, eventIds.slice(i, i + ID_CHUNK)),
-        ),
-      );
-    for (const row of rows)
-      out.set(row.id, {
-        traceId: row.traceId,
-        occurredAt: row.occurredAt,
-        key: queryKey(row.query),
-      });
-  }
+  const rows = await readTraceEvents(db, projectId, { ids: eventIds }, [
+    "id",
+    "traceId",
+    "occurredAt",
+    "query",
+  ]);
+  for (const row of rows)
+    out.set(row.id, { traceId: row.traceId, occurredAt: row.occurredAt, key: queryKey(row.query) });
   return out;
 }
 
@@ -267,12 +255,14 @@ async function loadLabels(
   return out;
 }
 
-/** Comparison logs on the searches' traces whose arms disagreed on order, each given to the nearest search of its trace. */
-async function loadCalibrationMismatches(
+/**
+ * Comparison logs on the searches' traces whose arms disagreed on order, each given to the nearest
+ * search of its trace. The logs come from ClickHouse (RTL-2248).
+ */
+export async function loadCalibrationMismatches(
   projectId: string,
   searches: readonly Extract<TimelineStep, { kind: "search" }>[],
   searchEvents: ReadonlyMap<string, SearchEvent>,
-  db: ReplayDb,
 ): Promise<CalibrationMismatch[]> {
   const byTrace = new Map<string, { step: number; at: number }[]>();
   for (const step of searches) {
@@ -285,24 +275,23 @@ async function loadCalibrationMismatches(
   if (traceIds.length === 0) return [];
   const times = [...byTrace.values()].flat().map((search) => search.at);
   const out: CalibrationMismatch[] = [];
+  const client = await telemetryReadClient();
+  const from = new Date(Math.min(...times) - CALIBRATION_SLACK_MS);
+  const to = new Date(Math.max(...times) + CALIBRATION_SLACK_MS);
   for (let i = 0; i < traceIds.length; i += ID_CHUNK) {
-    const rows = await db
-      .select({
-        traceId: otelLogs.traceId,
-        occurredAt: otelLogs.occurredAt,
-        selectionId: otelLogs.experimentSelectionId,
-      })
-      .from(otelLogs)
-      .where(
-        and(
-          eq(otelLogs.projectId, projectId),
-          eq(otelLogs.eventName, COMPARISON_EVENT),
-          inArray(otelLogs.traceId, traceIds.slice(i, i + ID_CHUNK)),
-          gte(otelLogs.occurredAt, new Date(Math.min(...times) - CALIBRATION_SLACK_MS)),
-          lte(otelLogs.occurredAt, new Date(Math.max(...times) + CALIBRATION_SLACK_MS)),
-          sql`jsonb_typeof(${otelLogs.experimentAttrs} -> ${EXACT_ORDER_KEY}) = 'boolean' and (${otelLogs.experimentAttrs} ->> ${EXACT_ORDER_KEY})::boolean = false`,
-        ),
-      );
+    const chunk = traceIds.slice(i, i + ID_CHUNK);
+    const rows = (
+      await chRows<{ traceId: string; occurred: string; selectionId: string | null }>(
+        client,
+        ch`SELECT trace_id AS traceId, toString(occurred_at) AS occurred,
+            experiment_selection_id AS selectionId
+          FROM logs FINAL
+          WHERE project_id = ${projectId} AND event_name = ${COMPARISON_EVENT}
+            AND trace_id IN ${chunk} AND occurred_at >= ${from} AND occurred_at <= ${to}
+            AND JSONType(ifNull(experiment_attrs, '{}'), ${EXACT_ORDER_KEY}) = 'Bool'
+            AND NOT JSONExtractBool(ifNull(experiment_attrs, '{}'), ${EXACT_ORDER_KEY})`,
+      )
+    ).map(({ occurred, ...row }) => ({ ...row, occurredAt: fromChDateTime(occurred) }));
     for (const row of rows) {
       const candidates = byTrace.get(row.traceId ?? "") ?? [];
       const at = row.occurredAt.getTime();

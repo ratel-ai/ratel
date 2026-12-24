@@ -1,4 +1,6 @@
 import { composition } from "@/lib/composition/ports";
+import type { Organization } from "@/lib/contracts/session";
+import { ADMIT_ALL } from "@/lib/contracts/trace-metering";
 import { resolvedKeyLimits } from "@/lib/ingest/ingest-limits";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { checkEventQuota, getLimits } from "@/lib/platform/entitlements";
@@ -22,6 +24,13 @@ async function handlePost(request: Request): Promise<Response> {
     limitsFor: resolvedKeyLimits,
     isMetered: async (organization, projectId) =>
       (await composition.traceMetering?.isMetered({ organization, projectId })) ?? false,
+    ...(composition.traceMetering?.admission
+      ? {
+          admission: (organization: Organization, projectId: string) =>
+            composition.traceMetering?.admission?.({ organization, projectId }) ??
+            Promise.resolve(ADMIT_ALL),
+        }
+      : {}),
     monthlyEventLimit: (organization) => getLimits(organization).monthlyEventLimit,
     checkEventQuota,
     setRequestLogContext,

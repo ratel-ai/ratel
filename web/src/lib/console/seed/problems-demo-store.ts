@@ -1,14 +1,22 @@
+import {
+  type BuildableTraceEvent,
+  buildToolCallRow,
+  buildTraceEventRow,
+  toolCallsReader,
+  traceEventsReader,
+} from "@/lib/ingest/trace-events/clickhouse-write";
+import { writeVersion } from "@/lib/platform/clickhouse/only";
+import { writeClickHouseRows } from "@/lib/platform/clickhouse/write";
 import { PROBLEMS_DEMO_SOURCE, type ProblemsDemoEvent, problemsDemoEventId } from "./problems-demo";
 
 /**
- * The session issues demo as `trace_events` rows, and the insert that stores
- * them. Rows go in as an SDK or an OpenTelemetry export would have left them
+ * The session issues demo as `trace_events` rows, and the write that stores
+ * them in ClickHouse. Rows go in as an SDK or an OpenTelemetry export would have left them
  * (runtime events with their payload; one-row tool calls and model calls for
  * the OTel lane), received a moment after they happened.
  */
 
 const RECEIVED_LAG_MS = 1_400;
-const INSERT_CHUNK = 400;
 
 const COLUMNS = [
   "id",
@@ -35,11 +43,6 @@ const COLUMNS = [
 
 type Column = (typeof COLUMNS)[number];
 export type ProblemsDemoRow = Record<Column, string | number | null>;
-
-/** What both `pg` clients and PGlite offer. */
-export interface QueryClient {
-  query(text: string, params?: unknown[]): Promise<unknown>;
-}
 
 export function problemsDemoTraceRows(
   projectId: string,
@@ -72,27 +75,62 @@ export function problemsDemoTraceRows(
   });
 }
 
-/** Store the demo's events under a project; returns how many rows went in. */
+const date = (value: string | number | null) => (value === null ? null : new Date(value));
+const text = (value: string | number | null) => (value === null ? null : String(value));
+const number = (value: string | number | null) => (value === null ? null : Number(value));
+
+/** The demo's rows as the events the ClickHouse builders take. */
+export function problemsDemoTraceEvents(
+  projectId: string,
+  events: readonly ProblemsDemoEvent[],
+): BuildableTraceEvent[] {
+  return problemsDemoTraceRows(projectId, events).map((row) => ({
+    id: String(row.id),
+    projectId,
+    type: String(row.type),
+    schemaVersion: number(row.schema_version),
+    sessionId: text(row.session_id),
+    occurredAt: date(row.occurred_at),
+    receivedAt: date(row.received_at) ?? undefined,
+    ingestSource: text(row.ingest_source),
+    clientEventId: String(row.client_event_id),
+    eventId: text(row.event_id),
+    sourceId: text(row.source_id),
+    invocationId: text(row.invocation_id),
+    toolId: text(row.tool_id),
+    query: text(row.query),
+    origin: text(row.origin),
+    tookMs: number(row.took_ms),
+    errorMessage: text(row.error_message),
+    inputTokens: number(row.input_tokens),
+    outputTokens: number(row.output_tokens),
+    payload: JSON.parse(String(row.payload)) as Record<string, unknown>,
+  }));
+}
+
+/**
+ * Store the demo's events under a project in ClickHouse, their only store (ADR-0025), with the
+ * tool calls the app derives from them; returns how many events went in. The ids are the same on
+ * every run, so a rerun writes the same rows again.
+ */
 export async function insertProblemsDemo(
-  client: QueryClient,
   projectId: string,
   events: readonly ProblemsDemoEvent[],
 ): Promise<number> {
-  const rows = problemsDemoTraceRows(projectId, events);
-  for (let offset = 0; offset < rows.length; offset += INSERT_CHUNK) {
-    const params: unknown[] = [];
-    const tuples = rows.slice(offset, offset + INSERT_CHUNK).map((row) => {
-      const slots = COLUMNS.map((column) => {
-        params.push(row[column]);
-        return column === "payload" ? `$${params.length}::jsonb` : `$${params.length}`;
-      });
-      return `(${slots.join(", ")})`;
-    });
-    // clickhouse-write: a demo seed of a local database; backfill_project_telemetry copies it.
-    await client.query(
-      `insert into trace_events (${COLUMNS.join(", ")}) values ${tuples.join(", ")}`,
-      params,
-    );
-  }
+  const rows = problemsDemoTraceEvents(projectId, events);
+  const version = writeVersion();
+  const receivedAt = new Date();
+  await writeClickHouseRows(
+    null,
+    toolCallsReader,
+    projectId,
+    rows.flatMap((row) => buildToolCallRow(row, version, receivedAt) ?? []),
+  );
+  await writeClickHouseRows(
+    null,
+    traceEventsReader,
+    projectId,
+    rows.map((row) => buildTraceEventRow(row, version, receivedAt)),
+  );
   return rows.length;
 }

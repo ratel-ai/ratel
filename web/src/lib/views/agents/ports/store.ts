@@ -61,8 +61,8 @@ export interface AgentOverrideStore {
 /**
  * The rows behind `readActivity`, keys after merges and before names and hidden flags: the list
  * (at most 200 agents, busiest first), the handoffs (at most 500), the runs per agent and window
- * day, and every environment of the window's traces with an agent. Postgres or ClickHouse reads
- * them (RTL-17); the store decorates them the same way.
+ * day, and every environment of the window's traces with an agent. ClickHouse reads them (RTL-17);
+ * the store decorates them.
  */
 export interface AgentActivityRows {
   agents: AgentStatsRow[];
@@ -72,6 +72,7 @@ export interface AgentActivityRows {
 }
 
 export interface AgentStatsRow {
+  workflow?: boolean;
   key: string;
   calls: number | string;
   errors: number | string;

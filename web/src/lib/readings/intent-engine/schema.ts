@@ -10,7 +10,6 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { projects } from "@/lib/platform/projects/schema";
 import type {
   AskKind,
@@ -108,9 +107,12 @@ export const intentClusters = pgTable(
 
 /**
  * Which level-0 cluster each ask landed in. One row per ask, or per part of an ask that
- * held several requests (`ask_index`). Cascades with its trace event. Carries the trace,
- * session and turn so the Intents breakdown places an ask in its Agent health turn
- * without the raw event. No text.
+ * held several requests (`ask_index`). Carries the trace, session and turn so the Intents
+ * breakdown places an ask in its Agent health turn without the raw event. No text.
+ *
+ * `trace_event_id` has no foreign key (RTL-2297): with `telemetry.clickhouse.only` on, the
+ * trace event is only in ClickHouse. The rows go with their project; a deleted trace event
+ * no longer takes them with it.
  */
 export const intentClusterAssignments = pgTable(
   "intent_cluster_assignments",
@@ -119,9 +121,7 @@ export const intentClusterAssignments = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    traceEventId: uuid("trace_event_id")
-      .notNull()
-      .references(() => traceEvents.id, { onDelete: "cascade" }),
+    traceEventId: uuid("trace_event_id").notNull(),
     askIndex: integer("ask_index").notNull().default(0),
     clusterId: uuid("cluster_id").notNull(),
     // "user_message" | "prompt" | "search".

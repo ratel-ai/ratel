@@ -5,15 +5,23 @@ import {
   propertyExport,
   testPropertyIngest,
 } from "@/lib/ingest/properties/test-support";
+import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
-import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
+import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
+import {
+  recomputeTraceSummaries,
+  type TraceSummaryExecutor,
+} from "@/lib/synthesis/traces/summary-refresh";
 import type { RepositoryTag } from "./release-tags";
 import { traceCommitOf, traceCommitStore } from "./store";
 import { commitSha, type LinkedRepository, recordTraceCommits } from "./trace-commits";
 
 /**
  * From the SDK's `vcs.ref.head.revision` to a `trace_commits` row: the export goes through the
- * traces route and the summary sweep, then the drain step records the commit.
+ * traces route, the summaries are built as the sweep builds them (the sweep itself skips spans
+ * received in the last minute), then the drain step records the commit.
  */
 
 const TRACE = "5b8efff798038103d269b633813fc60c";
@@ -61,7 +69,10 @@ async function setup(other: Release = {}) {
   await ingestPropertyExport(db, exportWithCommit(OTHER, null, other), {
     properties: ingest.capture,
   });
-  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  const keys = [TRACE, OTHER].map((traceId) => ({ projectId: PROJECT_ID, traceId }));
+  await onClickHouseStage(db as never, keys, (tx: TraceSummaryExecutor) =>
+    recomputeTraceSummaries(tx, keys),
+  );
   await client.query(
     `insert into project_repositories (project_id, repository_id, full_name, installation_id, default_branch, linked_by)
      values ($1, 4242, 'acme/support-agent', 77, 'main', 'user_1')`,
@@ -132,16 +143,23 @@ const PUSHED = "e".repeat(40);
 // The export's traces start at 1794000000 s.
 const BEFORE = (seconds: number) => new Date(1_794_000_000_000 - seconds * 1000).toISOString();
 
+/** OTHER's summary in ClickHouse. */
+async function otherSummary() {
+  const [row] = await chRows<{ agents: string[]; started: string }>(
+    testProcessClickHouse()!.client,
+    ch`SELECT agents, toString(started_at) AS started FROM traces FINAL
+      WHERE project_id = ${PROJECT_ID} AND trace_id = ${OTHER}`,
+  );
+  assert.ok(row, "OTHER has a summary");
+  return row;
+}
+
 /** Links the traces' agent key to a code agent of the linked repository, with GitHub events. */
 async function linkAgentWithEvents(
   client: Awaited<ReturnType<typeof setup>>["client"],
   events: Array<{ type: string; sha: string; at: string; conclusion?: string; branch?: string }>,
 ) {
-  const { rows } = await client.query<{ agents: string[] }>(
-    "select agents from otel_trace_summaries where trace_id = $1",
-    [OTHER],
-  );
-  const agentKey = rows[0]?.agents[0];
+  const agentKey = (await otherSummary()).agents[0];
   assert.ok(agentKey, "the trace has an agent key");
   await client.query(
     `insert into code_agents (id, project_id, repository_id, folder, language, name, entry_point, framework, detected_at_sha, status)
@@ -238,26 +256,23 @@ test("500 older traces with nothing before them do not keep a newer trace from i
   const { client, db } = await setup();
   await linkAgentWithEvents(client, [{ type: "push", sha: PUSHED, at: BEFORE(60) }]);
   // 500 traces of the same agent key, written earlier, that started a day before any event.
-  await client.query(
-    "create temp table one_trace as select * from otel_trace_summaries where trace_id = $1",
-    [OTHER],
-  );
-  const columns = (
-    await client.query<{ column_name: string }>(
-      "select column_name from information_schema.columns where table_name = 'otel_trace_summaries' order by ordinal_position",
-    )
-  ).rows.map((row) => row.column_name);
-  const values = columns.map((column) =>
-    column === "trace_id"
-      ? "lpad(g::text, 32, '0')"
-      : column === "started_at"
-        ? "started_at - interval '1 day'"
-        : column === "updated_at"
-          ? "updated_at - interval '1 minute'"
-          : column,
-  );
-  await client.query(
-    `insert into otel_trace_summaries (${columns.join(", ")}) select ${values.join(", ")} from one_trace, generate_series(1, 500) g`,
+  const other = await otherSummary();
+  const startedAt = new Date(fromChDateTime(other.started).getTime() - 86_400_000);
+  const updatedAt = new Date(Date.now() - 60_000);
+  await seedTraceSummaries(
+    Array.from({ length: 500 }, (_, index) => ({
+      projectId: PROJECT_ID,
+      traceId: String(index + 1).padStart(32, "0"),
+      startedAt,
+      updatedAt,
+      durationMs: 1,
+      hasError: false,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: "0",
+      agents: other.agents,
+      spansMaxReceivedAt: startedAt,
+    })),
   );
   await run(db);
   const commit = await traceCommitOf(PROJECT_ID, OTHER, db);

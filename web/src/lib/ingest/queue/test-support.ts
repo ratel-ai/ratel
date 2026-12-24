@@ -24,6 +24,7 @@ import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import { drainIngestBatches, type IngestQueueStore } from "@/lib/ingest/queue/drain";
 import { ENVELOPE_VERSION, type Envelope } from "@/lib/ingest/queue/envelope";
+import type { KafkaClient } from "@/lib/ingest/queue/kafka/client";
 import { type IngestPersistDeps, persistIngestBatch } from "@/lib/ingest/queue/persist";
 import type { EnvelopeHandler, EnvelopeQueue } from "@/lib/ingest/queue/port/envelope-queue";
 import type { RetryPolicy } from "@/lib/ingest/queue/port/settle";
@@ -48,6 +49,7 @@ import {
 } from "@/lib/ingest/trace-events/route-handler";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
+import { chTablesWith, chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { getDb } from "@/lib/platform/db/client";
 import * as tables from "@/lib/platform/db/tables";
 import { USAGE_TABLE } from "@/lib/platform/db/test-migrations";
@@ -101,7 +103,89 @@ export interface Deployment {
 export async function setupDeployment(open = createMigratedPGlite): Promise<Deployment> {
   const client = await open();
   await client.exec(SEED_SQL);
+  await takeTraceStore(client);
   return deploymentOver(client);
+}
+
+/**
+ * The trace data is stored in ClickHouse, one database for the test process (ADR-0025), and every
+ * deployment stores the same project. So a new deployment takes the store: the trace rows of the
+ * one before are kept in memory for its dumps, and the tables are emptied. A test that compares
+ * two deployments sets them up and runs them one after the other.
+ */
+const TRACE_TABLES = {
+  otel_spans: "spans",
+  otel_logs: "logs",
+  otel_trace_summaries: "traces",
+  trace_scores: "scores",
+  trace_events: "trace_events",
+  trace_event_hits: "trace_event_hits",
+} as const;
+type TraceRows = Record<string, Record<string, unknown>[]>;
+
+let storeHolder: PGlite | undefined;
+const heldRows = new WeakMap<PGlite, TraceRows>();
+
+async function takeTraceStore(client: PGlite): Promise<void> {
+  if (storeHolder && storeHolder !== client) heldRows.set(storeHolder, await readTraceRows());
+  await clearTraceTables();
+  storeHolder = client;
+}
+
+/** The rows of the trace tables in ClickHouse, under the names of their Postgres tables. */
+async function readTraceRows(): Promise<TraceRows> {
+  const out: TraceRows = {};
+  for (const [name, table] of Object.entries(TRACE_TABLES))
+    out[name] = await chTestRows(`SELECT * FROM ${table} FINAL`);
+  return out;
+}
+
+/** The trace rows of a deployment: ClickHouse's while it holds the store, else those it left. */
+async function traceRowsOf(client: PGlite): Promise<TraceRows> {
+  return storeHolder === client ? readTraceRows() : (heldRows.get(client) ?? {});
+}
+
+/** Gives the ClickHouse store to this deployment (as a new one takes it), with empty trace tables. */
+export async function holdTraceStore({ client }: Deployment): Promise<void> {
+  await takeTraceStore(client);
+}
+
+/**
+ * The tables of the deployment with a row that holds the text anywhere: its Postgres tables, and
+ * the ClickHouse tables while it holds the store, under their Postgres names (`spans` is
+ * `otel_spans`).
+ */
+export async function tablesWith({ client }: Deployment, text: string): Promise<string[]> {
+  const { rows } = await client.query<{ name: string }>(
+    "select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'",
+  );
+  const found: string[] = [];
+  for (const { name } of rows) {
+    const { rows: hits } = await client.query<{ n: number }>(
+      `select count(*)::int as n from "${name}" t where strpos(t::text, $1) > 0`,
+      [text],
+    );
+    if (hits[0].n > 0) found.push(name);
+  }
+  if (storeHolder === client) {
+    const postgresName = new Map<string, string>(
+      Object.entries(TRACE_TABLES).map(([name, table]) => [table, name]),
+    );
+    for (const table of await chTablesWith(text)) found.push(postgresName.get(table) ?? table);
+  }
+  return found.sort();
+}
+
+/** How many rows a table of the deployment has: a trace table's are in ClickHouse. */
+export async function countRows(deployment: Deployment, table: string): Promise<number> {
+  if (table in TRACE_TABLES) {
+    const rows = await traceRowsOf(deployment.client);
+    return rows[table]?.length ?? 0;
+  }
+  const { rows } = await deployment.client.query<{ n: number }>(
+    `select count(*)::int as n from "${table}"`,
+  );
+  return rows[0].n;
 }
 
 /** Another process of the deployment, over the same database or a connection of it that can end. */
@@ -552,10 +636,21 @@ const VOLATILE: Record<string, readonly string[]> = {
   otlp_raw_exports: ["id"],
   runtime_catalog_entries: ["first_seen_at"],
   runtime_event_sources: ["first_seen_at", "last_seen_at"],
-  trace_event_hits: ["id"],
+  trace_event_hits: ["id", "event_time", "version"],
+  // The stamp of a write is the Postgres clock: one row per write that committed.
+  trace_event_commits: ["write_stamp", "committed_at"],
+  // ClickHouse's own: the version of a row, and the times taken from its receipt.
+  otel_spans: ["version"],
+  otel_logs: ["version"],
+  otel_trace_summaries: ["version", "spans_max_received_at"],
+  trace_scores: ["version"],
+  trace_events: ["version", "event_time"],
 };
 
-/** Every row of every table, sorted, without the volatile columns. A metrics row names its event. */
+/**
+ * Every row of every table, sorted, without the volatile columns. A metrics row names its event.
+ * The trace tables are read from ClickHouse ({@link takeTraceStore}).
+ */
 export async function dumpTables(
   { client }: Deployment,
   { keep = [] }: { keep?: readonly string[] } = {},
@@ -565,15 +660,24 @@ export async function dumpTables(
      where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`,
   );
   const dump: Record<string, string[]> = {};
-  for (const { name } of names) {
+  const traceRows = await traceRowsOf(client);
+  // The trace tables are in ClickHouse alone (Postgres has dropped them): under their old names.
+  const all = [...new Set([...names.map(({ name }) => name), ...Object.keys(TRACE_TABLES)])];
+  for (const name of all) {
     // The queue itself.
     if (name === "ingest_batches") continue;
-    const { rows } = await client.query<{ row: Record<string, unknown> }>(
-      name === "event_metrics"
-        ? `select to_jsonb(t) || jsonb_build_object('event', e.dedupe_hash) as row
+    // The trace data: its rows are in ClickHouse.
+    const rows: { row: Record<string, unknown> }[] =
+      name in TRACE_TABLES
+        ? (traceRows[name] ?? []).map((row) => ({ row: { ...row } }))
+        : (
+            await client.query<{ row: Record<string, unknown> }>(
+              name === "event_metrics"
+                ? `select to_jsonb(t) || jsonb_build_object('event', e.dedupe_hash) as row
            from event_metrics t join events e on e.id = t.event_id`
-        : `select to_jsonb(t) as row from "${name}" t`,
-    );
+                : `select to_jsonb(t) as row from "${name}" t`,
+            )
+          ).rows;
     const volatile = [...VOLATILE["*"], ...(VOLATILE[name] ?? [])].filter(
       (column) => !keep.includes(`${name}.${column}`),
     );
@@ -759,4 +863,129 @@ export function killableClient(
       },
     });
   return { client: wrap(client), dead: () => dead, statements: () => statements };
+}
+
+/**
+ * The client under test (`client`, for the queue and the writer), and a second one (`kafka`) for the
+ * suites' own admin, producer and reader.
+ */
+export async function testKafkaClients(
+  brokers: string[],
+): Promise<{ client: KafkaClient; kafka: KafkaClient }> {
+  // Loaded here, not at the top: a test that imports this file and checks that no Kafka module
+  // loads (ingest-writer.test.ts) must not load one through it.
+  const { createKafkaClient } = await import("@/lib/ingest/queue/kafka/client");
+  const connection = { brokers, security: "plaintext" } as const;
+  const kafka = await createKafkaClient(connection);
+  coordinatorReady ??= waitForCoordinator(kafka);
+  await coordinatorReady;
+  return { client: await createKafkaClient(connection), kafka };
+}
+
+let coordinatorReady: Promise<void> | undefined;
+
+/**
+ * Waits until a consumer has joined a group. `fetchOffsets` and `describeGroups` of the client's admin
+ * (1.11.1) end the process with a segmentation fault while a broker that just started still places its
+ * group coordinator. A consumer waits for the coordinator without that fault.
+ */
+async function waitForCoordinator(kafka: KafkaClient): Promise<void> {
+  const topic = `coordinator-${randomUUID()}`;
+  const admin = kafka.admin();
+  await admin.connect();
+  await admin.createTopics({ topics: [{ topic, numPartitions: 1 }] });
+  await admin.disconnect();
+  const consumer = kafka.consumer({ kafkaJS: { groupId: topic, autoCommit: false } });
+  await consumer.connect();
+  try {
+    await consumer.subscribe({ topics: [topic] });
+    await consumer.run({ eachMessage: async () => undefined });
+    const deadline = Date.now() + 60_000;
+    while (consumer.assignment().length === 0) {
+      assert.ok(Date.now() < deadline, "no group coordinator within 60 s");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  } finally {
+    await consumer.disconnect();
+  }
+}
+
+/** One record of a topic, as `readKafkaRecords` gives it. */
+export interface KafkaTestRecord {
+  partition: number;
+  offset: string;
+  key: Buffer | null;
+  value: Buffer | null;
+  headers: Record<string, string>;
+}
+
+/**
+ * The first `count` records of a topic, read from its start by a group of its own. Gives what it has
+ * after `timeoutMs`.
+ */
+export async function readKafkaRecords(
+  kafka: KafkaClient,
+  topic: string,
+  count: number,
+  timeoutMs = 30_000,
+): Promise<KafkaTestRecord[]> {
+  const records: KafkaTestRecord[] = [];
+  const consumer = kafka.consumer({
+    kafkaJS: {
+      groupId: `reader-${randomUUID()}`,
+      fromBeginning: true,
+      maxBytesPerPartition: 8_388_608,
+    },
+  });
+  await consumer.connect();
+  try {
+    await consumer.subscribe({ topics: [topic] });
+    await consumer.run({
+      eachMessage: async ({ partition, message }) => {
+        const headers: Record<string, string> = {};
+        for (const [name, value] of Object.entries(message.headers ?? {})) {
+          if (value !== undefined) headers[name] = String(Array.isArray(value) ? value[0] : value);
+        }
+        records.push({
+          partition,
+          offset: message.offset,
+          key: message.key ?? null,
+          value: message.value ?? null,
+          headers,
+        });
+      },
+    });
+    const deadline = Date.now() + timeoutMs;
+    while (records.length < count && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  } finally {
+    await consumer.disconnect();
+  }
+  return records.slice(0, count);
+}
+
+/**
+ * The offsets a group has committed on a topic, summed over its partitions: 0 before its first
+ * commit (the client's admin lists no partition then). A fetch that the client marks retriable, or
+ * that times out, is tried again.
+ */
+export async function committedOffsets(
+  admin: ReturnType<KafkaClient["admin"]>,
+  groupId: string,
+  topic: string,
+): Promise<number> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const [offsets] = await admin.fetchOffsets({ groupId, topics: [topic] });
+      return (offsets?.partitions ?? []).reduce(
+        (sum, { offset }) => sum + Math.max(0, Number(offset)),
+        0,
+      );
+    } catch (error) {
+      const { retriable, message } = error as { retriable?: boolean; message?: string };
+      if (attempt >= 40 || !(retriable || /Timed out/.test(message ?? ""))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
 }

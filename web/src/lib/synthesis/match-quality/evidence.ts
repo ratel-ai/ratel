@@ -1,6 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
-import { getDb } from "@/lib/platform/db/client";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { ExperimentWindow } from "@/lib/synthesis/experiments/service";
 import {
   type EvaluableSelection,
@@ -9,6 +7,7 @@ import {
   resolveAttributionMode,
 } from "@/lib/synthesis/quality/ground-truth";
 import type { QualitySelectionDiagnostics } from "@/lib/synthesis/quality/queries";
+import { loadInvocationsCh, loadRecentSearchPayloadsCh } from "./clickhouse-search-source";
 import type { EvalArm, EvalItem, RevealedSource, RunCensus } from "./types";
 
 /**
@@ -65,8 +64,6 @@ function spreadAcross<T>(rows: readonly T[], limit: number): T[] {
   return picked;
 }
 
-export type EvidenceDb = Pick<ReturnType<typeof getDb>, "select">;
-
 /** The `trace_events.type` values that name a tool the agent actually ran. */
 const INVOKE_TYPES = ["invoke_start", "invoke_end", "gateway_invoke"] as const;
 
@@ -89,7 +86,6 @@ export async function loadInvokedToolsBySearchId(
   projectId: string,
   searchIds: readonly string[],
   window: ExperimentWindow,
-  db: EvidenceDb = getDb(),
 ): Promise<Map<string, string>> {
   const bySearch = new Map<string, string>();
   if (searchIds.length === 0) return bySearch;
@@ -98,26 +94,15 @@ export async function loadInvokedToolsBySearchId(
   // later is a different session reusing an id rather than a follow-through.
   const until = new Date(window.until.getTime() + 60 * 60 * 1000);
 
-  const rows = await db
-    .select({
-      searchId: traceEvents.searchId,
-      toolId: traceEvents.toolId,
-    })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inArray(traceEvents.type, [...INVOKE_TYPES]),
-        isNotNull(traceEvents.searchId),
-        isNotNull(traceEvents.toolId),
-        inArray(traceEvents.searchId, [...searchIds]),
-        gte(traceEvents.occurredAt, window.since),
-        lte(traceEvents.occurredAt, until),
-      ),
-    )
-    // Ordered so "the first invocation wins" is a fact about time rather than
-    // about whatever order the planner happened to return rows in.
-    .orderBy(asc(traceEvents.occurredAt));
+  // Ordered by time, so "the first invocation wins" is a fact about time.
+  const rows = await loadInvocationsCh(
+    await telemetryReadClient(),
+    projectId,
+    INVOKE_TYPES,
+    searchIds,
+    window.since,
+    until,
+  );
 
   for (const row of rows) {
     if (!row.searchId || !row.toolId) continue;
@@ -359,23 +344,21 @@ function stageNames(value: unknown): string[] {
 export async function observeRetrieval(
   projectId: string,
   window: ExperimentWindow,
-  db: EvidenceDb = getDb(),
   limit = 200,
 ): Promise<RetrievalObservationResult> {
-  const rows = await db
-    .select({ payload: traceEvents.payload, topK: traceEvents.topK })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, "search"),
-        gte(traceEvents.occurredAt, window.since),
-        lte(traceEvents.occurredAt, window.until),
-      ),
-    )
-    .orderBy(desc(traceEvents.occurredAt))
-    .limit(limit);
+  const rows = await loadRecentSearchPayloadsCh(
+    await telemetryReadClient(),
+    projectId,
+    window,
+    limit,
+  );
+  return summarizeRetrieval(rows);
+}
 
+/** The observation of {@link observeRetrieval} over the window's newest search payloads. */
+export function summarizeRetrieval(
+  rows: readonly { payload: unknown; topK: number | null }[],
+): RetrievalObservationResult {
   // The most common stage list wins rather than the most recent, so one odd
   // search does not redescribe the whole window's configuration.
   const counts = new Map<string, { stages: string[]; count: number }>();

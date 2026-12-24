@@ -1,7 +1,8 @@
-import { and, eq, inArray, isNotNull, isNull, min } from "drizzle-orm";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { and, eq, inArray } from "drizzle-orm";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
+import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { ReplayDb } from "@/lib/views/session-replay/load";
 
@@ -30,41 +31,45 @@ export async function loadTurnTraceIds(
   for (const turn of turns)
     if (turn.turnKey.startsWith(OTLP_KEY))
       candidates.get(turn.id)?.add(turn.turnKey.slice(OTLP_KEY.length));
-  const runtime = await db
-    .select({ turnId: traceTurnSteps.turnId, traceId: traceEvents.traceId })
-    .from(traceTurnSteps)
-    .innerJoin(
-      traceEvents,
-      and(eq(traceEvents.projectId, projectId), eq(traceEvents.id, traceTurnSteps.traceEventId)),
-    )
-    .where(
-      and(
-        eq(traceTurnSteps.projectId, projectId),
-        inArray(
-          traceTurnSteps.turnId,
-          turns.map((turn) => turn.id),
-        ),
-        isNotNull(traceEvents.traceId),
-      ),
-    )
-    .groupBy(traceTurnSteps.turnId, traceEvents.traceId);
-  for (const row of runtime) if (row.traceId) candidates.get(row.turnId)?.add(row.traceId);
+  const steps = turns.length
+    ? await db
+        .select({ turnId: traceTurnSteps.turnId, eventId: traceTurnSteps.traceEventId })
+        .from(traceTurnSteps)
+        .where(
+          and(
+            eq(traceTurnSteps.projectId, projectId),
+            inArray(
+              traceTurnSteps.turnId,
+              turns.map((turn) => turn.id),
+            ),
+          ),
+        )
+    : [];
+  const traceOf = new Map(
+    (
+      await readTraceEvents(db, projectId, { ids: steps.map((step) => step.eventId) }, [
+        "id",
+        "traceId",
+      ])
+    ).map((event) => [event.id, event.traceId]),
+  );
+  for (const step of steps) {
+    const traceId = traceOf.get(step.eventId);
+    if (traceId) candidates.get(step.turnId)?.add(traceId);
+  }
 
   const all = [...new Set([...candidates.values()].flatMap((set) => [...set]))];
   const starts = all.length
-    ? await db
-        .select({ traceId: otelSpans.traceId, startedAt: min(otelSpans.startedAt) })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            inArray(otelSpans.traceId, all),
-            isNull(otelSpans.parentSpanId),
-          ),
+    ? (
+        await chRows<{ traceId: string; started: string }>(
+          await telemetryReadClient(),
+          ch`SELECT trace_id AS traceId, toString(min(started_at)) AS started FROM spans FINAL
+            WHERE project_id = ${projectId} AND trace_id IN ${all} AND parent_span_id IS NULL
+            GROUP BY trace_id`,
         )
-        .groupBy(otelSpans.traceId)
+      ).map(({ traceId, started }) => ({ traceId, startedAt: fromChDateTime(started) }))
     : [];
-  const startOf = new Map(starts.map((row) => [row.traceId, row.startedAt?.getTime() ?? 0]));
+  const startOf = new Map(starts.map((row) => [row.traceId, row.startedAt.getTime()]));
   return new Map(
     [...candidates].map(([turnId, traces]) => [
       turnId,

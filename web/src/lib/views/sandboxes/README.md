@@ -13,7 +13,7 @@ picks one from the server settings. An explicit `SANDBOX_PROVIDER` wins. Unset, 
 | Name | Adapter | Notes |
 |---|---|---|
 | `ratel` | `adapters/ratel-provider.ts` | The VMs of Ratel Cloud (ADR-0015), through `lib/platform/ratel-cloud/client.ts`. Refused in the Cloud composition: Cloud never calls itself. A refused quota or a service that is off is an account refusal that names Ratel Cloud |
-| `boat` | `adapters/boat-provider.ts` | Your own Boat account |
+| `boat` | `adapters/boat-provider.ts` | Your own account on the VM service. The key needs the `evals` preset (`network.write` for the allow-list network of a smoke or run VM). A 403 of a scoped key (`api_key_action_forbidden`, `api_key_sandbox_forbidden`, `api_key_expired`) is an account refusal that names the code and what the key lacks |
 | `local-docker` | `adapters/local-docker-provider.ts` | The local Docker daemon, for development only. Refused in production; Cloud accepts it only on `next dev` |
 
 `provider-choices.ts` lists the three as equal choices for the notice "Sandboxes are not configured"
@@ -38,3 +38,53 @@ organization do not run the server.
 3. Register the name in `adapters/provider-from-env.ts` (`ProviderKind`, `sandboxProviderKind`,
    `createProvider`), add it to `SANDBOX_PROVIDER` in `web/src/config.ts` and `web/.env.example`,
    and add a test of the choice to `tests/provider-from-env.test.ts`.
+
+## The agent config of a run
+
+A run's token (`rtl_run_…`, the `RATEL_API_KEY` of its container) also reads
+`GET /v1/agent-config` (#810), and only that route besides trace ingest (`run-config.ts`). It reads
+the published prompts and models of the run's own project, read-only, while the run is queued or
+running. A run started with `promptPins` (a prompt name → a `prompt_versions` id: a version or a
+candidate) gets that version of the prompt instead of the live one; nobody else does. A pin that
+does not resolve to a version of the project with that name is refused (409).
+
+Each read is kept in `sandbox_run_config_reads`: the prompts it served with their versions, or why
+it refused. `sandbox_get_run` returns them as `agentConfig`, with a warning when a pinned run did
+not read its prompts (the agent used its code fallback) or a read was refused. A fix test
+(`views/fix-tests`) reads them to verify which prompt version each run used.
+
+## The origin of a version
+
+A version keeps the branch and the pull request of its commit when its push or its build named them
+(`domain/origin.ts`, columns `git_branch`, `git_pull_request` and `git_pull_request_title` of
+`sandbox_versions`, migration 0155). Ratel never looks them up from the commit: one commit can be on
+many branches and pull requests. The push body's `git` (protocol `sandbox/v1`, as `ratel push --ci`
+sends it) may carry, next to `commit` and `dirty`:
+
+| Field | Type | Kept |
+|---|---|---|
+| `branch` | string | Up to 255 characters, with no control character. `refs/heads/` is removed. `HEAD` (a detached HEAD) is no branch |
+| `pullRequest` | integer | 1 to 2147483647 |
+| `title` | string | Only with a valid `pullRequest`, as the pull request title: its first line, without control characters, cut to 200 characters. Without a pull request, `ratel push --ci` sends the commit subject here, and it is not kept |
+
+A field of the wrong type or over its limit is dropped. It never refuses the push. An old client that
+sends only `commit` and `dirty`, or no `git`, gets a version with no origin. A source build
+(`repositories/source-build`) and a simulated build (`repositories/builder`) keep the branch and
+the pull request of the event that started them on their `sandbox_builds` row. A version with no
+origin of its own (one from before these columns, or one a simulated build pushed) reads the origin
+of the build that made it: `sandbox_builds.sandbox_version_id`, in the same project
+(`adapters/drizzle-version-store.ts`). Ratel does not read `repository_commits` for it (one row per
+commit: its branch and title are the first ones seen, and a later pull request number can join a
+commit message) nor `github_events` (a commit lookup). The wire view of the push API (`versionView`) does not change; the console
+(`page-model`) and the MCP tools `sandbox_list` and `sandbox_get_version` show the origin, and
+`version-label.ts` gives the one name of a version: the branch with the number of its pull request
+(`fix/refunds (#123)`), else `#123` (a pull request with no known branch), then the short commit;
+with no origin the short commit, else the version id. The console shows a GitHub icon before it
+(branch, pull request, commit) and the commit small and faint. The pull request title stays in the
+tooltip and the accessible name (`text`), which the MCP tools also read. The console names a branch
+or pull request once, on its newest push (`olderOfOriginIds`): an older push of the same origin is
+named by its commit, and its `text` and tooltip still name the origin. The MCP tools name the origin
+of each version. A list shows the short
+version id too, and a chip or a reply shows it when another version has the same name
+(`repeatedVersionIds`): two pushes of one dirty HEAD, or two CI runs of one pull request.
+

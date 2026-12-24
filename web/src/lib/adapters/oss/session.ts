@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { type Config, getConfig } from "@/config";
 import type { Organization, Session, SessionPort, SessionUser } from "@/lib/contracts/session";
 import { accountsDb, accountsDbConfigured } from "./accounts/db";
+import { DEMO_VISITOR_EXTERNAL_ID, demoOpen } from "./accounts/demo-state";
 import { SESSION_COOKIE } from "./accounts/routes";
 import {
   type Account,
@@ -45,6 +46,11 @@ export type OssSessionDeps = {
   db(): AccountsDb | null;
   /** The session cookie of this request, or null outside a request. */
   token(): Promise<string | null>;
+  /**
+   * Whether demo launch links are on (`RATEL_DEMO_LAUNCH`), so the demo visitor counts as a person
+   * (`accounts/demo.ts`). Absent: off.
+   */
+  demoLaunch?(): boolean;
   organization(): Organization;
 };
 
@@ -58,16 +64,23 @@ async function requestToken(): Promise<string | null> {
 }
 
 export function createOssSession(deps: OssSessionDeps): SessionPort {
+  const demoLaunch = () => deps.demoLaunch?.() === true;
   const member = async (organizationId: string, externalId: string) => {
     const db = deps.db();
     if (!db || organizationId !== LOCAL_ORGANIZATION_ID) return null;
-    return findAccountByExternalId(db, externalId);
+    const account = await findAccountByExternalId(db, externalId);
+    // Work with no session (an agent's background run) reaches the demo visitor only while a
+    // session of it would count: never once the install holds real projects.
+    if (account?.externalId === DEMO_VISITOR_EXTERNAL_ID) {
+      return (await demoOpen(db, demoLaunch())) ? { ...account, role: "member" as const } : null;
+    }
+    return account;
   };
   return {
     async resolveSession(): Promise<Session | null> {
       const db = deps.db();
       if (!db) return null;
-      const account = await sessionAccount(db, await deps.token());
+      const account = await sessionAccount(db, await deps.token(), new Date(), demoLaunch());
       if (!account) return null;
       const organization = deps.organization();
       return {
@@ -97,11 +110,19 @@ export function createOssSession(deps: OssSessionDeps): SessionPort {
     async actingAs() {
       return null;
     },
+    // The demo visitor is a member of the sample project, with no new project (ADR-0027).
+    async mayCreateProjects() {
+      const db = deps.db();
+      if (!db) return true;
+      const account = await sessionAccount(db, await deps.token(), new Date(), demoLaunch());
+      return account?.externalId !== DEMO_VISITOR_EXTERNAL_ID;
+    },
   };
 }
 
 export const ossSession: SessionPort = createOssSession({
   db: () => (accountsDbConfigured() ? accountsDb() : null),
   token: requestToken,
+  demoLaunch: () => getConfig().login.demoLaunch === true,
   organization: () => localOrganization(),
 });

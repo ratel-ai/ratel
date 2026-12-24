@@ -43,6 +43,7 @@ export type FlowAgent = {
 
 export type AgentDetailModel = {
   agent: {
+    workflow?: boolean;
     key: string;
     displayName: string;
     calls: number;
@@ -76,6 +77,7 @@ export type AgentDetailModel = {
  */
 export function AgentDetailView({
   title,
+  listLabel,
   listHref,
   detail,
   filters,
@@ -84,6 +86,8 @@ export function AgentDetailView({
   sourceViews,
 }: {
   title: string;
+  /** The crumb back to the list: Agents or Workflows. */
+  listLabel: string;
   listHref: string;
   detail: AgentDetailModel | null;
   filters: EntityFilterState;
@@ -98,7 +102,7 @@ export function AgentDetailView({
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: "Agents", href: listHref }]}
+        crumbs={[{ label: listLabel, href: listHref }]}
         title={
           <span className="inline-flex items-center gap-2">
             {title}
@@ -207,7 +211,7 @@ function FlowStrip({ detail }: { detail: AgentDetailModel }) {
   const { agent } = detail;
   const name = agent.displayName;
   return (
-    <section aria-labelledby="flow-title" className="rounded-lg border border-line">
+    <section aria-labelledby="flow-title" className="rounded-lg border border-line bg-raised">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-4 py-3">
         <h2 id="flow-title" className="text-sm font-semibold text-fg">
           Flow
@@ -317,7 +321,7 @@ function ToolsSection({
           icon={Wrench}
           title="No tool calls in this window"
           description="The agent called no tool in the window and environment."
-          className="rounded-lg border border-line py-8"
+          className="rounded-lg border border-line bg-raised py-8"
         />
       ) : (
         <table className="w-full border-separate border-spacing-0 text-ui">

@@ -86,7 +86,7 @@ export function ExplorePanel({
     <section
       data-agent-anchor={anchor}
       aria-labelledby={`${id}-name`}
-      className="flex min-w-0 flex-col gap-4 rounded-lg border border-line bg-app p-4"
+      className="flex min-w-0 flex-col gap-4 rounded-lg border border-line bg-raised p-4 shadow-card"
     >
       <div className="flex items-center gap-2">
         <h2 id={`${id}-name`} className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">
@@ -167,6 +167,7 @@ export function ExplorePanel({
               result={preview.result}
               range={range}
               filters={filters}
+              records
             />
           ) : (
             <p role="status" className="text-sm text-danger">

@@ -116,7 +116,7 @@ export function RankingDetails({ data }: { data: RankingDetailsData }) {
                 : ""}
             </p>
           </div>
-          <div className="overflow-x-auto rounded-lg border border-line">
+          <div className="overflow-x-auto rounded-lg border border-line bg-raised">
             <table className="w-full border-separate border-spacing-0 text-ui">
               <caption className="sr-only">
                 Retrieval metrics with and without adaptive ranking

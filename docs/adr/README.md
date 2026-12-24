@@ -10,7 +10,7 @@ history holds the earlier records and how they changed.
 | [0003](0003-two-editions-one-application.md) | Two editions, one application: Cloud modules in a private checkout at `ee/src` (Superseded by 0022) |
 | [0004](0004-layered-core-and-module-ownership.md) | A layered core, and modules that own their schema |
 | [0005](0005-background-worker.md) | Background work runs in a worker process, chosen by `APP_ROLE` |
-| [0006](0006-licensing.md) | Licensing: MIT, no copyleft |
+| [0006](0006-licensing.md) | Licensing: Apache-2.0 for all components, no copyleft |
 | [0007](0007-sdk-wire-contracts.md) | The platform serves the SDK's wire contracts |
 | [0008](0008-single-ci-gate.md) | One required `ci-gate` check |
 | [0009](0009-queued-ingest.md) | Ingest accepts a batch fast and a fair queue persists it |
@@ -29,10 +29,16 @@ history holds the earlier records and how they changed.
 | [0022](0022-edition-folder.md) | An edition is a folder that `RATEL_EDITION_DIR` names: one generic extension point for the build |
 | [0023](0023-streamed-not-found.md) | A streamed not-found answers 200 with noindex: no route group, second shell or proxy only for a status |
 | [0024](0024-pii-redaction.md) | PII Redaction: rules in the ingest path mask personal data before anything is stored |
-| [0025](0025-telemetry-in-clickhouse.md) | Telemetry (spans, logs, trace summaries, scores) is stored in ClickHouse, and RQL runs there; Postgres keeps the rest |
+| [0025](0025-telemetry-in-clickhouse.md) | Telemetry (spans, logs, trace summaries, scores, trace events and their hits) is stored in ClickHouse, and RQL runs there; with `CLICKHOUSE_ONLY` ClickHouse is the only store of these six tables; Postgres keeps the rest |
 | [0026](0026-project-attribute-mappings.md) | A project can name the attribute keys of a concept: its own keys first, then the OpenTelemetry key, then the known framework keys |
 | [0027](0027-open-source-login.md) | The open-source console has a built-in login with named accounts, an admin and members |
 | [0028](0028-one-project-per-repository.md) | A project is one repository in one environment; its agents and its MCP server are sources inside it (changes 0017's "Projects stay separate") |
+| [0029](0029-agent-run-rollup.md) | The agents activity reads a run rollup in ClickHouse, built from the deduplicated spans; the views only mark the trace-days a write changed |
+| [0030](0030-prompt-versions-and-proposed-edits.md) | Prompts keep their versions; Ratel proposes prompt edits from failed runs that a person publishes or restores (changes 0019's "no history") |
+| [0031](0031-kafka-client-confluent.md) | The Kafka client moves from KafkaJS to `@confluentinc/kafka-javascript`; KafkaJS and `INGEST_KAFKA_CLIENT` are removed after a week in production (changes 0010's client) |
+| [0032](0032-alert-incidents.md) | An alert fire opens an incident that its recovery resolves; it follows the rule's `firing`, keeps the condition of its fire, and shows the pinned and related dashboards |
+| [0033](0033-alert-investigations.md) | The project agent's event triage run of an alert fire is tied to its incident: the finding (or the triage's reason) is stored on the incident and replied once in the Slack thread of the alert message (behind `alertInvestigation`) |
+| [0034](0034-per-organization-provider-routing.md) | Each model call asks one port, with its organization, which decision vendor and which Claude backend serve it; the open-source adapter answers the configuration |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

@@ -36,7 +36,7 @@ export function SessionSkeleton() {
       <PageBody wide>
         <div
           aria-hidden
-          className="flex h-[min(52rem,calc(100dvh-10rem))] min-h-[32rem] flex-col overflow-hidden rounded-xl border border-line bg-app"
+          className="flex h-[min(52rem,calc(100dvh-10rem))] min-h-[32rem] flex-col overflow-hidden rounded-lg border border-line bg-app"
         >
           <div className="min-h-0 flex-1 px-6 py-6">
             <div className="mx-auto flex max-w-3xl flex-col gap-6">

@@ -36,7 +36,7 @@ export function AgentRecap({
 const MARK: Record<RecapPart["kind"], ReactNode> = {
   waiting: (
     <span aria-hidden className="flex size-3.5 items-center justify-center">
-      <span className="size-1.5 rounded-full bg-accent" />
+      <span className="size-1.5 rounded-full bg-accent-mark" />
     </span>
   ),
   working: (

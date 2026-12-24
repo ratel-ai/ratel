@@ -6,6 +6,7 @@ import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { events } from "@/lib/ingest/otlp/schema";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { clearTraceData } from "./clickhouse/test-support";
 import { getTraceAggregates, type TraceQueriesDb } from "./queries";
 import { listRunAsks, listRunTools } from "./run-details";
 
@@ -276,6 +277,7 @@ async function setup(): Promise<{
   client: Awaited<ReturnType<typeof createMigratedPGlite>>;
   db: TestDb;
 }> {
+  await clearTraceData();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug)

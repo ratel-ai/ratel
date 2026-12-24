@@ -1,0 +1,575 @@
+exports[`a log and its span sent in two batches (logs, then spans) join 1`] = `
+{
+  "agent_approvals": [],
+  "agent_audit_entries": [],
+  "agent_card_links": [],
+  "agent_card_slack_messages": [],
+  "agent_card_user_states": [],
+  "agent_cards": [],
+  "agent_event_cursors": [],
+  "agent_events": [],
+  "agent_memory_items": [],
+  "agent_messages": [],
+  "agent_overrides": [],
+  "agent_requests": [],
+  "agent_routine_runs": [],
+  "agent_routines": [],
+  "agent_scorer_watch": [],
+  "agent_setup_card_dismissals": [],
+  "agent_slack_channels": [],
+  "agent_threads": [],
+  "agent_ui_commands": [],
+  "agent_usage": [],
+  "agent_user_settings": [],
+  "agent_user_slack_dms": [],
+  "alert_destinations": [],
+  "alert_events": [],
+  "alert_incident_investigations": [],
+  "alert_incidents": [],
+  "alert_investigation_replies": [],
+  "alert_rule_dashboards": [],
+  "alert_rule_destinations": [],
+  "alert_rules": [],
+  "alert_slack_messages": [],
+  "api_keys": [
+    "{\\"expires_at\\":null,\\"id\\":\\"33333333-3333-4333-8333-333333333333\\",\\"key_hash\\":\\"hashed:rtl_secret\\",\\"key_prefix\\":\\"rtl_s\\",\\"name\\":null,\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"rate_limit_per_minute\\":null,\\"revoked_at\\":null,\\"scopes\\":[\\"*\\"]}",
+    "{\\"expires_at\\":null,\\"id\\":\\"44444444-4444-4444-8444-444444444444\\",\\"key_hash\\":\\"hashed:rtl_shared\\",\\"key_prefix\\":\\"rtl_p\\",\\"name\\":null,\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"rate_limit_per_minute\\":null,\\"revoked_at\\":null,\\"scopes\\":[\\"ingest:traces\\",\\"ingest:logs\\",\\"ingest:events\\"]}"
+  ],
+  "ask_requests": [],
+  "catalog_fingerprints": [],
+  "catalog_snapshots": [],
+  "catalog_tool_definitions": [],
+  "code_agent_link_conflicts": [],
+  "code_agent_links": [],
+  "code_agents": [],
+  "code_mcp_server_links": [],
+  "code_mcp_servers": [],
+  "connect_grants": [],
+  "dashboard_template_uses": [],
+  "dashboards": [],
+  "eval_baselines": [],
+  "eval_case_versions": [],
+  "eval_cases": [],
+  "eval_datasets": [],
+  "eval_definition_versions": [],
+  "eval_definitions": [],
+  "eval_experiments": [],
+  "eval_judge_spend": [],
+  "eval_trials": [],
+  "event_metrics": [
+    "{\\"categorizer_version\\":5,\\"cost_usd\\":0.00005,\\"event\\":\\"9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f\\",\\"event_time\\":\\"2025-11-20T10:00:00+00:00\\",\\"input_tokens\\":10,\\"latency_ms\\":0,\\"output_tokens\\":0,\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"splits\\":{\\"history_cached\\":0,\\"history_uncached\\":2,\\"tools_unused\\":0,\\"tools_used\\":0},\\"tokens_by_category\\":{\\"history\\":2,\\"memory\\":0,\\"skills\\":0,\\"tools\\":0,\\"unattributed\\":4,\\"user_input\\":4},\\"tools_by_name\\":{},\\"tools_total_count\\":0,\\"tools_used_count\\":0}"
+  ],
+  "events": [
+    "{\\"cache_write_tokens\\":null,\\"cached_tokens\\":null,\\"categorizer_version\\":5,\\"cost_usd\\":0.00005,\\"dedupe_hash\\":\\"9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f\\",\\"finish_reason\\":null,\\"input_tokens\\":10,\\"latency_ms\\":0,\\"model\\":\\"gpt-5.5\\",\\"occurred_at\\":\\"2025-11-20T10:00:00+00:00\\",\\"output_tokens\\":0,\\"payload\\":{\\"input_message_count\\":1,\\"latency_ms\\":0,\\"messages\\":[{\\"content\\":[{\\"text\\":\\"Weather in Rome?\\",\\"type\\":\\"text\\"}],\\"role\\":\\"user\\"},{\\"content\\":[{\\"text\\":\\"Sunny.\\",\\"type\\":\\"text\\"}],\\"role\\":\\"assistant\\"}],\\"model\\":\\"gpt-5.5\\",\\"output\\":[{\\"content\\":[{\\"text\\":\\"Sunny.\\",\\"type\\":\\"text\\"}],\\"role\\":\\"assistant\\"}],\\"provider\\":\\"unknown\\",\\"ts\\":\\"2025-11-20T10:00:00.000Z\\",\\"usage\\":{\\"input_tokens\\":10,\\"output_tokens\\":0}},\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"provider\\":\\"unknown\\",\\"reasoning_tokens\\":null,\\"span_id\\":\\"0123456789abcdef\\",\\"stream\\":null,\\"trace_id\\":\\"0123456789abcdef0123456789abcdef\\"}"
+  ],
+  "fix_drafts": [],
+  "fix_eval_cases": [],
+  "fix_eval_runs": [],
+  "fix_eval_sets": [],
+  "fix_experiments": [],
+  "fix_requests": [],
+  "fix_shipment_tasks": [],
+  "fix_shipments": [],
+  "fix_tests": [],
+  "github_app_credentials": [],
+  "github_deliveries": [],
+  "github_events": [],
+  "github_installation_offers": [],
+  "intent_cluster_assignments": [],
+  "intent_clusters": [],
+  "intent_engine_state": [],
+  "intent_graph_clusters": [],
+  "intent_graph_edges": [],
+  "intent_graph_revisions": [],
+  "intent_graph_runtime_status": [],
+  "intent_graph_shadow_turns": [],
+  "intent_graphs": [],
+  "lineage_links": [],
+  "local_accounts": [],
+  "local_demo_launches": [],
+  "local_invites": [],
+  "local_sessions": [],
+  "local_setup_tokens": [],
+  "match_quality_eval_items": [],
+  "match_quality_labels": [],
+  "match_quality_proposals": [],
+  "match_quality_runs": [],
+  "mcp_eval_host_permits": [],
+  "mcp_eval_servers": [],
+  "mcp_show_cards": [],
+  "model_configs": [],
+  "model_failures": [],
+  "onboarding_skipped_steps": [],
+  "org_holds": [],
+  "organization_github_installations": [],
+  "organizations": [
+    "{\\"id\\":\\"22222222-2222-4222-8222-222222222222\\",\\"name\\":\\"Acme\\",\\"slug\\":\\"acme\\"}"
+  ],
+  "overview_layout_changes": [],
+  "overview_layouts": [],
+  "pii_redaction_settings": [],
+  "project_attribute_mappings": [],
+  "project_geo_attributes": [],
+  "project_github_installations": [],
+  "project_model_prices": [],
+  "project_profile_overrides": [],
+  "project_repositories": [],
+  "projects": [
+    "{\\"catalog_version\\":null,\\"catalog_version_v2\\":null,\\"id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"intent_graph_folded_through\\":null,\\"intent_graph_pulled_at\\":null,\\"is_demo\\":false,\\"name\\":\\"Agent\\",\\"organization_id\\":\\"22222222-2222-4222-8222-222222222222\\",\\"overrides_pulled_at\\":null,\\"query_intents_categorized_through\\":null,\\"slug\\":\\"agent\\",\\"trace_turns_built_through\\":null}"
+  ],
+  "prompt_edit_proposals": [],
+  "prompt_versions": [],
+  "prompts": [],
+  "pull_request_checks": [],
+  "quality_snapshots": [],
+  "query_intent_occurrences": [],
+  "query_intents": [],
+  "ratel_cloud_project_settings": [],
+  "repository_commits": [],
+  "repository_daily_spend": [],
+  "runtime_catalog_entries": [
+    "{\\"content_hash\\":\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\",\\"description\\":\\"Sends an invoice\\",\\"entry_id\\":\\"send_invoice\\",\\"input_schema\\":true,\\"kind\\":\\"tool\\",\\"last_seen_at\\":\\"2025-11-20T10:00:00+00:00\\",\\"name\\":\\"send_invoice\\",\\"output_schema\\":true,\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"provenance\\":\\"events\\",\\"searchable_description\\":\\"Sends an invoice\\",\\"searchable_description_overridden\\":false,\\"searchable_description_override\\":null,\\"tags\\":[],\\"use_cloud_definitions\\":false}"
+  ],
+  "runtime_event_sources": [],
+  "sample_project_seeds": [],
+  "sandbox_builds": [],
+  "sandbox_run_config_reads": [],
+  "sandbox_runs": [],
+  "sandbox_secrets": [],
+  "sandbox_versions": [],
+  "sandbox_vms": [],
+  "sandboxes": [],
+  "scorer_judge_spend": [],
+  "session_issue_findings": [],
+  "session_issue_investigations": [],
+  "session_issue_judge_calls": [],
+  "session_issue_proposals": [],
+  "session_issue_sweeps": [],
+  "session_replay_runs": [],
+  "session_replay_settings": [],
+  "skills": [],
+  "slack_apps": [],
+  "slack_connections": [],
+  "slack_user_links": [],
+  "task_eval_cases": [],
+  "task_eval_runs": [],
+  "task_eval_sets": [],
+  "task_preset_seeds": [],
+  "task_scorers": [],
+  "task_scores_daily": [],
+  "task_test_drafts": [],
+  "telemetry_copy_runs": [],
+  "telemetry_project_deletes": [],
+  "telemetry_write_failures": [],
+  "test_event_usage": [
+    "{\\"n\\":1}"
+  ],
+  "tool_count_backfill_backups": [],
+  "tool_craft_proposals": [],
+  "tool_craft_runs": [],
+  "tool_definitions": [],
+  "tool_explorer_edges": [],
+  "tool_explorer_intent_tools": [],
+  "tool_explorer_runs": [],
+  "tool_explorer_sets": [],
+  "tool_recordings": [],
+  "tool_simulators": [],
+  "tool_usage_counters": [],
+  "trace_commits": [],
+  "trace_event_rejects": [],
+  "trace_hallucinations": [],
+  "trace_property_keys": [],
+  "trace_scorer_tasks": [],
+  "trace_scorers": [],
+  "trace_self_corrections": [],
+  "trace_session_issues": [],
+  "trace_session_outcomes": [],
+  "trace_signal_runs": [],
+  "trace_signals": [],
+  "trace_summary_cursor": [],
+  "trace_task_outcomes": [],
+  "trace_topic_insights": [],
+  "trace_topics": [],
+  "trace_turn_outcomes": [],
+  "trace_turn_steps": [],
+  "trace_turn_topics": [],
+  "trace_turns": [],
+  "trace_workflow_insights": [],
+  "trace_workflow_labels": [],
+  "trace_workflow_verdicts": [],
+  "spans": [
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"trace_id\\":\\"0123456789abcdef0123456789abcdef\\",\\"span_id\\":\\"0123456789abcdef\\",\\"parent_span_id\\":null,\\"event_id\\":null,\\"source_id\\":null,\\"name\\":\\"chat\\",\\"kind\\":0,\\"span_class\\":\\"llm_call\\",\\"started_at\\":\\"2025-11-20 10:00:00.000000\\",\\"ended_at\\":\\"2025-11-20 10:00:00.000000\\",\\"duration_ms\\":0,\\"ttft_ms\\":null,\\"status_code\\":0,\\"service_name\\":null,\\"scope_name\\":null,\\"operation_name\\":\\"chat\\",\\"provider_name\\":null,\\"model\\":\\"gpt-5.5\\",\\"input_tokens\\":10,\\"output_tokens\\":null,\\"cached_tokens\\":null,\\"reasoning_tokens\\":null,\\"cost_usd\\":0.00005,\\"search_origin\\":null,\\"search_target\\":null,\\"search_query\\":null,\\"search_top_k\\":null,\\"search_hit_count\\":null,\\"experiment_name\\":null,\\"experiment_arm\\":null,\\"experiment_role\\":null,\\"experiment_attrs\\":\\"{}\\",\\"attributes\\":{\\"gen_ai.request.model\\":\\"gpt-5.5\\",\\"gen_ai.operation.name\\":\\"chat\\",\\"gen_ai.usage.input_tokens\\":\\"10\\"},\\"attributes_json\\":\\"{\\\\\\"gen_ai.request.model\\\\\\": \\\\\\"gpt-5.5\\\\\\", \\\\\\"gen_ai.operation.name\\\\\\": \\\\\\"chat\\\\\\", \\\\\\"gen_ai.usage.input_tokens\\\\\\": 10}\\",\\"attrs_truncated\\":false,\\"agent_key\\":null,\\"agent_source\\":null,\\"caller_agent_key\\":null,\\"mcp_server\\":null,\\"mcp_server_source\\":null,\\"mcp_role\\":null,\\"mcp_session_id\\":null,\\"mcp_client\\":null,\\"session_id\\":null,\\"session_key_rank\\":null,\\"end_user_id\\":null,\\"events\\":\\"[{\\\\\\"name\\\\\\": \\\\\\"gen_ai.client.inference.operation.details\\\\\\", \\\\\\"attributes\\\\\\": {\\\\\\"gen_ai.operation.name\\\\\\": \\\\\\"chat\\\\\\"}, \\\\\\"timeUnixMs\\\\\\": 1763632800000}]\\",\\"links\\":null,\\"properties\\":{},\\"is_deleted\\":0}"
+  ],
+  "logs": [
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"trace_id\\":\\"\\",\\"span_id\\":null,\\"event_name\\":\\"ratel.catalog.definition\\",\\"event_id\\":null,\\"source_id\\":null,\\"ingest_source\\":\\"otlp\\",\\"severity_number\\":0,\\"service_name\\":null,\\"scope_name\\":null,\\"body\\":null,\\"experiment_name\\":null,\\"experiment_arm\\":null,\\"experiment_role\\":null,\\"experiment_selection_id\\":null,\\"experiment_attrs\\":\\"{}\\",\\"attributes\\":{},\\"attributes_json\\":\\"{}\\",\\"attrs_truncated\\":false,\\"is_deleted\\":0,\\"occurred\\":\\"2025-11-20 10:00:00.000000\\"}",
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"trace_id\\":\\"\\",\\"span_id\\":null,\\"event_name\\":\\"ratel.note\\",\\"event_id\\":\\"note-1\\",\\"source_id\\":null,\\"ingest_source\\":\\"otlp\\",\\"severity_number\\":0,\\"service_name\\":null,\\"scope_name\\":null,\\"body\\":null,\\"experiment_name\\":null,\\"experiment_arm\\":null,\\"experiment_role\\":null,\\"experiment_selection_id\\":null,\\"experiment_attrs\\":\\"{}\\",\\"attributes\\":{\\"ratel.event.id\\":\\"note-1\\"},\\"attributes_json\\":\\"{\\\\\\"ratel.event.id\\\\\\": \\\\\\"note-1\\\\\\"}\\",\\"attrs_truncated\\":false,\\"is_deleted\\":0,\\"occurred\\":null}",
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"trace_id\\":\\"0123456789abcdef0123456789abcdef\\",\\"span_id\\":\\"0123456789abcdef\\",\\"event_name\\":\\"gen_ai.client.inference.operation.details\\",\\"event_id\\":null,\\"source_id\\":null,\\"ingest_source\\":\\"otlp\\",\\"severity_number\\":0,\\"service_name\\":null,\\"scope_name\\":null,\\"body\\":null,\\"experiment_name\\":null,\\"experiment_arm\\":null,\\"experiment_role\\":null,\\"experiment_selection_id\\":null,\\"experiment_attrs\\":\\"{}\\",\\"attributes\\":{\\"gen_ai.input.messages\\":\\"[{\\\\\\"role\\\\\\":\\\\\\"user\\\\\\",\\\\\\"parts\\\\\\":[{\\\\\\"type\\\\\\":\\\\\\"text\\\\\\",\\\\\\"content\\\\\\":\\\\\\"Weather in Rome?\\\\\\"}]}]\\",\\"gen_ai.operation.name\\":\\"chat\\",\\"gen_ai.output.messages\\":\\"[{\\\\\\"role\\\\\\":\\\\\\"assistant\\\\\\",\\\\\\"parts\\\\\\":[{\\\\\\"type\\\\\\":\\\\\\"text\\\\\\",\\\\\\"content\\\\\\":\\\\\\"Sunny.\\\\\\"}],\\\\\\"finish_reason\\\\\\":\\\\\\"stop\\\\\\"}]\\"},\\"attributes_json\\":\\"{\\\\\\"gen_ai.input.messages\\\\\\": \\\\\\"[{\\\\\\\\\\\\\\"role\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"user\\\\\\\\\\\\\\",\\\\\\\\\\\\\\"parts\\\\\\\\\\\\\\":[{\\\\\\\\\\\\\\"type\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"text\\\\\\\\\\\\\\",\\\\\\\\\\\\\\"content\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"Weather in Rome?\\\\\\\\\\\\\\"}]}]\\\\\\", \\\\\\"gen_ai.operation.name\\\\\\": \\\\\\"chat\\\\\\", \\\\\\"gen_ai.output.messages\\\\\\": \\\\\\"[{\\\\\\\\\\\\\\"role\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"assistant\\\\\\\\\\\\\\",\\\\\\\\\\\\\\"parts\\\\\\\\\\\\\\":[{\\\\\\\\\\\\\\"type\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"text\\\\\\\\\\\\\\",\\\\\\\\\\\\\\"content\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"Sunny.\\\\\\\\\\\\\\"}],\\\\\\\\\\\\\\"finish_reason\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"stop\\\\\\\\\\\\\\"}]\\\\\\"}\\",\\"attrs_truncated\\":false,\\"is_deleted\\":0,\\"occurred\\":\\"2025-11-20 10:00:00.000000\\"}"
+  ],
+  "trace_events": [
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"id\\":\\"f7e9ae96-53a0-819b-9b50-4ccf604ab730\\",\\"type\\":\\"otlp_model_call\\",\\"schema_version\\":1,\\"session_id\\":\\"0123456789abcdef0123456789abcdef\\",\\"occurred_at\\":\\"2025-11-20 10:00:00.000000\\",\\"event_time\\":\\"2025-11-20 10:00:00.000000\\",\\"ingest_source\\":\\"otlp\\",\\"client_event_id\\":\\"otlp:model:0123456789abcdef0123456789abcdef:0123456789abcdef\\",\\"event_id\\":null,\\"source_id\\":null,\\"invocation_id\\":null,\\"trace_id\\":\\"0123456789abcdef0123456789abcdef\\",\\"span_id\\":\\"0123456789abcdef\\",\\"turn_id\\":null,\\"tool_id\\":null,\\"skill_id\\":null,\\"query\\":null,\\"origin\\":null,\\"took_ms\\":0,\\"error_message\\":null,\\"top_k\\":null,\\"hit_count\\":null,\\"server\\":null,\\"search_id\\":null,\\"correlation_id\\":null,\\"catalog_version\\":null,\\"harness\\":null,\\"environment\\":null,\\"end_user_id\\":null,\\"input_tokens\\":10,\\"output_tokens\\":null,\\"cost_usd\\":null,\\"payload\\":\\"{\\\\\\"type\\\\\\": \\\\\\"otlp_model_call\\\\\\", \\\\\\"model\\\\\\": \\\\\\"gpt-5.5\\\\\\", \\\\\\"derived_from\\\\\\": \\\\\\"otlp\\\\\\"}\\",\\"is_deleted\\":0}"
+  ],
+  "trace_event_hits": []
+}
+`;
+
+exports[`a log and its span sent in two batches (spans, then logs) join 1`] = `
+{
+  "agent_approvals": [],
+  "agent_audit_entries": [],
+  "agent_card_links": [],
+  "agent_card_slack_messages": [],
+  "agent_card_user_states": [],
+  "agent_cards": [],
+  "agent_event_cursors": [],
+  "agent_events": [],
+  "agent_memory_items": [],
+  "agent_messages": [],
+  "agent_overrides": [],
+  "agent_requests": [],
+  "agent_routine_runs": [],
+  "agent_routines": [],
+  "agent_scorer_watch": [],
+  "agent_setup_card_dismissals": [],
+  "agent_slack_channels": [],
+  "agent_threads": [],
+  "agent_ui_commands": [],
+  "agent_usage": [],
+  "agent_user_settings": [],
+  "agent_user_slack_dms": [],
+  "alert_destinations": [],
+  "alert_events": [],
+  "alert_incident_investigations": [],
+  "alert_incidents": [],
+  "alert_investigation_replies": [],
+  "alert_rule_dashboards": [],
+  "alert_rule_destinations": [],
+  "alert_rules": [],
+  "alert_slack_messages": [],
+  "api_keys": [
+    "{\\"expires_at\\":null,\\"id\\":\\"33333333-3333-4333-8333-333333333333\\",\\"key_hash\\":\\"hashed:rtl_secret\\",\\"key_prefix\\":\\"rtl_s\\",\\"name\\":null,\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"rate_limit_per_minute\\":null,\\"revoked_at\\":null,\\"scopes\\":[\\"*\\"]}",
+    "{\\"expires_at\\":null,\\"id\\":\\"44444444-4444-4444-8444-444444444444\\",\\"key_hash\\":\\"hashed:rtl_shared\\",\\"key_prefix\\":\\"rtl_p\\",\\"name\\":null,\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"rate_limit_per_minute\\":null,\\"revoked_at\\":null,\\"scopes\\":[\\"ingest:traces\\",\\"ingest:logs\\",\\"ingest:events\\"]}"
+  ],
+  "ask_requests": [],
+  "catalog_fingerprints": [],
+  "catalog_snapshots": [],
+  "catalog_tool_definitions": [],
+  "code_agent_link_conflicts": [],
+  "code_agent_links": [],
+  "code_agents": [],
+  "code_mcp_server_links": [],
+  "code_mcp_servers": [],
+  "connect_grants": [],
+  "dashboard_template_uses": [],
+  "dashboards": [],
+  "eval_baselines": [],
+  "eval_case_versions": [],
+  "eval_cases": [],
+  "eval_datasets": [],
+  "eval_definition_versions": [],
+  "eval_definitions": [],
+  "eval_experiments": [],
+  "eval_judge_spend": [],
+  "eval_trials": [],
+  "event_metrics": [
+    "{\\"categorizer_version\\":5,\\"cost_usd\\":0.00005,\\"event\\":\\"9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f\\",\\"event_time\\":\\"2025-11-20T10:00:00+00:00\\",\\"input_tokens\\":10,\\"latency_ms\\":0,\\"output_tokens\\":0,\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"splits\\":{\\"history_cached\\":0,\\"history_uncached\\":2,\\"tools_unused\\":0,\\"tools_used\\":0},\\"tokens_by_category\\":{\\"history\\":2,\\"memory\\":0,\\"skills\\":0,\\"tools\\":0,\\"unattributed\\":4,\\"user_input\\":4},\\"tools_by_name\\":{},\\"tools_total_count\\":0,\\"tools_used_count\\":0}"
+  ],
+  "events": [
+    "{\\"cache_write_tokens\\":null,\\"cached_tokens\\":null,\\"categorizer_version\\":5,\\"cost_usd\\":0.00005,\\"dedupe_hash\\":\\"9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f\\",\\"finish_reason\\":null,\\"input_tokens\\":10,\\"latency_ms\\":0,\\"model\\":\\"gpt-5.5\\",\\"occurred_at\\":\\"2025-11-20T10:00:00+00:00\\",\\"output_tokens\\":0,\\"payload\\":{\\"input_message_count\\":1,\\"latency_ms\\":0,\\"messages\\":[{\\"content\\":[{\\"text\\":\\"Weather in Rome?\\",\\"type\\":\\"text\\"}],\\"role\\":\\"user\\"},{\\"content\\":[{\\"text\\":\\"Sunny.\\",\\"type\\":\\"text\\"}],\\"role\\":\\"assistant\\"}],\\"model\\":\\"gpt-5.5\\",\\"output\\":[{\\"content\\":[{\\"text\\":\\"Sunny.\\",\\"type\\":\\"text\\"}],\\"role\\":\\"assistant\\"}],\\"provider\\":\\"unknown\\",\\"ts\\":\\"2025-11-20T10:00:00.000Z\\",\\"usage\\":{\\"input_tokens\\":10,\\"output_tokens\\":0}},\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"provider\\":\\"unknown\\",\\"reasoning_tokens\\":null,\\"span_id\\":\\"0123456789abcdef\\",\\"stream\\":null,\\"trace_id\\":\\"0123456789abcdef0123456789abcdef\\"}"
+  ],
+  "fix_drafts": [],
+  "fix_eval_cases": [],
+  "fix_eval_runs": [],
+  "fix_eval_sets": [],
+  "fix_experiments": [],
+  "fix_requests": [],
+  "fix_shipment_tasks": [],
+  "fix_shipments": [],
+  "fix_tests": [],
+  "github_app_credentials": [],
+  "github_deliveries": [],
+  "github_events": [],
+  "github_installation_offers": [],
+  "intent_cluster_assignments": [],
+  "intent_clusters": [],
+  "intent_engine_state": [],
+  "intent_graph_clusters": [],
+  "intent_graph_edges": [],
+  "intent_graph_revisions": [],
+  "intent_graph_runtime_status": [],
+  "intent_graph_shadow_turns": [],
+  "intent_graphs": [],
+  "lineage_links": [],
+  "local_accounts": [],
+  "local_demo_launches": [],
+  "local_invites": [],
+  "local_sessions": [],
+  "local_setup_tokens": [],
+  "match_quality_eval_items": [],
+  "match_quality_labels": [],
+  "match_quality_proposals": [],
+  "match_quality_runs": [],
+  "mcp_eval_host_permits": [],
+  "mcp_eval_servers": [],
+  "mcp_show_cards": [],
+  "model_configs": [],
+  "model_failures": [],
+  "onboarding_skipped_steps": [],
+  "org_holds": [],
+  "organization_github_installations": [],
+  "organizations": [
+    "{\\"id\\":\\"22222222-2222-4222-8222-222222222222\\",\\"name\\":\\"Acme\\",\\"slug\\":\\"acme\\"}"
+  ],
+  "overview_layout_changes": [],
+  "overview_layouts": [],
+  "pii_redaction_settings": [],
+  "project_attribute_mappings": [],
+  "project_geo_attributes": [],
+  "project_github_installations": [],
+  "project_model_prices": [],
+  "project_profile_overrides": [],
+  "project_repositories": [],
+  "projects": [
+    "{\\"catalog_version\\":null,\\"catalog_version_v2\\":null,\\"id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"intent_graph_folded_through\\":null,\\"intent_graph_pulled_at\\":null,\\"is_demo\\":false,\\"name\\":\\"Agent\\",\\"organization_id\\":\\"22222222-2222-4222-8222-222222222222\\",\\"overrides_pulled_at\\":null,\\"query_intents_categorized_through\\":null,\\"slug\\":\\"agent\\",\\"trace_turns_built_through\\":null}"
+  ],
+  "prompt_edit_proposals": [],
+  "prompt_versions": [],
+  "prompts": [],
+  "pull_request_checks": [],
+  "quality_snapshots": [],
+  "query_intent_occurrences": [],
+  "query_intents": [],
+  "ratel_cloud_project_settings": [],
+  "repository_commits": [],
+  "repository_daily_spend": [],
+  "runtime_catalog_entries": [
+    "{\\"content_hash\\":\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\",\\"description\\":\\"Sends an invoice\\",\\"entry_id\\":\\"send_invoice\\",\\"input_schema\\":true,\\"kind\\":\\"tool\\",\\"last_seen_at\\":\\"2025-11-20T10:00:00+00:00\\",\\"name\\":\\"send_invoice\\",\\"output_schema\\":true,\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"provenance\\":\\"events\\",\\"searchable_description\\":\\"Sends an invoice\\",\\"searchable_description_overridden\\":false,\\"searchable_description_override\\":null,\\"tags\\":[],\\"use_cloud_definitions\\":false}"
+  ],
+  "runtime_event_sources": [],
+  "sample_project_seeds": [],
+  "sandbox_builds": [],
+  "sandbox_run_config_reads": [],
+  "sandbox_runs": [],
+  "sandbox_secrets": [],
+  "sandbox_versions": [],
+  "sandbox_vms": [],
+  "sandboxes": [],
+  "scorer_judge_spend": [],
+  "session_issue_findings": [],
+  "session_issue_investigations": [],
+  "session_issue_judge_calls": [],
+  "session_issue_proposals": [],
+  "session_issue_sweeps": [],
+  "session_replay_runs": [],
+  "session_replay_settings": [],
+  "skills": [],
+  "slack_apps": [],
+  "slack_connections": [],
+  "slack_user_links": [],
+  "task_eval_cases": [],
+  "task_eval_runs": [],
+  "task_eval_sets": [],
+  "task_preset_seeds": [],
+  "task_scorers": [],
+  "task_scores_daily": [],
+  "task_test_drafts": [],
+  "telemetry_copy_runs": [],
+  "telemetry_project_deletes": [],
+  "telemetry_write_failures": [],
+  "test_event_usage": [
+    "{\\"n\\":1}"
+  ],
+  "tool_count_backfill_backups": [],
+  "tool_craft_proposals": [],
+  "tool_craft_runs": [],
+  "tool_definitions": [],
+  "tool_explorer_edges": [],
+  "tool_explorer_intent_tools": [],
+  "tool_explorer_runs": [],
+  "tool_explorer_sets": [],
+  "tool_recordings": [],
+  "tool_simulators": [],
+  "tool_usage_counters": [],
+  "trace_commits": [],
+  "trace_event_rejects": [],
+  "trace_hallucinations": [],
+  "trace_property_keys": [],
+  "trace_scorer_tasks": [],
+  "trace_scorers": [],
+  "trace_self_corrections": [],
+  "trace_session_issues": [],
+  "trace_session_outcomes": [],
+  "trace_signal_runs": [],
+  "trace_signals": [],
+  "trace_summary_cursor": [],
+  "trace_task_outcomes": [],
+  "trace_topic_insights": [],
+  "trace_topics": [],
+  "trace_turn_outcomes": [],
+  "trace_turn_steps": [],
+  "trace_turn_topics": [],
+  "trace_turns": [],
+  "trace_workflow_insights": [],
+  "trace_workflow_labels": [],
+  "trace_workflow_verdicts": [],
+  "spans": [
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"trace_id\\":\\"0123456789abcdef0123456789abcdef\\",\\"span_id\\":\\"0123456789abcdef\\",\\"parent_span_id\\":null,\\"event_id\\":null,\\"source_id\\":null,\\"name\\":\\"chat\\",\\"kind\\":0,\\"span_class\\":\\"llm_call\\",\\"started_at\\":\\"2025-11-20 10:00:00.000000\\",\\"ended_at\\":\\"2025-11-20 10:00:00.000000\\",\\"duration_ms\\":0,\\"ttft_ms\\":null,\\"status_code\\":0,\\"service_name\\":null,\\"scope_name\\":null,\\"operation_name\\":\\"chat\\",\\"provider_name\\":null,\\"model\\":\\"gpt-5.5\\",\\"input_tokens\\":10,\\"output_tokens\\":null,\\"cached_tokens\\":null,\\"reasoning_tokens\\":null,\\"cost_usd\\":0.00005,\\"search_origin\\":null,\\"search_target\\":null,\\"search_query\\":null,\\"search_top_k\\":null,\\"search_hit_count\\":null,\\"experiment_name\\":null,\\"experiment_arm\\":null,\\"experiment_role\\":null,\\"experiment_attrs\\":\\"{}\\",\\"attributes\\":{\\"gen_ai.request.model\\":\\"gpt-5.5\\",\\"gen_ai.operation.name\\":\\"chat\\",\\"gen_ai.usage.input_tokens\\":\\"10\\"},\\"attributes_json\\":\\"{\\\\\\"gen_ai.request.model\\\\\\": \\\\\\"gpt-5.5\\\\\\", \\\\\\"gen_ai.operation.name\\\\\\": \\\\\\"chat\\\\\\", \\\\\\"gen_ai.usage.input_tokens\\\\\\": 10}\\",\\"attrs_truncated\\":false,\\"agent_key\\":null,\\"agent_source\\":null,\\"caller_agent_key\\":null,\\"mcp_server\\":null,\\"mcp_server_source\\":null,\\"mcp_role\\":null,\\"mcp_session_id\\":null,\\"mcp_client\\":null,\\"session_id\\":null,\\"session_key_rank\\":null,\\"end_user_id\\":null,\\"events\\":null,\\"links\\":null,\\"properties\\":{},\\"is_deleted\\":0}"
+  ],
+  "logs": [
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"trace_id\\":\\"\\",\\"span_id\\":null,\\"event_name\\":\\"ratel.catalog.definition\\",\\"event_id\\":null,\\"source_id\\":null,\\"ingest_source\\":\\"otlp\\",\\"severity_number\\":0,\\"service_name\\":null,\\"scope_name\\":null,\\"body\\":null,\\"experiment_name\\":null,\\"experiment_arm\\":null,\\"experiment_role\\":null,\\"experiment_selection_id\\":null,\\"experiment_attrs\\":\\"{}\\",\\"attributes\\":{},\\"attributes_json\\":\\"{}\\",\\"attrs_truncated\\":false,\\"is_deleted\\":0,\\"occurred\\":\\"2025-11-20 10:00:00.000000\\"}",
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"trace_id\\":\\"\\",\\"span_id\\":null,\\"event_name\\":\\"ratel.note\\",\\"event_id\\":\\"note-1\\",\\"source_id\\":null,\\"ingest_source\\":\\"otlp\\",\\"severity_number\\":0,\\"service_name\\":null,\\"scope_name\\":null,\\"body\\":null,\\"experiment_name\\":null,\\"experiment_arm\\":null,\\"experiment_role\\":null,\\"experiment_selection_id\\":null,\\"experiment_attrs\\":\\"{}\\",\\"attributes\\":{\\"ratel.event.id\\":\\"note-1\\"},\\"attributes_json\\":\\"{\\\\\\"ratel.event.id\\\\\\": \\\\\\"note-1\\\\\\"}\\",\\"attrs_truncated\\":false,\\"is_deleted\\":0,\\"occurred\\":null}",
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"trace_id\\":\\"0123456789abcdef0123456789abcdef\\",\\"span_id\\":\\"0123456789abcdef\\",\\"event_name\\":\\"gen_ai.client.inference.operation.details\\",\\"event_id\\":null,\\"source_id\\":null,\\"ingest_source\\":\\"otlp\\",\\"severity_number\\":0,\\"service_name\\":null,\\"scope_name\\":null,\\"body\\":null,\\"experiment_name\\":null,\\"experiment_arm\\":null,\\"experiment_role\\":null,\\"experiment_selection_id\\":null,\\"experiment_attrs\\":\\"{}\\",\\"attributes\\":{\\"gen_ai.input.messages\\":\\"[{\\\\\\"role\\\\\\":\\\\\\"user\\\\\\",\\\\\\"parts\\\\\\":[{\\\\\\"type\\\\\\":\\\\\\"text\\\\\\",\\\\\\"content\\\\\\":\\\\\\"Weather in Rome?\\\\\\"}]}]\\",\\"gen_ai.operation.name\\":\\"chat\\",\\"gen_ai.output.messages\\":\\"[{\\\\\\"role\\\\\\":\\\\\\"assistant\\\\\\",\\\\\\"parts\\\\\\":[{\\\\\\"type\\\\\\":\\\\\\"text\\\\\\",\\\\\\"content\\\\\\":\\\\\\"Sunny.\\\\\\"}],\\\\\\"finish_reason\\\\\\":\\\\\\"stop\\\\\\"}]\\"},\\"attributes_json\\":\\"{\\\\\\"gen_ai.input.messages\\\\\\": \\\\\\"[{\\\\\\\\\\\\\\"role\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"user\\\\\\\\\\\\\\",\\\\\\\\\\\\\\"parts\\\\\\\\\\\\\\":[{\\\\\\\\\\\\\\"type\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"text\\\\\\\\\\\\\\",\\\\\\\\\\\\\\"content\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"Weather in Rome?\\\\\\\\\\\\\\"}]}]\\\\\\", \\\\\\"gen_ai.operation.name\\\\\\": \\\\\\"chat\\\\\\", \\\\\\"gen_ai.output.messages\\\\\\": \\\\\\"[{\\\\\\\\\\\\\\"role\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"assistant\\\\\\\\\\\\\\",\\\\\\\\\\\\\\"parts\\\\\\\\\\\\\\":[{\\\\\\\\\\\\\\"type\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"text\\\\\\\\\\\\\\",\\\\\\\\\\\\\\"content\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"Sunny.\\\\\\\\\\\\\\"}],\\\\\\\\\\\\\\"finish_reason\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"stop\\\\\\\\\\\\\\"}]\\\\\\"}\\",\\"attrs_truncated\\":false,\\"is_deleted\\":0,\\"occurred\\":\\"2025-11-20 10:00:00.000000\\"}"
+  ],
+  "trace_events": [
+    "{\\"project_id\\":\\"11111111-1111-4111-8111-111111111111\\",\\"id\\":\\"f7e9ae96-53a0-819b-9b50-4ccf604ab730\\",\\"type\\":\\"otlp_model_call\\",\\"schema_version\\":1,\\"session_id\\":\\"0123456789abcdef0123456789abcdef\\",\\"occurred_at\\":\\"2025-11-20 10:00:00.000000\\",\\"event_time\\":\\"2025-11-20 10:00:00.000000\\",\\"ingest_source\\":\\"otlp\\",\\"client_event_id\\":\\"otlp:model:0123456789abcdef0123456789abcdef:0123456789abcdef\\",\\"event_id\\":null,\\"source_id\\":null,\\"invocation_id\\":null,\\"trace_id\\":\\"0123456789abcdef0123456789abcdef\\",\\"span_id\\":\\"0123456789abcdef\\",\\"turn_id\\":null,\\"tool_id\\":null,\\"skill_id\\":null,\\"query\\":null,\\"origin\\":null,\\"took_ms\\":0,\\"error_message\\":null,\\"top_k\\":null,\\"hit_count\\":null,\\"server\\":null,\\"search_id\\":null,\\"correlation_id\\":null,\\"catalog_version\\":null,\\"harness\\":null,\\"environment\\":null,\\"end_user_id\\":null,\\"input_tokens\\":10,\\"output_tokens\\":null,\\"cost_usd\\":null,\\"payload\\":\\"{\\\\\\"type\\\\\\": \\\\\\"otlp_model_call\\\\\\", \\\\\\"model\\\\\\": \\\\\\"gpt-5.5\\\\\\", \\\\\\"derived_from\\\\\\": \\\\\\"otlp\\\\\\"}\\",\\"is_deleted\\":0}"
+  ],
+  "trace_event_hits": []
+}
+`;
+
+exports[`the previews of a session key and of a decision read ClickHouse 1`] = `
+{
+  "sessions": {
+    "window": {
+      "from": "2026-11-25T00:00:00.000Z",
+      "to": "2026-12-02T00:00:00.000Z"
+    },
+    "tracesRead": 5,
+    "sampled": false,
+    "keys": [
+      {
+        "key": "app.conversation",
+        "traces": 3,
+        "share": 0.6
+      },
+      {
+        "key": "app.thread",
+        "traces": 1,
+        "share": 0.2
+      }
+    ],
+    "mapped": {
+      "traces": 4,
+      "share": 0.8,
+      "sessions": 4,
+      "tracesPerSession": {
+        "average": 1,
+        "largest": 1
+      }
+    },
+    "current": {
+      "traces": 1,
+      "share": 0.2,
+      "sessions": 1,
+      "tracesPerSession": {
+        "average": 1,
+        "largest": 1
+      }
+    },
+    "tracesWithAnotherSession": 1,
+    "tracesWithANewSession": 3,
+    "warnings": [
+      {
+        "code": "masked_values",
+        "message": "PII Redaction masked the value of the key in 1 of the 4 traces that have it. Two different ids can have the same mask, so the number of sessions is not reliable. In new traces, each different id gets its own token."
+      },
+      {
+        "code": "several_values",
+        "message": "1 traces have more than one value of the key. Ratel puts each of these traces in one session."
+      }
+    ]
+  },
+  "sample": {
+    "window": {
+      "from": "2026-11-25T00:00:00.000Z",
+      "to": "2026-12-02T00:00:00.000Z"
+    },
+    "tracesRead": 2,
+    "sampled": true,
+    "keys": [
+      {
+        "key": "app.conversation",
+        "traces": 1,
+        "share": 0.5
+      },
+      {
+        "key": "app.thread",
+        "traces": 0,
+        "share": 0
+      }
+    ],
+    "mapped": {
+      "traces": 1,
+      "share": 0.5,
+      "sessions": 1,
+      "tracesPerSession": {
+        "average": 1,
+        "largest": 1
+      }
+    },
+    "current": {
+      "traces": 0,
+      "share": 0,
+      "sessions": 0,
+      "tracesPerSession": {
+        "average": 0,
+        "largest": 0
+      }
+    },
+    "tracesWithAnotherSession": 0,
+    "tracesWithANewSession": 1,
+    "warnings": [
+      {
+        "code": "key_not_seen",
+        "message": "No stored span of the last 7 days has the key app.thread. Make sure that the name is correct and that the spans carry it."
+      }
+    ]
+  },
+  "decision": {
+    "window": {
+      "from": "2026-11-25T00:00:00.000Z",
+      "to": "2026-12-02T00:00:00.000Z"
+    },
+    "tracesRead": 5,
+    "sampled": false,
+    "keys": [
+      {
+        "field": "input",
+        "key": "app.routed",
+        "traces": 2,
+        "share": 0.4
+      },
+      {
+        "field": "skipped",
+        "key": "app.skipped",
+        "traces": 1,
+        "share": 0.2
+      }
+    ],
+    "decisions": {
+      "traces": 0,
+      "share": 0,
+      "steps": 0,
+      "applied": 0,
+      "skipped": 0,
+      "timeout": 0,
+      "error": 0,
+      "unknown": 0
+    },
+    "positions": {
+      "ownTime": 0,
+      "afterTool": 0,
+      "chosen": 0
+    },
+    "warnings": [
+      {
+        "code": "unreadable_values",
+        "message": "2 spans have a value of app.routed that is not a number. Ratel shows it as not sent."
+      },
+      {
+        "code": "no_step",
+        "message": "The keys are on stored spans, but no trace would show the step: each one has no count and no signal above 0."
+      }
+    ]
+  }
+}
+`;

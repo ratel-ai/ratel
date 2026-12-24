@@ -1,5 +1,7 @@
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
@@ -20,6 +22,7 @@ import {
   saveOutcomeVerdicts,
 } from "@/lib/readings/trace-signals/outcomes/ask-queries";
 import { readSessionStory, type StoryStep } from "@/lib/views/health/session-issues/session-story";
+import { pickCheckSessions } from "./check-sessions";
 import { issueKey, toJudgeStep } from "./judge";
 import { sessionIssueFindings } from "./schema";
 import type { CheckCounts } from "./shown";
@@ -46,6 +49,8 @@ export const CHECK_MIN_ANSWERED = 10;
 export const CHECK_PASS_RATE = 0.7;
 /** Sessions that call the tool read at most to fill both sides. */
 export const CHECK_READS_MAX = 80;
+/** Sessions read at once to fill the sides (`pickCheckSessions`). */
+const CHECK_READ_CONCURRENCY = 8;
 /** Steps of a session shown at most: the tool's calls and the steps around them. */
 const CHECK_MAX_STEPS = 60;
 const AROUND = 3;
@@ -139,50 +144,47 @@ export interface CheckIssue {
   issueSessionIds?: readonly string[];
 }
 
+/**
+ * The sessions with events in the window (of these tools, when given), newest first, from
+ * ClickHouse's `trace_events` (RTL-2267).
+ */
+async function windowSessions(
+  projectId: string,
+  window: ProblemWindow,
+  limit: number,
+  toolIds?: readonly string[],
+): Promise<string[]> {
+  const rows = await chRows<{ session_id: string }>(
+    await telemetryReadClient(),
+    ch`SELECT session_id FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND session_id IS NOT NULL
+        ${toolIds ? ch`AND tool_id IN ${[...toolIds]}` : ch``}
+        AND event_time >= ${window.from} AND event_time <= ${window.to}
+      GROUP BY session_id
+      ORDER BY max(event_time) DESC, session_id
+      LIMIT ${raw(String(Math.trunc(limit)))}`,
+  );
+  return rows.map((row) => row.session_id);
+}
+
 /** The sessions with any event in the window, newest first: for an issue that names no tool. */
-async function listRecentSessions(
-  db: BoundReadDb,
+export async function listRecentSessions(
   projectId: string,
   window: ProblemWindow,
   limit: number,
 ): Promise<string[]> {
-  const time = sql`coalesce(occurred_at, received_at)`;
-  const result = await db.execute<{ session_id: string }>(sql`
-    select session_id from trace_events
-     where project_id = ${projectId}
-       and session_id is not null
-       and ${time} >= ${window.from.toISOString()}::timestamptz
-       and ${time} <= ${window.to.toISOString()}::timestamptz
-     group by session_id
-     order by max(${time}) desc, session_id
-     limit ${limit}`);
-  return result.rows.map((row) => row.session_id);
+  return windowSessions(projectId, window, limit);
 }
 
 /** The sessions that called one of these tools in the window, newest first. */
 export async function listToolSessions(
-  db: BoundReadDb,
   projectId: string,
   toolIds: readonly string[],
   window: ProblemWindow,
   limit: number,
 ): Promise<string[]> {
   if (!toolIds.length) return [];
-  const time = sql`coalesce(occurred_at, received_at)`;
-  const result = await db.execute<{ session_id: string }>(sql`
-    select session_id from trace_events
-     where project_id = ${projectId}
-       and session_id is not null
-       and tool_id in (${sql.join(
-         toolIds.map((id) => sql`${id}`),
-         sql`, `,
-       )})
-       and ${time} >= ${window.from.toISOString()}::timestamptz
-       and ${time} <= ${window.to.toISOString()}::timestamptz
-     group by session_id
-     order by max(${time}) desc, session_id
-     limit ${limit}`);
-  return result.rows.map((row) => row.session_id);
+  return windowSessions(projectId, window, limit, toolIds);
 }
 
 /**
@@ -204,7 +206,7 @@ export async function readCheckSession(
   if (issue.issueSessionIds) {
     // An Agent health issue: its signal says which sessions have it.
     if (tools.size && !timeline.calls.some((call) => tools.has(call.toolId))) return null;
-    const steps = await readSessionStory(db, projectId, sessionId, window, timeline, new Set());
+    const steps = await readSessionStory(projectId, sessionId, window, timeline, new Set());
     return { sessionId, hasIssue: issue.issueSessionIds.includes(sessionId), steps };
   }
   if (!timeline.calls.some((call) => tools.has(call.toolId))) return null;
@@ -219,7 +221,7 @@ export async function readCheckSession(
     issueKey(issue.kind, issue.subjectKey),
     medians ? { medians } : {},
   );
-  const steps = await readSessionStory(db, projectId, sessionId, window, timeline, new Set());
+  const steps = await readSessionStory(projectId, sessionId, window, timeline, new Set());
   return { sessionId, hasIssue: found !== null, steps };
 }
 
@@ -267,20 +269,16 @@ export async function checkFinding(
     ? [
         ...issue.issueSessionIds,
         ...(issue.toolIds.length
-          ? await listToolSessions(db, projectId, issue.toolIds, window, limit)
-          : await listRecentSessions(db, projectId, window, limit)),
+          ? await listToolSessions(projectId, issue.toolIds, window, limit)
+          : await listRecentSessions(projectId, window, limit)),
       ]
-    : await listToolSessions(db, projectId, issue.toolIds, window, limit);
+    : await listToolSessions(projectId, issue.toolIds, window, limit);
   const candidates = [...new Set(listed)].filter((id) => !read.has(id)).slice(0, CHECK_READS_MAX);
-  const withIssue: CheckSession[] = [];
-  const without: CheckSession[] = [];
-  for (const sessionId of candidates) {
-    if (withIssue.length >= CHECK_PER_SIDE && without.length >= CHECK_PER_SIDE) break;
-    const session = await readCheckSession(db, projectId, sessionId, issue, window, deps.now);
-    if (!session) continue;
-    const side = session.hasIssue ? withIssue : without;
-    if (side.length < CHECK_PER_SIDE) side.push(session);
-  }
+  const { withIssue, without } = await pickCheckSessions(
+    candidates,
+    (sessionId) => readCheckSession(db, projectId, sessionId, issue, window, deps.now),
+    { perSide: CHECK_PER_SIDE, concurrency: CHECK_READ_CONCURRENCY },
+  );
   // Too few sessions on a side for the pass rule: asking cannot pass, so nothing is spent. Empty
   // counts store it as checked, a Hypothesis with no counts to show, until a new finding.
   if (withIssue.length < CHECK_MIN_ANSWERED || without.length < CHECK_MIN_ANSWERED) {

@@ -1,11 +1,14 @@
-# Ratel Platform, open-source edition, with its Postgres. See the Quick Start in README.md.
+# Ratel Platform, open-source edition, with its Postgres and ClickHouse. See the Quick Start in README.md.
 #   docker compose up -d --wait                    the app at http://localhost:3000
 #   docker compose --profile demo run --rm demo    optional demo data
-#   docker compose up db                           Postgres only, for `pnpm --filter @ratel/platform dev`
+#   docker compose up -d db clickhouse             the stores only, for `pnpm --filter @ratel/platform dev`
+#                                                  (CLICKHOUSE_URL=http://localhost:8123 in web/.env)
 # web, worker and demo run the published images ratelai/ratel and ratelai/ratel-demo at
 # RATEL_VERSION. To build them from this checkout, add docker-compose.build.yml.
 # Works with no `.env`, on public defaults. `.env.example` lists what to set on a server.
-# Both ports stay on 127.0.0.1: put your own proxy with TLS in front. The console has its own
+# ClickHouse is required: it stores the trace data (ADR-0025). `web` migrates it at boot, as it
+# migrates Postgres; `worker` never does.
+# The ports stay on 127.0.0.1: put your own proxy with TLS in front. The console has its own
 # sign-in (README, "Sign in"): RATEL_ADMIN_EMAIL and RATEL_ADMIN_PASSWORD in `.env` make the
 # first admin, or the first start prints a one-time /setup link to the log.
 # `web` serves and only queues jobs (APP_ROLE=api); `worker` runs them, from the same image
@@ -14,21 +17,25 @@ name: ratel
 
 # What web and worker share: one image, one `.env`, one database.
 x-platform: &platform
-  image: ratelai/ratel:${RATEL_VERSION:-0.14.0} # x-release-please-version
+  image: ratelai/ratel:${RATEL_VERSION:-0.22.0} # x-release-please-version
   # Back after a reboot or a daemon restart; `docker compose stop` keeps it down.
   restart: unless-stopped
   env_file:
     - path: .env
       required: false
 
-# RQL queries log in as the user of DATABASE_URL here. For a login of their own, create it in the
-# database and set RQL_DATABASE_URL in .env (web/src/lib/synthesis/rql/README.md, "The login of RQL").
 x-platform-env: &platform-env
   DATABASE_URL: postgres://ratel:${POSTGRES_PASSWORD:-ratel}@db:5432/ratel
   DATABASE_SSL: disable
   # The image runs as production, which refuses the public default secrets. With no `.env` this
   # is a laptop: start on them, with a banner. `.env.example` (and the installer) set 0.
   RATEL_INSECURE_DEFAULTS: ${RATEL_INSECURE_DEFAULTS:-1}
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: ratel
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-ratel}
+  CLICKHOUSE_DATABASE: ratel
+  # The user of RQL on ClickHouse: `web` creates it at boot with this password.
+  CLICKHOUSE_RQL_PASSWORD: ${CLICKHOUSE_RQL_PASSWORD:-ratel_rql}
 
 services:
   db:
@@ -46,10 +53,30 @@ services:
       timeout: 3s
       retries: 15
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-25.8-alpine}
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: ratel
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-ratel}
+      CLICKHOUSE_DB: ratel
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    ports: ["127.0.0.1:${RATEL_CLICKHOUSE_PORT:-8123}:8123"]
+    volumes: ["chdata:/var/lib/clickhouse"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
   web:
     <<: *platform
     depends_on:
       db:
+        condition: service_healthy
+      clickhouse:
         condition: service_healthy
     environment:
       <<: *platform-env
@@ -73,7 +100,7 @@ services:
 
   demo:
     profiles: [demo]
-    image: ratelai/ratel-demo:${RATEL_VERSION:-0.14.0} # x-release-please-version
+    image: ratelai/ratel-demo:${RATEL_VERSION:-0.22.0} # x-release-please-version
     # Shares the database's network, so `localhost` is exactly this Postgres and the seeds' guard
     # against any other database stays as it is.
     network_mode: service:db
@@ -84,6 +111,10 @@ services:
     environment:
       DATABASE_URL: postgres://ratel:${POSTGRES_PASSWORD:-ratel}@localhost:5432/ratel
       DATABASE_SSL: disable
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: ratel
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-ratel}
+      CLICKHOUSE_DATABASE: ratel
       RATEL_ORG_NAME: ${RATEL_ORG_NAME:-}
       TRACE_SIGNALS_HASH_SALT: ${TRACE_SIGNALS_HASH_SALT:-}
       TRACE_TURNS_IDLE_CLOSE_MS: "1000"
@@ -95,3 +126,4 @@ services:
 
 volumes:
   pgdata:
+  chdata:

@@ -1,10 +1,19 @@
 import type { Candidate, TreeFile } from "./candidates";
-import { holdsSecret, isIgnored, isInside, isLockFile, isSecretPath, isSource } from "./paths";
+import {
+  holdsSecret,
+  isIgnored,
+  isInside,
+  isLockFile,
+  isSecretPath,
+  isSource,
+  sharedFolders,
+} from "./paths";
 
 /**
  * The files the model reads for one candidate: at most {@link CONTEXT_LIMITS}. The entry point,
- * the manifest, the Dockerfile and `ratel.yaml` come first, then the project's other sources and
- * text files, shallowest first. A file that can hold a secret is never in the list.
+ * the manifest, the Dockerfile and `ratel.yaml` come first, then the files the entry point imports
+ * (where its model, prompts and tools usually are), then the project's other sources and text
+ * files nearest the entry point first. A file that can hold a secret is never in the list.
  */
 
 export type ContextFile = { path: string; content: string };
@@ -14,8 +23,15 @@ export const CONTEXT_LIMITS = { files: 40, bytes: 200 * 1024 } as const;
 /** Text files beside the sources that often hold prompts or tool definitions. */
 const TEXT_FILE = /\.(md|txt|ya?ml|json|toml|j2|jinja2?|prompt|mustache|hbs)$/i;
 
-/** The paths to read for a candidate, in the order they are worth reading. */
-export function contextPaths(candidate: Candidate, files: readonly TreeFile[]): string[] {
+/**
+ * The paths to read for a candidate, in the order they are worth reading. `imports` are the
+ * repository files the entry point imports, nearest first (`imports.ts`).
+ */
+export function contextPaths(
+  candidate: Candidate,
+  files: readonly TreeFile[],
+  imports: readonly string[] = [],
+): string[] {
   const first = [
     candidate.entryPoint,
     candidate.manifestPath,
@@ -32,8 +48,13 @@ export function contextPaths(candidate: Candidate, files: readonly TreeFile[]): 
         (isSource(file.path, candidate.language) || TEXT_FILE.test(file.path)),
     )
     .map((file) => file.path)
-    .sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
-  return [...new Set([...first, ...rest])]
+    .sort(
+      (a, b) =>
+        sharedFolders(b, candidate.entryPoint) - sharedFolders(a, candidate.entryPoint) ||
+        a.split("/").length - b.split("/").length ||
+        a.localeCompare(b),
+    );
+  return [...new Set([...first, ...imports, ...rest])]
     .filter((path) => !isSecretPath(path))
     .slice(0, CONTEXT_LIMITS.files);
 }

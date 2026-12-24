@@ -3,7 +3,6 @@
 import { StatusDot, type Tone } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
-import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { FilterBar, FilterChip } from "@ratel/design-system/filter-bar";
 import { Panel, usePeek } from "@ratel/design-system/panel";
@@ -27,23 +26,18 @@ import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { EvalBadgeValue } from "@/components/console/eval-gate/EvalBadge";
 import { EvalGateSection } from "@/components/console/eval-gate/EvalGateSection";
+import type { FixStageView } from "@/lib/agents/fix-requests/view";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import { changeOf } from "@/lib/views/eval-gate/change";
 import { nothingToSimulate } from "@/lib/views/eval-gate/method";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { evalHref } from "@/lib/views/eval-gate/view";
+import { publishTargetOf } from "@/lib/views/fix-requests/handoff";
 import { type Acted, withActed } from "@/lib/views/fixes/acted";
 import type { FixRef } from "@/lib/views/fixes/archive";
-import {
-  FIX_GROUP_LINES,
-  FIX_GROUP_TITLES,
-  FIX_GROUPS,
-  type FixGroup,
-  groupAnchor,
-  PROVEN_TOOLS_LINE,
-} from "@/lib/views/fixes/groups";
+import { handoffOf } from "@/lib/views/fixes/copy";
+import { FIX_GROUP_TITLES, type FixGroup } from "@/lib/views/fixes/groups";
 import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
-import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
 import {
   parseReleaseFilter,
   pickRelease,
@@ -52,6 +46,14 @@ import {
   type ReleaseSide,
   releaseOptions,
 } from "@/lib/views/fixes/release";
+import {
+  filterOptions,
+  isTested,
+  problemFigure,
+  splitByTest,
+  type TestMeasures,
+  testMeasures,
+} from "@/lib/views/fixes/review";
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
 import { type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import { type FixShipped, shippedFor, shippedLabel } from "@/lib/views/fixes/shipped";
@@ -60,9 +62,12 @@ import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { settle } from "@/lib/views/quality/suggestions";
 import { CopyChangeButton } from "./CopyChangeButton";
 import { AffectsPins } from "./FixAffects";
-import { EffectValue, EvidenceValue, FixTitleCell } from "./FixCells";
+import { EvidenceBar, FixTitle, FixTitleCell, MeasuredEffectValue, ProblemValue } from "./FixCells";
 import { FixDetail } from "./FixDetail";
-import { FIX_GROUP_ICONS } from "./kind-icons";
+import { FixRequestBlock, FixStageChip, MissingFixNotice } from "./FixRequestBlock";
+import type { FixReview } from "./FixReview";
+import { FixTestBlock } from "./FixTestBlock";
+import { FIX_KIND_ICONS } from "./kind-icons";
 import { MarkShippedButton } from "./MarkShippedButton";
 import { useFixFilters } from "./url";
 
@@ -76,6 +81,12 @@ const RELEASE_SIDES: { value: ReleaseSide; label: string }[] = [
 
 const ALL = "all";
 
+/**
+ * Proven fixes (`sessionIssues`): a row has no copy button, since the instructions for a coding
+ * agent are in the fix's Panel. Each table says where they are.
+ */
+const PROVEN_LINE = "Open a fix for the instructions for your coding agent.";
+
 /** An applied fix's verdict as status: working is green, still happening a warning, the rest neutral. */
 const VERDICT_TONE: Readonly<Record<FixVerdict, Exclude<Tone, "accent">>> = {
   working: "success",
@@ -88,6 +99,7 @@ const VERDICT_TONE: Readonly<Record<FixVerdict, Exclude<Tone, "accent">>> = {
 /** What a row's one action says, per table: the same on every row of it. */
 const ROW_ACTION: Readonly<Record<FixGroup, string>> = {
   descriptions: "Update description",
+  prompts: "Review the change",
   tools: "Copy prompt",
   skills: "Copy prompt",
   ranking: "Copy prompt",
@@ -110,6 +122,8 @@ export function FixesList({
   taskSimulations = false,
   archive = false,
   releases = [],
+  requests = null,
+  review = null,
 }: {
   model: FixesModel;
   now: string;
@@ -122,6 +136,10 @@ export function FixesList({
   archive?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
+  /** Each fix's stage and requests (`fixRequests`, RTL-2302); null when the switch is off. */
+  requests?: Readonly<Record<string, FixStageView>> | null;
+  /** The panel's example-first view (`fixRequests`, RTL-2306); null when the switch is off. */
+  review?: FixReview | null;
 }) {
   const router = useRouter();
   const peek = usePeek();
@@ -136,19 +154,25 @@ export function FixesList({
   const lists = useMemo(() => withActed(model, acted, new Date().toISOString()), [model, acted]);
   const open = filterFixes(lists.open, filters, releases);
   const applied = filterFixes(lists.applied, filters, releases);
-  const sections = FIX_GROUPS.map((group) => ({
-    group,
-    fixes: open.filter((fix) => fix.group === group),
-  })).filter(
-    (section) =>
-      section.fixes.length > 0 || (section.group === "descriptions" && applied.length > 0),
+  // A finished sandbox test or eval of a fix measured it too (RTL-2304).
+  const measures = useMemo(
+    () =>
+      testMeasures({
+        tests: Object.fromEntries(
+          Object.entries(requests ?? {}).map(([id, view]) => [id, view.test]),
+        ),
+        evals: evalBadges ?? {},
+      }),
+    [requests, evalBadges],
   );
+  // What a test on past runs measured comes first: it is the quickest to say yes to.
+  const { tested, untested } = splitByTest(open, measures);
   // Session issues' fixes marked applied, each measured; one just reopened leaves until the list is read again.
   const measured = filterFixes(
     (model.measured ?? []).filter((fix) => !acted.has(fix.id)),
     filters,
   );
-  const ordered = [...sections.flatMap((section) => section.fixes), ...measured];
+  const ordered = [...tested, ...untested, ...measured];
   const current = findFix([...lists.open, ...lists.applied, ...measured], peek.id);
   const showing =
     current ?? findFix([...model.open, ...model.applied, ...(model.measured ?? [])], lastId);
@@ -324,33 +348,22 @@ export function FixesList({
     return fix.source === "craft" ? () => dismiss(fix) : null;
   };
 
-  /**
-   * The row's action, and beside it the archive box where the fix can be archived. Proven fixes
-   * (`sessionIssues`): the box shows only while the row is hovered, focused or open.
-   */
+  /** The row's action, and beside it the archive box where the fix can be archived. */
   const rowActions = (fix: Fix) => {
     const onArchive = archiveOf(fix);
     return (
       <span className="flex items-center justify-end gap-1">
         {rowAction(fix)}
         {onArchive ? (
-          <span
-            className={cn(
-              model.provenOnly &&
-                "opacity-0 transition-opacity duration-120 group-hover/fix-row:opacity-100 group-focus-within/fix-row:opacity-100 group-data-selected/fix-row:opacity-100",
-            )}
-            data-fix-row-archive-hover={model.provenOnly ? "" : undefined}
-          >
-            <ArchiveButton
-              data-fix-row-archive=""
-              disabled={busy.has(fix.id)}
-              onClick={(event) => {
-                // The row opens the fix's Panel: archiving from the row does not open it too.
-                event.stopPropagation();
-                onArchive();
-              }}
-            />
-          </span>
+          <ArchiveButton
+            data-fix-row-archive=""
+            disabled={busy.has(fix.id)}
+            onClick={(event) => {
+              // The row opens the fix's Panel: archiving from the row does not open it too.
+              event.stopPropagation();
+              onArchive();
+            }}
+          />
         ) : null}
       </span>
     );
@@ -517,79 +530,69 @@ export function FixesList({
   };
 
   const onFilter = (param: keyof FixFilters, value: string) => setFilters({ [param]: value });
-  const pins = (fix: Fix) => (
+  /** The pins under a row's title; `title` is the text the row shows, so a tool it names is not pinned again. */
+  const pins = (fix: Fix, title: string = fix.title) => (
     <AffectsPins
       subject={fix.subject}
+      title={title}
       hrefFor={(param, value) => hrefWith({ [param]: value })}
       onFilter={onFilter}
     />
   );
-  // The title is short and the pins carry the names, so from xl the pins get the room. Narrower
-  // (the rail takes 240 px from md) the pins sit under the title, so equal titles stay apart.
-  const evidenceColumn: Column<Fix> = {
-    id: "evidence",
-    header: "Evidence",
-    hiddenBelow: "lg",
-    className: "min-w-24",
-    cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
-  };
-  // Proven fixes (`sessionIssues`): the evidence first, no Affects column and no pins under the
-  // title (the Panel names what a fix touches), and the action column only as wide as it needs.
   const proven = model.provenOnly === true;
-  const columns: readonly Column<Fix>[] = [
-    ...(proven ? [{ ...evidenceColumn, className: "w-px whitespace-nowrap" }] : []),
+  // The eval column shows only when a listed fix has a badge.
+  const anyEval = evalBadges !== null && open.some((fix) => evalBadges[fix.id] !== undefined);
+  // The Fix column takes the room left and truncates inside it. Narrower than lg the problem, and
+  // narrower than md the effect, move under the title: a phone keeps one readable column.
+  const columns = (withEffect: boolean): readonly Column<Fix>[] => [
     {
       id: "fix",
       header: "Fix",
-      // min-width beats max-width: the title keeps its room and still truncates inside it. Proven,
-      // the title takes the spare width, so the effect sits at the right beside the action.
-      className: proven ? "w-full max-w-0 xl:min-w-72" : "max-w-0 max-xl:w-full xl:min-w-72",
+      className: "w-full max-w-0",
       cell: (fix) => (
-        <span className="flex min-w-0 flex-col gap-1.5 max-xl:py-2">
-          <ShippedTitle fix={fix} shipped={shippedFor(shipped, fix)} named={proven} />
-          {proven ? null : <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>}
-          <span className="pl-6.5 sm:hidden">
-            <EffectValue effect={fix.effect} gain={fix.gain} icons={model.provenOnly} />
+        <span className="flex min-w-0 items-start gap-2.5 py-2" data-fix-group={fix.group}>
+          <KindIcon fix={fix} />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="flex min-w-0 items-center gap-3">
+              {/* Narrower than lg a title may take two lines before it is cut. */}
+              <FixTitle
+                fix={fix}
+                className="min-w-0 truncate font-medium text-fg max-lg:line-clamp-2 max-lg:whitespace-normal"
+              />
+              <ShippedMark shipped={shippedFor(shipped, fix)} />
+              {requests ? <FixStageChip view={requests[fix.id]} /> : null}
+            </span>
+            <span className="flex min-w-0">{pins(fix)}</span>
+            <NarrowReadings fix={fix} withEffect={withEffect} icons={proven} measures={measures} />
           </span>
         </span>
       ),
     },
-    ...(proven
-      ? []
-      : [
-          {
-            id: "affects",
-            header: "Affects",
-            className: "w-full max-w-0 max-xl:hidden",
-            headerClassName: "max-xl:hidden",
-            cell: (fix) => pins(fix),
-          } satisfies Column<Fix>,
-        ]),
-    // Fixed widths (min-width, which the full-width pins column cannot squeeze), so every table lines up.
     {
-      id: "effect",
-      header: "Effect",
-      hiddenBelow: "sm",
-      // Proven, the icons lean right, beside the action.
-      ...(proven ? { align: "right" as const } : {}),
-      className: proven ? "w-px whitespace-nowrap py-2" : "max-w-64 min-w-52 py-2",
-      cell: (fix) => (
-        <EffectValue
-          effect={fix.effect}
-          gain={fix.gain}
-          icons={model.provenOnly}
-          className={proven ? "flex-nowrap justify-end" : undefined}
-        />
-      ),
+      id: "problem",
+      header: "Problem",
+      hiddenBelow: "lg",
+      className: "w-80 max-w-80 min-w-64",
+      cell: (fix) => <ProblemValue fix={fix} className="pr-4" />,
     },
-    ...(proven ? [] : [evidenceColumn]),
-    ...(evalBadges
+    ...(withEffect
+      ? [
+          {
+            id: "effect",
+            header: "Measured effect",
+            hiddenBelow: "md",
+            className: "min-w-44 whitespace-nowrap",
+            cell: (fix) => <MeasuredEffectValue fix={fix} icons={proven} measures={measures} />,
+          } satisfies Column<Fix>,
+        ]
+      : []),
+    ...(evalBadges && anyEval
       ? [
           {
             id: "eval",
             header: "Eval",
             hiddenBelow: "lg",
-            className: "min-w-40",
+            className: "whitespace-nowrap",
             cell: (fix) => (
               <EvalBadgeValue badge={evalBadges[fix.id]} href={evalHref(model.projectId, fix.id)} />
             ),
@@ -597,13 +600,22 @@ export function FixesList({
         ]
       : []),
     {
-      id: "action",
-      header: <span className="sr-only">Action</span>,
-      align: "right",
-      className: proven ? "w-px whitespace-nowrap" : "min-w-46",
-      // On a phone the row opens the Panel, where the same action leads.
+      id: "evidence",
+      header: "Evidence",
       hiddenBelow: "sm",
-      cell: (fix) => rowActions(fix),
+      className: "relative w-32 min-w-32",
+      cell: (fix) => (
+        <>
+          <EvidenceBar evidence={fix.evidence} />
+          {/* The row's action waits for the pointer or the keyboard, over the quiet cell. On touch the row opens the Panel, where the same action leads. */}
+          <span
+            className="absolute inset-y-px right-1 flex items-center bg-hover pl-4 opacity-0 transition-opacity duration-120 focus-within:opacity-100 pointer-coarse:hidden [tr:hover_&]:opacity-100 [tr[data-selected]_&]:bg-selected"
+            data-fix-row-action=""
+          >
+            {rowActions(fix)}
+          </span>
+        </>
+      ),
     },
   ];
 
@@ -629,7 +641,11 @@ export function FixesList({
       cell: (fix) => (
         <span className="flex min-w-0 flex-col gap-1.5 max-xl:py-2">
           <FixTitleCell fix={rowTitle(fix, proven)} />
-          {proven ? null : <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>}
+          {proven ? null : (
+            <span className="flex min-w-0 pl-6.5 xl:hidden">
+              {pins(fix, rowTitle(fix, proven).short)}
+            </span>
+          )}
         </span>
       ),
     },
@@ -641,7 +657,7 @@ export function FixesList({
             header: "Affects",
             className: "w-full max-w-0 max-xl:hidden",
             headerClassName: "max-xl:hidden",
-            cell: (fix) => pins(fix),
+            cell: (fix) => pins(fix, rowTitle(fix, proven).short),
           } satisfies Column<Fix>,
         ]),
     // A fix with a target shows its own number before and since; the rest, how often the issue happens a week.
@@ -682,8 +698,30 @@ export function FixesList({
   const filtered = hasFilters(filters);
   const total = lists.open.length;
   const pendingRewrites = lists.open.some((fix) => fix.source === "rewrite");
+  const table = (caption: string, rows: Fix[], withEffect: boolean) => (
+    <DataTable
+      caption={caption}
+      columns={columns(withEffect)}
+      rows={rows}
+      rowKey={(fix) => fix.id}
+      selectedKey={current?.id ?? null}
+      onRowOpen={(fix) => openRow(fix.id)}
+    />
+  );
+  const showingRequest = showing && requests ? requests[showing.id] : undefined;
+  // RTL-2306: with the switch on, the panel of an open fix is example first.
+  const showingReview =
+    showing && review && showing.status === "open"
+      ? {
+          face: review.faces[showing.id] ?? null,
+          example: review.examples[showing.id] ?? null,
+          stage: showingRequest ?? null,
+        }
+      : null;
   return (
     <>
+      {/* RTL-2302: a card's "Review fix" whose fix changed or left the list. */}
+      {requests && peek.id && !current ? <MissingFixNotice /> : null}
       <Filters
         model={model}
         lists={lists}
@@ -693,8 +731,8 @@ export function FixesList({
         shown={open.length}
         total={total}
       />
-      {sections.length === 0 ? (
-        <div className="rounded-lg border border-line">
+      {open.length === 0 ? (
+        <div className="rounded-lg border border-line bg-raised">
           {filtered ? (
             <EmptyState
               icon={SearchX}
@@ -715,45 +753,35 @@ export function FixesList({
           )}
         </div>
       ) : (
-        sections.map(({ group, fixes }) => (
-          <div key={group} id={groupAnchor(group)} className="scroll-mt-6" data-fix-group={group}>
-            <GroupSection
-              group={group}
-              count={fixes.length}
-              proven={proven}
-              aside={
-                group === "descriptions" ? (
-                  <DescriptionsAside
-                    applied={applied.length}
-                    appliedHref={descriptionHref(model.projectId)}
-                    caveat={pendingRewrites && model.overridesAdopted !== true}
-                  />
-                ) : null
-              }
-            >
-              {fixes.length > 0 ? (
-                <DataTable
-                  caption={`${FIX_GROUP_TITLES[group]}, biggest effect first`}
-                  columns={columns}
-                  rows={fixes}
-                  rowKey={(fix) => fix.id}
-                  selectedKey={current?.id ?? null}
-                  onRowOpen={(fix) => openRow(fix.id)}
-                  rowClassName={proven ? () => "group/fix-row" : undefined}
-                />
-              ) : (
-                <div className="rounded-lg border border-line">
-                  <EmptyState
-                    icon={CircleCheck}
-                    title="Every description is up to date"
-                    description="The rewrites you applied are on Quality."
-                  />
-                </div>
-              )}
-            </GroupSection>
-          </div>
-        ))
+        <>
+          {tested.length > 0 ? (
+            <div id="fixes-tested" className="scroll-mt-6" data-fix-test="tested">
+              <Section
+                title={<Counted label="Tested" count={tested.length} />}
+                description={proven ? PROVEN_LINE : undefined}
+              >
+                {table("Tested fixes, biggest effect first", tested, true)}
+              </Section>
+            </div>
+          ) : null}
+          {untested.length > 0 ? (
+            <div id="fixes-untested" className="scroll-mt-6" data-fix-test="untested">
+              <Section
+                title={<Counted label="Not tested yet" count={untested.length} />}
+                description={proven ? PROVEN_LINE : undefined}
+              >
+                {/* Nothing measured them: no effect column to fill. */}
+                {table("Fixes not tested yet, biggest effect first", untested, false)}
+              </Section>
+            </div>
+          ) : null}
+        </>
       )}
+      <QueueFooter
+        applied={applied.length}
+        appliedHref={descriptionHref(model.projectId)}
+        caveat={pendingRewrites && model.overridesAdopted !== true}
+      />
       {measured.length > 0 ? (
         <div id="fixes-applied" className="scroll-mt-6" data-fix-measured={measured.length}>
           <Section
@@ -793,6 +821,37 @@ export function FixesList({
           <FixDetail
             key={showing.id}
             fix={showing}
+            review={showingReview}
+            request={
+              showingRequest ? (
+                <FixRequestBlock
+                  projectId={model.projectId}
+                  view={showingRequest}
+                  part={showingReview ? "decision" : "all"}
+                  handoff={handoffOf(showing, model.projectId)}
+                  publish={publishTargetOf(showing)}
+                />
+              ) : null
+            }
+            history={
+              showingRequest && showingReview ? (
+                <FixRequestBlock
+                  projectId={model.projectId}
+                  view={showingRequest}
+                  part="history"
+                  handoff={handoffOf(showing, model.projectId)}
+                />
+              ) : null
+            }
+            test={
+              requests && showing.detail.source === "prompt" ? (
+                <FixTestBlock
+                  projectId={model.projectId}
+                  fixId={showing.id}
+                  test={showingRequest?.test ?? null}
+                />
+              ) : null
+            }
             actions={panelActions(showing)}
             projectId={model.projectId}
             proven={model.provenOnly}
@@ -834,41 +893,62 @@ export function FixesList({
   );
 }
 
-/** A table's heading: its group's mark, what you do there, how many, and one line. */
-function GroupSection({
-  group,
-  count,
-  aside,
-  proven = false,
-  children,
-}: {
-  group: FixGroup;
-  count: number;
-  aside: ReactNode;
-  /** Proven fixes (`sessionIssues`): the tools line points to the Panel's instructions. */
-  proven?: boolean;
-  children: ReactNode;
-}) {
-  const Icon = FIX_GROUP_ICONS[group];
+/** A section's heading and how many rows are under it. */
+function Counted({ label, count }: { label: string; count: number }) {
   return (
-    <Section
-      title={
-        <span className="inline-flex items-center gap-2">
-          <Icon aria-hidden strokeWidth={1.5} className="size-4 text-fg-muted" />
-          {FIX_GROUP_TITLES[group]}
-          <span className="font-normal text-fg-subtle tabular-nums">{count}</span>
-        </span>
-      }
-      description={proven && group === "tools" ? PROVEN_TOOLS_LINE : FIX_GROUP_LINES[group]}
-      actions={aside}
-    >
-      {children}
-    </Section>
+    <>
+      {label} <span className="ml-1 font-normal text-fg-subtle tabular-nums">{count}</span>
+    </>
   );
 }
 
-/** Beside the descriptions' heading: where the applied ones are, and whether a rewrite reaches the agent yet. */
-function DescriptionsAside({
+/** The kind's mark, at the title's first line. */
+function KindIcon({ fix }: { fix: Pick<Fix, "kind"> }) {
+  const Icon = FIX_KIND_ICONS[fix.kind];
+  return <Icon aria-hidden strokeWidth={1.5} className="mt-0.5 size-4 shrink-0 text-fg-subtle" />;
+}
+
+/**
+ * Below lg the problem, and below md the measured effect, sit under the title, so a phone reads
+ * the whole row in its one column. Nothing shows for a reading the fix does not have.
+ */
+function NarrowReadings({
+  fix,
+  withEffect,
+  icons,
+  measures,
+}: {
+  fix: Fix;
+  withEffect: boolean;
+  icons: boolean;
+  measures: TestMeasures;
+}) {
+  const problem = problemFigure(fix);
+  const effect = withEffect && isTested(fix, measures);
+  if (!problem && !effect && !fix.evidence) return null;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 lg:hidden">
+      {problem ? (
+        <span className="min-w-0 truncate text-fg-subtle">
+          {problem.caption}{" "}
+          <span className="font-medium text-fg tabular-nums">{problem.display}</span>
+        </span>
+      ) : null}
+      {effect ? (
+        <span className="md:hidden">
+          <MeasuredEffectValue fix={fix} icons={icons} measures={measures} />
+        </span>
+      ) : null}
+      {/* Below sm the Evidence column is gone too. */}
+      <span className="sm:hidden">
+        <EvidenceBar evidence={fix.evidence} />
+      </span>
+    </span>
+  );
+}
+
+/** Under the tables: where the applied rewrites are, and whether a rewrite reaches the agent yet. */
+function QueueFooter({
   applied,
   appliedHref,
   caveat,
@@ -879,23 +959,27 @@ function DescriptionsAside({
 }) {
   if (applied === 0 && !caveat) return null;
   return (
-    <>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-fg-subtle">
       {caveat ? (
         // Said in full beside the rewrite in its panel.
         <span data-caveat="runtime">
-          <StatusDot tone="warning" label="May not reach your agent yet" className="text-xs" />
+          <StatusDot
+            tone="warning"
+            label="Description rewrites may not reach your agent yet"
+            className="text-xs"
+          />
         </span>
       ) : null}
       {applied > 0 ? (
         <Link
           href={appliedHref}
-          className="inline-flex items-center gap-1 rounded-md text-xs text-fg-muted tabular-nums outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+          className="ml-auto inline-flex items-center gap-1 rounded-md tabular-nums outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
         >
-          {applied} applied
+          {applied} applied {applied === 1 ? "rewrite" : "rewrites"} on Quality
           <ArrowUpRight aria-hidden className="size-3" />
         </Link>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -910,33 +994,53 @@ function subtitleOf(fix: Fix, shipped: FixShipped | null): string {
     .join(" · ");
 }
 
-/** The title, and "Shipped in v2.5.0" beside it once `mark_fix_shipped` recorded it (RC-72); unshipped, the title alone, as before. */
 /** Proven fixes (`sessionIssues`): with no pins beside it, the row's title names the tools itself. */
 function rowTitle(fix: Fix, named: boolean): Pick<Fix, "kind" | "short"> {
   return named ? { kind: fix.kind, short: fix.title } : fix;
 }
 
-function ShippedTitle({
-  fix,
-  shipped,
-  named = false,
-}: {
-  fix: Fix;
-  shipped: FixShipped | null;
-  named?: boolean;
-}) {
-  if (!shipped) return <FixTitleCell fix={rowTitle(fix, named)} />;
+/** "Shipped in v2.5.0" beside the title once `mark_fix_shipped` recorded it (RC-72). */
+function ShippedMark({ shipped }: { shipped: FixShipped | null }) {
+  if (!shipped) return null;
   return (
-    <span className="flex min-w-0 items-center gap-3">
-      <FixTitleCell fix={rowTitle(fix, named)} />
-      <span className="shrink-0" data-fix-shipped={shipped.version}>
-        <StatusDot tone="success" label={shippedLabel(shipped)} className="text-xs" />
-      </span>
+    <span className="min-w-0 shrink-[2] truncate" data-fix-shipped={shipped.version}>
+      <StatusDot tone="success" label={shippedLabel(shipped)} className="text-xs" />
     </span>
   );
 }
 
-/** Kind, task and release as menus, tool and intent as chips, and how many are listed. */
+/** The brand's 5 by 5 pixel diamond: a person decides (DESIGN.md, Brand). */
+const DECIDE_PIXELS = ["..#..", ".###.", "#####", ".###.", "..#.."];
+
+/** The pixel mark beside the count, in the accent: 10 px, so each pixel is a whole one. */
+function DecideMark() {
+  return (
+    <svg
+      aria-hidden="true"
+      width={10}
+      height={10}
+      viewBox="0 0 5 5"
+      fill="currentColor"
+      shapeRendering="crispEdges"
+      className="shrink-0 text-accent-glyph"
+      data-fix-mark=""
+    >
+      {DECIDE_PIXELS.flatMap((row, y) =>
+        [...row].map((cell, x) =>
+          cell === "#" ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" /> : null,
+        ),
+      )}
+    </svg>
+  );
+}
+
+/** Each filter menu, as wide as what it says. */
+const FILTER_SELECT = "w-auto min-w-0 max-w-52";
+
+/**
+ * The queue's head: how many fixes wait, as the page's one big figure, then kind, task, tool and
+ * release as compact menus, and an intent as a chip.
+ */
 function Filters({
   model,
   lists,
@@ -954,53 +1058,56 @@ function Filters({
   shown: number;
   total: number;
 }) {
-  const everything = [...lists.open, ...lists.applied, ...model.open, ...model.applied];
-  const kinds = FIX_KINDS.filter(
-    (kind) => kind === filters.kind || everything.some((fix) => fix.kind === kind),
+  const options = filterOptions(
+    [...lists.open, ...lists.applied, ...model.open, ...model.applied],
+    filters,
   );
-  const tasks = new Map<string, string>();
-  const tools = new Map<string, string>();
-  const intents = new Map<string, string>();
-  for (const fix of everything) {
-    for (const task of fix.subject.tasks) tasks.set(task.id, task.label);
-    for (const tool of fix.subject.tools) tools.set(tool.id, tool.label);
-    for (const topic of fix.subject.topics) intents.set(topic.id, topic.label);
-  }
-  if (filters.task && !tasks.has(filters.task)) tasks.set(filters.task, filters.task);
-  const taskOptions = [...tasks].sort((a, b) => a[1].localeCompare(b[1]));
+  const menus = [
+    { param: "kind", label: "Kind of fix", all: "All kinds", options: options.kinds },
+    { param: "task", label: "Task", all: "All tasks", options: options.tasks },
+    { param: "tool", label: "Tool", all: "All tools", options: options.tools },
+  ] as const;
   const releaseChoices = releaseOptions(releases);
   // A release the project does not have filters nothing, so the list reads "All releases".
   const picked = parseReleaseFilter(filters.release);
   const release =
     picked && releaseChoices.some((option) => option.value === picked.release) ? picked : null;
+  const noun = total === 1 ? "fix" : "fixes";
   return (
     <FilterBar
+      className="gap-x-3 gap-y-3 max-sm:[&>div]:ml-0"
       search={
-        <Select
-          aria-label="Kind of fix"
-          options={[
-            { value: ALL, label: "All kinds" },
-            ...kinds.map((kind: FixKind) => ({ value: kind, label: FIX_KIND_LABELS[kind] })),
-          ]}
-          value={filters.kind ?? ALL}
-          onValueChange={(value) => setFilters({ kind: value === ALL ? null : value })}
-          className="w-52"
-        />
+        <p className="inline-flex items-center gap-2.5 text-ui text-fg-muted" data-fix-count="">
+          <DecideMark />
+          <span className="flex items-baseline gap-2">
+            <span className="numeral text-fg">{hasFilters(filters) ? shown : total}</span>
+            <span className="tabular-nums">
+              {hasFilters(filters) ? `of ${total} ${noun} to review` : `${noun} to review`}
+            </span>
+          </span>
+        </p>
       }
-      chips={
-        <>
-          {taskOptions.length > 0 ? (
-            <Select
-              aria-label="Task"
-              options={[
-                { value: ALL, label: "All tasks" },
-                ...taskOptions.map(([id, label]) => ({ value: id, label })),
-              ]}
-              value={filters.task ?? ALL}
-              onValueChange={(value) => setFilters({ task: value === ALL ? null : value })}
-              className="w-52"
+      end={
+        <span className="flex flex-wrap items-center justify-end gap-2">
+          {filters.topic ? (
+            <FilterChip
+              field="Intent"
+              value={options.intents.get(filters.topic) ?? filters.topic}
+              onRemove={() => setFilters({ topic: null })}
             />
           ) : null}
+          {menus.map(({ param, label, all, options: choices }) =>
+            choices.length > 0 ? (
+              <Select
+                key={param}
+                aria-label={label}
+                options={[{ value: ALL, label: all }, ...choices]}
+                value={filters[param] ?? ALL}
+                onValueChange={(value) => setFilters({ [param]: value === ALL ? null : value })}
+                className={FILTER_SELECT}
+              />
+            ) : null,
+          )}
           {releaseChoices.length > 0 ? (
             <Select
               aria-label="Release"
@@ -1009,7 +1116,7 @@ function Filters({
               onValueChange={(value) =>
                 setFilters({ release: pickRelease(filters.release, value === ALL ? null : value) })
               }
-              className="w-44"
+              className={FILTER_SELECT}
             />
           ) : null}
           {release ? (
@@ -1022,29 +1129,6 @@ function Filters({
               }
             />
           ) : null}
-          {filters.tool ? (
-            <FilterChip
-              field="Tool"
-              value={
-                <span className="font-mono text-xs">{tools.get(filters.tool) ?? filters.tool}</span>
-              }
-              onRemove={() => setFilters({ tool: null })}
-            />
-          ) : null}
-          {filters.topic ? (
-            <FilterChip
-              field="Intent"
-              value={intents.get(filters.topic) ?? filters.topic}
-              onRemove={() => setFilters({ topic: null })}
-            />
-          ) : null}
-        </>
-      }
-      end={
-        <span className="text-xs text-fg-subtle tabular-nums">
-          {hasFilters(filters)
-            ? `${shown} of ${total} open ${total === 1 ? "fix" : "fixes"}`
-            : `${total} open ${total === 1 ? "fix" : "fixes"}`}
         </span>
       }
     />

@@ -1,9 +1,6 @@
 /**
- * One color per task, the same on every page: the three busiest tasks wear chart-1 (blue),
- * chart-5 (magenta) and chart-4 (yellow), in that order; every other task is neutral. That
- * three-color subset passed an all-pairs color-blind check against the canvas (DESIGN.md, Data
- * visualization), so any two of them can sit side by side. Never a fourth hue: a fourth task is
- * gray.
+ * The three busiest tasks use pine (chart-1), ochre (chart-5) and plum (chart-4).
+ * All other tasks use gray. Each task keeps its color across pages.
  *
  * Text never wears these (DESIGN.md: text wears text tokens); a colored mark next to the task's
  * name carries the identity.

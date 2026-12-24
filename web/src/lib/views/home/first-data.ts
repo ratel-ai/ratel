@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   getTracesIngestDiagnostics,
@@ -39,16 +39,13 @@ export function spansWithoutModelCalls(data: FirstData): boolean {
   return data.hasSpans && !data.hasModelCalls;
 }
 
-/** One index lookup: any model call the project's spans gave. */
-export async function hasModelCall(
-  projectId: string,
-  db: Pick<ReturnType<typeof getDb>, "select"> = getDb(),
-): Promise<boolean> {
-  const rows = await db
-    .select({ id: traceEvents.id })
-    .from(traceEvents)
-    .where(and(eq(traceEvents.projectId, projectId), eq(traceEvents.type, OTLP_MODEL_CALL)))
-    .limit(1);
+/** One lookup on ClickHouse: any model call the project's spans gave. */
+export async function hasModelCall(projectId: string): Promise<boolean> {
+  const rows = await chRows<{ one: number }>(
+    await telemetryReadClient(),
+    ch`SELECT 1 AS one FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL} LIMIT 1`,
+  );
   return rows.length > 0;
 }
 
@@ -56,8 +53,8 @@ export async function readFirstData(projectId: string): Promise<FirstData> {
   const db = getDb();
   const [diagnostics, sdkLatestAt, modelCalls] = await Promise.all([
     getTracesIngestDiagnostics(projectId, db),
-    latestSdkEventAt(projectId, db),
-    hasModelCall(projectId, db),
+    latestSdkEventAt(projectId),
+    hasModelCall(projectId),
   ]);
   return firstDataFrom({ diagnostics, sdkLatestAt, hasModelCalls: modelCalls });
 }

@@ -1,11 +1,21 @@
-import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
+import type { ClickHouseClient } from "@clickhouse/client";
+import { and, asc, eq, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
+import { chTime } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { CLOSED_SINCE_SLACK_MS } from "@/lib/readings/trace-signals/sweep";
 import { settledBefore } from "@/lib/synthesis/traces/summary-refresh";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import { runCheck } from "./check";
+import {
+  lastSweepPositionsCh,
+  type SweepCursor,
+  sweepSliceCh,
+  tracesOfTasksCh,
+} from "./clickhouse-reads";
 import { JUDGE_BATCH_SIZE, type JudgeDeps, judgeTraces, resolveJudgeEngine } from "./judge";
 import { openRunTraces, scorePresetTraces } from "./preset";
 import { inSample } from "./sample";
@@ -17,7 +27,7 @@ import {
   scoredTraceIds,
   scorersOf,
 } from "./store";
-import { loadScorerTraces, rowsOf, targetCondition } from "./traces";
+import { loadScorerTraces, rowsOf } from "./traces";
 import type { ScoreOutcome, Scorer, ScorerTrace } from "./types";
 
 type Db = ReturnType<typeof getDb>;
@@ -105,7 +115,7 @@ const logger = getLogger("scorers/sweep");
 
 /**
  * Score the settled traces each enabled scorer has not read yet. Each scorer has its own
- * `(updated_at, trace_id)` cursor over `otel_trace_summaries`, so a new scorer starts at its
+ * `(updated_at, trace_id)` cursor over the trace summaries (ClickHouse's `traces`), so a new scorer starts at its
  * creation. A check's results commit with the cursor. A judge's cursor commits before its calls, so
  * no transaction is open during one, and no two ticks pay for the same trace; a crash in between
  * loses at most one batch of results. A batch whose every call fails puts the cursor back and is
@@ -134,12 +144,40 @@ export async function sweepScorers(
     lockContended: false,
   };
 
-  const judge = { ...options.judge };
-  if (judge.engine === undefined) judge.engine = resolveJudgeEngine();
-  let pending = (await activeScorers(db, new Date(startedAt))).filter(
-    (scorer) => scorer.kind !== "judge" || judge.engine !== null,
-  );
+  // Each project's judge asks its organization's decision vendor (ADR-0034): read once per sweep.
+  const judges = new Map<string, JudgeDeps>();
+  const judgeOf = async (projectId: string): Promise<JudgeDeps> => {
+    const known = judges.get(projectId);
+    if (known) return known;
+    const given = options.judge ?? {};
+    const judge =
+      given.engine === undefined
+        ? {
+            ...given,
+            engine: resolveJudgeEngine((await providersForProject(projectId)).decisions),
+          }
+        : given;
+    judges.set(projectId, judge);
+    return judge;
+  };
+  const active = await activeScorers(db, new Date(startedAt));
+  let pending: Scorer[] = [];
+  for (const scorer of active) {
+    try {
+      if (scorer.kind !== "judge" || (await judgeOf(scorer.projectId)).engine !== null) {
+        pending.push(scorer);
+      }
+    } catch (err) {
+      // The routing port failed for this project: the next tick tries it again, the others go on.
+      result.failedScorers += 1;
+      logger.error(
+        { err, project_id: scorer.projectId, scorer_id: scorer.id },
+        "scorer judge routing failed",
+      );
+    }
+  }
   result.scorers = pending.length;
+  pending = await withTracesToRead(pending, settleMs, db);
   while (pending.length > 0) {
     const behind: Scorer[] = [];
     for (const scorer of pending) {
@@ -150,7 +188,14 @@ export async function sweepScorers(
         result.tracesScanned += batch.scanned;
         result.scoresWritten += batch.written;
         result.skipped += batch.skipped;
-        const answered = await judgeBatch(scorer, batch, judge, result, db, now);
+        const answered = await judgeBatch(
+          scorer,
+          batch,
+          await judgeOf(scorer.projectId),
+          result,
+          db,
+          now,
+        );
         if (batch.more && answered) behind.push(scorer);
       } catch (err) {
         // The next tick tries this scorer again from its cursor; the others go on now.
@@ -164,6 +209,45 @@ export async function sweepScorers(
     pending = behind;
   }
   return { ...result, caughtUp: true };
+}
+
+/**
+ * The scorers with a trace after their cursor that they can take now, in the same order. A slice of
+ * ClickHouse costs some 10 ms whether it is empty or not, so thousands of scorers with nothing to
+ * read would spend the whole budget of each tick, and the scorers after them would never get a turn.
+ */
+async function withTracesToRead(scorers: Scorer[], settleMs: number, db: Db): Promise<Scorer[]> {
+  if (scorers.length === 0) return scorers;
+  const ids = sql`(${sql.join(
+    [...new Set(scorers.map(({ projectId }) => projectId))].map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )})`;
+  const projects = rowsOf<{ projectId: string; placed: string | null; settled: string }>(
+    await db.execute(sql`
+      select p.id as "projectId", ${chTime(placedBefore(sql`p.id`))} as placed,
+        ${chTime(settledBefore(settleMs))} as settled
+      from projects p where p.id in ${ids}`),
+  );
+  const cursors = new Map(
+    rowsOf<{ id: string; at: string; traceId: string }>(
+      await db.execute(sql`
+        select c.id, to_char(c.cursor_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as at,
+          c.cursor_trace_id as "traceId"
+        from trace_scorers c where c.enabled and c.project_id in ${ids}`),
+    ).map((row) => [row.id, row]),
+  );
+  const last = await lastSweepPositionsCh(
+    await telemetryReadClient(),
+    projects,
+    projects[0]?.settled ?? "1970-01-01 00:00:00",
+  );
+  return scorers.filter((scorer) => {
+    const cursor = cursors.get(scorer.id);
+    const position = last.get(scorer.projectId)?.[scorer.tasks ? "placed" : "settled"];
+    if (!cursor || !position) return false;
+    const [at, traceId] = position;
+    return at > cursor.at || (at === cursor.at && traceId > cursor.traceId);
+  });
 }
 
 /** One transaction: claim the lock, read a slice of summaries, score, advance the cursor. */
@@ -180,29 +264,7 @@ async function sweepOneBatch(
   );
   if (lock?.locked !== true) return null;
 
-  const slice = rowsOf<{
-    trace_id: string;
-    updated_at: string;
-    matches: boolean;
-    cursor_at: string;
-    cursor_trace_id: string;
-    judge_attempts: number;
-    recent: boolean;
-  }>(
-    await tx.execute(sql`
-      select s.trace_id, s.updated_at::text as updated_at,
-        s.updated_at > now() - ${sql.raw(String(OPEN_RUN_HOLD_MS))} * interval '1 millisecond' as recent,
-        c.cursor_at::text as cursor_at, c.cursor_trace_id, c.judge_attempts,
-        (s.spans_max_received_at >= c.created_at and ${targetCondition(scorer.projectId, scorer)}) as matches
-      from otel_trace_summaries s
-      join trace_scorers c on c.id = ${scorer.id} and c.enabled
-      where s.project_id = ${scorer.projectId}
-        and (s.updated_at, s.trace_id) > (c.cursor_at, c.cursor_trace_id)
-        and s.updated_at < ${settledBefore(settleMs)}
-        ${scorer.tasks ? sql`and s.updated_at < ${placedBefore(scorer.projectId)}` : sql``}
-      order by s.updated_at, s.trace_id
-      limit ${batchSize}`),
-  );
+  const slice = await sliceOf(await telemetryReadClient(), tx, scorer, batchSize, settleMs);
   const sampled = slice.filter(
     (row) => row.matches && inSample(scorer.id, row.trace_id, scorer.sampleRate),
   );
@@ -253,6 +315,65 @@ async function sweepOneBatch(
   return { ...batch, written, skipped: traces.length - scores.length, toJudge: [] };
 }
 
+type SliceRow = {
+  trace_id: string;
+  updated_at: string;
+  matches: boolean;
+  cursor_at: string;
+  cursor_trace_id: string;
+  judge_attempts: number;
+  recent: boolean;
+};
+
+/**
+ * The slice (ADR-0025): the scorer's cursor, the clock and the bounds are read in Postgres (in the
+ * sweep's transaction), the traces in ClickHouse, then the scorer's tasks from ClickHouse's
+ * `trace_tasks` for the traces of the slice only (RTL-2285).
+ */
+async function sliceOf(
+  client: ClickHouseClient,
+  tx: ScorerDb,
+  scorer: Scorer,
+  batchSize: number,
+  settleMs: number,
+): Promise<SliceRow[]> {
+  const [cursor] = rowsOf<
+    SweepCursor & { cursorAtText: string; judgeAttempts: number; placed: string | null }
+  >(
+    await tx.execute(sql`
+      select ${chTime(sql`c.cursor_at`)} as "cursorAt", c.cursor_at::text as "cursorAtText",
+        c.cursor_trace_id as "cursorTraceId", c.judge_attempts as "judgeAttempts",
+        ${chTime(sql`c.created_at`)} as "createdAt", ${chTime(sql`now()`)} as "now",
+        ${chTime(settledBefore(settleMs))} as "settled",
+        ${scorer.tasks ? chTime(placedBefore(scorer.projectId)) : sql`null`} as "placed"
+      from trace_scorers c
+      where c.id = ${scorer.id} and c.enabled`),
+  );
+  if (!cursor) return [];
+  const rows = await sweepSliceCh(
+    client,
+    scorer.projectId,
+    scorer.filter,
+    { ...cursor, placed: scorer.tasks ? cursor.placed : undefined },
+    OPEN_RUN_HOLD_MS,
+    batchSize,
+  );
+  let inTasks: Set<string> | null = null;
+  if (scorer.tasks) {
+    const candidates = rows.filter((row) => row.matches).map((row) => row.trace_id);
+    inTasks = await tracesOfTasksCh(client, scorer.projectId, scorer.tasks, candidates);
+  }
+  return rows.map((row) => ({
+    trace_id: row.trace_id,
+    updated_at: row.updated_at,
+    recent: row.recent,
+    matches: row.matches && (inTasks === null || inTasks.has(row.trace_id)),
+    cursor_at: cursor.cursorAtText,
+    cursor_trace_id: cursor.cursorTraceId,
+    judge_attempts: cursor.judgeAttempts,
+  }));
+}
+
 /**
  * The first sampled trace whose run of the scorer's tasks is still open, while it is recent: the
  * cursor waits before it. An older one is passed, and the log says so (`run_still_open`).
@@ -286,7 +407,7 @@ async function heldAt<Row extends { trace_id: string; recent: boolean }>(
  * Up to when a trace's turn has its task, if it belongs to one: a signal run writes the task of
  * each turn that closed before it (`trace_turns.workflow_id`). Null, so nothing, before the first.
  */
-function placedBefore(projectId: string) {
+function placedBefore(projectId: string | SQL) {
   return sql`(
     select max(least(r.window_end, r.ledger_through)) - ${sql.raw(String(CLOSED_SINCE_SLACK_MS))} * interval '1 millisecond'
     from trace_signal_runs r

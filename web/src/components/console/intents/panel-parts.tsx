@@ -68,7 +68,7 @@ export function IntentButton({ name, onOpen }: { name: string; onOpen: () => voi
     >
       <IntentPin
         name={name}
-        className="transition-colors duration-120 group-hover:border-line-strong group-hover:text-fg"
+        className="underline decoration-line-strong underline-offset-4 transition-colors duration-120 group-hover:decoration-fg-muted"
       />
     </button>
   );

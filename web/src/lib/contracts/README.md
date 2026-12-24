@@ -39,15 +39,19 @@ open-source session and the database gate (`platform/db/request.ts`) wait on it,
 Components nothing they answer is prerendered into the build. Outside Next (a unit test, a script)
 it resolves at once; every other refusal Next raises still throws.
 
+`agent-setup-prompt.ts` is the prompt a person copies into their coding agent to set Ratel up from
+nothing (`agentSetupPrompt`): `ratel connect`, the MCP server added with the client's own command
+(a restart when the client does not load it at once), then `onboarding_status`. The Cloud edition
+shows it on its signed-out landing.
+
 `release-version.ts` reads the release a `service.version` names (`versionOf`,
 `releaseVersionOf`): `0.6.2+mac.3.12.0` is `3.12.0`. The trace filters show it on a chip, and
 `views/repositories/links/release-tags.ts` matches it to a repository tag.
 
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
-`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
-`onboardingFlow`, `agentConnect`, `rqlClickhouse`,
-`rqlClickhouseShadow`, `agentsClickhouse`, `agentsClickhouseShadow`, `sessionIssues`, `sessionIssueModel`) and the
+`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`,
+`agentConnect`, `sessionIssues`, `sessionIssueModel`, `fixRequests`, `alertInvestigation`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -203,6 +207,22 @@ person who made a workspace for its name, prefilled from the edition's `proposal
 project renames it through `rename` (the edition's settings rules). The open-source edition has none:
 its organization is named by `RATEL_ORG_NAME`, and the step never asks.
 
+`providerRouting` (`provider-routing.ts`) is an optional port (ADR-0034): the decision vendor and
+the Claude backend (`api`, `bedrock` for the EU profiles, `bedrock-us` for the US ones) of one
+organization, or `null` for none, and an optional `forPlatform()` for a call with no organization
+(null keeps the configuration). `DECISION_VENDOR_NAMES` and `CLAUDE_BACKENDS` are the lists both
+sides name. `provider-routing.contract.ts` is what every adapter must do, and
+`provider-routing.fake.ts` routes each organization from a table, for tests. The open-source
+adapter answers the configuration for every organization.
+
+`claude-bedrock.ts` is not a port: it is where Claude runs on Amazon Bedrock, in the EU or the US.
+`CLAUDE_BEDROCK_US_REGION`, `CLAUDE_US_PROFILES` and `claudeUsProfile` are the US side;
+`bedrockAreaOf`, `bedrockRegionOf` and `claudeBedrockProfile` pick by geography.
+`CLAUDE_BEDROCK_REGION` is the Region that signs the call, `CLAUDE_EU_PROFILES` maps each model id
+to its EU inference profile, and `claudeEuProfile` gives the profile of a model id (a dated snapshot
+included), or null when it has none. The core's Claude client (`readings/anthropic`) and the
+edition's model proxy read the same table, so a model never goes to a global or US profile.
+
 `closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file
 holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both
@@ -214,7 +234,10 @@ model-call seam. The open-source edition has none: nothing is asked and the read
 `trace-metering.ts` and `analysis-filter.ts` are optional ports with an open-source default, so
 `composition.traceMetering` and `composition.analysisFilter` are always there. The first decides
 each trace live ingest receives (`analyzed`, `ingested_only` or `dropped`); a metered organization
-is not rejected by the monthly event cap. The second is the SQL condition that keeps the analysis
+is not rejected by the monthly event cap. Its optional `admission` is that organization's door:
+`refuseNewTraces` (every new trace would be dropped, so ingest answers 429 instead) and `spanRate`
+(spans a minute across its projects, for secret keys); absent or failing, ingest admits
+(`ADMIT_ALL`, RAT-2276). The second is the SQL condition that keeps the analysis
 queries (the turn build, partial readings, the inferred tool share, match quality's searches) off
 a trace that was not analyzed; they apply it through `platform/analysis-filter.ts`. The defaults
 meter nothing and filter nothing.
@@ -261,8 +284,8 @@ first. Its rail entries come from `composition.projectNav`. The open-source edit
 (`metadataBase`, OpenGraph, Twitter card); without it they name this deployment (`APP_NAME`,
 `BASE_URL`); the root layout reads it per request, after `connection()`. `RootProvider` renders
 inside the root layout's request boundary, after `connection()`, so it may read the environment and
-the request. `OnboardingArt` replaces the first-run screen's backdrop and card emblem; without it
-the static dot field and the badger mark stay. `accountNote` is a line under the name and email at
+the request. `OnboardingArt` replaces the first-run screen's backdrop; without it the core's soft light stays.
+Its `Emblem` is optional and the core no longer draws it. `accountNote` is a line under the name and email at
 the top of the account menu (Cloud's "Local session (auth bypassed)").
 
 `TelemetryPort` has two optional members for the edition's analytics. `reportRequestError` takes an

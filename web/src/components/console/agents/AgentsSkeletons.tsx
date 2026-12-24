@@ -51,7 +51,7 @@ export function EntityDetailSkeleton({ list }: { list: string }) {
       <PageBody wide>
         <div
           aria-hidden
-          className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4"
+          className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding lg:grid-cols-4"
         >
           {slots(4).map((slot) => (
             <div key={slot} className="flex h-24 flex-col gap-2 bg-app p-4">

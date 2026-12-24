@@ -1,12 +1,13 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { SandboxBuildCase, SandboxToolNote } from "@/lib/contracts/sandbox-builder";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { REPOSITORY_SANDBOX_BUILD_JOB } from "@/lib/jobs/kinds";
 import { jobs } from "@/lib/jobs/schema";
 import { generateApiKey } from "@/lib/platform/api-keys";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
 import { sandboxes, sandboxVersions } from "@/lib/views/sandboxes/schema";
+import { chAgentTraceCount, chAgentTraceIds, chCaseSpans } from "../../clickhouse-reads";
 import { codeAgents } from "../../code-agents/schema";
 import { codeAgentLinks } from "../../links/schema";
 import { projectRepositories, repositoryCommits } from "../../schema";
@@ -300,59 +301,31 @@ export function buildAgentOf(db: Db) {
   };
 }
 
-/** The traces of an agent key in `otel_spans`, as replay cases. */
-export function spanTraceSource(db: Db, now: () => Date = () => new Date()): TraceSource {
+/** The traces of an agent key in ClickHouse's spans, as replay cases. */
+export function spanTraceSource(now: () => Date = () => new Date()): TraceSource {
   const redactor = createRecordingRedactor();
   return {
     async count(projectId, agentKey) {
-      const [row] = await db
-        .select({ n: sql<number>`count(distinct ${otelSpans.traceId})::int` })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            eq(otelSpans.agentKey, agentKey),
-            gte(otelSpans.startedAt, new Date(now().getTime() - TRACE_WINDOW_MS)),
-          ),
-        );
-      return row?.n ?? 0;
+      return chAgentTraceCount(
+        await telemetryReadClient(),
+        projectId,
+        agentKey,
+        new Date(now().getTime() - TRACE_WINDOW_MS),
+      );
     },
 
     async cases(projectId, agentKey, limit) {
-      const traces = await db
-        .select({ traceId: otelSpans.traceId })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            eq(otelSpans.agentKey, agentKey),
-            gte(otelSpans.startedAt, new Date(now().getTime() - TRACE_WINDOW_MS)),
-          ),
-        )
-        .groupBy(otelSpans.traceId)
-        .orderBy(desc(sql`max(${otelSpans.startedAt})`))
-        .limit(limit);
+      const client = await telemetryReadClient();
+      const since = new Date(now().getTime() - TRACE_WINDOW_MS);
+      const traces = (await chAgentTraceIds(client, projectId, agentKey, since, limit)).map(
+        (traceId) => ({ traceId }),
+      );
       if (traces.length === 0) return [];
-      const spans = await db
-        .select({
-          traceId: otelSpans.traceId,
-          tool: sql<string | null>`${otelSpans.attributes}->>'gen_ai.tool.name'`,
-          args: sql<unknown>`${otelSpans.attributes}->'gen_ai.tool.call.arguments'`,
-          result: sql<unknown>`${otelSpans.attributes}->'gen_ai.tool.call.result'`,
-          input: sql<unknown>`${otelSpans.attributes}->'gen_ai.input.messages'`,
-          output: sql<unknown>`${otelSpans.attributes}->'gen_ai.output.messages'`,
-        })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            inArray(
-              otelSpans.traceId,
-              traces.map((t) => t.traceId),
-            ),
-          ),
-        )
-        .orderBy(otelSpans.startedAt);
+      const spans = await chCaseSpans(
+        client,
+        projectId,
+        traces.map((t) => t.traceId),
+      );
       return traces.map(({ traceId }) => {
         const own = spans.filter((span) => span.traceId === traceId);
         const firstInput = own.find((span) => span.input != null)?.input;

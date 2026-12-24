@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm";
-import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { ProblemWindow } from "@/lib/readings/session-issues/queries";
 import type { SessionTimeline, ToolCall } from "@/lib/readings/trace-problems/types";
 
@@ -51,34 +51,35 @@ export interface TextRow extends Record<string, unknown> {
   trace_id: string | null;
 }
 
-/** A session's searches, prompts and trace ids, by event id. */
-async function readSessionTexts(
-  db: BoundReadDb,
+/** A session's searches, prompts and trace ids, by event id, from ClickHouse (RTL-2267). */
+export async function readSessionTexts(
   projectId: string,
   sessionId: string,
   window: ProblemWindow,
 ): Promise<TextRow[]> {
-  const time = sql`coalesce(occurred_at, received_at)`;
-  const result = await db.execute<TextRow>(sql`
-    select id::text as id, type,
-           (extract(epoch from ${time}) * 1000)::bigint as at_ms,
-           case when type in ('search', 'skill_search') then left(coalesce(query, payload->>'query'), ${MAX_QUERY_CHARS}) end as query,
-           case when type in ('search', 'skill_search') and jsonb_typeof(payload->'hits') = 'array' then (
-             select string_agg(hit->>'tool_id', ',' order by n)
-               from jsonb_array_elements(payload->'hits') with ordinality as h(hit, n)
-              where n <= ${MAX_HITS}
-           ) end as hits,
-           case when type = 'otlp_model_call' then left(payload->>'prompt', ${MAX_PROMPT_CHARS}) end as prompt,
-           trace_id::text as trace_id
-      from trace_events
-     where project_id = ${projectId}
-       and session_id = ${sessionId}
-       and (type in ('search', 'skill_search', 'otlp_model_call') or trace_id is not null)
-       and ${time} >= ${window.from.toISOString()}::timestamptz
-       and ${time} <= ${window.to.toISOString()}::timestamptz
-     order by ${time}, id
-     limit ${MAX_TEXT_ROWS}`);
-  return result.rows;
+  return chRows<TextRow>(
+    await telemetryReadClient(),
+    ch`SELECT id, type, intDiv(toUnixTimestamp64Micro(event_time) + 500, 1000) AS at_ms,
+        if(type IN ('search', 'skill_search'),
+          leftUTF8(coalesce(query, JSONExtract(payload, 'query', 'Nullable(String)')),
+            ${raw(String(MAX_QUERY_CHARS))}),
+          NULL) AS query,
+        if(type IN ('search', 'skill_search') AND JSONType(payload, 'hits') = 'Array',
+          nullIf(arrayStringConcat(arrayFilter(tool -> tool IS NOT NULL,
+            arrayMap(hit -> JSONExtract(hit, 'tool_id', 'Nullable(String)'),
+              arraySlice(JSONExtractArrayRaw(payload, 'hits'), 1, ${raw(String(MAX_HITS))}))), ','), ''),
+          NULL) AS hits,
+        if(type = 'otlp_model_call',
+          leftUTF8(JSONExtract(payload, 'prompt', 'Nullable(String)'), ${raw(String(MAX_PROMPT_CHARS))}),
+          NULL) AS prompt,
+        trace_id
+      FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND session_id = ${sessionId}
+        AND (type IN ('search', 'skill_search', 'otlp_model_call') OR trace_id IS NOT NULL)
+        AND event_time >= ${window.from} AND event_time <= ${window.to}
+      ORDER BY event_time, id
+      LIMIT ${raw(String(MAX_TEXT_ROWS))}`,
+  );
 }
 
 /** The session's steps in order, the issue's marked, with what its events say. */
@@ -132,20 +133,15 @@ export function storySteps(
   return steps.sort((a, b) => a.at - b.at || (a.kind === "ask" ? -1 : b.kind === "ask" ? 1 : 0));
 }
 
-/** The session's story around an issue, against any database a bounded read runs on. */
+/** The session's story around an issue. */
 export async function readSessionStory(
-  db: BoundReadDb,
   projectId: string,
   sessionId: string,
   window: ProblemWindow,
   timeline: SessionTimeline,
   issueEventIds: ReadonlySet<string>,
 ): Promise<StoryStep[]> {
-  return storySteps(
-    timeline,
-    issueEventIds,
-    await readSessionTexts(db, projectId, sessionId, window),
-  );
+  return storySteps(timeline, issueEventIds, await readSessionTexts(projectId, sessionId, window));
 }
 
 /** Steps kept either side of each of the issue's steps. */

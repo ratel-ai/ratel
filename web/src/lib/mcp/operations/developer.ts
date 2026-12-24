@@ -19,23 +19,16 @@ import {
 } from "@/lib/console/settings/sdk-events";
 import {
   countRuntimeEventRejects,
-  countRuntimeEvents,
-  getRuntimeEvent,
-  listRuntimeEventFacets,
   listRuntimeEventRejects,
-  listRuntimeEvents,
   type RuntimeEventClientDropGroup,
   type RuntimeEventFacets,
   type RuntimeEventFilters,
   type RuntimeEventRejectRow,
   type RuntimeEventRow,
-  summarizeRuntimeEventClientDrops,
-  sumRuntimeEventClientDrops,
 } from "@/lib/ingest/runtime-events/queries";
-import {
-  countRuntimeEventsByTypeAndSubject,
-  type RuntimeEventCount,
-  type RuntimeEventCountFilters,
+import type {
+  RuntimeEventCount,
+  RuntimeEventCountFilters,
 } from "@/lib/ingest/runtime-events/tool-call-stats";
 import type { RuntimeEventsRange } from "@/lib/ingest/runtime-events/view";
 import { notFound } from "@/lib/mcp/errors";
@@ -47,6 +40,16 @@ import {
   withheldMarker,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped } from "@/lib/mcp/operations/params";
+import {
+  countRuntimeEventsByTypeAndSubjectCh,
+  countRuntimeEventsCh,
+  getRuntimeEventCh,
+  listRuntimeEventFacetsCh,
+  listRuntimeEventsCh,
+  onTraceStore,
+  summarizeRuntimeEventClientDropsCh,
+  sumRuntimeEventClientDropsCh,
+} from "@/lib/mcp/operations/trace-events-clickhouse";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, MAX_LIMIT, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, windowParams } from "@/lib/mcp/windows";
@@ -116,40 +119,32 @@ function bounded<T>(
 
 export const defaultDeveloperDeps: DeveloperOperationDeps = {
   countRuntimeEvents: (projectId, filters) =>
-    bounded("mcp_sdk_events_received", supplementaryReadTimeoutMs(), (db) =>
-      countRuntimeEvents(projectId, filters, db),
-    ),
+    onTraceStore((client) => countRuntimeEventsCh(client, projectId, filters)),
   sumRuntimeEventClientDrops: (projectId, filters) =>
-    bounded("mcp_sdk_events_dropped", supplementaryReadTimeoutMs(), (db) =>
-      sumRuntimeEventClientDrops(projectId, filters, db),
-    ),
+    onTraceStore((client) => sumRuntimeEventClientDropsCh(client, projectId, filters)),
   countRuntimeEventRejects: (projectId, filters) =>
     bounded("mcp_sdk_events_rejected", supplementaryReadTimeoutMs(), (db) =>
       countRuntimeEventRejects(projectId, filters, db),
     ),
   listRuntimeEvents: (projectId, filters) =>
     bounded("mcp_sdk_events_list", readTimeoutMs(), (db) =>
-      listRuntimeEvents(projectId, filters, db),
+      onTraceStore((client) => listRuntimeEventsCh(client, db, projectId, filters)),
     ),
   listRuntimeEventRejects: (projectId, filters) =>
     bounded("mcp_sdk_events_rejects", readTimeoutMs(), (db) =>
       listRuntimeEventRejects(projectId, filters, db),
     ),
   summarizeRuntimeEventClientDrops: (projectId, filters) =>
-    bounded("mcp_sdk_events_drop_groups", readTimeoutMs(), (db) =>
-      summarizeRuntimeEventClientDrops(projectId, filters, db),
-    ),
+    onTraceStore((client) => summarizeRuntimeEventClientDropsCh(client, projectId, filters)),
   countRuntimeEventsByTypeAndSubject: (projectId, filters) =>
-    bounded("mcp_sdk_events_counts", readTimeoutMs(), (db) =>
-      countRuntimeEventsByTypeAndSubject(projectId, filters, db),
-    ),
+    onTraceStore((client) => countRuntimeEventsByTypeAndSubjectCh(client, projectId, filters)),
   listRuntimeEventFacets: (projectId) =>
     bounded("mcp_sdk_events_facets", supplementaryReadTimeoutMs(), (db) =>
-      listRuntimeEventFacets(projectId, {}, db),
+      onTraceStore((client) => listRuntimeEventFacetsCh(client, db, projectId)),
     ),
   getRuntimeEvent: (projectId, identifier) =>
     bounded("mcp_sdk_event", supplementaryReadTimeoutMs(), (db) =>
-      getRuntimeEvent(projectId, identifier, db),
+      onTraceStore((client) => getRuntimeEventCh(client, db, projectId, identifier)),
     ),
   listApiKeysForProject: (projectId) => listApiKeysForProject(projectId),
   connectOriginsForKeys: (apiKeyIds) => connectOriginsForKeys(apiKeyIds),

@@ -13,6 +13,7 @@ import {
   getWhatIfRunAction,
   submitWhatIfAction,
 } from "@/app/(console)/(session-replay)/session-replay-actions";
+import { backgroundRead } from "@/lib/console/background-read";
 import type {
   ChangeSpec,
   SideView,
@@ -292,8 +293,11 @@ function RunResult({
     if (!live) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const result = await getWhatIfRunAction(projectId, run.id);
-      if (cancelled || !result.ok) return;
+      const result = await backgroundRead(() => getWhatIfRunAction(projectId, run.id));
+      if (cancelled) return;
+      // No network: the same run in a new object starts the next wait.
+      if (!result) return setRun({ ...run });
+      if (!result.ok) return;
       setRun(result.value);
       onChange(result.value);
     }, POLL_MS);
@@ -381,7 +385,7 @@ function Distribution({ label, side, k }: { label: string; side: SideView; k: nu
           className="grid grid-cols-[minmax(0,1fr)_4rem_2rem] items-center gap-2 text-xs"
         >
           <span className="truncate font-mono">{item.tool}</span>
-          <span className="h-1.5 rounded-full bg-line">
+          <span className="h-1.5 rounded-full bg-mark-track">
             <span
               className="block h-full rounded-full bg-chart-1"
               style={{ width: `${(item.count / Math.max(1, k)) * 100}%` }}

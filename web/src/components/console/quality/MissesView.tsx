@@ -101,7 +101,7 @@ export function MissesView({
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-lg border border-line" data-tab="misses">
+    <div className="rounded-lg border border-line bg-raised" data-tab="misses">
       {children}
     </div>
   );

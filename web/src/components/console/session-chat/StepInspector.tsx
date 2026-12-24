@@ -39,8 +39,8 @@ import { useStepContentLoader } from "./step-content";
  * since the call before it, its sections and the raw request with Copy. A
  * tool step shows why it was flagged, its arguments and result, and the call
  * that chose it; a search shows its query and ranked results. Text is read
- * on demand through `loadStepContentAction` (or a view's own loader,
- * ./step-content.ts), never with the opt-in off.
+ * on demand through `loadStepContentAction` (./step-content.ts), never with
+ * the opt-in off.
  * Each step shows its tool-choice verdicts, and a model call What if… when
  * the page gave it (RC-524: what the step-by-step view had). The text comes
  * from `source` when the page gives one (an eval run's transcript, RC-646),
@@ -84,12 +84,12 @@ const PART_CLASS: Record<LensPart, string> = {
   system: "bg-info",
   skills: "bg-success",
   memory: "bg-fg-muted",
-  tools_used: "bg-line-active",
+  tools_used: "bg-mark",
   tools_unused: "bg-warning",
   history: "bg-fg-faint",
-  tool_results: "bg-line-strong",
+  tool_results: "bg-mark-faint",
   user_input: "bg-fg",
-  unattributed: "bg-line",
+  unattributed: "bg-mark-track",
 };
 
 const TAG_WORDS: Record<ToolTag, string> = {
@@ -649,7 +649,7 @@ function useStepContent(
   source: StepContentSource | undefined,
   request: StepContentRequest | null,
 ): { data: StepContent | null; error: string | null } {
-  // The trace tables through the page's server action, or a view's own loader (./step-content.ts).
+  // The trace tables through the page's server action (./step-content.ts).
   const loadFromTraces = useStepContentLoader();
   const traceSource = useCallback<StepContentSource>(
     (req) => loadFromTraces(projectId, req),

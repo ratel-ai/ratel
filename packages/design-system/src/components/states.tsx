@@ -42,7 +42,9 @@ export function EmptyState({
         <Icon className="mb-3 size-5 text-fg-subtle" strokeWidth={1.5} aria-hidden />
       ) : null}
       <p className="text-sm font-semibold text-fg">{title}</p>
-      {description ? <p className="mt-1 max-w-sm text-sm text-fg-muted">{description}</p> : null}
+      {description ? (
+        <p className="mt-1 max-w-sm text-sm text-pretty text-fg-muted">{description}</p>
+      ) : null}
       {action || secondary ? (
         <div className="mt-4 flex items-center gap-3">
           {action}

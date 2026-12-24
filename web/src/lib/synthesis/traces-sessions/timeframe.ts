@@ -13,6 +13,13 @@ export type TracesWindow = (typeof TRACES_WINDOWS)[number];
 export const TRACES_WINDOW_PARAM = "window";
 export const DEFAULT_TRACES_WINDOW: TracesWindow = "7d";
 
+/**
+ * `?scope=list` (RTL-25): the summary reads the tab list's own range (`range`, `from`, `to`), so
+ * a tab whose list has a time window (Spans, Logs) shows one time control, not two.
+ */
+export const SUMMARY_SCOPE_PARAM = "scope";
+export const SUMMARY_SCOPE_LIST = "list";
+
 export const TRACES_WINDOW_LABEL: Readonly<Record<TracesWindow, string>> = {
   "24h": "Last 24 hours",
   "7d": "Last 7 days",
@@ -37,7 +44,8 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 
 interface TabSummaryBase {
   status: "ok";
-  window: TracesWindow;
+  /** The preset window read, or null when the summary read the list's own range (`?scope=list`). */
+  window: TracesWindow | null;
   volume: VolumeModel;
 }
 
@@ -76,7 +84,7 @@ export type TracesTabSummary =
   | SessionsTabSummary
   | SpansTabSummary
   | LogsTabSummary
-  | { status: "unavailable"; tab: TracesTab; window: TracesWindow };
+  | { status: "unavailable"; tab: TracesTab; window: TracesWindow | null };
 
 const HOUR_MS = 3_600_000;
 const WINDOW_HOURS: Readonly<Record<TracesWindow, number>> = {

@@ -56,7 +56,7 @@ import type { ExampleRun } from "@/lib/views/tasks/queries";
  */
 
 const QUIET = "text-ui text-fg-muted";
-const ROWS = "flex flex-col rounded-lg border border-line";
+const ROWS = "flex flex-col rounded-lg border border-line bg-raised";
 const ROW = "border-b border-line last:border-b-0";
 
 /** A section title with its noun's mark and, when given, a count. */

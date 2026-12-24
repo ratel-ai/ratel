@@ -50,7 +50,7 @@ export function TrialPanel({
         {trial.traceId ? (
           <Link
             href={`/project/${projectId}/traces/${trial.traceId}`}
-            className="ml-auto text-ui text-accent-fg underline-offset-2 hover:underline"
+            className="ml-auto text-ui text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg-muted"
           >
             Open the trace
           </Link>

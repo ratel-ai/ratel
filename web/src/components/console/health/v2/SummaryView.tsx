@@ -21,9 +21,9 @@ import {
 } from "@/components/console/health/v2/setup-nudge";
 import {
   fixLookups,
+  SUMMARY_HEADER_TYPE,
   SUMMARY_TITLE,
   summaryDescription,
-  summaryState,
   taskLookups,
 } from "@/components/console/health/v2/summary-model";
 import { ToolSpansBlock } from "@/components/console/health/v2/ToolSpansBlock";
@@ -49,7 +49,7 @@ import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/ra
 import type { ImportIssue } from "@/lib/views/health/import-issues";
 import { issueRows, issuesLine } from "@/lib/views/health/issue-rows";
 import { lowConfidenceCopy } from "@/lib/views/health/low-confidence-copy";
-import { type HealthPageState, stateReadiness } from "@/lib/views/health/page-state";
+import { type HealthPageState, stateReadiness, summaryState } from "@/lib/views/health/page-state";
 import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-list";
@@ -107,7 +107,7 @@ export interface SummaryViewProps {
   reportHref: string | null;
   /** Null when the importer is off (no edition importer, or its read failed). */
   imports: SummaryImports | null;
-  /** `healthFixedWindow` (RP-1802): failed or held imports as issues above the score; null or absent hides them. */
+  /** RP-1802: failed or held imports as issues above the score; null or absent hides them. */
   importIssues?: readonly ImportIssue[] | null;
   /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
   taskCompletion?: TaskCompletionCard | null;
@@ -173,6 +173,7 @@ export function SummaryView({
     <Page>
       <PageHeader
         title={SUMMARY_TITLE}
+        {...SUMMARY_HEADER_TYPE}
         description={summaryDescription({
           projectName,
           windowDays: model.windowDays,
@@ -317,7 +318,7 @@ export function LeadingCallouts({
   return (
     <>
       {state?.kind === "ready" && state.updating ? <RefreshWhileBuilding /> : null}
-      {/* `healthFixedWindow`: a failed or stopped import, the reading is missing its days (RP-1802). */}
+      {/* RP-1802: a failed or stopped import, the reading is missing its days (RP-1802). */}
       {importIssues ? (
         <ImportIssuesCallout
           issues={importIssues}
@@ -403,7 +404,7 @@ function EarlyReadingNotice(props: {
 export function SummaryNoDatabase() {
   return (
     <Page>
-      <PageHeader title={SUMMARY_TITLE} />
+      <PageHeader title={SUMMARY_TITLE} {...SUMMARY_HEADER_TYPE} />
       <PageBody>
         <Callout title="No database connected yet">
           Agent health becomes available once setup finishes.

@@ -1,43 +1,54 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SQL } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import * as schema from "@/lib/platform/db/tables";
-import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import type { TraceSummaryRow } from "@/lib/synthesis/traces/clickhouse-write";
 import {
-  agentActivityQuery,
-  agentEnvironmentsQuery,
-  agentMcpServersQuery,
-  agentStatsQuery,
-  agentToolsQuery,
   createDrizzleAgentOverrideStore,
   createDrizzleAgentStore,
-  handoffsQuery,
-  projectsWithAgentsQuery,
 } from "../adapters/drizzle-store";
 import type { AgentWindow } from "../domain/types";
 
 /**
- * RC-775: the Agents page reads `otel_spans` by `agent_key` and
- * `caller_agent_key` (RC-772). Seeded, in one project:
+ * RC-775: the Agents page reads the spans by `agent_key` and `caller_agent_key` (RC-772), from
+ * ClickHouse; the overrides are in Postgres. Seeded, in one project:
  * - trace 1 (prod): `supervisor` runs 0..1000 ms and spends $0.01; it invokes
  *   `researcher` (100..600 ms), which calls tool `search` twice and the MCP
  *   server `docs-mcp` once.
  * - trace 2 (staging): `supervisor` runs 0..2000 ms and spends $0.02; it
  *   invokes `researcher` (one failed `search`) and `writer`.
  * Outside the reads: a trace before the window and another project's span.
+ *
+ * The test process's ClickHouse is shared by the tests of this file, so each `seeded()` takes new
+ * project ids: a test never reads another test's spans.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
-const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
-const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
-const SERVICE_ONLY_PROJECT_ID = "44444444-4444-4444-8444-444444444444";
-const ONE_NAMED_PROJECT_ID = "55555555-5555-4555-8555-555555555555";
-const TWO_SERVICES_PROJECT_ID = "66666666-6666-4666-8666-666666666666";
+let run = 0;
+const projectId = (prefix: string) =>
+  `${prefix}-${prefix.slice(0, 4)}-4${prefix.slice(0, 3)}-8${prefix.slice(0, 3)}-${String(run).padStart(12, "0")}`;
+let PROJECT_ID = "";
+let OTHER_PROJECT_ID = "";
+let SERVICE_ONLY_PROJECT_ID = "";
+let ONE_NAMED_PROJECT_ID = "";
+let TWO_SERVICES_PROJECT_ID = "";
+
+/** New project ids for the next test. */
+function nextProjects(): void {
+  run += 1;
+  PROJECT_ID = projectId("11111111");
+  OTHER_PROJECT_ID = projectId("33333333");
+  SERVICE_ONLY_PROJECT_ID = projectId("44444444");
+  ONE_NAMED_PROJECT_ID = projectId("55555555");
+  TWO_SERVICES_PROJECT_ID = projectId("66666666");
+}
 const T0 = Date.parse("2026-11-10T09:00:00.000Z");
 const WINDOW: AgentWindow = { since: new Date(T0 - 3_600_000), until: new Date(T0 + 3_600_000) };
 
@@ -355,10 +366,12 @@ test("merge sums both keys' history under the target, in the list, the detail an
       [{ from: "supervisor", count: 3 }],
     );
 
-    const { rows } = await client.query<{ n: number }>(
-      `select count(*)::int as n from otel_spans where agent_key = 'writer'`,
+    const [stored] = await chRows<{ n: number }>(
+      await telemetryReadClient(),
+      ch`SELECT toUInt32(count()) AS n FROM spans FINAL
+        WHERE project_id = ${PROJECT_ID} AND agent_key = 'writer'`,
     );
-    assert.equal(rows[0]?.n, 1, "stored spans are not rewritten");
+    assert.equal(Number(stored?.n), 1, "stored spans are not rewritten");
 
     await overrides.changeOverride(PROJECT_ID, { agentKey: "writer", mergedInto: null }, "user_1");
     assert.deepEqual(
@@ -481,13 +494,17 @@ test("the activity read gives the same figures as a direct count over every span
   const { client, db } = await seeded();
   try {
     await insertOtelSpans(PROJECT_ID, variedSpans(), db);
-    await client.exec(`
-      insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, environment, spans_max_received_at)
-      select distinct on (trace_id) project_id, trace_id, started_at, 100, false, 0, 0, 0,
-        case when right(trace_id, 1) in ('0', '3', '7') then 'staging' else 'prod' end, now()
-      from otel_spans where project_id = '${PROJECT_ID}' order by trace_id, started_at
-      on conflict do nothing;
-    `);
+    // The varied traces' summaries: the environment by the trace id's last character.
+    const firstStart = new Map<string, Date>();
+    for (const row of variedSpans()) {
+      const at = firstStart.get(row.traceId);
+      if (!at || row.startedAt < at) firstStart.set(row.traceId, row.startedAt);
+    }
+    await seedTraceSummaries(
+      [...firstStart].map(([trace, startedAt]) =>
+        summary(trace, startedAt, ["0", "3", "7"].includes(trace.slice(-1)) ? "staging" : "prod"),
+      ),
+    );
     const store = createDrizzleAgentStore(db);
     const overrides = createDrizzleAgentOverrideStore(db);
     const windows: AgentWindow[] = [
@@ -498,7 +515,7 @@ test("the activity read gives the same figures as a direct count over every span
     const check = async (merges: [string, string][], label: string) => {
       for (const window of windows) {
         const activity = await store.readActivity(PROJECT_ID, window, { showHidden: true });
-        const expected = await directCount(client, window, merges);
+        const expected = directCount(window, merges);
         const name = `${label}, ${window.environment ?? "every environment"}`;
         assert.ok(expected.some((row) => row.errors > 0 && row.errors < row.calls));
         assert.deepEqual(
@@ -573,136 +590,112 @@ function variedSpans(): NewOtelSpan[] {
   });
 }
 
-/** The list's definition, read plainly: every agent span, its attributes included. */
-async function directCount(client: PGlite, window: AgentWindow, merges: [string, string][]) {
-  const key = merges.reduce(
-    (column, [from, to]) => `case when s.agent_key = '${from}' then '${to}' else ${column} end`,
-    "s.agent_key",
-  );
-  const since = window.since.toISOString();
-  const { rows } = await client.query<{
-    key: string;
-    daily: { day: number; runs: number }[];
-    [figure: string]: unknown;
-  }>(`
-    with runs as (
-      select ${key} as key, s.trace_id,
-        bool_or(s.status_code = 2 or s.attributes ? 'error.type') as failed,
-        sum(s.cost_usd) as cost,
-        extract(epoch from max(s.ended_at) - min(s.started_at)) * 1000 as ms,
-        min(s.started_at) as first, max(s.started_at) as last
-      from otel_spans s
-      where s.project_id = '${PROJECT_ID}' and s.agent_key is not null
-        and s.started_at >= '${since}' and s.started_at < '${window.until.toISOString()}'
-        ${
-          window.environment
-            ? `and s.trace_id in (select trace_id from otel_trace_summaries
-                where project_id = '${PROJECT_ID}' and environment = '${window.environment}')`
-            : ""
-        }
-      group by 1, 2
-    ), days as (
-      select key, floor(extract(epoch from first - '${since}'::timestamptz) / 86400)::int as day, count(*)::int as runs
-      from runs group by 1, 2
-    )
-    select key, count(*)::int as calls, count(*) filter (where failed)::int as errors,
-      coalesce(sum(cost), 0)::float8 as cost, percentile_cont(0.95) within group (order by ms)::float8 as p95,
-      min(first) as first, max(last) as last,
-      (select json_agg(json_build_object('day', day, 'runs', runs)) from days where days.key = runs.key) as daily
-    from runs group by key order by calls desc, key
-  `);
-  const days = Math.ceil((window.until.getTime() - window.since.getTime()) / 86_400_000);
-  return rows.map((row) => ({
-    key: row.key,
-    calls: row.calls as number,
-    errors: row.errors as number,
-    costUsd: Math.round((row.cost as number) * 1_000_000) / 1_000_000,
-    p95Ms: Math.round((row.p95 as number) * 100) / 100,
-    firstSeenAt: new Date(row.first as string).getTime(),
-    lastSeenAt: new Date(row.last as string).getTime(),
-    daily: Array.from(
-      { length: days },
-      (_, day) => row.daily.find((entry) => entry.day === day)?.runs ?? 0,
-    ),
-  }));
+/** The environment of each seeded trace, as the summaries say. */
+function environmentOf(trace: string): string {
+  if (trace === traceId(1)) return "prod";
+  if (trace === traceId(2)) return "staging";
+  if (trace === traceId(3)) return "dev";
+  return ["0", "3", "7"].includes(trace.slice(-1)) ? "staging" : "prod";
 }
 
-// — Read budget —————————————————————————————————————————————————————————————
+/** `percentile_cont`: the linear interpolation between the two nearest ranks. */
+function percentile(values: readonly number[], p: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = p * (sorted.length - 1);
+  const low = Math.floor(at);
+  const high = Math.ceil(at);
+  return (
+    (sorted[low] as number) + ((sorted[high] as number) - (sorted[low] as number)) * (at - low)
+  );
+}
 
-test("read budget: every span query reads otel_spans through the agent index, bounded by project and window", async () => {
-  const { client, db } = await seeded(createFreshPGlite);
+/** The list's definition, counted plainly over every seeded span, its attributes included. */
+function directCount(window: AgentWindow, merges: [string, string][]) {
+  const merged = new Map(merges);
+  const runs = new Map<
+    string,
+    { key: string; failed: boolean; cost: number; first: number; last: number; end: number }
+  >();
+  for (const row of [...baseSpans(), ...variedSpans()]) {
+    if (!row.agentKey) continue;
+    if (row.startedAt < window.since || row.startedAt >= window.until) continue;
+    if (window.environment && environmentOf(row.traceId) !== window.environment) continue;
+    const key = merged.get(row.agentKey) ?? row.agentKey;
+    const id = `${key}|${row.traceId}`;
+    const start = row.startedAt.getTime();
+    const end = row.endedAt.getTime();
+    const failed = row.statusCode === 2 || Object.hasOwn(row.attributes as object, "error.type");
+    const prev = runs.get(id);
+    runs.set(id, {
+      key,
+      failed: (prev?.failed ?? false) || failed,
+      cost: (prev?.cost ?? 0) + Number(row.costUsd ?? 0),
+      first: Math.min(prev?.first ?? start, start),
+      last: Math.max(prev?.last ?? start, start),
+      end: Math.max(prev?.end ?? end, end),
+    });
+  }
+  const days = Math.ceil((window.until.getTime() - window.since.getTime()) / 86_400_000);
+  const byKey = new Map<string, (typeof runs extends Map<string, infer R> ? R : never)[]>();
+  for (const r of runs.values()) byKey.set(r.key, [...(byKey.get(r.key) ?? []), r]);
+  return [...byKey]
+    .map(([key, list]) => ({
+      key,
+      calls: list.length,
+      errors: list.filter((r) => r.failed).length,
+      costUsd: Math.round(list.reduce((n, r) => n + r.cost, 0) * 1_000_000) / 1_000_000,
+      p95Ms:
+        Math.round(
+          percentile(
+            list.map((r) => r.end - r.first),
+            0.95,
+          ) * 100,
+        ) / 100,
+      firstSeenAt: Math.min(...list.map((r) => r.first)),
+      lastSeenAt: Math.max(...list.map((r) => r.last)),
+      daily: Array.from(
+        { length: days },
+        (_, day) =>
+          list.filter((r) => Math.floor((r.first - window.since.getTime()) / 86_400_000) === day)
+            .length,
+      ),
+    }))
+    .sort((a, b) => b.calls - a.calls || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+test("a run that starts at an invoke_workflow span makes a workflow; a nested workflow step does not", async () => {
+  const { client, db } = await seeded();
   try {
-    // Spans with no agent: a full scan would read them all.
-    const filler = Array.from({ length: 4_000 }, (_, index) =>
-      span(1_000 + index, { at: index * 10 }),
+    await insertOtelSpans(
+      PROJECT_ID,
+      [
+        span(900, { at: 300, agentKey: "pipeline", operationName: "invoke_workflow" }),
+        span(901, { at: 400, agentKey: "pipeline", operationName: "chat" }),
+        span(902, { at: 500, agentKey: "researcher", operationName: "invoke_agent" }),
+        {
+          ...span(903, { at: 510, agentKey: "researcher", operationName: "invoke_workflow" }),
+          traceId: traceId(100 + 902),
+          parentSpanId: spanId(902),
+        },
+      ],
+      db,
     );
-    for (let start = 0; start < filler.length; start += 500)
-      await insertOtelSpans(PROJECT_ID, filler.slice(start, start + 500), db);
-    // Their traces' summaries, in prod: the environment alone selects many traces, as in production.
-    await client.exec(`
-      insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, environment, spans_max_received_at)
-      select '${PROJECT_ID}', lpad(to_hex(1100 + i), 32, '0'), '${new Date(T0).toISOString()}'::timestamptz + i * interval '10 milliseconds', 100, false, 0, 0, 0, 'prod', now()
-      from generate_series(0, 3999) as i;
-      analyze otel_spans; analyze otel_trace_summaries;
-    `);
-
-    const prod = { ...WINDOW, environment: "prod" };
-    const queries: Record<string, SQL> = {
-      activity: agentActivityQuery(PROJECT_ID, WINDOW),
-      activityFiltered: agentActivityQuery(PROJECT_ID, prod, {
-        merges: new Map([["writer", "researcher"]]),
-      }),
-      stats: agentStatsQuery(PROJECT_ID, WINDOW),
-      statsFiltered: agentStatsQuery(PROJECT_ID, prod, { sources: ["researcher"] }),
-      statsMerged: agentStatsQuery(PROJECT_ID, WINDOW, {
-        merges: new Map([["writer", "researcher"]]),
-        sources: ["researcher", "writer"],
-      }),
-      tools: agentToolsQuery(PROJECT_ID, ["researcher"], prod),
-      mcpServers: agentMcpServersQuery(PROJECT_ID, ["researcher"], WINDOW),
-      handoffs: handoffsQuery(PROJECT_ID, prod),
-      handoffsMerged: handoffsQuery(PROJECT_ID, WINDOW, {
-        merges: new Map([["writer", "researcher"]]),
-        sources: ["researcher", "writer"],
-      }),
-      nav: projectsWithAgentsQuery([PROJECT_ID], new Date(T0 + 86_400_000)),
-    };
-    for (const [name, query] of Object.entries(queries)) {
-      const plan = await explain(client, query);
-      // The MCP servers read may take the MCP server index: partial and bounded the same way.
-      assert.match(
-        plan,
-        name === "mcpServers"
-          ? /otel_spans_project_(agent_key|mcp_server)_started_idx/
-          : /otel_spans_project_agent_key_started_idx/,
-        `${name} reads a partial entity index`,
-      );
-      assert.doesNotMatch(plan, /Seq Scan on otel_spans/, `${name} never scans otel_spans`);
-      assert.match(plan, /started_at >=/, `${name} is bounded by the window`);
-      // `attributes` is stored out of line: a read that opens it for every span reads many times
-      // the pages of the span rows. The failed spans come from their own index.
-      if (/^(activity|stats)/.test(name)) {
-        assert.match(plan, /otel_spans_project_errors_started_idx/, `${name} finds the failures`);
-        assert.doesNotMatch(plan, /attributes/, `${name} opens no span's attributes`);
-      }
-    }
-    const environments = await explain(client, agentEnvironmentsQuery(PROJECT_ID, WINDOW));
-    assert.match(environments, /started_at >=/, "environments is bounded by the window");
+    const activity = await createDrizzleAgentStore(db).readActivity(PROJECT_ID, WINDOW);
+    assert.deepEqual(
+      activity.agents.filter((a) => a.workflow).map((a) => a.key),
+      ["pipeline"],
+    );
+    assert.ok(activity.agents.some((a) => a.key === "researcher" && !a.workflow));
   } finally {
     await client.close();
   }
 });
 
-async function explain(client: PGlite, query: SQL): Promise<string> {
-  const { sql, params } = new PgDialect().sqlToQuery(query);
-  const { rows } = await client.query<{ "QUERY PLAN": string }>(`explain ${sql}`, params);
-  return rows.map((row) => row["QUERY PLAN"]).join("\n");
-}
-
 // — Seed ———————————————————————————————————————————————————————————————————
 
-async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db: TestDb }> {
-  const client = await open();
+async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
+  nextProjects();
+  const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values
@@ -713,6 +706,41 @@ async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db
       ('${TWO_SERVICES_PROJECT_ID}', '${ORGANIZATION_ID}', 'Two services', 'two-services');
   `);
   const db = drizzle(client, { schema }) as unknown as TestDb;
+  await insertOtelSpans(PROJECT_ID, baseSpans(), db);
+  await insertOtelSpans(
+    OTHER_PROJECT_ID,
+    [span(50, { at: 0, projectId: OTHER_PROJECT_ID, traceId: traceId(1) })],
+    db,
+  );
+  await seedTraceSummaries([
+    { ...summary(traceId(1), new Date(T0), "prod"), agents: ["supervisor", "researcher"] },
+    {
+      ...summary(traceId(2), new Date(T0 + 10_000), "staging"),
+      agents: ["supervisor", "researcher", "writer"],
+    },
+    { ...summary(traceId(3), new Date(T0 - 7_200_000), "dev"), agents: ["supervisor"] },
+  ]);
+  return { client, db };
+}
+
+/** A trace summary of the project, in an environment. */
+function summary(trace: string, startedAt: Date, environment: string): TraceSummaryRow {
+  return {
+    projectId: PROJECT_ID,
+    traceId: trace,
+    startedAt,
+    durationMs: 100,
+    hasError: false,
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: "0",
+    environment,
+    spansMaxReceivedAt: startedAt,
+  };
+}
+
+/** The two traces of the seed and the one before the window. */
+function baseSpans(): NewOtelSpan[] {
   const supervisor = { agentKey: "supervisor", agentSource: "semconv" } as const;
   const researcher = {
     agentKey: "researcher",
@@ -734,101 +762,84 @@ async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db
     operationName: "execute_tool",
     attributes: { "gen_ai.tool.name": name },
   });
-  await insertOtelSpans(
-    PROJECT_ID,
-    [
-      // Trace 1, prod.
-      span(1, {
-        at: 0,
-        durationMs: 1_000,
-        traceId: traceId(1),
-        ...supervisor,
-        ...invoke("supervisor"),
-      }),
-      span(2, {
-        at: 10,
-        durationMs: 50,
-        traceId: traceId(1),
-        ...supervisor,
-        spanClass: "llm_call",
-        costUsd: "0.01",
-      }),
-      span(3, {
-        at: 100,
-        durationMs: 500,
-        traceId: traceId(1),
-        ...researcher,
-        ...invoke("researcher"),
-      }),
-      span(4, { at: 150, durationMs: 40, traceId: traceId(1), ...researcher, ...tool("search") }),
-      span(5, { at: 200, durationMs: 50, traceId: traceId(1), ...researcher, ...tool("search") }),
-      span(6, {
-        at: 300,
-        durationMs: 30,
-        traceId: traceId(1),
-        ...researcher,
-        kind: 3,
-        mcpServer: "docs-mcp",
-        mcpRole: "consumed",
-        spanClass: "llm_call",
-        costUsd: "0.004",
-      }),
-      // Trace 2, staging.
-      span(11, {
-        at: 10_000,
-        durationMs: 2_000,
-        traceId: traceId(2),
-        ...supervisor,
-        ...invoke("supervisor"),
-      }),
-      span(12, {
-        at: 10_010,
-        durationMs: 50,
-        traceId: traceId(2),
-        ...supervisor,
-        spanClass: "llm_call",
-        costUsd: "0.02",
-      }),
-      span(13, {
-        at: 10_100,
-        durationMs: 900,
-        traceId: traceId(2),
-        ...researcher,
-        ...invoke("researcher"),
-      }),
-      span(14, {
-        at: 10_400,
-        durationMs: 30,
-        traceId: traceId(2),
-        ...researcher,
-        ...tool("search"),
-        statusCode: 2,
-      }),
-      span(15, {
-        at: 11_000,
-        durationMs: 300,
-        traceId: traceId(2),
-        ...writer,
-        ...invoke("writer"),
-      }),
-      // Before the window.
-      span(30, { at: -7_200_000, traceId: traceId(3), ...supervisor, ...invoke("supervisor") }),
-    ],
-    db,
-  );
-  await insertOtelSpans(
-    OTHER_PROJECT_ID,
-    [span(50, { at: 0, projectId: OTHER_PROJECT_ID, traceId: traceId(1) })],
-    db,
-  );
-  await client.exec(`
-    insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, environment, agents, spans_max_received_at)
-    values
-      ('${PROJECT_ID}', '${traceId(1)}', '${new Date(T0).toISOString()}', 1000, false, 0, 0, 0.014, 'prod', '{supervisor,researcher}', now()),
-      ('${PROJECT_ID}', '${traceId(2)}', '${new Date(T0 + 10_000).toISOString()}', 2000, true, 0, 0, 0.02, 'staging', '{supervisor,researcher,writer}', now()),
-      ('${PROJECT_ID}', '${traceId(3)}', '${new Date(T0 - 7_200_000).toISOString()}', 100, false, 0, 0, 0, 'dev', '{supervisor}', now());
-  `);
-  return { client, db };
+  return [
+    // Trace 1, prod.
+    span(1, {
+      at: 0,
+      durationMs: 1_000,
+      traceId: traceId(1),
+      ...supervisor,
+      ...invoke("supervisor"),
+    }),
+    span(2, {
+      at: 10,
+      durationMs: 50,
+      traceId: traceId(1),
+      ...supervisor,
+      spanClass: "llm_call",
+      costUsd: "0.01",
+    }),
+    span(3, {
+      at: 100,
+      durationMs: 500,
+      traceId: traceId(1),
+      ...researcher,
+      ...invoke("researcher"),
+    }),
+    span(4, { at: 150, durationMs: 40, traceId: traceId(1), ...researcher, ...tool("search") }),
+    span(5, { at: 200, durationMs: 50, traceId: traceId(1), ...researcher, ...tool("search") }),
+    span(6, {
+      at: 300,
+      durationMs: 30,
+      traceId: traceId(1),
+      ...researcher,
+      kind: 3,
+      mcpServer: "docs-mcp",
+      mcpRole: "consumed",
+      spanClass: "llm_call",
+      costUsd: "0.004",
+    }),
+    // Trace 2, staging.
+    span(11, {
+      at: 10_000,
+      durationMs: 2_000,
+      traceId: traceId(2),
+      ...supervisor,
+      ...invoke("supervisor"),
+    }),
+    span(12, {
+      at: 10_010,
+      durationMs: 50,
+      traceId: traceId(2),
+      ...supervisor,
+      spanClass: "llm_call",
+      costUsd: "0.02",
+    }),
+    span(13, {
+      at: 10_100,
+      durationMs: 900,
+      traceId: traceId(2),
+      ...researcher,
+      ...invoke("researcher"),
+    }),
+    span(14, {
+      at: 10_400,
+      durationMs: 30,
+      traceId: traceId(2),
+      ...researcher,
+      ...tool("search"),
+      statusCode: 2,
+    }),
+    span(15, {
+      at: 11_000,
+      durationMs: 300,
+      traceId: traceId(2),
+      ...writer,
+      ...invoke("writer"),
+    }),
+    // Before the window.
+    span(30, { at: -7_200_000, traceId: traceId(3), ...supervisor, ...invoke("supervisor") }),
+  ];
 }
 
 function traceId(index: number): string {

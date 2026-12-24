@@ -1,7 +1,6 @@
-import { and, desc, eq, gte, isNull, lt, or } from "drizzle-orm";
-import { otelLogs } from "@/lib/ingest/otlp/schema";
-import { getDb } from "@/lib/platform/db/client";
-import { containsText } from "./query-text";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
+import type { getDb } from "@/lib/platform/db/client";
+import * as fromClickHouse from "./clickhouse/readers";
 
 export type EventQueriesDb = Pick<ReturnType<typeof getDb>, "select">;
 
@@ -45,55 +44,21 @@ export interface ProjectEventPage {
 export const DEFAULT_EVENT_PAGE_SIZE = 50;
 export const MAX_EVENT_PAGE_SIZE = 100;
 
-/** List project-scoped retained events in newest-first order. */
+/**
+ * List project-scoped retained events in newest-first order, from the ClickHouse `logs` table.
+ */
 export async function listProjectEvents(
   projectId: string,
   options: ListProjectEventsOptions = {},
-  db: EventQueriesDb = getDb(),
+  _db?: EventQueriesDb,
 ): Promise<ProjectEventPage> {
   const limit = eventPageSize(options.limit);
-  const rows = await db
-    .select({
-      id: otelLogs.id,
-      occurredAt: otelLogs.occurredAt,
-      eventName: otelLogs.eventName,
-      traceId: otelLogs.traceId,
-      spanId: otelLogs.spanId,
-      serviceName: otelLogs.serviceName,
-      experimentName: otelLogs.experimentName,
-      experimentArm: otelLogs.experimentArm,
-      experimentRole: otelLogs.experimentRole,
-      body: otelLogs.body,
-      experimentAttrs: otelLogs.experimentAttrs,
-      attributes: otelLogs.attributes,
-      attrsTruncated: otelLogs.attrsTruncated,
-    })
-    .from(otelLogs)
-    .where(
-      and(
-        eq(otelLogs.projectId, projectId),
-        options.since ? gte(otelLogs.occurredAt, options.since) : undefined,
-        options.until ? lt(otelLogs.occurredAt, options.until) : undefined,
-        options.eventName !== undefined
-          ? containsText(otelLogs.eventName, options.eventName)
-          : undefined,
-        options.experiment !== undefined
-          ? containsText(otelLogs.experimentName, options.experiment)
-          : undefined,
-        options.tracelessOnly ? isNull(otelLogs.traceId) : undefined,
-        options.cursor
-          ? or(
-              lt(otelLogs.occurredAt, options.cursor.occurredAt),
-              and(
-                eq(otelLogs.occurredAt, options.cursor.occurredAt),
-                lt(otelLogs.id, options.cursor.id),
-              ),
-            )
-          : undefined,
-      ),
-    )
-    .orderBy(desc(otelLogs.occurredAt), desc(otelLogs.id))
-    .limit(limit + 1);
+  const rows = await fromClickHouse.listProjectEvents(
+    await telemetryReadClient(),
+    projectId,
+    options,
+    limit,
+  );
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit);
   const last = items.at(-1);

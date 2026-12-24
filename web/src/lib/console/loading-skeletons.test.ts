@@ -13,7 +13,6 @@ import {
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { ShipSkeleton } from "@/components/console/lineage/ShipSkeleton";
 import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
-import { PlaygroundSkeleton } from "@/components/console/playground/PlaygroundSkeleton";
 import { SessionSkeleton } from "@/components/console/session-chat/SessionSkeleton";
 import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
 import {
@@ -73,33 +72,27 @@ test("the organization integrations skeleton draws a header with a description, 
 
 /** The h1 a skeleton draws, and the crumbs before it (plain text: no project yet). */
 function header(html: string): { crumbs: string[]; title: string } {
-  const crumbs = [...html.matchAll(/<span class="shrink-0 text-xl[^"]*">([^<]*)<\/span>/g)].map(
+  const crumbs = [...html.matchAll(/<span data-slot="breadcrumb"[^>]*>([^<]*)<\/span>/g)].map(
     (match) => match[1] ?? "",
   );
-  return { crumbs, title: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1] ?? "" };
+  return {
+    crumbs,
+    title: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "",
+  };
 }
 
 test("each Catalog skeleton draws its page's real header, crumbs unlinked", () => {
   const home = markup(createElement(CatalogSkeleton, { page: "home" }));
-  assert.deepEqual(header(home), { crumbs: [], title: "Catalog" });
+  assert.deepEqual(header(home), { crumbs: [], title: "Context" });
   assert.match(home, /Every tool and skill your agent can use/);
   for (const [page, title] of [
-    ["tools", "Tools"],
-    ["skills", "Skills"],
+    ["tools", "Tools & Skills"],
+    ["skills", "Tools & Skills"],
   ] as const) {
     const html = markup(createElement(CatalogSkeleton, { page }));
-    assert.deepEqual(header(html), { crumbs: ["Catalog"], title });
+    assert.deepEqual(header(html), { crumbs: ["Context"], title });
     assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
   }
-});
-
-test("Test a search's skeleton draws the real header, the search box and the first-run panel", () => {
-  const html = markup(createElement(PlaygroundSkeleton));
-  assert.deepEqual(header(html), { crumbs: ["Catalog"], title: "Test a search" });
-  assert.match(html, /See which tools your agent finds for an ask, and why\./);
-  assert.match(html, /border-line-strong bg-raised/, "the search box's frame");
-  assert.match(html, />Try</, "the suggested asks' row");
-  assert.match(html, /See which tools your agent would find/, "the first-run panel");
 });
 
 test("the Traces skeletons draw the real title and tabs, the current one selected", () => {
@@ -130,7 +123,7 @@ test("the Traces skeletons draw the real title and tabs, the current one selecte
 
 test("Ship and a session draw their real headers while they load", () => {
   const ship = markup(createElement(ShipSkeleton));
-  assert.deepEqual(header(ship), { crumbs: [], title: "Ship" });
+  assert.deepEqual(header(ship), { crumbs: [], title: "Shipped" });
   assert.match(ship, /What went live, and the fix each change came from\./);
   assert.match(ship, />Change<\/th>/);
   assert.deepEqual(header(markup(createElement(SessionSkeleton))).crumbs, ["Sessions"]);

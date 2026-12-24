@@ -66,6 +66,7 @@ import {
   type SessionIssueInput,
   type SessionIssueLink,
   type SessionIssueWindow,
+  sessionExamplesDays,
   sessionFixEvidence,
   sessionFixFigures,
   sessionFixRank,
@@ -564,7 +565,13 @@ export function buildFixes(raw: FixesInput): FixesModel {
       ...(kind === "model" ? [issue.subjectKey] : []),
     ].join("~");
     const link = sessionIssueLink(issue, input.sessionIssueWindow);
-    const ref = sessionIssueRef(input.projectId, issue, link, input.provenOnly === true);
+    const ref = sessionIssueRef(
+      input.projectId,
+      issue,
+      link,
+      input.provenOnly === true,
+      sessionExamplesDays(issue, link, input.sessionIssueWindow),
+    );
     const suggestion = codeFree?.suggestion ?? sessionSuggestion(issue, kind, suggestionContext);
     const same =
       sessionFixes.get(key) ??
@@ -628,7 +635,13 @@ export function buildFixes(raw: FixesInput): FixesModel {
     const seed = sessionIssueSeed(
       applied.issue,
       kind,
-      sessionIssueRef(input.projectId, applied.issue, link, input.provenOnly === true),
+      sessionIssueRef(
+        input.projectId,
+        applied.issue,
+        link,
+        input.provenOnly === true,
+        sessionExamplesDays(applied.issue, link, input.sessionIssueWindow),
+      ),
       link,
       name,
       fromCause?.suggestion ?? sessionSuggestion(applied.issue, kind, suggestionContext),
@@ -942,6 +955,8 @@ function sessionIssueRef(
   link: SessionIssueLink,
   /** Proven fixes (`sessionIssues`): name the sessions it was seen in, so the Panel shows its traces. */
   traces = false,
+  /** The window those sessions open on: one that reaches the oldest of them. */
+  sessionDays = link.days,
 ): FixIssueRef {
   const words = sessionIssueWords(issue);
   const problemId = `${issue.kind}:${issue.subjectKey}`;
@@ -949,7 +964,7 @@ function sessionIssueRef(
     traces && issue.exampleSessionIds && issue.exampleSessionIds.length > 0
       ? issue.exampleSessionIds.slice(0, REF_SESSIONS).map((id) => ({
           id,
-          href: issueSessionHref(projectId, id, { issue: problemId, days: link.days }),
+          href: issueSessionHref(projectId, id, { issue: problemId, days: sessionDays }),
         }))
       : null;
   return {

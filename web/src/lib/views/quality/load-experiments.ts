@@ -20,7 +20,6 @@ import {
 } from "./experiments";
 import { tracesWithSpans } from "./queries";
 import { oneAtATime } from "./serial";
-import { searchTest } from "./test-search";
 
 /**
  * The Experiments tab: every experiment in the window with its three numbers,
@@ -157,7 +156,5 @@ async function disagreementRows(
       row.traceId && kept.has(row.traceId)
         ? `${root}/traces/${encodeURIComponent(row.traceId)}`
         : null,
-    // The experiment's ids reopen the search, rankings and all: no words in the link.
-    test: (row) => searchTest({ query: row.query, selectionId: row.selectionId, experimentName }),
   });
 }

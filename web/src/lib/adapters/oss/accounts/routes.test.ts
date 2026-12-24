@@ -50,6 +50,7 @@ describe("open routes", () => {
       "/login",
       "/setup",
       "/logout",
+      "/demo",
       "/_next/static/a.js",
       "/icon.png",
       "/badgers/a.svg",
@@ -75,11 +76,11 @@ describe("console routes", () => {
     "/project/p1/catalogs/models/gpt-4.1",
     "/org/local/settings",
     "/onboarding",
+    "/demos",
     "/report/health/p1",
     "/api/projects/p1/traces/summary",
     "/api/skills-catalog",
     "/api/github/setup",
-    "/api/playground/rank",
   ]) {
     it(`${path} needs a session`, () => assert.equal(needsSession({ pathname: path }), true));
   }

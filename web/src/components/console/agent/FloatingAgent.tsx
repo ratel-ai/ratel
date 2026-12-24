@@ -17,6 +17,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -24,6 +25,7 @@ import {
 import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use-stored-flag";
 import { pageIdentity } from "@/lib/agents/page/context";
 import { pageExamples, pagePlaceholder } from "@/lib/views/agent-chat/examples";
+import { AGENT_ASK_EVENT, type AgentAskDetail } from "@/lib/views/agent-widget/ask-request";
 import { edgeLook, edgeRises, HIDE_HINT_KEY, hideHint } from "@/lib/views/agent-widget/edge";
 import {
   type Answered,
@@ -38,7 +40,7 @@ import {
   pillText,
 } from "@/lib/views/agent-widget/machine";
 import { cardTopic } from "@/lib/views/home/card-topic";
-import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
 import { HUD_BOX, HUD_WORK, WORK_TARGET } from "./AgentCardMinimize";
@@ -85,6 +87,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   }, [boxShown, unlinkReply]);
   // The waiting cards open with the box on every page; on the Overview they fly from its pile.
   const count = asks?.waiting.length ?? 0;
+  // Ratel's own card is in the pile only: the pill, the edge and its notes count the others.
+  const counted = useMemo(() => countedCards(asks?.waiting ?? NO_CARDS), [asks?.waiting]);
   // On the Agent page the page is the chat: the widget stays mounted, with its state, out of view.
   const hidden = away;
 
@@ -179,11 +183,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   useHudExit(root, view, hudCards, reducedMotion);
   // The console's toasts sit on the widget, and follow it; on its edge while it is tucked away.
   useToastDock(root, hidden || !asks, edgeShown ? edge : null);
-  const tuck = useTuck({ asks, tucked, edge, pill, modKey, count });
+  const tuck = useTuck({ asks, tucked, edge, pill, modKey, count: counted.length });
   const notes = useEdgeNotes({
     tucked,
     open: view !== "closed",
-    waiting: asks?.waiting ?? NO_CARDS,
+    waiting: counted,
     loaded: asks?.loaded ?? false,
     firstHide: tuck.hint !== null,
     modKey,
@@ -202,6 +206,16 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   useEffect(() => {
     if (!boxShown) setDraft("");
   }, [boxShown]);
+  // A question handed over from the page (the tour's last step): the box opens with it, not sent.
+  useEffect(() => {
+    if (away) return;
+    function onAsk(event: Event) {
+      setDraft((event as CustomEvent<AgentAskDetail>).detail.draft);
+      dispatch?.({ type: "ask", cards: count });
+    }
+    window.addEventListener(AGENT_ASK_EVENT, onAsk);
+    return () => window.removeEventListener(AGENT_ASK_EVENT, onAsk);
+  }, [away, dispatch, count]);
   useGrowFromEdge(root, tucked, view, reducedMotion, growOrigin);
   // With the cards open the toasts are the front of their pile: the cards step back as many.
   const toastsInFront = useToastCount();
@@ -225,7 +239,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const answered = useAnswered(asks?.state.answered ?? NO_ANSWERED, asks?.waiting ?? NO_CARDS);
   if (!asks) return null;
   const { state, projectId, waiting, sending, error } = asks;
-  const phase = pillPhase(state, waiting.length);
+  const phase = pillPhase(state, counted.length);
   const stackCards = waiting.length;
   const pageId = pageIdentity(pathname, projectId)?.id ?? null;
   // The examples of the page wait while cards show above the box.
@@ -324,6 +338,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             ) : null}
             <AgentComposer
               {...composerProps}
+              // A new draft is a new box: the composer reads `initialDraft` once.
+              key={draft}
               // A hint's prompt, when Cmd+E opened the box from it: in the box, not sent.
               initialDraft={draft}
               examples={examples}
@@ -374,9 +390,14 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           // the hover (`usePillActive`).
           hidden={pillAway}
           inert={tucked}
+          // The tour's agent steps light the pill up (`tour-steps.ts`); tucked away, they drop.
+          data-tour="project-agent"
           {...tuck.active.bind}
           className={cn(
-            "relative pointer-events-auto",
+            // As wide as the pill, so the badge stays on the pill's corner: the bound sits here, on
+            // a box sized by the page. On the pill, a % bound does not count when this box measures
+            // its content, so a long title made the box as wide as the whole title.
+            "relative pointer-events-auto max-w-[min(22rem,100%)]",
             // Hide: down through the bottom edge of the window, as fast as things leave; back up
             // with the system's ease-out.
             tucked
@@ -406,7 +427,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
               // as far from the right edge as from the top: the right padding is half the room left
               // around it; the mark, lighter, gets a little more on the left. Under the pointer or
               // the keyboard's focus it is 4 px higher, up from its bottom; its words stay put.
-              "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-[min(22rem,100%)] min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus data-active:h-11",
+              "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-full min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus data-active:h-11",
               // It answers the pointer: down a little when pressed, on an ease-out. A new width or
               // height is a change of shape on the screen: it eases in and out.
               "[transition:translate_200ms_var(--ease-enter),scale_160ms_var(--ease-enter),width_220ms_cubic-bezier(0.77,0,0.175,1),height_240ms_var(--ease-enter)] active:scale-[0.97] motion-reduce:transition-none",
@@ -425,7 +446,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             {more > 0 ? (
               // The other cards that wait, after the one the pill names; a new count pops.
               <span ref={moreBox} className="inline-flex shrink-0">
-                <Badge tone="accent" className="rounded-full px-1.5">
+                <Badge tone="accent" className="px-1.5">
                   +{more}
                 </Badge>
               </span>
@@ -433,7 +454,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             <Kbd
               className={cn(
                 // Round as the pill, and quiet: a hint, not a second control.
-                "ml-auto shrink-0 rounded-full border-transparent bg-fg/[0.07] px-2 tracking-wide",
+                "ml-auto shrink-0",
                 modKey ? undefined : "invisible",
               )}
             >
@@ -467,7 +488,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
       <AgentEdge
         ref={edge}
         shown={edgeShown}
-        look={edgeLook({ cards: count, modKey })}
+        look={edgeLook({ cards: counted.length, modKey })}
         hint={tuck.hint}
         modKey={modKey}
         rises={tuck.rises}
@@ -882,7 +903,8 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; m
   // A work that ends says so for a moment: where its answer is.
   const busy = working.length > 0;
   const chat = session !== null && !session.working;
-  const cards = asks?.waiting.length ?? 0;
+  const asked = countedCards(asks?.waiting ?? NO_CARDS);
+  const cards = asked.length;
   const [done, setDone] = useState<string | null>(null);
   const wasBusy = useRef(busy);
   // Read at the moment the work ends: the cards there were while it ran, and the chat.
@@ -905,7 +927,7 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; m
     if (!busy) cardsBefore.current = cards;
   }, [busy, cards]);
 
-  const top = asks?.waiting[0];
+  const top = asked[0];
   const card = top ? { title: top.title, decide: top.kind === "proposal" } : null;
   // Idle, the pill takes turns between a few ways of saying so, slowly, while the tab shows.
   const still = approval === null && !busy && done === null && !chat && cards === 0;

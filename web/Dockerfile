@@ -26,7 +26,7 @@ COPY ee/package.json ee/
 # runtime. The lockfile is linker-independent, so the workspace itself stays isolated.
 RUN pnpm install --frozen-lockfile --config.node-linker=hoisted --filter @ratel/platform... --filter @ratel/ee...
 # Fail on native-addon or base-image ABI drift before the slower Next build.
-RUN cd web && node -e 'import("@ratel-ai/sdk")'
+RUN cd web && node -e 'import("@ratel-ai/sdk")' && node -e 'import("@resvg/resvg-js")'
 
 # --- source: app + shared packages only (ee/ stays out until build-cloud) ---
 FROM deps AS source
@@ -109,6 +109,9 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack 
   /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 RUN groupadd --system --gid 1001 ratel \
   && useradd --system --uid 1001 --gid ratel ratel
+# Apache-2.0 section 4: each copy of the image carries the licence and the NOTICE (with its
+# third-party attributions). Owned by root, so the runtime user can read them and not change them.
+COPY LICENSE NOTICE ./
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
@@ -122,6 +125,15 @@ FROM runtime AS oss
 COPY --from=build-oss --chown=ratel:ratel /app/web/.next/standalone ./
 COPY --from=build-oss --chown=ratel:ratel /app/web/.next/static ./web/.next/static
 COPY --from=build-oss --chown=ratel:ratel /app/web/public ./web/public
+# The Kafka client (ADR-0031) loads from this image's own files,
+# with no node_modules above /app, as the server loads it; else the build fails. The script is
+# mounted, not copied, so the image does not keep it.
+RUN --mount=type=bind,from=build-oss,source=/app/web/scripts/check-kafka-client.mjs,target=/tmp/check-kafka-client.mjs \
+  node /tmp/check-kafka-client.mjs /app/web
+# The Slack chart of an alert draws from this image's own files too: the resvg addon and the Geist
+# fonts of @ratel/brand.
+RUN --mount=type=bind,from=build-oss,source=/app/web/scripts/check-chart-renderer.mjs,target=/tmp/check-chart-renderer.mjs \
+  node /tmp/check-chart-renderer.mjs /app/web
 ENV RATEL_COMPOSITION=oss
 # A deployment, not a laptop: public default secrets stop the start unless
 # RATEL_INSECURE_DEFAULTS=1 (lib/platform/deployment-config.ts). BASE_URL is the public origin.
@@ -135,12 +147,23 @@ COPY --from=build-cloud --chown=ratel:ratel /app/web/.next/standalone ./
 COPY --from=build-cloud --chown=ratel:ratel /app/web/.next/static ./web/.next/static
 COPY --from=build-cloud --chown=ratel:ratel /app/web/public ./web/public
 COPY --from=build-cloud --chown=ratel:ratel /app/migrator ./migrator
+# The Kafka client (ADR-0031) loads from this image's own files,
+# with no node_modules above /app, as the server loads it; else the build fails. The script is
+# mounted, not copied, so the image does not keep it.
+RUN --mount=type=bind,from=build-cloud,source=/app/web/scripts/check-kafka-client.mjs,target=/tmp/check-kafka-client.mjs \
+  node /tmp/check-kafka-client.mjs /app/web
+# The Slack chart of an alert draws from this image's own files too: the resvg addon and the Geist
+# fonts of @ratel/brand.
+RUN --mount=type=bind,from=build-cloud,source=/app/web/scripts/check-chart-renderer.mjs,target=/tmp/check-chart-renderer.mjs \
+  node /tmp/check-chart-renderer.mjs /app/web
 ENV RATEL_COMPOSITION=cloud
 USER ratel
 CMD ["node", "web/server.js"]
 
 # One-shot demo data: the source tree with its dev tools, so the runtime targets stay without them.
 FROM source AS demo
+# As in runtime: the licence and the NOTICE at /app.
+COPY LICENSE NOTICE ./
 ENV NODE_ENV=production
 ENV RATEL_COMPOSITION=oss
 WORKDIR /app/web

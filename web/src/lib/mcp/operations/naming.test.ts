@@ -22,7 +22,6 @@ import { assembleOperations } from "@/lib/mcp/operations";
 // The flagged tools too: their names must route as well as the rest.
 const operations = assembleOperations({
   evals: true,
-  onboarding: true,
 });
 const byId = new Map(operations.map((operation) => [operation.id, operation]));
 
@@ -140,8 +139,7 @@ const MUST_CROSS_REFERENCE: ReadonlyArray<[string, string]> = [
   ["get_cost_by_tool", "list_span_groups"],
   ["list_declared_tools", "list_invoked_tools"],
   ["list_invoked_tools", "list_declared_tools"],
-  ["list_calibration_mismatches", "test_retrieval"],
-  ["test_retrieval", "update_skill"],
+  ["list_calibration_mismatches", "list_description_rewrites"],
   ["list_insights", "get_improvement_signals"],
   ["list_insights", "get_fix"],
   ["get_fix", "run_eval"],

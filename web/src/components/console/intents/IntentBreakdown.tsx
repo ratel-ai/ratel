@@ -241,7 +241,7 @@ function Ways({ group }: { group: AskForGroup }) {
   const hidden = ways.length - shown.length;
   return (
     <div className="flex flex-col gap-1.5">
-      <ul className="flex flex-col gap-1.5">
+      <ul className="flex flex-col divide-y divide-line">
         {shown.map((way) => (
           <WayRow key={way.id} way={way} />
         ))}
@@ -260,13 +260,13 @@ function Ways({ group }: { group: AskForGroup }) {
 function WayRow({ way }: { way: WayOfAsking }) {
   const share = way.of === 0 ? 0 : way.asks / way.of;
   return (
-    <li className="flex flex-col gap-1 rounded-md bg-raised py-2 pr-2 pl-3">
+    <li className="flex flex-col gap-1 py-2.5 first:pt-1">
       <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-3">
         <p className="min-w-0 text-ui break-words text-fg">“{way.label}”</p>
         <span className="pt-0.5 text-xs whitespace-nowrap text-fg-muted tabular-nums">
           {n(way.asks)} of {n(way.of)}
         </span>
-        <span aria-hidden className="flex pt-1">
+        <span aria-hidden className="flex h-5 items-center">
           <DotMeter value={share} cells={5} tone="neutral" label={`${pct(share)} of these asks`} />
         </span>
       </div>

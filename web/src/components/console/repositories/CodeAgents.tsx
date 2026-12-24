@@ -85,9 +85,13 @@ export function CodeAgents({
   );
 }
 
-/** `corrected` once a person fixed a field, else `found by scan`. */
+/**
+ * `corrected` once a person fixed a field, else `found by scan`, with the file that sets its
+ * agent key when the scan found it by its key.
+ */
 function agentOrigin(agent: CodeAgentView): string {
-  return agent.manualFields.length > 0 ? "corrected" : "found by scan";
+  if (agent.manualFields.length > 0) return "corrected";
+  return agent.codeKey ? `found by scan · key set in ${agent.entryPoint}` : "found by scan";
 }
 
 /**
@@ -228,7 +232,7 @@ function CorrectAgent({
         </Field>
         <Field
           label="Agent key"
-          description="The agent of its traces. Ratel decides from the name, the repository, the framework, the tools and the model, and says why above."
+          description="The agent of its traces. Ratel decides from the key its code sets, the name, the repository, the framework, the tools and the model, and says why above."
         >
           {(control) => (
             <Select

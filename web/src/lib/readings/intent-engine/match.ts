@@ -1,11 +1,12 @@
 import { getConfig } from "@/config";
 import { CONFIG_DEFAULTS } from "@/config-defaults";
+import { runNow, type Steps } from "@/lib/platform/paced";
 import { tokenizeForRelevance } from "@/lib/readings/intent-engine/text";
 import {
-  buildRelevanceIndex,
   type PreparedDocument,
   type PreparedQuery,
   type RelevanceIndex,
+  relevanceIndexSteps,
 } from "@/lib/readings/query-intents/relevance";
 
 /**
@@ -110,7 +111,15 @@ export function buildClusterIndex(
   clusters: readonly MatchableCluster[],
   extraText: readonly string[] = [],
 ): ClusterIndex {
-  const relevance: RelevanceIndex = buildRelevanceIndex([
+  return runNow(clusterIndexSteps(clusters, extraText));
+}
+
+/** {@link buildClusterIndex} in steps (`platform/paced.ts`). */
+export function* clusterIndexSteps(
+  clusters: readonly MatchableCluster[],
+  extraText: readonly string[] = [],
+): Steps<ClusterIndex> {
+  const relevance: RelevanceIndex = yield* relevanceIndexSteps([
     ...clusters.map((c) => ({ id: `c:${c.key}`, text: c.members.join("\n") })),
     ...extraText.map((text, i) => ({ id: `x:${i}`, text })),
   ]);
@@ -152,7 +161,10 @@ export function buildClusterIndex(
       capabilityDf.set(cap, (capabilityDf.get(cap) ?? 0) + 1);
     }
   };
-  for (const cluster of clusters) add(cluster);
+  for (const cluster of clusters) {
+    add(cluster);
+    yield;
+  }
 
   const capabilityWeight = (cap: string): number => {
     const df = capabilityDf.get(cap) ?? 0;

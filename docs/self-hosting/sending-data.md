@@ -86,6 +86,33 @@ Any instrumentation that writes GenAI spans works. Ratel reads the OpenTelemetry
 conventions, OpenInference, OpenLLMetry (Traceloop), LangSmith and Langfuse keys, the Vercel AI
 SDK, Mastra and Logfire (Pydantic AI).
 
+### Codex CLI
+
+Codex CLI puts no `gen_ai.*` key on its spans. It records each model response and each tool run
+as a `codex.*` event on them. Ratel reads these events from the trace export:
+
+- each `codex.sse_event` with `event.kind` = `response.completed` becomes a model call, with the
+  model, the input, output, cached and reasoning tokens, and the time to first token;
+- each `codex.tool_result` becomes a tool call, with the tool name, its duration and an error
+  status when it failed, under the model call before it;
+- `conversation.id` becomes the session.
+
+Point Codex's trace exporter at `/v1/traces`, in `~/.codex/config.toml`:
+
+```toml
+[otel]
+trace_exporter = { otlp-http = { endpoint = "$RATEL_URL/v1/traces", protocol = "binary", headers = { "Authorization" = "Bearer $RATEL_API_KEY" } } }
+```
+
+Write the address and the key into the file: Codex does not read `$RATEL_URL` there.
+
+- Send the traces. Codex's log export (`exporter`, the `codex.*` log records) adds nothing: Ratel
+  drops those records (section 5), and the trace export carries the same events.
+- Codex's own spans (`fs.read_file`, `auth` and the like) are stored too, as plain spans of the
+  trace.
+- The trace events carry no prompt, tool arguments or tool output, so Codex calls have no content
+  for intents and the context breakdown.
+
 ### TypeScript, Python, curl
 
 The console's setup snippets (Overview, and **Settings › API keys**) have a tab for each, with

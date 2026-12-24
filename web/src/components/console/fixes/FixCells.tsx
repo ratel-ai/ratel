@@ -13,6 +13,13 @@ import {
   Upload,
 } from "lucide-react";
 import { fixSavingsParts, fixSavingsText, type SavingsMeasure } from "@/lib/views/fixes/period";
+import {
+  evidenceCells,
+  measuredEffect,
+  problemFigure,
+  type TestMeasures,
+  titleParts,
+} from "@/lib/views/fixes/review";
 import type {
   EvidenceStrength,
   Fix,
@@ -40,6 +47,128 @@ export function FixTitleCell({ fix }: { fix: Pick<Fix, "kind" | "short"> }) {
         className="size-4 shrink-0 text-fg-muted"
       />
       <span className="min-w-0 truncate font-medium text-fg">{fix.short}</span>
+    </span>
+  );
+}
+
+/** The verb-first title with the tools it names in mono, so two fixes of one kind never read alike. */
+export function FixTitle({
+  fix,
+  className,
+}: {
+  fix: Pick<Fix, "kind" | "title" | "subject">;
+  className?: string;
+}) {
+  const parts = titleParts(
+    fix.title,
+    fix.subject.tools.map((tool) => tool.label),
+  );
+  return (
+    <span className={className} data-fix-kind={fix.kind}>
+      {parts.map((part, index) =>
+        part.tool ? (
+          <span key={index} className="font-mono text-[0.9375em] font-normal tracking-[-0.02em]">
+            {part.text}
+          </span>
+        ) : (
+          part.text
+        ),
+      )}
+    </span>
+  );
+}
+
+/** The problem a row's fix removes: what it counts, then its one number at the right; a dash when nothing was counted. */
+export function ProblemValue({
+  fix,
+  className,
+}: {
+  fix: Pick<Fix, "kind" | "issues" | "detail" | "evidence">;
+  className?: string;
+}) {
+  const problem = problemFigure(fix);
+  if (!problem) return <span className="text-fg-faint">–</span>;
+  return (
+    <span
+      className={cn("flex min-w-0 items-baseline justify-between gap-4", className)}
+      data-problem=""
+    >
+      <span className="min-w-0 truncate text-fg-muted">{problem.caption}</span>
+      <span className="shrink-0 font-medium text-fg tabular-nums">{problem.display}</span>
+    </span>
+  );
+}
+
+/**
+ * What a test on past runs measured, bold: the cases a sandbox test fixed and regressed ("3 fixed ·
+ * 0 regressed"), else the savings over the URL's period, else a replay of past searches ("+46 pts
+ * found"), else a fix eval's passes before and after ("4 → 7 of 10 passed"). A dash when nothing
+ * was measured, never a guess. With `icons` (`sessionIssues`), savings show one icon per measure.
+ */
+export function MeasuredEffectValue({
+  fix,
+  icons = false,
+  className,
+  measures,
+}: {
+  fix: Pick<Fix, "id" | "source" | "detail" | "effect" | "gain">;
+  icons?: boolean;
+  className?: string;
+  /** The fixes' sandbox tests and evals (`testMeasures`). */
+  measures?: TestMeasures;
+}) {
+  const [period] = useSavingsPeriod();
+  const measured = measuredEffect(fix, period, measures);
+  if (measured?.kind === "cases")
+    return (
+      <span
+        className={cn("font-medium tabular-nums", className)}
+        data-test-cases=""
+        title={`${measured.compared} cases compared in the sandbox test`}
+      >
+        <span className="text-fg">{measured.fixed} fixed</span>
+        <span className="text-fg-subtle"> · </span>
+        <span className={measured.regressed > 0 ? "text-danger" : "text-fg"}>
+          {measured.regressed} regressed
+        </span>
+      </span>
+    );
+  if (measured?.kind === "eval")
+    return (
+      <span
+        className={cn("font-medium text-fg tabular-nums", className)}
+        data-eval-passes={measured.verdict}
+      >
+        {measured.before} → {measured.after}{" "}
+        <span className="text-fg-subtle">of {measured.total} passed</span>
+      </span>
+    );
+  if (measured?.kind === "savings")
+    return (
+      <EffectValue
+        effect={fix.effect}
+        gain={fix.gain}
+        icons={icons}
+        className={cn("font-medium", className)}
+      />
+    );
+  if (measured?.kind === "replay")
+    return (
+      <span
+        className={cn(
+          "font-medium tabular-nums",
+          measured.direction === "down" ? "text-danger" : "text-fg",
+          className,
+        )}
+        data-replay={measured.direction}
+      >
+        {measured.delta} <span className="text-fg-subtle">found</span>
+      </span>
+    );
+  return (
+    <span className={cn("text-fg-faint", className)}>
+      <span aria-hidden>–</span>
+      <span className="sr-only">Not measured</span>
     </span>
   );
 }
@@ -187,6 +316,34 @@ const EVIDENCE_TEXT: Readonly<Record<EvidenceStrength, string>> = {
   solid: "text-info",
   early: "text-fg-subtle",
 };
+
+/** Evidence in a row: three cells, more filled with more times seen, and its word. Quiet, as every row has one. */
+export function EvidenceBar({
+  evidence,
+  className,
+}: {
+  evidence: Pick<FixEvidence, "strength" | "label"> | null;
+  className?: string;
+}) {
+  if (!evidence) return <span className="text-fg-faint">–</span>;
+  const filled = evidenceCells(evidence.strength);
+  return (
+    <span
+      className={cn("inline-flex items-center gap-2 whitespace-nowrap text-fg-subtle", className)}
+      data-evidence={evidence.strength}
+    >
+      <span aria-hidden className="inline-flex gap-[2px]">
+        {[1, 2, 3].map((cell) => (
+          <span
+            key={cell}
+            className={cn("size-1.5", cell <= filled ? "bg-fg-muted" : "bg-mark-faint")}
+          />
+        ))}
+      </span>
+      {evidence.label}
+    </span>
+  );
+}
 
 /** Evidence in a dot and its word, both in the strength's color. */
 export function EvidenceValue({

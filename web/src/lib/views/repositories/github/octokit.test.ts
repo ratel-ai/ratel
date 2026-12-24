@@ -313,14 +313,22 @@ test("a comment that only carries the marker, not written by the App, is never e
   assert.deepEqual(writes, ["create", "update 2"]);
 });
 
-test("a person's installation holds only the repositories they can push to (A1-1)", async () => {
+test("a person's installations hold only the repositories they can push to, and one GitHub refuses is left out (A1-1)", async () => {
   const fetchStub = async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(typeof input === "string" ? input : input.toString());
     const response =
       init.method === "POST" && url.pathname === "/login/oauth/access_token"
         ? json(200, { access_token: "ghu_person", token_type: "bearer", scope: "" })
         : url.pathname === "/user/installations"
-          ? json(200, { total_count: 1, installations: [{ id: 77, account: { login: "acme" } }] })
+          ? json(200, {
+              total_count: 3,
+              installations: [
+                { id: 77, account: { login: "acme" } },
+                { id: 78, account: { login: "ana" } },
+                // SAML SSO refuses this one: it is left out, the others still count.
+                { id: 79, account: { login: "sso-org" } },
+              ],
+            })
           : url.pathname === "/user/installations/77/repositories"
             ? json(200, {
                 total_count: 4,
@@ -331,7 +339,11 @@ test("a person's installation holds only the repositories they can push to (A1-1
                   { id: 4 },
                 ],
               })
-            : json(404, { message: "Not Found" });
+            : url.pathname === "/user/installations/78/repositories"
+              ? json(200, { total_count: 0, repositories: [] })
+              : url.pathname === "/user/installations/79/repositories"
+                ? json(403, { message: "Resource protected by organization SAML enforcement" })
+                : json(404, { message: "Not Found" });
     // Octokit's paginate reads the response URL.
     Object.defineProperty(response, "url", { value: url.toString() });
     return response;
@@ -344,9 +356,12 @@ test("a person's installation holds only the repositories they can push to (A1-1
     fetch: fetchStub as typeof fetch,
   });
 
-  const installation = await app.userInstallation("code", 77);
+  const installations = await app.userInstallations("code");
 
-  assert.deepEqual(installation, { id: 77, account: "acme", repositoryIds: [2, 3] });
+  assert.deepEqual(installations, [
+    { id: 77, account: "acme", repositoryIds: [2, 3] },
+    { id: 78, account: "ana", repositoryIds: [] },
+  ]);
 });
 
 function json(status: number, body: unknown): Response {

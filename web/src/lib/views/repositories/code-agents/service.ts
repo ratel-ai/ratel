@@ -1,9 +1,10 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
 import { jobs } from "@/lib/jobs/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
+import { chAgentKeys } from "../clickhouse-reads";
 import { codeAgentLinkConflicts, codeAgentLinks } from "../links/schema";
 import type { Candidate, LinkSource, Reason, UnlinkedKind } from "../links/score";
 import { projectRepositories } from "../schema";
@@ -33,6 +34,8 @@ export type CodeAgentView = {
   repository: string | null;
   folder: string;
   language: string;
+  /** The agent key of the traces that its code sets at `entryPoint`; null for an agent found by its folder. */
+  codeKey: string | null;
   name: string;
   entryPoint: string;
   framework: string;
@@ -66,6 +69,8 @@ export type CodeAgentList = {
   agents: CodeAgentView[];
   /** The agent keys of the project's spans in the last 30 days, to choose a link from. */
   agentKeys: string[];
+  /** The last detection of each repository, by repository id: what it found or could not read. */
+  detections?: Record<number, DetectionStatus>;
 };
 
 const KEY_WINDOW_MS = 30 * 24 * 60 * 60_000;
@@ -167,26 +172,20 @@ export async function listCodeAgents(
       codeAgents.repositoryId,
       codeAgents.folder,
       codeAgents.language,
+      codeAgents.agentKey,
     );
   const since = new Date((options.now ?? new Date()).getTime() - KEY_WINDOW_MS);
-  const keys = await db
-    .select({ agentKey: sql<string>`${otelSpans.agentKey}` })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        sql`${otelSpans.agentKey} is not null`,
-        gte(otelSpans.startedAt, since),
-      ),
-    )
-    .groupBy(otelSpans.agentKey)
-    .orderBy(desc(sql`count(*)`))
-    .limit(MAX_KEYS);
+  const keys = await chAgentKeys(await telemetryReadClient(), projectId, since, MAX_KEYS);
   return {
     agents: rows.map((row) => ({
       ...viewOf(row),
     })),
-    agentKeys: keys.map((row) => row.agentKey).sort(),
+    agentKeys: [...keys].sort(),
+    detections: Object.fromEntries(
+      Object.entries(await listDetectionStatuses(projectId, db)).filter(
+        ([id]) => options.repositoryId === undefined || Number(id) === options.repositoryId,
+      ),
+    ),
   };
 }
 
@@ -210,6 +209,7 @@ function viewOf(row: AgentRow): CodeAgentView {
     repository: row.repository,
     folder: row.agent.folder,
     language: row.agent.language,
+    codeKey: row.agent.agentKey || null,
     name: row.agent.name,
     entryPoint: row.agent.entryPoint,
     framework: row.agent.framework,

@@ -14,15 +14,16 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * slipping in because nobody thought about it.
  */
 // Every tool any caller can get: the MCP route's list with every switch on, and the Project
-// Agent's own toolset, which alone lists the session issue agent tools.
+// Agent's own toolset, which alone lists the session issue agent tools. The operator's ClickHouse
+// tools are left out (the test preload sets a ClickHouse URL): monitoring/clickhouse.test.ts has them.
 const operations = [
   ...assembleOperations({
     evals: true,
     sessionIssues: true,
     issueArchive: true,
-    onboarding: true,
+    clickhouse: false,
   }),
-  ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true }),
+  ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true, clickhouse: false }),
 ].filter((operation, i, all) => all.findIndex((other) => other.id === operation.id) === i);
 
 test("ids are unique, snake_case, and stable-looking", () => {
@@ -91,7 +92,7 @@ test("write operations are exactly those declaring mutates", () => {
 });
 
 test("read-only assembly drops every mutating operation", () => {
-  const readOnly = assembleOperations({ includeWrites: false });
+  const readOnly = assembleOperations({ includeWrites: false, clickhouse: false });
 
   assert.equal(
     readOnly.filter((operation) => operation.mutates).length,
@@ -151,7 +152,6 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_job_status", false],
   ["get_improvement_signals", false],
   ["list_search_queries_for_skill", false],
-  ["test_retrieval", false],
   ["create_skill", true],
   ["update_skill", true],
   ["publish_skill", true],
@@ -163,6 +163,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["edit_prompt", true],
   ["publish_prompt", true],
   ["archive_prompt", true],
+  ["list_prompt_versions", false],
   ["list_models", false],
   ["get_model", false],
   ["create_model", true],
@@ -204,7 +205,6 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_lineage", false],
   ["get_analysis_freshness", false],
   ["get_session", false],
-  ["get_session_step_content", false],
   // The MCP servers page (RC-777).
   ["list_mcp_servers", false],
   ["get_mcp_server", false],
@@ -272,11 +272,16 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["change_attribute_mapping", true],
   ["list_alerts", false],
   ["get_alert", false],
+  ["get_alert_traces", false],
+  ["list_incidents", false],
+  ["get_incident", false],
   ["change_alert", true],
   ["list_alert_destinations", false],
   ["change_alert_destination", true],
   ["list_slack_channels", false],
   ["get_location_attributes", false],
+  // PROTOTYPE: the map views' shapes, app-only.
+  ["get_map_shapes", false],
   ["change_location_attributes", true],
   // Custom monitoring: dashboards and the query tool (RTL-212).
   ["describe_monitoring_schema", false],
@@ -284,6 +289,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_dashboard_templates", false],
   ["list_dashboards", false],
   ["get_dashboard", false],
+  ["show", false],
   ["change_dashboard", true],
   ["import_dashboard", true],
   // RQL over trace data (RTL-325).
@@ -294,11 +300,14 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // Ask in words. A draft saves no widget, but it is a model call on the organization's
   // budget and it stores the ask, so it mutates.
   ["draft_widgets", true],
+  ["draft_alert", true],
+  ["draft_scorer", true],
   ["suggest_prompts", false],
   // Linked GitHub repositories. Linking and unlinking change links.
   ["repository_list", false],
   ["repository_link", true],
   ["repository_unlink", true],
+  ["repository_disconnect_installation", true],
   ["repository_setup_status", false],
   ["repository_set_sandbox_path", true],
   ["repository_set_image_source", true],
@@ -311,6 +320,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["github_commit_get", false],
   ["code_agent_update", true],
   ["code_agent_redetect", true],
+  ["code_mcp_server_list", false],
+  ["code_mcp_server_update", true],
   // Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. sandbox_run starts a VM run.
   ["sandbox_list", false],
   ["sandbox_get_version", false],
@@ -347,6 +358,14 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["evals_preview_dataset", false],
   ["evals_edit", true],
   ["evals_unpin_baseline", true],
+  ["evals_server_list", false],
+  ["evals_server_get", false],
+  ["evals_server_set_profile", true],
+  ["evals_server_permit_host", true],
+  ["evals_server_build", true],
+  ["evals_server_check", true],
+  ["evals_server_suggest_cases", false],
+  ["evals_server_create_eval", true],
   // The agent's routines (RTL-459): list and run history read; the rest change a routine.
   ["list_agent_routines", false],
   ["create_agent_routine", true],
@@ -404,6 +423,14 @@ const EXPECTED_API_KEY_SCOPES: Readonly<Record<string, string>> = {
   evals_add_dataset_row: "evals:write",
   evals_list_scorers: "evals:read",
   evals_get_history: "evals:read",
+  evals_server_build: "evals:write",
+  evals_server_check: "evals:write",
+  evals_server_create_eval: "evals:write",
+  evals_server_get: "evals:read",
+  evals_server_list: "evals:read",
+  evals_server_permit_host: "evals:write",
+  evals_server_set_profile: "evals:write",
+  evals_server_suggest_cases: "evals:read",
   evals_setup_guide: "evals:read",
   evals_remove_dataset_row: "evals:write",
   evals_preview_dataset: "evals:read",

@@ -84,7 +84,7 @@ test("the shell skeleton draws the rail as the shell does: switcher, search, sec
   const html = renderToStaticMarkup(createElement(ShellSkeleton));
   assert.match(html, /Search…/, "the search box, not a bar");
   assert.match(html, /⌘K/);
-  for (const section of ["Monitor", "Insights"]) assert.match(html, new RegExp(`>${section}<`));
+  for (const section of ["Investigate", "Set up"]) assert.match(html, new RegExp(`>${section}<`));
   assert.match(html, /border-t border-line p-2/, "the foot");
   // Both widths are drawn; the html's data-rail shows one, and no script is needed.
   assert.match(html, /\[\[data-rail=collapsed\]_&amp;\]:hidden/);
@@ -115,8 +115,9 @@ test("the rail's placeholder has the rail's sections, rows and selection, before
       const rail = renderToStaticMarkup(
         createElement(RailView, { items: list, activeId, inProject: true, collapsed }),
       );
-      const rows = (html: string) => html.match(/flex h-8 (?:flex-1 )?items-center/g)?.length;
-      const labels = (html: string) => html.match(/px-2 pt-1 pb-1 text-xs[^>]*>[^<]+</g);
+      const rows = (html: string) =>
+        html.match(/flex h-\[30px\] (?:flex-1 )?items-center/g)?.length;
+      const labels = (html: string) => html.match(/px-2 pb-1 text-xs[^>]*>[^<]+</g);
       // The selected surface itself, not the variants that move it on click.
       const selected = (html: string) => html.match(/[ "]bg-selected(?=[ "])/g)?.length ?? 0;
       const where = `${pathname}${collapsed ? " collapsed" : ""}`;

@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
+import {
+  seedSpans,
+  seedTraceEvents,
+  seedTraceSummaries,
+} from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
-import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import type { TraceSummaryRow } from "@/lib/synthesis/traces/clickhouse-write";
 import { scorerSweepStep } from "./register";
 import { attachScorer, createScorer, detachScorer, getScorer, latestScores } from "./store";
 import { type SweepOptions, sweepScorers } from "./sweep";
@@ -11,12 +19,17 @@ import { checkDraft } from "./test-support";
 import { countMatchingTraces } from "./traces";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
-const PROJECT = "11111111-1111-4111-8111-111111111111";
-const OTHER_PROJECT = "33333333-3333-4333-8333-333333333333";
+/**
+ * Each setup has projects of its own: the test process's ClickHouse keeps the traces of the
+ * earlier tests, which reuse trace ids.
+ */
+let PROJECT = "11111111-1111-4111-8111-111111111111";
+let OTHER_PROJECT = "33333333-3333-4333-8333-333333333333";
+let setups = 0;
 const on: SweepOptions = {};
 
 test("a trace is scored once, only after its summary settled", async () => {
-  const { client, db, add, scored } = await setup();
+  const { client, db, add, scored, touch } = await setup();
   try {
     const id = await scorer(client, db);
     await add("settled", { ageS: 60 });
@@ -25,13 +38,11 @@ test("a trace is scored once, only after its summary settled", async () => {
     assert.deepEqual([first.scoresWritten, first.caughtUp], [1, true]);
     assert.deepEqual(await scored(id), ["settled"]);
 
-    await client.exec("update otel_trace_summaries set updated_at = now() - interval '50 seconds'");
+    await touch({ ageS: 50 });
     await sweepScorers(on, db);
     assert.deepEqual(await scored(id), ["fresh", "settled"]);
     // A summary written again (a late span) does not change the stored result.
-    await client.exec(
-      "update otel_trace_summaries set duration_ms = 9999, updated_at = now() - interval '46 seconds'",
-    );
+    await touch({ ageS: 46, durationMs: 9999 });
     const again = await sweepScorers(on, db);
     assert.deepEqual([again.tracesScanned, again.scoresWritten], [2, 0]);
     assert.ok((await latestScores(PROJECT, id, 10, db)).every((row) => row.passed));
@@ -82,7 +93,7 @@ test("a root attribute is read, and a missing one is skipped", async () => {
 });
 
 test("a scorer scoped to a task scores only the traces of that task's turns, once each turn has its task", async () => {
-  const { client, db, add, scored, turn, reading } = await setup();
+  const { client, db, add, scored, turn, reading, touch, placed } = await setup();
   try {
     const scoped = await scorer(client, db, { tasks: ["task-a"] });
     const all = await scorer(client, db);
@@ -116,11 +127,11 @@ test("a scorer scoped to a task scores only the traces of that task's turns, onc
     await turn({ key: "otlp:late" });
     await sweepScorers(on, db);
     await client.exec("update trace_turns set workflow_id = 'task-a' where turn_key = 'otlp:late'");
+    await placed();
     await sweepScorers(on, db);
     assert.deepEqual(await scored(scoped), ["otlp-a", "steps-a"]);
-    await client.exec(
-      "update otel_trace_summaries set updated_at = now() - interval '2 hours' where trace_id = 'late'; update trace_scorers set cursor_at = now() - interval '3 hours'",
-    );
+    await touch({ ageS: 7200 }, "late");
+    await client.exec("update trace_scorers set cursor_at = now() - interval '3 hours'");
     await sweepScorers(on, db);
     assert.deepEqual(await scored(scoped), ["late", "otlp-a", "steps-a"]);
     assert.equal(
@@ -218,14 +229,15 @@ test("with the scorer disabled, nothing is written and no cursor moves", async (
 });
 
 test("one scorer that fails does not stop the others", async () => {
-  const { client, db, add, scored } = await setup(createFreshPGlite);
+  const { client, db, add, scored } = await setup();
   try {
     const bad = await scorer(client, db, { name: "bad" });
     const good = await scorer(client, db);
     await add("t", { ageS: 60 });
+    // The scores go to ClickHouse: the bad scorer's batch fails where it moves its cursor.
     await client.exec(`
       create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$;
-      create trigger refuse before insert on trace_scores for each row when (new.scorer_id = '${bad}') execute function refuse();
+      create trigger refuse before update of cursor_at on trace_scorers for each row when (new.id = '${bad}') execute function refuse();
     `);
     const result = await sweepScorers(on, db);
     assert.equal(result.failedScorers, 1);
@@ -279,8 +291,11 @@ async function scorer(
   return id;
 }
 
-async function setup(open = createMigratedPGlite) {
-  const client = await open();
+async function setup() {
+  setups += 1;
+  PROJECT = `11111111-1111-4111-8111-${String(setups).padStart(12, "0")}`;
+  OTHER_PROJECT = `33333333-3333-4333-8333-${String(setups).padStart(12, "0")}`;
+  const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Test', 'test');
     insert into projects (id, organization_id, name, slug) values
@@ -288,6 +303,8 @@ async function setup(open = createMigratedPGlite) {
       ('${OTHER_PROJECT}', '${ORG}', 'Other', 'other');
   `);
   const db = drizzle(client, { schema }) as unknown as ReturnType<typeof getDb>;
+  const summaries = new Map<string, TraceSummaryRow>();
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1000);
   const add = async (
     traceId: string,
     trace: {
@@ -299,18 +316,48 @@ async function setup(open = createMigratedPGlite) {
     },
   ) => {
     const project = trace.project ?? PROJECT;
-    await client.query(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-         input_tokens, output_tokens, cost_usd, models, spans_max_received_at, updated_at)
-       values ($1, $2, now(), 500, false, 1, 1, 0, $3, now() - $4 * interval '1 second', now() - $5 * interval '1 second')`,
-      [project, traceId, trace.models ?? [], trace.receivedAgeS ?? trace.ageS, trace.ageS],
-    );
+    const row: TraceSummaryRow = {
+      projectId: project,
+      traceId,
+      startedAt: new Date(),
+      durationMs: 500,
+      hasError: false,
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: "0",
+      models: trace.models ?? [],
+      spansMaxReceivedAt: ago(trace.receivedAgeS ?? trace.ageS),
+      updatedAt: ago(trace.ageS),
+    };
+    summaries.set(`${project}/${traceId}`, row);
+    await seedTraceSummaries([row]);
     if (trace.attributes)
-      await client.query(
-        `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes)
-         values (gen_random_uuid(), $1, $2, 'root', 'run', 1, 'agent', now(), now(), 500, 0, $3)`,
-        [project, traceId, JSON.stringify(trace.attributes)],
-      );
+      await seedSpans([
+        {
+          projectId: project,
+          traceId,
+          spanId: "root",
+          name: "run",
+          kind: 1,
+          spanClass: "agent",
+          startedAt: new Date(),
+          endedAt: new Date(),
+          durationMs: 500,
+          statusCode: 0,
+          attributes: trace.attributes,
+        } as NewOtelSpan & { projectId: string },
+      ]);
+  };
+  /** The summaries written again (a late span): of every trace of the project, or of one. */
+  const touch = async (change: { ageS: number; durationMs?: number }, traceId?: string) => {
+    const rows = [...summaries.values()].filter(
+      (row) => row.projectId === PROJECT && (traceId === undefined || row.traceId === traceId),
+    );
+    for (const row of rows) {
+      row.updatedAt = ago(change.ageS);
+      if (change.durationMs !== undefined) row.durationMs = change.durationMs;
+    }
+    await seedTraceSummaries(rows);
   };
   const turn = async (input: { key: string; project?: string; stepTraces?: string[] }) => {
     const project = input.project ?? PROJECT;
@@ -321,11 +368,17 @@ async function setup(open = createMigratedPGlite) {
     );
     for (const [index, traceId] of (input.stepTraces ?? []).entries()) {
       const event = crypto.randomUUID();
-      await client.query(
-        `insert into trace_events (id, project_id, client_event_id, type, occurred_at, trace_id, payload)
-         values ($1, $2, $3, 'invoke_end', now(), $3, '{}')`,
-        [event, project, traceId],
-      );
+      await seedTraceEvents([
+        {
+          id: event,
+          projectId: project,
+          clientEventId: traceId,
+          type: "invoke_end",
+          occurredAt: new Date(),
+          traceId,
+          payload: {},
+        },
+      ]);
       await client.query(
         `insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at)
          values ($1, $2, $3, 'invoke', 'invoke_end', $4, now(), now())`,
@@ -333,11 +386,27 @@ async function setup(open = createMigratedPGlite) {
       );
     }
   };
-  /** A completed signal run that read everything up to now. */
-  const reading = () =>
-    client.exec(`insert into trace_signal_runs (project_id, trigger, status, window_days, window_start, window_end, ledger_through)
+  /** Each trace's task list in ClickHouse (`trace_tasks`), as the ledger writes it after its turns. */
+  const placed = async () => {
+    for (const project of [PROJECT, OTHER_PROJECT]) {
+      const { rows } = await client.query<{ id: string }>(
+        "select id from trace_turns where project_id = $1",
+        [project],
+      );
+      await writeTurnTracesToClickHouse(
+        db,
+        project,
+        rows.map((row) => row.id),
+      );
+    }
+  };
+  /** A completed signal run that read everything up to now, and the tasks it placed. */
+  const reading = async () => {
+    await placed();
+    await client.exec(`insert into trace_signal_runs (project_id, trigger, status, window_days, window_start, window_end, ledger_through)
       values ('${PROJECT}', 'scheduled', 'completed', 7, now() - interval '7 days', now(), now())`);
+  };
   const scored = async (scorerId: string) =>
     (await latestScores(PROJECT, scorerId, 1000, db)).map((row) => row.traceId).sort();
-  return { client, db, add, scored, turn, reading };
+  return { client, db, add, scored, turn, reading, touch, placed };
 }

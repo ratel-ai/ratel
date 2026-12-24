@@ -21,11 +21,12 @@ before(async () => {
     ["c".repeat(32), 1, 1, "stop", null],
   ];
   for (const [traceId, toolCalls, llmCalls, finishReason, ttftMs] of runs) {
-    await insertTrace(m.client, traceId);
-    await m.client.query(
-      "update otel_trace_summaries set tool_calls = $1, llm_calls = $2, finish_reason = $3, ttft_ms = $4 where trace_id = $5",
-      [toolCalls, llmCalls, finishReason, ttftMs, traceId],
-    );
+    await insertTrace(m.client, traceId, 100, false, {
+      toolCalls,
+      llmCalls,
+      finishReason,
+      ttftMs,
+    });
   }
 });
 after(() => m.client.close());

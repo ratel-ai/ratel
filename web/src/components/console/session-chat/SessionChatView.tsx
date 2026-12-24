@@ -302,7 +302,7 @@ export function SessionChatView({
   return (
     <div
       className={cn(
-        "flex h-[min(52rem,calc(100dvh-10rem))] min-h-[32rem] overflow-hidden rounded-xl border border-line bg-app",
+        "flex h-[min(52rem,calc(100dvh-10rem))] min-h-[32rem] overflow-hidden rounded-lg border border-line bg-app",
         panelMode === "overlay" && "relative",
         className,
       )}

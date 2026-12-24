@@ -78,12 +78,12 @@ export function DissatisfactionPareto({
               <li key={total.group} className="border-b border-line">
                 <FoldGroup
                   data-dissatisfaction-group={total.group}
-                  headingClassName="grid cursor-pointer grid-cols-[1.5rem_minmax(10rem,22rem)_1fr_3rem_3.5rem_4rem] items-center gap-3 rounded-sm py-2 text-ui outline-none transition-colors duration-150 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-sm:grid-cols-[1.25rem_1fr_2.5rem_3.5rem]"
+                  headingClassName="grid cursor-pointer grid-cols-[1.5rem_minmax(10rem,22rem)_1fr_3rem_3.5rem_4rem] items-center gap-3 px-4 py-2.5 text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset max-sm:grid-cols-[1.25rem_1fr_2.5rem_3.5rem]"
                   heading={
                     <>
                       <ChevronRight
                         aria-hidden
-                        className="size-3.5 justify-self-end text-fg-subtle transition-transform duration-300 ease-out group-data-[open=true]/fold:rotate-90 motion-reduce:transition-none"
+                        className="size-3.5 justify-self-end text-fg-subtle transition-transform duration-160 ease-enter group-data-[open=true]/fold:rotate-90 motion-reduce:transition-none"
                       />
                       <Tooltip content={DISSATISFACTION_GROUP_MEANING[total.group]}>
                         <span className="flex min-w-0 items-baseline gap-2">
@@ -119,7 +119,7 @@ export function DissatisfactionPareto({
                     </>
                   }
                 >
-                  <ol className="flex flex-col pb-2 pl-4">
+                  <ol className="flex flex-col border-t border-line px-4">
                     {inGroup.map((problem) => (
                       <Row
                         key={problem.key}
@@ -176,7 +176,7 @@ function Row({
   );
   return (
     <li
-      className="grid grid-cols-[1.5rem_minmax(10rem,22rem)_1fr_3rem_3.5rem_4rem] items-center gap-3 border-b border-line py-1.5 text-ui max-sm:grid-cols-[1.25rem_1fr_2.5rem_3.5rem]"
+      className="grid grid-cols-[1.5rem_minmax(10rem,22rem)_1fr_3rem_3.5rem_4rem] items-center gap-3 border-b border-line py-2 text-ui last:border-b-0 max-sm:grid-cols-[1.25rem_1fr_2.5rem_3.5rem]"
       data-pareto-problem={problem.key || "none"}
     >
       <span className="text-right text-xs text-fg-subtle tabular-nums">{rank}</span>

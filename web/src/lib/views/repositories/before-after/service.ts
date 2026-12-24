@@ -65,7 +65,7 @@ function view(check: Check): PullRequestCheckView {
     untestedTools: check.selection?.untestedTools ?? [],
     runs: check.runs.map((run) => ({
       ...run,
-      compareHref: run.before && run.after ? compareUrl(check, run, { origin: "" }) : null,
+      compareHref: compareUrl(check, run, { origin: "" }),
     })),
     beforeVersionId: check.beforeVersionId,
     afterVersionId: check.afterVersionId,

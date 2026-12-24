@@ -152,7 +152,7 @@ export function FlowCanvas({
           onOpen={step.open}
         />
       ) : (
-        <div className="rounded-lg border border-line dot-grid-fade">
+        <div className="rounded-lg border border-line bg-raised dot-grid-fade">
           <EmptyState
             emblem
             title="No conversations yet"
@@ -239,7 +239,7 @@ function FlowDrawing({
             style={{ left: column.x + PAD, top: PAD }}
           >
             {column.title}
-            <span className="ml-1.5 text-fg-faint">{n(column.sessions)}</span>
+            <span className="ml-1.5 text-fg-subtle">{n(column.sessions)}</span>
           </p>
         ))}
         <svg
@@ -374,7 +374,7 @@ function Chip({
       </span>
       <span className="flex items-center gap-1.5 pl-5 text-xs text-fg-subtle tabular-nums">
         <span className="text-fg-muted">{n(chip.sessions)}</span>
-        <span className="text-fg-faint">{pct(chip.share)}</span>
+        <span className="text-fg-subtle">{pct(chip.share)}</span>
         {chip.mostlyUnanswered ? <span className="text-warning">unanswered</span> : null}
       </span>
     </button>

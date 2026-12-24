@@ -120,6 +120,35 @@ test("the quota: over the cap, unlimited, and metered", async () => {
   assert.deepEqual((await over.resolve(body)).body.quota, none);
 });
 
+test("a metered organization is over its quota when admission refuses its new traces (RAT-2276)", async () => {
+  const metered = await setup({
+    isMetered: async () => true,
+    admission: async () => ({ refuseNewTraces: true, spanRate: null }),
+  });
+  await metered.add("rtl_m", { scopes: ["*"] });
+  const body = { keyHash: hashApiKey("rtl_m") };
+  assert.deepEqual((await metered.resolve(body)).body.quota, {
+    limit: null,
+    used: null,
+    exceeded: true,
+  });
+  metered.deps.admission = async () => {
+    throw new Error("billing read failed");
+  };
+  assert.deepEqual(
+    (await metered.resolve(body)).body.quota,
+    { limit: null, used: null, exceeded: false },
+    "a failing admission admits",
+  );
+  metered.deps.isMetered = async () => false;
+  metered.deps.admission = async () => ({ refuseNewTraces: true, spanRate: null });
+  assert.equal(
+    (await metered.resolve(body)).body.quota.exceeded,
+    false,
+    "an organization that is not metered keeps the event cap",
+  );
+});
+
 test("revoked, expired and unknown keys are not found", async () => {
   const { db, add, resolve } = await setup();
   await revokeApiKey((await add("rtl_revoked")).id, db);

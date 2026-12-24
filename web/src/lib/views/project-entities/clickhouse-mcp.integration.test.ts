@@ -2,31 +2,23 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { type ConfigOverride, resolveConfig } from "@/config";
-import { OSS_EDITION } from "@/lib/composition/ports";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
-import {
-  CLICKHOUSE_SKIP,
-  createTestClickHouse,
-  setClickHouseForWrites,
-  type TestClickHouse,
-} from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listMcpServers, type McpServerWindow } from "../mcp-servers/queries";
-import { clickHouseAgentMcpCalls, clickHouseMcpServers } from "./clickhouse-mcp";
 import { listAgentMcpCalls } from "./queries";
+import { listSystems } from "./systems-reads";
 import { readTopology } from "./topology";
 import { createTopologyReads } from "./topology-reads";
 
 /**
- * RTL-18: the MCP part of the Overview map read from ClickHouse gives the rows of Postgres: the
- * servers list (`listMcpServers`) and the calls per agent and server (`listAgentMcpCalls`, whose
- * rule `call-pairing.integration.test.ts` checks against a brute-force matcher). The spans reach
- * both stores through the dual write. Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
+ * RTL-18: the MCP part of the Overview map, read from ClickHouse: the servers list
+ * (`listMcpServers`) and the calls per agent and server (`listAgentMcpCalls`, whose rule
+ * `call-pairing.integration.test.ts` checks against a brute-force matcher). The spans reach
+ * ClickHouse through the app's writer.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -38,20 +30,16 @@ const WINDOW = { since: new Date(T0), until: new Date(T0 + 24 * HOUR) };
 const TRACES = 300;
 const SERVERS = ["docs", "search-mcp", "files", "Ünicode-srv"];
 const CALLERS = ["a", "b", null];
+const PROVIDERS = ["anthropic", "openai", "gcp.gemini"];
+const MCP_CLIENTS = ["codex", "claude-code"];
 
 type Db = NonNullable<Parameters<typeof insertOtelSpans>[2]> &
   Pick<ReturnType<typeof getDb>, "execute">;
 
-const skip = CLICKHOUSE_SKIP;
-let ch: TestClickHouse;
-let restore: () => Promise<void>;
 let client: PGlite;
 let db: Db;
 
 before(async () => {
-  if (skip) return;
-  ch = await createTestClickHouse();
-  restore = await setClickHouseForWrites(ch.settings);
   client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -77,16 +65,10 @@ before(async () => {
 });
 
 after(async () => {
-  if (skip) return;
   await client?.close();
-  await restore();
-  await ch.drop();
 });
 
-test("ClickHouse gives the Postgres calls per agent and server: pairs, clusters, parents' agents, merges and environments", {
-  skip,
-}, async () => {
-  const fromClickHouse = clickHouseAgentMcpCalls(ch.client);
+test("the calls per agent and server: pairs, clusters, parents' agents, merges and environments", async () => {
   const cases: [string, typeof WINDOW & { environment?: string }, Map<string, string>][] = [
     ["the window", WINDOW, new Map()],
     ["b merged into a", WINDOW, new Map([["b", "a"]])],
@@ -98,70 +80,49 @@ test("ClickHouse gives the Postgres calls per agent and server: pairs, clusters,
     ],
   ];
   for (const [name, window, merges] of cases) {
-    const expected = await listAgentMcpCalls(PROJECT_ID, window, merges, db);
-    assert.ok(expected.length > 4, name);
-    assert.deepEqual(
-      sorted(await fromClickHouse(PROJECT_ID, window, merges)),
-      sorted(expected),
-      name,
-    );
+    const rows = await listAgentMcpCalls(PROJECT_ID, window, merges, db);
+    assert.ok(rows.length > 4, name);
   }
   const whole = await listAgentMcpCalls(PROJECT_ID, WINDOW, new Map(), db);
   // The seed has what the rule decides on: unknown callers, and an agent read from a parent span.
   assert.ok(whole.some((row) => row.agent === null));
   assert.ok(whole.some((row) => row.agent === "parent-agent"));
+  const merged = await listAgentMcpCalls(PROJECT_ID, WINDOW, new Map([["b", "a"]]), db);
+  assert.ok(!merged.some((row) => row.agent === "b"), "b reads as a");
 });
 
-test("ClickHouse gives the Postgres servers list: each side's stats, sessions, versions and environments", {
-  skip,
-}, async () => {
-  const fromClickHouse = clickHouseMcpServers(ch.client);
+test("the servers list: each side's stats, sessions, versions and environments", async () => {
   const windows: McpServerWindow[] = [WINDOW, { ...WINDOW, environment: "staging" }];
   for (const window of windows) {
-    const expected = await listMcpServers(PROJECT_ID, window, db);
-    assert.ok(expected.servers.length >= SERVERS.length * 2 - 1);
-    assert.ok(expected.servers.some((row) => row.version !== null));
-    assert.deepEqual(await fromClickHouse(PROJECT_ID, window), expected, window.environment ?? "");
+    const list = await listMcpServers(PROJECT_ID, window, db);
+    assert.ok(list.servers.length >= SERVERS.length * 2 - 1);
+    assert.ok(list.servers.some((row) => row.version !== null));
   }
 });
 
-test("with the switch on, the whole map reads ClickHouse: no statement to Postgres names a telemetry table", {
-  skip,
-}, async () => {
-  const subject = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
+test("the LLM providers and the MCP clients: each provider, calls with no agent, priced calls, each client", async () => {
+  const rows = await listSystems()(PROJECT_ID, WINDOW);
+  assert.equal(rows.providers.length, PROVIDERS.length);
+  assert.ok(rows.providerCalls.some((row) => row.agent === null));
+  assert.ok(rows.providerCalls.some((row) => row.costUsd !== null));
+  assert.ok(rows.clients.length >= MCP_CLIENTS.length);
+});
+
+test("the whole map reads ClickHouse: no statement to Postgres names a telemetry table", async () => {
   const statements = recordStatements(client);
   try {
-    const read = (flags: ConfigOverride["flags"]) => {
-      statements.length = 0;
-      const config = resolveConfig({
-        override: {
-          flags,
-          telemetry: { clickhouse: { ...ch.settings } },
-        } as ConfigOverride,
-      });
-      return readTopology(
-        PROJECT_ID,
-        WINDOW,
-        createTopologyReads(db as unknown as BoundReadDb, subject, {
-          config,
-          flags: { config, edition: OSS_EDITION, port: undefined, decisions: undefined },
-          client: async () => ch.client,
-          failed: (error) => assert.fail(String(error)),
-        }),
-      ).then((topology) => ({ topology, statements: [...statements] }));
-    };
-    const off = await read({});
-    assert.ok(
-      off.statements.some((text) => /\botel_spans\b/.test(text)),
-      "off reads Postgres",
+    const topology = await readTopology(
+      PROJECT_ID,
+      WINDOW,
+      createTopologyReads(db as unknown as BoundReadDb, {
+        failed: (error) => assert.fail(String(error)),
+      }),
     );
-    const on = await read({ agentsClickhouse: true });
-    assert.deepEqual(on.topology, off.topology);
-    assert.ok(on.topology.nodes.some((node) => node.kind === "mcp"));
-    assert.ok(on.topology.edges.some((edge) => edge.kind === "handoff"));
-    assert.ok(on.statements.length > 0, "the overrides still come from Postgres");
+    assert.ok(topology.nodes.some((node) => node.kind === "mcp"));
+    assert.ok(topology.edges.some((edge) => edge.kind === "handoff"));
+    assert.ok(statements.length > 0, "the overrides still come from Postgres");
     assert.deepEqual(
-      on.statements.filter((text) => /\botel_(spans|trace_summaries)\b/.test(text)),
+      statements.filter((text) => /\botel_(spans|trace_summaries)\b/.test(text)),
       [],
     );
   } finally {
@@ -186,12 +147,6 @@ function recordStatements(pglite: PGlite): string[] & { restore: () => void } {
     pglite.exec = exec;
   };
   return statements;
-}
-
-function sorted<T extends { agent: string | null; server: string }>(rows: T[]): T[] {
-  return [...rows].sort((a, b) =>
-    `${a.server}|${a.agent ?? "~"}`.localeCompare(`${b.server}|${b.agent ?? "~"}`),
-  );
 }
 
 // — Seed ————————————————————————————————————————————————————————————————————
@@ -219,6 +174,20 @@ function randomSpans(random: (below: number) => number): NewOtelSpan[] {
       attributes: { "deployment.environment": environment },
     });
     spans.push(parent);
+    // A model call of a caller (or of no agent), priced but for every fourth.
+    spans.push(
+      span(trace, id(98), base - 40, {
+        name: "chat",
+        spanClass: "llm_call",
+        providerName: PROVIDERS[index % PROVIDERS.length],
+        ...(CALLERS[index % 3]
+          ? { agentKey: CALLERS[index % 3], agentSource: "sdk" as const }
+          : {}),
+        costUsd: index % 4 === 0 ? null : `0.0${(index % 9) + 1}`,
+        statusCode: index % 5 === 0 ? 2 : 1,
+        durationMs: 100 + ((index * 37) % 900),
+      }),
+    );
     for (let cluster = 0; cluster < 1 + random(2); cluster += 1) {
       const tool = apart ? "search" : `search-${cluster}`;
       const at = base + (apart ? cluster * 500 : 0);
@@ -251,6 +220,7 @@ function randomSpans(random: (below: number) => number): NewOtelSpan[] {
             name: `tools/call ${tool}`,
             parentSpanId: linkedTo?.spanId ?? null,
             mcpSessionId: random(2) === 0 ? `session-${index % 7}` : null,
+            mcpClient: (index + n) % 3 === 0 ? null : MCP_CLIENTS[(index + n) % 2],
             ...(caller ? { agentKey: caller, agentSource: "sdk" as const } : {}),
             statusCode: random(4) === 0 ? 2 : 1,
             attributes: {

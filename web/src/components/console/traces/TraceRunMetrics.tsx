@@ -35,7 +35,7 @@ const TIME_PARTS = [
   { key: "modelMs", label: "Model", color: "bg-chart-1" },
   { key: "toolMs", label: "Tools", color: "bg-chart-2" },
   { key: "humanWaitMs", label: "Waiting for a person", color: "bg-chart-4" },
-  { key: "idleMs", label: "Idle", color: "bg-line-strong" },
+  { key: "idleMs", label: "Idle", color: "bg-mark-faint" },
 ] as const;
 export const RUN_EVENT_LABEL: Readonly<Record<RunEventKind, string>> = {
   compaction: "Compaction",
@@ -80,7 +80,7 @@ export function TraceRunMetrics({
         ) : null}
         {metrics.counters.length > 0 ? (
           <dl
-            className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg border border-line px-4 py-3 text-ui"
+            className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg border border-line bg-raised px-4 py-3 text-ui"
             data-run-counters
           >
             {metrics.counters.map((counter) => (

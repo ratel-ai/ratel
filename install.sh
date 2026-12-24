@@ -11,7 +11,8 @@
 #   --allow-downgrade                   accept a release older than the one installed
 #   --dir <path>            RATEL_DIR   where to put it (default: ~/ratel, or /opt/ratel as root)
 #   --yes, -y               RATEL_YES=1 answer yes to every question (for scripts)
-#   --demo                  RATEL_DEMO=1 load the demo data after the start
+#   --demo                  RATEL_DEMO=1 load the demo data after the start, and print a one-time
+#                                       link that opens it with no password (private access)
 #   --access private|public RATEL_ACCESS  private (default): ports stay on 127.0.0.1.
 #                                         public: Caddy on 80 and 443, with TLS and a login.
 #   --domain <name>         RATEL_DOMAIN  public: the site name (default: <public-ip>.sslip.io)
@@ -36,9 +37,9 @@ README_SERVER_URL="https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting
 MIN_COMPOSE=2.24
 MIN_RAM_MB=4096
 MIN_DISK_MB=5120
-# The three secrets docs/self-hosting/install.md "On a server" asks for, the external scheduler's bearer, and the key
-# that seals sandbox secrets (base64, the others hex: see new_secret).
-ENV_SECRETS="POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET SANDBOX_SECRETS_KEY"
+# The three secrets docs/self-hosting/install.md "On a server" asks for, the external scheduler's bearer, the key
+# that seals sandbox secrets (base64, the others hex: see new_secret), and the two ClickHouse passwords.
+ENV_SECRETS="POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET SANDBOX_SECRETS_KEY CLICKHOUSE_PASSWORD CLICKHOUSE_RQL_PASSWORD"
 SUDO=""
 # The published image, and the public access mode: docker-compose.caddy.yml runs this image in front of web.
 IMAGE=ratelai/ratel
@@ -56,6 +57,8 @@ NEW_PASSWORD=""
 # new password, printed once at the end.
 ADMIN_EMAIL="${RATEL_ADMIN_EMAIL:-admin@localhost}"
 NEW_ADMIN_PASSWORD=""
+# The one-time link into the demo that scripts/demo-link.sh prints (docs/adr/0027-open-source-login.md).
+DEMO_LINK=""
 
 main() {
   parse_args "$@"
@@ -92,6 +95,7 @@ main() {
 
   step "Access"
   configure_access "$INSTALL_DIR" "$cloud"
+  configure_demo_launch "$INSTALL_DIR"
 
   configure_compose "$INSTALL_DIR"
 
@@ -112,6 +116,7 @@ main() {
     step "Demo data"
     if [ -n "$VERSION" ]; then dc compose --profile demo pull --quiet demo; fi
     dc compose --profile demo run --rm demo
+    DEMO_LINK=$(demo_link)
   fi
 
   print_summary "$cloud" "$port"
@@ -140,7 +145,10 @@ parse_args() {
       --dir) [ $# -ge 2 ] || usage_error "--dir needs a value"; INSTALL_DIR="$2"; shift ;;
       --dir=*) INSTALL_DIR="${1#*=}" ;;
       -y | --yes) ASSUME_YES=1 ;;
-      --demo) WITH_DEMO=1 ;;
+      # "—demo" (an em dash, U+2014) is --demo as docs and chat apps print it: people paste it.
+      # Pasted "sh -s -- --demo" reads "sh -s — —demo", and sh passes the lone "—" on.
+      --demo | —demo) WITH_DEMO=1 ;;
+      —) ;;
       --access) [ $# -ge 2 ] || usage_error "--access needs a value"; ACCESS="$2"; shift ;;
       --access=*) ACCESS="${1#*=}" ;;
       --domain) [ $# -ge 2 ] || usage_error "--domain needs a value"; DOMAIN="$2"; shift ;;
@@ -202,7 +210,8 @@ Usage: install.sh [--version <X.Y.Z> | --ref <branch|sha>] [--allow-downgrade]
   --allow-downgrade  accept a release older than the one installed
   --dir        where to put it (default: ~/ratel, or /opt/ratel as root)
   --yes        answer yes to every question
-  --demo       load the demo data after the start
+  --demo       load the demo data after the start. A private install also prints a
+               one-time link that opens the demo with no password.
   --access     private: ports on 127.0.0.1 only (default on the first run)
                public: Caddy on 80 and 443 with TLS and a login (basic auth)
   --domain     public: the site name (default: <public-ip>.sslip.io)
@@ -646,6 +655,28 @@ configure_access() {
   ok "Public: Caddy serves https://$DOMAIN ($TLS TLS), with a login for user $AUTH_USER."
 }
 
+# Demo links (scripts/demo-link.sh) open the demo with no password, so only a private install that
+# loads the demo turns them on. A public install turns them off, also on a rerun; a rerun without
+# --demo keeps the setting. The console closes them by itself once a project is not a demo.
+configure_demo_launch() {
+  if [ "$ACCESS" = public ]; then
+    set_env_line "$1/.env" RATEL_DEMO_LAUNCH ""
+  elif [ "$WITH_DEMO" = 1 ]; then
+    set_env_line "$1/.env" RATEL_DEMO_LAUNCH 1
+  fi
+}
+
+# Prints the one-time demo link, or nothing. A release before demo links has no script; a refused
+# link prints why to stderr and never stops the install.
+demo_link() {
+  [ -f scripts/demo-link.sh ] || return 0
+  if [ -n "$SUDO" ]; then
+    sudo sh scripts/demo-link.sh | sed -n 's/^Open the demo: //p'
+  else
+    sh scripts/demo-link.sh | sed -n 's/^Open the demo: //p'
+  fi
+}
+
 # Prints the Caddyfile for the public mode. The API-key routes, Slack's signed routes and
 # /api/health pass without the login. Caddy matches on the cleaned path, so /api/v1/../x does not pass.
 write_caddyfile() {
@@ -700,6 +731,7 @@ print_summary() {
   port=$2
   url=$(env_value BASE_URL "http://localhost:$port")
   step "Ratel is running"
+  print_demo_link
   if [ "$ACCESS" = public ]; then
     print_public_access
   else
@@ -712,6 +744,15 @@ print_summary() {
   info "Logs:     cd $INSTALL_DIR && ${SUDO}docker compose logs -f web worker"
   info "Lost password: cd $INSTALL_DIR && ${SUDO}sh scripts/reset-password.sh <email>"
   info "Stop:     cd $INSTALL_DIR && ${SUDO}docker compose down"
+}
+
+# The demo's one-time link first: the person who asked for --demo opens it, with no password.
+print_demo_link() {
+  [ -n "$DEMO_LINK" ] || return 0
+  info "Demo:     open $DEMO_LINK"
+  info "          No password: the link signs this browser in to the demo, once, for 15 minutes."
+  info "          For a new link: cd $INSTALL_DIR && ${SUDO}sh scripts/demo-link.sh"
+  info ""
 }
 
 # The console's own login (ADR-0027), in front of which public mode also puts Caddy's.

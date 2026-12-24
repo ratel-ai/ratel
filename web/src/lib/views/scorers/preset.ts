@@ -1,9 +1,12 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { type EvalDb, loadRuns } from "@/lib/views/eval-gate/runs";
 import { recordedView } from "@/lib/views/eval-gate/simulate";
 import { scoreRun } from "@/lib/views/task-scorers/engine";
 import type { Scorer as TaskScorer } from "@/lib/views/task-scorers/types";
+import { traceEventsFrom } from "@/lib/views/traces/trace-events-table";
 import { rowsOf } from "./traces";
 import type { PresetConfig, ScoreOutcome, ScorerDefinition, ScorerTrace } from "./types";
 
@@ -71,7 +74,7 @@ export function definitionOf(scorer: TaskScorer): ScorerDefinition {
 
 /**
  * The closed turn of these tasks each trace belongs to: by the turn's `otlp:<trace id>` key, or by
- * its steps' events, as `traces.ts#taskTraces` reads a task's traces. The earliest one wins.
+ * its steps' events (from ClickHouse). The earliest one wins.
  */
 async function closedTurnsOf(
   projectId: string,
@@ -86,6 +89,7 @@ async function closedTurnsOf(
       sql`, `,
     );
   const keys = traceIds.map((id) => `${OTLP_KEY}${id}`);
+  const events = await eventsOfTraces(projectId, traceIds);
   const rows = rowsOf<{ trace_id: string; turn_id: string }>(
     await db.execute(sql`
       select distinct on (x.trace_id) x.trace_id, x.turn_id
@@ -98,13 +102,25 @@ async function closedTurnsOf(
         select e.trace_id, t.id as turn_id, t.started_at
         from trace_turns t
         join trace_turn_steps st on st.project_id = t.project_id and st.turn_id = t.id
-        join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
+        join ${events} e on e.project_id = st.project_id and e.id = st.trace_event_id
         where t.project_id = ${projectId} and t.status = 'closed'
           and t.workflow_id in (${list(taskIds)}) and e.trace_id in (${list(traceIds)})
       ) x
       order by x.trace_id, x.started_at, x.turn_id`),
   );
   return new Map(rows.map((row) => [row.trace_id, row.turn_id]));
+}
+
+/**
+ * The events of these traces, for a query whose other tables stay in Postgres: ClickHouse's rows
+ * (RTL-2267).
+ */
+async function eventsOfTraces(projectId: string, traceIds: readonly string[]): Promise<SQL> {
+  return traceEventsFrom(await telemetryReadClient(), projectId, ch`trace_id IN ${[...traceIds]}`, [
+    "project_id",
+    "id",
+    "trace_id",
+  ]);
 }
 
 /**
@@ -124,6 +140,7 @@ export async function openRunTraces(
       sql`, `,
     );
   const keys = traceIds.map((id) => `${OTLP_KEY}${id}`);
+  const events = await eventsOfTraces(projectId, traceIds);
   const rows = rowsOf<{ trace_id: string }>(
     await db.execute(sql`
       select substr(t.turn_key, ${OTLP_KEY.length + 1}) as trace_id
@@ -134,7 +151,7 @@ export async function openRunTraces(
       select e.trace_id
       from trace_turns t
       join trace_turn_steps st on st.project_id = t.project_id and st.turn_id = t.id
-      join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
+      join ${events} e on e.project_id = st.project_id and e.id = st.trace_event_id
       where t.project_id = ${projectId} and t.status <> 'closed'
         and t.workflow_id in (${list(taskIds)}) and e.trace_id in (${list(traceIds)})`),
   );

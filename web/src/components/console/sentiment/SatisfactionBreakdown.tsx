@@ -23,7 +23,7 @@ export function SatisfactionBreakdown({ links }: { links: SentimentLinks }) {
   return (
     <Section title={<NounTitle icon={Target}>Satisfaction by intent</NounTitle>}>
       <div
-        className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2"
+        className="grid grid-cols-1 divide-line rounded-lg border border-line bg-raised shadow-card max-lg:divide-y lg:grid-cols-2 lg:divide-x"
         data-sentiment-satisfaction=""
       >
         <Block title="Most satisfied intents">
@@ -44,7 +44,7 @@ export function SatisfactionBreakdown({ links }: { links: SentimentLinks }) {
       {[...scores.satisfied, ...scores.unsatisfied].some(
         (entry) => entry.said < scores.fewAnswers,
       ) ? (
-        <p className="mt-3 text-xs text-fg-subtle">
+        <p className="text-xs text-fg-subtle">
           An intent with fewer than {scores.fewAnswers} answers is marked: its score is a hint, not
           a pattern yet.
         </p>
@@ -68,7 +68,7 @@ function IntentList({
       {entries.map((entry) => (
         <li
           key={entry.intent.id}
-          className="flex min-h-9 items-center gap-3 border-b border-line py-1"
+          className="flex min-h-9 items-center gap-3 border-b border-line py-1 last:border-b-0"
           data-intent-score={entry.intent.id}
         >
           <Link href={entry.href} scroll={false} className={LINK}>
@@ -109,8 +109,8 @@ function Score({
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <h3 className="text-ui font-medium text-fg-muted">{title}</h3>
+    <div className="flex min-w-0 flex-col gap-1 p-4">
+      <h3 className="text-xs font-medium text-fg-subtle">{title}</h3>
       {children}
     </div>
   );

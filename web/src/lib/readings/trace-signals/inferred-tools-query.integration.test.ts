@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import {
   loadInferredToolShare,
   toolCallsInferred,
@@ -17,26 +19,38 @@ const RECENT = "2026-11-10T09:00:00.000Z";
 const OLD = "2026-10-01T09:00:00.000Z";
 
 let seq = 0;
-function span(options: { operation: string; inferred?: boolean; at?: string }): string {
+function span(options: {
+  operation: string;
+  inferred?: boolean;
+  at?: string;
+}): NewOtelSpan & { projectId: string } {
   seq += 1;
-  const id = `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`;
-  const at = options.at ?? RECENT;
-  const attributes = options.inferred ? `'{"ratel.tool.inferred": true}'` : `'{}'`;
-  return `('${id}', '${PROJECT_ID}', 't${seq}', 's${seq}', 'step ${seq}', 1, 'tool', '${at}', '${at}',
-    10, 1, '${options.operation}', ${attributes}::jsonb)`;
+  const at = new Date(options.at ?? RECENT);
+  return {
+    id: `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`,
+    projectId: PROJECT_ID,
+    traceId: `t${seq}`,
+    spanId: `s${seq}`,
+    name: `step ${seq}`,
+    kind: 1,
+    spanClass: "tool",
+    startedAt: at,
+    endedAt: at,
+    durationMs: 10,
+    statusCode: 1,
+    operationName: options.operation,
+    attributes: options.inferred ? { "ratel.tool.inferred": true } : {},
+  };
 }
 
-async function seed(rows: readonly string[]) {
-  const { client, db } = await setupDb();
-  await client.exec(`
-    insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at,
-      ended_at, duration_ms, status_code, operation_name, attributes)
-    values ${rows.join(",\n")}`);
-  return { client, db };
+async function seed(rows: readonly (NewOtelSpan & { projectId: string })[]) {
+  const { client } = await setupDb();
+  await seedSpans(rows);
+  return { client };
 }
 
 test("counts the window's tool spans and those marked inferred, nothing older or of another kind", async () => {
-  const { client, db } = await seed([
+  const { client } = await seed([
     span({ operation: "execute_tool", inferred: true }),
     span({ operation: "execute_tool", inferred: true }),
     span({ operation: "execute_tool" }),
@@ -44,7 +58,7 @@ test("counts the window's tool spans and those marked inferred, nothing older or
     span({ operation: "execute_tool", inferred: true, at: OLD }),
   ]);
   try {
-    const share = await loadInferredToolShare(PROJECT_ID, { now: NOW, windowDays: 7 }, db);
+    const share = await loadInferredToolShare(PROJECT_ID, { now: NOW, windowDays: 7 });
     assert.deepEqual(share, { toolSpans: 3, inferred: 2 });
     assert.equal(toolCallsInferred(share), true);
   } finally {

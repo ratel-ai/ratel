@@ -30,6 +30,7 @@ import {
 import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
 import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use-stored-flag";
 import type { ApprovalDto, MessageDto } from "@/lib/agents/threads/dto";
+import { backgroundRead, orUnreachable, UNREACHABLE } from "@/lib/console/background-read";
 import { tuckedKey } from "@/lib/views/agent-widget/edge";
 import {
   askStatus,
@@ -58,9 +59,6 @@ const SESSION_POLL_MS = 1_500;
 
 /** After this many reads of a working thread that fail in a row, its work is given up. */
 const MAX_FAILED_READS = 5;
-
-/** What a card action or a reply says when its request did not get through. */
-const REQUEST_FAILED = "Could not reach the server. Check your connection and try again.";
 
 /** No card is dismissed and no dismiss failed. */
 const NO_DISMISSAL: DismissSnapshot = { hidden: [], errors: {} };
@@ -234,9 +232,10 @@ function AgentAsksEngine({
   overviewSetupNow.current = overviewSetup;
 
   const loadCards = useCallback(async () => {
-    const listed = await listAgentCardsAction({ projectId });
-    if (listed.ok) setCards(listed.cards);
-    return listed.ok ? listed.cards : [];
+    const listed = await backgroundRead(() => listAgentCardsAction({ projectId }));
+    if (!listed?.ok) return [];
+    setCards(listed.cards);
+    return listed.cards;
   }, [projectId]);
   // A Reply's card and its next version, on every page.
   const revisions = useCardRevisions(projectId, loadCards);
@@ -303,8 +302,8 @@ function AgentAsksEngine({
   // open interactive thread, so a reload (or a second tab) keeps the session and its approvals.
   useEffect(() => {
     let stopped = false;
-    void loadCards();
-    void (async () => {
+    let resumed = false;
+    const resume = async () => {
       const listed = await listAgentThreadsAction({ projectId, status: "open" });
       if (!listed.ok || stopped) return;
       const mine = listed.threads.filter((thread) => thread.private);
@@ -323,8 +322,16 @@ function AgentAsksEngine({
         // A thread read shows an approval as pending only while its run still waits for it.
         awaiting: read?.ok === true && read.approvals.some((a) => a.status === "pending"),
       });
-    })();
-    const stop = whileVisible(() => void loadCards(), CARDS_POLL_MS);
+    };
+    const tick = async () => {
+      void loadCards();
+      if (resumed) return;
+      // Once per mount: a lost network leaves it to the next tick.
+      resumed = true;
+      resumed = (await backgroundRead(resume)) !== null;
+    };
+    void tick();
+    const stop = whileVisible(() => void tick(), CARDS_POLL_MS);
     return () => {
       stopped = true;
       stop();
@@ -376,8 +383,12 @@ function AgentAsksEngine({
     };
     const check = async () => {
       for (const threadId of running.split(",")) {
-        const read = await readAgentThreadAction({ projectId, threadId }).catch(() => null);
-        if (!read?.ok) {
+        const read = await backgroundRead(() =>
+          readAgentThreadAction({ projectId, threadId }),
+        ).catch(() => ({ ok: false as const }));
+        // No network says nothing about the work: it stays, and the next tick reads again.
+        if (!read) continue;
+        if (!read.ok) {
           // A read that keeps failing never ends by itself: give the work up, and say so.
           const failed = (failedReads.current.get(threadId) ?? 0) + 1;
           failedReads.current.set(threadId, failed);
@@ -427,8 +438,10 @@ function AgentAsksEngine({
   }, [sessionWorking, loadCards]);
   const readSession = useCallback(async () => {
     if (!shownId) return;
-    const read = await readAgentThreadAction({ projectId, threadId: shownId });
-    if (!read.ok) return;
+    const read = await backgroundRead(() =>
+      readAgentThreadAction({ projectId, threadId: shownId }),
+    );
+    if (!read?.ok) return;
     setSession({
       threadId: shownId,
       messages: read.messages,
@@ -456,22 +469,22 @@ function AgentAsksEngine({
       setError(null);
       // A follow-up from the small chat goes on in the session's thread.
       const followUp = how === "interactive" && state.view === "chat" ? shownId : null;
-      const sent =
+      const sent = await orUnreachable(() =>
         how === "background" && overviewSetup
-          ? await askOverviewAction({
+          ? askOverviewAction({
               projectId,
               text,
               cardIds: (cards ?? []).map((card) => card.id),
             })
           : how === "background"
-            ? await askAgentInBackgroundAction({ projectId, text })
-            : await askAgentInteractivelyAction({
+            ? askAgentInBackgroundAction({ projectId, text })
+            : askAgentInteractivelyAction({
                 projectId,
                 text,
                 ...(followUp ? { threadId: followUp } : {}),
                 page: pageContext(),
-              });
-      setSending(false);
+              }),
+      ).finally(() => setSending(false));
       if (!sent.ok) {
         setError(sent.error);
         return false;
@@ -486,10 +499,9 @@ function AgentAsksEngine({
     async (approvalId: string, decision: "approve" | "deny") => {
       if (!shownId) return "No session.";
       const input = { projectId, threadId: shownId, approvalId };
-      const decided =
-        decision === "approve"
-          ? await approveAgentActionAction(input)
-          : await denyAgentActionAction(input);
+      const decided = await orUnreachable(() =>
+        decision === "approve" ? approveAgentActionAction(input) : denyAgentActionAction(input),
+      );
       await readSession();
       // An approved change may be on this page: show it.
       if (decided.ok && decision === "approve") router.refresh();
@@ -526,7 +538,7 @@ function AgentAsksEngine({
         return result;
       } catch {
         // The request itself failed (offline): the card stays, with why.
-        return { ok: false as const, error: REQUEST_FAILED };
+        return { ok: false as const, error: UNREACHABLE };
       }
     },
     [projectId, loadCards, dismissals, overviewSetup, cards, router],

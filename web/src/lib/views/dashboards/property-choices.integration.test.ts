@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { loadPropertyChoices } from "./property-choices";
 
@@ -40,14 +41,28 @@ async function seeded() {
       ('${OTHER}', 'secret', 'indexed', 'user', 99),
       ('${OTHER}', 'hidden', 'detected', 'user', 99);
   `);
-  for (const [project, trace, at, properties] of traces)
-    await setup.client.query(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-         input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at, properties)
-       values ($1, $2, $3, 10, false, 0, 0, 0, $3, $3, $4::jsonb)`,
-      [project, trace, at, JSON.stringify(properties)],
-    );
+  await seedTraceSummaries(
+    traces.map(([projectId, traceId, at, properties]) => trace(projectId, traceId, at, properties)),
+  );
   return setup;
+}
+
+/** A trace summary with its properties, as the summary refresh writes it to ClickHouse. */
+function trace(projectId: string, traceId: string, at: string, properties: Record<string, string>) {
+  const started = new Date(at);
+  return {
+    projectId,
+    traceId,
+    startedAt: started,
+    durationMs: 10,
+    hasError: false,
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: "0",
+    spansMaxReceivedAt: started,
+    updatedAt: started,
+    properties,
+  };
 }
 
 test("the dropdowns offer this project's indexed properties with their frequent values, and its detected ones", async () => {
@@ -99,16 +114,16 @@ test("the dropdowns offer this project's indexed properties with their frequent 
   });
 });
 
-test("the values are the 50 most frequent of the range, in one query", async () => {
+test("the values are the 50 most frequent of the range, read from ClickHouse", async () => {
   const { client, db } = await seeded();
   after(() => client.close());
-  for (let i = 0; i < 60; i += 1)
-    await client.query(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-         input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at, properties)
-       values ($1, $2, '2026-11-04T10:00:00Z', 10, false, 0, 0, 0, now(), now(), $3::jsonb)`,
-      [PROJECT_ID, `many-${i}`, JSON.stringify({ plan: `p${String(i).padStart(2, "0")}` })],
-    );
+  await seedTraceSummaries(
+    Array.from({ length: 60 }, (_, i) =>
+      trace(PROJECT_ID, `many-${i}`, "2026-11-04T10:00:00Z", {
+        plan: `p${String(i).padStart(2, "0")}`,
+      }),
+    ),
+  );
   let queries = 0;
   const counted = new Proxy(db, {
     get(target, key, receiver) {
@@ -128,5 +143,6 @@ test("the values are the 50 most frequent of the range, in one query", async () 
   const plan = choices.indexed.find(({ name }) => name === "plan");
   assert.equal(plan?.values.length, 50);
   assert.deepEqual(plan?.values[0], { value: "pro", count: 2 });
-  assert.equal(queries, 1);
+  // The values are one ClickHouse query: none of the reads of the trace data goes to Postgres.
+  assert.equal(queries, 0);
 });

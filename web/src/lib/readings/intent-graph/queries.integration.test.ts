@@ -25,6 +25,11 @@ import {
   touchIntentGraphPull,
 } from "@/lib/readings/intent-graph/queries";
 import { type IntentGraphDocument, intentGraphContentHash } from "@/lib/readings/intent-types/wire";
+import {
+  clearTraceEvents,
+  type SeedEvent,
+  seedEvents,
+} from "@/lib/readings/trace-event-test-support";
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
@@ -329,20 +334,29 @@ test("pruning keeps the newest revisions and never the current one", async () =>
 });
 
 test("the fold reader stays the commit lag behind now, so a slow ingest transaction cannot commit behind the cursor unseen", async () => {
-  const { client, db } = await setup();
-  await client.query(
-    `insert into trace_events (id, project_id, type, ingest_source, session_id, client_event_id, occurred_at, received_at, payload)
-     values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', $1, 'search', 'runtime', 's', 'lag-1', now() - interval '10 seconds', now() - interval '10 seconds', '{}'::jsonb),
-            ('aaaaaaaa-aaaa-4aaa-8aaa-000000000002', $1, 'search', 'runtime', 's', 'lag-2', now() - interval '2 minutes', now() - interval '2 minutes', '{}'::jsonb)`,
-    [PROJECT_ID],
-  );
+  await setup();
+  const lagged = (n: number, agoMs: number): SeedEvent => {
+    const at = new Date(Date.now() - agoMs);
+    return {
+      id: `aaaaaaaa-aaaa-4aaa-8aaa-00000000000${n}`,
+      projectId: PROJECT_ID,
+      type: "search",
+      ingestSource: "runtime",
+      sessionId: "s",
+      clientEventId: `lag-${n}`,
+      occurredAt: at,
+      receivedAt: at,
+      payload: {},
+    } as SeedEvent;
+  };
+  await seedEvents([lagged(1, 10_000), lagged(2, 120_000)]);
   const since = new Date(Date.now() - 3_600_000);
   assert.deepEqual(
-    (await listFoldableTraceEvents(PROJECT_ID, since, db)).map((r) => r.id),
+    (await listFoldableTraceEvents(PROJECT_ID, since)).map((r) => r.id),
     ["aaaaaaaa-aaaa-4aaa-8aaa-000000000002"],
   );
   assert.equal(
-    (await listFoldableTraceEvents(PROJECT_ID, since, db, undefined, 0)).length,
+    (await listFoldableTraceEvents(PROJECT_ID, since, undefined, 0)).length,
     2,
     "no lag reads both",
   );
@@ -396,24 +410,80 @@ test("a cloud graph forgets a cluster unobserved past event retention, members a
 });
 
 test("the fold reader maps a plain agent trace to the runtime shape: the ask as a baseline search, the tool spans as invokes, the trace as the turn", async () => {
-  const { client, db } = await setup();
-  const at = "2026-09-30T10:00:00Z";
-  await client.query(
-    `insert into trace_events (id, project_id, type, ingest_source, source_id, session_id, trace_id, tool_id, client_event_id, occurred_at, received_at, payload)
-     values
-       ('e0000000-0000-4000-8000-000000000001', $1, 'otlp_model_call', 'otlp', 'pm-agent', 'conv-1', 'trace-a', null, 'o1', $2, $2, '{"prompt":"find my open tasks"}'::jsonb),
-       ('e0000000-0000-4000-8000-000000000002', $1, 'invoke_end', 'otlp', 'pm-agent', 'trace-a', 'trace-a', 'find_task', 'o2', $3, $2, '{}'::jsonb),
-       ('e0000000-0000-4000-8000-000000000003', $1, 'invoke_error', 'otlp', 'pm-agent', 'conv-1', 'trace-a', 'list_sprints', 'o3', $4, $2, '{}'::jsonb),
-       ('e0000000-0000-4000-8000-000000000004', $1, 'otlp_model_call', 'otlp', 'pm-agent', 'conv-2', 'trace-b', null, 'o4', $2, $2, '{"menu":["find_task"]}'::jsonb),
-       ('e0000000-0000-4000-8000-000000000005', $1, 'invoke_end', 'runtime', 'worker-a', 's', null, 'send_email', 'o5', $2, $2, '{}'::jsonb),
-       ('e0000000-0000-4000-8000-000000000006', $1, 'search', 'otlp', 'sdk-over-otel', 'trace-c', 'trace-c', null, 'o6', $5, $2, '{}'::jsonb),
-       ('e0000000-0000-4000-8000-000000000007', $1, 'otlp_model_call', 'runtime', 'worker-a', 's', null, null, 'o7', $2, $2, '{"prompt":"a loose runtime row"}'::jsonb)`,
-    [PROJECT_ID, at, "2026-09-30T10:00:01Z", "2026-09-30T10:00:02Z", "2026-09-30T10:00:03Z"],
-  );
-  await client.query(
-    `update trace_events set query = 'close the sprint' where id = 'e0000000-0000-4000-8000-000000000006'`,
-  );
-  const rows = await listFoldableTraceEvents(PROJECT_ID, new Date("2026-09-29T00:00:00Z"), db);
+  await setup();
+  const at = new Date("2026-09-30T10:00:00Z");
+  const row = (
+    n: number,
+    type: string,
+    ingestSource: string,
+    sourceId: string,
+    sessionId: string,
+    traceId: string | null,
+    toolId: string | null,
+    occurredAt: string | Date,
+    payload: Record<string, unknown> = {},
+    query: string | null = null,
+  ): SeedEvent =>
+    ({
+      id: `e0000000-0000-4000-8000-00000000000${n}`,
+      projectId: PROJECT_ID,
+      type,
+      ingestSource,
+      sourceId,
+      sessionId,
+      traceId,
+      toolId,
+      clientEventId: `o${n}`,
+      occurredAt: new Date(occurredAt),
+      receivedAt: at,
+      payload,
+      query,
+    }) as SeedEvent;
+  await seedEvents([
+    row(1, "otlp_model_call", "otlp", "pm-agent", "conv-1", "trace-a", null, at, {
+      prompt: "find my open tasks",
+    }),
+    row(
+      2,
+      "invoke_end",
+      "otlp",
+      "pm-agent",
+      "trace-a",
+      "trace-a",
+      "find_task",
+      "2026-09-30T10:00:01Z",
+    ),
+    row(
+      3,
+      "invoke_error",
+      "otlp",
+      "pm-agent",
+      "conv-1",
+      "trace-a",
+      "list_sprints",
+      "2026-09-30T10:00:02Z",
+    ),
+    row(4, "otlp_model_call", "otlp", "pm-agent", "conv-2", "trace-b", null, at, {
+      menu: ["find_task"],
+    }),
+    row(5, "invoke_end", "runtime", "worker-a", "s", null, "send_email", at),
+    row(
+      6,
+      "search",
+      "otlp",
+      "sdk-over-otel",
+      "trace-c",
+      "trace-c",
+      null,
+      "2026-09-30T10:00:03Z",
+      {},
+      "close the sprint",
+    ),
+    row(7, "otlp_model_call", "runtime", "worker-a", "s", null, null, at, {
+      prompt: "a loose runtime row",
+    }),
+  ]);
+  const rows = await listFoldableTraceEvents(PROJECT_ID, new Date("2026-09-29T00:00:00Z"));
   assert.deepEqual(
     rows.map((r) => [r.type, r.lane, r.query, r.origin, r.toolId, r.sessionId, r.turnId, r.topK]),
     [
@@ -552,6 +622,7 @@ test("detail returns the projection and flags edges the runtime catalog does not
 });
 
 async function setup(): Promise<{ client: PGlite; db: IntentGraphDb }> {
+  await clearTraceEvents();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -743,38 +814,42 @@ test("a graph's live period is held only by its own runtimes' disable reports, n
 test("recent learning sources count searches and tool calls per runtime; missing tools compare a cloud graph with the catalog", async () => {
   const { client, db } = await setup();
   const at = "2026-09-30T10:00:00Z";
-  const event = (id: number, type: string, source: string, lane = "runtime", payload = "{}") =>
-    client.query(
-      `insert into trace_events (id, project_id, type, ingest_source, source_id, session_id, client_event_id, occurred_at, received_at, payload)
-       values ($1, $2, $3, $7, $4, 's', $5, $6, $6, $8::jsonb)`,
-      [
-        `dddddddd-dddd-4ddd-8ddd-${String(id).padStart(12, "0")}`,
-        PROJECT_ID,
+  const event = (
+    id: number,
+    type: string,
+    source: string,
+    lane = "runtime",
+    payload: Record<string, unknown> = {},
+    receivedAt: string = at,
+  ) =>
+    seedEvents([
+      {
+        id: `dddddddd-dddd-4ddd-8ddd-${String(id).padStart(12, "0")}`,
+        projectId: PROJECT_ID,
         type,
-        source,
-        `e-${id}`,
-        at,
-        lane,
+        ingestSource: lane,
+        sourceId: source,
+        sessionId: "s",
+        clientEventId: `e-${id}`,
+        occurredAt: new Date(at),
+        receivedAt: new Date(receivedAt),
         payload,
-      ],
-    );
+      } as SeedEvent,
+    ]);
   await event(1, "search", "billing-agent");
   await event(2, "search", "billing-agent");
   await event(3, "invoke_start", "billing-agent");
   await event(4, "search", "support-agent");
   await event(5, "usage_boost", "support-agent"); // not a learning event
   // A plain agent over OpenTelemetry: two asks, one model call without one, two tool calls.
-  await event(6, "otlp_model_call", "pm-agent", "otlp", '{"prompt":"find my tasks"}');
-  await event(7, "otlp_model_call", "pm-agent", "otlp", '{"prompt":"close the sprint"}');
-  await event(8, "otlp_model_call", "pm-agent", "otlp", '{"menu":["find_task"]}');
+  await event(6, "otlp_model_call", "pm-agent", "otlp", { prompt: "find my tasks" });
+  await event(7, "otlp_model_call", "pm-agent", "otlp", { prompt: "close the sprint" });
+  await event(8, "otlp_model_call", "pm-agent", "otlp", { menu: ["find_task"] });
   await event(9, "invoke_end", "pm-agent", "otlp");
-  await event(10, "invoke_error", "pm-agent", "otlp");
+  await event(10, "invoke_error", "pm-agent", "otlp", {}, "2026-09-30T10:05:00Z");
   await event(11, "invoke_end", "billing-agent", "runtime"); // the runtime lane's invoke_end is not learning
-  await client.query(
-    `update trace_events set received_at = '2026-09-30T10:05:00Z' where client_event_id = 'e-10'`,
-  );
 
-  const sources = await listRecentLearningSources(PROJECT_ID, new Date("2026-09-30T00:00:00Z"), db);
+  const sources = await listRecentLearningSources(PROJECT_ID, new Date("2026-09-30T00:00:00Z"));
   assert.deepEqual(
     sources.map((s) => [s.sourceId, s.lane, s.searches, s.invokes, s.silentCalls]),
     [
@@ -790,7 +865,7 @@ test("recent learning sources count searches and tool calls per runtime; missing
     "the agent's newest row, a tool call",
   );
   assert.deepEqual(
-    await listRecentLearningSources(PROJECT_ID, new Date("2026-10-01T00:00:00Z"), db),
+    await listRecentLearningSources(PROJECT_ID, new Date("2026-10-01T00:00:00Z")),
     [],
   );
 

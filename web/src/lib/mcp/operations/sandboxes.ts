@@ -17,10 +17,13 @@ import { defineOperation, type McpOperation, type OperationContext } from "@/lib
 import { capRows, truncateText } from "@/lib/mcp/serialize";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import {
+  configReadsOf,
   getRun,
   getSandboxVersionDetail,
   listSandboxVersionDetails,
   newestReadySandboxVersion,
+  type RunConfigReads,
+  repeatedVersionIds,
   type SandboxRun,
   type SandboxSecretSource,
   type SandboxVersionDetail,
@@ -31,6 +34,7 @@ import {
   sandboxRunStatus,
   sandboxSecretSources,
   startRun,
+  versionLabel,
 } from "@/lib/views/sandboxes";
 
 /**
@@ -64,6 +68,8 @@ export interface SandboxOperationDeps {
   ): Promise<Array<{ name: string; source: SandboxSecretSource }>>;
   /** An absolute console link for a path, or null with no public origin (`public-origin.ts`). */
   consoleUrl?(path: string): string | null;
+  /** The agent-config reads of a run (#810): what prompts it got, or why it used its fallback. */
+  configReads?(run: SandboxRun): Promise<RunConfigReads | null>;
 }
 
 /** How long `sandbox_run` waits for the result. It stays far below the 60 second limit of a call. */
@@ -78,6 +84,8 @@ const VALUE_CHARS = 8_000;
 const VERSIONS_READ = 100;
 const VERSIONS_PER_SANDBOX = 5;
 const ACTIVE = new Set(["queued", "running"]);
+/** The newest agent-config reads that a run result keeps. */
+const MAX_CONFIG_READS = 20;
 
 const defaultDeps: SandboxOperationDeps = {
   enabled: (projectId) => sandboxesEnabledForProject(projectId),
@@ -92,6 +100,8 @@ const defaultDeps: SandboxOperationDeps = {
   mayReadContent: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   secretSources: sandboxSecretSources,
   consoleUrl: defaultConsoleLink,
+  configReads: async (run) =>
+    (await configReadsOf([{ id: run.id, promptPins: run.promptPins ?? null }])).get(run.id) ?? null,
 };
 
 const versionIdParam = uuidParam().describe(
@@ -233,7 +243,14 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
         await requireSandboxes(deps, ctx.projectId);
         const run = await deps.getRun(ctx.projectId, params.runId);
         if (!run) throw notFound("sandbox run");
-        return runResult(run, await deps.mayReadContent(ctx), linkOf(deps), ctx.projectId);
+        const result = runResult(run, await deps.mayReadContent(ctx), linkOf(deps), ctx.projectId);
+        const config = (await deps.configReads?.(run)) ?? null;
+        if (!config) return result;
+        return {
+          ...result,
+          data: { ...result.data, agentConfig: agentConfigView(config) },
+          hint: config.warning ? `${config.warning} ${result.hint}` : result.hint,
+        };
       },
     }),
   ];
@@ -260,12 +277,20 @@ function groupByName(versions: readonly SandboxVersionDetail[]) {
     // sandbox whose versions all failed still opens, on the version that says why.
     versionId: (rows.find((row) => row.status === "ready") ?? rows[0])?.id ?? null,
     versionCount: rows.length,
-    versions: rows.slice(0, VERSIONS_PER_SANDBOX).map((row) => ({
-      versionId: row.id,
-      status: row.status,
-      commit: row.git?.commit.slice(0, 12) ?? null,
-      createdAt: row.createdAt.toISOString(),
-    })),
+    versions: listedVersions(rows.slice(0, VERSIONS_PER_SANDBOX)),
+  }));
+}
+
+/** The versions of one sandbox; a name that repeats there gets the short version id. */
+function listedVersions(rows: readonly SandboxVersionDetail[]) {
+  const repeated = repeatedVersionIds(rows.map(labelInput));
+  return rows.map((row) => ({
+    versionId: row.id,
+    status: row.status,
+    commit: row.git?.commit.slice(0, 12) ?? null,
+    label: labelOf(row, repeated.has(row.id)),
+    origin: row.origin ?? null,
+    createdAt: row.createdAt.toISOString(),
   }));
 }
 
@@ -295,7 +320,23 @@ function versionView(version: SandboxVersionDetail) {
         }
       : null,
     git: version.git,
+    label: labelOf(version),
+    origin: version.origin ?? null,
     createdAt: version.createdAt.toISOString(),
+  };
+}
+
+/** The name of a version, as the console reads it out: its branch and pull request, then its commit. */
+function labelOf(version: SandboxVersionDetail, withId = false): string {
+  return versionLabel(labelInput(version), { withId }).text;
+}
+
+function labelInput(version: SandboxVersionDetail) {
+  return {
+    id: version.id,
+    commit: version.git?.commit ?? null,
+    dirty: version.git?.dirty ?? false,
+    origin: version.origin,
   };
 }
 
@@ -355,6 +396,7 @@ const REFUSAL_CODE = {
   input_too_large: "invalid_params",
   invalid: "invalid_params",
   limit_reached: "quota_exceeded",
+  vm_busy: "conflict",
 } as const;
 
 function linkOf(deps: SandboxOperationDeps): ConsoleLink {
@@ -451,6 +493,15 @@ function runResult(run: SandboxRun, readable: boolean, link: ConsoleLink, projec
     },
     ...(truncated ? { truncated: true } : {}),
     hint: readable ? hint : `${hint} ${contentWithheldHint(projectId, link)}`,
+  };
+}
+
+/** The agent-config reads of a run, as the tool returns them. */
+function agentConfigView({ pins, reads, warning }: RunConfigReads) {
+  return {
+    pins,
+    reads: reads.slice(-MAX_CONFIG_READS).map((read) => ({ ...read, at: read.at.toISOString() })),
+    warning,
   };
 }
 

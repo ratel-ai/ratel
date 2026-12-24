@@ -1,6 +1,15 @@
-import { and, asc, desc, eq, gte, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
+import {
+  chCountRuntimeEvents,
+  chGetRuntimeEvent,
+  chListRuntimeEvents,
+  chRuntimeEventTypes,
+  chSumClientDrops,
+  chSummarizeClientDrops,
+} from "@/lib/ingest/runtime-events/clickhouse-reads";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
-import { traceEventRejects, traceEvents } from "@/lib/ingest/trace-events/schema";
+import { traceEventRejects } from "@/lib/ingest/trace-events/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 
 export type RuntimeEventsDb = Pick<ReturnType<typeof getDb>, "select">;
@@ -77,70 +86,14 @@ const DEFAULT_LIMIT = RUNTIME_EVENTS_PAGE_SIZE;
 const MAX_LIMIT = 500;
 const MAX_FACET_SOURCES = 500;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const eventTime = sql<Date>`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
 
 export async function listRuntimeEvents(
   projectId: string,
   filters: RuntimeEventFilters = {},
   db: RuntimeEventsDb = getDb(),
 ): Promise<RuntimeEventRow[]> {
-  const now = filters.now ?? new Date();
-  const dormantCutoff = new Date(now.getTime() - 30 * DAY_MS);
-  const status = sourceStatus(now);
-  const rows = await db
-    .select({
-      id: traceEvents.id,
-      eventId: traceEvents.eventId,
-      type: traceEvents.type,
-      sourceId: traceEvents.sourceId,
-      sourceStatus: status,
-      sourceLastSeenAt: runtimeEventSources.lastSeenAt,
-      occurredAt: traceEvents.occurredAt,
-      receivedAt: traceEvents.receivedAt,
-      invocationId: traceEvents.invocationId,
-      traceId: traceEvents.traceId,
-      spanId: traceEvents.spanId,
-      toolId: traceEvents.toolId,
-      skillId: traceEvents.skillId,
-      query: traceEvents.query,
-      origin: traceEvents.origin,
-      tookMs: traceEvents.tookMs,
-      errorMessage: traceEvents.errorMessage,
-      topK: traceEvents.topK,
-      hitCount: traceEvents.hitCount,
-      server: traceEvents.server,
-      inputTokens: traceEvents.inputTokens,
-      outputTokens: traceEvents.outputTokens,
-      costUsd: traceEvents.costUsd,
-      payload: traceEvents.payload,
-    })
-    .from(traceEvents)
-    .leftJoin(
-      runtimeEventSources,
-      and(
-        eq(runtimeEventSources.projectId, traceEvents.projectId),
-        eq(runtimeEventSources.sourceId, traceEvents.sourceId),
-      ),
-    )
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.ingestSource, "runtime"),
-        filters.type ? eq(traceEvents.type, filters.type) : undefined,
-        filters.sourceId ? eq(traceEvents.sourceId, filters.sourceId) : undefined,
-        filters.since ? gte(eventTime, filters.since) : undefined,
-        filters.until ? lt(eventTime, filters.until) : undefined,
-        filters.sourceId
-          ? undefined
-          : or(
-              gte(runtimeEventSources.lastSeenAt, dormantCutoff),
-              sql`${runtimeEventSources.lastSeenAt} is null`,
-            ),
-      ),
-    )
-    .orderBy(desc(eventTime), desc(traceEvents.id))
-    .limit(pageSize(filters.limit));
-  return rows as RuntimeEventRow[];
+  const client = await telemetryReadClient();
+  return chListRuntimeEvents(client, db, projectId, filters, pageSize(filters.limit));
 }
 
 /**
@@ -152,21 +105,10 @@ export async function listRuntimeEvents(
 export async function countRuntimeEvents(
   projectId: string,
   filters: Omit<RuntimeEventFilters, "now" | "limit" | "type"> = {},
-  db: RuntimeEventsDb = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: RuntimeEventsDb,
 ): Promise<number> {
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.ingestSource, "runtime"),
-        filters.sourceId ? eq(traceEvents.sourceId, filters.sourceId) : undefined,
-        filters.since ? gte(eventTime, filters.since) : undefined,
-        filters.until ? lt(eventTime, filters.until) : undefined,
-      ),
-    );
-  return row?.count ?? 0;
+  return chCountRuntimeEvents(await telemetryReadClient(), projectId, filters);
 }
 
 export async function getRuntimeEvent(
@@ -174,53 +116,8 @@ export async function getRuntimeEvent(
   identifier: string,
   db: RuntimeEventsDb = getDb(),
 ): Promise<RuntimeEventRow | null> {
-  const status = sourceStatus(new Date());
-  const [row] = await db
-    .select({
-      id: traceEvents.id,
-      eventId: traceEvents.eventId,
-      type: traceEvents.type,
-      sourceId: traceEvents.sourceId,
-      sourceStatus: status,
-      sourceLastSeenAt: runtimeEventSources.lastSeenAt,
-      occurredAt: traceEvents.occurredAt,
-      receivedAt: traceEvents.receivedAt,
-      invocationId: traceEvents.invocationId,
-      traceId: traceEvents.traceId,
-      spanId: traceEvents.spanId,
-      toolId: traceEvents.toolId,
-      skillId: traceEvents.skillId,
-      query: traceEvents.query,
-      origin: traceEvents.origin,
-      tookMs: traceEvents.tookMs,
-      errorMessage: traceEvents.errorMessage,
-      topK: traceEvents.topK,
-      hitCount: traceEvents.hitCount,
-      server: traceEvents.server,
-      inputTokens: traceEvents.inputTokens,
-      outputTokens: traceEvents.outputTokens,
-      costUsd: traceEvents.costUsd,
-      payload: traceEvents.payload,
-    })
-    .from(traceEvents)
-    .leftJoin(
-      runtimeEventSources,
-      and(
-        eq(runtimeEventSources.projectId, traceEvents.projectId),
-        eq(runtimeEventSources.sourceId, traceEvents.sourceId),
-      ),
-    )
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.ingestSource, "runtime"),
-        UUID_PATTERN.test(identifier)
-          ? or(eq(traceEvents.id, identifier), eq(traceEvents.eventId, identifier))
-          : eq(traceEvents.eventId, identifier),
-      ),
-    )
-    .limit(1);
-  return (row as RuntimeEventRow | undefined) ?? null;
+  const client = await telemetryReadClient();
+  return chGetRuntimeEvent(client, db, projectId, identifier, UUID_PATTERN.test(identifier));
 }
 
 export async function listRuntimeEventRejects(
@@ -262,35 +159,11 @@ export async function countRuntimeEventRejects(
 export async function summarizeRuntimeEventClientDrops(
   projectId: string,
   filters: Omit<RuntimeEventFilters, "now" | "type"> = {},
-  db: RuntimeEventsDb = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: RuntimeEventsDb,
 ): Promise<RuntimeEventClientDropGroup[]> {
-  const reason = sql<string | null>`${traceEvents.payload}->>'reason'`;
-  const droppedCount = sql<number>`coalesce(sum((${traceEvents.payload}->>'dropped_count')::bigint), 0)::int`;
-  const rows = await db
-    .select({
-      sourceId: traceEvents.sourceId,
-      reason,
-      droppedCount,
-      windowCount: sql<number>`count(*)::int`,
-      // Raw fragments bypass the column decoders, so reuse the timestamp
-      // column's mapper to get a Date back instead of a string.
-      lastDropAt: sql<Date>`max(${eventTime})`.mapWith(traceEvents.receivedAt),
-    })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.ingestSource, "runtime"),
-        eq(traceEvents.type, "events_dropped"),
-        filters.sourceId ? eq(traceEvents.sourceId, filters.sourceId) : undefined,
-        filters.since ? gte(eventTime, filters.since) : undefined,
-        filters.until ? lt(eventTime, filters.until) : undefined,
-      ),
-    )
-    .groupBy(traceEvents.sourceId, reason)
-    .orderBy(desc(droppedCount), asc(traceEvents.sourceId), asc(reason))
-    .limit(pageSize(filters.limit));
-  return rows as RuntimeEventClientDropGroup[];
+  const client = await telemetryReadClient();
+  return chSummarizeClientDrops(client, projectId, filters, pageSize(filters.limit));
 }
 
 /**
@@ -302,27 +175,10 @@ export async function summarizeRuntimeEventClientDrops(
 export async function sumRuntimeEventClientDrops(
   projectId: string,
   filters: Omit<RuntimeEventFilters, "now" | "type" | "limit"> = {},
-  db: RuntimeEventsDb = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: RuntimeEventsDb,
 ): Promise<number> {
-  const [row] = await db
-    .select({
-      dropped:
-        sql<number>`coalesce(sum((${traceEvents.payload}->>'dropped_count')::bigint), 0)::bigint`.mapWith(
-          Number,
-        ),
-    })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.ingestSource, "runtime"),
-        eq(traceEvents.type, "events_dropped"),
-        filters.sourceId ? eq(traceEvents.sourceId, filters.sourceId) : undefined,
-        filters.since ? gte(eventTime, filters.since) : undefined,
-        filters.until ? lt(eventTime, filters.until) : undefined,
-      ),
-    );
-  return row?.dropped ?? 0;
+  return chSumClientDrops(await telemetryReadClient(), projectId, filters);
 }
 
 export async function listRuntimeEventFacets(
@@ -333,19 +189,9 @@ export async function listRuntimeEventFacets(
   const now = options.now ?? new Date();
   const typeCutoff = new Date(now.getTime() - 30 * DAY_MS);
   const status = sourceStatus(now);
+  const client = await telemetryReadClient();
   const [types, sources] = await Promise.all([
-    db
-      .select({ type: traceEvents.type })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          eq(traceEvents.ingestSource, "runtime"),
-          gte(eventTime, typeCutoff),
-        ),
-      )
-      .groupBy(traceEvents.type)
-      .orderBy(asc(traceEvents.type)),
+    chRuntimeEventTypes(client, projectId, typeCutoff),
     db
       .select({
         sourceId: runtimeEventSources.sourceId,
@@ -358,7 +204,7 @@ export async function listRuntimeEventFacets(
       .limit(MAX_FACET_SOURCES),
   ]);
   return {
-    types: types.map(({ type }) => type),
+    types,
     sources: sources as RuntimeEventFacets["sources"],
   };
 }
@@ -386,5 +232,5 @@ function runtimeEventRejectWhere(projectId: string, filters: Omit<RuntimeEventFi
 
 function pageSize(limit: number | undefined): number {
   if (!Number.isFinite(limit)) return DEFAULT_LIMIT;
-  return Math.min(MAX_LIMIT, Math.max(1, Math.floor(limit!)));
+  return Math.min(MAX_LIMIT, Math.max(1, Math.floor(limit as number)));
 }

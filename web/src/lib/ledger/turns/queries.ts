@@ -1,3 +1,4 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import {
   and,
   asc,
@@ -13,22 +14,19 @@ import {
   sql,
 } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { traceEventHits, traceEvents } from "@/lib/ingest/trace-events/schema";
 import { jobs } from "@/lib/jobs/schema";
-import { analyzedTraceCondition } from "@/lib/platform/analysis-filter";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { withClickHouseWrites } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { projects } from "@/lib/platform/projects/schema";
 import {
-  AGENT_RUN_EVENT_TYPE,
   TURN_BUILD_DUE_LIMIT,
   TURN_BUILD_ERROR_BACKOFF_MS,
   TURN_BUILD_PAGE_LIMIT,
   TURN_BUILD_SEED_WINDOW_DAYS,
   TURN_BUILD_SETTLE_MS,
   TURN_BUILD_SETTLE_POLL_MS,
-  TURN_EVENT_TYPES,
   TURN_IDLE_CLOSE_MS,
 } from "../constants";
 import { isRunTrigger, type RunTrigger } from "../run-trigger";
@@ -54,6 +52,13 @@ import type {
   TurnSource,
 } from "../types";
 import type { ReloadReach } from "./build-turn";
+import {
+  chCountUnbuilt,
+  chNewestReceivedFrom,
+  chProjectsWithUnbuilt,
+  chTurnEventHits,
+  chTurnEvents,
+} from "./clickhouse-reads";
 import { writeTurnTracesToClickHouse } from "./clickhouse-write";
 import { otlpTurnKey } from "./run-traces";
 import { fillTurnSources } from "./sources";
@@ -166,77 +171,27 @@ export async function listTurnEventsPage(
   const waitMs = settle.waitMs ?? TURN_BUILD_SETTLE_MS;
   const pollMs = settle.pollMs ?? TURN_BUILD_SETTLE_POLL_MS;
   const sleep = settle.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const after = cursorValue(since);
-  const analyzed = await analyzedTraceCondition(projectId, traceEvents.traceId);
-  const columns = {
-    id: traceEvents.id,
-    type: traceEvents.type,
-    sessionId: traceEvents.sessionId,
-    sourceId: traceEvents.sourceId,
-    ingestSource: traceEvents.ingestSource,
-    occurredAt: traceEvents.occurredAt,
-    receivedAt: traceEvents.receivedAt,
-    receivedAtRaw: sql<string>`${traceEvents.receivedAt}::text`,
-    // Envelope field.
-    turnId: sql<string | null>`${traceEvents.payload} ->> 'turn_id'`,
-    invocationId: traceEvents.invocationId,
-    traceId: traceEvents.traceId,
-    toolId: traceEvents.toolId,
-    skillId: traceEvents.skillId,
-    query: traceEvents.query,
-    topK: traceEvents.topK,
-    hitCount: traceEvents.hitCount,
-    tookMs: traceEvents.tookMs,
-    endUserId: traceEvents.endUserId,
-    // Set by OTLP ingest on a tool call that is its trace's root span.
-    rootTool: sql<boolean>`coalesce((${traceEvents.payload} ->> 'root_tool') = 'true', false)`,
-    // An agent run that failed (RC-742).
-    failed: sql<boolean>`(${traceEvents.type} = ${AGENT_RUN_EVENT_TYPE} and ${traceEvents.errorMessage} is not null)`,
-    // An agent run's agent name (RC-747): its step's target id.
-    agent: sql<
-      string | null
-    >`case when ${traceEvents.type} = ${AGENT_RUN_EVENT_TYPE} then ${traceEvents.payload} ->> 'agent' end`,
-    analysisSkipped: analyzed ? sql<boolean>`not ${analyzed}` : sql<boolean>`false`,
-  };
-  const inTypes = inArray(traceEvents.type, [...TURN_EVENT_TYPES]);
-  const eventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
+  // The writers of the events hold the lock of `trace_event_commits` (`lockTraceEventWrites`),
+  // which the horizon waits for.
+  const client = await telemetryReadClient();
   // The newest row past the horizon at the first short read: the wait ends once the horizon passes it.
   let held: string | null = null;
   for (let waited = 0; ; waited += pollMs) {
     const horizon = await turnEventsHorizon(db, held);
-    const page = await db
-      .select(columns)
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          inTypes,
-          sql`${traceEvents.receivedAt} > ${after}`,
-          sql`${traceEvents.receivedAt} < ${horizon.before}::timestamptz`,
-        ),
-      )
-      .orderBy(asc(traceEvents.receivedAt), asc(eventTime), asc(traceEvents.id))
-      .limit(limit);
-    const rows = page.map(toPageRow);
+    const rows = await chTurnEvents(client, db, projectId, {
+      after: since,
+      before: horizon.before,
+      limit,
+    });
     const last = rows[rows.length - 1];
     if (rows.length >= limit && last) {
       // Re-read the whole last timestamp rather than "after the last id": the
       // page's tail is ordered by event time, not id, so an id cut would be wrong.
       const seen = new Set(rows.map((r) => r.id));
-      const rest = await db
-        .select(columns)
-        .from(traceEvents)
-        .where(
-          and(
-            eq(traceEvents.projectId, projectId),
-            inTypes,
-            sql`${traceEvents.receivedAt} = ${last.receivedAtRaw}::timestamptz`,
-          ),
-        )
-        .orderBy(asc(eventTime), asc(traceEvents.id));
-      return rows.concat(rest.map(toPageRow).filter((r) => !seen.has(r.id)));
+      const rest = await chTurnEvents(client, db, projectId, { at: last.receivedAtRaw });
+      return rows.concat(rest.filter((r) => !seen.has(r.id)));
     }
-    if (held === null) held = await newestReceivedFrom(db, projectId, horizon.before);
+    if (held === null) held = await chNewestReceivedFrom(client, projectId, horizon.before);
     else if (horizon.covers) return rows;
     if (held === null || waited >= waitMs) return rows;
     await sleep(pollMs);
@@ -246,7 +201,7 @@ export async function listTurnEventsPage(
 /**
  * The newest `received_at` a build may read up to (exclusive), as Postgres text: now, or the
  * start of an earlier transaction that can still commit turn events. Such a transaction is one
- * that holds a write lock on `trace_events`, at any age, or any transaction younger than
+ * that holds a write lock on `trace_event_commits` (the writers of trace events), at any age, or any transaction younger than
  * {@link TURN_BUILD_SETTLE_MS}: an ingest takes its `received_at` when it starts and its lock
  * only at its first write. A writer whose start this role cannot see holds the build at once.
  * `covers`: the horizon is past `held`.
@@ -266,7 +221,7 @@ async function turnEventsHorizon(
           from pg_locks l left join pg_stat_activity a on a.pid = l.pid
           where l.locktype = 'relation'
             and l.database = (select oid from pg_database where datname = current_database())
-            and l.relation = 'trace_events'::regclass
+            and l.relation = 'trace_event_commits'::regclass
             and l.mode = 'RowExclusiveLock'
             and l.pid is distinct from pg_backend_pid()),
         (select min(a.xact_start) from pg_stat_activity a
@@ -286,70 +241,13 @@ async function turnEventsHorizon(
   return row;
 }
 
-/** The newest `received_at` of the project's visible turn events from `from` on, or null when none. */
-async function newestReceivedFrom(
-  db: TraceTurnsDb,
-  projectId: string,
-  from: string,
-): Promise<string | null> {
-  const [row] = await db
-    .select({ at: sql<string | null>`max(${traceEvents.receivedAt})::text` })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inArray(traceEvents.type, [...TURN_EVENT_TYPES]),
-        sql`${traceEvents.receivedAt} >= ${from}::timestamptz`,
-      ),
-    );
-  return row?.at ?? null;
-}
-
-function toPageRow<T extends { receivedAt: Date | string; occurredAt: Date | string | null }>(
-  r: T,
-): Omit<T, "receivedAt" | "occurredAt"> & { receivedAt: Date; occurredAt: Date | null } {
-  return {
-    ...r,
-    receivedAt: r.receivedAt instanceof Date ? r.receivedAt : new Date(r.receivedAt),
-    occurredAt:
-      r.occurredAt === null
-        ? null
-        : r.occurredAt instanceof Date
-          ? r.occurredAt
-          : new Date(r.occurredAt),
-  };
-}
-
 /** Ranked hits for a set of search events, keyed by event id, rank ascending. */
 export async function listTurnEventHits(
   eventIds: readonly string[],
-  db: TraceTurnsDb = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: TraceTurnsDb,
 ): Promise<Map<string, TurnEventHit[]>> {
-  const out = new Map<string, TurnEventHit[]>();
-  for (const ids of chunked(eventIds, ID_CHUNK)) {
-    const rows = await db
-      .select({
-        traceEventId: traceEventHits.traceEventId,
-        rank: traceEventHits.rank,
-        targetType: traceEventHits.targetType,
-        targetId: traceEventHits.targetId,
-        score: traceEventHits.score,
-      })
-      .from(traceEventHits)
-      .where(inArray(traceEventHits.traceEventId, [...ids]))
-      .orderBy(asc(traceEventHits.traceEventId), asc(traceEventHits.rank));
-    for (const row of rows) {
-      const list = out.get(row.traceEventId) ?? [];
-      list.push({
-        rank: row.rank,
-        targetType: row.targetType,
-        targetId: row.targetId,
-        score: row.score,
-      });
-      out.set(row.traceEventId, list);
-    }
-  }
-  return out;
+  return chTurnEventHits(await telemetryReadClient(), eventIds);
 }
 
 // --- ledger reads ----------------------------------------------------------------
@@ -758,22 +656,10 @@ export async function countUnbuiltTurnEvents(
   projectId: string,
   since: Date | string,
   cap: number,
-  db: TraceTurnsDb = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: TraceTurnsDb,
 ): Promise<number> {
-  const unbuilt = db
-    .select({ one: sql`1` })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inArray(traceEvents.type, [...TURN_EVENT_TYPES]),
-        sql`${traceEvents.receivedAt} > ${cursorValue(since)}`,
-      ),
-    )
-    .limit(cap)
-    .as("unbuilt");
-  const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(unbuilt);
-  return row?.n ?? 0;
+  return chCountUnbuilt(await telemetryReadClient(), projectId, since, cap);
 }
 
 export interface DueTraceTurnBuildOptions {
@@ -802,66 +688,82 @@ export async function listProjectsDueTraceTurnBuild(
     now.getTime() - (options.errorBackoffMs ?? TURN_BUILD_ERROR_BACKOFF_MS),
   );
   const idleBefore = new Date(now.getTime() - (options.idleCloseMs ?? TURN_IDLE_CLOSE_MS));
-  const unbuiltEvents = exists(
-    db
-      .select({ one: sql`1` })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projects.id),
-          inArray(traceEvents.type, [...TURN_EVENT_TYPES]),
-          sql`${traceEvents.receivedAt} > coalesce(${projects.traceTurnsBuiltThrough}, ${windowStart})`,
-        ),
-      ),
-  );
-  const idleOpenTurns = exists(
-    db
-      .select({ one: sql`1` })
-      .from(traceTurns)
-      .where(
-        and(
-          eq(traceTurns.projectId, projects.id),
-          eq(traceTurns.status, "open"),
-          sql`${traceTurns.lastReceivedAt} < ${idleBefore}`,
-        ),
-      ),
-  );
-  return db
-    .select({ id: projects.id })
+  const client = await telemetryReadClient();
+  return dueWithClickHouse(client, db, options, windowStart, backoffStart, idleBefore);
+}
+
+/**
+ * `listProjectsDueTraceTurnBuild` with the events in ClickHouse: the projects with no queued build
+ * and no recent failed one come from Postgres with their cursors; ClickHouse says which of them have
+ * turn events past their cursor; the idle open turns are Postgres's. Same order and limit.
+ */
+async function dueWithClickHouse(
+  client: ClickHouseClient,
+  db: TraceTurnsDb,
+  options: DueTraceTurnBuildOptions,
+  windowStart: Date,
+  backoffStart: Date,
+  idleBefore: Date,
+): Promise<Array<{ id: string }>> {
+  const candidates = await db
+    .select({
+      id: projects.id,
+      cursor: sql<string>`coalesce(${projects.traceTurnsBuiltThrough}, ${windowStart})::text`,
+      idle: exists(
+        db
+          .select({ one: sql`1` })
+          .from(traceTurns)
+          .where(
+            and(
+              eq(traceTurns.projectId, projects.id),
+              eq(traceTurns.status, "open"),
+              sql`${traceTurns.lastReceivedAt} < ${idleBefore}`,
+            ),
+          ),
+      ).mapWith(Boolean),
+    })
     .from(projects)
-    .where(
-      and(
-        notOnHold(projects.id),
-        or(unbuiltEvents, idleOpenTurns),
-        notExists(
-          db
-            .select({ one: sql`1` })
-            .from(jobs)
-            .where(
-              and(
-                eq(jobs.projectId, projects.id),
-                eq(jobs.kind, "build_trace_turns"),
-                eq(jobs.status, "queued"),
-              ),
-            ),
+    .where(and(notOnHold(projects.id), ...buildJobFree(db, backoffStart)))
+    .orderBy(sql`${projects.traceTurnsBuiltThrough} asc nulls last`, asc(projects.id));
+  const unbuilt = await chProjectsWithUnbuilt(
+    client,
+    new Map(candidates.map((project) => [project.id, project.cursor])),
+  );
+  return candidates
+    .filter((project) => project.idle || unbuilt.has(project.id))
+    .slice(0, options.limit ?? TURN_BUILD_DUE_LIMIT)
+    .map((project) => ({ id: project.id }));
+}
+
+/** A project with no queued build and no build that failed since `backoffStart`. */
+function buildJobFree(db: TraceTurnsDb, backoffStart: Date): SQL[] {
+  return [
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.projectId, projects.id),
+            eq(jobs.kind, "build_trace_turns"),
+            eq(jobs.status, "queued"),
+          ),
         ),
-        notExists(
-          db
-            .select({ one: sql`1` })
-            .from(jobs)
-            .where(
-              and(
-                eq(jobs.projectId, projects.id),
-                eq(jobs.kind, "build_trace_turns"),
-                eq(jobs.status, "error"),
-                gt(jobs.finishedAt, backoffStart),
-              ),
-            ),
+    ),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.projectId, projects.id),
+            eq(jobs.kind, "build_trace_turns"),
+            eq(jobs.status, "error"),
+            gt(jobs.finishedAt, backoffStart),
+          ),
         ),
-      ),
-    )
-    .orderBy(sql`${projects.traceTurnsBuiltThrough} asc nulls last`, asc(projects.id))
-    .limit(options.limit ?? TURN_BUILD_DUE_LIMIT);
+    ),
+  ];
 }
 
 function* chunked<T>(items: readonly T[], size: number): Generator<T[]> {

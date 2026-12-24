@@ -16,7 +16,7 @@ import { rootFailed } from "@/lib/readings/trace-signals/signals/run-outcome";
  * times and error types only, never content.
  */
 
-/** One stored span, as much of `otel_spans` as the runs need. */
+/** One stored span, as much of it as the runs need. */
 export interface RunSpanRow {
   traceId: string;
   spanId: string;

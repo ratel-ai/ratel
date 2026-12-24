@@ -89,7 +89,7 @@ function FlowsBody({
       <section
         aria-label="Flows unavailable"
         data-flows-gap=""
-        className="rounded-lg border border-line dot-grid-backdrop"
+        className="rounded-lg border border-line bg-raised dot-grid-backdrop"
       >
         <EmptyState
           icon={NOUN_ICONS.conversation}

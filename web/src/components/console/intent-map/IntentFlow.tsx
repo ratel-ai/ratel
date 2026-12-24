@@ -160,7 +160,7 @@ export function IntentFlow({
 
   if (data.nodes.length === 0) {
     return (
-      <div className={cn("rounded-lg border border-line", className)}>
+      <div className={cn("rounded-lg border border-line bg-raised", className)}>
         <EmptyState
           title="Nothing to trace yet"
           description="Ribbons appear once intents' asks call tools."
@@ -170,7 +170,7 @@ export function IntentFlow({
   }
   if (failed) {
     return (
-      <div className={cn("rounded-lg border border-line p-4", className)}>
+      <div className={cn("rounded-lg border border-line bg-raised p-4", className)}>
         <Callout tone="warning" title="The flow could not be drawn">
           All intents lists the same intents.
         </Callout>
@@ -211,7 +211,7 @@ export function IntentFlow({
   return (
     <div ref={containerRef} className={cn("relative w-full", className)} data-flow-lens="">
       {!layout ? (
-        <div className="flex h-[348px] items-center justify-center rounded-lg border border-line">
+        <div className="flex h-[348px] items-center justify-center rounded-lg border border-line bg-raised">
           <MapLoader label="Drawing the flow" />
         </div>
       ) : (
@@ -332,7 +332,7 @@ export function IntentFlow({
                           : lit
                             ? "fill-fg"
                             : node.ref === null
-                              ? "fill-line-active"
+                              ? "fill-mark"
                               : "fill-fg-subtle",
                     )}
                   />

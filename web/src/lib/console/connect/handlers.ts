@@ -1,3 +1,4 @@
+import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import type { ApiKeyRecord, IssueApiKeyInput } from "@/lib/platform/api-key-actions";
 import { clientAddress } from "@/lib/platform/http/client-address";
 import type { TokenBucketRateLimiter } from "@/lib/platform/rate-limit";
@@ -12,6 +13,7 @@ import {
   parseConnectCode,
   parseDeviceCode,
   parseHost,
+  parseProjectName,
 } from "./codes";
 import type { ConnectGrant, ConnectGrantKind, NewConnectGrant } from "./schema";
 
@@ -19,7 +21,8 @@ import type { ConnectGrant, ConnectGrantKind, NewConnectGrant } from "./schema";
  * The public routes of `ratel connect` (contract v1), with their effects passed in:
  *
  * - `POST /api/v1/connect/claim {code}`: a connect code for the project's ingest key.
- * - `POST /api/v1/connect/device {client, host}`: start the device flow (RFC 8628).
+ * - `POST /api/v1/connect/device {client, host, name?}`: start the device flow (RFC 8628). `name`
+ *   is the project's name the CLI suggests, put in the link to /connect.
  * - `POST /api/v1/connect/device/token {deviceCode}`: poll it; the key once a person approved.
  *
  * Each answers 404 while `agentConnect` is off for everyone, before it reads anything. The key in a
@@ -77,6 +80,8 @@ export type ConnectIssued = {
   tracesUrl: string;
   project: { id: string; name: string };
   traceUrlTemplate: string;
+  /** The project's onboarding: where the CLI says to continue. */
+  onboardingUrl: string;
 };
 
 const HEADERS = { "cache-control": "no-store" };
@@ -130,6 +135,7 @@ export function connectedBody(
     tracesUrl: `${base}/v1/traces`,
     project: { id: project.id, name: project.name },
     traceUrlTemplate: `${base}/project/${project.id}/traces/{traceId}`,
+    onboardingUrl: `${base}${flowHref(project.id)}`,
   };
 }
 
@@ -238,11 +244,14 @@ export async function handleDeviceRequest(
     expiresAt: new Date(now.getTime() + CONNECT_TTL_MS),
   });
   const verificationUrl = `${deps.baseUrl.replace(/\/+$/, "")}/connect`;
+  // The project's name the CLI suggests (its folder), for /connect to prefill. It is never stored.
+  const name = parseProjectName(body.name);
+  const nameParam = name ? `&name=${encodeURIComponent(name)}` : "";
   return json(200, {
     deviceCode,
     userCode,
     verificationUrl,
-    verificationUrlComplete: `${verificationUrl}?code=${encodeURIComponent(userCode)}`,
+    verificationUrlComplete: `${verificationUrl}?code=${encodeURIComponent(userCode)}${nameParam}`,
     interval: DEVICE_POLL_INTERVAL_S,
     expiresIn: CONNECT_TTL_MS / 1000,
   });

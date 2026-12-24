@@ -50,7 +50,7 @@ export function ProjectsList({
 
   if (projects.length === 0) {
     return (
-      <div className="rounded-lg border border-line">
+      <div className="rounded-lg border border-line bg-raised">
         <EmptyState
           emblem
           title="No projects yet"

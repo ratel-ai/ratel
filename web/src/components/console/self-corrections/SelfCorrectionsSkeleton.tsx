@@ -1,6 +1,7 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
 import { SELF_CORRECTIONS_DESCRIPTION } from "@/components/console/self-corrections/copy";
+import { insightsCrumbs } from "@/lib/console/crumbs";
 
 /**
  * The page's layout while it loads: the same header, the hero, the three short lists
@@ -9,11 +10,15 @@ import { SELF_CORRECTIONS_DESCRIPTION } from "@/components/console/self-correcti
 export function SelfCorrectionsSkeleton() {
   return (
     <Page>
-      <PageHeader title="Self-corrections" description={SELF_CORRECTIONS_DESCRIPTION} />
+      <PageHeader
+        title="Self-corrections"
+        crumbs={insightsCrumbs()}
+        description={SELF_CORRECTIONS_DESCRIPTION}
+      />
       <PageBody>
         <div
           aria-hidden
-          className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-5"
+          className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-4 shadow-card"
         >
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="flex items-end gap-6">

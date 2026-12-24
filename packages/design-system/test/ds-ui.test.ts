@@ -174,6 +174,29 @@ test("a page has exactly one h1, with parent pages as links before it", () => {
   assert.doesNotMatch(html, /uppercase/, "no eyebrow above the title");
 });
 
+test("a page's header type is the default unless the page sets its own", () => {
+  const header = (over: object = {}) =>
+    renderToStaticMarkup(
+      createElement(PageHeader, { title: "Agent health", description: "One sentence.", ...over }),
+    );
+  // The default every page has.
+  assert.match(
+    header(),
+    /<h1 class="min-w-0 truncate text-base font-semibold tracking-tight text-fg">/,
+  );
+  assert.match(header(), /<p class="-mt-1 max-w-3xl pb-3 text-sm text-fg-muted">/);
+  // A page's own classes replace the ones they conflict with, and keep the rest.
+  const own = header({
+    titleClassName: "tracking-[-0.01em]",
+    descriptionClassName: "text-ui text-fg-subtle",
+  });
+  assert.match(
+    own,
+    /<h1 class="min-w-0 truncate text-base font-semibold text-fg tracking-\[-0.01em\]">/,
+  );
+  assert.match(own, /<p class="-mt-1 max-w-3xl pb-3 text-ui text-fg-subtle">/);
+});
+
 test("a section is a labelled region with a sentence-case h2", () => {
   const html = renderToStaticMarkup(
     createElement(Section, { title: "Recent runs", children: "rows" }),

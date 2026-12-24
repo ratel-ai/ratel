@@ -26,6 +26,7 @@ import {
 } from "./dashboards";
 import { POINT_CAP } from "./results";
 import {
+  clearTraceData,
   insertTrace,
   KEY_AUTH,
   type Monitoring,
@@ -136,9 +137,8 @@ before(async () => {
   ]);
 });
 beforeEach(async () => {
-  await m.client.exec(
-    "delete from dashboards; delete from trace_scorers; delete from otel_trace_summaries",
-  );
+  await m.client.exec("delete from dashboards; delete from trace_scorers");
+  await clearTraceData();
   m.events.length = 0;
 });
 after(() => m.client.close());
@@ -720,8 +720,7 @@ test("a result has the Explore link of the same queries, filters and range", asy
 });
 
 test("the clauses of a query all match, and its Explore link has them", async () => {
-  await insertTrace(m.client, "c", 100);
-  await m.client.exec("update otel_trace_summaries set environment = 'production'");
+  await insertTrace(m.client, "c", 100, false, { environment: "production" });
   const run = (filters: object) =>
     m.data<{ href: string; summary: string }>("query_monitoring", {
       query: { ...metric("trace_count", "count"), filters },
@@ -740,12 +739,7 @@ test("the clauses of a query all match, and its Explore link has them", async ()
 
 test("the Explore link reads exactly the window of the MCP result", async () => {
   const at = (id: string, time: string) =>
-    insertTrace(m.client, id).then(() =>
-      m.client.query("update otel_trace_summaries set started_at = $1 where trace_id = $2", [
-        time,
-        id,
-      ]),
-    );
+    insertTrace(m.client, id, 100, false, { startedAt: new Date(time) });
   await at("before", "2026-11-23T11:59:59.999Z");
   await at("first", "2026-11-23T12:00:00.000Z");
   await at("last", "2026-11-23T12:59:59.999Z");

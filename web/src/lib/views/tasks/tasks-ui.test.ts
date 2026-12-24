@@ -139,8 +139,8 @@ test("Tasks: one header, four numbers, then every task over its steps as pins, w
   assert.equal(html.match(/<h1/g)?.length, 1);
   assert.match(
     html,
-    new RegExp(`href="${ROOT}/health"[^>]*>Agent health</a>[^]*<h1[^>]*>Tasks</h1>`),
-    "Agent health is the crumb",
+    new RegExp(`href="${ROOT}/health"[^>]*>Agent Health</a>[^]*<h1[^>]*>Tasks</h1>`),
+    "Agent Health is the crumb",
   );
   assert.doesNotMatch(
     html,
@@ -621,14 +621,14 @@ test("a task the reading no longer finds is said in place, with the way back; lo
 
 test("the task skeletons draw each page's real header: crumbs as text, placeholders only for data", () => {
   const list = render(createElement(TasksSkeleton));
-  assert.match(list, /<span[^>]*>Agent health<\/span>[^]*<h1[^>]*>Tasks<\/h1>/);
-  assert.doesNotMatch(list, /<a [^>]*>Agent health/, "a skeleton's crumb is not a link yet");
+  assert.match(list, /<span[^>]*>Agent Health<\/span>[^]*<h1[^>]*>Tasks<\/h1>/);
+  assert.doesNotMatch(list, /<a [^>]*>Agent Health/, "a skeleton's crumb is not a link yet");
   const topLevel = render(TasksSkeleton({ topLevel: true }));
-  assert.doesNotMatch(topLevel, /Agent health/, "the top-level Tasks page has no crumb");
+  assert.doesNotMatch(topLevel, /Agent Health/, "the top-level Tasks page has no crumb");
   assert.match(topLevel, /<h1[^>]*>Tasks<\/h1>/);
   assert.match(render(createElement(TaskSkeleton)), /<span[^>]*>Tasks<\/span>[^]*<h1/);
   const session = render(createElement(SessionSkeleton));
-  assert.match(session, /Agent health[^]*Tasks[^]*<h1[^>]*>Session<\/h1>/);
+  assert.match(session, /Agent Health[^]*Tasks[^]*<h1[^>]*>Session<\/h1>/);
   assert.match(session, /Every closed turn of this session/);
 });
 

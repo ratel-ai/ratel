@@ -49,7 +49,7 @@ test("a release moves the default version in docker-compose.yml and .env.example
 
 test("every published port stays on localhost", () => {
   const ports = [...compose.matchAll(/ports:\s*\[([^\]]*)\]/g)].map((match) => match[1]);
-  assert.equal(ports.length, 2);
+  assert.equal(ports.length, 3);
   for (const port of ports) assert.match(port, /^"127\.0\.0\.1:/);
 });
 

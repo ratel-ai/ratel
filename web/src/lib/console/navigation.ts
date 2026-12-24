@@ -27,6 +27,8 @@ export interface NavItem {
   also?: readonly string[];
   /** The key after `g` that jumps here. */
   shortcut?: string;
+  /** A jump into a tab that does not have a separate rail item; `label` names the tab. */
+  tabShortcut?: { key: string; href: string; label: string };
   /** Other words ⌘K finds it by. */
   keywords?: readonly string[];
   /**
@@ -107,7 +109,7 @@ export function consoleNav({
    * Catalog and Settings, or a group with `row` as one collapsible row between them.
    */
   projectGroups?: readonly ProjectNavGroup[];
-  /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment analysis under Traces. */
+  /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment under Insights. */
   sentiment?: boolean;
   /** `hallucinationDetection` on for the shown organization: Hallucinations under Insights. */
   hallucinations?: boolean;
@@ -171,13 +173,13 @@ export function consoleNav({
           href: root,
           icon: "overview",
           exact: true,
-          also: [`${root}/insights`],
+
           shortcut: "o",
           keywords: ["home", "summary", "dashboard", "needs attention"],
         },
         {
           id: "health",
-          label: "Agent health",
+          label: "Agent Health",
           href: `${root}/health`,
           icon: "health",
           exact: true,
@@ -195,27 +197,13 @@ export function consoleNav({
         },
         {
           id: "catalog",
-          label: "Catalog",
+          label: "Context",
           href: `${root}/catalogs`,
           icon: "catalog",
           exact: true,
           shortcut: "c",
           keywords: ["tools", "skills", "descriptions", "tree", "all items"],
           children: [
-            {
-              id: "catalog-tools",
-              label: "Tools",
-              href: `${root}/catalogs/tools`,
-              icon: "catalog",
-              keywords: ["functions", "calls", "mcp"],
-            },
-            {
-              id: "catalog-skills",
-              label: "Skills",
-              href: `${root}/catalogs/skills`,
-              icon: "catalog",
-              keywords: ["instructions", "prompts"],
-            },
             {
               id: "catalog-prompts",
               label: "Prompts",
@@ -224,18 +212,24 @@ export function consoleNav({
               keywords: ["system prompt", "instructions", "agent config", "templates"],
             },
             {
+              id: "catalog-tools",
+              tabShortcut: {
+                key: "a",
+                href: `${root}/improvement/adaptive-ranking`,
+                label: "Adaptive Ranking",
+              },
+              label: "Tools & Skills",
+              icon: "catalog",
+              href: `${root}/catalogs/tools`,
+              also: [`${root}/catalogs/skills`, `${root}/improvement/adaptive-ranking`],
+              keywords: ["functions", "calls", "skills", "adaptive ranking", "boost", "recall"],
+            },
+            {
               id: "catalog-models",
               label: "Models",
               href: `${root}/catalogs/models`,
               icon: "catalog",
               keywords: ["llm", "model settings", "temperature", "switch model", "agent config"],
-            },
-            {
-              id: "catalog-test",
-              label: "Test a search",
-              href: `${root}/playground`,
-              icon: "catalog",
-              keywords: ["playground", "ranking", "query", "what-if"],
             },
           ],
         },
@@ -280,56 +274,20 @@ export function consoleNav({
           ],
         },
         {
-          id: "improvements",
-          label: "Improvements",
-          href: `${root}/improvement`,
+          id: "fixes",
+          label: "Need you",
+          href: `${root}/improvement/fixes`,
           icon: "improvements",
-          exact: true,
-          keywords: ["improve", "fixes", "proposals"],
-          children: [
-            {
-              id: "fixes",
-              label: "Fixes",
-              href: `${root}/improvement/fixes`,
-              icon: "improvements",
-              also: [`${root}/improvement/tool-explorer/suggestions`],
-              shortcut: "f",
-              keywords: [
-                "suggestions",
-                "proposals",
-                "rewrite",
-                "retire",
-                "merge",
-                "tool craft",
-                "what to change",
-              ],
-            },
-            {
-              id: "quality",
-              label: "Quality",
-              href: `${root}/quality`,
-              icon: "improvements",
-              also: [`${root}/quality`, `${root}/calibration`, `${root}/improvement/match-quality`],
-              shortcut: "q",
-              keywords: [
-                "misses",
-                "mismatches",
-                "experiments",
-                "calibration",
-                "match quality",
-                "descriptions",
-                "rewrites",
-                "searchable description",
-              ],
-            },
-            {
-              id: "adaptive-ranking",
-              label: "Adaptive ranking",
-              href: `${root}/improvement/adaptive-ranking`,
-              icon: "improvements",
-              shortcut: "a",
-              keywords: ["ranking", "boost", "recall", "intent graph"],
-            },
+          also: [`${root}/improvement/tool-explorer/suggestions`],
+          shortcut: "f",
+          keywords: [
+            "suggestions",
+            "proposals",
+            "rewrite",
+            "retire",
+            "merge",
+            "tool craft",
+            "what to change",
           ],
         },
         ...projectGroups
@@ -408,15 +366,6 @@ export function consoleNav({
   ];
 }
 
-/**
- * Group the project rail by stage (upstream's `stageRailNav`, in this flat model: a stage is a
- * labelled section). Monitor contains Agent health, without sub-pages, and also has Dashboards,
- * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
- * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
- * Catalog, the edition's setup rows, Agent and Settings close the list,
- * unlabelled; MCP sits in the footer. With `hallucinationDetection`, Hallucinations follows
- * Self-corrections under Insights.
- */
 function stageRailNav(
   root: string,
   classic: readonly NavItem[],
@@ -464,34 +413,50 @@ function stageRailNav(
     icon: "tasks",
     shortcut: "w",
     also: [`${root}/health/tasks`, `${root}/improvement/tool-explorer`],
-    keywords: ["tasks", "workflows", "scores", "issues", "tool craft"],
+    keywords: ["tasks", "scores", "issues", "tool craft"],
   };
   const ship: NavItem = {
     id: "ship",
-    label: "Ship",
+    label: "Shipped",
     href: `${root}/ship`,
     icon: "ship",
     shortcut: "l",
     keywords: ["shipped", "live", "released", "deployed", "applied", "shipments"],
   };
-  // Upstream's entities (RC-775, RC-777) fold under Traces, so the rail keeps its budget.
-  // Upstream also needs the project's data for each (`lib/agents/navigation.ts`); here both
-  // always show, and each page has its own empty state (RP-28).
-  const classicTraces = pick("traces");
-  const traces: NavItem = {
-    ...classicTraces,
-    children: [
-      {
-        id: "traces-all",
-        label: "All traces",
-        href: classicTraces.href,
-        icon: "traces",
-      },
-      ...(sentiment ? [sentimentItem(root)] : []),
-      ...entityItems(root),
-    ],
-  };
-  const overview = pick("overview");
+  const group = (id: string, label: string, icon: NavIconName, children: NavItem[]): NavItem => ({
+    id,
+    label,
+    icon,
+    href: children[0].href,
+    exact: true,
+    keywords: [children[0].label, ...(children[0].keywords ?? [])],
+    children,
+  });
+  const evals: NavItem[] = [];
+  if (evalsPage)
+    evals.push({
+      id: "suites",
+      label: "Suites",
+      href: `${root}/evals`,
+      icon: "evals",
+      keywords: ["runs", "scores", "baseline", "trials", "matrix"],
+    });
+  if (sandboxPage)
+    evals.push({
+      id: "sandboxes",
+      label: "Sandboxes",
+      href: `${root}/sandboxes`,
+      icon: "apis",
+      keywords: ["sandbox", "push", "versions", "secrets", "playground", "run"],
+    });
+  if (evalsPage)
+    evals.push({
+      id: "datasets",
+      label: "Datasets",
+      href: `${root}/datasets`,
+      icon: "datasets",
+      keywords: ["cases", "rows", "eval cases", "rql"],
+    });
   const agent: NavItem = {
     id: "agent",
     label: "Agent",
@@ -502,50 +467,61 @@ function stageRailNav(
     section: "settings",
   };
   return [
-    ...stage("monitor", "Monitor", withMonitoringPages(root, { overview, health, traces })),
-    ...stage("insights", "Insights", [
-      tasks,
+    pick("overview"),
+    group("fixes-group", "Improvements", "improvements", [pick("fixes"), ship]),
+    health,
+    ...stage("investigate", "Investigate", [
+      pick("traces"),
+      group("systems", "Systems", "projects", [
+        { id: "all-systems", label: "All Systems", icon: "projects", href: `${root}/systems` },
+        ...entityItems(root),
+      ]),
       pick("intents"),
-      selfCorrections,
-      ...(hallucinations ? [hallucinationsItem(root)] : []),
+      group("insights", "Insights", "self-corrections", [
+        tasks,
+        selfCorrections,
+        ...(hallucinations ? [hallucinationsItem(root)] : []),
+        ...(sentiment ? [sentimentItem(root)] : []),
+      ]),
+      group("dashboards-group", "Dashboards", "dashboards", [
+        {
+          id: "dashboards",
+          label: "List",
+          icon: "dashboards",
+          href: `${root}/dashboards`,
+          keywords: ["widgets", "charts", "metrics"],
+        },
+        {
+          id: "explore",
+          label: "Explore",
+          icon: "explore",
+          href: `${root}/explore`,
+          keywords: ["query", "analyze", "charts", "funnel", "flow"],
+        },
+      ]),
     ]),
-    ...stage("improve", "Improve", [pick("improvements")]),
-    ...stage("ship", "Ship", [ship]),
+    ...stage("setup", "Set up", [
+      ...(evals.length ? [group("evals", "Evals", "evals", evals)] : []),
+      group("monitoring", "Monitoring", "alerts", [
+        {
+          id: "scorers",
+          label: "Scorers",
+          href: `${root}/scorers`,
+          icon: "scorers",
+          keywords: ["scores", "judge"],
+        },
+        {
+          id: "alerts",
+          label: "Alerts",
+          icon: "alerts",
+          href: `${root}/alerts`,
+          keywords: ["threshold", "notifications", "slack", "monitors"],
+        },
+      ]),
+      pick("catalog"),
+      ...setupRows,
+    ]),
     ...classic.filter((item) => item.section?.startsWith("group:")),
-    ...(evalsPage
-      ? [
-          {
-            id: "evals",
-            label: "Evals",
-            href: `${root}/evals`,
-            icon: "evals" as const,
-            keywords: ["evals", "runs", "scores", "baseline", "trials", "matrix"],
-            section: "settings" as const,
-          },
-          {
-            id: "datasets",
-            label: "Datasets",
-            href: `${root}/datasets`,
-            icon: "datasets" as const,
-            keywords: ["datasets", "cases", "rows", "eval cases", "rql"],
-            section: "settings" as const,
-          },
-        ]
-      : []),
-    ...(sandboxPage
-      ? [
-          {
-            id: "sandboxes",
-            label: "Sandboxes",
-            href: `${root}/sandboxes`,
-            icon: "apis" as const,
-            keywords: ["sandbox", "push", "versions", "secrets", "playground", "run"],
-            section: "settings" as const,
-          },
-        ]
-      : []),
-    { ...pick("catalog"), section: "settings" },
-    ...setupRows.map((item) => ({ ...item, section: "settings" as const })),
     pick("mcp-setup"),
     agent,
     pick("settings"),
@@ -571,18 +547,18 @@ function hallucinationsItem(root: string): NavItem {
   };
 }
 
-/** Sentiment analysis (`sentimentAnalysis`, RC-357), a child of Traces. */
+/** Sentiment analysis (`sentimentAnalysis`, RC-357), a child of Insights. */
 function sentimentItem(root: string): NavItem {
   return {
     id: "traces-sentiment",
-    label: "Sentiment analysis",
+    label: "Sentiment",
     href: `${root}/traces/sentiment`,
     icon: "traces",
     keywords: ["satisfaction", "sentiment", "satisfied", "unsatisfied", "how people took it"],
   };
 }
 
-/** Agents and MCP servers, children of Traces. */
+/** Systems detected from traces. */
 function entityItems(root: string): NavItem[] {
   return [
     {
@@ -593,50 +569,18 @@ function entityItems(root: string): NavItem[] {
       keywords: ["agents", "multi-agent", "sub-agents", "handoffs", "cost", "errors"],
     },
     {
+      id: "workflows",
+      label: "Workflows",
+      icon: "tasks",
+      href: `${root}/workflows`,
+      keywords: ["pipelines"],
+    },
+    {
       id: "mcp-servers",
-      label: "MCP servers",
+      label: "MCP Servers",
       href: `${root}/mcp`,
       icon: "traces",
       keywords: ["mcp", "model context protocol", "servers", "tools", "latency", "errors"],
-    },
-  ];
-}
-
-/**
- * Monitor with Dashboards, Explore and Alerts, each an item of its own: they are destinations as much
- * as the pages beside them.
- */
-function withMonitoringPages(
-  root: string,
-  { overview, health, traces }: { overview: NavItem; health: NavItem; traces: NavItem },
-): NavItem[] {
-  const dashboards: NavItem = {
-    id: "dashboards",
-    label: "Dashboards",
-    href: `${root}/dashboards`,
-    icon: "dashboards",
-    // A scorer has no list page: it is picked where it is used. One scorer's page lights Dashboards.
-    also: [`${root}/scorers`],
-    keywords: ["dashboards", "widgets", "charts", "metrics", "scorers", "scores", "judge"],
-  };
-  return [
-    overview,
-    dashboards,
-    {
-      id: "explore",
-      label: "Explore",
-      href: `${root}/explore`,
-      icon: "explore",
-      keywords: ["query", "analyze", "playground", "charts", "funnel", "flow"],
-    },
-    health,
-    traces,
-    {
-      id: "alerts",
-      label: "Alerts",
-      href: `${root}/alerts`,
-      icon: "alerts",
-      keywords: ["threshold", "notifications", "slack", "monitors"],
     },
   ];
 }
@@ -690,9 +634,16 @@ export function commandEntries({
     const below = (path: string, label: string, group: string, keywords: string[]) =>
       pages.push({ id: `${root}/${path}`, label, group, href: `${root}/${path}`, keywords });
     add("Project", items);
+    below("catalogs/skills", "Skills", "Context", ["instructions"]);
+    below("improvement/adaptive-ranking", "Adaptive Ranking", "Context", [
+      "ranking",
+      "boost",
+      "recall",
+    ]);
     below("settings/api-keys", "API keys", "Settings", ["sdk", "token", "credentials", "connect"]);
     below("settings/danger", "Danger zone", "Settings", ["delete project"]);
-    below("calibration", "Experiments", "Quality", ["calibration", "comparison", "shadow"]);
+    below("calibration", "Experiments", "Context", ["calibration", "comparison", "shadow"]);
+    below("quality", "Quality", "Context", ["misses", "descriptions", "match quality"]);
     below("runtime-events", "SDK events", "Settings", [
       "runtime events",
       "dropped",
@@ -703,13 +654,8 @@ export function commandEntries({
   } else {
     add("Organization", items);
   }
-  const seen = new Set<string>();
   return [
-    ...pages.filter((entry) => {
-      if (seen.has(entry.href)) return false;
-      seen.add(entry.href);
-      return true;
-    }),
+    ...mergeSamePage(pages),
     ...projects.map(({ id, name }) => ({
       id: `project:${id}`,
       label: name,
@@ -735,13 +681,44 @@ export function commandEntries({
   ];
 }
 
+/** One entry per page: the first keeps its name, and a later one adds its name and words to it. */
+function mergeSamePage(pages: readonly CommandEntry[]): CommandEntry[] {
+  const byHref = new Map<string, CommandEntry>();
+  for (const entry of pages) {
+    const kept = byHref.get(entry.href);
+    if (!kept) {
+      byHref.set(entry.href, entry);
+      continue;
+    }
+    const words = [...(kept.keywords ?? []), entry.label, ...(entry.keywords ?? [])];
+    byHref.set(entry.href, { ...kept, keywords: [...new Set(words)] });
+  }
+  return [...byHref.values()];
+}
+
 function matches(pathname: string, path: string): boolean {
   return pathname === path || pathname.startsWith(`${path}/`);
 }
 
 /** Where `g` then `key` goes, or null when no rail item owns the key. */
 export function shortcutHref(items: readonly NavItem[], key: string): string | null {
-  return flattenNav(items).find((item) => item.shortcut === key.toLowerCase())?.href ?? null;
+  const target = key.toLowerCase();
+  for (const item of flattenNav(items)) {
+    if (item.shortcut === target) return item.href;
+    if (item.tabShortcut?.key === target) return item.tabShortcut.href;
+  }
+  return null;
+}
+
+/** The shortcuts card's jumps: each key once, named after what `g` then the key opens. */
+export function shortcutJumps(items: readonly NavItem[]): { key: string; label: string }[] {
+  const jumps = new Map<string, string>();
+  for (const item of flattenNav(items)) {
+    if (item.shortcut && !jumps.has(item.shortcut)) jumps.set(item.shortcut, item.label);
+    const tab = item.tabShortcut;
+    if (tab && !jumps.has(tab.key)) jumps.set(tab.key, tab.label);
+  }
+  return [...jumps].map(([key, label]) => ({ key, label }));
 }
 
 /**

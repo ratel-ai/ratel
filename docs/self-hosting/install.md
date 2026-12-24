@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh
 
 The installer works on macOS and Linux, on your machine or on a cloud VM. It checks Docker, Compose, RAM and disk, clones the repo at the latest release into `~/ratel` (`/opt/ratel` as root), creates `.env` with random secrets, pulls the published image of that release, starts the stack and waits for `/api/health`. On a Linux server with no Docker it offers to install Docker with Docker's `get.docker.com` script. On a cloud VM it prints the `ssh -L` tunnel command to reach the console. Run it again to upgrade: it pulls the image of the latest release and restarts. This also upgrades an install that was built from source. It keeps the data volume and the values in your `.env` (it sets `RATEL_VERSION` and `COMPOSE_FILE`), and it stops if the checkout has local changes or is newer than the release.
 
-Options, after `sh -s --`: `--version <X.Y.Z>` (default: the latest release; `edge` is the last build of `main`), `--ref <branch|sha>` (build that from source instead, about 5 minutes), `--dir <path>`, `--yes` (ask nothing) and `--demo` (load the demo data). For example:
+Options, after `sh -s --`: `--version <X.Y.Z>` (default: the latest release; `edge` is the last build of `main`), `--ref <branch|sha>` (build that from source instead, about 5 minutes), `--dir <path>`, `--yes` (ask nothing) and `--demo` (load the demo data, and on a private install print a one-time [demo link](#open-the-demo-without-a-password); a pasted `sh -s — —demo`, with the em dashes that docs and chat apps print, works too, but the other options need their two hyphens). For example:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh -s -- --yes --demo
@@ -65,6 +65,10 @@ Each button opens your cloud's console with Ratel's template, in your account. N
 | Azure | <img src="../assets/readme/logo-azure.svg" height="16" alt="" align="absmiddle"> [Deploy on Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fratel-ai%2Fratel%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json) | A custom deployment, with [deploy/azure/azuredeploy.json](../../deploy/azure/azuredeploy.json) (its own network, `Standard_B2ms`, static IP) |
 | Google Cloud | <img src="../assets/readme/logo-gcp.svg" height="16" alt="" align="absmiddle"> [Deploy on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fratel-ai%2Fratel&cloudshell_git_branch=main&cloudshell_tutorial=deploy%2Fcloudshell%2Ftutorial.md&show=terminal) | Cloud Shell, with a [tutorial](../../deploy/cloudshell/tutorial.md) that runs `./deploy.sh up --cloud gcp` |
 
+On AWS the stack waits for the install: it reports `CREATE_COMPLETE` when Ratel answers, after about 4 minutes, and `CREATE_FAILED` when the install fails. A release with a console sign-in also asks for the first admin: the stack's `AdminEmail`, with a password that the install made. Read it once in the EC2 console (the instance, **Actions › Monitor and troubleshoot › Get system log**, the line `Console: sign in as`), or on the VM in `/opt/ratel/.env`.
+
+All data of this install is on the VM's disk. To upgrade, rerun the installer on the VM ([On a server](#on-a-server)), not a stack update: the `Version` parameter is read at the first boot only, and an update that changes the VM's image replaces the VM. The replaced VM is then kept, with its disk, so you can copy the data off it; delete it by hand afterwards. For an install whose data outlives its servers, use [Ratel for production on AWS](aws-production.md): ECS, RDS and ClickHouse, with Kafka if you want it.
+
 The password is in the user data of the VM (AWS) or in its custom data (Azure), base64-encoded. Anyone who can read the VM's configuration in your account can read it. Use `deploy.sh` when that matters: it gives the VM only the hash.
 
 ## On your machine
@@ -79,7 +83,7 @@ docker compose up -d --wait
 
 This pulls `ratelai/ratel` at `RATEL_VERSION`: the value in `.env`, else the default in `docker-compose.yml`, which each release sets. Open `http://localhost:3000`.
 
-With no configuration, the console, ingest, the MCP server and the sample project work, and the readings that need a model report themselves skipped. Some parts need settings in `.env`:
+With no configuration, the console, ingest and the MCP server work, and the readings that need a model report themselves skipped. Some parts need settings in `.env`:
 
 | To use | Set |
 |---|---|
@@ -123,6 +127,22 @@ The console asks for an email and a password ([ADR 0027](../adr/0027-open-source
 
 Both are used only while the install has no account. The SDKs, MCP clients and webhooks never sign in: `/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`, `/api/health`, `/api/integrations/slack/**`, `/api/cron/**`, `/api/internal/**` and `/share/**` check their own credential (a project API key, a signature or a secret). Every other page, route and console action needs a signed-in account, and **Sign out** is in the account menu. An upgrade keeps all data and API keys.
 
+### Open the demo without a password
+
+With `--demo` on a private install, the installer prints a demo link first in its summary (`Demo: open http://localhost:3000/demo?token=…`). Open it and click **Open the demo**: the browser goes to Site Copilot and the tour starts, with no email and no password. The link signs the browser in as the *demo visitor*, a member with no password, for 24 hours. It works once, for 15 minutes. For a new link, on another browser or later, run in the install directory (with `sudo` when Docker needs it):
+
+```bash
+cd ~/ratel && sh scripts/demo-link.sh
+```
+
+The link opens only demo data. It works only while all of these are true, and the console checks them on each request:
+
+- `RATEL_DEMO_LAUNCH=1` is in `.env`. The installer sets it for a private install with `--demo`, and removes it for `--access public`. A standard install, Cloud and a public install never set it.
+- The install has an admin. Before one exists, the setup page comes first.
+- Every project is a demo. As soon as a project that is not a demo exists (your own agent sends its first traces, or you make a project), the demo visitor's sessions end and new links are refused. Sign in as the admin from then on.
+
+On the sample project, the demo visitor can do what a member can: change things, make API keys, run evaluations and the playground, and ask the project agent, which uses the model in `.env` and its costs. It cannot create a project: sign in as the admin for your own. The demo visitor appears on **Organization › Members**. It cannot be made an admin. Remove it to end its sessions at once, or set `RATEL_DEMO_LAUNCH=0` and restart to turn the links off. The token of a link is made in Postgres and only its hash is kept. A release before demo links prints the admin's password as before.
+
 To add people, an admin opens **Organization › Members** and makes an invite link, for a member or an admin. No email is sent: copy the link and send it yourself. It works once, within 7 days; the new person chooses their name, email and password. With `--access public`, the link opens only after the proxy's login (user `ratel`), as every console page does: send that user and password with the link, on a private channel. On the same page an admin changes a person's role or removes them. The last admin always stays. A project API key is never an admin over MCP.
 
 **A lost password.** No email is sent, so the console has no "forgot password" link. The operator gives the account a new password from the install directory (with `sudo` when Docker needs it):
@@ -153,7 +173,7 @@ You choose who serves the models, in the environment. `MODEL_PROVIDER` names the
 
 ## First steps
 
-1. In the console, open **Settings > API keys** and create a key. It is shown once. With no browser (a CI job, a script), choose the key yourself instead: put `RATEL_BOOTSTRAP_API_KEY=rtl_<32 or more letters, digits, - or _>` in `.env` (for example `printf 'rtl_%s\n' "$(openssl rand -hex 24)"`) and start or restart. The start stores its hash in your oldest project, or in a new **Default** project when there is none, and logs the project, never the key. Later starts find it and change nothing, and a key you revoke stays revoked.
+1. In the console, the onboarding creates your first project and its key. The key is shown once. For another key later, open **Settings > API keys**. With no browser (a CI job, a script), choose the key yourself instead: put `RATEL_BOOTSTRAP_API_KEY=rtl_<32 or more letters, digits, - or _>` in `.env` (for example `printf 'rtl_%s\n' "$(openssl rand -hex 24)"`) and start or restart. The start stores its hash in your oldest project, or in a new **Default** project when there is none, and logs the project, never the key. Later starts find it and change nothing, and a key you revoke stays revoked.
 2. Send a first trace. The same page has a snippet for each way in: **Existing OTel exporter**, **TypeScript**, **Python** and **curl**, each with your endpoint. Set `RATEL_API_KEY` to the key. On a new project's **Overview**, until the first data arrives, **Send a test trace** checks the key, `BASE_URL` and your proxy from the server. [Sending data](sending-data.md) covers the endpoints, the limits, the OpenTelemetry Collector and which attributes fill which pages.
 3. To let an agent query Ratel, connect it over MCP: `POST <BASE_URL>/api/mcp` with `Authorization: Bearer <project key>`. The console's **Integrations** page has copy-paste setup for Claude Code, Claude Desktop, Cursor and VS Code, for example `claude mcp add --transport http ratel <BASE_URL>/api/mcp --header "Authorization: Bearer $RATEL_API_KEY"`. Details are in [web/src/lib/mcp/README.md](../../web/src/lib/mcp/README.md).
 
@@ -176,7 +196,7 @@ A new install deletes spans and logs older than 90 days, so its disk does not fi
 docker compose --profile demo run --rm demo
 ```
 
-A fresh install seeds this sample project, Site Copilot, by itself the first time the console opens with no project: 30 days of agent activity, marked as sample data, seeded once per organization (deleting it does not bring it back). Some pages fill in over the next couple of minutes. This command replaces it with a fresh copy, or restores it after a delete.
+A fresh install has no project: the console opens the onboarding, where you set up your own agent. This command seeds the sample project, Site Copilot: 30 days of agent activity, marked as sample data. Some pages fill in over the next couple of minutes. Run it again for a fresh copy, or to restore it after a delete. Its copy also has what the project agent would have found by now, with no model call: three cards in Needs you (Accept on the alert card creates a real alert), an answered chat on the Agent page and the agent's Memory. The guided tour (**Take the tour** on the Overview) ends on the agent and puts a question about the demo in its box. The agent answers only with a model: set `ANTHROPIC_API_KEY` (or `ANTHROPIC_BACKEND=bedrock`) in `.env`; without one it says what to set.
 
 ## On a server
 
@@ -216,9 +236,9 @@ Model keys are optional, and so is the vendor of each kind of model (`MODEL_PROV
 
 **TLS.** Terminate it at the proxy and keep `BASE_URL` on the `https://` address, since the console's snippets are built from it.
 
-**Backups.** All state is in the Postgres volume (`ratel_pgdata`). Dump it with `docker compose exec -T db pg_dump -U ratel ratel > ratel.sql`, and restore into an empty database with `docker compose exec -T db psql -U ratel ratel < ratel.sql`. Keep `.env` too: a lost `TRACE_SIGNALS_HASH_SALT` splits old hashes from new, and a lost `RATEL_SECRET_KEY` cannot open the stored Slack secrets.
+**Backups.** The state is in two volumes: Postgres (`ratel_pgdata`) and ClickHouse (`ratel_chdata`, the trace data). Dump it with `docker compose exec -T db pg_dump -U ratel ratel > ratel.sql`, and restore into an empty database with `docker compose exec -T db psql -U ratel ratel < ratel.sql`. Keep `.env` too: a lost `TRACE_SIGNALS_HASH_SALT` splits old hashes from new, and a lost `RATEL_SECRET_KEY` cannot open the stored Slack secrets.
 
-**Upgrades.** Rerun the installer. By hand: check out the release's tag, set `RATEL_VERSION` in `.env` to the same version and run `docker compose up -d --wait`. The volume stays, also when the running version was built from source: its old `ratel-web` and `ratel-worker` images can then be deleted. Migrations run on boot and only add to the schema, so a rollback means restoring the dump you took before the upgrade and running the earlier version.
+**Upgrades.** Rerun the installer. By hand: check out the release's tag, set `RATEL_VERSION` in `.env` to the same version and run `docker compose up -d --wait`. The volume stays, also when the running version was built from source: its old `ratel-web` and `ratel-worker` images can then be deleted. Migrations run on boot. They add to the schema, except the migration that drops the Postgres trace tables (see [Upgrade to ClickHouse as the only store](#upgrade-to-clickhouse-as-the-only-store)). A rollback means restoring the dump you took before the upgrade and running the earlier version.
 
 **Supported versions.** Fixes, security fixes included, ship as a patch of the newest minor release (`X.Y`). An older minor gets no patch: upgrade to the newest release to get the fix. Each release is installed and used by a smoke test before its image is tagged ([RELEASING.md](../../RELEASING.md#smoke-test)). [SECURITY.md](../../SECURITY.md) tells how to report a vulnerability.
 
@@ -237,4 +257,34 @@ Two containers run the app from the same image: `web` serves the console and the
 
 `POSTGRES_PASSWORD` is read only when the database is first created. Changing it later means deleting the data with the last command.
 
-ClickHouse, the coming store of telemetry ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is optional for now. `docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` and `CLICKHOUSE_DATABASE` for `web` and `worker`; `CLICKHOUSE_PASSWORD` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`. Nothing reads or writes it yet.
+ClickHouse, the store of the trace data ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is required: the app does not start without `CLICKHOUSE_URL`. `docker-compose.yml` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_RQL_PASSWORD` for `web` and `worker`; `CLICKHOUSE_VERSION`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_RQL_PASSWORD` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`, and the installer makes both passwords. ClickHouse is the only store of the trace data (spans, logs, trace summaries, scores, trace events and their hits): the app writes and reads them there, and RQL runs there as its own user, with `CLICKHOUSE_RQL_PASSWORD`. Like `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` is read only when its volume is first created.
+
+### Upgrade to ClickHouse as the only store
+
+This release needs ClickHouse, and it no longer reads or writes the six Postgres tables of trace
+data (`otel_spans`, `otel_logs`, `otel_trace_summaries`, `trace_scores`, `trace_events`,
+`trace_event_hits`). **The tables stay in Postgres until a later release drops them**, with the
+rows they had before step 4. This release has no backfill and no copy back. An install that stored trace data in
+Postgres moves it to ClickHouse first, on the last release that has the backfill (the MCP
+operation `backfill_project_telemetry`):
+
+1. Upgrade to that release and add ClickHouse: set `CLICKHOUSE_PASSWORD` and
+   `CLICKHOUSE_RQL_PASSWORD` in `.env`, and run `docker compose up -d --wait`. The app writes both
+   stores. An install that used `docker-compose.clickhouse.yml` keeps its data: the service and
+   its volume have the same names. Remove `-f docker-compose.clickhouse.yml` (and the file from
+   `COMPOSE_FILE`) from your commands.
+2. Run `backfill_project_telemetry` for each project with history.
+3. Wait until the backfill is complete for every table. `get_clickhouse_sync_status` shows each
+   backfill done, no failed write, and no reconcile difference. Check the row counts of
+   `trace_events` and `trace_event_hits` too, not only the spans: for each project, ClickHouse
+   must hold as many as Postgres.
+4. Turn on ClickHouse as the only store: set `CLICKHOUSE_ONLY=1` (`telemetry.clickhouse.only`)
+   and run `docker compose up -d --wait`.
+5. Run like this for a day. Check that the console shows new traces, and that
+   `get_clickhouse_sync_status` shows no failed write.
+6. Dump Postgres (see **Backups**). Keep the dump: a later release drops the six tables.
+
+> **Warning:** to go back to Postgres, run the copy back (`copy_back_project_telemetry`) and remove
+> `CLICKHOUSE_ONLY` **before** you upgrade. After the upgrade, the copy back no longer exists.
+
+7. Upgrade to this release. The Postgres trace tables stay, but nothing reads or writes them.

@@ -269,7 +269,7 @@ function Card({
             <action.icon aria-hidden className="size-3" />
           </span>
         ) : (
-          <span aria-hidden className="h-0.5 min-w-0 flex-1 overflow-hidden rounded bg-line">
+          <span aria-hidden className="h-0.5 min-w-0 flex-1 overflow-hidden rounded bg-mark-track">
             <span
               className="block h-full bg-fg-subtle"
               style={{ width: `${Math.max(1, card.share * 100)}%` }}

@@ -132,145 +132,114 @@ export const eventMetrics = pgTable(
  * retried OTLP exports collide cleanly. Frequently filtered attributes are
  * promoted; `attributes` keeps a bounded, content-stripped namespace allowlist.
  */
-export const otelSpans = pgTable(
-  "otel_spans",
-  {
-    id: uuid("id").primaryKey(),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "cascade" }),
-    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
-    traceId: text("trace_id").notNull(),
-    spanId: text("span_id").notNull(),
-    // Shared runtime-facts correlation. `source_id` falls back to service.name
-    // on OTLP ingest because that is the runtime publisher's default identity.
-    eventId: text("event_id"),
-    sourceId: text("source_id"),
-    parentSpanId: text("parent_span_id"),
-    name: text("name").notNull(),
-    kind: integer("kind").notNull(),
-    spanClass: text("span_class").notNull(),
-    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
-    endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
-    durationMs: doublePrecision("duration_ms").notNull(),
-    statusCode: integer("status_code").notNull(),
-    serviceName: text("service_name"),
-    scopeName: text("scope_name"),
-    operationName: text("operation_name"),
-    providerName: text("provider_name"),
-    model: text("model"),
-    inputTokens: integer("input_tokens"),
-    outputTokens: integer("output_tokens"),
-    cachedTokens: integer("cached_tokens"),
-    reasoningTokens: integer("reasoning_tokens"),
-    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
-    // RP-1807: time to first token of a streamed model call, in ms (`otlp/first-token.ts`).
-    // Null on other spans, on a call that did not report it, and on rows stored before 0122.
-    ttftMs: doublePrecision("ttft_ms"),
-    searchOrigin: text("search_origin"),
-    searchTarget: text("search_target"),
-    searchQuery: text("search_query"),
-    searchTopK: integer("search_top_k"),
-    searchHitCount: integer("search_hit_count"),
-    experimentName: text("experiment_name"),
-    experimentArm: text("experiment_arm"),
-    experimentRole: text("experiment_role"),
-    experimentAttrs: jsonb("experiment_attrs")
-      .$type<Record<string, unknown>>()
-      .notNull()
-      .default(sql`'{}'::jsonb`),
-    attributes: jsonb("attributes").$type<Record<string, unknown>>().notNull(),
-    attrsTruncated: boolean("attrs_truncated").notNull().default(false),
-    // Entity dimensions (RC-772), derived at ingest by `lib/ingest/otlp/dimensions`:
-    // the agent the span ran under, the agent that called it, and the MCP
-    // server it provides or consumes. `*_source` is how the value was found:
-    // sdk | semconv | heuristic. Null on spans stored before migration 0039
-    // until `backfill:entity-dimensions` fills them. `trace_events` has no such
-    // column: an OTLP MCP tool row names its server in its `server` column.
-    agentKey: text("agent_key"),
-    agentSource: text("agent_source"),
-    callerAgentKey: text("caller_agent_key"),
-    mcpServer: text("mcp_server"),
-    mcpServerSource: text("mcp_server_source"),
-    // provided (the span is the server's side of an MCP call) | consumed (the client's side).
-    mcpRole: text("mcp_role"),
-    // The MCP transport session (`mcp.session.id`). `attributes` keeps that key
-    // only on tool spans, so ingest stores it here. The backfill does not fill it.
-    mcpSessionId: text("mcp_session_id"),
-    // The MCP client that made a provided call (`claude-code`, from `gen_ai.agent.name` on the
-    // server span): a caller of the server, never an agent (FCI-90). Null on other spans, and on
-    // spans stored before migration 0139.
-    mcpClient: text("mcp_client"),
-    // RTL-321: the conversation and the customer's end user the span ran for, with
-    // the values `trace_events.session_id` / `end_user_id` get (the project's own keys, then
-    // `SESSION_KEYS`, then `MCP_SESSION_KEYS`, and `USER_KEYS`, read up the span's ancestors and
-    // resource).
-    // Null when the export has none: never the trace id stand-in of `trace_events`.
-    // The end user is the raw value, as on `trace_events`. Rows stored before
-    // migration 0056 are filled from `trace_events` by `backfill:session-user-ids`.
-    sessionId: text("session_id"),
-    // The place in the project's mapping (ADR-0026) of the key that gave `session_id`: 0 is its
-    // first key. Null when a key that Ratel knows gave it. The summary sweep and `run-sessions.ts`
-    // put the spans with a lower place first, so the project's own key wins on the whole trace. Both
-    // read Postgres, so ClickHouse has no copy of it.
-    sessionKeyRank: smallint("session_key_rank"),
-    endUserId: text("end_user_id"),
-    // AOBS-7: the span's events and links, content-free and bounded
-    // (`lib/ingest/otlp/span-events.ts`). Null when the span has none, and on rows
-    // written before AOBS-7.
-    events: jsonb("events").$type<StoredSpanEvent[]>(),
-    links: jsonb("links").$type<StoredSpanLink[]>(),
-    // RTL-395: the values of the project's indexed trace properties on this span
-    // (`lib/ingest/properties`), resolved up its ancestors and resource. Null when
-    // it has none. The summary sweep takes each property's value from the root first.
-    properties: jsonb("properties").$type<Record<string, string>>(),
-  },
-  (t) => [
-    // The entity pages: an agent's or an MCP server's spans, newest first.
-    index("otel_spans_project_agent_key_started_idx")
-      .on(t.projectId, t.agentKey, t.startedAt)
-      .where(sql`${t.agentKey} is not null`),
-    index("otel_spans_project_mcp_server_started_idx")
-      .on(t.projectId, t.mcpServer, t.startedAt)
-      .where(sql`${t.mcpServer} is not null`),
-    // The failed spans alone, each with its agent and trace. `attributes` is stored out of line,
-    // so a test for `error.type` on every span of a window reads many times the pages of the rows.
-    // A read uses this index only when its WHERE repeats the predicate as it is here.
-    index("otel_spans_project_errors_started_idx")
-      .on(t.projectId, t.startedAt, t.agentKey, t.traceId)
-      .where(sql`(${t.statusCode} = 2 or ${t.attributes} ? 'error.type')`),
-    // RTL-321: a session's spans in time order.
-    index("otel_spans_project_session_started_idx")
-      .on(t.projectId, t.sessionId, t.startedAt)
-      .where(sql`${t.sessionId} is not null`),
-    index("otel_spans_received_at_idx").on(t.receivedAt, t.id),
-    index("otel_spans_project_trace_idx").on(t.projectId, t.traceId),
-    index("otel_spans_project_event_idx")
-      .on(t.projectId, t.eventId)
-      .where(sql`${t.eventId} is not null`),
-    // trace_id rides along so window scans that only need trace ids (e.g. the
-    // rootless-trace candidate probe in listTraces) stay index-only.
-    index("otel_spans_project_started_trace_idx").on(t.projectId, t.startedAt, t.traceId),
-    // The ClickHouse reconcile counts a project's spans per day and receipt time: an index-only scan.
-    index("otel_spans_project_started_received_idx").on(t.projectId, t.startedAt, t.receivedAt),
-    index("otel_spans_project_roots_started_idx")
-      .on(t.projectId, t.startedAt)
-      .where(sql`${t.parentSpanId} is null`),
-    index("otel_spans_project_experiment_started_idx")
-      .on(t.projectId, t.experimentName, t.experimentArm, t.startedAt)
-      .where(sql`${t.experimentName} is not null`),
-    // Orders spans within a trace by the canonical-root key so experiment
-    // detection's DISTINCT ON representative pick is index-only (no Sort). With
-    // project_id and trace_id fixed the index order equals the `reps` ORDER BY.
-    index("otel_spans_project_trace_root_idx").on(
-      t.projectId,
-      t.traceId,
-      sql`(${t.parentSpanId} is null) desc`,
-      t.startedAt,
-      t.spanId,
-    ),
-  ],
-);
+/** A row of the ClickHouse table `spans`, in the shape of the dropped Postgres table (ADR-0025). */
+export type OtelSpan = {
+  id: string;
+  projectId: string;
+  receivedAt: Date;
+  traceId: string;
+  spanId: string;
+  eventId: string | null;
+  sourceId: string | null;
+  parentSpanId: string | null;
+  name: string;
+  kind: number;
+  spanClass: string;
+  startedAt: Date;
+  endedAt: Date;
+  durationMs: number;
+  statusCode: number;
+  serviceName: string | null;
+  scopeName: string | null;
+  operationName: string | null;
+  providerName: string | null;
+  model: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cachedTokens: number | null;
+  reasoningTokens: number | null;
+  costUsd: string | null;
+  ttftMs: number | null;
+  searchOrigin: string | null;
+  searchTarget: string | null;
+  searchQuery: string | null;
+  searchTopK: number | null;
+  searchHitCount: number | null;
+  experimentName: string | null;
+  experimentArm: string | null;
+  experimentRole: string | null;
+  experimentAttrs: Record<string, unknown>;
+  attributes: Record<string, unknown>;
+  attrsTruncated: boolean;
+  agentKey: string | null;
+  agentSource: string | null;
+  callerAgentKey: string | null;
+  mcpServer: string | null;
+  mcpServerSource: string | null;
+  mcpRole: string | null;
+  mcpSessionId: string | null;
+  mcpClient: string | null;
+  sessionId: string | null;
+  sessionKeyRank: number | null;
+  endUserId: string | null;
+  events: StoredSpanEvent[] | null;
+  links: StoredSpanLink[] | null;
+  properties: Record<string, string> | null;
+};
+
+export type NewOtelSpan = {
+  id: string;
+  projectId: string;
+  receivedAt?: Date;
+  traceId: string;
+  spanId: string;
+  eventId?: string | null;
+  sourceId?: string | null;
+  parentSpanId?: string | null;
+  name: string;
+  kind: number;
+  spanClass: string;
+  startedAt: Date;
+  endedAt: Date;
+  durationMs: number;
+  statusCode: number;
+  serviceName?: string | null;
+  scopeName?: string | null;
+  operationName?: string | null;
+  providerName?: string | null;
+  model?: string | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  cachedTokens?: number | null;
+  reasoningTokens?: number | null;
+  costUsd?: string | null;
+  ttftMs?: number | null;
+  searchOrigin?: string | null;
+  searchTarget?: string | null;
+  searchQuery?: string | null;
+  searchTopK?: number | null;
+  searchHitCount?: number | null;
+  experimentName?: string | null;
+  experimentArm?: string | null;
+  experimentRole?: string | null;
+  experimentAttrs?: Record<string, unknown>;
+  attributes: Record<string, unknown>;
+  attrsTruncated?: boolean;
+  agentKey?: string | null;
+  agentSource?: string | null;
+  callerAgentKey?: string | null;
+  mcpServer?: string | null;
+  mcpServerSource?: string | null;
+  mcpRole?: string | null;
+  mcpSessionId?: string | null;
+  mcpClient?: string | null;
+  sessionId?: string | null;
+  sessionKeyRank?: number | null;
+  endUserId?: string | null;
+  events?: StoredSpanEvent[] | null;
+  links?: StoredSpanLink[] | null;
+  properties?: Record<string, string> | null;
+};
 
 /**
  * Filtered OpenTelemetry log events retained for experiment lifecycle analysis.
@@ -279,63 +248,59 @@ export const otelSpans = pgTable(
  * experiment fields are promoted while bounded attributes retain the remaining
  * structured event data.
  */
-export const otelLogs = pgTable(
-  "otel_logs",
-  {
-    id: uuid("id").primaryKey(),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "cascade" }),
-    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
-    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
-    eventName: text("event_name").notNull(),
-    eventId: text("event_id"),
-    sourceId: text("source_id"),
-    ingestSource: text("ingest_source"),
-    traceId: text("trace_id"),
-    spanId: text("span_id"),
-    severityNumber: integer("severity_number").notNull().default(0),
-    serviceName: text("service_name"),
-    scopeName: text("scope_name"),
-    body: jsonb("body"),
-    experimentName: text("experiment_name"),
-    experimentArm: text("experiment_arm"),
-    experimentRole: text("experiment_role"),
-    experimentSelectionId: text("experiment_selection_id"),
-    experimentAttrs: jsonb("experiment_attrs")
-      .$type<Record<string, unknown>>()
-      .notNull()
-      .default(sql`'{}'::jsonb`),
-    attributes: jsonb("attributes").$type<Record<string, unknown>>().notNull(),
-    attrsTruncated: boolean("attrs_truncated").notNull().default(false),
-  },
-  (t) => [
-    index("otel_logs_received_at_idx").on(t.receivedAt, t.id),
-    index("otel_logs_project_occurred_idx").on(t.projectId, t.occurredAt, t.id),
-    index("otel_logs_project_trace_idx")
-      .on(t.projectId, t.traceId)
-      .where(sql`${t.traceId} is not null`),
-    index("otel_logs_project_event_idx")
-      .on(t.projectId, t.eventId)
-      .where(sql`${t.eventId} is not null`),
-    index("otel_logs_project_event_occurred_idx").on(t.projectId, t.eventName, t.occurredAt),
-    index("otel_logs_project_experiment_occurred_idx")
-      .on(t.projectId, t.experimentName, t.experimentArm, t.occurredAt)
-      .where(sql`${t.experimentName} is not null`),
-    index("otel_logs_project_selection_idx")
-      .on(t.projectId, t.experimentSelectionId)
-      .where(sql`${t.experimentSelectionId} is not null`),
-  ],
-);
+/** A row of the ClickHouse table `logs`, in the shape of the dropped Postgres table (ADR-0025). */
+export type OtelLog = {
+  id: string;
+  projectId: string;
+  receivedAt: Date;
+  occurredAt: Date;
+  eventName: string;
+  eventId: string | null;
+  sourceId: string | null;
+  ingestSource: string | null;
+  traceId: string | null;
+  spanId: string | null;
+  severityNumber: number;
+  serviceName: string | null;
+  scopeName: string | null;
+  body: unknown | null;
+  experimentName: string | null;
+  experimentArm: string | null;
+  experimentRole: string | null;
+  experimentSelectionId: string | null;
+  experimentAttrs: Record<string, unknown>;
+  attributes: Record<string, unknown>;
+  attrsTruncated: boolean;
+};
+
+export type NewOtelLog = {
+  id: string;
+  projectId: string;
+  receivedAt?: Date;
+  occurredAt: Date;
+  eventName: string;
+  eventId?: string | null;
+  sourceId?: string | null;
+  ingestSource?: string | null;
+  traceId?: string | null;
+  spanId?: string | null;
+  severityNumber?: number;
+  serviceName?: string | null;
+  scopeName?: string | null;
+  body?: unknown | null;
+  experimentName?: string | null;
+  experimentArm?: string | null;
+  experimentRole?: string | null;
+  experimentSelectionId?: string | null;
+  experimentAttrs?: Record<string, unknown>;
+  attributes: Record<string, unknown>;
+  attrsTruncated?: boolean;
+};
 
 export type Event = typeof events.$inferSelect;
 export type NewEvent = typeof events.$inferInsert;
 export type EventMetricRow = typeof eventMetrics.$inferSelect;
 export type NewEventMetric = typeof eventMetrics.$inferInsert;
-export type OtelSpan = typeof otelSpans.$inferSelect;
-export type NewOtelSpan = typeof otelSpans.$inferInsert;
-export type OtelLog = typeof otelLogs.$inferSelect;
-export type NewOtelLog = typeof otelLogs.$inferInsert;
 
 /**
  * The rows upstream's `scripts/backfill-tool-counts.ts --apply` changed, as they were before,

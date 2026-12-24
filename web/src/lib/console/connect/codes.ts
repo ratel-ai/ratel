@@ -94,3 +94,15 @@ export function parseHost(raw: unknown): string | null {
   if (!cleaned) return null;
   return cleaned.slice(0, 100);
 }
+
+/** A project's name a CLI suggests: printable, one space between words, at most 60 characters. */
+export function parseProjectName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw
+    .replace(/\s+/g, " ")
+    .replace(/\p{Cc}/gu, "")
+    .trim()
+    .slice(0, 60)
+    .trim();
+  return cleaned.length >= 2 ? cleaned : null;
+}

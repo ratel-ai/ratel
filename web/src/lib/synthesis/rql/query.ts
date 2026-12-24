@@ -6,6 +6,7 @@ import { pgsqlAstParser } from "./adapters/pgsql-ast-parser";
 import { compileRql, RQL_VERSION } from "./compile";
 import { RQL_LIMITS } from "./domain/limits";
 import type { RqlProperties } from "./domain/properties";
+import { resultShape } from "./domain/result-shape";
 import type { RqlParser } from "./ports/parser";
 import {
   busyError,
@@ -26,7 +27,7 @@ import {
  * waits up to `gateWaitMs` for one, and is refused before its text costs a parse when none comes
  * free. Each path has its gate (`scope.purpose`): the console (`parallelConsoleQueriesPerProject`),
  * an agent's `run_rql` (`parallelQueriesPerProject`), and an alert rule, which takes the alert
- * timeout too (`parallelAlertQueriesPerProject`). The run then takes a place of the RQL pool for
+ * timeout too (`parallelAlertQueriesPerProject`). The run then takes a place of RQL for
  * the organization of the project (`rqlPlaces` of `run.ts`). The window of
  * the scope is the window of the query, up to `consoleMaxWindowDays`, and by known time when the
  * scope says so; a time condition in the text narrows it. The filter of the scope keeps the rows whose trace matches
@@ -35,7 +36,7 @@ import {
 
 export interface SqlQueryDeps {
   /**
-   * The runner's executor, timeout and observer: the RQL pool's by default. Its gate is the
+   * The runner's executor, timeout and observer: ClickHouse's by default. Its gate is the
    * console's: `rqlConsoleGate` by default.
    */
   run: Partial<RqlRunDeps>;
@@ -151,7 +152,13 @@ async function runSqlQuery(
       const { code, message, fix } = result.error;
       throw new QueryError(message, { code, fix });
     }
-    return { kind: "sql", columns: result.columns, rows: result.rows, truncated: result.truncated };
+    return {
+      kind: "sql",
+      columns: result.columns,
+      rows: result.rows,
+      truncated: result.truncated,
+      shape: resultShape(compiled.query.select),
+    };
   } finally {
     leave();
   }

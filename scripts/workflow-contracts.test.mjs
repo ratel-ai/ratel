@@ -183,7 +183,7 @@ test("the compose jobs keep each check of the running stack", () => {
   const steps = {
     "platform-compose": ["Health, console and migrated schema", "Scan the image"],
     "platform-quick-start": [
-      "Console and sample project",
+      "Console and onboarding",
       "Demo data",
       "Jobs ran only in the worker",
       "RQL parser starts on half a CPU",
@@ -224,7 +224,7 @@ test("each platform check runs in a job that the platform filter starts", () => 
       "pnpm --filter @ratel/ee test",
       "pnpm --filter @ratel/mcp-apps test",
       ...scriptsForOwner("platform"),
-      "shellcheck -s sh install.sh scripts/reset-password.sh",
+      "shellcheck -s sh install.sh scripts/reset-password.sh scripts/demo-link.sh",
     ],
   };
   for (const [job, commands] of Object.entries(checks)) {
@@ -260,7 +260,7 @@ test("the quick start signs in as the headless admin", () => {
   assert.doesNotMatch(step, /set -x/);
   const signIn = step.indexOf("ratel_session");
   assert.notEqual(signIn, -1, "the step signs in");
-  assert.ok(signIn < step.indexOf("CI &amp; Co"), "it signs in before it reads the console");
+  assert.ok(signIn < step.indexOf("What does your agent do?"), "it signs in before it reads the console");
   assert.ok(step.indexOf("--cookie \"$jar\" http://127.0.0.1:3000/") > signIn);
 });
 

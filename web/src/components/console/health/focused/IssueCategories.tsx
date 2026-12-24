@@ -4,10 +4,10 @@ import { Badge, StatusDot } from "@ratel/design-system/badge";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
-import { DotMeter } from "@ratel/design-system/dot-matrix";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
+import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -39,6 +39,9 @@ import type { IssueRow } from "@/lib/views/health/issue-rows";
 import type { ArchivedIssues as ArchivedIssuesModel } from "@/lib/views/health/session-issues/one-list";
 import { settle } from "@/lib/views/quality/suggestions";
 
+/** Four short lists read as one: no column heads on screen, no line under the last row. */
+const FLAT_TABLE = "relative [&_thead]:sr-only [&_tbody_tr:last-child>td]:border-b-0";
+
 /**
  * A category as the section draws it: a level of the Health score, or one of Ratel's groups
  * (`sessionIssues`), which may also list session issues that have a proven fix.
@@ -59,6 +62,13 @@ interface IssueCategoriesProps {
   lead?: ParetoLead | null;
   /** The rows the sentence names, by row key, marked "Fix first" (`sessionIssues`). */
   fixFirst?: readonly string[];
+  /**
+   * Of `fixFirst`, the rows with a fix of their own; the others are marked "Prioritize". Absent:
+   * every one is marked "Fix first".
+   */
+  withFix?: readonly string[];
+  /** By row key, what its badge says on hover: the Pareto and the row's own part of it. */
+  notes?: Readonly<Record<string, string>>;
   /** Every issue that counts is known, so an empty category is a healthy one. */
   complete: boolean;
   /** "9 issues across 17 tools, worst first." */
@@ -119,12 +129,20 @@ export function IssueCategories({
   sentence = null,
   lead = null,
   fixFirst = [],
+  withFix,
+  notes = {},
   archive = null,
   tracesFirst = false,
   closeOnOutsideClick = false,
   byModels = null,
 }: IssueCategoriesProps) {
-  const first = new Set(fixFirst);
+  const fixable = withFix ? new Set(withFix) : null;
+  const first = new Map<string, FirstMark>(
+    fixFirst.map((key) => [
+      key,
+      { kind: !fixable || fixable.has(key) ? "fix" : "prioritize", note: notes[key] ?? null },
+    ]),
+  );
   const archivedTotal = archive?.count ?? 0;
   const byModelsCount = (byModels?.reads.length ?? 0) + (byModels?.found.length ?? 0);
   const archiving = useArchiveRows(projectId, categories);
@@ -190,9 +208,13 @@ export function IssueCategories({
     )?.level;
     if (level) setToggled((previous) => ({ ...previous, [level]: true }));
   }
-  const listed = withFixFirst(
-    issueColumns(rows, (row) => open(row, true)),
-    (row) => first.has(row.key),
+  const listed = issueColumns(
+    rows,
+    (row) => open(row, true),
+    (row) => {
+      const mark = first.get(row.key);
+      return mark ? <FirstBadge mark={mark} /> : null;
+    },
   );
   const columns: readonly Column<IssueRow>[] = archive
     ? [...listed, archiveColumn<IssueRow>(healthArchive, "data-issue-archive")]
@@ -237,7 +259,7 @@ export function IssueCategories({
         ) : null}
         <div
           className={cn(
-            "divide-y divide-line rounded-lg border border-line",
+            "divide-y divide-line overflow-hidden rounded-lg border border-line bg-raised shadow-card",
             categories.length === 0 && "hidden",
           )}
         >
@@ -298,27 +320,61 @@ function startsOpen({ lost, issues, quiet }: ShownCategory): boolean {
   return lost === null ? issues > 0 : lost > 0;
 }
 
-/** The issue column with "Fix first" after the title of the rows the sentence names. */
+/** "Fix first" or "Prioritize"; with a note, it explains itself on hover and on focus. */
+function FirstBadge({ mark }: { mark: FirstMark }) {
+  const marker =
+    mark.kind === "fix" ? { "data-issue-fix-first": "" } : { "data-issue-prioritize": "" };
+  const badge = <Badge>{mark.kind === "fix" ? "Fix first" : "Prioritize"}</Badge>;
+  if (!mark.note) {
+    return (
+      <span className="shrink-0" {...marker}>
+        {badge}
+      </span>
+    );
+  }
+  return (
+    <Tooltip content={<span className="block max-w-72">{mark.note}</span>}>
+      <span
+        tabIndex={0}
+        className="shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        data-issue-first-note={mark.note}
+        {...marker}
+      >
+        {badge}
+      </span>
+    </Tooltip>
+  );
+}
+
+/**
+ * How a row the sentence names is marked: "Fix first" with a fix of its own, else "Prioritize";
+ * and what the badge says on hover.
+ */
+interface FirstMark {
+  kind: "fix" | "prioritize";
+  note: string | null;
+}
+
+/** The issue column with "Fix first" or "Prioritize" after the title of the rows the sentence names. */
 function withFixFirst<T>(
   columns: readonly Column<T>[],
-  marked: (row: T) => boolean,
+  marked: (row: T) => FirstMark | null,
 ): readonly Column<T>[] {
   return columns.map((column) =>
     column.id !== "issue"
       ? column
       : {
           ...column,
-          cell: (row: T) =>
-            marked(row) ? (
+          cell: (row: T) => {
+            const mark = marked(row);
+            if (!mark) return column.cell(row);
+            return (
               <span className="flex min-w-0 items-center gap-2">
                 {column.cell(row)}
-                <span className="shrink-0" data-issue-fix-first="">
-                  <Badge>Fix first</Badge>
-                </span>
+                <FirstBadge mark={mark} />
               </span>
-            ) : (
-              column.cell(row)
-            ),
+            );
+          },
         },
   );
 }
@@ -342,7 +398,7 @@ function Category({
   onToggle: (open: boolean) => void;
   onRowOpen: (row: IssueRow) => void;
   onSessionArchive: ((row: SessionFixRow) => void) | null;
-  fixFirst: ReadonlySet<string>;
+  fixFirst: ReadonlyMap<string, FirstMark>;
 }) {
   const id = useId();
   const healthy = category.healthy && complete;
@@ -359,7 +415,7 @@ function Category({
           aria-expanded={open}
           aria-controls={`${id}-body`}
           onClick={() => onToggle(!open)}
-          className="flex min-h-12 w-full items-center gap-2.5 rounded-md px-4 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
+          className="flex min-h-9 w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 bg-band px-4 py-1.5 text-left text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
         >
           <ChevronRight
             aria-hidden
@@ -368,39 +424,33 @@ function Category({
               open && "rotate-90",
             )}
           />
-          <span
-            className={cn(
-              "min-w-0 flex-1 text-sm font-semibold",
-              category.healthy ? "text-fg-muted" : "text-fg",
-            )}
-          >
+          <span className={cn("font-semibold", category.healthy ? "text-fg-muted" : "text-fg")}>
             {category.label}
           </span>
+          {category.healthy ? null : (
+            <span className="text-fg-subtle tabular-nums">{countLine(category, complete)}</span>
+          )}
+          <span className="flex-1" />
+          {category.rates.length > 0 ? <Rates rates={category.rates} /> : null}
           {category.healthy ? (
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-ui text-fg-subtle">
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-fg-subtle">
               {healthy ? (
                 <CircleCheck aria-hidden strokeWidth={1.5} className="size-4 text-success" />
               ) : null}
               {healthy ? "Healthy" : "Nothing to show"}
             </span>
-          ) : (
-            <span className="flex shrink-0 items-center gap-3 text-ui text-fg-muted tabular-nums">
-              <span>{countLine(category, complete)}</span>
-              {category.lost ? (
-                <span className="font-medium text-fg">
-                  <span aria-hidden>{"\u2212"}</span>
-                  <span className="sr-only">minus </span>
-                  {category.lost}&nbsp;{category.lost === 1 ? "pt" : "pts"}
-                </span>
-              ) : null}
+          ) : category.lost ? (
+            <span className="min-w-12 shrink-0 text-right font-medium text-fg tabular-nums">
+              <span aria-hidden>{"\u2212"}</span>
+              <span className="sr-only">minus </span>
+              {category.lost}&nbsp;{category.lost === 1 ? "pt" : "pts"}
             </span>
-          )}
+          ) : null}
         </button>
       </h3>
       {/* Closed rows stay in the page, so a `#signal-<id>` link still finds its target. */}
       <div id={`${id}-body`} hidden={!open}>
-        <div className="flex flex-col gap-4 px-4 pt-1 pb-4">
-          {category.rates.length > 0 ? <Rates rates={category.rates} /> : null}
+        <div className="flex flex-col border-t border-line">
           {category.rows.length > 0 ? (
             <DataTable
               caption={`${category.label}: issues, ${category.lost === null ? "worst" : "most points"} first`}
@@ -409,9 +459,13 @@ function Category({
               rowKey={(row) => row.key}
               selectedKey={selectedKey}
               onRowOpen={onRowOpen}
+              // The categories read as one list: the column heads are only read aloud.
+              className={FLAT_TABLE}
             />
           ) : (category.sessionRows?.length ?? 0) === 0 ? (
-            <p className="text-ui text-fg-subtle">{emptyLine(category, complete)}</p>
+            <p className="px-4 py-2 pl-10 text-ui text-fg-subtle">
+              {emptyLine(category, complete)}
+            </p>
           ) : null}
           {category.sessionRows && category.sessionRows.length > 0 ? (
             <SessionFixTable
@@ -447,32 +501,17 @@ function emptyLine({ lost, rates }: ShownCategory, complete: boolean): string {
   return "No issues here in the latest reading.";
 }
 
-/** The measured rates of the category: how often it went well. */
+/** The measured rates of the category, in its header: how often it went well. */
 function Rates({ rates }: { rates: readonly CategoryRate[] }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
-      {rates.map((rate) => {
-        const percent = Math.round(rate.good * 100);
-        return (
-          <div
-            key={rate.pillar}
-            data-health-rate={rate.pillar}
-            className="flex min-w-0 flex-col gap-1"
-          >
-            <dt className="truncate text-xs text-fg-subtle">{rate.label}</dt>
-            <dd className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-fg tabular-nums">{percent}%</span>
-              <DotMeter
-                value={rate.good}
-                cells={10}
-                tone="neutral"
-                label={`${rate.label}: ${percent}%`}
-              />
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
+    <span className="flex flex-wrap gap-x-4 text-fg-subtle max-sm:order-last max-sm:basis-full max-sm:pl-6">
+      {rates.map((rate) => (
+        <span key={rate.pillar} data-health-rate={rate.pillar} className="whitespace-nowrap">
+          {rate.label}{" "}
+          <span className="text-fg-muted tabular-nums">{Math.round(rate.good * 100)}%</span>
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -486,7 +525,7 @@ function SessionFixTable({
   label: string;
   rows: readonly SessionFixRow[];
   onArchive: ((row: SessionFixRow) => void) | null;
-  fixFirst: ReadonlySet<string>;
+  fixFirst: ReadonlyMap<string, FirstMark>;
 }) {
   const router = useRouter();
   const listed: readonly Column<SessionFixRow>[] = [
@@ -541,7 +580,7 @@ function SessionFixTable({
     },
     ...(onArchive ? [archiveColumn(onArchive, "data-session-fix-archive")] : []),
   ];
-  const columns = withFixFirst(listed, (row) => fixFirst.has(row.id));
+  const columns = withFixFirst(listed, (row) => fixFirst.get(row.id) ?? null);
   return (
     <DataTable
       caption={`${label}: issues found in sessions, with a proven fix`}
@@ -549,6 +588,7 @@ function SessionFixTable({
       rows={rows}
       rowKey={(row) => row.id}
       onRowOpen={(row) => router.push(row.fix.href)}
+      className={FLAT_TABLE}
     />
   );
 }

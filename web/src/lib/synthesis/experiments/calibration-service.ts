@@ -19,8 +19,8 @@ export interface RankingComparisonListOptions {
 }
 
 /**
- * Read seam for the ranking-shadow calibration view. Implemented over
- * `otel_logs` by `lib/traces/experiment-calibration-queries.ts`; injected here
+ * Read seam for the ranking-shadow calibration view. Implemented over the
+ * ClickHouse `logs` by `lib/synthesis/traces/experiment-calibration-queries.ts`; injected here
  * (dependency inversion) so the service composes pure folds without touching
  * the database.
  */

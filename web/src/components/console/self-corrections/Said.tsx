@@ -16,9 +16,9 @@ export function Said({ model, now }: { model: SelfCorrectionsPageModel; now: str
   const most = Math.max(0, ...model.phrases.top.map((row) => row.events));
   return (
     <Section title={<NounTitle icon={MessageSquareQuote}>What the agent said</NounTitle>}>
-      <div className="grid grid-cols-1 gap-x-10 gap-y-6 xl:grid-cols-3" data-corrections-said="">
-        <div className="flex min-w-0 flex-col gap-2">
-          <h3 className="text-ui font-medium text-fg-muted">Top phrases</h3>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3" data-corrections-said="">
+        <div className="flex min-w-0 flex-col gap-1 self-start rounded-lg border border-line bg-raised p-4 shadow-card">
+          <h3 className="text-xs font-medium text-fg-subtle">Top phrases</h3>
           {model.phrases.notMeasured ? (
             <p className="py-1 text-ui text-fg-subtle" data-corrections-phrases="not_measured">
               Not measured for this kind of project. {model.phrases.notMeasured}
@@ -36,7 +36,7 @@ export function Said({ model, now }: { model: SelfCorrectionsPageModel; now: str
               {model.phrases.top.map((row) => (
                 <li
                   key={row.phrase}
-                  className="flex min-h-9 items-center gap-3 border-b border-line py-1"
+                  className="flex min-h-9 items-center gap-3 border-b border-line py-1 last:border-b-0"
                 >
                   <span className="min-w-0 flex-1 truncate text-ui text-fg">“{row.phrase}”</span>
                   <DotMeter

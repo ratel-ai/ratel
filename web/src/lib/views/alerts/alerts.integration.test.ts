@@ -2,16 +2,25 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { metricQuery } from "@/lib/contracts/query";
+import { seedScores, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
+import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { metricSeams, runQuery } from "@/lib/synthesis/metrics/query";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate, type RqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
+import { listIncidents } from "@/lib/views/incidents/store";
+import { scorersReader } from "@/lib/views/scorers/clickhouse-write";
 import { type AlertActionDeps, changeAlert } from "./actions";
+import { loadAlertSeries } from "./chart";
+import { chartFrame } from "./chart-scene";
 import { deliverAlerts, MAX_ATTEMPTS } from "./deliver";
 import {
   createChannelDestination,
@@ -46,6 +55,8 @@ const DRAFT: AlertDraft = {
 
 let client: Awaited<ReturnType<typeof createMigratedPGlite>>;
 let db: ReturnType<typeof getDb>;
+/** RQL over the test process's ClickHouse, where the traces and scores are seeded. */
+let rql: RqlTestClickHouse;
 let now: Date;
 let n = 0;
 
@@ -57,13 +68,18 @@ before(async () => {
     insert into projects (id, organization_id, name, slug) values
       ('${PROJECT}', '${ORG}', 'Agent', 'agent'), ('${OTHER}', '${ORG}', 'Other', 'other');
   `);
+  rql = await createProcessRqlClickHouse();
   useRql();
 });
 beforeEach(async () => {
   now = START;
-  await client.exec("delete from alert_rules; delete from otel_trace_summaries");
+  await client.exec("delete from alert_rules");
+  await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE traces" });
 });
-after(() => client.close());
+after(async () => {
+  await rql.drop();
+  await client.close();
+});
 
 test("a rule fires once, stays alerting in silence, then recovers with one message", async () => {
   const id = await rule();
@@ -105,7 +121,12 @@ test("a rule fires once, stays alerting in silence, then recovers with one messa
   );
   assert.deepEqual(
     tracked.filter((event) => event !== "feature.alerts.delivery_failed"),
-    ["feature.alerts.fired", "feature.alerts.recovered"],
+    [
+      "feature.alerts.fired",
+      "feature.alerts.incident_opened",
+      "feature.alerts.recovered",
+      "feature.alerts.incident_resolved",
+    ],
   );
   const history = await store.listAlertEvents(PROJECT, id, db);
   assert.deepEqual(
@@ -117,6 +138,12 @@ test("a rule fires once, stays alerting in silence, then recovers with one messa
     ],
   );
   assert.deepEqual(await store.listAlertEvents(OTHER, id, db), []);
+  // Both messages name the incident, so they link its page.
+  const [incident] = await listIncidents(PROJECT, db);
+  assert.deepEqual(
+    notifier.notices.map(({ incidentId }) => incidentId),
+    [incident.id, incident.id],
+  );
 });
 
 test("F446-1: a trace longer than the window fires once, when its summary is known", async () => {
@@ -125,12 +152,20 @@ test("F446-1: a trace longer than the window fires once, when its summary is kno
   for (let minute = 0; minute <= 12; minute++) {
     // It started at minute 0 and ended at minute 6, as its summary was written.
     if (minute === 6)
-      await client.query(
-        `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-           input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at)
-         values ($1, 'long', $2, 360000, true, 1, 1, 0, $3, $3)`,
-        [PROJECT, START, now],
-      );
+      await seedTraceSummaries([
+        {
+          projectId: PROJECT,
+          traceId: "long",
+          startedAt: START,
+          durationMs: 360_000,
+          hasError: true,
+          inputTokens: 1,
+          outputTokens: 1,
+          costUsd: "0",
+          spansMaxReceivedAt: now,
+          updatedAt: now,
+        },
+      ]);
     await tick();
     await later(1);
   }
@@ -146,17 +181,25 @@ test("F446-1: a result counts when it was stored, and a dashboard reads by the t
      values ($1, 'Fast', 'check', '{"path":"duration_ms","op":"exists"}', 'u', 'u') returning id`,
     [PROJECT],
   );
+  // The dashboard's read joins the scorer's ClickHouse copy.
+  await writeClickHouse(db, scorersReader, [{ projectId: PROJECT, key: rows[0]?.id as string }]);
   const id = await rule({
     query: metric("scorer_count", "count"),
     operator: "above",
     threshold: 0,
   });
   const started = new Date(now.getTime() - 3_600_000);
-  await client.query(
-    `insert into trace_scores (scorer_id, trace_id, project_id, value, passed, trace_started_at, scored_at)
-     values ($1, 'late', $2, 1, true, $3, $4)`,
-    [rows[0]?.id, PROJECT, started, new Date(now.getTime() - 1000)],
-  );
+  await seedScores([
+    {
+      scorerId: rows[0]?.id as string,
+      traceId: "late",
+      projectId: PROJECT,
+      value: 1,
+      passed: true,
+      traceStartedAt: started,
+      scoredAt: new Date(now.getTime() - 1000),
+    },
+  ]);
   await evaluate();
   assert.equal((await store.getAlertRule(PROJECT, id, db))?.state, "alerting");
   // The dashboard reads the metric by the trace's start.
@@ -226,14 +269,53 @@ test("every rule reads on the alert path: the alert gate, never the interactive 
   });
   metricSeams.sql = sqlQueryRunner({
     run: {
-      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      executor: rql.executor,
       gate: spy("interactive"),
       observe: async () => {},
+      organizationOf: async () => ORG,
     },
     alertGate: spy("alert"),
   });
   try {
     assert.equal((await evaluate()).evaluated, 1);
+    assert.deepEqual(entered, ["alert"]);
+  } finally {
+    useRql();
+  }
+});
+
+test("the chart of a fire reads the form's metric on the alert path, by buckets of its step", async () => {
+  await trace(true);
+  await trace(false);
+  await later(10);
+  await trace(true);
+  const entered: string[] = [];
+  const spy = (name: string, gate = createRqlGate(1)): RqlGate => ({
+    enter: (project) => (entered.push(name), gate.enter(project)),
+    wait: (project, ms) => (entered.push(name), gate.wait(project, ms)),
+  });
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor: rql.executor,
+      gate: spy("interactive"),
+      observe: async () => {},
+      organizationOf: async () => ORG,
+    },
+    alertGate: spy("alert"),
+  });
+  try {
+    const form = metric("error_rate", "rate").form;
+    assert.ok(form);
+    const series = await loadAlertSeries(PROJECT, form, chartFrame(5, now));
+    assert.deepEqual(
+      series
+        ?.map(({ at, value }) => [at.toISOString(), value])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+      [
+        ["2026-11-24T09:55:00.000Z", 0.5],
+        ["2026-11-24T10:05:00.000Z", 1],
+      ],
+    );
     assert.deepEqual(entered, ["alert"]);
   } finally {
     useRql();
@@ -289,7 +371,10 @@ test("a rule whose stored query is malformed needs attention, is skipped with on
   await client.exec("update alert_events set delivery = 'pending' where notice is not null");
   const notifier = memoryNotifier();
   await deliverAlerts(notifier, { now: () => now }, db);
-  assert.match(slackMessage(notifier.notices[0], "https://x").text, /The value is above 0.5/);
+  assert.match(
+    slackMessage(notifier.notices[0], { alert: "https://x", traces: null, incident: null }).text,
+    /The value is above 0.5/,
+  );
 });
 
 test("a scorer metric fires on that scorer's results", async () => {
@@ -297,11 +382,18 @@ test("a scorer metric fires on that scorer's results", async () => {
   await client.exec(`
     insert into trace_scorers (id, project_id, name, kind, config, created_by, updated_by)
     values ('${scorer}', '${PROJECT}', 'Polite', 'check', '{}', 'u', 'u')`);
-  await client.query(
-    `insert into trace_scores (scorer_id, trace_id, project_id, value, passed, trace_started_at, scored_at)
-     values ($1, 'a', $2, 0, false, $3, $3)`,
-    [scorer, PROJECT, new Date(now.getTime() - 1000)],
-  );
+  const at = new Date(now.getTime() - 1000);
+  await seedScores([
+    {
+      scorerId: scorer,
+      traceId: "a",
+      projectId: PROJECT,
+      value: 0,
+      passed: false,
+      traceStartedAt: at,
+      scoredAt: at,
+    },
+  ]);
   const id = await rule({
     query: metric("scorer_pass_rate", "rate", { filters: { scorer: { id: scorer } } }),
     operator: "below",
@@ -346,6 +438,28 @@ test("a failed message is tried again, 3 times at most, and never in two ticks a
     (await store.listAlertEvents(PROJECT, id, db))[0].error ?? "",
     /hooks\.slack/,
   );
+});
+
+test("a message's follow-up (its chart) runs after its sent_to is kept, and its failure changes nothing", async () => {
+  const id = await rule();
+  await trace(true);
+  await evaluate();
+  const seen: unknown[] = [];
+  const notifier: AlertNotifier = {
+    send: async () => ({
+      sentTo: ["channel-1"],
+      error: null,
+      followUp: async () => {
+        const [event] = await store.listAlertEvents(PROJECT, id, db);
+        seen.push([event.delivery, event.sentTo]);
+        throw new Error("upload");
+      },
+    }),
+  };
+  assert.equal((await deliverAlerts(notifier, { now: () => now }, db)).sent, 1);
+  assert.deepEqual(seen, [["sent", ["channel-1"]]]);
+  const [event] = await store.listAlertEvents(PROJECT, id, db);
+  assert.deepEqual([event.delivery, event.error], ["sent", null]);
 });
 
 test("F446-3: a message still pending after a day expires, with a log", async () => {
@@ -558,12 +672,21 @@ async function rule(over: Partial<Parameters<typeof store.createAlertRule>[1]> =
 }
 
 async function trace(failed: boolean) {
-  await client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at)
-     values ($1, $2, $3, 500, $4, 1, 1, 0, $3, $3)`,
-    [PROJECT, `t${n++}`, new Date(now.getTime() - 1000), failed],
-  );
+  const at = new Date(now.getTime() - 1000);
+  await seedTraceSummaries([
+    {
+      projectId: PROJECT,
+      traceId: `t${n++}`,
+      startedAt: at,
+      durationMs: 500,
+      hasError: failed,
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: "0",
+      spansMaxReceivedAt: at,
+      updatedAt: at,
+    },
+  ]);
 }
 
 async function later(minutes: number) {
@@ -574,13 +697,14 @@ function evaluate() {
   return evaluateAlerts({ now: () => now }, db);
 }
 
-/** Kind sql through the RQL runner on this database: every rule reads there, on the alert path. */
+/** Kind sql through the RQL runner on ClickHouse: every rule reads there, on the alert path. */
 function useRql() {
   metricSeams.sql = sqlQueryRunner({
     run: {
-      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      executor: rql.executor,
       gate: createRqlGate(),
       observe: async () => {},
+      organizationOf: async () => ORG,
     },
     alertGate: createRqlGate(1),
   });
@@ -619,6 +743,7 @@ function change(input: Record<string, unknown>, over: Partial<AlertActionDeps> =
       isRestricted: async () => false,
       store: bound,
       observe: async () => {},
+      observeIncidentResolved: async () => {},
       ...over,
     },
   );

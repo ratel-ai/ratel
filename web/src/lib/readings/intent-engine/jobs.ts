@@ -1,17 +1,14 @@
 import { and, eq, exists, gt, inArray, notExists, or, sql } from "drizzle-orm";
-import {
-  foldableEventPredicate,
-  foldableReceivedBefore,
-} from "@/lib/ingest/trace-events/event-types";
 import { FOLD_MIN_INTERVAL_MS } from "@/lib/ingest/trace-events/fold-schedule";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "@/lib/ingest/trace-events/maintenance";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { jobs } from "@/lib/jobs/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { projects } from "@/lib/platform/projects/schema";
 import { intentClusters, intentEngineState } from "@/lib/readings/intent-engine/schema";
 import { type EngineDb, expireIdleClusters } from "@/lib/readings/intent-engine/store";
+import { projectsWithFoldableEvents } from "@/lib/readings/trace-event-reads";
 
 /**
  * Queueing the `cluster_intents` job: from ingest (paced, like the fold) and
@@ -60,7 +57,7 @@ export async function enqueueClusterIntentsJob(
  * Projects with asks past the engine cursor and no queued or recently failed
  * run. Only projects the engine has met (a state row or a job of any status)
  * are candidates, so a project's first run comes from its ingest kick. Asks are
- * the fold's own rows (`foldableEventPredicate`, on the fold's partial index):
+ * the fold's own rows (`FOLDABLE_EVENT`, read from ClickHouse in a second step):
  * a user's message is read with the turn it belongs to, so it is never due on
  * its own.
  */
@@ -73,7 +70,7 @@ export async function listProjectsWithUnclusteredEvents(
     commitLagMs?: number;
   } = {},
 ): Promise<Array<{ id: string }>> {
-  const windowStart = sql`now() - make_interval(days => ${options.retentionDays ?? RUNTIME_EVENT_RETENTION_DAYS})`;
+  const retentionDays = options.retentionDays ?? RUNTIME_EVENT_RETENTION_DAYS;
   const backoffStart = new Date(Date.now() - (options.errorBackoffMs ?? 60 * 60 * 1000));
   const job = (status: string) =>
     and(
@@ -81,8 +78,11 @@ export async function listProjectsWithUnclusteredEvents(
       eq(jobs.kind, CLUSTER_INTENTS_JOB),
       eq(jobs.status, status),
     );
-  return db
-    .select({ id: projects.id })
+  const query = db
+    .select({
+      id: projects.id,
+      through: sql<string | null>`${intentEngineState.clusteredThrough}::text`,
+    })
     .from(projects)
     .leftJoin(intentEngineState, eq(intentEngineState.projectId, projects.id))
     .where(
@@ -97,19 +97,6 @@ export async function listProjectsWithUnclusteredEvents(
               .where(and(eq(jobs.projectId, projects.id), eq(jobs.kind, CLUSTER_INTENTS_JOB))),
           ),
         ),
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(traceEvents)
-            .where(
-              and(
-                eq(traceEvents.projectId, projects.id),
-                foldableEventPredicate(traceEvents),
-                sql`${traceEvents.receivedAt} > coalesce(${intentEngineState.clusteredThrough}, ${windowStart})`,
-                foldableReceivedBefore(traceEvents, options.commitLagMs),
-              ),
-            ),
-        ),
         notExists(db.select({ one: sql`1` }).from(jobs).where(job("queued"))),
         notExists(
           db
@@ -119,7 +106,20 @@ export async function listProjectsWithUnclusteredEvents(
         ),
       ),
     )
-    .limit(options.limit ?? 200);
+    .$dynamic();
+  const limit = options.limit ?? 200;
+  // The events are in ClickHouse (ADR-0025): a second step asks there, per project's cursor.
+  const candidates = await query;
+  const due = await projectsWithFoldableEvents(
+    await telemetryReadClient(),
+    candidates,
+    new Date(Date.now() - retentionDays * 86_400_000),
+    options.commitLagMs,
+  );
+  return candidates
+    .filter(({ id }) => due.has(id))
+    .slice(0, limit)
+    .map(({ id }) => ({ id }));
 }
 
 /** The cron drain's safety net: queue a run for every project with asks left. */

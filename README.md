@@ -1,25 +1,26 @@
-<a href="https://www.ratel.sh">
+<a href="https://www.ratel.sh?utm_source=github&utm_campaign=repo&utm_content=readme">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/hero-light.svg">
-  <img alt="Ratel, the continuous improvement layer for AI agents. From real runs to better agents: see what your agent gets wrong in production, and the exact change that fixes it, found in the traces you already send." src="docs/assets/readme/hero-light.svg" width="100%">
+  <img alt="Ratel, the continuous improvement platform for AI agents. From real runs to better agents: see what your agent gets wrong in production, and the exact change that fixes it, found in the traces you already send." src="docs/assets/readme/hero-light.svg" width="100%">
 </picture>
 </a>
 
 <p align="center">
   <a href="#get-started"><img src="docs/assets/readme/btn-get-started.svg" height="40" alt="Get started" align="absmiddle"></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://www.ratel.sh/docs"><img src="docs/assets/readme/logo-docs.svg" height="16" alt="" align="absmiddle"> Docs</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://discord.gg/75vAPdjYqT"><img src="docs/assets/readme/logo-discord.svg" height="16" alt="" align="absmiddle"> Discord</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.ratel.sh/docs?utm_source=github&utm_campaign=repo&utm_content=readme_docs"><img src="docs/assets/readme/logo-docs.svg" height="16" alt="" align="absmiddle"> Docs</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://app.slack.com/t/ratelclub/join/Wn5w68JcbVc"><img src="docs/assets/readme/logo-slack.svg" height="16" alt="" align="absmiddle"> Slack</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://x.com/ratelai"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-x-dark.svg"><img src="docs/assets/readme/logo-x-light.svg" height="15" alt="" align="absmiddle"></picture> Follow on X</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://www.linkedin.com/company/110589471/"><img src="docs/assets/readme/logo-linkedin.svg" height="16" alt="" align="absmiddle"> LinkedIn</a>
+  <a href="https://www.linkedin.com/company/110589471/"><img src="docs/assets/readme/logo-linkedin.svg" height="16" alt="" align="absmiddle"> LinkedIn</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.youtube.com/@ratel_sh"><img src="docs/assets/readme/logo-youtube.svg" height="16" alt="" align="absmiddle"> YouTube</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/ratel-ai/ratel/releases/latest"><img src="https://img.shields.io/github/v/release/ratel-ai/ratel?label=release&color=ed5126" alt="Latest release"></a>
   <a href="https://hub.docker.com/r/ratelai/ratel"><img src="https://img.shields.io/badge/docker-ratelai%2Fratel-023a2e?logo=docker&logoColor=white" alt="Docker image"></a>
   <a href="https://github.com/ratel-ai/ratel/actions/workflows/nightly.yml"><img src="https://github.com/ratel-ai/ratel/actions/workflows/nightly.yml/badge.svg?branch=main" alt="Nightly tests"></a>
-  <a href="https://discord.gg/75vAPdjYqT"><img src="https://img.shields.io/discord/1478702964003705015?label=Discord&logo=discord&logoColor=white&color=5865F2" alt="Discord"></a>
-  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%26%20Apache--2.0-023a2e" alt="License"></a>
+  <a href="https://app.slack.com/t/ratelclub/join/Wn5w68JcbVc"><img src="https://img.shields.io/badge/Slack-join-4A154B?logo=slack&logoColor=white" alt="Slack"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-Apache--2.0-023a2e" alt="License"></a>
 </p>
 
 <p align="center"><sub>Open source&nbsp;&nbsp;·&nbsp;&nbsp;Self-hosted&nbsp;&nbsp;·&nbsp;&nbsp;One Docker command&nbsp;&nbsp;·&nbsp;&nbsp;Any OpenTelemetry agent&nbsp;&nbsp;·&nbsp;&nbsp;Any model, or none</sub></p>
@@ -91,7 +92,7 @@ Some of the fixes Ratel finds, and the pattern behind each:
   <img alt="A tour of the Ratel console: Agent health with a score of 90, a trace step by step, the map of what people ask, the flow of what they ask next, and the list of fixes" src="docs/assets/readme/console-tour-light.gif" width="100%">
 </picture>
 
-<p align="center"><sub>Agent health, a trace step by step, the intents map, what people ask next, and the fixes: on Site Copilot, the sample project that every new install loads by itself.</sub></p>
+<p align="center"><sub>Agent health, a trace step by step, the intents map, what people ask next, and the fixes: on Site Copilot, the sample project that `docker compose --profile demo run --rm demo` loads.</sub></p>
 
 ## Get started
 
@@ -106,7 +107,7 @@ Then open **http://localhost:3000** and sign in with the admin email and passwor
 | **A VM in your cloud** | `curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/deploy.sh \| sh` finds your AWS, Google Cloud, Azure, DigitalOcean or Hetzner login and sets up a VM with TLS and a login. |
 | **One click** | <img src="docs/assets/readme/logo-aws.svg" height="16" alt="" align="absmiddle"> [Deploy on AWS](https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=https%3A%2F%2Fratel-public-templates.s3.amazonaws.com%2Fcloudformation%2Fratel.yaml&stackName=ratel)&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/assets/readme/logo-azure.svg" height="16" alt="" align="absmiddle"> [Deploy on Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fratel-ai%2Fratel%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/assets/readme/logo-gcp.svg" height="16" alt="" align="absmiddle"> [Deploy on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fratel-ai%2Fratel&cloudshell_git_branch=main&cloudshell_tutorial=deploy%2Fcloudshell%2Ftutorial.md&show=terminal) |
 | **By hand** | `git clone https://github.com/ratel-ai/ratel.git && cd ratel && docker compose up -d --wait` |
-| **Only the image** | `ratelai/ratel` on Docker Hub, for linux/amd64 and linux/arm64, with any Postgres 16. |
+| **Only the image** | `ratelai/ratel` on Docker Hub, for linux/amd64 and linux/arm64, with any Postgres 16 and ClickHouse 25.8 (`CLICKHOUSE_URL` is required). |
 
 Every option, the server setup, backups and upgrades are in **[Install and run Ratel](docs/self-hosting/install.md)**.
 
@@ -115,7 +116,7 @@ Every option, the server setup, backups and upgrades are in **[Install and run R
 
 ### Send your first trace
 
-Create a key in **Settings › API keys**. If your agent already runs OpenTelemetry, point it at Ratel. You need no Ratel package:
+The console's onboarding creates your first project and its key (later keys are in **Settings › API keys**). If your agent already runs OpenTelemetry, point it at Ratel. You need no Ratel package:
 
 ```sh
 export RATEL_API_KEY=rtl_...
@@ -186,7 +187,7 @@ The console's **Integrations** page has the setup for each client. [How the MCP 
   <tr>
     <td width="33%" valign="top">
       <h3>Your data stays home</h3>
-      One app and one Postgres, on your own machines. The install sends nothing to Ratel, and a model sees your traces only if you give Ratel its key.
+      One app with its Postgres and ClickHouse, on your own machines. The install sends nothing to Ratel, and a model sees your traces only if you give Ratel its key.
     </td>
     <td width="33%" valign="top">
       <h3>Any model, or none</h3>
@@ -205,12 +206,12 @@ The console's **Integrations** page has the setup for each client. [How the MCP 
 - **[The console](docs/console.md)**: every page, the experimental features, the proactive agent, GitHub and Slack
 - **[Sending data](docs/self-hosting/sending-data.md)**: endpoints, limits, the Collector and the attributes Ratel reads
 - **[All guides](docs/README.md)** and the **[architecture decisions](docs/adr/README.md)**
-- **[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk)**: the TypeScript, Python and Rust SDKs
+- **[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk)**: the TypeScript, Python and Rust SDKs (MIT)
 - **[llms.txt](llms.txt)**: the entry point for AI tools that read about Ratel
 
 ## Contributing
 
-We'd love your help. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (it also maps the repository), and [AGENTS.md](AGENTS.md) if a coding agent does the work. To report a vulnerability, see [SECURITY.md](SECURITY.md). Questions and ideas are welcome on [Discord](https://discord.gg/75vAPdjYqT).
+We'd love your help. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (it also maps the repository), and [AGENTS.md](AGENTS.md) if a coding agent does the work. To report a vulnerability, see [SECURITY.md](SECURITY.md). Questions and ideas are welcome on [Slack](https://app.slack.com/t/ratelclub/join/Wn5w68JcbVc).
 
 <p align="center">
   <a href="https://star-history.com/#ratel-ai/ratel&Date">
@@ -223,11 +224,11 @@ We'd love your help. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (it also maps
 
 ## License
 
-The `ratel-ai-core` engine, now in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), is licensed under [Apache-2.0](LICENSE-APACHE), an explicit patent grant for the engine others embed. Everything else (the platform application, SDKs, telemetry helpers, examples) is [MIT](LICENSE.md). See [ADR-0006](docs/adr/0006-licensing.md) for the rationale.
+Ratel is licensed under the [Apache License 2.0](LICENSE): the platform application, its packages and the examples. The SDKs in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), including the `ratel-ai-core` engine, are licensed under the MIT License. See [ADR-0006](docs/adr/0006-licensing.md) for the rationale.
 
 <p align="center">
   <br>
-  <a href="https://www.ratel.sh">
+  <a href="https://www.ratel.sh?utm_source=github&utm_campaign=repo&utm_content=readme">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/mark-dark.svg">
       <img alt="Ratel" src="docs/assets/readme/mark-light.svg" width="56">

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   PROJECT_ID,
+  seedFixtureEvents,
   seedLedger,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
@@ -14,7 +15,7 @@ const window = { from: new Date("2026-08-25T00:00:00Z"), to: new Date("2026-09-0
 
 test("tool names are read per tool from the window's closed turns, and the page counts them as the tool check", async () => {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, [
+  const fixtures = [
     fresh({ session: "s-1", start: BASE })
       .invoke("read_file")
       .invoke("missing_tool")
@@ -24,14 +25,16 @@ test("tool names are read per tool from the window's closed turns, and the page 
       .invoke("read_file")
       .invoke("read_file")
       .error("read_file"),
-  ]);
+  ];
+  await seedLedger(client, db, fixtures);
   const rows = await loadToolNames(PROJECT_ID, window, db as never);
   assert.deepEqual(toolNameCheck(rows), { calls: 4, callsOnWorking: 3 });
 
   // No error text and no asked-for name: the tool group is checked by name alone.
-  await client.query(
-    `update trace_events set error_message = 'tool_error' where error_message is not null`,
-  );
+  await seedFixtureEvents(fixtures, (row) => ({
+    ...row,
+    errorMessage: row.errorMessage ? "tool_error" : row.errorMessage,
+  }));
   const page = await loadHallucinationsPage({
     projectId: PROJECT_ID,
     windowDays: 7,
@@ -46,9 +49,14 @@ test("tool names are read per tool from the window's closed turns, and the page 
 
 test("with the asked-for name in the traces the rules check tools, and no name list is loaded", async () => {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, [fresh({ session: "s-1", start: BASE }).invoke("read_file")]);
-  await client.query(
-    `update trace_events set payload = payload || jsonb_build_object('requested_tool_id', 'read')`,
+  await seedLedger(
+    client,
+    db,
+    [fresh({ session: "s-1", start: BASE }).invoke("read_file")],
+    (row) => ({
+      ...row,
+      payload: { ...(row.payload as Record<string, unknown>), requested_tool_id: "read" },
+    }),
   );
   const page = await loadHallucinationsPage({
     projectId: PROJECT_ID,

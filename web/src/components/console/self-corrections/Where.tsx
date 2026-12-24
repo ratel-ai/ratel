@@ -137,7 +137,7 @@ function Column({
               />
               <span
                 className={cn(
-                  "w-10 shrink-0 text-right text-ui tabular-nums",
+                  "w-10 shrink-0 text-right text-ui font-medium tabular-nums",
                   row.muted ? "text-fg-subtle" : "text-fg",
                 )}
               >

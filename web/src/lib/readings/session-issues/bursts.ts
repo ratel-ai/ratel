@@ -1,9 +1,7 @@
-import { sql } from "drizzle-orm";
-import {
-  type BoundReadDb,
-  supplementaryReadTimeoutMs,
-  withStatementTimeout,
-} from "@/lib/platform/db/statement-timeout";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
+import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
+import { EVENT_TIME_MS_INT, payloadText, TRACE_EVENTS } from "@/lib/readings/trace-event-reads";
 import { errorGroupId, findIncidents } from "@/lib/readings/trace-problems/errors";
 import { fingerprintError } from "@/lib/readings/trace-problems/fingerprint";
 import {
@@ -60,13 +58,6 @@ export interface RecentBurstsRequest {
   rowLimit?: number;
 }
 
-const EVENT_TIME = sql`coalesce(occurred_at, received_at)`;
-const errorTypes = () =>
-  sql.join(
-    CALL_ERROR_EVENT_TYPES.map((type) => sql`${type}`),
-    sql`, `,
-  );
-
 interface ErrorRow extends Record<string, unknown> {
   id: string;
   session_id: string;
@@ -77,12 +68,12 @@ interface ErrorRow extends Record<string, unknown> {
 }
 
 /**
- * The bursts of the last day, the widest first. Two statements, both on
- * `trace_events_project_type_time_idx`: the day's failed calls, and each
- * tool's failed calls over the baseline.
+ * The bursts of the last day, the widest first. Two ClickHouse statements over `trace_events`:
+ * the day's failed calls, and each tool's failed calls over the baseline. `_db` is the Postgres
+ * handle the caller still passes; nothing is read from it.
  */
 export async function readRecentBursts(
-  db: BoundReadDb,
+  _db: BoundReadDb,
   request: RecentBurstsRequest,
 ): Promise<RecentBurst[]> {
   const { projectId } = request;
@@ -90,20 +81,21 @@ export async function readRecentBursts(
   const to = request.now ?? new Date();
   const from = new Date(to.getTime() - RECENT_BURST_MS);
   // Only what a fingerprint and a burst need; the payload stays in the database but for its error text.
-  const recent = await db.execute<ErrorRow>(sql`
-    select id::text as id, session_id,
-           (extract(epoch from ${EVENT_TIME}) * 1000)::bigint as at_ms,
-           tool_id, took_ms,
-           left(coalesce(error_message, payload->>'error'), ${MAX_ERROR_CHARS}) as error
-      from trace_events
-     where project_id = ${projectId}
-       and type in (${errorTypes()})
-       and session_id is not null
-       and tool_id is not null
-       and ${EVENT_TIME} >= ${from.toISOString()}::timestamptz
-       and ${EVENT_TIME} <= ${to.toISOString()}::timestamptz
-     order by ${EVENT_TIME} desc, id desc
-     limit ${request.rowLimit ?? RECENT_BURST_ROW_LIMIT}`);
+  const client = await telemetryReadClient();
+  const recent = {
+    rows: await chRows<ErrorRow>(
+      client,
+      ch`SELECT id, session_id, ${EVENT_TIME_MS_INT} AS at_ms, tool_id, took_ms,
+          leftUTF8(coalesce(error_message, ${payloadText("error")}), ${raw(String(MAX_ERROR_CHARS))})
+            AS error
+        FROM ${TRACE_EVENTS}
+        WHERE project_id = ${projectId} AND type IN ${[...CALL_ERROR_EVENT_TYPES]}
+          AND session_id IS NOT NULL AND tool_id IS NOT NULL
+          AND event_time >= ${from} AND event_time <= ${to}
+        ORDER BY event_time DESC, id DESC
+        LIMIT ${raw(String(Math.trunc(request.rowLimit ?? RECENT_BURST_ROW_LIMIT)))}`,
+    ),
+  };
   if (recent.rows.length < t.burstMinErrors) return [];
 
   const groups = new Map<
@@ -136,21 +128,16 @@ export async function readRecentBursts(
   if (candidates.length === 0) return [];
 
   const baselineFrom = new Date(to.getTime() - BURST_BASELINE_DAYS * DAY_MS);
-  const tools = sql.join(
-    [...new Set(candidates.map(([, group]) => group.toolId))].map((toolId) => sql`${toolId}`),
-    sql`, `,
+  const toolIds = [...new Set(candidates.map(([, group]) => group.toolId))];
+  const usual = await chRows<{ tool_id: string; errors: number }>(
+    client,
+    ch`SELECT tool_id, count() AS errors FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND type IN ${[...CALL_ERROR_EVENT_TYPES]}
+        AND session_id IS NOT NULL AND tool_id IN ${toolIds}
+        AND event_time >= ${baselineFrom} AND event_time <= ${to}
+      GROUP BY tool_id`,
   );
-  const usual = await db.execute<{ tool_id: string; errors: string | number }>(sql`
-    select tool_id, count(*) as errors
-      from trace_events
-     where project_id = ${projectId}
-       and type in (${errorTypes()})
-       and session_id is not null
-       and tool_id in (${tools})
-       and ${EVENT_TIME} >= ${baselineFrom.toISOString()}::timestamptz
-       and ${EVENT_TIME} <= ${to.toISOString()}::timestamptz
-     group by tool_id`);
-  const baseline = new Map(usual.rows.map((row) => [row.tool_id, Number(row.errors)]));
+  const baseline = new Map(usual.map((row) => [row.tool_id, Number(row.errors)]));
 
   const out: RecentBurst[] = [];
   for (const [groupId, group] of candidates) {
@@ -185,16 +172,4 @@ export async function readRecentBursts(
       b.startAt - a.startAt ||
       (a.groupId < b.groupId ? -1 : 1),
   );
-}
-
-/** The read under the supplementary timeout; throws on failure (Overview falls back to no bursts). */
-export function loadRecentBursts(
-  request: RecentBurstsRequest,
-  db?: BoundReadDb,
-): Promise<RecentBurst[]> {
-  return withStatementTimeout((tx) => readRecentBursts(tx, request), {
-    operation: "overview_error_bursts",
-    timeoutMs: supplementaryReadTimeoutMs(),
-    ...(db ? { db } : {}),
-  });
 }

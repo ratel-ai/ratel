@@ -29,6 +29,7 @@ import {
   readingStart,
   saveTopicReading,
 } from "@/lib/readings/topics/queries";
+import { clearClickHouseProject } from "@/lib/readings/trace-signals/signals/integration-support";
 import {
   loadCarriedVerdicts,
   loadVerdicts,
@@ -70,8 +71,12 @@ export interface AgentRun {
   statusCode?: number;
 }
 
-/** A migrated database with one organization and project. */
+/**
+ * A migrated database with one organization and project. The trace data is in the test
+ * process's ClickHouse, shared by the file's tests: the project's rows there are cleared first.
+ */
 export async function setupAgentRunDb(): Promise<AgentRunDb> {
+  await clearClickHouseProject(PROJECT_ID);
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Ratel', 'ratel');
@@ -103,7 +108,7 @@ export async function readIntents({ db }: AgentRunDb): Promise<AssignTopicsResul
     readingStart: (p, w, max) => readingStart(p, w, max, db),
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
     loadAsks: (p, ids) => loadAskSourcesByTurn(p, ids, db),
-    loadModelOnlyTraces: (p, w, closed, max) => loadModelOnlyTraces(p, w, closed, max, db),
+    loadModelOnlyTraces,
     loadRefusedTraces: (p, ids) => loadRefusedTraces(p, ids, db),
     idleCloseMs: 30 * MINUTE,
     hashSalt: "test-salt",

@@ -1,6 +1,10 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import { sql } from "drizzle-orm";
 import { STEP_FLOW_LIMITS, type StepFlowQuery } from "@/lib/contracts/query";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import { firstAgentsCh } from "@/lib/synthesis/metrics/clickhouse";
 import { type MetricsDb, rowsOf } from "@/lib/synthesis/metrics/query";
 import {
   compare,
@@ -170,22 +174,23 @@ async function loadStarts(
   db: MetricsDb,
 ): Promise<Map<string, string>> {
   if (start === "none" || traces.length === 0) return new Map();
-  const wanted = sql`select jsonb_array_elements_text(
-    ${JSON.stringify(traces.map(({ traceId }) => traceId))}::jsonb) as trace_id`;
+  const client = await telemetryReadClient();
+  const traceIds = traces.map(({ traceId }) => traceId);
+  if (start === "agent") {
+    const rows = await firstAgentsCh(client, projectId, traceIds);
+    return new Map(rows.map(({ trace_id, name }) => [trace_id, name]));
+  }
+  const wanted = sql`select jsonb_array_elements_text(${JSON.stringify(traceIds)}::jsonb) as trace_id`;
   // A trace's intent is the one the topics job placed its first placed turn in. A turn's trace is
-  // its `otlp:` key, or one its steps' events carry (as in `views/scorers/traces`).
+  // its `otlp:` key, or one its steps' events carry. The events of
+  // the wanted traces come from ClickHouse (RTL-2268); the turns and topics are in Postgres.
+  const events = sql`(select * from jsonb_to_recordset(${JSON.stringify(
+    await wantedTraceEventsCh(client, projectId, traceIds),
+  )}::jsonb) as v (id uuid, project_id uuid, trace_id text))`;
   const from = new Date(since.getTime() - PLACED_SLACK_MS).toISOString();
   const to = new Date(until.getTime() + PLACED_SLACK_MS).toISOString();
   const rows = rowsOf<{ trace_id: string; name: string }>(
-    await db.execute(
-      start === "agent"
-        ? sql`
-      with wanted as (${wanted})
-      select distinct on (s.trace_id) s.trace_id, s.agent_key as name
-      from wanted w join otel_spans s on s.project_id = ${projectId} and s.trace_id = w.trace_id
-      where s.agent_key is not null
-      order by s.trace_id, s.started_at, s.span_id`
-        : sql`
+    await db.execute(sql`
       with wanted as (${wanted}),
       placed as (
         select tt.turn_id, tt.topic_id, tt.started_at from trace_turn_topics tt
@@ -198,14 +203,26 @@ async function loadStarts(
         union all
         select e.trace_id, p.* from placed p
         join trace_turn_steps st on st.turn_id = p.turn_id
-        join trace_events e on e.project_id = ${projectId} and e.id = st.trace_event_id
+        join ${events} e on e.project_id = ${projectId} and e.id = st.trace_event_id
         where e.trace_id is not null
       )
       select distinct on (x.trace_id) x.trace_id, topic.name
       from wanted w join traced x on x.trace_id = w.trace_id
       join trace_topics topic on topic.project_id = ${projectId} and topic.topic_id = x.topic_id
-      order by x.trace_id, x.started_at, x.topic_id`,
-    ),
+      order by x.trace_id, x.started_at, x.topic_id`),
   );
   return new Map(rows.map(({ trace_id, name }) => [trace_id, name]));
+}
+
+/** The ids of the events of these traces in ClickHouse, as rows of `trace_events` (RTL-2268). */
+async function wantedTraceEventsCh(
+  client: ClickHouseClient,
+  projectId: string,
+  traceIds: readonly string[],
+): Promise<{ id: string; project_id: string; trace_id: string }[]> {
+  return chRows(
+    client,
+    ch`SELECT id, project_id, assumeNotNull(trace_id) AS trace_id FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND trace_id IN ${[...traceIds]}`,
+  );
 }

@@ -69,6 +69,7 @@ import { insertOtelLogs } from "@/lib/ingest/otlp/queries";
 import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
 import { generateApiKey, hashApiKey } from "@/lib/platform/api-keys";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
+import { checkClickHouseMigrations } from "@/lib/platform/clickhouse/readiness";
 import { getDb, isDbConfigured } from "@/lib/platform/db/client";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getLogger } from "@/lib/platform/logger";
@@ -359,6 +360,8 @@ async function seed() {
   assertLocalDatabase("seed Site Copilot match quality");
   const args = parseArgs(process.argv.slice(2));
   const db = getDb();
+  // Spans and logs are in ClickHouse, their only store (ADR-0025).
+  await checkClickHouseMigrations();
   const project = await resolveProject(db, args);
 
   const plan = planSiteCopilot({ seed: SITE_COPILOT_SEED, turns: SITE_COPILOT_TURNS });

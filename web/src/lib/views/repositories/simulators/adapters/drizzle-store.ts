@@ -1,6 +1,7 @@
-import { and, desc, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
+import { chToolCalls } from "../../clickhouse-reads";
 import { codeAgents } from "../../code-agents/schema";
 import { codeAgentLinks } from "../../links/schema";
 import type { SimulatorSource, SimulatorStore, ToolSimulator } from "../ports";
@@ -11,10 +12,6 @@ type Db = Pick<
   ReturnType<typeof getDb>,
   "select" | "selectDistinct" | "insert" | "update" | "delete" | "transaction"
 >;
-
-const TOOL_NAME = sql<string>`${otelSpans.attributes}->>'gen_ai.tool.name'`;
-const TOOL_ARGS = sql<unknown>`${otelSpans.attributes}->'gen_ai.tool.call.arguments'`;
-const TOOL_RESULT = sql<unknown>`${otelSpans.attributes}->'gen_ai.tool.call.result'`;
 
 /** The simulators and their recordings on Postgres, for the simulate route. */
 export function createDrizzleSimulatorStore(db: Db): SimulatorStore {
@@ -83,27 +80,13 @@ export function recordingStore(db: Db): Omit<RecordDeps, "redactor" | "now"> {
     },
 
     async toolCalls(projectId, agentKey, since, limit) {
-      const rows = await db
-        .select({
-          traceId: otelSpans.traceId,
-          spanId: otelSpans.spanId,
-          tool: TOOL_NAME,
-          args: TOOL_ARGS,
-          result: TOOL_RESULT,
-          seenAt: otelSpans.startedAt,
-        })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            eq(otelSpans.agentKey, agentKey),
-            gte(otelSpans.startedAt, since),
-            isNotNull(TOOL_NAME),
-            sql`${otelSpans.attributes} ? 'gen_ai.tool.call.result'`,
-          ),
-        )
-        .orderBy(otelSpans.startedAt)
-        .limit(limit);
+      const rows = await chToolCalls(
+        await telemetryReadClient(),
+        projectId,
+        agentKey,
+        since,
+        limit,
+      );
       return rows.map((row) => ({
         ...row,
         args: payloadValue(row.args) ?? {},

@@ -132,14 +132,14 @@ function PresetSelector({
         aria-haspopup="menu"
         aria-expanded={open}
         className={cn(
-          "flex items-center gap-2.5 rounded-lg border border-forest-300 bg-forest/40 px-3.5 py-2",
-          "text-sm text-cream transition-colors hover:bg-forest/70",
+          "flex h-7 items-center gap-2 rounded-md border border-line-strong bg-raised px-2.5 shadow-control",
+          "text-ui text-fg outline-none transition-colors duration-120 hover:border-line-active hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus",
         )}
       >
         <ClockIcon />
-        <span className="flex min-w-0 flex-col items-start leading-tight">
-          <span className="font-semibold">{label}</span>
-          {detail && <span className="font-mono text-[10px] text-warm-muted">{detail}</span>}
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="font-medium">{label}</span>
+          {detail && <span className="text-xs text-fg-subtle">{detail}</span>}
         </span>
         <Chevron open={open} />
       </button>
@@ -147,7 +147,7 @@ function PresetSelector({
       {open && (
         <div
           role="menu"
-          className="absolute left-0 z-30 mt-2 w-52 overflow-hidden rounded-xl border border-forest-300 bg-base-deep/95 p-1.5 shadow-2xl backdrop-blur"
+          className="absolute left-0 z-popover mt-1.5 w-52 overflow-hidden rounded-xl bg-overlay p-1 shadow-overlay"
         >
           {RANGE_PRESETS.map((p) => (
             <button
@@ -160,9 +160,9 @@ function PresetSelector({
                 onSelect(p.id);
               }}
               className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm",
-                "transition-colors hover:bg-forest/60",
-                p.id === active ? "text-cream" : "text-cream-dim",
+                "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-ui",
+                "transition-colors duration-120 hover:bg-hover",
+                p.id === active ? "text-fg" : "text-fg-muted",
               )}
             >
               <span
@@ -177,7 +177,7 @@ function PresetSelector({
           ))}
           {onCustom && (
             <>
-              <div className="my-1 h-px bg-forest-300/70" aria-hidden />
+              <div className="my-1 h-px bg-line" aria-hidden />
               <button
                 type="button"
                 role="menuitemradio"
@@ -187,9 +187,9 @@ function PresetSelector({
                   onCustom();
                 }}
                 className={cn(
-                  "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm",
-                  "transition-colors hover:bg-forest/60",
-                  active === "custom" ? "text-cream" : "text-cream-dim",
+                  "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-ui",
+                  "transition-colors duration-120 hover:bg-hover",
+                  active === "custom" ? "text-fg" : "text-fg-muted",
                 )}
               >
                 <span
@@ -277,8 +277,8 @@ function DateRangePicker({
           aria-haspopup="dialog"
           aria-expanded={open}
           className={cn(
-            "flex items-center gap-2.5 rounded-lg border border-forest-300 bg-forest/40 px-3.5 py-2",
-            "text-sm text-cream transition-colors hover:bg-forest/70",
+            "flex h-7 items-center gap-2 rounded-md border border-line-strong bg-raised px-2.5 shadow-control",
+            "text-ui text-fg outline-none transition-colors duration-120 hover:border-line-active hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus",
           )}
         >
           <CalendarIcon />
@@ -311,11 +311,11 @@ function DateRangePicker({
               : { visibility: "hidden" }
           }
           className={cn(
-            "fixed z-30 w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-forest-300 bg-base-deep/95 p-4 shadow-2xl backdrop-blur",
+            "fixed z-popover w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl bg-overlay p-4 shadow-overlay",
           )}
         >
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-cream">
+            <span className="text-sm font-semibold text-fg">
               {monthTitle(view.year, view.month)}
             </span>
             <div className="flex items-center gap-1">
@@ -328,7 +328,7 @@ function DateRangePicker({
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-7 gap-y-1 text-center text-[11px] text-warm-muted">
+          <div className="mt-3 grid grid-cols-7 gap-y-1 text-center text-xs text-fg-subtle">
             {WEEKDAYS.map((d, i) => (
               <span key={i} className="py-1">
                 {d}
@@ -353,9 +353,9 @@ function DateRangePicker({
                     endpoint
                       ? "bg-accent-mark font-semibold text-on-accent-mark"
                       : inRange
-                        ? "bg-accent-mark/20 text-cream"
-                        : "hover:bg-forest/60",
-                    !endpoint && !inRange && (inMonth ? "text-cream-dim" : "text-warm-muted/50"),
+                        ? "bg-accent-mark/20 text-fg"
+                        : "hover:bg-hover",
+                    !endpoint && !inRange && (inMonth ? "text-fg-muted" : "text-fg-faint"),
                   )}
                 >
                   {Number(day.slice(8, 10))}
@@ -380,8 +380,8 @@ function DateRangePicker({
             className={cn(
               "mt-4 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
               canApply
-                ? "bg-accent-mark text-on-accent-mark hover:bg-accent-mark/90"
-                : "cursor-not-allowed bg-forest/40 text-warm-muted",
+                ? "bg-accent text-accent-fg hover:bg-accent-hover"
+                : "cursor-not-allowed bg-selected text-fg-subtle",
             )}
           >
             Apply
@@ -434,8 +434,8 @@ function usePopoverPosition(
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-xs text-warm-muted">{label}</div>
-      <div className="mt-1 rounded-lg border border-forest-300 bg-forest/20 px-3 py-2 text-sm text-cream">
+      <div className="text-xs text-fg-subtle">{label}</div>
+      <div className="mt-1 rounded-lg border border-line-strong bg-field px-3 py-2 text-sm text-fg">
         {value}
       </div>
     </div>
@@ -528,7 +528,7 @@ function Chevron({ open }: { open: boolean }) {
       height="12"
       viewBox="0 0 12 12"
       fill="none"
-      className={cn("text-warm-muted transition-transform", open && "rotate-180")}
+      className={cn("text-fg-subtle transition-transform", open && "rotate-180")}
       aria-hidden
     >
       <path
@@ -549,7 +549,7 @@ function ClockIcon() {
       height="14"
       viewBox="0 0 14 14"
       fill="none"
-      className="text-warm-muted"
+      className="text-fg-subtle"
       aria-hidden
     >
       <circle cx="7" cy="7" r="5.25" stroke="currentColor" strokeWidth="1.25" />
@@ -571,7 +571,7 @@ function CalendarIcon() {
       height="14"
       viewBox="0 0 14 14"
       fill="none"
-      className="text-warm-muted"
+      className="text-fg-subtle"
       aria-hidden
     >
       <rect
@@ -607,7 +607,7 @@ function NavButton({
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex h-7 w-7 items-center justify-center rounded-md text-cream-dim transition-colors hover:bg-forest/60 hover:text-cream"
+      className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-hover hover:text-fg"
     >
       <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
         <g stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">

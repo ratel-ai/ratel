@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { listClosedTurnsPage } from "@/lib/ledger/closed-turns";
@@ -15,6 +16,7 @@ import {
   readingStart,
   saveTopicReading,
 } from "@/lib/readings/topics/queries";
+import { type SeedEvent, seedEvents } from "@/lib/readings/trace-event-test-support";
 import {
   type Db,
   PROJECT_ID,
@@ -72,21 +74,24 @@ async function seed(
   ),
 ): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
+  const events: SeedEvent[] = [];
   for (const [index, prompt] of prompts.entries()) {
-    const at = new Date(NOW.getTime() - (300 - index * 15) * MINUTE).toISOString();
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, span_id, ingest_source, payload)
-       values (gen_random_uuid(), $1, 'otlp_model_call', $2, $3, $3, $4, $5, 'span', 'otlp', $6::jsonb)`,
-      [
-        PROJECT_ID,
-        `job-${index}`,
-        at,
-        `model-${index}`,
-        index.toString(16).padStart(32, "0"),
-        JSON.stringify({ prompt }),
-      ],
-    );
+    const at = new Date(NOW.getTime() - (300 - index * 15) * MINUTE);
+    events.push({
+      id: randomUUID(),
+      projectId: PROJECT_ID,
+      type: "otlp_model_call",
+      sessionId: `job-${index}`,
+      occurredAt: at,
+      receivedAt: at,
+      clientEventId: `model-${index}`,
+      traceId: index.toString(16).padStart(32, "0"),
+      spanId: "span",
+      ingestSource: "otlp",
+      payload: { prompt },
+    });
   }
+  await seedEvents(events);
   return { client, db };
 }
 
@@ -96,7 +101,7 @@ function deps(db: Db): Partial<AssignTopicsDeps> {
     readingStart: (p, w, max) => readingStart(p, w, max, db),
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
     loadAsks: (p, ids) => loadAskSourcesByTurn(p, ids, db),
-    loadModelOnlyTraces: (p, w, closed, max) => loadModelOnlyTraces(p, w, closed, max, db),
+    loadModelOnlyTraces,
     loadRefusedTraces: (p, ids) => loadRefusedTraces(p, ids, db),
     idleCloseMs: 30 * MINUTE,
     hashSalt: "test-salt",

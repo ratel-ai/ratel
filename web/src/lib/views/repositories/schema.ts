@@ -101,10 +101,73 @@ export const repositoryCommits = pgTable(
 );
 
 /**
- * The App installations a project may link repositories from. A row is written only after GitHub
- * reported the installation for the person who installed it (the setup URL's OAuth code), so a
- * project never reaches a repository of an installation its member could not see. Removing the
- * installation removes its rows and its links.
+ * The App installations a Ratel organization may link repositories from: one GitHub connection
+ * for each project of the organization. A row is written only after GitHub reported the
+ * installation for the member who connected it (that person's OAuth code), so an organization
+ * never reaches a repository of an installation its member could not see. Each project links its
+ * own repositories from it (`project_repositories`). Removing a project leaves the row; removing
+ * the installation on GitHub removes its rows and its links. Migration 0149 (0150 copied the
+ * grants of `project_github_installations` here).
+ */
+export const organizationGithubInstallations = pgTable(
+  "organization_github_installations",
+  {
+    organizationId: uuid("organization_id").notNull(),
+    installationId: bigint("installation_id", { mode: "number" }).notNull(),
+    /** The login of the user or organization the App is installed on. */
+    account: text("account").notNull(),
+    /**
+     * The repositories of the installation that the members who connected it reach on GitHub
+     * (the union of each connection). The projects link only these: an installation can cover a
+     * whole GitHub organization.
+     */
+    repositoryIds: bigint("repository_ids", { mode: "number" }).array().notNull().default([]),
+    /**
+     * The repositories of {@link repositoryIds} that one of those members can push to (or
+     * administers): the setup writes (a secret, the setup branch) only to these. Per repository,
+     * so a grant from before the push check (read-only repositories) never gains push access.
+     */
+    pushRepositoryIds: bigint("push_repository_ids", { mode: "number" })
+      .array()
+      .notNull()
+      .default([]),
+    grantedBy: text("granted_by").notNull(),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.installationId] }),
+    index("organization_github_installations_installation_idx").on(t.installationId),
+  ],
+);
+
+/**
+ * A member's GitHub installations, offered for 10 minutes after the in-app `Use an existing
+ * installation` sign-in: GitHub listed them with the person's OAuth token (never stored), and the
+ * person picks the one to connect to the organization. Only that person, in that organization,
+ * reads the offer. Migration 0149.
+ */
+export const githubInstallationOffers = pgTable(
+  "github_installation_offers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    installations: jsonb("installations")
+      .$type<Array<{ id: number; account: string; repositoryIds: number[] }>>()
+      .notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("github_installation_offers_expires_idx").on(t.expiresAt)],
+);
+
+/**
+ * Legacy: the installations granted to one project, before the grant moved to the organization
+ * (`organization_github_installations`, migration 0150 copied these rows there). Nothing reads or
+ * writes it now but the copy and the revoke of a removed installation. Drop it in a later
+ * release, once no deployment can roll back to the per-project grant.
  */
 export const projectGithubInstallations = pgTable(
   "project_github_installations",
@@ -167,7 +230,8 @@ export const githubAppCredentials = pgTable("github_app_credentials", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export type ProjectGithubInstallationRow = typeof projectGithubInstallations.$inferSelect;
+export type OrganizationGithubInstallationRow = typeof organizationGithubInstallations.$inferSelect;
+export type GithubInstallationOfferRow = typeof githubInstallationOffers.$inferSelect;
 export type ProjectRepositoryRow = typeof projectRepositories.$inferSelect;
 export type RepositoryCommitRow = typeof repositoryCommits.$inferSelect;
 

@@ -39,12 +39,13 @@ The same block gives light values to the brand colors that do not alias to a tok
 |---|---|---|
 | Geist, Geist Mono | from the `geist` npm package | body, display and code; the app sets `--font-geist-sans` and `--font-geist-mono` |
 | Geist Pixel Square | `assets/fonts/geist-pixel-square.woff2` | pixel accents |
+| Geist Regular, SemiBold | `assets/fonts/Geist-Regular.ttf`, `Geist-SemiBold.ttf` (from the `geist` package) | text of the images that the server draws (the Slack chart of an alert, `web/src/lib/views/alerts/chart.ts`) |
 
 The `@font-face` rule loads `assets/fonts/` by relative URL, and the app's bundler emits the
 file as a static asset. Nothing to copy.
 
 The font files in `assets/fonts/` are licensed under the SIL Open Font License 1.1
-(see [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)), not under the repository's MIT licence.
+(see [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)), not under the repository's Apache 2.0 licence.
 
 ## Assets
 

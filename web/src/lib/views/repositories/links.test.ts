@@ -2,25 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FakeGitHubApp } from "./github/fake";
 import { type LinkDeps, listProjectRepositories } from "./links";
-import type { ProjectGithubInstallationRow } from "./schema";
+import type { OrganizationGithubInstallationRow } from "./schema";
 
 const PROJECT = "00000000-0000-4000-8000-000000000001";
+const ORG = "00000000-0000-4000-8000-000000000002";
 
-function grant(installationId: number, account: string): ProjectGithubInstallationRow {
+function grant(installationId: number, account: string): OrganizationGithubInstallationRow {
   return {
-    projectId: PROJECT,
+    organizationId: ORG,
     installationId,
     account,
     repositoryIds: [installationId * 10],
-  } as ProjectGithubInstallationRow;
+  } as OrganizationGithubInstallationRow;
 }
 
-function deps(app: FakeGitHubApp, grants: ProjectGithubInstallationRow[]): LinkDeps {
+function deps(app: FakeGitHubApp, grants: OrganizationGithubInstallationRow[]): LinkDeps {
   return {
     app,
     installations: async () => grants,
     links: async () => [],
-    link: async () => {},
+    link: async () => true,
     unlink: async () => false,
   };
 }

@@ -9,7 +9,7 @@ export interface Point {
 }
 
 /** How round an arrow turns, in px. */
-export const TURN = 10;
+const TURN = 10;
 
 /**
  * A name on as many lines as it needs, `maxLines` at most. A longer name loses its middle and
@@ -20,7 +20,7 @@ export function nameLines(
   name: string,
   width: number,
   maxLines: number,
-  measure: (text: string) => number = nameWidth,
+  measure: (text: string) => number,
 ): string[] {
   const whole = wrapName(name, width, measure);
   if (whole.length <= maxLines) return whole;
@@ -36,21 +36,6 @@ export function nameLines(
     if (lines.length <= maxLines) return lines;
   }
   return ["…"];
-}
-
-/** About how wide a name is, in px, at 12px semibold: each kind of letter counts a little more than it takes. */
-export function nameWidth(text: string): number {
-  let width = 0;
-  for (const char of text) {
-    if (/[ iIjl.,:;'|!()[\]]/.test(char)) width += 4;
-    else if (/[frt\-/]/.test(char)) width += 5.3;
-    else if (/[mwMW…@%&]/.test(char)) width += 11.4;
-    else if (/[A-Z]/.test(char)) width += 8.8;
-    else if (/[\x20-\x7e]/.test(char)) width += 7.5;
-    else if (/\p{Extended_Pictographic}/u.test(char)) width += 17;
-    else width += 13;
-  }
-  return width;
 }
 
 /** The points as one SVG path with round turns. */

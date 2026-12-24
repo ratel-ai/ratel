@@ -55,6 +55,11 @@ export const sandboxVersions = pgTable(
     // Null when the push had no git information.
     gitCommit: text("git_commit"),
     gitDirty: boolean("git_dirty"),
+    // Where the commit came from, as the push or the build recorded it (`domain/origin.ts`). Null
+    // when it did not say: never looked up from the commit.
+    gitBranch: text("git_branch"),
+    gitPullRequest: integer("git_pull_request"),
+    gitPullRequestTitle: text("git_pull_request_title"),
     bundleSha256: text("bundle_sha256").notNull(),
     bundleBytes: bigint("bundle_bytes", { mode: "number" }).notNull(),
     // The key that pushed. No foreign key: a deleted key must not change a version.
@@ -148,6 +153,9 @@ export const sandboxRuns = pgTable(
     timeoutS: integer("timeout_s").notNull(),
     // Who or what started it.
     requestedBy: text("requested_by").notNull(),
+    // The prompt version the run gets for each prompt name, instead of the live one (RTL-2304):
+    // `/v1/agent-config` serves it to this run's token only. Null: the live config.
+    promptPins: jsonb("prompt_pins").$type<Record<string, string>>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -169,6 +177,38 @@ export const sandboxRuns = pgTable(
 );
 
 /**
+ * Each `/v1/agent-config` read of a run with its run token (#810): the prompts it served, with
+ * their versions, or why it refused. A run with no read used its code fallback, or no agent
+ * config. A fix test reads these to know which prompt version each run really ran with.
+ */
+export const sandboxRunConfigReads = pgTable(
+  "sandbox_run_config_reads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => sandboxRuns.id, { onDelete: "cascade" }),
+    ok: boolean("ok").notNull(),
+    reason: text("reason"),
+    // [{ name, version, versionId, pinned }]
+    prompts: jsonb("prompts").$type<ConfigReadPrompt[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("sandbox_run_config_reads_run_idx").on(t.runId, t.createdAt)],
+);
+
+/** One prompt that a config read served. `versionId` is set for a pinned version only. */
+export type ConfigReadPrompt = {
+  name: string;
+  version: number;
+  versionId: string | null;
+  pinned: boolean;
+};
+
+/**
  * One run VM: it starts from the snapshot of a version, and the runs of that version use it while
  * it is warm. Its active runs are the queued and running runs that name it. It has no foreign key:
  * the sweep must still delete the VM of a deleted project. A deleted VM keeps its row for the
@@ -187,6 +227,8 @@ export const sandboxVms = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    // The provider did not start the VM: the row does not count in the VM start budgets.
+    startFailed: boolean("start_failed").notNull().default(false),
   },
   (t) => [
     index("sandbox_vms_project_started_idx").on(t.projectId, t.startedAt),

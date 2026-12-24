@@ -51,6 +51,7 @@ import { APP_NAME } from "@/lib/platform/app-config";
 import { CatalogItemDetail } from "./CatalogItemDetail";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { TablePager } from "./TablePager";
+import { ToolsSkillsTabs } from "./ToolsSkillsTabs";
 import { useCatalogStore } from "./use-catalog-store";
 import { useSearchParamState, useUrlWriter } from "./use-url-param";
 
@@ -239,12 +240,8 @@ export function ToolsCatalog({
     <>
       <PageHeader
         crumbs={catalogCrumbs(projectId)}
-        title="Tools"
-        actions={
-          <Link href={`${root}/playground`} className={buttonVariants({ variant: "secondary" })}>
-            Test a search
-          </Link>
-        }
+        title="Tools & Skills"
+        tabs={<ToolsSkillsTabs projectId={projectId} />}
       />
       <PageBody wide>
         {totals.tools === 0 ? (

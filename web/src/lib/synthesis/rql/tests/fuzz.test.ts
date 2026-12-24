@@ -5,7 +5,7 @@ import { compileRql, type RqlErrorCode } from "../compile";
 import { RQL_TABLES, type RqlTable } from "../domain/catalog";
 import { passesGuard } from "../domain/guard";
 import { RQL_LIMITS } from "../domain/limits";
-import { fromThread, stopClock } from "./test-support";
+import { fromThread, printed, stopClock } from "./test-support";
 
 /**
  * A seeded run of generated queries through the compiler. A case depends only on the seed and its
@@ -17,8 +17,8 @@ import { fromThread, stopClock } from "./test-support";
  * 2. a refusal has a known code, a message and a fix;
  * 3. it parses a text that passes the guard once, in a worker, with the deadline `RQL_LIMITS.parseTimeoutMs`:
  *    the worker stops a longer parse (`parse-bound.test.ts`);
- * 4. the SQL of a compiled query reads only the `rql` views and calls only the functions the
- *    compiler prints.
+ * 4. the ClickHouse SQL of a compiled query reads only the `rql` views, binds each value as a
+ *    parameter it has, and holds no text literal of the query.
  *
  * The clock of this thread stands still, so no deadline passes and a case gives the same result on
  * a slow machine.
@@ -63,32 +63,10 @@ const CODES: Record<RqlErrorCode, true> = {
   parser_unavailable: true,
 };
 
-/** The functions the compiler prints. */
-const SQL_FUNCTIONS = [
-  "count",
-  "sum",
-  "avg",
-  "min",
-  "max",
-  "percentile_cont",
-  "date_bin",
-  "coalesce",
-  "unnest",
-];
-/** The other words the compiler prints. */
-const SQL_WORDS = new Set(
-  (
-    "select distinct as from where and or not group by having order asc desc nulls first last limit " +
-    "is null true false between in like ilike within filter case when then else end cross join " +
-    "lateral any array"
-  )
-    .split(" ")
-    .concat(SQL_FUNCTIONS),
-);
+/** The views of the database `rql`: the tables of the catalog, and the lookups of the printer. */
 const VIEWS = new Set(RQL_TABLES.map(({ view }) => view));
-const ORIGIN = "timestamptz '2000-01-03 00:00:00+00'";
-const SQL_TOKEN =
-  /"[^"]*"|\$\d+::(?:double precision|text|bigint|boolean|timestamptz|interval)\b|::double precision\b|[a-z_]+|\d+\.\d+|->>|@>|<>|<=|>=|[(),.*=<>+\-/[\]]|\S/g;
+/** The text literals the printer writes itself (`dialect/clickhouse.ts`). */
+const PRINTER_LITERALS = new Set(["'UTC'", "'llm_call'", "'division by zero'"]);
 
 stopClock();
 
@@ -108,7 +86,8 @@ test(`${CASES} generated queries hold the properties of the compiler`, async (t)
     assert.deepEqual(parses, parsed ? [[text, RQL_LIMITS.parseTimeoutMs]] : [], label);
     if (result.ok) {
       seen.ok += 1;
-      assert.deepEqual(sqlFaults(result.sql, result.params.length), [], `${label}\n${result.sql}`);
+      const { sql, params } = printed(result);
+      assert.deepEqual(sqlFaults(sql, params.length), [], `${label}\n${sql}`);
       assert.ok(result.limit >= 0 && result.limit <= RQL_LIMITS.maxLimit, label);
       assert.ok(result.columns.length <= RQL_LIMITS.maxSelectItems, label);
     } else {
@@ -140,34 +119,18 @@ async function attempt<T>(run: () => Promise<T>, label: string): Promise<T> {
 /** What in a printed SQL text the compiler does not print; empty when all of it is known. */
 function sqlFaults(sql: string, paramCount: number): string[] {
   const faults: string[] = [];
-  const tokens = sql.split(ORIGIN).join(" ").match(SQL_TOKEN) ?? [];
+  for (const [placeholder, n] of sql.matchAll(/\{p(\d+):/g))
+    if (!(Number(n) >= 1 && Number(n) <= paramCount)) faults.push(`parameter ${placeholder}`);
+  // The printer's own text literals: the time zone of a timestamp, the type of a model call, the
+  // error of a division by zero.
+  for (const [literal] of sql.matchAll(/'[^']*'/g))
+    if (!PRINTER_LITERALS.has(literal)) faults.push(`literal ${literal}`);
+  for (const [quoted, name] of sql.matchAll(/"([^"]*)"/g))
+    if (!/^[a-z_][a-z0-9_]*$/.test(name)) faults.push(`name ${quoted}`);
   let relations = 0;
-  for (const [i, token] of tokens.entries()) {
-    const [before, next, afterNext] = [tokens[i - 1], tokens[i + 1], tokens[i + 2]];
-    if (token.startsWith('"')) {
-      const name = token.slice(1, -1);
-      if (!/^[a-z_][a-z0-9_]*$/.test(name)) faults.push(`name ${token}`);
-      if (next === "." && name === "rql") {
-        if (before !== "from" || !VIEWS.has((afterNext ?? "").slice(1, -1)))
-          faults.push(`relation ${token}.${afterNext}`);
-        relations += 1;
-      } else if (next === "." && !(name.startsWith("each_") && afterNext === '"v"')) {
-        faults.push(`qualified name ${token}.${afterNext}`);
-      }
-      if (next === "(" && name !== "u") faults.push(`call of ${token}`);
-    } else if (token.startsWith("$")) {
-      const n = Number(/^\$(\d+)/.exec(token)?.[1]);
-      if (!(n >= 1 && n <= paramCount)) faults.push(`parameter ${token}`);
-    } else if (/^[a-z_]+$/.test(token)) {
-      if (!SQL_WORDS.has(token)) faults.push(`word ${token}`);
-      if (token === "from" && !(next === '"rql"' || next === "(" || next === "unnest"))
-        faults.push(`from ${next}`);
-      if (token === "join" && next !== "lateral") faults.push(`join ${next}`);
-    } else if (/^\d/.test(token)) {
-      if (!/^(?:[01]\.0|0\.(?:5|9|95|99))$/.test(token)) faults.push(`number ${token}`);
-    } else if (!/^(?:::double precision|->>|@>|<>|<=|>=|[(),.*=<>+\-/[\]])$/.test(token)) {
-      faults.push(`character ${JSON.stringify(token)}`);
-    }
+  for (const [, view] of sql.matchAll(/"rql"\."([a-z_0-9]+)"/g)) {
+    if (!VIEWS.has(view) && !view.startsWith("lookup_")) faults.push(`relation ${view}`);
+    relations += 1;
   }
   if (relations === 0) faults.push("no rql view");
   return faults;

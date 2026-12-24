@@ -6,6 +6,8 @@ import {
   countRuntimeEventsByTypeAndSubject,
   listToolCallStats,
 } from "@/lib/ingest/runtime-events/tool-call-stats";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 
@@ -19,7 +21,7 @@ const UNTIL = new Date("2026-11-02T00:00:00.000Z");
 
 let rowNumber = 0;
 
-/** One trace_events row: [project, type, tool, tookMs, at, ingestSource, skill]. */
+/** One trace event: [project, type, tool, tookMs, at, ingestSource, skill], received when it occurred. */
 function row(
   projectId: string,
   type: string,
@@ -28,17 +30,27 @@ function row(
   at: string,
   ingestSource = "runtime",
   skillId: string | null = null,
-): string {
+) {
   rowNumber += 1;
-  const id = `00000000-0000-8000-8000-${rowNumber.toString().padStart(12, "0")}`;
-  const sql = (value: string | number | null) =>
-    value === null ? "null" : typeof value === "number" ? String(value) : `'${value}'`;
-  return `(${sql(id)}, ${sql(projectId)}, ${sql(type)}, ${sql(at)}, ${sql(at)}, ${sql(ingestSource)}, ${sql(`c-${rowNumber}`)}, ${sql(toolId)}, ${sql(skillId)}, ${sql(tookMs)}, '{}')`;
+  return {
+    id: `00000000-0000-8000-8000-${rowNumber.toString().padStart(12, "0")}`,
+    projectId,
+    type,
+    occurredAt: new Date(at),
+    receivedAt: new Date(at),
+    ingestSource,
+    clientEventId: `c-${rowNumber}`,
+    toolId,
+    skillId,
+    tookMs,
+    payload: {},
+  };
 }
 
 async function setup(): Promise<RuntimeEventsDb> {
+  await clearTraceTables();
   const client = await createMigratedPGlite();
-  const rows = [
+  await seedTraceEvents([
     // search_docs: 10 calls of 100..1000 ms, 2 of them errors.
     ...Array.from({ length: 8 }, (_, i) =>
       row(PROJECT_ID, "invoke_end", "search_docs", (i + 1) * 100, "2026-11-01T10:00:00Z"),
@@ -55,16 +67,12 @@ async function setup(): Promise<RuntimeEventsDb> {
     row(PROJECT_ID, "invoke_end", "search_docs", 5_000, "2026-10-31T23:59:59Z"),
     row(PROJECT_ID, "invoke_end", "search_docs", 5_000, "2026-11-02T00:00:00Z"),
     row(OTHER_PROJECT_ID, "invoke_end", "search_docs", 5_000, "2026-11-01T10:00:00Z"),
-  ];
+  ]);
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values
       ('${PROJECT_ID}', '${ORG_ID}', 'Main', 'main'),
       ('${OTHER_PROJECT_ID}', '${ORG_ID}', 'Other', 'other');
-    insert into trace_events
-      (id, project_id, type, occurred_at, received_at, ingest_source, client_event_id,
-       tool_id, skill_id, took_ms, payload)
-    values ${rows.join(",\n")};
   `);
   return drizzle(client, { schema }) as unknown as RuntimeEventsDb;
 }

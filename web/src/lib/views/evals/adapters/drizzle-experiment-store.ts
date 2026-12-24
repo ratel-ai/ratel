@@ -23,6 +23,7 @@ import {
   trialsOfCase,
 } from "../domain/experiment";
 import type { TrialResult } from "../domain/score";
+import { targetColumns, targetOf } from "../domain/target";
 import type { ExperimentStore } from "../ports/experiment-store";
 import { evalCaseVersions, evalExperiments, evalTrials } from "../schema";
 import { toVersion } from "./drizzle-case-store";
@@ -56,9 +57,10 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
             ),
           );
         if ((running?.count ?? 0) >= maxRunning) return null;
+        const { target, ...columns } = input;
         const [row] = await tx
           .insert(evalExperiments)
-          .values({ ...input, params: storable(input.params) })
+          .values({ ...columns, ...targetColumns(target), params: storable(input.params) })
           .returning();
         if (!row) throw new Error("the experiment row is missing");
         let position = 0;
@@ -241,10 +243,13 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
         .where(and(eq(evalTrials.id, trialId), eq(evalTrials.state, "starting")));
     },
 
-    async releaseStart(trialId) {
+    async releaseStart(trialId, waitingSince) {
+      const waiting = waitingSince
+        ? { startWaitingSince: sql`coalesce(${evalTrials.startWaitingSince}, ${waitingSince})` }
+        : {};
       await db
         .update(evalTrials)
-        .set({ state: "pending", claimedAt: null })
+        .set({ state: "pending", claimedAt: null, ...waiting })
         .where(and(eq(evalTrials.id, trialId), eq(evalTrials.state, "starting")));
     },
 
@@ -329,8 +334,16 @@ function stopped(experimentId: string, state: TrialState, before: Date) {
   );
 }
 
-function toExperiment(row: typeof evalExperiments.$inferSelect): Experiment {
-  return { ...row, state: row.state as ExperimentState };
+function toExperiment({
+  targetKind,
+  mcpServerId,
+  ...row
+}: typeof evalExperiments.$inferSelect): Experiment {
+  return {
+    ...row,
+    target: targetOf({ targetKind, mcpServerId }),
+    state: row.state as ExperimentState,
+  };
 }
 
 function toTrial({

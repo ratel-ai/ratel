@@ -1,7 +1,8 @@
 import { and, asc, eq, gte, inArray, lt, min, type SQL, sql } from "drizzle-orm";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { AGENT_RUN_EVENT_TYPE, isImportedSourceId } from "@/lib/ledger/constants";
+import { chHasEventsSince } from "@/lib/ledger/turns/clickhouse-reads";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { traceTurnSteps, traceTurns } from "./schema";
 import { toStepDraft } from "./turns/queries";
@@ -205,9 +206,10 @@ export async function countClosedTurns(
 export function hasModelCallsSince(
   projectId: string,
   since: Date,
-  db: Pick<SignalsDb, "select"> = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: Pick<SignalsDb, "select">,
 ): Promise<boolean> {
-  return hasEventsSince(projectId, OTLP_MODEL_CALL, since, db);
+  return hasEventsSince(projectId, OTLP_MODEL_CALL, since);
 }
 
 /**
@@ -217,29 +219,14 @@ export function hasModelCallsSince(
 export function hasRunSpansSince(
   projectId: string,
   since: Date,
-  db: Pick<SignalsDb, "select"> = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: Pick<SignalsDb, "select">,
 ): Promise<boolean> {
-  return hasEventsSince(projectId, AGENT_RUN_EVENT_TYPE, since, db);
+  return hasEventsSince(projectId, AGENT_RUN_EVENT_TYPE, since);
 }
 
-async function hasEventsSince(
-  projectId: string,
-  type: string,
-  since: Date,
-  db: Pick<SignalsDb, "select">,
-): Promise<boolean> {
-  const rows = await db
-    .select({ one: sql`1` })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, type),
-        gte(traceEvents.receivedAt, since),
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
+async function hasEventsSince(projectId: string, type: string, since: Date): Promise<boolean> {
+  return chHasEventsSince(await telemetryReadClient(), projectId, type, since);
 }
 
 /** Whether the project has any turn at all, open or closed. */

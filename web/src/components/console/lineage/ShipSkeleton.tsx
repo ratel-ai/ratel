@@ -2,7 +2,7 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 
 /** Ship's title and one line, drawn by the page and by its skeleton. */
-export const SHIP_TITLE = "Ship";
+export const SHIP_TITLE = "Shipped";
 export const SHIP_DESCRIPTION = "What went live, and the fix each change came from.";
 
 const HEAD = "h-9 border-b border-line px-3 text-xs font-medium whitespace-nowrap text-fg-subtle";

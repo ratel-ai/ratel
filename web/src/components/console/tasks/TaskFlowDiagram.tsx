@@ -101,7 +101,7 @@ export function TaskFlowDiagram({
                 width={node.w - BAR_INSET * 2}
                 height={BAR_H}
                 rx={1.5}
-                className="fill-line"
+                className="fill-mark-track"
               />
               <rect
                 x={node.x + BAR_INSET}

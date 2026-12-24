@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import type { RqlPool } from "../adapters/pg-executor";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import { compileRql } from "../compile";
 import { createRqlGate, runRql } from "../run";
-import { testRqlExecutor } from "./clickhouse-backfill-fixture";
-import { pglitePoolOf } from "./test-support";
+import { createProcessRqlClickHouse, type RqlTestClickHouse } from "./clickhouse-support";
 
 /**
- * first, last, arg_max, arg_min and cardinality run on Postgres (PGlite) and give the values of a
+ * first, last, arg_max, arg_min and cardinality run on ClickHouse and give the values of a
  * model computed here. The property: last(x) over the rows sorted by time is arg_max(x, time), and
  * first(x) is arg_min(x, time), for each group of random rows with nulls and tied times.
  */
@@ -32,23 +29,15 @@ interface Row {
   tools: string[];
 }
 
-let pglite: PGlite;
-let pool: RqlPool & { end(): Promise<void> };
-let engine: Awaited<ReturnType<typeof testRqlExecutor>>;
+let ch: RqlTestClickHouse;
 let rows: Row[];
 
 before(async () => {
-  pglite = await createMigratedPGlite();
-  pool = pglitePoolOf(pglite);
   rows = randomRows(20261205);
-  await seed(pool, rows);
-  // The engine of `TEST_RQL_ENGINE`: on ClickHouse, the seed arrives through the backfill.
-  engine = await testRqlExecutor(pglite, pool, [PROJECT]);
+  await seed(rows);
+  ch = await createProcessRqlClickHouse();
 });
-after(async () => {
-  await engine.close();
-  await pool.end();
-});
+after(() => ch.drop());
 
 test("property: last(x) is arg_max(x, started_at) and first(x) is arg_min(x, started_at)", async () => {
   const result = await run(
@@ -154,40 +143,28 @@ async function run(query: string): Promise<{ rows: unknown[][] }> {
   const result = await runRql(
     compiled,
     { projectId: PROJECT },
-    { executor: engine.executor, gate: createRqlGate(), observe: async () => {} },
+    { executor: ch.executor, gate: createRqlGate(), observe: async () => {} },
   );
   assert.ok(result.ok, `${query}: ${JSON.stringify(result)}`);
   return result;
 }
 
-async function seed(target: RqlPool, seeded: readonly Row[]): Promise<void> {
-  const client = await target.connect();
-  const q = (text: string, values: unknown[]) => client.query({ text, values });
-  try {
-    await q("insert into projects (id, organization_id, name, slug) values ($1, $2, $3, $3)", [
-      PROJECT,
-      randomUUID(),
-      `p-${PROJECT.slice(0, 8)}`,
-    ]);
-    for (const row of seeded) {
-      await q(
-        `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-           input_tokens, output_tokens, cost_usd, models, tools, session_id, service_name,
-           spans_max_received_at)
-         values ($1, $2, $3, $4, false, 1, 1, $5, '{}', $6, $7, $8, now())`,
-        [
-          PROJECT,
-          row.trace,
-          new Date(NOW.getTime() - row.minutes * 60_000).toISOString(),
-          row.duration,
-          row.cost,
-          row.tools,
-          row.session,
-          row.service,
-        ],
-      );
-    }
-  } finally {
-    client.release();
-  }
+async function seed(seeded: readonly Row[]): Promise<void> {
+  await seedTraceSummaries(
+    seeded.map((row) => ({
+      projectId: PROJECT,
+      traceId: row.trace,
+      startedAt: new Date(NOW.getTime() - row.minutes * 60_000),
+      durationMs: row.duration,
+      hasError: false,
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: String(row.cost),
+      models: [],
+      tools: row.tools,
+      sessionId: row.session,
+      serviceName: row.service,
+      spansMaxReceivedAt: new Date(),
+    })),
+  );
 }

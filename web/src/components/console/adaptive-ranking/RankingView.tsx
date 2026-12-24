@@ -6,8 +6,9 @@ import { Section } from "@ratel/design-system/section";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { ToolsSkillsTabs } from "@/components/console/catalog/ToolsSkillsTabs";
 import { GraphPicker } from "@/components/console/intents/GraphPicker";
-import { improvementsCrumbs, type NavCrumb } from "@/lib/console/crumbs";
+import { catalogCrumbs, type NavCrumb } from "@/lib/console/crumbs";
 import { projectRoot } from "@/lib/console/navigation";
 import type {
   ChecklistStep,
@@ -26,18 +27,17 @@ export const RANKING_DESCRIPTION =
   "Puts the tool your agent needs first, using what people asked before.";
 
 /**
- * Improvements / Adaptive ranking: above one graph's page. Without a project (the skeleton) the
- * crumbs read as plain text, like every crumbs helper's.
+ * Context / Tools & Skills / Adaptive Ranking: above one graph's page. Without a project (the
+ * skeleton) the crumbs read as plain text, like every crumbs helper's.
  */
 export function adaptiveRankingCrumbs(projectId?: string): NavCrumb[] {
+  const root = projectId ? projectRoot(projectId) : null;
+  const crumb = (label: string, path: string): NavCrumb =>
+    root ? { label, href: `${root}${path}` } : { label };
   return [
-    ...improvementsCrumbs(projectId),
-    projectId
-      ? {
-          label: "Adaptive ranking",
-          href: `${projectRoot(projectId)}/improvement/adaptive-ranking`,
-        }
-      : { label: "Adaptive ranking" },
+    ...catalogCrumbs(projectId),
+    crumb("Tools & Skills", "/catalogs/tools"),
+    crumb("Adaptive Ranking", "/improvement/adaptive-ranking"),
   ];
 }
 
@@ -68,6 +68,7 @@ const pct = (value: number) => `${Math.round(value * 100)}%`;
  * behind Details.
  */
 export function RankingView({
+  projectId,
   title,
   crumbs,
   choices,
@@ -76,6 +77,7 @@ export function RankingView({
   intentsHref,
   emptyChecklist,
 }: {
+  projectId?: string;
   title: string;
   crumbs: readonly Crumb[];
   choices: readonly GraphChoice[];
@@ -94,6 +96,7 @@ export function RankingView({
   return (
     <Page>
       <PageHeader
+        tabs={projectId ? <ToolsSkillsTabs projectId={projectId} /> : undefined}
         title={title}
         crumbs={crumbs}
         description={RANKING_DESCRIPTION}
@@ -175,7 +178,7 @@ function GraphReading({ graph }: { graph: RankingGraphView }) {
 
       <Section title="How far it has learned">
         <dl className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5 rounded-lg border border-line p-4">
+          <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-raised p-4">
             <dt className="text-xs font-medium text-fg-subtle">Learned</dt>
             <dd className="flex items-center gap-3">
               <span className="text-2xl font-semibold tracking-tight text-fg tabular-nums">
@@ -191,7 +194,7 @@ function GraphReading({ graph }: { graph: RankingGraphView }) {
               Of ask groups seen often enough to count in full.
             </dd>
           </div>
-          <div className="flex flex-col gap-1.5 rounded-lg border border-line p-4">
+          <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-raised p-4">
             <dt className="text-xs font-medium text-fg-subtle">Room used</dt>
             <dd className="flex items-center gap-3">
               <span className="text-2xl font-semibold tracking-tight text-fg tabular-nums">
@@ -228,7 +231,7 @@ export function RankingEmpty({ steps }: { steps: readonly ChecklistStep[] }) {
     <section
       aria-label="Set up adaptive ranking"
       data-ranking-empty=""
-      className="flex flex-col gap-6 rounded-lg border border-line p-6"
+      className="flex flex-col gap-6 rounded-lg border border-line bg-raised p-6"
     >
       <EmptyState
         emblem

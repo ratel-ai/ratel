@@ -7,9 +7,8 @@
  * can do the same at boot with `database.migrateOnBoot` (DATABASE_MIGRATE_ON_BOOT=1); this script
  * is for operators who migrate as a separate step. A failure exits non-zero so a deploy never
  * serves against a mismatched schema. With `telemetry.clickhouse.url` (CLICKHOUSE_URL) it also
- * applies the ClickHouse telemetry migrations (ADR-0025). A ClickHouse failure is logged
- * (`clickhouse_migration_failed`) and the step still succeeds: Postgres is the record, and the app
- * leaves ClickHouse unused until its migrations are complete.
+ * applies the ClickHouse telemetry migrations (ADR-0025). ClickHouse is the only store of the trace
+ * data, so a ClickHouse failure is logged (`clickhouse_migration_failed`) and fails the step.
  */
 import { getConfig } from "../src/config";
 import { runClickHouseMigrations, runMigrationStep } from "../src/lib/platform/clickhouse/migrate";
@@ -36,6 +35,7 @@ async function main() {
           () => migrateRqlClickHouse({ settings }),
         ]
       : [],
+    clickHouseRequired: true,
     onClickHouseFailure: (fault) =>
       console.error(JSON.stringify({ event: "clickhouse_migration_failed", ...fault })),
   });

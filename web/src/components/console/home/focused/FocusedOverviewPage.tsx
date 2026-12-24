@@ -1,5 +1,5 @@
 import { Skeleton } from "@ratel/design-system/states";
-import { type ReactNode, Suspense } from "react";
+import { cache, type ReactNode, Suspense } from "react";
 import {
   loadOverviewDashboardWidgets,
   loadOverviewHistory,
@@ -29,14 +29,16 @@ import { OverviewStatusSkeleton, WidgetSkeleton } from "@/components/console/hom
 import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { OnboardingChecklist } from "@/components/console/onboarding/flow/OnboardingChecklist";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
-import { cardDto } from "@/lib/agents/cards/dto";
+import { cardDtos } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { type RecentWorkRow, recentWork } from "@/lib/agents/cards/recent-work";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { memberSetupCard } from "@/lib/agents/cards/wiring";
+import { agentModelConfig } from "@/lib/agents/config";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
-import { flowForMember } from "@/lib/console/onboarding/flow/member";
+import { readOnboardingFlow } from "@/lib/console/onboarding/flow/readers";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { timed } from "@/lib/contracts/timing-spans";
@@ -44,6 +46,7 @@ import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { hasModelCall } from "@/lib/views/home/first-data";
 import {
@@ -53,7 +56,7 @@ import {
 } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
 import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
-import { type OverviewWindow, parseOverviewWindow } from "@/lib/views/home/overview-model";
+import { DEFAULT_OVERVIEW_WINDOW, type OverviewWindow } from "@/lib/views/home/overview-model";
 import {
   getOverviewBase,
   getOverviewContext,
@@ -88,19 +91,17 @@ type LoadOrganization = LimitOrganization;
 export async function FocusedOverviewPage({
   project,
   organization,
-  range,
   peek,
   offerTour,
   inSupportSession,
 }: {
   project: OverviewProject;
   organization: LoadOrganization;
-  range: string | string[] | undefined;
   peek: string | string[] | undefined;
   offerTour: boolean;
   inSupportSession: boolean;
 }) {
-  const window = parseOverviewWindow(range);
+  const window = DEFAULT_OVERVIEW_WINDOW;
   const now = requestNow();
   const contextOpen = peek === CONTEXT_PEEK;
   const at = { projectId: project.id, window };
@@ -158,13 +159,14 @@ export async function FocusedOverviewPage({
           <TourLauncher
             autoStart={offerTour}
             isDemoProject={project.isDemo}
+            agentHasModel={agentModelConfig() !== null}
             surface="project_home"
             record={!inSupportSession}
           />
         </span>
       }
       onboarding={
-        // No skeleton: the checklist shows only with `onboardingFlow` on and steps left.
+        // No skeleton: the checklist shows only with steps left.
         project.isDemo ? null : (
           <Suspense fallback={null}>
             <OnboardingSection
@@ -233,7 +235,7 @@ async function StatusSection({ projectId, window, now }: At & { now: Date }) {
 }
 
 /**
- * The setup steps left, with `onboardingFlow` on for this member. A failed read shows nothing: the
+ * The setup steps left. A failed read shows nothing: the
  * checklist is a reminder, the Overview works without it.
  */
 async function OnboardingSection({
@@ -245,18 +247,44 @@ async function OnboardingSection({
   organizationId: string;
   canDismiss: boolean;
 }) {
-  const flow = await loadOrFallback({
+  const read = await loadOrFallback({
     operation: "overview_onboarding_checklist",
     distinctId: `project:${project.id}`,
     fallback: null,
-    load: async () => {
-      const scope = await findProjectScope(project.id);
-      return flowForMember({ id: project.id, organizationId }, scope?.user.externalId);
-    },
+    load: () =>
+      Promise.all([
+        readOnboardingFlow({ id: project.id, organizationId }),
+        readSetupCard(project.id),
+      ]),
   });
-  if (!flow) return null;
-  return <OnboardingChecklist projectId={project.id} flow={flow} canDismiss={canDismiss} />;
+  if (!read) return null;
+  const [flow, setupCard] = read;
+  return (
+    <OnboardingChecklist
+      projectId={project.id}
+      flow={flow}
+      canDismiss={canDismiss}
+      // The agent's cards on this page ask this member to connect GitHub: one ask, not two. Also
+      // once they dismissed that card: they said no here already.
+      askedElsewhere={setupCard ? "github" : null}
+    />
+  );
 }
+
+/** Ratel's own card for this member, also one they dismissed: one read for the page's sections. */
+const readSetupCard = cache(async (projectId: string) => {
+  const scope = await findProjectScope(projectId);
+  if (!scope) return null;
+  const { project, organization, user, role } = scope;
+  return memberSetupCard(async () => ({ kind: "member", role }), isRestrictedBySupportSession).read(
+    {
+      projectId: project.id,
+      organizationId: organization.id,
+      actor: user.externalId,
+      name: user.name ?? user.externalId,
+    },
+  );
+});
 
 async function AgentPanelSection({
   agent,
@@ -441,8 +469,10 @@ async function agentOnOverview(
         { viewer: actor, now },
       ),
     load: async () => {
-      const listed = await memberCards(store, projectId, actor, now);
-      return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
+      const listed = await memberCards(store, projectId, actor, now, () =>
+        readSetupCard(projectId),
+      );
+      return { cards: await cardDtos(projectId, listed.cards), settings: listed.settings, limit };
     },
   };
 }

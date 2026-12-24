@@ -14,7 +14,7 @@ import { createRqlGate, createRqlPlaces } from "../run";
 /**
  * The seam and the ClickHouse printer without a server: the compile result carries the checked
  * query, the runner hands it to the executor, the printer binds each value as a typed parameter,
- * and an `RqlQueryError` of another engine maps to the RQL codes. The rows on a server are in
+ * and an `RqlQueryError` maps to the RQL codes. The rows on a server are in
  * `clickhouse-printer.integration.test.ts`.
  */
 
@@ -28,16 +28,15 @@ async function compiled(text: string): Promise<RqlCompiled> {
 
 test("the compile result carries the checked query", async () => {
   const result = await compiled("select count(*) from traces");
-  assert.equal(result.query?.select.table.name, "traces");
-  assert.deepEqual(result.query?.filter, { models: ["gpt-4o"] });
-  assert.equal(result.query?.window.to.toISOString(), NOW.toISOString());
+  assert.equal(result.query.select.table.name, "traces");
+  assert.deepEqual(result.query.filter, { models: ["gpt-4o"] });
+  assert.equal(result.query.window.to.toISOString(), NOW.toISOString());
 });
 
 test("each value is a typed parameter, the window first and the LIMIT its own", async () => {
   const result = await compiled(
     "select service_name, count(*) from traces where started_at > '2026-11-25' and cost_usd > 0.5 and has_error = true group by service_name limit 10",
   );
-  assert.ok(result.query);
   const printed = printClickHouse(result.query, 11);
   assert.match(
     printed.sql,
@@ -57,12 +56,11 @@ test("each value is a typed parameter, the window first and the LIMIT its own", 
 
 test("the null order is always printed, as Postgres sorts", async () => {
   const result = await compiled("select user_id from traces order by user_id desc, trace_id");
-  assert.ok(result.query);
   const { sql } = printClickHouse(result.query, 101);
   assert.match(sql, /order by "user_id" desc nulls first, "trace_id" asc nulls last/);
 });
 
-test("a ClickHouse row reads as a Postgres row", () => {
+test("a ClickHouse row reads as a row of a result", () => {
   assert.deepEqual(
     decodeClickHouseRow(
       ["2026-11-25 01:00:00.000", 'j["a","b"]', `s{"k":"x`, "12", null],
@@ -101,7 +99,7 @@ for (const [kind, code] of [
       organizationId: "o",
       executor: {
         async execute(run) {
-          seen = run.checked;
+          seen = { query: run.query, columns: run.columns, limit: run.limit };
           throw new RqlQueryError(kind, "refused");
         },
       },

@@ -1037,6 +1037,139 @@
       "when": 1797173405675,
       "tag": "0147_otel_spans_started_received_index",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1797206614598,
+      "tag": "0148_code_agent_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1797211947019,
+      "tag": "0149_organization_github_installations",
+      "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1797211954683,
+      "tag": "0150_copy_project_github_installations",
+      "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1797268335331,
+      "tag": "0151_local_demo_launches",
+      "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1797330887766,
+      "tag": "0152_drop_trace_event_foreign_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1797331192033,
+      "tag": "0153_trace_event_commits",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1797377312034,
+      "tag": "0154_vm_start_failed_and_trial_start_wait",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1797384373278,
+      "tag": "0155_sandbox_version_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1797432914005,
+      "tag": "0156_fix_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1797433035817,
+      "tag": "0157_prompt_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1797433159915,
+      "tag": "0158_fix_tests",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1797581821696,
+      "tag": "0159_mcp_show_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1797805475433,
+      "tag": "0160_alert_incidents",
+      "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1797812446624,
+      "tag": "0161_alert_incident_investigations",
+      "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1797862094118,
+      "tag": "0162_setup_card_dismissals",
+      "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1798034044449,
+      "tag": "0163_turn_steps_tool_calls_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1798048375505,
+      "tag": "0164_code_mcp_servers",
+      "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1798050768214,
+      "tag": "0165_eval_targets",
+      "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1798053380156,
+      "tag": "0166_mcp_evals",
+      "breakpoints": true
     }
   ]
 }

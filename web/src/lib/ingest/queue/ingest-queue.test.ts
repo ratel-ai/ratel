@@ -23,7 +23,7 @@ afterEach(() => configure({}));
 test("without INGEST_QUEUE there is no queue, and no driver loads", async () => {
   configure({});
   assert.equal(await ingestQueue(), null);
-  assert.equal(loaded("kafkajs"), false);
+  assert.equal(loaded("@confluentinc/kafka-javascript"), false);
 });
 
 test("the Kafka driver loads when it is the configured one", async () => {
@@ -31,7 +31,7 @@ test("the Kafka driver loads when it is the configured one", async () => {
   await assert.rejects(ingestQueue(), /needs INGEST_KAFKA_BROKERS/);
   configure({ INGEST_QUEUE: "kafka", INGEST_KAFKA_BROKERS: "a:9092, b:9092" });
   assert.ok(await ingestQueue());
-  assert.equal(loaded("kafkajs"), true);
+  assert.equal(loaded("@confluentinc/kafka-javascript"), true);
   assert.equal(loaded("aws-msk-iam-sasl-signer-js"), false, "only with IAM");
 });
 

@@ -54,7 +54,7 @@ test("the flag is on by default in the open-source edition (D4), and the configu
   assert.deepEqual(await sentimentOrganizationIds([organization], {}, oss(forced)), ["org_on"]);
   // Another switch does not turn it on.
   const other = resolveConfig({
-    override: { flags: { healthFixedWindow: true, sentimentAnalysis: false } },
+    override: { flags: { unifiedRunStatus: true, sentimentAnalysis: false } },
   });
   assert.equal(await sentimentAnalysisEnabled(organization, oss(other)), false);
 });

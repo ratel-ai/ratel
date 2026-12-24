@@ -8,7 +8,9 @@ import {
 } from "@opentelemetry/sdk-trace-base";
 import { DEFAULT_GEO_ATTRIBUTES } from "@/lib/ingest/geo/attributes";
 import { loadGeoAttributes } from "@/lib/ingest/geo/store";
+import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 import { changeAlert } from "@/lib/views/alerts/actions";
+import { alertExploreHref, alertMatchingRql, alertTracesHref } from "@/lib/views/alerts/links";
 import { getAlertRule, listAlertRules } from "@/lib/views/alerts/store";
 import { changeScorer } from "@/lib/views/scorers/actions";
 import {
@@ -23,6 +25,7 @@ import { alertReadOperations, alertWriteOperations } from "./alerts";
 import { locationReadOperations, locationWriteOperations } from "./locations";
 import { scorerReadOperations, scorerWriteOperations } from "./scorers";
 import {
+  clearTraceData,
   insertTrace,
   KEY_AUTH,
   type Monitoring,
@@ -62,12 +65,18 @@ const CALLS: readonly [string, object][] = [
   ["change_scorer", { action: "create", scorer: CHECK }],
   ["list_alerts", {}],
   ["get_alert", { alertId: MISSING }],
+  ["get_alert_traces", { alertId: MISSING }],
   ["change_alert", { action: "create", alert: ALERT }],
+  ["list_incidents", {}],
+  ["get_incident", { incidentId: MISSING }],
   ["list_alert_destinations", {}],
   ["change_alert_destination", { action: "add_channel", channelId: "C0123456789" }],
   ["list_slack_channels", {}],
   ["get_location_attributes", {}],
 ];
+
+/** The calls of `CALLS` that name a record that is not there. */
+const NOT_FOUND = ["get_scorer", "get_alert", "get_alert_traces", "get_incident"];
 
 let m: Monitoring;
 before(async () => {
@@ -82,8 +91,9 @@ before(async () => {
 });
 beforeEach(async () => {
   await m.client.exec(
-    "delete from trace_scorers; delete from alert_rules; delete from alert_destinations; delete from slack_connections; delete from otel_trace_summaries",
+    "delete from trace_scorers; delete from alert_incidents; delete from alert_rules; delete from alert_destinations; delete from slack_connections; delete from dashboards",
   );
+  await clearTraceData();
   m.set.channels = { ok: true, channels: [], partial: false };
   m.set.access = { ok: true, teamId: "T1", name: "alerts" };
   m.set.post = { ok: true };
@@ -94,13 +104,13 @@ after(() => m.client.close());
 
 test("with the flag on every operation works for a key and for a member", async () => {
   for (const [id, params] of CALLS) {
-    const expected = id === "get_scorer" || id === "get_alert" ? "not_found" : true;
+    const expected = NOT_FOUND.includes(id) ? "not_found" : true;
     const keyed = await m.call(id, params);
     assert.equal(keyed.ok || keyed.error, expected, id);
   }
   await m.client.exec("delete from alert_destinations");
   for (const [id, params] of CALLS) {
-    const expected = id === "get_scorer" || id === "get_alert" ? "not_found" : true;
+    const expected = NOT_FOUND.includes(id) ? "not_found" : true;
     const asked = await m.call(id, { ...params, projectId: PROJECT }, personAuth());
     assert.equal(asked.ok || asked.error, expected, id);
   }
@@ -343,8 +353,8 @@ test("a test runs a draft or a saved scorer on recent traces and stores nothing"
   });
   const saved = await m.data<{ results: object[] }>("test_scorer", { scorerId });
   assert.equal(saved.results.length, 2);
-  const stored = await m.client.query("select 1 from trace_scores");
-  assert.equal(stored.rows.length, 0);
+  const stored = await chTestRows("SELECT 1 FROM scores FINAL WHERE is_deleted = 0");
+  assert.equal(stored.length, 0);
 });
 
 test("an alert made through MCP equals the one the web app makes", async () => {
@@ -364,6 +374,7 @@ test("an alert made through MCP equals the one the web app makes", async () => {
         createAlertRule: (p, d, a) => store.createAlertRule(p, d, a, m.db),
       },
       observe: async () => {},
+      observeIncidentResolved: async () => {},
     },
   );
   assert.ok(web.ok);
@@ -437,6 +448,12 @@ test("an alert is updated, paused, resumed, read with its history and deleted", 
       delivery: "sent",
       sentTo: ["#alerts"],
       error: null,
+      // RTL-2424: the traces of the fire that fail the check, from one window before.
+      tracesHref:
+        `/project/${PROJECT}/traces/turns?status=failed&range=exact&from=${new Date(NOW.getTime() - 30 * 60_000).toISOString()}&to=${NOW.toISOString()}`.replaceAll(
+          ":",
+          "%3A",
+        ),
     },
   ]);
   assert.deepEqual(read.alert.destinations, [{ id: destinationId, name: "#alerts" }]);
@@ -444,6 +461,194 @@ test("an alert is updated, paused, resumed, read with its history and deleted", 
   assert.deepEqual([list.count, list.alerting], [1, 0]);
   await change("delete");
   assert.deepEqual(await listAlertRules(PROJECT, m.db), []);
+});
+
+test("an alert pins dashboards; its incidents are listed open first and read with them", async () => {
+  const [pinned] = await m.client
+    .query<{ id: string }>(
+      `insert into dashboards (project_id, name, updated_by) values ($1, 'Errors board', 'u') returning id`,
+      [PROJECT],
+    )
+    .then(({ rows }) => rows);
+  const { alertId, alert } = await m.data<{ alertId: string; alert: { dashboardIds: string[] } }>(
+    "change_alert",
+    { action: "create", alert: { ...ALERT, dashboardIds: [pinned.id, MISSING] } },
+  );
+  // A dashboard of no project's is left out, as a destination is.
+  assert.deepEqual(alert.dashboardIds, [pinned.id]);
+  const renamed = await m.data<{ alert: { dashboardIds: string[] } }>("change_alert", {
+    action: "update",
+    alertId,
+    alert: { name: "Errors!" },
+  });
+  assert.deepEqual(renamed.alert.dashboardIds, [pinned.id]);
+
+  const rule = await getAlertRule(PROJECT, alertId, m.db);
+  assert.ok(rule?.query);
+  const resolvedAt = new Date(NOW.getTime() - 3_600_000);
+  const { rows } = await m.client.query<{ id: string }>(
+    `insert into alert_incidents (project_id, rule_id, rule_name, query, operator, threshold, window_minutes,
+       opened_at, resolved_at, resolution, fire_value, peak_value, peak_at)
+     values ($1, $2, 'Errors', $3, 'above', 0.05, 15, $4, $5, 'recovered', 0.1, 0.2, $4),
+            ($1, $2, 'Errors', $3, 'above', 0.05, 15, $6, null, null, 0.3, 0.4, $6)
+     returning id`,
+    [
+      PROJECT,
+      alertId,
+      JSON.stringify(rule.query),
+      new Date(resolvedAt.getTime() - 600_000),
+      resolvedAt,
+      NOW,
+    ],
+  );
+  const [resolvedId, openId] = rows.map(({ id }) => id);
+
+  const list = await m.data<{
+    count: number;
+    open: number;
+    incidents: { id: string; status: string; peakValueText: string }[];
+  }>("list_incidents");
+  assert.deepEqual(
+    [list.count, list.open, list.incidents.map(({ id, status }) => [id, status])],
+    [
+      2,
+      1,
+      [
+        [openId, "Open"],
+        [resolvedId, "Resolved"],
+      ],
+    ],
+  );
+  assert.equal(list.incidents[0].peakValueText, "40%");
+
+  const ofRule = await m.data<{ count: number }>("list_incidents", { alertId });
+  assert.equal(ofRule.count, 2);
+  assert.equal((await m.data<{ count: number }>("list_incidents", { alertId: MISSING })).count, 0);
+
+  // What the incident's page shows: its window, its links and its timeline.
+  const read = await m.data<{
+    incident: {
+      condition: string;
+      ruleId: string;
+      href: string;
+      since: string;
+      until: string;
+      tracesHref: string | null;
+      matchingTracesHref: string | null;
+      exploreHref: string | null;
+    };
+    timeline: { kind: string; at: string; valueText: string | null }[];
+    related: { id: string; reason: string; href: string }[];
+  }>("get_incident", { incidentId: openId });
+  assert.equal(read.incident.condition, "Error rate is above 5% over 15 minutes");
+  assert.equal(read.incident.ruleId, alertId);
+  assert.equal(read.incident.href, `/project/${PROJECT}/alerts/incidents/${openId}`);
+  assert.equal(read.incident.since, new Date(NOW.getTime() - 30 * 60_000).toISOString());
+  assert.match(read.incident.tracesHref ?? "", /\/traces\/turns\?/);
+  assert.match(read.incident.matchingTracesHref ?? "", /status=failed/);
+  assert.match(read.incident.exploreHref ?? "", /\/explore\?/);
+  assert.deepEqual(read.timeline, [{ kind: "fire", at: NOW.toISOString(), valueText: "30%" }]);
+  assert.deepEqual(
+    read.related.map(({ href, ...dashboard }) => [
+      dashboard,
+      new URL(href, "https://x").searchParams.get("range"),
+    ]),
+    [[{ id: pinned.id, name: "Errors board", reason: "pinned", widgetIds: [] }, "exact"]],
+  );
+  const other = await m.call("get_incident", { incidentId: openId, projectId: OTHER });
+  assert.equal(!other.ok && other.error, "forbidden");
+  // With `alertInvestigation` off, the incident reads as before: no investigation.
+  assert.equal("investigation" in read, false);
+});
+
+test("with alertInvestigation on, an incident shows the agent's finding and its cards", async () => {
+  const { alertId } = await m.data<{ alertId: string }>("change_alert", {
+    action: "create",
+    alert: ALERT,
+  });
+  const rule = await getAlertRule(PROJECT, alertId, m.db);
+  const {
+    rows: [incident],
+  } = await m.client.query<{ id: string }>(
+    `insert into alert_incidents (project_id, rule_id, rule_name, query, operator, threshold, window_minutes,
+       opened_at, fire_value, peak_value, peak_at)
+     values ($1, $2, 'Errors', $3, 'above', 0.05, 15, $4, 0.3, 0.4, $4) returning id`,
+    [PROJECT, alertId, JSON.stringify(rule?.query), NOW],
+  );
+  m.set.investigation = true;
+  try {
+    type Read = {
+      summary: string;
+      investigation: {
+        status: string;
+        summary: string | null;
+        threadHref: string | null;
+        cards: { id: string; kind: string; title: string; href: string | null }[];
+      } | null;
+    };
+    const none = await m.data<Read>("get_incident", { incidentId: incident.id });
+    assert.equal(none.investigation, null);
+
+    const thread = "99999999-9999-4999-8999-999999999999";
+    const card = "88888888-8888-4888-8888-888888888888";
+    await m.client.query(
+      `insert into alert_incident_investigations (incident_id, project_id, status, summary, thread_id, cards, created_at, started_at, finished_at)
+       values ($1, $2, 'done', 'The search tool times out.', $3, $4, $5, $5, $5)`,
+      [
+        incident.id,
+        PROJECT,
+        thread,
+        JSON.stringify([{ id: card, kind: "proposal", title: "Raise the timeout" }]),
+        NOW,
+      ],
+    );
+    const read = await m.data<Read>("get_incident", { incidentId: incident.id });
+    assert.equal(read.investigation?.status, "done");
+    assert.equal(read.investigation?.summary, "The search tool times out.");
+    assert.equal(read.investigation?.threadHref, `/project/${PROJECT}/agent?thread=${thread}`);
+    assert.deepEqual(read.investigation?.cards, [
+      {
+        id: card,
+        kind: "proposal",
+        title: "Raise the timeout",
+        href: `/project/${PROJECT}/agent?thread=${thread}`,
+      },
+    ]);
+    assert.match(read.summary, /The agent investigated: done\./);
+  } finally {
+    m.set.investigation = false;
+  }
+});
+
+test("RTL-2424: get_alert_traces gives the matching traces of a rule at a time, as the console links them", async () => {
+  const { alertId } = await m.data<{ alertId: string }>("change_alert", {
+    action: "create",
+    alert: {
+      ...ALERT,
+      name: "Slow",
+      query: { version: 1, kind: "metric", measures: [{ measure: "latency", aggregation: "p95" }] },
+      threshold: 2000,
+    },
+  });
+  const rule = await getAlertRule(PROJECT, alertId, m.db);
+  assert.ok(rule);
+  const at = "2026-11-24T10:00:00.000Z";
+  const read = await m.data<Record<string, unknown>>("get_alert_traces", { alertId, at });
+  const expected = { ...rule, at: new Date(at) };
+  assert.deepEqual(read, {
+    summary:
+      "Slow at 2026-11-24T10:00:00.000Z: Traces of 2\u00a0s or longer, 2026-11-24T09:30:00.000Z to 2026-11-24T10:00:00.000Z.",
+    check: "Traces of 2\u00a0s or longer",
+    since: "2026-11-24T09:30:00.000Z",
+    until: at,
+    tracesHref: alertTracesHref(PROJECT, expected),
+    exploreHref: alertExploreHref(PROJECT, expected),
+    rql: alertMatchingRql(expected),
+  });
+  assert.match(String(read.tracesHref), /minDurationMs=2000/);
+  assert.match(String(read.rql), /where duration_ms >= 2000/);
+  const now = await m.data<{ until: string }>("get_alert_traces", { alertId });
+  assert.ok(Date.parse(now.until) > Date.parse(at));
 });
 
 test("each refusal is an MCP error", async () => {

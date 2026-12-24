@@ -19,6 +19,7 @@ import { metricOfForm, queryName } from "@/lib/views/dashboards/widget";
 import { MetricChart } from "../dashboards/MetricChart";
 
 const PREVIEW_DELAY_MS = 200;
+const PLAIN_ERROR = "The numbers for this alert could not be read now. Try again later.";
 const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
 
 /** The last 7 days of the metric, with the threshold as a line; the value of RQL text now. */
@@ -27,20 +28,24 @@ export function AlertPreviewChart({
   query,
   windowMinutes,
   threshold,
+  plainErrors = false,
 }: {
   projectId: string;
   query: AlertQuery;
   windowMinutes: AlertWindow;
   threshold: number | null;
+  /** Say an error in plain words, never its query text (onboarding). */
+  plainErrors?: boolean;
 }) {
   const { preview, pending } = usePreview(projectId, query, windowMinutes);
+  const said = (error: string) => (plainErrors ? PLAIN_ERROR : error);
   if (!query.form)
     return (
       <section
         aria-label="Value now"
         aria-busy={pending || undefined}
         className={cn(
-          "rounded-lg border border-line p-4 transition-opacity duration-160",
+          "rounded-lg border border-line bg-raised p-4 transition-opacity duration-160",
           pending && preview && "opacity-60",
         )}
       >
@@ -51,11 +56,11 @@ export function AlertPreviewChart({
           <Skeleton className="h-8 w-40" />
         ) : !preview.value.ok ? (
           <p role="status" className="text-sm text-danger">
-            {preview.value.error}
+            {said(preview.value.error)}
           </p>
         ) : preview.value.result.kind !== "sql_value" ? null : preview.value.result.error ? (
           <Callout tone="danger" title="The alert would be failing">
-            {preview.value.result.error}
+            {said(preview.value.result.error)}
           </Callout>
         ) : (
           <SqlValue value={preview.value.result.value} threshold={threshold} />
@@ -67,7 +72,7 @@ export function AlertPreviewChart({
       aria-label="Last 7 days"
       aria-busy={pending || undefined}
       className={cn(
-        "min-h-56 rounded-lg border border-line p-4 transition-opacity duration-160",
+        "min-h-56 rounded-lg border border-line bg-raised p-4 transition-opacity duration-160",
         pending && preview && "opacity-60",
       )}
     >
@@ -76,7 +81,7 @@ export function AlertPreviewChart({
         <Skeleton className="h-40 w-full" />
       ) : !preview.value.ok ? (
         <p role="status" className="text-sm text-danger">
-          {preview.value.error}
+          {said(preview.value.error)}
         </p>
       ) : preview.value.result.kind !== "metric" || !preview.query.form ? null : isEmptyResult(
           preview.value.result,

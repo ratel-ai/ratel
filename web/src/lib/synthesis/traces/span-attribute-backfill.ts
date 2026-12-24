@@ -2,7 +2,6 @@ import { gunzipSync } from "node:zlib";
 import { sql } from "drizzle-orm";
 import type { GeoAttributes } from "@/lib/ingest/geo/attributes";
 import { loadGeoAttributes } from "@/lib/ingest/geo/store";
-import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { normalizeAiSdkSpans } from "@/lib/ingest/otlp/normalize-ai-sdk";
 import { normalizeSemconvAliases } from "@/lib/ingest/otlp/semconv/aliases";
@@ -20,12 +19,12 @@ import {
   type RecordedKey,
   recordPropertyKeys,
 } from "@/lib/ingest/properties/store";
-import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 
 /**
  * The fill of the sender's own span attributes (RTL-1775) for spans stored before ingest kept them:
- * RQL's `attributes['key']` and the attribute key list read `otel_spans.attributes`, and those rows
+ * RQL's `attributes['key']` and the attribute key list read the span's `attributes`, and those rows
  * hold no key of the sender's. It reads the project's raw OTLP exports (`otlp_raw_exports`, so only
  * the window the raw store still holds, `OTLP_RAW_RETENTION_DAYS`), builds each span's row as
  * ingest does today, and adds to the stored row each kept key ({@link isKeptAttributeKey}) it does
@@ -120,6 +119,7 @@ export async function backfillSpanAttributes(
     const page = await readOtlpRawExportPage(db, { projectId, since, after, limit: pageSize });
     if (page.length === 0) return progress;
     const rebuilt = new Map<string, AttrMap>();
+    const traceOf = new Map<string, string>();
     for (const row of page) {
       if (row.signal !== "traces") continue;
       progress.exports += 1;
@@ -129,18 +129,24 @@ export async function backfillSpanAttributes(
         continue;
       }
       // A span resent in two exports: its first row, as ingest keeps the first one.
-      for (const [id, attributes] of keptAttributes(projectId, spans, geo))
+      for (const [id, attributes] of keptAttributes(projectId, spans, geo, traceOf))
         if (!rebuilt.has(id)) rebuilt.set(id, attributes);
       // The spans as ingest captures them: normalized, without the location keys.
       await properties.capture(projectId, spans);
     }
     if (rebuilt.size > 0) {
-      const stored = await readStoredSpans(db, projectId, [...rebuilt.keys()]);
-      progress.storedSpans += stored.length;
-      const fills = stored.flatMap((span) => fillOf(span, rebuilt.get(span.id) ?? {}));
-      progress.spans += fills.length;
-      progress.keys += fills.reduce((sum, fill) => sum + Object.keys(fill.added).length, 0);
-      if (apply && fills.length > 0) await writeFills(db, projectId, fills);
+      const traces = [...new Set([...rebuilt.keys()].map((id) => traceOf.get(id) ?? ""))].map(
+        (traceId) => ({ projectId, traceId }),
+      );
+      // On a stage of the page's traces (`clickhouse-stage.ts`).
+      await onClickHouseStage(db, traces, async (on) => {
+        const stored = await readStoredSpans(on, projectId, [...rebuilt.keys()]);
+        progress.storedSpans += stored.length;
+        const fills = stored.flatMap((span) => fillOf(span, rebuilt.get(span.id) ?? {}));
+        progress.spans += fills.length;
+        progress.keys += fills.reduce((sum, fill) => sum + Object.keys(fill.added).length, 0);
+        if (apply && fills.length > 0) await writeFills(on, projectId, fills);
+      });
     }
     progress.batches += 1;
     onBatch?.({ ...progress });
@@ -184,6 +190,8 @@ function keptAttributes(
   projectId: string,
   spans: DecodedSpan[],
   geo: GeoAttributes,
+  /** Filled with the trace of each span row. */
+  traceOf: Map<string, string>,
 ): Map<string, AttrMap> {
   try {
     normalizeAiSdkSpans(spans);
@@ -196,6 +204,7 @@ function keptAttributes(
     for (const key of unstored) delete map[key];
   const out = new Map<string, AttrMap>();
   for (const row of toOtelSpanRows(projectId, spans)) {
+    traceOf.set(row.id, row.traceId);
     const kept = Object.entries(row.attributes).filter(([key]) => isKeptAttributeKey(key));
     if (kept.length > 0) out.set(row.id, Object.fromEntries(kept) as AttrMap);
   }
@@ -301,16 +310,12 @@ async function writeFills(
     ),
     sql`, `,
   );
-  await executeAndWrite(
-    db,
-    spansReader,
-    sql`update otel_spans as s
-        set attributes = v.added || coalesce(s.attributes, '{}'::jsonb),
-          attrs_truncated = s.attrs_truncated or v.truncated
-        from (values ${values}) as v(id, added, truncated)
-        where s.id = v.id and s.project_id = ${projectId}::uuid
-        returning s.project_id, s.id::text as row_key`,
-  );
+  // clickhouse-stage: backfillSpanAttributes (the stage writes the rows that changed).
+  await db.execute(sql`update otel_spans as s
+      set attributes = v.added || coalesce(s.attributes, '{}'::jsonb),
+        attrs_truncated = s.attrs_truncated or v.truncated
+      from (values ${values}) as v(id, added, truncated)
+      where s.id = v.id and s.project_id = ${projectId}::uuid`);
 }
 
 function decodeStoredExport(row: OtlpRawExportBody): DecodedSpan[] | null {

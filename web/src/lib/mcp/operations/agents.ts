@@ -18,26 +18,17 @@ import type { AgentStore } from "@/lib/views/agents/ports/store";
  */
 
 export interface AgentsOperationDeps {
-  /** The activity from the store the switch `agentsClickhouse` chooses for the organization. */
-  readActivity: (
-    projectId: string,
-    window: AgentWindow,
-    organizationId: string | null,
-  ) => Promise<AgentActivity>;
+  /** The activity from ClickHouse when the deployment can read it, from Postgres otherwise. */
+  readActivity: (projectId: string, window: AgentWindow) => Promise<AgentActivity>;
   getAgent: AgentStore["getAgent"];
   now: () => Date;
 }
 
 export const defaultAgentsDeps: AgentsOperationDeps = {
-  readActivity: (projectId, window, organizationId) =>
-    withStatementTimeout(
-      (db) =>
-        createAgentStore(db, {
-          projectId,
-          ...(organizationId ? { organizationId } : {}),
-        }).readActivity(projectId, window),
-      { operation: "mcp_list_agents" },
-    ),
+  readActivity: (projectId, window) =>
+    withStatementTimeout((db) => createAgentStore(db).readActivity(projectId, window), {
+      operation: "mcp_list_agents",
+    }),
   getAgent: (projectId, key, window) =>
     withStatementTimeout((db) => createDrizzleAgentStore(db).getAgent(projectId, key, window), {
       operation: "mcp_get_agent",
@@ -77,11 +68,7 @@ export function agentsOperations(deps: AgentsOperationDeps = defaultAgentsDeps):
           until: resolved.until,
           environment: params.environment ?? null,
         };
-        const { agents, environments, handoffs } = await deps.readActivity(
-          ctx.projectId,
-          window,
-          ctx.organizationId,
-        );
+        const { agents, environments, handoffs } = await deps.readActivity(ctx.projectId, window);
         return {
           data: {
             agents: agents.map((row) => ({

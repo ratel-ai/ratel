@@ -8,11 +8,36 @@ import {
   enqueueFoldIntentGraphJob,
   listProjectsWithUnfoldedEvents,
 } from "@/lib/readings/intent-graph/queries";
+import {
+  clearTraceEvents,
+  type SeedEvent,
+  seedEvents,
+} from "@/lib/readings/trace-event-test-support";
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 
+/** A trace event of the project, received `agoMs` ago (ClickHouse holds the events). */
+function event(
+  type: string,
+  clientEventId: string,
+  agoMs: number,
+  extra: Partial<SeedEvent> = {},
+): SeedEvent {
+  return {
+    id: crypto.randomUUID(),
+    projectId: PROJECT_ID,
+    type,
+    sessionId: "s",
+    clientEventId,
+    payload: {},
+    receivedAt: new Date(Date.now() - agoMs),
+    ...extra,
+  } as SeedEvent;
+}
+
 async function setup() {
+  await clearTraceEvents();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -110,10 +135,7 @@ test("other kinds can still queue several jobs per project", async () => {
 
 test("the safety net lists a project with unfolded events, skips one with a queued fold, and skips a recent error", async () => {
   const { client, db } = await setup();
-  await client.query(`
-    insert into trace_events (id, project_id, type, session_id, client_event_id, payload, received_at)
-    values (gen_random_uuid(), '${PROJECT_ID}', 'search', 's', 'c1', '{}'::jsonb, now())
-  `);
+  await seedEvents([event("search", "c1", 0)]);
 
   assert.deepEqual(await listProjectsWithUnfoldedEvents(db, { commitLagMs: 0 }), [
     { id: PROJECT_ID },
@@ -137,11 +159,13 @@ test("the safety net lists a project with unfolded events, skips one with a queu
 });
 
 test("the safety net lists a project whose only unfolded rows are a plain agent trace's", async () => {
-  const { client, db } = await setup();
-  await client.query(`
-    insert into trace_events (id, project_id, type, ingest_source, session_id, client_event_id, payload, received_at)
-    values (gen_random_uuid(), '${PROJECT_ID}', 'otlp_model_call', 'otlp', 's', 'c1', '{"prompt":"find my tasks"}'::jsonb, now())
-  `);
+  const { db } = await setup();
+  await seedEvents([
+    event("otlp_model_call", "c1", 0, {
+      ingestSource: "otlp",
+      payload: { prompt: "find my tasks" },
+    }),
+  ]);
   assert.deepEqual(await listProjectsWithUnfoldedEvents(db, { commitLagMs: 0 }), [
     { id: PROJECT_ID },
   ]);
@@ -152,12 +176,13 @@ test("a model call without a prompt is not unfolded: the reader skips it, so the
   // on a model call, so this is the common newest row. Counted, it would stay
   // past the cursor forever and the cron would queue an empty fold every minute.
   const { client, db } = await setup();
-  await client.query(`
-    insert into trace_events (id, project_id, type, ingest_source, session_id, client_event_id, payload, received_at)
-    values
-      (gen_random_uuid(), '${PROJECT_ID}', 'otlp_model_call', 'otlp', 's', 'c1', '{"prompt":"find my tasks"}'::jsonb, now() - interval '1 hour'),
-      (gen_random_uuid(), '${PROJECT_ID}', 'otlp_model_call', 'otlp', 's', 'c2', '{}'::jsonb, now())
-  `);
+  await seedEvents([
+    event("otlp_model_call", "c1", 3_600_000, {
+      ingestSource: "otlp",
+      payload: { prompt: "find my tasks" },
+    }),
+    event("otlp_model_call", "c2", 0, { ingestSource: "otlp" }),
+  ]);
   await client.query(
     `update projects set intent_graph_folded_through = now() - interval '30 minutes' where id = '${PROJECT_ID}'`,
   );
@@ -168,10 +193,7 @@ test("the safety net skips a project the fold has never met: no cursor and no fo
   // A project outside the build flag never gets either, so it cannot fill the
   // page or cost the drain an org lookup; its first fold is the ingest kick's.
   const { client, db } = await setup();
-  await client.query(`
-    insert into trace_events (id, project_id, type, session_id, client_event_id, payload, received_at)
-    values (gen_random_uuid(), '${PROJECT_ID}', 'search', 's', 'c1', '{}'::jsonb, now())
-  `);
+  await seedEvents([event("search", "c1", 0)]);
   await client.query(
     `update projects set intent_graph_folded_through = null where id = '${PROJECT_ID}'`,
   );
@@ -190,12 +212,7 @@ test("the safety net skips a project the fold has never met: no cursor and no fo
 
 test("the safety net ignores events at or before the cursor and non-learning types", async () => {
   const { client, db } = await setup();
-  await client.query(`
-    insert into trace_events (id, project_id, type, session_id, client_event_id, payload, received_at)
-    values
-      (gen_random_uuid(), '${PROJECT_ID}', 'search', 's', 'c1', '{}'::jsonb, now() - interval '1 hour'),
-      (gen_random_uuid(), '${PROJECT_ID}', 'invoke_end', 's', 'c2', '{}'::jsonb, now())
-  `);
+  await seedEvents([event("search", "c1", 3_600_000), event("invoke_end", "c2", 0)]);
   await client.query(
     `update projects set intent_graph_folded_through = now() - interval '30 minutes' where id = '${PROJECT_ID}'`,
   );
@@ -204,11 +221,8 @@ test("the safety net ignores events at or before the cursor and non-learning typ
 });
 
 test("a row younger than the commit lag is not unfolded yet: the reader will not read it until an open ingest transaction could have committed behind it", async () => {
-  const { client, db } = await setup();
-  await client.query(`
-    insert into trace_events (id, project_id, type, session_id, client_event_id, payload, received_at)
-    values (gen_random_uuid(), '${PROJECT_ID}', 'search', 's', 'c1', '{}'::jsonb, now() - interval '10 seconds')
-  `);
+  const { db } = await setup();
+  await seedEvents([event("search", "c1", 10_000)]);
   assert.deepEqual(await listProjectsWithUnfoldedEvents(db), [], "inside the 30-second lag");
   assert.deepEqual(await listProjectsWithUnfoldedEvents(db, { commitLagMs: 5_000 }), [
     { id: PROJECT_ID },

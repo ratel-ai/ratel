@@ -3,16 +3,13 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { getSessionContext } from "@/lib/platform/session";
 import { tracesSessionsResponse } from "@/lib/synthesis/traces-sessions/route";
-import { loadTabSummary } from "@/lib/synthesis/traces-sessions/summary";
-import {
-  parseTracesTab,
-  parseTracesWindow,
-  TRACES_WINDOW_PARAM,
-} from "@/lib/synthesis/traces-sessions/timeframe";
+import { loadTabSummary, summaryTimeframeOf } from "@/lib/synthesis/traces-sessions/summary";
+import { parseTracesTab } from "@/lib/synthesis/traces-sessions/timeframe";
 
 /**
  * GET /api/projects/:projectId/traces/summary?tab=sessions|spans|logs&window=24h|7d|30d:
- * the summary inside one Traces tab (RC-312, RC-331), in that tab's unit.
+ * the summary inside one Traces tab (RC-312, RC-331), in that tab's unit. With
+ * `&scope=list&range=…&from=…&to=…` it reads the tab list's own range (RTL-25).
  * A slow aggregate answers
  * `status: "unavailable"`, not an error. A read; no product event.
  */
@@ -24,9 +21,9 @@ async function handleGet(
 ): Promise<Response> {
   const { projectId } = await context.params;
   const query = new URL(request.url).searchParams;
-  const window = parseTracesWindow(query.getAll(TRACES_WINDOW_PARAM));
+  const timeframe = summaryTimeframeOf(query, new Date());
   const tab = parseTracesTab(query.getAll("tab"));
-  return tracesSessionsResponse(projectId, (id) => loadTabSummary(id, tab, window), {
+  return tracesSessionsResponse(projectId, (id) => loadTabSummary(id, tab, timeframe), {
     dbConfigured: isDbConfigured,
     getSession: async () => {
       const session = await getSessionContext();

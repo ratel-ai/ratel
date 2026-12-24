@@ -6,9 +6,9 @@ Every UI change in the platform, in both editions, follows this document and is 
 ## Character
 
 - **Sentence case everywhere**, buttons and titles included.
-- **Coral is the accent** and the brand. Blue is for charts and info.
+- **Coral is the accent** and the brand. Green marks keyboard focus.
 - **Dark first.** Dark is the default. Light is a second set of values for the same semantic
-  tokens, built from the brand palette (see Color, Light).
+  tokens, built from the brand palette (see Color).
 - **Pixel and dot-matrix are the signature** (see Brand).
 
 ## Principles
@@ -18,7 +18,7 @@ Every UI change in the platform, in both editions, follows this document and is 
 3. **Plain language over engine names.** No engine names, metrics, snake_case types or formulas
    on default views; they go behind "Details" (see Glossary).
 4. **Show, don't explain.** At most one sentence under a title.
-5. **Color is meaning.** The UI is gray; coral marks the primary action, selection and focus.
+5. **Color is meaning.** Primary actions use cream or evergreen. Coral marks selection.
 6. **No page ships with only its happy path.** The first visit, the busy day and the failure
    are designed too.
 7. **Everything is a URL.** A copied link reopens the same view, panel and window.
@@ -28,36 +28,26 @@ Every UI change in the platform, in both editions, follows this document and is 
 
 ## Information architecture
 
-At most 14 project items in the rail's list (the edition's own come
-on top), under stage headings; the list scrolls when they do not fit. With `evals` on, three more
-come before Catalog: Evals, Datasets and Sandboxes, so at most 17. MCP is not in the list: it sits in
-the rail's footer and does not count. Nothing "Soon"; one home per concept and per
-editable field; items the edition lacks are not rendered; moved pages redirect.
+The project menu starts with Overview, Improvements and Agent Health. The next two sections are Investigate and Set up.
+The menu shows only the pages that the edition and its feature switches permit. MCP stays in the footer.
+The project agent, settings and edition controls stay available.
 
-| Item | Answers | Contains |
+| Section | Item | Pages |
 |---|---|---|
-| Overview | How is this project doing? | Widgets: Metrics, Agents and MCP servers, Health score, Needs attention. View mode to read, Edit to arrange |
-| Agent health | What does my agent get wrong? | The Health score, Failing turns, Detours and corrections, Wasted calls and time, Tidying |
-| Self-corrections | Where does my agent go back on itself? | How often, where, what it said, what to change |
-| Traces | What happened in a run? | Runs, Spans, Logs |
-| Catalog | What can my agent use? | Tools, Skills, Test |
-| Intents | What do people want, and what next? | All intents, Flows, Map |
-| Improvements | What should I change? | Fixes, Quality, Adaptive ranking |
-| MCP (rail footer) | How do I connect an agent to Ratel? | The organization's MCP connection guide, the key choice on this project |
-| Evals (`evals`) | How are my evals doing? | A chart of the score of each eval over its runs, then the evals; one eval has its runs |
-| Datasets (`evals`) | What inputs do my evals run? | The datasets; one dataset has its rows, or its query |
-| Sandboxes (`evals`) | What agents can an eval run? | The pushed sandboxes; one sandbox has its Playground |
-| Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone, as a `SideNav` of the sections and one panel |
+| Project | Overview | Project summary |
+| Project | Improvements | Need you, Shipped |
+| Project | Agent Health | Current issues |
+| Investigate | Traces | Trace list |
+| Investigate | Systems | All Systems, Agents, Workflows, MCP Servers |
+| Investigate | Intents | All intents, Flows, Map |
+| Investigate | Insights | Tasks, Self-corrections, Hallucinations, Sentiment |
+| Investigate | Dashboards | List, Explore |
+| Set up | Evals | Suites, Sandboxes, Datasets |
+| Set up | Monitoring | Scorers, Alerts |
+| Set up | Context | Prompts, Tools & Skills, Models |
 
-Monitor has these items, in this order: Overview, Dashboards, Explore, Agent health, Traces,
-Alerts. `/dashboards` is its own item, not Overview's. Scorers has no item and no list
-page: a scorer is picked, created and edited in place, with the scorer picker and its Panel, where it is used.
-
-| Item | Answers | Contains |
-|---|---|---|
-| Dashboards | What do I check every day? | The project's dashboards |
-| Explore | What does this number say? | One query and its chart |
-| Alerts | Tell me when it is not | Rules, their state and history |
+Tools & Skills has three tabs. They show Tools, Skills and Adaptive Ranking.
+Scorers shows each scorer's use in dashboard widgets, alerts and tasks. It opens the same creation panel as the scorer picker.
 
 ## Layout
 
@@ -76,87 +66,49 @@ defined on `:root` so portalled overlays resolve them too.
 
 ### Color
 
-Geist step semantics: 100 to 300 backgrounds, 400 to 600 borders, 700 and 800 solid fills, 900
-and 1000 text. Grays carry a faint forest tint.
-
-| Step | Value | Token | Use |
-|---|---|---|---|
-| background-200 | `#060908` | `bg-rail` | Sidebar |
-| background-100 | `#0b0e0d` | `bg-app` | Page, inputs |
-| gray-100 | `#121614` | `bg-raised` | Section surfaces, table frames |
-| gray-100 + border | `#121614` | `bg-overlay` | Popover, menu, dialog, panel |
-| gray-200 | `#181c1a` | `bg-hover` | Row and item hover |
-| gray-300 | `#1e2321` | `bg-selected` | Selected row, active item |
-| gray-400 | `#272b29` | `border-line` | Default hairline |
-| gray-500 | `#343937` | `border-line-strong` | Inputs, hover borders |
-| gray-600 | `#4c514f` | `border-line-active` | Pressed, dragged |
-| gray-700 | `#797d7b` | `text-fg-faint` | Placeholder, disabled (4.65:1, never body copy) |
-| gray-800 | `#898d8b` | `text-fg-subtle` | Meta, axis labels, timestamps (5.8:1) |
-| gray-900 | `#a9acaa` | `text-fg-muted` | Secondary text (8.5:1) |
-| gray-1000 | `#eef1ef` | `text-fg` | Primary text (17:1) |
-
-| Token | Value | Use | Contrast |
-|---|---|---|---|
-| `bg-accent` | `#c4431f` | Primary button fill | white text 5.0:1 |
-| `bg-accent-hover` | `#b83c1a` | Primary button hover | white text 5.7:1 |
-| `bg-switch-thumb-on` | `#eef1ef` (`--ds-fg`) | Thumb of a checked switch | |
-| `bg-accent-mark`, `text-accent-glyph`, `ring-focus` | `#ed5126` | Focus ring, selection mark, accent icon or dot | 5.4:1 on app |
-| `text-accent-mark` | `#ed5126` (`--ds-accent-text`) | Orange text: a link, a required asterisk | 5.4:1 on app |
-| `bg-accent-subtle` | coral at 12% | Selected item tint | |
-| `text-success`, `bg-success-subtle` | `#5ac576`, 12% | Healthy, passed, applied | 9.0:1 |
-| `text-warning`, `bg-warning-subtle` | `#edb345`, 12% | Worth a look, degraded | 10.3:1 |
-| `text-danger`, `bg-danger-subtle` | `#f75b6b`, 12% | Failed, error, destructive | 6.2:1 |
-| `bg-danger` | `#d73246` | Destructive button fill | white text 4.7:1 |
-| `text-info`, `bg-info-subtle` | `#5eaceb`, 12% | Neutral notices | 7.9:1 |
-| `bg-scrim` | black at 60% | Behind dialogs | |
-| `text-brand-cream` | `#eee3ce` | The badger mark only | |
-
-- Coral is never a status color or a chart series; danger is a rose red, away from coral.
-- Status is never color alone: a dot or icon plus a word.
-- Numbers stay `text-fg`; a colored mark beside them carries the meaning.
-- Semantic names only: no raw hex, no palette utilities (`white`, `black`, `amber-*`).
-
-#### Light
-
 `[data-theme="light"]` in `styles.css` gives every token a light value. The root layout sets the
 attribute from the reader's choice (System, Light or Dark in the account menu); without the
 attribute the page is dark. Components do not change: they use the same token names.
 
-The light surfaces are neutral and near white: a page `#fafaf9`, white cards, and a light gray rail
-`#f2f1ef`. Dust Gray `#d2cfcf` is the base of the lines. The brand palette gives the rest:
-Evergreen `#023a2e` is the text. Ratel Orange `#f6572c` is the mark and the accent tint. Orange
-text uses its darker step `#ab2800`, so it is readable. Contrast is on the page / raised / rail.
-
-| Token | Light value | Contrast |
+| Utility | Dark | Light |
 |---|---|---|
-| `bg-rail`, `bg-app`, `bg-raised` | `#f2f1ef`, `#fafaf9`, `#ffffff` | |
-| `bg-hover`, `bg-selected` | `#eae9e6`, `#e3e2df` | |
-| `border-line`, `-strong`, `-active` | `#e0dedc`, `#d0cdcc`, `#b3b0ae` | line 1.3:1 on the page and cards, so a white card has an edge |
-| `text-fg` | `#023a2e` | 12.2 / 12.8 / 11.3 |
-| `text-fg-muted` | `#1e4838` | 9.9 / 10.3 / 9.1 |
-| `text-fg-subtle` | `#405f49` | 6.8 / 7.1 / 6.3 |
-| `text-fg-faint` | `#586b52` | 5.5 / 5.8 / 5.1, 4.7 on hover |
-| `bg-accent`, `bg-accent-hover` | `#d93a01`, `#cd2c00` | white text 4.6:1, 5.3:1 |
-| `bg-switch-thumb-on` | `#ffffff` | the checked switch thumb on the accent |
-| `bg-accent-mark`, `text-accent-glyph` | `#f6572c` | 3.2 / 3.3 / 2.9, 2.7 / 2.6 on hover / selected (marks only) |
-| `text-accent-mark`, `text-accent` | `#ab2800` (`--ds-accent-text`) | 6.6 / 6.9 / 6.1, 5.7 / 5.3 on hover / selected; 4.5 or more on its subtle chip |
-| `ring-focus` | `#db3c05` | 4.3 / 4.5 / 4.0 |
-| `text-success`, `-warning`, `-danger`, `-info` | `#00671e`, `#7a4900`, `#aa1134`, `#005990` | 6.8:1 or more on the page; 4.5 or more on its subtle chip on a selected row |
-| `bg-danger` | `#d63045` | white text 4.8:1 |
-| `text-brand-cream` | `#023a2e` | the badger mark in Evergreen |
+| `bg-rail` | `#080a09` | `#eff0ef` |
+| `bg-app` | `#0b0e0d` | `#f6f7f6` |
+| `bg-raised` | `#181c1a` | `#ffffff` |
+| `bg-overlay` | `#1e2321` | `#ffffff` |
+| `bg-field` | `oklch(0.185 0.006 168)` | `#ffffff` |
+| `bg-band` | `#202523` | `#f3f4f3` |
+| `bg-hover` | `#232927` | `#eeefee` |
+| `bg-selected` | `#2b322e` | `#e2e4e2` |
+| `bg-segment` | `#3a423d` | `#ffffff` |
+| `text-fg` | `#f0f1ee` | `#151716` |
+| `text-fg-muted` | `#b7bbb7` | `#434744` |
+| `text-fg-subtle` | `#aaafab` | `#585c59` |
+| `text-fg-faint` | `#a8adaa` | `#606460` |
+| `bg-accent` | `#eee3ce` | `#023a2e` |
+| `bg-accent-hover` | `#f8f0e0` | `#0b4a3b` |
+| `text-accent-fg` | `#10201a` | `#fbf8f1` |
+| `bg-accent-mark` | `#ed5126` | `#ed5126` |
+| `text-on-accent-mark` | `#101311` | `#101311` |
+| `text-accent-mark` | `#ff916f` | `#b0360d` |
+| `ring-focus` | `#5dbf82` | `#12805f` |
+| `text-success` | `#5dbf82` | `#17683a` |
+| `text-warning` | `#e0ae4f` | `#7c4f00` |
+| `text-danger` | `#ff8b99` | `#b01c3c` |
+| `text-info` | `#8fbcbc` | `#285f60` |
+| `bg-danger-fill` | `#b3263c` | `#b3263c` |
+| `text-on-danger` | `#ffffff` | `#ffffff` |
+| `text-look` | `#eba485` | `#9a4729` |
+| `--ds-look-icon` | `#f0b096` | `#9a4729` |
+| `--ds-look-top` | `#4a2e24` | `#f8e3da` |
+| `--ds-look-left` | `#39241c` | `#edcdbf` |
+| `--ds-look-right` | `#2b1b15` | `#dfb5a3` |
 
-- Ratel Orange carries white text at 3.3:1 only, so the filled accent is a darker step of it.
-- Focus is a step darker than Ratel Orange, so the ring reaches 3:1 on every surface.
-- Orange text is `text-accent-mark`: it reads `--ds-accent-text` (Tailwind's `--text-color-*`
-  namespace), so in light the letters are darker than the marks. An icon or a dot drawn in
-  `currentColor` uses `text-accent-glyph`, the mark's own orange.
-- `text-accent` (a link in the fill's tone) reads `--ds-accent-link`: the fill in dark, the orange
-  text tone in light, where the fill is under 4.5:1 on the page.
-- Chart and context-source colors have their own light steps, checked with the dataviz validator
-  against `#f5f5f3`, a step darker than the page (see Data visualization).
-- Shadows and the scrim are neutral black at lower strength (`--ds-shadow-overlay`,
-  `--ds-shadow-dialog`; `--ds-scrim` is `rgb(0 0 0 / 0.24)`). A one-off shadow mixes
-  `--ds-shadow-ink` toward transparent instead of a raw black, so it follows the theme. A label halo (the intent map) uses `--ds-halo`: black in dark, the page in light.
+The `look` tokens are clay: a system that needs a look on the Overview map (see Declared exceptions).
+Its block has a top, a left and a right face. No other screen uses clay.
+Use `text-accent` or `text-accent-mark` for letters. Use `text-accent-glyph` for coral icons.
+Use `bg-on` for checked controls. Use `bg-mark-track`, `bg-mark-faint` and `bg-mark` for chart marks.
+Use `border-line`, `border-line-strong` and `border-line-active` for borders. Their opacity varies by theme.
 
 ### Typography
 
@@ -164,8 +116,8 @@ Geist Sans; Geist Mono for ids, code and keys; Geist Pixel Square for brand mome
 
 | Role | Tailwind | Size / line | Weight |
 |---|---|---|---|
-| Page title | `text-xl font-semibold tracking-tight` | 20 / 28 | 600 |
-| Stat value | `text-2xl font-semibold tabular-nums` | 24 / 32 | 600 |
+| Page title | `text-base font-semibold tracking-tight` | 16 / 24 | 600 |
+| Stat value | `numeral` | 28 / 32 | 400 |
 | Section heading | `text-sm font-semibold` | 14 / 20 | 600 |
 | Copy | `text-sm` | 14 / 20 | 400 |
 | UI (rows, nav, controls) | `text-ui` | 13 / 18 | 400, 500 active |
@@ -183,10 +135,10 @@ Declared exception: screens in the Micro style (see Declared exceptions) are out
 |---|---|---|---|
 | Control | 6 px (`rounded-md`) | none | Button, input, badge, nav item, row |
 | Surface | 8 px (`rounded-lg`) | 1 px `border-line` | Section, table frame, code block |
-| Floating | 12 px (`rounded-xl`) | `border-line` + `shadow-overlay` | Popover, menu, dialog, panel |
-| Fullscreen | 16 px (`rounded-2xl`) | `shadow-dialog` | Command menu, large dialog |
+| Floating | 10 px (`rounded-xl`) | `shadow-overlay` | Popover, menu, dialog, panel |
+| Fullscreen | 12 px (`rounded-2xl`) | `shadow-dialog` | Command menu, large dialog |
 
-Shadows only on floating surfaces, never colored.
+Light cards and controls use subtle shadows. Dark cards use borders.
 z-index scale: `z-sticky` 10, `z-rail` 20, `z-panel` 50, `z-dialog` 60, `z-popover` 65,
 `z-toast` 70, `z-tour` 80 (anchored overlays sit above the panels and dialogs they open from). A
 Panel that opens from inside a Dialog takes `layer="dialog"`, so it shows above the Dialog.
@@ -203,7 +155,8 @@ tooltip.
 |---|---|
 | 120 ms | Hover color, press |
 | 160 ms | Popover, menu, tooltip |
-| 200 ms | Panel, dialog, sidebar collapse |
+| 180 ms | Dialog entrance |
+| 200 ms | Panel, sidebar collapse |
 
 Enter with `ease-enter`, exit faster with `ease-exit`.
 
@@ -219,7 +172,7 @@ Enter with `ease-enter`, exit faster with `ease-exit`.
 | Status | A dot plus its word | `StatusDot` |
 | Identity | The badger mark in the shell | `BadgerMark` |
 
-Dots rest in `line` and `fg-faint`; coral lights only what is current. Never behind text,
+Dots rest in `mark-track` and `mark-faint`; coral lights only what is current. Never behind text,
 tables or forms; aligned to the 4 px grid.
 
 ## Components
@@ -391,7 +344,6 @@ with their icon, and every page links to its neighbours.
 | Signal, problem | "Issue" |
 | Retry, switch, give-up, repeated ask, apology | "Self-correction" ("Retried", "Gave up", ...) |
 | Backtest, retrieval replay | "Replay" |
-| Playground | "Test a search" |
 
 ## Data visualization
 
@@ -399,13 +351,11 @@ A headline is a stat, a trend is a line or bars, a share is a `ShareBar`. No pie
 
 | Slot | `chart-1` | `chart-2` | `chart-3` | `chart-4` | `chart-5` | `chart-6` |
 |---|---|---|---|---|---|---|
-| Hue | blue | aqua | violet | yellow | magenta | green |
-| Value | `#3987e5` | `#199e70` | `#9085e9` | `#c98500` | `#d55181` | `#008300` |
-| Light | `#3684e2` | `#019668` | `#8377da` | `#b87500` | `#d55181` | `#008300` |
+| Hue | pine | coral | cyan | plum | ochre | gray |
+| Dark | `#35ad86` | `#ec7448` | `#14a0b8` | `#a5588a` | `#c28a26` | `#b4b8b4` |
+| Light | `#12805f` | `#c0502a` | `#1797ab` | `#7f4a86` | `#b97a10` | `#4d524f` |
 
-In light, each slot is the same hue darkened to 3.5:1 or more on the page `#fafaf9` (validated on `#f5f5f3`). The context sources (skills,
-tools, history, memory, user input) are `#ea4e23`, `#934f00`, `#886de9`, `#197cb3`, `#239452`.
-Both sets pass every check of the dataviz validator on that surface.
+The three busiest tasks keep slots 1, 5 and 4. All other tasks use neutral marks.
 
 - Slots in order, never cycled; a seventh series is "Other"; color follows the entity.
 - Tool families (tool journey, step flow) have their own eight slots, `--ds-family-1` to
@@ -414,9 +364,9 @@ Both sets pass every check of the dataviz validator on that surface.
   `violet` and `steel` (experiment arms, event kinds, health tiles). They are not status colors.
   In light, each clears 3:1 on the page, raised and rail surfaces.
 - A few one-off tokens keep the older screens' exact dark colors: `on-cream` (`#111113`, text on
-  a cream chip), `on-accent-mark` (`#fafafa`, text on a coral fill), `glow-rose` and
+  a cream chip), `on-accent-mark` (`#101311`, text on a coral fill), `glow-rose` and
   `glow-indigo` (calibration arm glows) and `support-banner`, `support-banner-fg` (the admin
-  support card). In light they follow `app`, `accent-fg`, `danger`, `violet` and `warning`.
+  support card). In light they follow `app`, `#101311`, `danger`, `violet` and `warning`.
 - Sequential in blue, diverging blue to magenta; status colors are never series.
 - 2 px lines, 4 px rounded bar ends, one y-axis.
 
@@ -482,6 +432,19 @@ Variants for Micro screens, not for ordinary pages:
 | `Tooltip` | `className` |
 
 `src/ratel.css` holds its palette mapping and global classes.
+
+**The Overview map** (`web/src/components/console/topology/iso/`) is a picture of the systems of a
+project, and it has its own rules:
+
+| Rule set aside | What the map does |
+|---|---|
+| Status colors | Clay marks a system that needs a look. `danger` is rose, and coral never marks an error |
+| Movement only answers the user | One entrance of 1.75 s, and at most 40 small points that move slowly along the lines |
+| 200 ms at most | The turn between the side view and 2D takes 800 ms: one movement of the same objects |
+| Flat surfaces | Plates and blocks have side faces and shadows, on a floor with a grid of points in perspective |
+
+With reduced motion, nothing moves. The points stop when the map is not visible. The colors of the
+plates, the blocks and the lines are mixes of the neutral tokens (`iso-map.css`).
 
 ## Where things live
 

@@ -1,6 +1,8 @@
 import { currentVersion as currentCase } from "@/lib/views/evals/domain/case";
 import { type CompareRefusal, type Comparison, compare } from "@/lib/views/evals/domain/compare";
 import { currentVersion, datasetOf, type EvalScorer } from "@/lib/views/evals/domain/eval";
+import type { Counts } from "@/lib/views/evals/domain/experiment";
+import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import { startEachEvalRun } from "@/lib/views/evals/eval-runs";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
 import type { EvalTarget } from "../selection/select";
@@ -13,6 +15,11 @@ import type { CheckRun, EvalRuns } from "./check";
 
 /** How far back a finished run on the before version is looked for. */
 const REUSE_WINDOW = 200;
+/**
+ * A finished run is reused as the before run only when at most this share of its trials is
+ * invalid: invalid trials (a refused or broken sandbox run) say nothing about the agent.
+ */
+export const MAX_REUSED_INVALID_SHARE = 0.2;
 
 /** Each eval with the tools its rows and scorers name, and its rows. */
 export async function evalTargets(
@@ -21,6 +28,8 @@ export async function evalTargets(
 ): Promise<EvalTarget[]> {
   const targets: EvalTarget[] = [];
   for (const definition of await deps.evals.list(projectId)) {
+    // A check compares two versions of an agent: an eval of an MCP server runs no agent of the code.
+    if (isMcpTarget(currentVersion(definition).target)) continue;
     const rows = (await deps.datasets.rows(projectId, datasetOf(definition))).map((row) => ({
       id: row.id,
       tools: [...new Set((currentCase(row)?.toolFixtures ?? []).map((one) => one.tool))],
@@ -44,11 +53,21 @@ export function evalRuns(
 ): EvalRuns {
   return {
     async finished(projectId, evalId, versionId) {
-      const found = (await deps.experiments.list(projectId, REUSE_WINDOW)).find(
+      const definition = (await deps.evals.list(projectId)).find((one) => one.id === evalId);
+      if (!definition) return null;
+      const evalVersionId = currentVersion(definition).id;
+      const candidates = (await deps.experiments.list(projectId, REUSE_WINDOW)).filter(
         (one) =>
-          one.evalId === evalId && one.sandboxVersionId === versionId && one.state === "completed",
+          one.evalId === evalId &&
+          one.sandboxVersionId === versionId &&
+          one.state === "completed" &&
+          one.evalVersions.some((frozen) => frozen.versionId === evalVersionId),
       );
-      return found?.id ?? null;
+      if (candidates.length === 0) return null;
+      const counts = await deps.experiments.counts(candidates.map(({ id }) => id));
+      // The newest first, as the list gives them.
+      const valid = candidates.find((one) => reusable(counts.get(one.id)));
+      return valid?.id ?? null;
     },
     async start(projectId, evalIds, versionId, name) {
       const organizationId = await context.organizationOf(projectId);
@@ -125,6 +144,13 @@ export function compareRun(deps: Pick<ExperimentDeps, "experiments">) {
       { experiment: after, trials: afterTrials },
     );
   };
+}
+
+/** A run with scored trials and few invalid ones. */
+function reusable(counts: Counts | undefined): boolean {
+  if (!counts) return false;
+  const total = counts.pass + counts.fail + counts.invalid;
+  return total > 0 && counts.open === 0 && counts.invalid / total <= MAX_REUSED_INVALID_SHARE;
 }
 
 /** The tools a scorer names: an expected tool, or a check on the tools called. */

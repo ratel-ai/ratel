@@ -110,7 +110,13 @@ export type RunDeps = {
    */
   onFinish?: (
     thread: AgentThread,
-    outcome: { status: "idle" | "failed" | "stopped"; answer: string | null; error?: string },
+    outcome: {
+      status: "idle" | "failed" | "stopped";
+      answer: string | null;
+      error?: string;
+      /** The triage ended the run, with no strong model call: the answer is its reason. */
+      triaged?: boolean;
+    },
   ) => Promise<void>;
 };
 
@@ -287,7 +293,7 @@ class Run {
     });
     this.answer = text;
     if (await this.deps.store.finishRun(this.thread.id, this.runJobId, { status: "idle" })) {
-      await this.finished({ status: "idle" });
+      await this.finished({ status: "idle", triaged: true });
       return this.summary("idle");
     }
     return null;
@@ -313,7 +319,11 @@ class Run {
   }
 
   /** Tell `onFinish` how the run ended. It never fails the run. */
-  private async finished(outcome: { status: "idle" | "failed" | "stopped"; error?: string }) {
+  private async finished(outcome: {
+    status: "idle" | "failed" | "stopped";
+    error?: string;
+    triaged?: boolean;
+  }) {
     try {
       await this.deps.onFinish?.(this.thread, {
         ...outcome,
@@ -434,7 +444,7 @@ class Run {
         name: SEARCH_CAPABILITIES_ID,
         args: typeof input.query === "string" ? { query: input.query } : {},
         status: call.error ? "error" : "ok",
-        summary: searchSummary(call.output),
+        summary: call.error ? errorMessage(call.output) : searchSummary(call.output),
       };
     }
     const risk = this.toolset?.riskOf(call.toolName);
@@ -579,7 +589,9 @@ function invokeOutcome(
   call: StepResult["toolCalls"][number],
 ): Pick<ToolCallPart, "status" | "summary"> {
   const output = call.output;
-  if (call.error || !isRecord(output)) return { status: "error", summary: "The tool failed." };
+  if (call.error || !isRecord(output)) {
+    return { status: "error", summary: errorMessage(output) ?? "The tool failed." };
+  }
   if (output.error === "needs_proposal") {
     return { status: "refused", summary: "Needs a proposal: it changes state." };
   }
@@ -597,6 +609,11 @@ function invokeOutcome(
     return { status: "error", summary: typeof output.error === "string" ? output.error : "error" };
   }
   return { status: "ok", ...(output.truncated === true ? { summary: "truncated" } : {}) };
+}
+
+/** The reason in a failed call's output, when it gives one (a call that did not run). */
+function errorMessage(output: unknown): string | undefined {
+  return isRecord(output) && typeof output.message === "string" ? output.message : undefined;
 }
 
 function searchSummary(output: unknown): string | undefined {

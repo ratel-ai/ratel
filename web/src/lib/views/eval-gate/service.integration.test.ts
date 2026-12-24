@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
 import { jobs } from "@/lib/jobs/schema";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -60,6 +61,27 @@ type Db = ReturnType<typeof getDb>;
  * `get_purchase`'s searchable description, which shares no word with those
  * asks today, so they find it.
  */
+/** A run's trace event, as the test process's ClickHouse holds it. */
+const event = (
+  id: string,
+  type: string,
+  n: number,
+  when: string,
+  clientEventId: string,
+  query: string | null = null,
+) => ({
+  id,
+  projectId: PROJECT,
+  type,
+  sessionId: `s-${n}`,
+  occurredAt: new Date(when),
+  receivedAt: new Date(when),
+  clientEventId,
+  traceId: `trace-${n}`,
+  query,
+  payload: {},
+});
+
 async function setup(): Promise<{ client: PGlite; db: Db }> {
   const client = await createMigratedPGlite();
   await client.exec(`
@@ -111,21 +133,10 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
        values ($1, $2, $3, $4, 'declared', 'runtime', 'closed', $5, $5, $5, 1, 1)`,
       [turnId(run.n), PROJECT, `s-${run.n}`, `declared:${run.n}`, at(100 - run.n)],
     );
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, query, payload)
-       values ($1, $2, 'search', $3, $4, $4, $5, $6, $7, '{}'::jsonb), ($8, $2, 'invoke_end', $3, $4, $4, $9, $6, null, '{}'::jsonb)`,
-      [
-        eventId(run.n, 1),
-        PROJECT,
-        `s-${run.n}`,
-        at(100 - run.n),
-        `c-${run.n}-1`,
-        `trace-${run.n}`,
-        run.query,
-        eventId(run.n, 2),
-        `c-${run.n}-2`,
-      ],
-    );
+    await seedTraceEvents([
+      event(eventId(run.n, 1), "search", run.n, at(100 - run.n), `c-${run.n}-1`, run.query),
+      event(eventId(run.n, 2), "invoke_end", run.n, at(100 - run.n), `c-${run.n}-2`),
+    ]);
     await client.query(
       `insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, search_ordinal, search_type, hit_ids, hit_count)
        values ($1, $2, 1, 'search', 'search', $3, $4, $4, 1, 'search', $5, $6)`,
@@ -591,24 +602,11 @@ test("a run's skill lookup is read as one, so the right-tool check reads the too
        values ($1, $2, $3, $4, 'declared', 'runtime', 'closed', $5, $5, $5, 2, 1)`,
       [turnId(n), PROJECT, `s-${n}`, `declared:${n}`, at(1)],
     );
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, query, payload)
-       values ($1, $2, 'skill_search', $3, $4, $4, $5, $6, 'order helper', '{}'::jsonb),
-              ($7, $2, 'search', $3, $4, $4, $8, $6, 'where is my order', '{}'::jsonb),
-              ($9, $2, 'invoke_end', $3, $4, $4, $10, $6, null, '{}'::jsonb)`,
-      [
-        eventId(n, 1),
-        PROJECT,
-        `s-${n}`,
-        at(1),
-        `c-${n}-1`,
-        `trace-${n}`,
-        eventId(n, 2),
-        `c-${n}-2`,
-        eventId(n, 3),
-        `c-${n}-3`,
-      ],
-    );
+    await seedTraceEvents([
+      event(eventId(n, 1), "skill_search", n, at(1), `c-${n}-1`, "order helper"),
+      event(eventId(n, 2), "search", n, at(1), `c-${n}-2`, "where is my order"),
+      event(eventId(n, 3), "invoke_end", n, at(1), `c-${n}-3`),
+    ]);
     await client.query(
       `insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, search_ordinal, search_type, hit_ids, hit_count)
        values ($1, $2, 1, 'search', 'skill_search', $3, $4, $4, 1, 'skill_search', '{order-helper}', 1),

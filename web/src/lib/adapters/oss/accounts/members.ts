@@ -1,5 +1,6 @@
 import { and, count, eq, gt, sql } from "drizzle-orm";
 import type { OrgRole } from "@/lib/contracts/session";
+import { DEMO_VISITOR_EXTERNAL_ID } from "./demo-state";
 import { newToken, tokenHash } from "./password";
 import { localAccounts, localInvites } from "./schema";
 import {
@@ -24,7 +25,7 @@ export type Invite = { id: string; role: OrgRole; createdAt: Date; expiresAt: Da
 
 export type MemberChange =
   | { ok: true }
-  | { ok: false; reason: "not_found" | "last_admin"; message: string };
+  | { ok: false; reason: "not_found" | "last_admin" | "invalid"; message: string };
 
 const LAST_ADMIN: MemberChange = {
   ok: false,
@@ -32,6 +33,11 @@ const LAST_ADMIN: MemberChange = {
   message: "The install needs an admin: make another person admin first.",
 };
 const NO_MEMBER: MemberChange = { ok: false, reason: "not_found", message: "No such member." };
+const DEMO_VISITOR: MemberChange = {
+  ok: false,
+  reason: "invalid",
+  message: "The demo visitor stays a member. Remove it to end its sessions.",
+};
 
 const asRole = (role: string): OrgRole => (role === "admin" ? "admin" : "member");
 
@@ -188,6 +194,7 @@ export async function setRole(
     await lockAdmins(tx);
     const account = await findAccount(tx, accountId);
     if (!account) return NO_MEMBER;
+    if (account.externalId === DEMO_VISITOR_EXTERNAL_ID && role === "admin") return DEMO_VISITOR;
     if (account.role === "admin" && role === "member" && (await adminCount(tx)) <= 1) {
       return LAST_ADMIN;
     }

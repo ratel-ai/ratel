@@ -64,9 +64,9 @@ const CLICK_PX = 4;
 const LABEL_MIN_PERCENT = 5;
 
 const SEGMENT_CLASS: Record<TrackSegment["kind"], string> = {
-  model_call: "bg-line-active",
+  model_call: "bg-mark",
   tool_call: "bg-fg-faint",
-  search: "bg-line-strong",
+  search: "bg-mark-faint",
   decision: "bg-info/50",
   ask: "bg-success",
   wait: "bg-[repeating-linear-gradient(-45deg,var(--color-line-strong)_0_2px,transparent_2px_6px)]",

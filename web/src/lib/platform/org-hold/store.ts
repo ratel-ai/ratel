@@ -1,4 +1,7 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import { eq, inArray, type SQL, sql } from "drizzle-orm";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { orgHolds } from "./schema";
@@ -93,20 +96,11 @@ export async function holdStatus(
   const counts = await db.execute<{
     running: number;
     queued: number;
-    pending: boolean;
     transactions: number;
   }>(sql`
     select
       (select count(*)::int from jobs j where j.project_id in ${ids} and j.status = 'running') as running,
       (select count(*)::int from jobs j where j.project_id in ${ids} and j.status = 'queued') as queued,
-      exists (
-        select 1 from otel_spans s
-        where s.project_id in ${ids}
-          and (s.received_at, s.id) > coalesce(
-            (select row(c.received_at, c.span_row_id) from trace_summary_cursor c limit 1),
-            row('-infinity'::timestamptz, '00000000-0000-0000-0000-000000000000'::uuid)
-          )
-      ) as pending,
       (
         select count(*)::int from pg_stat_activity a
         where a.datname = current_database() and a.pid <> pg_backend_pid()
@@ -114,6 +108,8 @@ export async function holdStatus(
       ) as transactions
   `);
   const found = counts.rows[0];
+  // The spans that wait for their summary: in ClickHouse, past the Postgres cursor.
+  const pending = await chPendingSpans(await telemetryReadClient(), db, projectIds);
   const settledAt = since ? new Date(since.getTime() + HOLD_SETTLE_MS) : null;
   const runningJobs = Number(found?.running ?? 0);
   const openTransactions = Number(found?.transactions ?? 0);
@@ -123,7 +119,7 @@ export async function holdStatus(
     projectIds,
     runningJobs,
     queuedJobs: Number(found?.queued ?? 0),
-    pendingSummarySpans: found?.pending === true,
+    pendingSummarySpans: pending,
     openTransactions,
     settledAt: settledAt?.toISOString() ?? null,
     // Telemetry goes on being stored here, so spans that wait for their summary do not count.
@@ -133,6 +129,28 @@ export async function holdStatus(
       runningJobs === 0 &&
       openTransactions === 0,
   };
+}
+
+/** Whether ClickHouse holds a span of the projects past the summary cursor of Postgres. */
+async function chPendingSpans(
+  client: ClickHouseClient,
+  db: HoldDb,
+  projectIds: string[],
+): Promise<boolean> {
+  if (projectIds.length === 0) return false;
+  const cursor = await db.execute<{ received_at: string; span_row_id: string }>(
+    sql`select to_char(c.received_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as received_at,
+      c.span_row_id::text as span_row_id from trace_summary_cursor c limit 1`,
+  );
+  const [at] = cursor.rows;
+  const past = at
+    ? ch` AND (received_at, id) > (toDateTime64(${at.received_at}, 6, 'UTC'), ${at.span_row_id})`
+    : ch``;
+  const rows = await chRows<{ found: number }>(
+    client,
+    ch`SELECT 1 AS found FROM spans FINAL WHERE project_id IN ${projectIds}${past} LIMIT 1`,
+  );
+  return rows.length > 0;
 }
 
 function scopeCondition(scope: HoldScope): SQL {

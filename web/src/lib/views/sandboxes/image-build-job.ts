@@ -8,6 +8,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { shellQuote } from "./container-run";
 import { secretNamesOf } from "./domain/config";
 import type { SmokeResult } from "./domain/contract";
+import { GATEWAY_BASE, GATEWAY_IMAGE, isServerName } from "./domain/server-image";
 import { snapshotName } from "./domain/snapshot-name";
 import { bundleKey, type SandboxVersion } from "./domain/version";
 import type { BuildOutcome, BuildStore } from "./ports/build-store";
@@ -17,8 +18,10 @@ import {
   ProviderAtCapacity,
   ProviderRateLimited,
   ProviderUnavailable,
+  refusalLogFields,
   type SandboxProvider,
   type StartVmRequest,
+  vmNotCreated,
 } from "./ports/sandbox-provider";
 import type { VmStore } from "./ports/vm-store";
 import { openSecretValues, type SecretValuesDeps } from "./secret-values";
@@ -39,7 +42,7 @@ export type ImageBuildDeps = SecretValuesDeps & {
   /** The id of this deployment: the name of each snapshot carries it (`domain/snapshot-name.ts`). */
   deploymentId: string;
   /** The count of the prepare and smoke VM starts, with the starts of the run VMs. */
-  vms: Pick<VmStore, "claimStart" | "markDeleted">;
+  vms: Pick<VmStore, "claimStart" | "markDeleted" | "markStartFailed">;
   limits: UsageLimitsPort;
   organizationIdOf: (projectId: string) => Promise<string | null>;
   /** The address at which a container reaches this deployment. */
@@ -205,7 +208,13 @@ async function build(
     return { status: "ready", imageRef, smoke: seen.smoke, log: log.text() };
   } catch (error) {
     const reason = reasonOf(error);
-    if (!reason) {
+    const refusal = refusalLogFields(error);
+    if (refusal) {
+      logger.warn(
+        { project_id: projectId, version_id: id, ...refusal },
+        "sandbox service refused the build",
+      );
+    } else if (!reason) {
       logger.error({ project_id: projectId, version_id: id, err: error }, "sandbox build broke");
     }
     return {
@@ -226,6 +235,11 @@ async function prepareAndCheck(current: Build, secrets: Record<string, string>):
   const snapshotRef = await prepare(current);
   try {
     if (current.abandoned()) throw new BuildFailed(tooLong(current.version));
+    if (isServerName(current.version.name)) {
+      // An MCP server has no `POST /ratel/run`. Its check is a run with its eval profile.
+      current.onSmoke({ ok: true, output: null, durationMs: 0, logs: "" });
+      return snapshotRef;
+    }
     const smoke = await smokeCheck(current, snapshotRef, secrets);
     current.onSmoke(smoke);
     if (!smoke.ok) throw new BuildFailed(smoke.error.message);
@@ -257,6 +271,10 @@ async function prepare(current: Build): Promise<string> {
       await buildFromSource(current, vm);
     } else {
       await loadPushedImage(current, vm);
+    }
+    if (isServerName(version.name)) {
+      const pull = `docker pull --quiet ${GATEWAY_BASE} && docker tag ${GATEWAY_BASE} ${GATEWAY_IMAGE}`;
+      await step(vm, "adding the gateway", pull, log);
     }
     log("> saving the image\n");
     const { snapshotRef } = await vm.saveSnapshot(snapshotName(deps.deploymentId, version.id));
@@ -382,8 +400,9 @@ async function smokeCheck(
  * Starts a VM of the build as a counted VM start of the project (`vm-starts.ts`). The start takes
  * a unit of the daily budget before the provider gets a call: a refusal fails the build with the
  * name of the limit. The usage records the start only when the VM started. `end` deletes the VM
- * and marks its row deleted; the row still counts in the budget of today. The row stays `starting`
- * with no reference until then, so no run claims the VM.
+ * and marks its row deleted; the row still counts in the budget of today. A start that the
+ * service refused before it made a VM gives its unit back. The row stays `starting` with no reference until then,
+ * so no run claims the VM.
  */
 async function startCountedVm(
   { version, provider, deps, deadlineMs }: Build,
@@ -418,7 +437,16 @@ async function startCountedVm(
       },
     });
   } catch (error) {
-    await markDeleted();
+    // A start that the service refused before it made a VM gives its unit of the budgets back.
+    if (!vmNotCreated(error)) await markDeleted();
+    else {
+      await deps.vms.markStartFailed(row.id, deps.now()).catch((failure: unknown) => {
+        logger.warn(
+          { version_id: version.id, vm_id: row.id, purpose, err: failure },
+          "vm not marked",
+        );
+      });
+    }
     throw error;
   }
   await recordVmStart(deps.limits, subject, row.id, purpose);

@@ -50,6 +50,23 @@ export {
 } from "./code-agents/service";
 export type { DetectionStatus } from "./code-agents/status";
 export {
+  type CodeMcpServerList,
+  type CodeMcpServerView,
+  listCodeMcpServers,
+  type McpServerLinkChoice,
+  type McpServerLinkResult,
+  mcpServerLinkChoiceSchema,
+  setMcpServerLink,
+} from "./code-mcp-servers/service";
+export {
+  type ConnectionDeps,
+  type ConnectResult,
+  connectOfferedInstallation,
+  disconnectInstallation,
+  type OfferedInstallation,
+  offeredInstallations,
+} from "./connection";
+export {
   type CommitChange,
   type CommitChangeFile,
   readCommitChange,
@@ -116,11 +133,16 @@ export {
   type RepositoryCounts,
   repositoryStatusCounts,
 } from "./status/counts";
+export { type DisconnectResult, projectOrganizationId } from "./store";
 export {
   commitChangeDeps,
+  existingInstallationLink,
   type GitHubAppSetupView,
   githubAppSetupView,
+  githubAuthorizeLink,
   installLink,
   manifestCallbackDeps,
+  repositoryConnectionDeps,
   repositoryLinkDeps,
+  setupCallbackDeps,
 } from "./wiring";

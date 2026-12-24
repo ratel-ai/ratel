@@ -671,7 +671,7 @@ export interface HealthPageModel {
    */
   lowConfidence?: LowConfidence;
   /**
-   * `healthFixedWindow` (RP-1800): what the issues, the band and the score stand on, the shown
+   * RP-1800: what the issues, the band and the score stand on, the shown
    * window, the turns read and when. Set only with the flag on; then `signalWindowDays` is the
    * shown window too.
    */
@@ -878,14 +878,6 @@ export function agentHealthRedirectTarget(
   const root = `/project/${encodeURIComponent(projectId)}/health`;
   const text = query.toString();
   return text ? `${root}?${text}` : root;
-}
-
-/**
- * Where the Observability "Insights" teaser sends a visitor: Agent health once it
- * is on for the project, nowhere (the teaser renders) otherwise.
- */
-export function insightsRedirectTarget(projectId: string, agentHealthOn: boolean): string | null {
-  return agentHealthOn ? agentHealthHref(projectId) : null;
 }
 
 /**

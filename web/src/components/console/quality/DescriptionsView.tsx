@@ -65,7 +65,7 @@ export function DescriptionsView({
         </Callout>
       ) : null}
       {hasRewrites ? null : (
-        <div className="rounded-lg border border-line">
+        <div className="rounded-lg border border-line bg-raised">
           {emptyState(phase, data.run?.declinedReason ?? null, analyse)}
         </div>
       )}
@@ -74,7 +74,6 @@ export function DescriptionsView({
         pending={data.pending}
         applied={data.applied}
         overridesAdopted={data.overridesAdopted}
-        experimentName={data.experimentName}
         toolCard={data.tool}
         windowPhrase={windowPhrase}
         now={now.toISOString()}

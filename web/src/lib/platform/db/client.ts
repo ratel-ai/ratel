@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { getConfig } from "@/config";
 import { hardenPoolClients, poolConfig } from "@/lib/platform/db/pool";
+import { guardProjectTransactions } from "@/lib/platform/db/project-writes";
 import * as tables from "@/lib/platform/db/tables";
 import { getLogger, type LogError } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
@@ -38,13 +39,28 @@ export function sslConfig(
   return resolved === "disable" ? false : { rejectUnauthorized: false };
 }
 
+/** How full a pool is: its connections, those nothing uses, and the requests waiting for one. */
+export type PoolStats = { total: number; idle: number; waiting: number };
+
+let _pool: Pool | undefined;
+
+/** The fill level of this process's pool; undefined before the first `getDb()`. */
+export function poolStats(
+  pool: Pick<Pool, "totalCount" | "idleCount" | "waitingCount"> | undefined = _pool,
+): PoolStats | undefined {
+  if (!pool) return undefined;
+  return { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount };
+}
+
 function createDb(url: string) {
   const pool = new Pool(poolConfig(url, sslConfig(url)));
+  _pool = pool;
   attachPoolErrorHandler(pool);
   hardenPoolClients(pool, {
     logWarn: (message, error) => logger.warn({ err: error }, message),
   });
-  return drizzle({ client: pool, schema: tables });
+  // A job's transactions take its project row first (`project-writes.ts`).
+  return guardProjectTransactions(drizzle({ client: pool, schema: tables }));
 }
 
 export function attachPoolErrorHandler(

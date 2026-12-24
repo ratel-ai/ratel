@@ -242,6 +242,14 @@ test("agents found from an earlier read, with the last read failed: partly, and 
   assert.equal(skipped.state, "partial");
   assert.equal(skipped.detail, "1 agent found; the last read didn't run.");
   assert.equal(skipped.hint, "The last read didn't run: repository not installed.");
+  const problem = "1 agent has no model, prompts or tools: the model call failed: 529";
+  const partly = line(
+    { ...working(), detection: { state: "done", sha: SHA, found: 1, at: "x", problem } },
+    "agents",
+  );
+  assert.equal(partly.state, "partial");
+  assert.equal(partly.detail, "1 agent found; the last read was not complete.");
+  assert.match(partly.hint ?? "", /the model call failed: 529/);
 });
 
 test("agents found does not count the agents the code no longer has", () => {

@@ -1,5 +1,7 @@
 import "@/lib/views/intents/map/tool-steps";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type BoundReadDb,
@@ -14,6 +16,7 @@ import { createClusterClassifier } from "@/lib/views/intents/map/classify";
 import type { AskOutcome } from "@/lib/views/intents/map/map-model";
 import { type OutcomeSearch, scoreAskOutcomes } from "@/lib/views/intents/map/outcomes";
 import type { ToolStep } from "@/lib/views/intents/map/tool-network";
+import { traceEventHitsFrom, traceEventsFrom } from "@/lib/views/traces/trace-events-table";
 import { mapSeams } from "./seams";
 
 /** How far back a group's first-result rate reads: the window the shadow turns keep. */
@@ -90,19 +93,15 @@ async function readOutcomes(
 ): Promise<AskOutcomesResult> {
   const since = new Date(hour * HOUR_MS - ASK_OUTCOME_WINDOW_DAYS * 86_400_000).toISOString();
   const { projectId, graphKey } = input;
+  // The searches' events and first hits come from ClickHouse (RTL-2267).
+  const client = await telemetryReadClient();
   const { document, searches } = await withStatementTimeout(
     async (tx) => {
       const graph = await tx.execute<{ document: IntentGraphDocument }>(sql`
         select document from intent_graphs where project_id = ${projectId} and graph_key = ${graphKey}
       `);
       const keys = input.cloudGraphKeys.length > 0 ? input.cloudGraphKeys : [graphKey];
-      const rows = await tx.execute<{
-        query: string;
-        invoked_tool_id: string;
-        first_tool_id: string | null;
-        shaped: boolean;
-      }>(sql`
-        with turns as (
+      const turns = sql`
           select s.search_event_id, s.invoked_tool_id, (s.live or s.reported) as shaped
             from intent_graph_shadow_turns s
            where s.project_id = ${projectId}
@@ -110,7 +109,30 @@ async function readOutcomes(
              and s.occurred_at >= ${since}::timestamptz
              and s.invoked_tool_id is not null
            order by s.occurred_at desc
-           limit ${ASK_OUTCOME_SEARCH_CAP + 1}
+           limit ${ASK_OUTCOME_SEARCH_CAP + 1}`;
+      const ids = (
+        await tx.execute<{ id: string }>(
+          sql`select t.search_event_id::text as id from (${turns}) t`,
+        )
+      ).rows.map((row) => row.id);
+      const events = await traceEventsFrom(client, projectId, ch`id IN ${ids}`, [
+        "project_id",
+        "id",
+        "query",
+      ]);
+      const hits = await traceEventHitsFrom(
+        client,
+        projectId,
+        ch`trace_event_id IN ${ids} AND rank = 0`,
+        ["project_id", "trace_event_id", "rank", "target_type", "target_id"],
+      );
+      const rows = await tx.execute<{
+        query: string;
+        invoked_tool_id: string;
+        first_tool_id: string | null;
+        shaped: boolean;
+      }>(sql`
+        with turns as (${turns}
         )
         select e.query,
                t.invoked_tool_id,
@@ -127,8 +149,8 @@ async function readOutcomes(
                      and (x.live or x.reported)
                )) as shaped
           from turns t
-          join trace_events e on e.project_id = ${projectId} and e.id = t.search_event_id
-          left join trace_event_hits h
+          join ${events} e on e.project_id = ${projectId} and e.id = t.search_event_id
+          left join ${hits} h
             on h.project_id = ${projectId}
            and h.trace_event_id = t.search_event_id
            and h.rank = 0

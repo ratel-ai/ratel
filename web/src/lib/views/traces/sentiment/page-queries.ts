@@ -1,4 +1,6 @@
 import { and, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { intentClusters } from "@/lib/readings/intent-engine/schema";
 import {
@@ -13,6 +15,7 @@ import type {
   PageTask,
   PageTurn,
 } from "@/lib/views/traces/sentiment/page-model";
+import { traceEventsFrom } from "@/lib/views/traces/trace-events-table";
 
 /**
  * The database side of the Sentiment analysis page (`page-load.ts`). Every
@@ -120,11 +123,24 @@ export async function loadTurnUsage(
   db: PageDb = getDb(),
 ): Promise<Map<string, { costUsd: number | null; tokens: number }>> {
   const tracesOf = new Map<string, Set<string>>();
+  if (turnIds.length === 0) return new Map();
+  // The steps' events come from ClickHouse (RTL-2267).
+  const client = await telemetryReadClient();
   for (const ids of chunks([...new Set(turnIds)])) {
+    const events = await traceEventsFrom(
+      client,
+      projectId,
+      ch`id IN ${(
+        await db.execute<{ id: string }>(sql`
+          select distinct s.trace_event_id::text as id from trace_turn_steps s
+           where s.turn_id in (${uuids(ids)})`)
+      ).rows.map((row) => row.id)}`,
+      ["project_id", "id", "trace_id"],
+    );
     const result = await db.execute<{ turn_id: string; trace_id: string }>(sql`
       select distinct s.turn_id, e.trace_id
         from trace_turn_steps s
-        join trace_events e on e.id = s.trace_event_id
+        join ${events} e on e.id = s.trace_event_id
        where s.turn_id in (${uuids(ids)}) and e.project_id = ${projectId}::uuid and e.trace_id is not null
       union
       select t.id as turn_id, substr(t.turn_key, 6) as trace_id
@@ -382,10 +398,18 @@ export async function countTextTurns(
 ): Promise<{ messages: number; turns: number }> {
   // A turn's message arrives before its last step: a day covers the longest turn.
   const from = new Date(window.from.getTime() - 86_400_000).toISOString();
+  // The turn scopes come from ClickHouse when the trace reads use it (RTL-2267).
+  const events = await traceEventsFrom(
+    await telemetryReadClient(),
+    projectId,
+    ch`type = 'turn_start' AND event_time >= ${new Date(from)} AND event_time < ${window.to}
+      AND JSONHas(payload, 'user_message')`,
+    ["project_id", "type", "session_id", "turn_id", "occurred_at", "received_at", "payload"],
+  );
   const result = await db.execute<{ messages: string | number; turns: string | number }>(sql`
     select count(*) filter (where coalesce(e.occurred_at, e.received_at) >= ${window.from.toISOString()}::timestamptz) as messages,
            count(distinct o.turn_id) as turns
-      from trace_events e
+      from ${events} e
       left join trace_turns t
         on t.project_id = e.project_id and t.session_id = e.session_id
        and t.turn_key = 'declared:' || coalesce(e.turn_id, e.payload ->> 'turn_id')

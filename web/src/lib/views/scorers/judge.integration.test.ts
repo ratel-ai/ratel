@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -19,7 +20,9 @@ import { checkDraft, judgeDraft, traceFixture } from "./test-support";
 import type { JudgeConfig } from "./types";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
-const PROJECT = "11111111-1111-4111-8111-111111111111";
+/** Each setup is a project of its own: the test process's ClickHouse keeps earlier tests' rows. */
+let PROJECT = "11111111-1111-4111-8111-111111111111";
+let setups = 0;
 const NOW = new Date("2026-11-20T12:00:00Z");
 const boolean: JudgeConfig = { prompt: "Is it polite?", output: "boolean" };
 const numeric: JudgeConfig = { prompt: "How good is it?", output: "numeric" };
@@ -298,6 +301,8 @@ function fakeEngine(choice: string) {
 }
 
 async function setup() {
+  setups += 1;
+  PROJECT = `11111111-1111-4111-8111-${String(setups).padStart(12, "0")}`;
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Test', 'test');
@@ -312,10 +317,20 @@ async function setupSweep(traces: number) {
   const checkId = await createScorer(PROJECT, checkDraft(), "u1", db);
   await client.exec(`
     update trace_scorers set cursor_at = now() - interval '1 hour', created_at = now() - interval '1 hour';
-    insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-      input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at)
-    select '${PROJECT}', 't' || n, now(), 500, false, 1, 1, 0, now(), now() - interval '60 seconds'
-    from generate_series(1, ${traces}) n;
   `);
+  await seedTraceSummaries(
+    Array.from({ length: traces }, (_, index) => ({
+      projectId: PROJECT,
+      traceId: `t${index + 1}`,
+      startedAt: new Date(),
+      durationMs: 500,
+      hasError: false,
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: "0",
+      spansMaxReceivedAt: new Date(),
+      updatedAt: new Date(Date.now() - 60_000),
+    })),
+  );
   return { client, db, judgeId, checkId };
 }

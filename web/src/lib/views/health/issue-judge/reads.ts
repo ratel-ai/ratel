@@ -1,5 +1,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
@@ -91,56 +93,46 @@ export interface ReadRun {
   lastAt: number;
 }
 
-interface RunRow extends Record<string, unknown> {
-  session_id: string;
-  flagged: boolean;
-  last_at: string | number;
-}
-
 /**
  * The window's runs to read, at most `limit`: the ones that failed or ended without an answer
  * first, newest first, then a sample of the others in a fixed order (a hash of the session id), so
  * a later run reads the same ones again and finds their answers in the cache.
  */
 export async function listReadRuns(
-  db: BoundReadDb,
   projectId: string,
   window: ProblemWindow,
   limit: number,
 ): Promise<ReadRun[]> {
   if (limit <= 0) return [];
-  const time = sql`coalesce(occurred_at, received_at)`;
-  const answered = sql.join(
-    ANSWERED.map((reason) => sql`${reason}`),
-    sql`, `,
+  // ClickHouse's `trace_events` (RTL-2267): `last_at` in milliseconds, and the sample order
+  // hashes the session id's md5 text.
+  const rows = await chRows<{ session_id: string; flagged: number; last_at: number }>(
+    await telemetryReadClient(),
+    ch`WITH runs AS (
+        SELECT session_id,
+          max(error_message IS NOT NULL
+            OR (JSONHas(payload, 'error') AND JSONType(payload, 'error') != 'Null')) AS failed,
+          max(type = 'otlp_model_call') AS has_model,
+          argMax(type, (event_time, id)) AS last_type,
+          argMax(JSONExtract(payload, 'finish_reason', 'Nullable(String)'), (event_time, id))
+            AS last_finish,
+          intDiv(toUnixTimestamp64Micro(max(event_time)) + 500, 1000) AS last_at
+        FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND session_id IS NOT NULL
+          AND event_time >= ${window.from} AND event_time <= ${window.to}
+        GROUP BY session_id
+      )
+      SELECT session_id, last_at,
+        (failed OR (has_model AND (last_type != 'otlp_model_call'
+          OR ifNull(last_finish, '') NOT IN ${[...ANSWERED]}))) AS flagged
+      FROM runs
+      ORDER BY flagged DESC, if(flagged, last_at, NULL) DESC NULLS LAST,
+        lower(hex(MD5(session_id))), session_id
+      LIMIT ${raw(String(Math.trunc(limit)))}`,
   );
-  const result = await db.execute<RunRow>(sql`
-    with runs as (
-      select session_id,
-             bool_or(coalesce(error_message, payload->>'error') is not null) as failed,
-             bool_or(type = 'otlp_model_call') as has_model,
-             (array_agg(type order by ${time} desc, id desc))[1] as last_type,
-             (array_agg(payload->>'finish_reason' order by ${time} desc, id desc))[1] as last_finish,
-             (extract(epoch from max(${time})) * 1000)::bigint as last_at
-        from trace_events
-       where project_id = ${projectId}
-         and session_id is not null
-         and ${time} >= ${window.from.toISOString()}::timestamptz
-         and ${time} <= ${window.to.toISOString()}::timestamptz
-       group by session_id
-    )
-    select session_id, last_at,
-           (failed or (has_model and (last_type <> 'otlp_model_call'
-             or coalesce(last_finish, '') not in (${answered})))) as flagged
-      from runs
-     order by flagged desc,
-              case when (failed or (has_model and (last_type <> 'otlp_model_call'
-                or coalesce(last_finish, '') not in (${answered})))) then last_at end desc nulls last,
-              md5(session_id), session_id
-     limit ${limit}`);
-  return result.rows.map((row) => ({
+  return rows.map((row) => ({
     sessionId: row.session_id,
-    flagged: row.flagged === true,
+    flagged: Boolean(row.flagged),
     lastAt: Number(row.last_at),
   }));
 }
@@ -185,11 +177,11 @@ export async function loadReadRuns(
 ): Promise<{ runs: ReadRun[]; contents: Map<string, string> }> {
   const runs: ReadRun[] = [];
   const contents = new Map<string, string>();
-  for (const run of await listReadRuns(db, projectId, window, limit)) {
+  for (const run of await listReadRuns(projectId, window, limit)) {
     const { rows } = await readSessionProblemEvents(db, projectId, run.sessionId, window);
     const timeline = buildTimelines(rows)[0];
     if (!timeline) continue;
-    const steps = await readSessionStory(db, projectId, run.sessionId, window, timeline, new Set());
+    const steps = await readSessionStory(projectId, run.sessionId, window, timeline, new Set());
     const content = readContent(steps);
     if (!content) continue;
     runs.push(run);

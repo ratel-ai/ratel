@@ -1,8 +1,7 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
-import { dashboardsCrumbs } from "@/lib/console/crumbs";
 
-/** A scorer while it loads (ScorerDetail): the crumb to Dashboards, its name and summary waiting. */
+/** A scorer while it loads (ScorerDetail): the crumb to Scorers, its name and summary waiting. */
 export function ScorerSkeleton() {
   return (
     <Page>
@@ -10,7 +9,7 @@ export function ScorerSkeleton() {
         Loading scorer…
       </span>
       <PageHeader
-        crumbs={dashboardsCrumbs()}
+        crumbs={[{ label: "Scorers" }]}
         title={<TextPlaceholder className="w-56" />}
         description={<TextPlaceholder className="w-80" />}
         actions={<Skeleton className="h-7 w-24" />}

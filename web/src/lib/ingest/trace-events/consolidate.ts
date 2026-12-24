@@ -1,20 +1,32 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { logsReader } from "@/lib/ingest/otlp/clickhouse-write";
-import { type NewOtelLog, otelLogs } from "@/lib/ingest/otlp/schema";
+import { buildLogRow, logsReader } from "@/lib/ingest/otlp/clickhouse-write";
+import type { NewOtelLog } from "@/lib/ingest/otlp/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
-import { writeToolCallsToClickHouse } from "@/lib/ingest/trace-events/clickhouse-write";
+import {
+  anchorTraceEventCommits,
+  lockTraceEventWrites,
+  planTraceEventsInClickHouse,
+  stampTraceEventWrite,
+  storedRuntimeEventIds,
+} from "@/lib/ingest/trace-events/clickhouse-only";
 import { deterministicEventId, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import {
   intentGraphRuntimeStatus,
   type NewIntentGraphRuntimeStatusRow,
   type NewTraceEvent,
-  type NewTraceEventHit,
   toolUsageCounters,
-  traceEventHits,
-  traceEvents,
 } from "@/lib/ingest/trace-events/schema";
-import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
-import type { getDb } from "@/lib/platform/db/client";
+import {
+  type BuiltRow,
+  pgJsonText,
+  storedClickHouseKeys,
+  storedClickHouseRows,
+  withOnlyRetries,
+  writeVersion,
+} from "@/lib/platform/clickhouse/only";
+import { withClickHouseWrites, writeClickHouseRows } from "@/lib/platform/clickhouse/write";
+import { type getDb, type PoolStats, poolStats } from "@/lib/platform/db/client";
+import { getLogger } from "@/lib/platform/logger";
 import { storableRow } from "@/lib/platform/storable";
 
 export type TraceEventIngestDb = Pick<ReturnType<typeof getDb>, "select" | "insert"> &
@@ -56,7 +68,98 @@ export type ConsolidateTraceEventsOptions = {
    * that a late run gives the same rows. Absent, the time of the transaction.
    */
   receivedAt?: Date;
+  /** Gets the timing of the batch in place of the log line (`trace_batch_stored`): for tests. */
+  onTiming?: (timing: TraceBatchTiming) => void;
 };
+
+/** The part of a batch that a time belongs to, in order. */
+export type TraceBatchPhase = "wait" | "lock" | "read" | "postgres" | "write" | "commit" | "after";
+
+/**
+ * Where the time of one batch went, in ms. The batch holds one pooled Postgres connection, in an
+ * open transaction, for `holdMs`: the pool is small, so this is what other work waits for.
+ */
+export type TraceBatchTiming = {
+  projectId: string;
+  /** The events of the batch, and how many of them it stored. */
+  events: number;
+  accepted: number;
+  /** Until the transaction began: the wait for a pooled connection, and `BEGIN`. */
+  waitMs: number;
+  /** From the start of the transaction to its commit or rollback. */
+  holdMs: number;
+  /** Inside the hold: the locks, the ClickHouse reads of the plan, the Postgres writes, the ClickHouse writes. */
+  lockMs: number;
+  readMs: number;
+  postgresMs: number;
+  writeMs: number;
+  /** The whole batch, with the ClickHouse writes that follow the commit. */
+  totalMs: number;
+  /** The phase a failed batch stopped in. */
+  failedIn?: TraceBatchPhase;
+  /** The fill level of the process's pool when the batch ended. */
+  pool?: PoolStats;
+};
+
+const logger = getLogger("ingest/trace-events");
+
+function logTraceBatch(timing: TraceBatchTiming): void {
+  if (timing.failedIn) logger.warn(timing, "trace_batch_failed");
+  else logger.info(timing, "trace_batch_stored");
+}
+
+const PHASE_FIELD = {
+  lock: "lockMs",
+  read: "readMs",
+  postgres: "postgresMs",
+  write: "writeMs",
+} as const;
+
+/** The clock of one batch: {@link TraceBatchTiming} from the phases it was told of. */
+function traceBatchClock(projectId: string, events: number) {
+  const started = performance.now();
+  const spent = { lockMs: 0, readMs: 0, postgresMs: 0, writeMs: 0 };
+  let phase: TraceBatchPhase = "wait";
+  let phaseStarted = started;
+  let held: number | undefined;
+  let released: number | undefined;
+  const close = (now: number) => {
+    if (phase in PHASE_FIELD)
+      spent[PHASE_FIELD[phase as keyof typeof PHASE_FIELD]] += now - phaseStarted;
+  };
+  const ms = (value: number) => Math.round(value * 10) / 10;
+  return {
+    /** The batch is in `next` from now on. The first phase after `wait` starts the hold. */
+    enter(next: TraceBatchPhase) {
+      const now = performance.now();
+      close(now);
+      if (phase === "wait") held = now;
+      if (next === "after") released = now;
+      phase = next;
+      phaseStarted = now;
+    },
+    timing(accepted: number, failed: boolean): TraceBatchTiming {
+      const now = performance.now();
+      close(now);
+      phaseStarted = now;
+      const begin = held ?? now;
+      return {
+        projectId,
+        events,
+        accepted,
+        waitMs: ms(begin - started),
+        holdMs: ms((released ?? now) - begin),
+        lockMs: ms(spent.lockMs),
+        readMs: ms(spent.readMs),
+        postgresMs: ms(spent.postgresMs),
+        writeMs: ms(spent.writeMs),
+        totalMs: ms(now - started),
+        ...(failed ? { failedIn: phase } : {}),
+        pool: poolStats(),
+      };
+    },
+  };
+}
 
 type TraceTransaction = Parameters<
   Parameters<NonNullable<TraceEventIngestDb["transaction"]>>[0]
@@ -81,9 +184,6 @@ const ERROR_TYPES: ReadonlySet<string> = new Set(["invoke_error"]);
 const TOOL_COMPLETION_TYPES: ReadonlySet<string> = new Set(["invoke_end", "invoke_error"]);
 const EXPERIMENT_EVENT_PREFIX = "experiment_";
 const FACTS_ERA_CLOCK_SKEW = sql`interval '5 minutes'`;
-const PARENT_INSERT_CHUNK_SIZE = 500;
-const HIT_INSERT_CHUNK_SIZE = 500;
-const EXPERIMENT_INSERT_CHUNK_SIZE = 500;
 const EXPERIMENT_ATTRIBUTE_KEYS: Record<string, string> = {
   served_arm: "served.arm",
   served_outcome: "served.outcome",
@@ -142,8 +242,16 @@ export async function consolidateTraceEvents(
   if (events.length === 0) return { accepted: 0 };
   // A NUL or half of a surrogate pair in one row's text makes Postgres refuse the whole batch.
   const storable = events.map(storableRow);
+  const clock = traceBatchClock(projectId, events.length);
 
   const run = async (tx: TraceTransaction) => {
+    clock.enter("lock");
+    // With the events in ClickHouse alone, the turn build waits for this transaction by its lock,
+    // and a batch with the same events waits for it too (`lockTraceEventWrites`). A plain db with
+    // no transaction (a test's) has no `execute` and nothing to wait for.
+    const raw = canExecute(tx);
+    if (raw) await lockTraceEventWrites(raw, projectId, traceEventLockKeys(projectId, storable));
+    clock.enter("read");
     const eligibleEvents = await withoutSupersededOtlpEvents(
       projectId,
       storable,
@@ -153,7 +261,6 @@ export async function consolidateTraceEvents(
     if (eligibleEvents.length === 0) return { accepted: 0 };
 
     const appendOnly = options.appendOnly === true;
-    if (!appendOnly) await deleteSupersededOtlpOverlaps(projectId, eligibleEvents, tx);
 
     const byId = new Map<string, InsertedFact>();
     for (const event of eligibleEvents) {
@@ -166,24 +273,23 @@ export async function consolidateTraceEvents(
       }
     }
 
-    const insertedIds = await insertParents(
-      [...byId.values()].map(({ row }) => row),
-      tx,
-      appendOnly,
-    );
-    const inserted = [...byId.values()].filter(({ row }) => insertedIds.has(row.id));
-    // New and rewritten tool calls, to ClickHouse (ADR-0025).
-    await writeToolCallsToClickHouse(
-      tx,
+    // ClickHouse is the only store of the events and their hits (ADR-0025).
+    const plan = await planTraceEventsInClickHouse(
       projectId,
-      inserted.map(({ row }) => ({ id: row.id, type: row.type, toolId: row.toolId ?? null })),
+      [...byId.values()].map(({ event, row }) => ({
+        row: { ...row, projectId },
+        hits: event.hits,
+      })),
+      { appendOnly, supersede: runtimeEventIds(eligibleEvents), db: tx },
     );
+    clock.enter("postgres");
+    const insertedIds = plan.stored;
+    const inserted = [...byId.values()].filter(({ row }) => insertedIds.has(row.id));
     const insertedFacts = inserted.filter(({ event }) => event.ingestSource === "runtime");
 
-    await insertHits(projectId, inserted, tx);
     if (!appendOnly) await upsertSources(projectId, insertedFacts, tx, options.receivedAt);
     await upsertToolCounters(projectId, insertedFacts, tx, options.receivedAt);
-    await upsertExperimentLogs(projectId, insertedFacts, tx, appendOnly);
+    await upsertExperimentLogs(projectId, insertedFacts, appendOnly);
     if (
       !appendOnly &&
       options.intentGraphRuntimeStatus === true &&
@@ -192,41 +298,65 @@ export async function consolidateTraceEvents(
       // A runtime starting or stopping to rank from a Cloud graph is what makes it live.
       await options.syncIntentGraphLive?.(projectId, tx);
     }
+    // Last, inside the transaction: a failed ClickHouse write rolls the counters back. The stamp's
+    // row in `trace_event_commits` tells a retry whether this transaction committed.
+    clock.enter("write");
+    if (plan.pending)
+      await plan.write(raw ? await stampTraceEventWrite(raw, projectId) : new Date());
 
     return { accepted: insertedIds.size };
   };
 
-  // The tool calls and logs it wrote go to ClickHouse once the transaction commits (ADR-0025).
-  const { transaction, execute } = db;
-  if (!transaction) return run(db as TraceTransaction);
-  const inTransaction = (): Promise<{ accepted: number }> =>
-    transaction.call(db, run) as Promise<{ accepted: number }>;
-  return execute
-    ? withClickHouseWrites({ execute: execute.bind(db) }, inTransaction)
-    : inTransaction();
+  const timedRun = async (tx: TraceTransaction) => {
+    const result = await run(tx);
+    clock.enter("commit");
+    return result;
+  };
+
+  // The experiment logs it wrote go to ClickHouse once the transaction commits (ADR-0025).
+  const store = async (): Promise<{ accepted: number }> => {
+    const { transaction, execute } = db;
+    if (!transaction) return timedRun(db as TraceTransaction);
+    // Before the transaction, on its own: the project's oldest commit row (`clickhouse-only.ts`).
+    if (execute) await anchorTraceEventCommits({ execute: execute.bind(db) }, projectId);
+    const inTransaction = async (): Promise<{ accepted: number }> => {
+      const result = (await transaction.call(db, timedRun)) as { accepted: number };
+      clock.enter("after");
+      return result;
+    };
+    return execute
+      ? withClickHouseWrites({ execute: execute.bind(db) }, inTransaction)
+      : inTransaction();
+  };
+
+  const report = options.onTiming ?? logTraceBatch;
+  let result: { accepted: number };
+  try {
+    result = await store();
+  } catch (error) {
+    report(clock.timing(0, true));
+    throw error;
+  }
+  report(clock.timing(result.accepted, false));
+  return result;
 }
 
-async function deleteSupersededOtlpOverlaps(
+/** What a batch locks of its events: their ids, and the `event_id`s by which an SDK event replaces. */
+export function traceEventLockKeys(
   projectId: string,
-  events: ParsedTraceEvent[],
-  db: TraceTransaction,
-): Promise<void> {
-  const eventIds = distinctStrings(
+  events: readonly ParsedTraceEvent[],
+): string[] {
+  return events.flatMap((event) => [
+    `id:${deterministicEventId(projectId, event.clientEventId)}`,
+    ...(event.eventId ? [`event:${event.eventId}`] : []),
+  ]);
+}
+
+/** The `event_id`s of the SDK's events: the OTLP events with one of them are replaced. */
+function runtimeEventIds(events: ParsedTraceEvent[]): string[] {
+  return distinctStrings(
     events.filter((event) => event.ingestSource === "runtime").map((event) => event.eventId),
   );
-  if (eventIds.length === 0 || !db.delete) return;
-  const deleted = await db
-    .delete(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.ingestSource, "otlp"),
-        inArray(traceEvents.eventId, eventIds),
-      ),
-    )
-    .returning({ id: traceEvents.id, type: traceEvents.type, toolId: traceEvents.toolId });
-  // The superseded tool calls are deleted in ClickHouse too (ADR-0025).
-  await writeToolCallsToClickHouse(db, projectId, deleted);
 }
 
 /** `otlp_model_call` (`lib/otlp/derive-model-calls.ts`): Agent health's model round trips. */
@@ -261,16 +391,9 @@ export async function withoutSupersededOtlpEvents(
           ),
     eventIds.length === 0
       ? []
-      : db
-          .select({ eventId: traceEvents.eventId })
-          .from(traceEvents)
-          .where(
-            and(
-              eq(traceEvents.projectId, projectId),
-              eq(traceEvents.ingestSource, "runtime"),
-              inArray(traceEvents.eventId, eventIds),
-            ),
-          ),
+      : storedRuntimeEventIds(projectId, eventIds).then((ids) =>
+          [...ids].map((eventId) => ({ eventId })),
+        ),
   ]);
   const factsStartedAt = new Map(sources.map((source) => [source.sourceId, source.factsStartedAt]));
   const directEventIds = new Set(overlaps.map(({ eventId }) => eventId));
@@ -283,112 +406,6 @@ export async function withoutSupersededOtlpEvents(
     const boundary = event.sourceId ? factsStartedAt.get(event.sourceId) : undefined;
     return !boundary || event.occurredAt < boundary;
   });
-}
-
-// clickhouse-write: the caller writes the tool calls this inserts or rewrites (writeToolCallsToClickHouse).
-async function insertParents(
-  rows: NewTraceEvent[],
-  db: TraceTransaction,
-  appendOnly = false,
-): Promise<Set<string>> {
-  const insertedIds = new Set<string>();
-  const legacyOrOtlp = rows.filter((row) => row.ingestSource !== "runtime");
-  const runtime = rows.filter((row) => row.ingestSource === "runtime");
-  for (let offset = 0; offset < legacyOrOtlp.length; offset += PARENT_INSERT_CHUNK_SIZE) {
-    const inserted = await db
-      .insert(traceEvents)
-      .values(legacyOrOtlp.slice(offset, offset + PARENT_INSERT_CHUNK_SIZE))
-      .onConflictDoNothing()
-      .returning({ id: traceEvents.id });
-    for (const { id } of inserted) insertedIds.add(id);
-  }
-  for (let offset = 0; offset < runtime.length; offset += PARENT_INSERT_CHUNK_SIZE) {
-    const chunk = runtime.slice(offset, offset + PARENT_INSERT_CHUNK_SIZE);
-    if (appendOnly) {
-      const added = await db
-        .insert(traceEvents)
-        .values(chunk)
-        .onConflictDoNothing()
-        .returning({ id: traceEvents.id });
-      added.forEach(({ id }) => {
-        insertedIds.add(id);
-      });
-      continue;
-    }
-    // clickhouse-write: the caller writes the tool calls this inserts or rewrites.
-    const inserted = await db
-      .insert(traceEvents)
-      .values(chunk)
-      .onConflictDoUpdate({
-        target: traceEvents.id,
-        set: runtimeParentUpdate(),
-        setWhere: sql`${traceEvents.ingestSource} is distinct from 'runtime'`,
-      })
-      .returning({ id: traceEvents.id });
-    for (const { id } of inserted) insertedIds.add(id);
-  }
-  return insertedIds;
-}
-
-function runtimeParentUpdate() {
-  return {
-    type: sql`excluded.type`,
-    schemaVersion: sql`excluded.schema_version`,
-    sessionId: sql`excluded.session_id`,
-    occurredAt: sql`excluded.occurred_at`,
-    receivedAt: sql`current_timestamp`,
-    ingestSource: "runtime",
-    clientEventId: sql`excluded.client_event_id`,
-    eventId: sql`excluded.event_id`,
-    sourceId: sql`excluded.source_id`,
-    invocationId: sql`excluded.invocation_id`,
-    traceId: sql`excluded.trace_id`,
-    spanId: sql`excluded.span_id`,
-    turnId: sql`excluded.turn_id`,
-    toolId: sql`excluded.tool_id`,
-    skillId: sql`excluded.skill_id`,
-    query: sql`excluded.query`,
-    origin: sql`excluded.origin`,
-    tookMs: sql`excluded.took_ms`,
-    errorMessage: sql`excluded.error_message`,
-    topK: sql`excluded.top_k`,
-    hitCount: sql`excluded.hit_count`,
-    server: sql`excluded.server`,
-    searchId: sql`excluded.search_id`,
-    correlationId: sql`excluded.correlation_id`,
-    catalogVersion: sql`excluded.catalog_version`,
-    harness: sql`excluded.harness`,
-    environment: sql`excluded.environment`,
-    endUserId: sql`excluded.end_user_id`,
-    inputTokens: sql`excluded.input_tokens`,
-    outputTokens: sql`excluded.output_tokens`,
-    costUsd: sql`excluded.cost_usd`,
-    payload: sql`excluded.payload`,
-  };
-}
-
-async function insertHits(
-  projectId: string,
-  inserted: InsertedFact[],
-  db: TraceTransaction,
-): Promise<void> {
-  const rows: NewTraceEventHit[] = inserted.flatMap(({ event, row }) =>
-    event.hits.map((hit) => ({
-      traceEventId: row.id,
-      projectId,
-      endUserId: row.endUserId,
-      rank: hit.rank,
-      targetType: hit.targetType,
-      targetId: hit.targetId,
-      score: hit.score,
-    })),
-  );
-  for (let offset = 0; offset < rows.length; offset += HIT_INSERT_CHUNK_SIZE) {
-    await db
-      .insert(traceEventHits)
-      .values(rows.slice(offset, offset + HIT_INSERT_CHUNK_SIZE))
-      .onConflictDoNothing();
-  }
 }
 
 async function upsertSources(
@@ -474,49 +491,84 @@ async function upsertToolCounters(
 async function upsertExperimentLogs(
   projectId: string,
   facts: InsertedFact[],
-  db: TraceTransaction,
   appendOnly = false,
 ): Promise<void> {
   const rows = facts
     .map(({ event }) => toExperimentLog(projectId, event))
     .filter((row): row is NewOtelLog => row !== null);
-  for (let offset = 0; offset < rows.length; offset += EXPERIMENT_INSERT_CHUNK_SIZE) {
-    // Merge, don't replace: the same deterministic id may already hold the
-    // richer OTLP-exported log row (e.g. per-item ratel.experiment.* attrs the
-    // calibration drill-down renders). Runtime wins the fields it projects;
-    // keys and correlations it does not carry are preserved. An append-only
-    // batch adds its rows and leaves a stored one alone.
-    const chunk = rows.slice(offset, offset + EXPERIMENT_INSERT_CHUNK_SIZE);
-    // The new and the merged rows, to ClickHouse (ADR-0025).
-    const written = chunk.map((row) => ({ projectId, key: row.id }));
-    if (appendOnly) {
-      await db.insert(otelLogs).values(chunk).onConflictDoNothing();
-      await writeClickHouse(db, logsReader, written);
-      continue;
-    }
-    await db
-      .insert(otelLogs)
-      .values(chunk)
-      .onConflictDoUpdate({
-        target: otelLogs.id,
-        set: {
-          eventName: sql`excluded.event_name`,
-          eventId: sql`excluded.event_id`,
-          sourceId: sql`coalesce(excluded.source_id, ${otelLogs.sourceId})`,
-          ingestSource: "runtime",
-          occurredAt: sql`excluded.occurred_at`,
-          traceId: sql`coalesce(excluded.trace_id, ${otelLogs.traceId})`,
-          spanId: sql`coalesce(excluded.span_id, ${otelLogs.spanId})`,
-          experimentName: sql`coalesce(excluded.experiment_name, ${otelLogs.experimentName})`,
-          experimentArm: sql`coalesce(excluded.experiment_arm, ${otelLogs.experimentArm})`,
-          experimentRole: sql`coalesce(excluded.experiment_role, ${otelLogs.experimentRole})`,
-          experimentSelectionId: sql`coalesce(excluded.experiment_selection_id, ${otelLogs.experimentSelectionId})`,
-          experimentAttrs: sql`${otelLogs.experimentAttrs} || excluded.experiment_attrs`,
-          attributes: sql`${otelLogs.attributes} || excluded.attributes`,
-        },
-      });
-    await writeClickHouse(db, logsReader, written);
+  return upsertExperimentLogsInClickHouse(projectId, rows, appendOnly);
+}
+
+const LOGS = { ...logsReader, table: "logs" } as const;
+
+/** A stored log's attributes as Postgres held them; a row written before `attributes_json` has its Map. */
+function storedAttributes(row: BuiltRow): Record<string, unknown> {
+  const json = typeof row.attributes_json === "string" ? row.attributes_json : "";
+  return json ? (JSON.parse(json) as Record<string, unknown>) : { ...(row.attributes as object) };
+}
+
+/**
+ * The experiment logs, merged into the rows ClickHouse holds (their only store). The same
+ * deterministic id may already hold the richer OTLP-exported log row (per-item `ratel.experiment.*`
+ * attributes the calibration drill-down renders). An append-only batch writes the logs ClickHouse
+ * does not hold yet. Otherwise the runtime wins the fields it projects, a field it lacks keeps the
+ * stored value, and the attributes merge key by key. A log whose day or trace moved is deleted
+ * under its old key. A failed ClickHouse read or write throws.
+ */
+async function upsertExperimentLogsInClickHouse(
+  projectId: string,
+  rows: NewOtelLog[],
+  appendOnly: boolean,
+): Promise<void> {
+  if (rows.length === 0) return;
+  const ids = rows.map((row) => row.id);
+  const version = writeVersion();
+  const receivedAt = new Date();
+  const built = (row: NewOtelLog) => buildLogRow({ ...row, projectId }, version, receivedAt);
+  if (appendOnly) {
+    const stored = await withOnlyRetries("logs", projectId, ids.length, (client) =>
+      storedClickHouseKeys(client, "logs", logsReader.keyExpr, projectId, ids),
+    );
+    const fresh = rows.filter((row) => !stored.has(row.id)).map(built);
+    await writeClickHouseRows(null, LOGS, projectId, fresh);
+    return;
   }
+  const stored = await withOnlyRetries("logs", projectId, ids.length, (client) =>
+    storedClickHouseRows(client, "logs", logsReader.keyExpr, projectId, ids),
+  );
+  const merged = rows.map((row): BuiltRow => {
+    const next = built(row);
+    const old = stored.get(row.id);
+    if (!old) return next;
+    const storedAttrs = JSON.parse(String(old.experiment_attrs ?? "{}")) as Record<string, unknown>;
+    return {
+      ...old,
+      event_name: next.event_name,
+      event_id: next.event_id,
+      source_id: next.source_id ?? old.source_id ?? null,
+      ingest_source: "runtime",
+      occurred_at: next.occurred_at,
+      trace_id: next.trace_id || old.trace_id,
+      span_id: next.span_id ?? old.span_id ?? null,
+      experiment_name: next.experiment_name ?? old.experiment_name ?? null,
+      experiment_arm: next.experiment_arm ?? old.experiment_arm ?? null,
+      experiment_role: next.experiment_role ?? old.experiment_role ?? null,
+      experiment_selection_id: next.experiment_selection_id ?? old.experiment_selection_id ?? null,
+      experiment_attrs: pgJsonText({ ...storedAttrs, ...(row.experimentAttrs ?? {}) }),
+      attributes: {
+        ...(old.attributes as Record<string, string>),
+        ...(next.attributes as Record<string, string>),
+      },
+      attributes_json: pgJsonText({
+        ...storedAttributes(old),
+        ...row.attributes,
+      }),
+      version,
+      is_deleted: 0,
+      _key: row.id,
+    };
+  });
+  await writeClickHouseRows(null, LOGS, projectId, merged, { moved: true });
 }
 
 /**
@@ -694,6 +746,16 @@ function payloadText(payload: Record<string, unknown>, ...keys: string[]): strin
     if (typeof value === "string" && value.length > 0) return value;
   }
   return null;
+}
+
+/** The transaction's raw `execute`, when it has one. */
+function canExecute(
+  tx: TraceTransaction,
+): { execute: (query: ReturnType<typeof sql>) => Promise<unknown> } | null {
+  const candidate = tx as unknown as { execute?: unknown };
+  return typeof candidate.execute === "function"
+    ? (tx as unknown as { execute: (query: ReturnType<typeof sql>) => Promise<unknown> })
+    : null;
 }
 
 function distinctStrings(values: Array<string | null>): string[] {

@@ -3,7 +3,6 @@
 import { Button, IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ratel/design-system/menu";
-import { Page, PageBody } from "@ratel/design-system/page-header";
 import { usePeek } from "@ratel/design-system/panel";
 import { Pending } from "@ratel/design-system/pending";
 import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
@@ -13,7 +12,11 @@ import { Check, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { MiniVolume } from "@/components/console/traces-sessions/MiniVolume";
-import { SummaryFigure, SummaryNumbers } from "@/components/console/traces-sessions/TabSummary";
+import {
+  SummaryCard,
+  SummaryFigure,
+  SummaryNumbers,
+} from "@/components/console/traces-sessions/TabSummary";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { TraceFacets, TraceFacetValue } from "@/lib/synthesis/traces/queries";
@@ -33,6 +36,7 @@ import {
   toggleCompare,
   withCompareSelection,
 } from "@/lib/synthesis/traces/v2/runs";
+import { isTraceToday, type TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
   type VolumeModel,
   withDefaultRange,
@@ -44,7 +48,8 @@ import { CompareBar, ListFooter, type RunSort, RunsTable } from "./RunsTable";
 import { fetchRunSummary } from "./run-summary-client";
 import { TraceFilterBar } from "./TraceFilterBar";
 import { TracesEmpty, type TracesEmptyKind } from "./TracesEmpty";
-import { isToday, type TimeWindow, TracesHeader } from "./TracesHeader";
+import { TracesTabLayout } from "./TracesTabLayout";
+import { TracesTimePicker } from "./TracesTimePicker";
 
 /** A calibration running in this window, in plain words (DESIGN.md, Glossary: arm is "variant"). */
 export interface RunningExperiment {
@@ -55,11 +60,11 @@ export interface RunningExperiment {
 
 export interface RunsViewProps {
   projectId: string;
-  /** More actions for the page header. */
+  /** The header's right side: Explore. */
   actions?: ReactNode;
   /** The request time, so relative times render the same on server and client. */
   now: string;
-  timeWindow: TimeWindow;
+  timeWindow: TraceTimeWindow;
   rows: readonly RunRow[];
   /** Null when the window's numbers could not be read: the list still works. */
   stats: readonly RunStat[] | null;
@@ -120,17 +125,120 @@ export function RunsView(props: RunsViewProps) {
   const traceHref = (id: string) => `${tracesPath}/${encodeURIComponent(id)}${detailSearch}`;
   const showFilterBar = empty === null || empty === "filtered" || empty === "outside-window";
 
-  return (
-    <Page>
-      <TracesHeader
-        projectId={projectId}
-        search={search}
-        timeWindow={timeWindow}
-        onSearchChange={go}
-        actions={props.actions}
+  const filterBar = showFilterBar ? (
+    <TraceFilterBar
+      tab={props.filterTab ?? "runs"}
+      entities={props.entities}
+      search={search}
+      pending={pending}
+      facets={facets}
+      onSearchChange={go}
+      end={
+        hasExperiments ? (
+          <Menu>
+            <MenuTrigger
+              render={
+                <IconButton label="View options" size="icon-sm" icon={<SlidersHorizontal />} />
+              }
+            />
+            <MenuContent align="end">
+              <MenuItem
+                icon={showExperiment ? <Check /> : <span aria-hidden className="size-4" />}
+                onClick={() =>
+                  replaceView(
+                    withViewParam(
+                      search,
+                      TRACE_COLUMNS_PARAM,
+                      showExperiment ? null : "experiment",
+                    ),
+                  )
+                }
+              >
+                Show experiment column
+              </MenuItem>
+            </MenuContent>
+          </Menu>
+        ) : null
+      }
+    />
+  ) : null;
+
+  // RC-752, RTL-25: the same summary card as the other tabs: the time window and the numbers
+  // left of the volume chart. It stays when the window is empty, so the window can still change.
+  const summary = showFilterBar ? (
+    // The numbers dim with the list while the next window or filter loads.
+    <div className={DIMMING_REGION} aria-busy={pending || undefined}>
+      <Pending when={pending} reach="region" />
+      <SummaryCard
+        label={`${noun.many} summary`}
+        tab="turns"
+        time={
+          // A zoom on the chart, or a range from a link, goes back to the default window here.
+          (timeWindow.preset === "custom" || timeWindow.preset === "exact") &&
+          !isTraceToday(timeWindow) ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => go((current) => withDefaultRange(current))}
+            >
+              Reset range
+            </Button>
+          ) : null
+        }
+        numbers={
+          stats ? (
+            <SummaryNumbers
+              figures={stats.map((stat, index) => (
+                <SummaryFigure
+                  key={stat.id}
+                  label={stat.label}
+                  value={stat.value}
+                  hint={stat.hint}
+                  danger={stat.tone === "danger"}
+                  lead={index === 0}
+                />
+              ))}
+            />
+          ) : (
+            // A failed read says so in place; the rest of the page still works (DESIGN.md, Errors).
+            <div
+              role="alert"
+              className="flex flex-col items-start gap-2"
+              data-summary-state="unavailable"
+            >
+              <p className="text-ui font-medium text-danger">These numbers did not load</p>
+              <p className="text-ui text-fg-subtle">
+                Reading this window took too long. The list below still works.
+              </p>
+              <Button variant="secondary" size="sm" onClick={refresh}>
+                Try again
+              </Button>
+            </div>
+          )
+        }
+        chart={
+          stats && volume ? (
+            <MiniVolume
+              model={volume}
+              unit={noun.lowerMany}
+              errorLabel="failed"
+              className="min-w-60"
+              onSelectDays={(days) => go((current) => withSelectedDays(current, days))}
+            />
+          ) : null
+        }
       />
-      <PageBody wide className="gap-6">
-        {props.experiment ? (
+    </div>
+  ) : null;
+
+  return (
+    <TracesTabLayout
+      projectId={projectId}
+      search={search}
+      explore={props.actions}
+      timePicker={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
+      notice={
+        props.experiment ? (
           <Callout
             title={`Experiment ${props.experiment.name} is running`}
             action={
@@ -144,189 +252,97 @@ export function RunsView(props: RunsViewProps) {
           >
             {props.experiment.description}
           </Callout>
-        ) : null}
-
-        {showFilterBar ? (
-          <TraceFilterBar
-            tab={props.filterTab ?? "runs"}
-            entities={props.entities}
-            search={search}
-            pending={pending}
-            facets={facets}
-            onSearchChange={go}
-            end={
-              hasExperiments ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <IconButton
-                        label="View options"
-                        size="icon-sm"
-                        icon={<SlidersHorizontal />}
-                      />
-                    }
-                  />
-                  <MenuContent align="end">
-                    <MenuItem
-                      icon={showExperiment ? <Check /> : <span aria-hidden className="size-4" />}
-                      onClick={() =>
-                        replaceView(
-                          withViewParam(
-                            search,
-                            TRACE_COLUMNS_PARAM,
-                            showExperiment ? null : "experiment",
-                          ),
-                        )
-                      }
-                    >
-                      Show experiment column
-                    </MenuItem>
-                  </MenuContent>
-                </Menu>
-              ) : null
+        ) : null
+      }
+      summary={summary}
+      filters={filterBar}
+      after={
+        <RunPanel
+          projectId={projectId}
+          openId={peek.id}
+          rows={rows}
+          now={now}
+          traceHref={traceHref}
+          loadSummary={props.loadSummary ?? fetchRunSummary}
+          onOpen={peek.open}
+          onClose={peek.close}
+          profile={props.profile ?? null}
+        />
+      }
+    >
+      {empty ? (
+        <div className="rounded-lg border border-line bg-raised">
+          <TracesEmpty
+            kind={empty}
+            unit="runs"
+            projectId={projectId}
+            hasApiKey={props.hasApiKey}
+            latestAt={props.latestRunAt}
+            onClearFilters={() =>
+              go((current) => {
+                const cleared = withoutFilters("runs", current);
+                return props.entities
+                  ? withoutFilters("rollup", cleared, { entities: true })
+                  : cleared;
+              })
+            }
+            onWiden={
+              props.widerPreset
+                ? {
+                    label: `Show ${props.widerPreset.label.toLowerCase()}`,
+                    run: () => go((current) => withRangePreset(current, props.widerPreset!.id)),
+                  }
+                : undefined
             }
           />
-        ) : null}
-
-        {empty ? (
-          <div className="rounded-lg border border-line">
-            <TracesEmpty
-              kind={empty}
-              unit="runs"
-              projectId={projectId}
-              hasApiKey={props.hasApiKey}
-              latestAt={props.latestRunAt}
-              onClearFilters={() =>
-                go((current) => {
-                  const cleared = withoutFilters("runs", current);
-                  return props.entities
-                    ? withoutFilters("rollup", cleared, { entities: true })
-                    : cleared;
-                })
-              }
-              onWiden={
-                props.widerPreset
-                  ? {
-                      label: `Show ${props.widerPreset.label.toLowerCase()}`,
-                      run: () => go((current) => withRangePreset(current, props.widerPreset!.id)),
-                    }
-                  : undefined
-              }
-            />
-          </div>
-        ) : (
-          <div
-            className={cn("flex flex-col gap-8", DIMMING_REGION)}
-            aria-busy={pending || undefined}
-          >
-            <Pending when={pending} reach="region" />
-            {stats && volume ? (
-              // RC-752: the same summary card as the Sessions tab (TabSummaryView): numbers beside a small volume chart.
-              <section
-                aria-label={`${noun.many} summary`}
-                data-tab-summary="turns"
-                className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-4 py-3"
-              >
-                {timeWindow.preset === "custom" && !isToday(timeWindow) ? (
-                  <div className="flex justify-end">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => go((current) => withDefaultRange(current))}
-                    >
-                      Reset range
-                    </Button>
-                  </div>
-                ) : null}
-                <SummaryNumbers
-                  figures={stats.map((stat) => (
-                    <SummaryFigure
-                      key={stat.id}
-                      label={stat.label}
-                      value={stat.value}
-                      hint={stat.hint}
-                      danger={stat.tone === "danger"}
-                    />
-                  ))}
-                  chart={
-                    <MiniVolume
-                      model={volume}
-                      unit={noun.lowerMany}
-                      errorLabel="failed"
-                      className="min-w-60 flex-1"
-                      onSelectDays={(days) => go((current) => withSelectedDays(current, days))}
-                    />
-                  }
-                />
-              </section>
-            ) : (
-              // A failed read is a Callout in place; the rest of the page still works (DESIGN.md, Errors).
-              <Callout
-                tone="danger"
-                title="These numbers did not load"
-                action={
-                  <Button variant="secondary" size="sm" onClick={refresh}>
-                    Try again
-                  </Button>
-                }
-              >
-                Reading this window took too long. The list below still works.
-              </Callout>
-            )}
-            <section aria-label={noun.many} className="flex flex-col gap-3">
-              {props.detailsUnavailable ? (
-                <p role="status" className="flex min-h-8 items-center gap-2 text-ui text-fg-muted">
-                  Tools and asks did not load for these {noun.lowerMany}.
-                  <Button variant="ghost" size="sm" onClick={refresh}>
-                    Try again
-                  </Button>
-                </p>
-              ) : null}
-              <RunsTable
-                rows={rows}
-                now={now}
-                pathname={pathname}
-                search={search}
-                sort={sort}
-                showExperiment={showExperiment}
-                openId={peek.id}
-                onOpen={(row) => peek.open(row.id)}
-                picked={picked}
-                onTogglePick={(id) =>
-                  replaceView(withCompareSelection(search, toggleCompare(picked, id)))
-                }
-              />
-              <ListFooter
-                count={rows.length}
-                noun={noun.lower}
-                nextHref={
-                  props.nextCursor !== null
-                    ? `${pathname}${withCursor(search, props.nextCursor)}`
-                    : null
-                }
-                firstHref={props.paged ? `${pathname}${listSearch}` : null}
-              />
-            </section>
-          </div>
-        )}
-        <CompareBar
-          picked={picked}
-          href={compareHref(tracesPath, search, picked)}
-          onClear={() => replaceView(withCompareSelection(search, []))}
-        />
-      </PageBody>
-      <RunPanel
-        projectId={projectId}
-        openId={peek.id}
-        rows={rows}
-        now={now}
-        traceHref={traceHref}
-        loadSummary={props.loadSummary ?? fetchRunSummary}
-        onOpen={peek.open}
-        onClose={peek.close}
-        profile={props.profile ?? null}
+        </div>
+      ) : (
+        <section
+          aria-label={noun.many}
+          className={cn("flex flex-col gap-3", DIMMING_REGION)}
+          aria-busy={pending || undefined}
+        >
+          <Pending when={pending} reach="region" />
+          {props.detailsUnavailable ? (
+            <p role="status" className="flex min-h-8 items-center gap-2 text-ui text-fg-muted">
+              Tools and asks did not load for these {noun.lowerMany}.
+              <Button variant="ghost" size="sm" onClick={refresh}>
+                Try again
+              </Button>
+            </p>
+          ) : null}
+          <RunsTable
+            rows={rows}
+            now={now}
+            pathname={pathname}
+            search={search}
+            sort={sort}
+            showExperiment={showExperiment}
+            openId={peek.id}
+            onOpen={(row) => peek.open(row.id)}
+            picked={picked}
+            onTogglePick={(id) =>
+              replaceView(withCompareSelection(search, toggleCompare(picked, id)))
+            }
+          />
+          <ListFooter
+            count={rows.length}
+            noun={noun.lower}
+            nextHref={
+              props.nextCursor !== null
+                ? `${pathname}${withCursor(search, props.nextCursor)}`
+                : null
+            }
+            firstHref={props.paged ? `${pathname}${listSearch}` : null}
+          />
+        </section>
+      )}
+      <CompareBar
+        picked={picked}
+        href={compareHref(tracesPath, search, picked)}
+        onClear={() => replaceView(withCompareSelection(search, []))}
       />
-    </Page>
+    </TracesTabLayout>
   );
 }
 

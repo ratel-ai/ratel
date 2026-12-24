@@ -16,6 +16,7 @@ import {
   resolveTourSteps,
   TOUR_STEPS,
   type TourStep,
+  tourStepsFor,
 } from "@/lib/console/onboarding/tour-steps";
 import { track } from "@/lib/platform/track-client";
 
@@ -51,12 +52,17 @@ export interface GuidedTourProps {
   offer: boolean;
   /** Included so demo-only steps are dropped for a real project. */
   isDemoProject: boolean;
+  /** Whether the project agent has a model: without one its steps say what to set. */
+  agentHasModel: boolean;
   /** Analytics label for where the tour ran. */
   surface: string;
-  /** Persists the outcome. Resolves once the write lands. */
+  /**
+   * Persists the outcome. Resolves once the write lands. `agentPrompt`: the reader left on the
+   * step's agent button, so the question goes into the agent's box.
+   */
   onFinish: (
     status: OnboardingTourStatus,
-    detail: { lastStepId: string; stepsViewed: number },
+    detail: { lastStepId: string; stepsViewed: number; agentPrompt?: string },
   ) => Promise<void> | void;
 }
 
@@ -127,7 +133,13 @@ function useTweenedRect(goal: Rect | null, from: () => Rect, duration: number): 
   return rect;
 }
 
-export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTourProps) {
+export function GuidedTour({
+  offer,
+  isDemoProject,
+  agentHasModel,
+  surface,
+  onFinish,
+}: GuidedTourProps) {
   const [steps, setSteps] = useState<TourStep[] | null>(null);
   const [index, setIndex] = useState(0);
   const [target, setTarget] = useState<Rect | null>(null);
@@ -147,7 +159,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
     if (!offer) return;
     let cancelled = false;
     let frame = 0;
-    const candidates = TOUR_STEPS.filter((step) => !step.demoOnly || isDemoProject);
+    const candidates = tourStepsFor(TOUR_STEPS, { isDemoProject, agentHasModel });
     const measure = () =>
       candidates
         .map((step) =>
@@ -197,7 +209,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
       window.clearTimeout(timer);
       cancelAnimationFrame(frame);
     };
-  }, [offer, isDemoProject, surface]);
+  }, [offer, isDemoProject, agentHasModel, surface]);
 
   const step = steps?.[index];
 
@@ -255,7 +267,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
   }, [step, ready]);
 
   const finish = useCallback(
-    (status: OnboardingTourStatus) => {
+    (status: OnboardingTourStatus, agentPrompt?: string) => {
       if (finishing.current) return;
       finishing.current = true;
       const lastStepId = steps?.[index]?.id ?? "unknown";
@@ -264,7 +276,12 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
       // then the parent unmounts it.
       setPhase("leaving");
       window.setTimeout(
-        () => void onFinish(status, { lastStepId, stepsViewed }),
+        () =>
+          void onFinish(status, {
+            lastStepId,
+            stepsViewed,
+            ...(agentPrompt ? { agentPrompt } : {}),
+          }),
         prefersReducedMotion() ? 0 : LEAVE_MS,
       );
     },
@@ -320,8 +337,21 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
         first.focus();
       }
     }
+    // The page is inert while the tour runs, its agent shortcut too: ⌘E (Ctrl+E) would open the
+    // agent behind the scrim and take the focus out of the card. Caught before the page's own
+    // listeners on `document` hear it.
+    function onAgentKey(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "e") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    window.addEventListener("keydown", onAgentKey, true);
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onAgentKey, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [steps, finish]);
 
   const viewport =
@@ -405,7 +435,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
         tabIndex={-1}
         style={{ top: card.top, left: card.left }}
         className={cn(
-          "pointer-events-auto absolute w-[min(21rem,calc(100vw-2rem))] rounded-xl border border-line bg-overlay p-4 text-fg shadow-dialog outline-none",
+          "pointer-events-auto absolute w-[min(21rem,calc(100vw-2rem))] rounded-xl bg-overlay p-4 text-fg shadow-dialog outline-none",
           // Rises in a beat after the dim; between steps it glides with the spotlight.
           "transition-[top,left,opacity,translate] duration-500 ease-enter motion-reduce:transition-none",
           phase === "open" ? "translate-y-0 opacity-100" : "translate-y-1.5 opacity-0",
@@ -440,7 +470,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
                 key={dot.id}
                 className={cn(
                   "size-1.5 rounded-full transition-colors duration-200",
-                  dotIndex === index ? "bg-accent-mark" : "bg-line-strong",
+                  dotIndex === index ? "bg-accent-mark" : "bg-mark-faint",
                 )}
               />
             ))}
@@ -456,12 +486,22 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
               </Button>
             )}
             <Button
-              variant="primary"
+              variant={step.agentPrompt ? "secondary" : "primary"}
               size="sm"
               onClick={() => (last ? finish("completed") : setIndex((current) => current + 1))}
             >
               {last ? "Finish tour" : "Next"}
             </Button>
+            {step.agentPrompt && (
+              // Ends the tour with the question in the agent's box. The reader sends it.
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => finish("completed", step.agentPrompt?.prompt)}
+              >
+                {step.agentPrompt.label}
+              </Button>
+            )}
           </div>
         </div>
       </div>

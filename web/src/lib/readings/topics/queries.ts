@@ -4,6 +4,8 @@ import { events } from "@/lib/ingest/otlp/schema";
 import { jobs } from "@/lib/jobs/schema";
 import { TURN_EVENT_TYPES } from "@/lib/ledger/constants";
 import { traceTurns } from "@/lib/ledger/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { parseStoredPattern } from "@/lib/readings/topics/patterns";
 import { traceTopicInsights, traceTopics, traceTurnTopics } from "@/lib/readings/topics/schema";
@@ -14,6 +16,7 @@ import {
   type TopicInsights,
   type TopicVerdict,
 } from "@/lib/readings/topics/types";
+import { chDate, payloadHas, payloadText, TRACE_EVENTS } from "@/lib/readings/trace-event-reads";
 import { traceSelfCorrections, traceSignalRuns } from "@/lib/readings/trace-signals/schema";
 import { storedHelperTools } from "@/lib/readings/trace-signals/signals/workflow-stored";
 
@@ -88,50 +91,59 @@ export async function loadModelOnlyTraces(
   window: { from: Date; to: Date },
   closedBefore: Date,
   max: number,
-  db: Pick<TopicsDb, "execute"> = getDb(),
+  /** Unused: the events are read from ClickHouse. Kept for the callers that still pass one. */
+  _db?: Pick<TopicsDb, "execute">,
 ): Promise<ModelOnlyTrace[]> {
-  const at = sql`coalesce(e.occurred_at, e.received_at)`;
-  // An agent run (RC-742) makes a ledger turn too: its trace is read there, not here.
-  const steps = sql.join(
-    TURN_EVENT_TYPES.map((type) => sql`${type}`),
-    sql`, `,
+  // Two reads of the events (ADR-0025): the window's model calls grouped by trace, then which of
+  // those traces have a step. An agent run (RC-742) makes a ledger turn too: its trace is read there.
+  const client = await telemetryReadClient();
+  const traces = await chRows<{
+    trace_id: string;
+    started_at: string;
+    ended_at: string;
+    last_session_id: string | null;
+    last_end_user_id: string | null;
+    prompt: [string | null] | null;
+  }>(
+    client,
+    ch`SELECT trace_id, min(event_time) AS started_at, max(event_time) AS ended_at,
+        max(session_id) AS last_session_id, max(end_user_id) AS last_end_user_id,
+        argMinIf(tuple(${payloadText("prompt")}), (event_time, id), ${payloadHas("prompt")}) AS prompt
+      FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL} AND trace_id IS NOT NULL
+        AND event_time >= ${window.from} AND event_time < ${window.to}
+      GROUP BY trace_id
+      HAVING max(received_at) < ${closedBefore} AND countIf(${payloadHas("prompt")}) > 0`,
   );
-  const result = await db.execute(sql`
-    select e.trace_id,
-           min(${at}) as started_at,
-           max(${at}) as ended_at,
-           max(e.session_id) as session_id,
-           max(e.end_user_id) as end_user_id,
-           (array_agg(e.payload ->> 'prompt' order by ${at}) filter (where e.payload ? 'prompt'))[1] as prompt
-    from trace_events e
-    where e.project_id = ${projectId}
-      and e.type = ${OTLP_MODEL_CALL}
-      and e.trace_id is not null
-      and ${at} >= ${window.from.toISOString()} and ${at} < ${window.to.toISOString()}
-      and not exists (
-        select 1 from trace_events s
-        where s.project_id = ${projectId} and s.trace_id = e.trace_id and s.type in (${steps})
-      )
-    group by e.trace_id
-    having max(e.received_at) < ${closedBefore.toISOString()}
-       and bool_or(e.payload ? 'prompt')
-    order by min(${at}) desc
-    limit ${max}
-  `);
-  return (result.rows as Record<string, unknown>[]).flatMap((row) => {
-    const prompt = typeof row.prompt === "string" ? row.prompt.trim() : "";
-    if (typeof row.trace_id !== "string" || prompt === "") return [];
-    return [
-      {
-        traceId: row.trace_id,
-        sessionId: typeof row.session_id === "string" ? row.session_id : null,
-        endUserId: typeof row.end_user_id === "string" ? row.end_user_id : null,
-        startedAt: new Date(row.started_at as string),
-        endedAt: new Date(row.ended_at as string),
-        prompt,
-      },
-    ];
-  });
+  if (traces.length === 0) return [];
+  const stepped = new Set<string>();
+  for (let i = 0; i < traces.length; i += 1_000) {
+    const ids = traces.slice(i, i + 1_000).map((row) => row.trace_id);
+    const rows = await chRows<{ trace_id: string }>(
+      client,
+      ch`SELECT DISTINCT trace_id FROM ${TRACE_EVENTS}
+        WHERE project_id = ${projectId} AND trace_id IN ${ids} AND type IN ${[...TURN_EVENT_TYPES]}`,
+    );
+    for (const row of rows) stepped.add(row.trace_id);
+  }
+  return traces
+    .filter((row) => !stepped.has(row.trace_id))
+    .sort((a, b) => (a.started_at < b.started_at ? 1 : a.started_at > b.started_at ? -1 : 0))
+    .slice(0, max)
+    .flatMap((row) => {
+      const prompt = row.prompt?.[0]?.trim() ?? "";
+      if (prompt === "") return [];
+      return [
+        {
+          traceId: row.trace_id,
+          sessionId: row.last_session_id,
+          endUserId: row.last_end_user_id,
+          startedAt: chDate(row.started_at),
+          endedAt: chDate(row.ended_at),
+          prompt,
+        },
+      ];
+    });
 }
 
 /**

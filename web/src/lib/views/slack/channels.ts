@@ -1,5 +1,5 @@
-import type { CallSlack } from "@/lib/views/slack/api";
-import { SLACK_DM_SCOPES } from "@/lib/views/slack/app";
+import type { CallSlack, UploadSlackFile } from "@/lib/views/slack/api";
+import { SLACK_DM_SCOPES, SLACK_FILE_SCOPES } from "@/lib/views/slack/app";
 import { isLostConnection } from "@/lib/views/slack/errors";
 import { botTokenOf, type SealedSlackConnection } from "@/lib/views/slack/store";
 
@@ -14,6 +14,8 @@ export interface SlackWorkspaceDeps {
   connection(organizationId: string): Promise<SealedSlackConnection | null>;
   markLost(connection: SealedSlackConnection): Promise<void>;
   call: CallSlack;
+  /** Posts a file's bytes to Slack's upload URL. Without it, no file goes out. */
+  upload?: UploadSlackFile;
   /** The secret key; the configuration's by default. */
   key?: string;
 }
@@ -117,6 +119,111 @@ export async function postToChannel(
     "chat.postMessage",
     deps,
     { channel: channelId, unfurl_links: "false", ...messageParams(message) },
+    teamId,
+  );
+  if (!answer.ok) return { ok: false, code: answer.code };
+  return { ok: true, ts: typeof answer.data.ts === "string" ? answer.data.ts : null };
+}
+
+/** A file to share in a channel: a PNG. */
+export interface SlackFile {
+  filename: string;
+  bytes: Uint8Array;
+  title: string;
+  /** What a screen reader says of the image. */
+  altText: string;
+}
+
+const FILE_ID = /^F[A-Z0-9]{6,20}$/;
+const [FILES_WRITE, CHANNELS_JOIN] = SLACK_FILE_SCOPES;
+
+/**
+ * Shares a file in a channel as the app, by Slack's upload flow: the app in the channel first (it
+ * joins a public one it is not in, with `channels:join`), an upload URL
+ * (`files.getUploadURLExternal`), the bytes to it, then the share (`files.completeUploadExternal`
+ * with `channel_id`). `missing_scope`: the install did not grant `files:write` (an older one has
+ * none stored), and nobody is called. `not_in_channel`: a private channel the app is not in, or a
+ * public one without `channels:join`; nothing is uploaded.
+ */
+export async function uploadToChannel(
+  target: ChannelTarget,
+  file: SlackFile,
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  const { organizationId, teamId, channelId } = target;
+  const connection = await deps.connection(organizationId);
+  if (!connection || connection.lost) return { ok: false, code: "not_connected" };
+  if (!canUploadFiles(connection.scopes)) return { ok: false, code: "missing_scope" };
+  if (!deps.upload) return { ok: false, code: "unreachable" };
+  const member = await inChannel(target, connection.scopes, deps);
+  if (!member.ok) return member;
+  const upload = await callWorkspace(
+    organizationId,
+    "files.getUploadURLExternal",
+    deps,
+    { filename: file.filename, length: String(file.bytes.byteLength), alt_txt: file.altText },
+    teamId,
+  );
+  if (!upload.ok) return { ok: false, code: upload.code };
+  const { upload_url: uploadUrl, file_id: fileId } = upload.data;
+  if (typeof uploadUrl !== "string" || typeof fileId !== "string" || !FILE_ID.test(fileId))
+    return { ok: false, code: "bad_answer" };
+  const sent = await deps.upload(uploadUrl, file.bytes);
+  if (!sent.ok) return sent;
+  const shared = await callWorkspace(
+    organizationId,
+    "files.completeUploadExternal",
+    deps,
+    { files: JSON.stringify([{ id: fileId, title: file.title }]), channel_id: channelId },
+    teamId,
+  );
+  return shared.ok ? { ok: true } : { ok: false, code: shared.code };
+}
+
+/** Whether these granted scopes let the app upload a file. */
+export function canUploadFiles(scopes: readonly string[] | null): boolean {
+  return scopes !== null && scopes.includes(FILES_WRITE);
+}
+
+/** The app is in the channel, or joins it: a public one, with `channels:join`. */
+async function inChannel(
+  { organizationId, teamId, channelId }: ChannelTarget,
+  scopes: readonly string[] | null,
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  const info = await callWorkspace(
+    organizationId,
+    "conversations.info",
+    deps,
+    { channel: channelId },
+    teamId,
+  );
+  if (!info.ok) return { ok: false, code: info.code };
+  const channel = (info.data.channel ?? {}) as Record<string, unknown>;
+  if (channel.is_member === true) return { ok: true };
+  if (channel.is_private === true || !scopes?.includes(CHANNELS_JOIN))
+    return { ok: false, code: "not_in_channel" };
+  const joined = await callWorkspace(
+    organizationId,
+    "conversations.join",
+    deps,
+    { channel: channelId },
+    teamId,
+  );
+  return joined.ok ? { ok: true } : { ok: false, code: joined.code };
+}
+
+/** Posts as the app in the thread of a message (`threadTs`). `ts` names the reply. */
+export async function replyInThread(
+  { organizationId, teamId, channelId, threadTs }: ChannelTarget & { threadTs: string },
+  message: SlackMessage,
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true; ts: string | null } | { ok: false; code: string }> {
+  const answer = await callWorkspace(
+    organizationId,
+    "chat.postMessage",
+    deps,
+    { channel: channelId, thread_ts: threadTs, unfurl_links: "false", ...messageParams(message) },
     teamId,
   );
   if (!answer.ok) return { ok: false, code: answer.code };

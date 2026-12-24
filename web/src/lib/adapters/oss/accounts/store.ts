@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, count, eq, gt, lte, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type { OrgRole } from "@/lib/contracts/session";
+import { DEMO_VISITOR_EXTERNAL_ID, demoOpen } from "./demo-state";
 import {
   DUMMY_HASH,
   hashPassword,
@@ -124,18 +125,25 @@ export async function createSession(
   db: AccountsDb,
   accountId: string,
   now = new Date(),
+  ttlMs = SESSION_TTL_MS,
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = newToken();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+  const expiresAt = new Date(now.getTime() + ttlMs);
   await db.insert(localSessions).values({ tokenHash: tokenHash(token), accountId, expiresAt });
   return { token, expiresAt };
 }
 
-/** The account of a live session token, or null for an unknown or expired one. */
+/**
+ * The account of a live session token, or null for an unknown or expired one. The demo visitor's
+ * session (`demo.ts`) also needs `demoLaunch` (`RATEL_DEMO_LAUNCH`) and an install that holds only
+ * demo projects, and is always a member, whatever its row says. `demoLaunch` is off unless the
+ * caller passes the setting.
+ */
 export async function sessionAccount(
   db: AccountsDb,
   token: string | null | undefined,
   now = new Date(),
+  demoLaunch = false,
 ): Promise<Account | null> {
   if (!token) return null;
   const [row] = await db
@@ -143,7 +151,14 @@ export async function sessionAccount(
     .from(localSessions)
     .innerJoin(localAccounts, eq(localAccounts.id, localSessions.accountId))
     .where(and(eq(localSessions.tokenHash, tokenHash(token)), gt(localSessions.expiresAt, now)));
-  return row ? asAccount(row) : null;
+  if (!row) return null;
+  if (row.externalId !== DEMO_VISITOR_EXTERNAL_ID) return asAccount(row);
+  if (!(await demoOpen(db, demoLaunch))) {
+    // Closed for good: a session does not come back if the real project goes or links turn on again.
+    await db.delete(localSessions).where(eq(localSessions.accountId, row.id));
+    return null;
+  }
+  return { ...asAccount(row), role: "member" };
 }
 
 /** Ends a session (sign-out). Also clears expired ones, so the table does not grow. */

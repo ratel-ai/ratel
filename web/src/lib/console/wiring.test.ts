@@ -66,16 +66,6 @@ test("a project page asks for the last-project cookie when it names another proj
   assert.match(layout, /lastProjectDiffers\([^)]*\)\s*\?\s*<RememberProject\b/);
 });
 
-test("project home and onboarding build the ingest address with the same function", () => {
-  const text =
-    source("components/console/home/focused/FocusedOverviewPage.tsx") +
-    source("app/onboarding/page.tsx");
-  const builders = new Set(
-    [...text.matchAll(/\b(\w+)\(\s*"\/(?:v1\/)?traces"\s*\)/g)].map((match) => match[1]),
-  );
-  assert.deepEqual([...builders], ["apiUrl"]);
-});
-
 test("the capture nudge's unchanged lines are lines of the quickstart it is a diff against", () => {
   const quickstart = new Set(
     buildQuickstartSet({
@@ -89,9 +79,8 @@ test("the capture nudge's unchanged lines are lines of the quickstart it is a di
   for (const line of context) assert.ok(quickstart.has(line.text), line.text);
 });
 
-test("the playground rank route and the traces routes resolve the project through findProjectScope", () => {
+test("the traces routes resolve the project through findProjectScope", () => {
   for (const route of [
-    "app/api/playground/rank/route.ts",
     "app/api/projects/[projectId]/traces/[traceId]/summary/route.ts",
     "app/api/projects/[projectId]/traces/sessions/route.ts",
     "app/api/projects/[projectId]/traces/summary/route.ts",
@@ -173,16 +162,6 @@ test("every job that works on one project runs in the project log context", () =
     "simulate_task_eval",
     "what_if_step",
   ]);
-});
-
-test('the playground page is headed "Test a search", under Catalog', () => {
-  // The page and its skeleton share the title and the Catalog crumb.
-  const page = source("app/(console)/project/[projectId]/playground/page.tsx");
-  assert.match(page, /title=\{PLAYGROUND_TITLE\}/);
-  assert.match(page, /crumbs=\{catalogCrumbs\(project\.id\)\}/);
-  const skeleton = source("components/console/playground/PlaygroundSkeleton.tsx");
-  assert.match(skeleton, /export const PLAYGROUND_TITLE = "Test a search";/);
-  assert.match(skeleton, /crumbs=\{catalogCrumbs\(\)\}/);
 });
 
 test("the shell hands the edition's overlays and palette actions to the frame, which mounts the overlays after the shortcuts dialog", () => {

@@ -65,11 +65,11 @@ For features that aren't frontend-only, implement on the backend first, with the
 
 ## Web and MCP parity
 
-What a person can do in the console, an agent can do through MCP, and it sees the same views.
+What a person can do in the console, an agent can do through MCP, and it sees the same figures.
 
-- **Build:** each console feature has MCP operations (`web/src/lib/mcp/operations/`) that call the same actions as the console's server actions, behind the same flag and access check. Its main views have MCP App views (`mcp-apps/views/`). The parity test (`web/src/lib/mcp/operations/monitoring/parity.test.ts`, with its map in `parity.ts` beside it) covers the feature's module: it fails for a console action without an operation. Write one test of the shared operation, not one per surface.
-- **Proof:** a PR shows the MCP path next to the web path: a recording or transcript of an agent using the operations, and a screenshot of each MCP App view.
-- **Review:** a missing operation, a missing view, a module the parity test does not cover, or a proof without the MCP path is a finding.
+- **Build:** each console feature has MCP operations (`web/src/lib/mcp/operations/`) that call the same actions as the console's server actions, behind the same flag and access check. Its main views are blocks of the `show` card (`web/src/lib/mcp/show/blocks.ts`, drawn in `mcp-apps/views/show/`). The parity test (`web/src/lib/mcp/operations/monitoring/parity.test.ts`, with its map in `parity.ts` beside it) covers the feature's module: it fails for a console action without an operation. Write one test of the shared operation, not one per surface.
+- **Proof:** a PR shows the MCP path next to the web path: a recording or transcript of an agent using the operations, and a screenshot of each new or changed block of `show`.
+- **Review:** a missing operation, a main view without a block, a module the parity test does not cover, or a proof without the MCP path is a finding.
 
 ## SDKs
 
@@ -139,4 +139,4 @@ The platform is released as versioned Docker images (`ratelai/ratel` and `ratela
 
 ## License
 
-This repository is [MIT](LICENSE.md) — see [ADR-0006](docs/adr/0006-licensing.md). The engine (`ratel-ai-core`, Apache-2.0) lives in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk). By submitting a PR you agree your contribution is licensed under the terms governing the component it touches.
+This repository is licensed under the [Apache License 2.0](LICENSE) — see [ADR-0006](docs/adr/0006-licensing.md). The SDKs and the engine (`ratel-ai-core`) live in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), under the MIT License. By submitting a PR you agree that your contribution is licensed under the Apache License 2.0, as section 5 of the license states.

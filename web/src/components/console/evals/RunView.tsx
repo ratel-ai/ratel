@@ -60,7 +60,7 @@ export function RunView({
           { label: "Evals", href: evalsHref(model.projectId) },
           { label: evalName, href: evalHref(model.projectId, model.evalId) },
         ]}
-        description={`${model.sandboxName}${model.commit ? ` at ${model.commit}` : ""} · ${model.at.slice(0, 16).replace("T", " ")} UTC`}
+        description={`${model.sandboxName ?? "MCP server"}${model.commit ? ` at ${model.commit}` : ""} · ${model.at.slice(0, 16).replace("T", " ")} UTC`}
         actions={
           model.state === "running" ? (
             <Badge tone="info">Running</Badge>

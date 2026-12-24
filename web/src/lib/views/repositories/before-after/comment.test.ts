@@ -87,23 +87,23 @@ const REGRESSED: Comparison = {
   excludedMessage: null,
 };
 
-const FOOTER =
-  "<sub>Ratel comments on pull requests that change an agent. PR #12, check `check-1`.</sub>";
+const FOOTER = "<sub>Ratel comments on PRs that change an agent · PR #12 · check `check-1`</sub>";
 const NEXT =
-  "**What Ratel does next:** after this pull request merges and deploys, Ratel tags the traces of the new version and compares them with the previous version (errors, cost, quality) in [Agent health](https://app.ratel.sh/project/p1/health).";
+  "🚢 **A merge is not a deploy.** Once a release or deploy runs this code, Ratel compares it with the previous version (errors, cost, quality) in [Agent health](https://app.ratel.sh/project/p1/health).";
 /** The top of every comment of `SELECTION`: the agent it changes, what Ratel does next, the evals. */
 const TOP = [
-  "### Ratel before/after · `aaaaaaa`",
+  "### Ratel · `aaaaaaa`",
   "",
-  "**This pull request changes 1 agent.**",
-  "",
-  "- **Support agent** in `agents/support`: tool `refund_order` changed; code changed in `agents/support/agent.py`",
+  "🤖 **1 agent changed**",
+  "- **Support agent** (`agents/support`): tool `refund_order`, code in `agent.py`",
   "",
   NEXT,
   "",
-  "#### Evals before/after",
+  "#### 🧪 Evals",
 ];
-const LINK = "https://app.ratel.sh/project/p1/evals/experiments/x-a/compare?against=x-b";
+// Straight to the run page: an old address would need a redirect, and behind a proxy one can
+// point at the container instead of the public origin.
+const LINK = "https://app.ratel.sh/project/p1/evals/e1/runs/x-a?against=x-b";
 
 test("waiting for the image names the commit and the selected evals", () => {
   assert.equal(
@@ -318,12 +318,11 @@ test("an agent with no evals gets its changes and what Ratel does next, and no e
       LINKS,
     ),
     [
-      "### Ratel before/after · `aaaaaaa`",
+      "### Ratel · `aaaaaaa`",
       "",
-      "**This pull request changes 2 agents.**",
-      "",
-      "- **Support agent** in `agents/support`: prompt `system` changed; prompt `agents/support/prompts/greeting.txt` changed; tools `refund_order`, `lookup_order` changed; model `claude-sonnet-4` → `claude-opus-4`",
-      "- **Root agent** at the repository's root: the line that sets model `gpt-4o` changed; code changed in `a.py`, `b.py`, `c.py` and 2 more files",
+      "🤖 **2 agents changed**",
+      "- **Support agent** (`agents/support`): prompts `system`, `prompts/greeting.txt`, tools `refund_order`, `lookup_order`, model `claude-sonnet-4` → `claude-opus-4`",
+      "- **Root agent** (repo root): model line `gpt-4o`, code in `a.py`, `b.py` +3 more",
       "",
       NEXT,
       "",
@@ -334,7 +333,7 @@ test("an agent with no evals gets its changes and what Ratel does next, and no e
 
 test("a comment with evals keeps the before/after section; one without has no evals text", () => {
   const withEvals = renderComment(check({ state: "done" }), { e1: REGRESSED }, LINKS);
-  assert.match(withEvals, /#### Evals before\/after/);
+  assert.match(withEvals, /#### 🧪 Evals/);
   assert.match(withEvals, /\*\*Verdict: regressed\*\*/);
   const without = renderComment(
     check({
@@ -364,5 +363,5 @@ test("an agent name cannot add Markdown or a mention", () => {
     { e1: null },
     LINKS,
   );
-  assert.ok(body.includes("- **\\*\\*@​octo\\*\\* &lt;b&gt;** in `a'b`"), body);
+  assert.ok(body.includes("- **\\*\\*@​octo\\*\\* &lt;b&gt;** (`a'b`)"), body);
 });

@@ -71,12 +71,12 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `DATABASE_SSL` | `database.ssl` | unset | `disable` turns TLS off; unset, TLS except for a localhost URL. |
 | `DATABASE_POOL_MAX` | `database.poolMax` | `10` | Connections of each process's pool. |
 | `DATABASE_CONNECT_TIMEOUT_MS` | `database.connectTimeoutMs` | `15000` | How long a new connection may take. |
+| `DATABASE_IDLE_TIMEOUT_MS` | `database.idleTimeoutMs` | `60000` | How long the pool keeps a connection that nothing uses. 0 keeps it for ever. |
 | `DATABASE_QUERY_TIMEOUT_MS` | `database.queryTimeoutMs` | `120000` | How long one query may wait for its answer, on the client side. |
 | `DATABASE_READ_TIMEOUT_MS` | `database.readTimeoutMs` | `15000` | The statement timeout of a page's reads. 0 turns the timeout off. |
 | `DATABASE_SUPPLEMENTARY_READ_TIMEOUT_MS` | `database.supplementaryReadTimeoutMs` | `5000` | The statement timeout of a page's optional reads, which the page shows without when they are slow. |
 | `DATABASE_MIGRATE_ON_BOOT` | `database.migrateOnBoot` | unset | Unset: on for the open-source edition, off for the others. Values: `true`, `1`, `false` or `0`. |
 | `MIGRATIONS_DIR` | `database.migrationsDir` | unset | Where the migrations are; the image sets it. |
-| `RQL_DATABASE_URL` | `database.rqlUrl` | unset | **Secret.** The database RQL queries run on (a read replica, or a user of its own); unset, `url`. RQL always has a small pool of its own, so it never takes a connection of the primary pool. A login of its own, a member of `ratel_rql` only, makes the database a second wall around the RQL views (the RQL README, "The login of RQL"). |
 
 ## Telemetry store: ClickHouse
 
@@ -84,14 +84,14 @@ Where telemetry is stored besides Postgres (ADR-0025).
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `CLICKHOUSE_URL` | `telemetry.clickhouse.url` | unset | **Secret.** The HTTP interface, e.g. `http://localhost:8123`. |
+| `CLICKHOUSE_URL` | `telemetry.clickhouse.url` | unset | **Secret.** The HTTP interface, e.g. `http://localhost:8123`. Required at start. |
 | `CLICKHOUSE_USER` | `telemetry.clickhouse.user` | unset | The user the app writes and reads as. |
 | `CLICKHOUSE_PASSWORD` | `telemetry.clickhouse.password` | unset | **Secret.** That user's password. |
 | `CLICKHOUSE_DATABASE` | `telemetry.clickhouse.database` | `ratel` | The database of the telemetry tables. |
 | `CLICKHOUSE_CLUSTER` | `telemetry.clickhouse.cluster` | unset | Set: the tables are `Replicated*` and created `ON CLUSTER` this cluster. |
 | `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `telemetry.clickhouse.requestTimeoutMs` | `30000` | How long one request to ClickHouse may take, in milliseconds. |
-| `CLICKHOUSE_RQL_USER` | `telemetry.clickhouse.rqlUser` | `ratel_rql` | The login of RQL on ClickHouse: a user that can only read the views of the database `rql`, one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with this password and derives the project key from it. Unset password: RQL never runs on ClickHouse. |
-| `CLICKHOUSE_RQL_PASSWORD` | `telemetry.clickhouse.rqlPassword` | unset | **Secret.** The RQL user's password. Unset: RQL never runs on ClickHouse. |
+| `CLICKHOUSE_RQL_USER` | `telemetry.clickhouse.rqlUser` | `ratel_rql` | The login of RQL on ClickHouse: a user that can only read the views of the database `rql`, one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with this password and derives the project key from it. Unset password: every RQL query fails with `rql_unavailable`. |
+| `CLICKHOUSE_RQL_PASSWORD` | `telemetry.clickhouse.rqlPassword` | unset | **Secret.** The RQL user's password. RQL needs it: unset, every RQL query fails with `rql_unavailable`. |
 
 ## Secrets
 
@@ -105,6 +105,7 @@ Where telemetry is stored besides Postgres (ADR-0025).
 | --- | --- | --- | --- |
 | `RATEL_ADMIN_EMAIL` | `login.adminEmail` | unset | The open-source console's first admin, made at boot while the install has no account (ADR-0027). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints a one-time setup link instead. Ignored once an account exists, and by the Cloud edition. |
 | `RATEL_ADMIN_PASSWORD` | `login.adminPassword` | unset | **Secret.** The first admin's password, at least 12 characters; used only with `RATEL_ADMIN_EMAIL`, and only while the install has no account. The installer generates it and prints it once. |
+| `RATEL_DEMO_LAUNCH` | `login.demoLaunch` | unset | `1` lets a one-time demo link (`scripts/demo-link.sh`, which `install.sh --demo` runs) sign a browser in as the demo visitor, a member with no password, while every project is a demo (ADR-0027). A new project that is not a demo, or `0`, ends those sessions. The installer sets it for a private install with `--demo` and removes it for a public one. Ignored by the Cloud edition. Values: `1` for on; anything else is off. |
 | `RATEL_BOOTSTRAP_API_KEY` | `login.bootstrapApiKey` | unset | **Secret.** An API key you choose, `rtl_` and 32 or more letters, digits, `-` or `_`, for an install with no browser (a CI job, a script). The open-source boot stores its hash once, in the oldest project, or in a new "Default" project; later boots find it and do nothing. Ignored by the Cloud edition. |
 | `RATEL_OIDC_ISSUER` | `login.oidc.issuer` | unset | An OpenID Connect provider for the open-source console's sign-in (ADR-0027), for example `https://accounts.google.com`. Set it with the client id and secret, and with the allowed domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`. |
 | `RATEL_OIDC_CLIENT_ID` | `login.oidc.clientId` | unset | The console's client id at the OIDC provider. |
@@ -137,7 +138,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `FF_RANKING_CATALOG_DRIFT` | `flags.rankingCatalogDrift` | unset | Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. Values: `true`, `1`, `false` or `0`. |
-| `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. Values: `true`, `1`, `false` or `0`. |
+| `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server lists `show`, which draws Ratel figures as an interactive `ui://` card, for hosts that show views. Values: `true`, `1`, `false` or `0`. |
 | `FF_PII_REDACTION` | `flags.piiRedaction` | unset | PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. Values: `true`, `1`, `false` or `0`. |
 | `FF_SENTIMENT_ANALYSIS` | `flags.sentimentAnalysis` | unset | Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. Values: `true`, `1`, `false` or `0`. |
 | `FF_EVALS` | `flags.evals` | unset | Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). Values: `true`, `1`, `false` or `0`. |
@@ -145,13 +146,9 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_SESSION_ISSUES` | `flags.sessionIssues` | unset | Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. Values: `true`, `1`, `false` or `0`. |
 | `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
 | `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
-| `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
-| `FF_ONBOARDING_FLOW` | `flags.onboardingFlow` | unset | The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
-| `FF_RQL_CLICKHOUSE` | `flags.rqlClickhouse` | unset | RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. Values: `true`, `1`, `false` or `0`. |
-| `FF_RQL_CLICKHOUSE_SHADOW` | `flags.rqlClickhouseShadow` | unset | A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
-| `FF_AGENTS_CLICKHOUSE` | `flags.agentsClickhouse` | unset | The Overview map (agents and MCP servers), the Agents page and `list_agents` read ClickHouse. Off without `CLICKHOUSE_URL` and migrated telemetry tables, whatever is set. Values: `true`, `1`, `false` or `0`. |
-| `FF_AGENTS_CLICKHOUSE_SHADOW` | `flags.agentsClickhouseShadow` | unset | A sample of those reads also runs on the other store and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
+| `FF_FIX_REQUESTS` | `flags.fixRequests` | unset | A fix that needs a person opens one request, with one card linked to the fix. Values: `true`, `1`, `false` or `0`. |
+| `FF_ALERT_INVESTIGATION` | `flags.alertInvestigation` | unset | The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
@@ -166,7 +163,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `OPENAI_API_KEY` | `openai.apiKey` | unset | **Secret.** The OpenAI key: the decision model and the Playground's embeddings, unless another vendor is named. |
+| `OPENAI_API_KEY` | `openai.apiKey` | unset | **Secret.** The OpenAI key: the decision model and the embeddings, unless another vendor is named. |
 | `OPENAI_BASE_URL` | `openai.baseUrl` | unset | Another address for OpenAI's API, used with `apiKey`. |
 | `OPENAI_EMBEDDING_MODEL` | `openai.embeddingModel` | unset | The embedding model on OpenAI; unset, `text-embedding-3-small`. |
 | `OPENAI_DECISIONS_MODEL` | `openai.decisionsModel` | unset | The decision model on OpenAI's Decisions API; unset, the vendor's default. |
@@ -187,12 +184,16 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_TOPICS_NAMES` | `modelVendor.features.topics_names` | unset | The model of `topics_names`: Names the topics people ask about |
 | `MODEL_FEATURE_MATCH_QUALITY_ANALYST` | `modelVendor.features.match_quality_analyst` | unset | The model of `match_quality_analyst`: Reads a match-quality run and proposes fixes |
 | `MODEL_FEATURE_EVAL_GATE_FIX_DRAFT` | `modelVendor.features.eval_gate_fix_draft` | unset | The model of `eval_gate_fix_draft`: Drafts a fix for one finding |
+| `MODEL_FEATURE_PROMPT_EDIT_DRAFT` | `modelVendor.features.prompt_edit_draft` | unset | The model of `prompt_edit_draft`: Drafts a minimal edit to a prompt from failed runs that used it |
 | `MODEL_FEATURE_EVAL_GATE_REPLAY` | `modelVendor.features.eval_gate_replay` | unset | The model of `eval_gate_replay`: Replays a recorded run with a fix applied |
 | `MODEL_FEATURE_EVAL_GATE_WHAT_IF` | `modelVendor.features.eval_gate_what_if` | unset | The model of `eval_gate_what_if`: Replays a session with a What-if change |
 | `MODEL_FEATURE_EVAL_GATE_STAND_IN` | `modelVendor.features.eval_gate_stand_in` | unset | The model of `eval_gate_stand_in`: Answers for a tool, and for the person, in a replay |
+| `MODEL_FEATURE_MCP_EVAL_AGENT` | `modelVendor.features.mcp_eval_agent` | unset | The model of `mcp_eval_agent`: The reference agent of an eval of an MCP server, at most 10 USD a day for an organization |
 | `MODEL_FEATURE_EVAL_GATE_JUDGE` | `modelVendor.features.eval_gate_judge` | unset | The model of `eval_gate_judge`: Judges a replayed run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_JUDGE` | `modelVendor.features.eval_gate_task_judge` | unset | The model of `eval_gate_task_judge`: Judges a live task run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_TEST_DRAFT` | `modelVendor.features.eval_gate_task_test_draft` | unset | The model of `eval_gate_task_test_draft`: Drafts a test from a run |
+| `MODEL_FEATURE_ALERT_DRAFT` | `modelVendor.features.alert_draft` | unset | The model of `alert_draft`: Drafts an alert from a sentence, on the project agent's model |
+| `MODEL_FEATURE_SCORER_DRAFT` | `modelVendor.features.scorer_draft` | unset | The model of `scorer_draft`: Drafts a scorer's criteria from a sentence, on the project agent's model |
 | `MODEL_FEATURE_SESSION_ISSUE_JUDGE` | `modelVendor.features.session_issue_judge` | unset | The model of `session_issue_judge`: Reads the sessions of a stored session issue and names its cause and fix |
 | `MODEL_REASONING_MODELS` | `modelVendor.reasoningModels` | unset | Comma-separated id prefixes of a server's models that think. |
 | `MODEL_MAX_OUTPUT_TOKENS` | `modelVendor.maxOutputTokens` | unset | The most any call may ask a model to generate. |
@@ -224,11 +225,12 @@ The vendor of the decision model (`lib/readings/decisions`); unset, OpenAI as `o
 | `DECISION_BASE_URL` | `decisions.baseUrl` | unset | The address of a `custom` System One server, or another address for a hosted vendor. |
 | `DECISION_API_KEY` | `decisions.apiKey` | unset | **Secret.** Ahead of the vendor's own key, and the only one sent to `baseUrl`. |
 | `DECISION_MODEL` | `decisions.model` | unset | Another of the vendor's models; required for `custom`. |
-| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the judge abstains; unset, the vendor's. |
+| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the vendor's. |
+| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.6,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
 
 ## Models: embeddings
 
-The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash.
+The embeddings (checked in Settings › Models); unset, OpenAI as `openai` says, else the local hash.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
@@ -279,7 +281,7 @@ Model overrides; unset, each job uses its own default.
 | --- | --- | --- | --- |
 | `SANDBOX_SECRETS_KEY` | `sandboxes.secretsKey` | unset | **Secret.** Seals sandbox secrets: 32 random bytes in base64 (`lib/platform/sealed-secrets.ts`). |
 | `SANDBOX_PROVIDER` | `sandboxes.provider` | unset | The VM service: `ratel` (the VMs of Ratel Cloud, with `ratelCloud.apiKey`; refused in the Cloud composition), `boat`, or `local-docker` (the local Docker daemon, for development and proof only: refused in production and in the Cloud composition). Unset: `boat` when its key is set, else `ratel` when the Ratel Cloud key is set. Values: `ratel`, `boat`, `local-docker`. |
-| `BOAT_API_KEY` | `sandboxes.boatApiKey` | unset | **Secret.** The API key of the VM service. With none, Sandboxes shows "not configured". |
+| `BOAT_API_KEY` | `sandboxes.boatApiKey` | unset | **Secret.** The API key of the VM service. With none, Sandboxes shows "not configured". Make it with the `evals` preset: Ratel calls `sandbox.create`, `sandbox.read`, `sandbox.delete-own`, `exec`, `file.read`, `file.write`, `snapshot.read`, `snapshot.write` and `network.write`. The `ci` preset lacks `network.write`, and each build fails. |
 | `BOAT_API_URL` | `sandboxes.boatApiUrl` | `https://boat.dev/api/v1` | The base URL of the API of the VM service. |
 | `BOAT_VM_TYPE` | `sandboxes.boatVmType` | `small` | The machine size of each VM. Values: `small`, `default`, `large`, `xlarge`. |
 | `SANDBOX_DEPLOYMENT_ID` | `sandboxes.deploymentId` | unset | The label of each VM this deployment starts. The sweep deletes only VMs with this label, so deployments that share one VM service account do not delete the VMs of each other. Unset: a hash of the public URL, else of the base URL (`sandboxDeploymentId`). |
@@ -298,6 +300,7 @@ Model overrides; unset, each job uses its own default.
 | `SANDBOX_ORG_SOURCE_BUILDS_PER_DAY` | `sandboxes.limits.sandbox_org_source_builds_per_day` | `50` | Builds from source of all projects of one organization per day. |
 | `SANDBOX_VM_IDLE_SECONDS` | `sandboxes.vmIdleSeconds` | `300` | A run VM with no run for this time is deleted. |
 | `SANDBOX_KEEP_VERSIONS` | `sandboxes.keepVersions` | `5` | The ready versions of each sandbox that keep their snapshots. The sweep retires each older version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`). |
+| `MCP_EVALS_ON_LOCAL_DOCKER` | `sandboxes.mcpEvalsOnLocalDocker` | off | Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM: only the gateway of each server container closes its network. For development and proof only. Values: `true`, `1`, `false` or `0`. |
 
 ## Agents
 
@@ -403,7 +406,8 @@ Docker Compose, Next and the collector read these themselves.
 | `POSTGRES_PASSWORD` |  | `ratel` | **Secret.** The database password. Read only when the database is first created. Letters and digits only: it goes into a connection URL. |
 | `RATEL_PORT` |  | `3000` | The host port of the console, bound to 127.0.0.1. Change `BASE_URL` with it. |
 | `RATEL_DB_PORT` |  | `5432` | The host port of Postgres, bound to 127.0.0.1. |
-| `RATEL_CLICKHOUSE_PORT` |  | `8123` | With `docker-compose.clickhouse.yml`: the host port of ClickHouse, bound to 127.0.0.1. |
+| `CLICKHOUSE_VERSION` |  | `25.8-alpine` | The tag of the `clickhouse/clickhouse-server` image that Docker Compose runs. |
+| `RATEL_CLICKHOUSE_PORT` |  | `8123` | The host port of ClickHouse, bound to 127.0.0.1. |
 | `CONFIG_PATH` |  | unset | A JSON file with the keys of this reference (`{ "database": { "url": "…" } }`). Precedence: env > file > default. |
 | `NODE_ENV` |  | `production` in the image | Next's own. `local-docker` sandboxes are refused in production. |
 | `GITHUB_APP_FAKE` |  | unset | Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production. |

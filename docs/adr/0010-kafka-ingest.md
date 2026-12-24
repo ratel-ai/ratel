@@ -10,6 +10,29 @@ replaced by this one; a self-hoster chooses direct ingest, the Postgres queue or
 `docs/self-hosting/ingest-queue.md`. With both switches on, the writer wins and the ingest lane still
 drains `ingest_batches` (`writer.test.ts`, "both switches").
 
+Amended 2026-12-14 (RAT-2276): accept asks the edition's `TraceMeteringPort.admission` for a
+metered organization, once per traces export. Two refusals move from Process to Accept:
+
+- `refuseNewTraces`: the organization is at its ingested allowance on a plan that drops traces
+  past it, and its credits do not pay. Every new trace would be `dropped` by the meter, so accept
+  answers 429 (`reason: trace_allowance`, `Retry-After: 3600`) and publishes nothing. The worker
+  no longer decodes and meters traffic it would only drop, and Kafka no longer carries it. A
+  later batch of a trace admitted before the allowance ran out is refused too: at that edge the
+  trace is cut.
+- `spanRate`: spans a minute per organization for secret keys, a token bucket in each process. Only
+  for an organization with a rate, accept decompresses and decodes the body to count its spans, and
+  answers 429 (`reason: span_rate`) when the bucket is empty; the message is still the body as
+  sent. One project's messages share one partition, so a rate below what one partition stores keeps
+  one organization from holding a partition behind it.
+
+An edition without `admission`, or a failing call, admits as before. The key lookup for a gateway
+(`docs/internal-api.md`) reports `refuseNewTraces` as `quota.exceeded`; the span rate is App's only.
+The Cloud edition sets both for every organization on a plan that drops traces past its allowance (Hobby), with no switch.
+
+Amended 2026-12-17: the Kafka client moves from KafkaJS to `@confluentinc/kafka-javascript`, chosen by
+`INGEST_KAFKA_CLIENT` during the rollout; KafkaJS and that setting are now removed. See
+[ADR-0031](0031-kafka-client-confluent.md). The rest of this record does not change.
+
 ## Context
 
 A gateway in front of two deployments of Ratel (a Go program, outside this repository) accepts
@@ -72,6 +95,7 @@ process does after.
 | Request rate limit | 429, `Retry-After` | | Shared keys: per key and per source. Secret keys on events: 120 a minute. |
 | Monthly event quota (`checkEventQuota`), traces | 429 | | From an answer cached for at most 60 s per organization, so a 429 can start or stop up to 60 s late. Not for a metered organization. Process never asks again. |
 | `isMetered`, traces | cached, 60 s | yes | Accept only asks whether the quota applies. Process asks again before it meters. |
+| `admission`, traces, metered organization | 429, `Retry-After` | | `refuseNewTraces` before the body is read; `spanRate` after it is decoded, secret keys only. Absent or failing: admits. Amended 2026-12-14. |
 | `Content-Encoding`, traces and logs | 415 | | Absent, `identity`, `gzip`, `x-gzip` or `deflate`. On events the header is ignored, as today: the body is JSON as sent. |
 | Decompression, 16,000,000 bytes | shared keys only | yes | See *Shared keys*. |
 | Events shape: JSON with an `events` array of at most 5,000 | 400, 413 | yes | The answer needs the count. |

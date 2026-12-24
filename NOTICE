@@ -8,7 +8,6 @@ Bureau, public domain), both packaged under the ISC License. It can resolve IP a
 Lite, which is not part of this product: IP Geolocation by DB-IP (https://db-ip.com), licensed under
 CC BY 4.0.
 
-The `ratel-ai-core` kernel crate is licensed under the Apache License,
-Version 2.0 (see LICENSE-APACHE). All other components in this repository —
-the TypeScript and Python SDKs and their native bindings, the CLI, telemetry
-helpers, and examples — are licensed under the MIT License (see LICENSE.md).
+All components in this repository are licensed under the Apache License,
+Version 2.0 (see LICENSE). The Cloud edition modules (`ee/src`) are not part
+of this repository: they are proprietary and stay private.

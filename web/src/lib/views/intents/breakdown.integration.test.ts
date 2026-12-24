@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import type { BuildableTraceEvent } from "@/lib/ingest/trace-events/clickhouse-write";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -45,19 +47,9 @@ const C = {
 async function setup(): Promise<{ client: PGlite; db: BoundReadDb }> {
   resetBreakdownCache();
   const client = await createMigratedPGlite();
-  const event = (id: string, type: string, extra: string) =>
-    `insert into trace_events (id, project_id, type, client_event_id, received_at, occurred_at, payload ${extra.split("|")[0]})
-     values ('${id}', '${PROJECT}', '${type}', '${id}', '${AT}', '${AT}', ${extra.split("|")[1]});`;
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'Site', 'site');
-    ${event(E.s0, "search", `, session_id, query|'{}'::jsonb, 's-r', ''`)}
-    ${event(E.s1, "search", `, session_id, query|'{}'::jsonb, 's-r', 'check the delivery status of po-1'`)}
-    ${event(E.s2, "search", `, session_id, query|'{}'::jsonb, 's-r', 'another search later'`)}
-    ${event(E.u, "turn_start", `, session_id, turn_id|'{"user_message":"when does the drywall arrive"}'::jsonb, 's-u', 'tu-1'`)}
-    ${event(E.p1, "otlp_model_call", `, ingest_source, trace_id|'{"prompt":"is the pour on track and when does steel arrive"}'::jsonb, 'otlp', 'tr-1'`)}
-    insert into trace_events (id, project_id, type, client_event_id, received_at, occurred_at, payload, ingest_source, trace_id)
-    values ('${E.p2}', '${PROJECT}', 'otlp_model_call', '${E.p2}', '${AT}', '2026-10-19T10:05:00Z', '{"prompt":"a later prompt"}'::jsonb, 'otlp', 'tr-1');
 
     insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at) values
       ('${T.search}', '${PROJECT}', 's-r', 'inferred:${E.s0}', 'inferred', 'runtime', 'closed', '${AT}', '${AT}', '${AT}'),
@@ -93,7 +85,44 @@ async function setup(): Promise<{ client: PGlite; db: BoundReadDb }> {
     insert into trace_topics (project_id, topic_id, name, input_hash) values
       ('${PROJECT}', 'delivery', 'Delivery status', 'h1'), ('${PROJECT}', 'schedule', 'Schedule status', 'h2');
   `);
-  return { client, db: drizzle(client, { schema }) as unknown as BoundReadDb };
+  const db = drizzle(client, { schema }) as unknown as BoundReadDb;
+  const at = new Date(AT);
+  const event = (
+    id: string,
+    type: string,
+    fields: Partial<BuildableTraceEvent>,
+  ): BuildableTraceEvent => ({
+    id,
+    projectId: PROJECT,
+    type,
+    clientEventId: id,
+    receivedAt: at,
+    occurredAt: at,
+    payload: {},
+    ...fields,
+  });
+  await seedTraceEvents([
+    event(E.s0, "search", { sessionId: "s-r", query: "" }),
+    event(E.s1, "search", { sessionId: "s-r", query: "check the delivery status of po-1" }),
+    event(E.s2, "search", { sessionId: "s-r", query: "another search later" }),
+    event(E.u, "turn_start", {
+      sessionId: "s-u",
+      turnId: "tu-1",
+      payload: { user_message: "when does the drywall arrive" },
+    }),
+    event(E.p1, "otlp_model_call", {
+      ingestSource: "otlp",
+      traceId: "tr-1",
+      payload: { prompt: "is the pour on track and when does steel arrive" },
+    }),
+    event(E.p2, "otlp_model_call", {
+      ingestSource: "otlp",
+      traceId: "tr-1",
+      occurredAt: new Date("2026-10-19T10:05:00Z"),
+      payload: { prompt: "a later prompt" },
+    }),
+  ]);
+  return { client, db };
 }
 
 test("each turn's ask is the one its Intent was read from: first search with a query, the turn's message, the trace's first prompt", async () => {

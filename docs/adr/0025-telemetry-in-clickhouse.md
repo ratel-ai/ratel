@@ -6,6 +6,15 @@ Accepted 2026-12-09. Stages 0 and 1 are in place: the settings, the client, the 
 the compose overlay, the CI job and the eight empty tables (see "The tables"). Nothing reads or
 writes ClickHouse yet.
 
+Amended 2026-12-14: a deployment can make ClickHouse the only store of six trace tables (decision
+postgres-removed, "Amendment 2026-12-14" below).
+
+Amended 2026-12-15: stage 6 is done in the open code. ClickHouse is required, it is the only store
+of the six trace tables, and the Postgres side is removed: the setting `telemetry.clickhouse.only`,
+the dual write, the backfill, the reconcile, the way back, the Postgres engine of RQL and the six
+Postgres tables ("Amendment 2026-12-15" below). It replaces the parts of this record that describe
+two stores.
+
 ## Context
 
 Telemetry is most of the data and most of the read cost. Spans (`otel_spans`), logs (`otel_logs`),
@@ -59,14 +68,16 @@ HTTP.
 
 | Setting | Environment | Default | Meaning |
 | --- | --- | --- | --- |
-| `url` | `CLICKHOUSE_URL` | unset | The HTTP interface, e.g. `http://localhost:8123`. Unset: no ClickHouse. |
+| `url` | `CLICKHOUSE_URL` | unset | The HTTP interface, e.g. `http://localhost:8123`. Required since 2026-12-14: the app does not start without it. |
 | `user` | `CLICKHOUSE_USER` | unset (`default`) | The login. |
 | `password` | `CLICKHOUSE_PASSWORD` | unset | Its password. |
 | `database` | `CLICKHOUSE_DATABASE` | `ratel` | The database of the telemetry tables. The runner creates it. |
 | `cluster` | `CLICKHOUSE_CLUSTER` | unset | Set: tables are `Replicated*` and DDL runs `ON CLUSTER`. |
 | `requestTimeoutMs` | `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `30000` | The timeout of one request. |
 | `rqlUser` | `CLICKHOUSE_RQL_USER` | `ratel_rql` | The user of RQL: the migration creates it, read-only, one project per query. |
-| `rqlPassword` | `CLICKHOUSE_RQL_PASSWORD` | unset | Its password; the project keys of the row policies come from it. Unset: RQL never runs on ClickHouse. |
+| `rqlPassword` | `CLICKHOUSE_RQL_PASSWORD` | unset | Its password; the project keys of the row policies come from it. Unset: RQL does not run. |
+
+`reads` (`CLICKHOUSE_READS`) and `only` (`CLICKHOUSE_ONLY`) are removed (amendment 2026-12-15).
 
 ### Code
 
@@ -102,6 +113,27 @@ without ClickHouse:
   no copy step, the RQL switches are off (RQL answers from Postgres), and
   `get_clickhouse_sync_status` names the missing files.
 
+### The trace reads (stage 5)
+
+The trace list, the trace page, the span list, the facets, the aggregates and the KPIs
+(`web/src/lib/synthesis/traces/queries.ts`) keep their functions and their MCP operations. With a
+ClickHouse URL and `reads` = `clickhouse`, each one runs its twin in `synthesis/traces/clickhouse/`
+on `spans`, `logs` and `traces` (with `FINAL`); otherwise it reads Postgres as before.
+
+- The task filter of the trace filters reads `trace_tasks`, so no read joins back to Postgres. The
+  ingest diagnostics read the newest event from Postgres and the newest span from ClickHouse.
+- Since 2026-12-15 the readers have no Postgres path, and the tests that compared both stores are
+  gone (`withTelemetryReads` is removed).
+- The widgets of the metric catalog (the metric form, the map, the flows, the step flows, the
+  funnels and the group-by values), the trace-signal facts (roots, tool naming, run steps, partial
+  readings, inferred tools, replies) and the single readers of the views (home counts, a session's
+  runs, a turn's traces) take the same switch (`platform/clickhouse/read-store.ts`). A read that
+  joins a Postgres table (`trace_events`, `events`, `event_metrics`) takes the ids or the rows
+  from ClickHouse and joins in Postgres. An analysis read stays in Postgres while the edition's
+  analysis filter filters the project. The metric form keeps its compiler: dashboards and alerts
+  already store the form as RQL text, and `query_monitoring`, the evals and a stored widget of
+  kind `metric` need the sample counts the text does not give, so it has a ClickHouse twin.
+
 ### Local and CI
 
 `docker-compose.clickhouse.yml` adds a ClickHouse server (`clickhouse/clickhouse-server:25.8`, an
@@ -111,6 +143,9 @@ LTS release) next to Postgres and gives `web` and `worker` its URL:
 
 It stays an overlay, as Kafka is, until ClickHouse is required (stage 6). Then the service moves
 into `docker-compose.yml`, and `install.sh` and the cloud-init of `deploy/terraform/` start it.
+
+Since 2026-12-14 ClickHouse is required: the service is in `docker-compose.yml`, the overlay file
+is removed, and a server does not start without `telemetry.clickhouse.url`.
 
 The CI job `clickhouse` runs the ClickHouse tests against a service container and is in the needs
 of `ci-gate`.
@@ -152,6 +187,8 @@ skip index on the row id of `spans` and `logs`. Each one is
 | `model_calls` | `events` joined to `event_metrics` | `(project_id, dedupe_hash)` | none | minmax `occurred_at` |
 | `tool_calls` | `trace_events` of type `invoke_end` / `invoke_error` with a tool | `(project_id, id)` | none | minmax `occurred_at` |
 | `trace_tasks` | the turn ledger (`trace_turns`, `trace_turn_steps`) | `(project_id, trace_id)` | none | minmax `trace_started_at` |
+| `trace_events` | `trace_events`, every row, `payload` as JSON text | `(project_id, id)` | none: a rewrite moves the time | minmax `event_time` |
+| `trace_event_hits` | `trace_event_hits`, with its event's time | `(project_id, trace_event_id, rank)` | none | minmax `event_time` |
 
 A row whose key changes (a span whose start moves to another day) is a new row: the writer
 deletes the old one (`is_deleted = 1`). `model_calls.dedupe_hash` is the event id when the call
@@ -175,6 +212,10 @@ Amended 2026-12-12 (RTL-2227), after production measured the cleanup and the rec
   days, passed the statement timeout on 2026-12-12. Postgres now counts spans and logs one day
   per statement, only on the days that have rows, and the spans' count reads an index with
   `received_at` (migration `0147`).
+- Amended 2026-12-14 (RTL-2264): `trace_events` and `trace_event_hits` hold every row of their
+  Postgres tables, by the same dual write, backfill and reconcile (migration `0013_trace_events`).
+  An event's time can change (a rewrite in place), so it is not in the sorting key. Nothing reads
+  them yet; Postgres stays the record.
 
 ### Where each RQL column comes from
 
@@ -206,14 +247,19 @@ joins the table named, on `(project_id, trace_id)`, in place of today's subquery
 
 ### The first readers of stage 5: the Overview map and the Agents page
 
-Amended 2026-12-13 (RTL-17, RTL-18). The Overview map reads ClickHouse behind the switch
-`agentsClickhouse`: the agents activity (the list, the handoffs, the runs per day and the
-environments, also for the Agents page and `list_agents`), the MCP servers and the calls of each
-agent to each server. `agentsClickhouseShadow` reads a sample of 10% from the other store too and
-logs a difference (`<read>_shadow_diff`); the answer never changes. Both are off without
-`CLICKHOUSE_URL` and complete telemetry migrations, and a ClickHouse read that fails answers from
-Postgres (`views/project-entities/clickhouse-switch.ts`). With the switch on, the map reads no
-telemetry table of Postgres.
+Amended 2026-12-13 (RTL-17, RTL-18). The Overview map reads ClickHouse whenever the deployment
+can read it (`CLICKHOUSE_URL` and complete telemetry migrations, `clickHouseReadyForReads`): the
+agents activity (the list, the handoffs, the runs per day and the environments, also for the
+Agents page and `list_agents`), the MCP servers and the calls of each agent to each server.
+Without a ready ClickHouse (the open-source and self-hosted installs), these reads stay on
+Postgres, and a ClickHouse read that fails answers from Postgres
+(`views/project-entities/store-choice.ts`). With ClickHouse ready, the map reads no telemetry table
+of Postgres.
+
+The rollout first had two feature switches: one for the ClickHouse read and one for a shadow mode
+that also read a 10% sample from the other store and logged a difference. Production ran with both
+on, then the switches and the shadow mode were removed: the read is always on when ClickHouse is
+ready.
 
 - One scan of `spans FINAL` gives the list, the runs per day and the handoffs; `traces FINAL` gives
   the environments and the environment filter. `FINAL` was 3 times faster than a `GROUP BY` of the
@@ -233,9 +279,161 @@ telemetry table of Postgres.
   time. A materialized column for `error.type` and `gen_ai.tool.name` would remove it (a migration,
   not done).
 
+Amended 2026-12-14 ([ADR 0029](0029-agent-run-rollup.md)): the agents activity reads a run rollup
+(`agent_run_rollup`, built from `spans FINAL`) and the spans of only the traces that need them, and
+the failure rule is the column `spans.is_error`.
+
+## Amendment 2026-12-14: ClickHouse as the only store of trace data (decision postgres-removed)
+
+Postgres stops being the record of the trace data. A deployment setting makes ClickHouse the only
+store of six tables; Postgres keeps the rest. This replaces "Postgres stays the record" above and
+"`trace_events` stays in Postgres" of RTL-2264, for a deployment with the setting on.
+
+### The three states of a deployment
+
+| State | Settings | Writes | Reads |
+| --- | --- | --- | --- |
+| Postgres only | no `CLICKHOUSE_URL` | Postgres | Postgres |
+| Both stores | `CLICKHOUSE_URL`, `CLICKHOUSE_ONLY` unset | Postgres, then ClickHouse (the dual write) | ClickHouse (`CLICKHOUSE_READS=clickhouse`, the default), or Postgres (`CLICKHOUSE_READS=postgres`) |
+| ClickHouse only | `CLICKHOUSE_URL` and `CLICKHOUSE_ONLY=1` (`telemetry.clickhouse.only`) | ClickHouse, for the six tables below | ClickHouse |
+
+The setting is a deploy value, not a feature flag: one deployment has one state. `CLICKHOUSE_ONLY`
+without `CLICKHOUSE_URL` stops the start. With the setting on, a failed ClickHouse migration fails
+`scripts/migrate.mts` and the boot.
+
+### The six tables (decision events-move)
+
+With the setting on, these Postgres tables get no new row. The write sites build each ClickHouse
+row from the values they hold and write it directly (`writeClickHouseRows`, `only.ts`).
+
+| Postgres table | ClickHouse table | ClickHouse order key |
+| --- | --- | --- |
+| `otel_spans` | `spans` | `(project_id, toDate(started_at), trace_id, span_id)` |
+| `otel_logs` | `logs` | `(project_id, toDate(occurred_at), trace_id, id)` |
+| `otel_trace_summaries` | `traces` | `(project_id, trace_id)` |
+| `trace_scores` | `scores` | `(project_id, toDate(trace_started_at), scorer_id, trace_id)` |
+| `trace_events` | `trace_events` (new, migration `0013_trace_events`) | `(project_id, id)` |
+| `trace_event_hits` | `trace_event_hits` (new, migration `0013_trace_events`) | `(project_id, trace_event_id, rank)` |
+
+The two new tables keep every column of their Postgres tables. `trace_events.payload` is JSON text,
+and `event_time` is `coalesce(occurred_at, received_at)`. `trace_event_hits` also holds its event's
+`event_time`, `received_at` and `ingest_source`.
+
+### What stays in Postgres
+
+- The turn ledger (`trace_turns`, `trace_turn_steps`). A read that joins the ledger with events or
+  summaries reads the ids from Postgres and the rows from ClickHouse. It sends them to Postgres as
+  one `jsonb` parameter per 1,000 rows (`MAX_IDS_PER_PARAM`, RTL-2286).
+- The readings (the L4 module `readings`, [ADR-0004](0004-layered-core-and-module-ownership.md)).
+- `trace_event_rejects`.
+- The scorer settings (`trace_scorers`).
+- All data that is not trace data, as in decision 1.
+
+The six Postgres tables stay in the schema, empty for new rows. A deployment that goes back writes
+them again, and a self-hoster without ClickHouse uses them as before.
+
+### The failure rules (decision only-failure-rules)
+
+1. The version of a row is `writeVersion()`: the process's wall clock in microseconds, strictly
+   increasing in a process.
+2. A failed ClickHouse write is tried three times, then logged, counted in
+   `telemetry_write_failures`, and thrown. The batch fails and the queue tries it again. A write
+   never fails silently.
+3. A duplicate is dropped before the write (`storedClickHouseKeys`, the place of Postgres's
+   `on conflict do nothing`), and by the order key of the table.
+4. The way back: an operator can go back to both stores with no gap in Postgres (below).
+
+### Alerts (decision alerts-follow-store)
+
+An alert rule reads the store of the trace data. With both stores written, an alert's RQL run
+stays on Postgres, whatever the switch `rqlClickhouse` says. With the setting on, every checked RQL
+run of a table on ClickHouse answers from ClickHouse, an alert's too, and the shadow mode is off
+(`chooseRqlEngine`, `synthesis/rql/engine.ts`).
+
+### The way back
+
+`copy_back_project_telemetry` (`platform/clickhouse/copy-back.ts`) copies a project's rows of the
+six tables from ClickHouse to Postgres for a range of UTC days. It upserts the live version of each
+row, writes nothing when the values are the same, and never deletes. The steps:
+
+1. Deploy without `CLICKHOUSE_ONLY`. New rows go to both stores again.
+2. Run `copy_back_project_telemetry` for each project, from the first day with the setting on to
+   the day of step 1.
+3. Wait until `get_clickhouse_sync_status` shows `copyBack.finishedAt`.
+4. Check that the reconcile reports no difference for the range.
+
+A span's or a trace's `properties` comes back as text (a `Map(String, String)` in ClickHouse).
+
+### The switch, for a self-hoster
+
+1. Run the `clickhouse` service of `docker-compose.clickhouse.yml`, and set `CLICKHOUSE_URL` and
+   `CLICKHOUSE_RQL_PASSWORD`. The app writes both stores.
+2. Backfill: `backfill_project_telemetry` for each project with history, and wait until
+   `get_clickhouse_sync_status` shows each backfill done.
+3. Check: the reconcile reports no difference, and `get_clickhouse_sync_status` shows complete
+   migrations and no failed writes.
+4. Set `CLICKHOUSE_ONLY=1` and deploy.
+
+## Amendment 2026-12-15: the Postgres side is removed (stage 6)
+
+The open code has one state: ClickHouse only. The table of "The three states of a deployment",
+"The way back" and "The switch, for a self-hoster" above describe the versions before this one.
+
+- **Required.** The app does not start without `telemetry.clickhouse.url` (`CLICKHOUSE_URL`), and
+  the error names the setting. `docker-compose.yml` starts ClickHouse;
+  `docker-compose.clickhouse.yml` is removed. A failed ClickHouse migration fails
+  `scripts/migrate.mts` and the boot (`clickHouseRequired`).
+- **Writes.** Each write site builds the ClickHouse rows of the six tables and writes them
+  (`writeClickHouseRows`). Nothing writes the six tables to Postgres. The failure rules above stay:
+  a failed write is tried three times, counted, and thrown, so the batch fails and the queue tries
+  it again. A job that changes stored rows in place copies them to temporary Postgres tables (the
+  stage, `synthesis/traces/clickhouse-stage.ts`), changes them there, and writes them back.
+  `platform/clickhouse/write-guard.test.ts` refuses any other Postgres write of the six tables.
+- **Reads.** Each reader has only its ClickHouse path. RQL has one engine, ClickHouse: the
+  Postgres engine, the switch `FF_RQL_CLICKHOUSE`, the shadow mode and the Postgres RQL views and
+  role are removed. An alert's RQL run reads ClickHouse. `platform/clickhouse/read-guard.test.ts`
+  refuses any Postgres read of the six tables.
+- **Removed.** The setting `telemetry.clickhouse.only`, the setting `telemetry.clickhouse.reads`,
+  the dual write, the backfill (`backfill_project_telemetry`), the count reconcile, the way back
+  (`copy_back_project_telemetry`) and their jobs. `get_clickhouse_sync_status` reports the
+  migrations and the failed writes.
+- **Kept.** The retention delete and the delete of removed projects (`platform/clickhouse/upkeep.ts`).
+  The dual write of the scorer settings (`trace_scorers`), the model calls and the trace tasks,
+  whose Postgres tables stay. The drain steps of the agent run rollup
+  ([ADR-0029](0029-agent-run-rollup.md)).
+- **Not dropped yet (decision drop-later).** This version removes code only. The six tables and
+  `telemetry_backfills` stay in Postgres with the rows they had before the switch, and get no new
+  row. So do the schema `rql` and the role `ratel_rql`. The Drizzle schema keeps their definitions
+  (`platform/db/leftover-trace-tables/schema.ts`, and `trace_scores` in `views/scorers/schema.ts`),
+  so that the schema check passes; no code uses them. The foreign keys that pointed at
+  `trace_events` are gone already (migration `0152`), because the intent rows of an event that is
+  only in ClickHouse must be written.
+- **Dropped later.** A later release drops the six tables, `telemetry_backfills`, the schema `rql`
+  and the role `ratel_rql`, once this version runs cleanly; there is no fixed wait. It cannot be
+  undone. Ratel Cloud takes a manual database snapshot first, and its release tag of that version
+  needs the owner's approval.
+
+### Upgrade, for a self-hoster
+
+A version without the backfill cannot copy the history into ClickHouse, and a later version drops
+the six tables. So a deployment takes these steps on the last version that has the backfill
+(`docs/self-hosting/install.md`, "Upgrade to ClickHouse as the only store"):
+
+1. Add ClickHouse. The app writes both stores.
+2. Run `backfill_project_telemetry` for each project.
+3. Wait until the backfill is complete for every table: the row counts of `trace_events` and
+   `trace_event_hits` in ClickHouse match Postgres for each project, not only the spans.
+4. Turn on `telemetry.clickhouse.only`.
+5. Run for a day.
+6. Dump Postgres.
+7. Upgrade. The six tables stay in Postgres until a later release drops them, but no code reads
+   or writes them. To go back to Postgres, use the copy back before this step, not after: the
+   version without the Postgres side has none.
+
 ## Consequences
 
-- A deployment runs one more service. Until stage 6 it is optional; after, each deployment needs it.
+- A deployment runs one more service. Until stage 6 it is optional; after, each deployment needs it
+  (amendment 2026-12-15).
 - Two stores hold telemetry during stages 2 to 5. Postgres stays the source of truth until RQL and
   the other readers are moved and checked.
 - A table change is a new numbered file. An applied file is never edited.

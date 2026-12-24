@@ -10,6 +10,10 @@ export type CodeAgentProfile = {
   id: string;
   name: string;
   folder: string;
+  /** The agent key its code sets as a string (the detection found it there), or `""`/absent. */
+  agentKey?: string;
+  /** The file that defines it, or that sets its agent key. */
+  entryPoint?: string;
   /** The `owner/name` of its repository, when the project still links it. */
   repository: string | null;
   /** The framework the detection found (`claude-agent-sdk`, `openai-agents`…), if any. */
@@ -38,6 +42,7 @@ export type AgentKeyProfile = {
 export type ProjectShape = { agents: number; rootKeys: number };
 
 export type SignalId =
+  | "code-key"
   | "name"
   | "repository"
   | "framework"
@@ -59,6 +64,8 @@ type Signal = {
   ): { weight: number; text: string } | null;
 };
 
+/** The code sets the key as an exact string: that is where the key comes from, so it links alone. */
+const CODE_KEY = 1;
 /** A name match alone links. */
 const NAME = 0.9;
 /** A key named after the repository: every agent of the repository shares it, so it needs more. */
@@ -132,6 +139,16 @@ export function frameworkOfKey(key: Pick<AgentKeyProfile, "agentKey" | "scopes">
 
 /** Every signal, in the order their reasons are shown. */
 export const SIGNALS: readonly Signal[] = [
+  {
+    id: "code-key",
+    weigh: (agent, key) =>
+      agent.agentKey && agent.agentKey === key.agentKey
+        ? {
+            weight: CODE_KEY,
+            text: `its code sets the agent key "${key.agentKey}"${agent.entryPoint ? ` in ${agent.entryPoint}` : ""}`,
+          }
+        : null,
+  },
   {
     id: "name",
     weigh: (agent, key) =>

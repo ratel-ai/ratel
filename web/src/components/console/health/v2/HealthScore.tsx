@@ -51,8 +51,8 @@ const TONE_BG: Readonly<Record<ScoreTone, string>> = {
 const LOST_BG: Readonly<Record<IssueHarm, string>> = {
   breaks: "bg-fg-subtle",
   misleads: "bg-fg-faint",
-  wastes: "bg-line-active",
-  tidies: "bg-line-strong",
+  wastes: "bg-mark",
+  tidies: "bg-mark-faint",
 };
 
 export function HealthScore({
@@ -158,12 +158,15 @@ export function ScoreRing({
   tone,
   band,
   calculating,
+  pixel = false,
 }: {
   value: number;
   target: number | null;
   tone: ScoreTone;
   band: string;
   calculating: boolean;
+  /** The number in the brand's pixel face (`numeral-lg`), as Agent health draws it; off, the body face. */
+  pixel?: boolean;
 }) {
   const cells = ringCells(value, target);
   const tip = cells.findIndex((cell) => cell.state === "tip");
@@ -181,9 +184,16 @@ export function ScoreRing({
         ))}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 pt-1">
-        <span className="text-5xl leading-none font-semibold tracking-tight text-fg tabular-nums">
-          {value}
-        </span>
+        {pixel ? (
+          // The brand's pixel face, for the one figure Agent health leads with.
+          <span className="numeral-lg leading-none text-fg" data-score-face="pixel">
+            {value}
+          </span>
+        ) : (
+          <span className="text-5xl leading-none font-semibold tracking-tight text-fg tabular-nums">
+            {value}
+          </span>
+        )}
         <span className="text-xs text-fg-subtle tabular-nums">of 100</span>
       </div>
       <div className="absolute inset-x-0 bottom-1 flex justify-center">
@@ -230,7 +240,7 @@ function RingPixel({
         ? "fill-accent-mark"
         : cell.state === "target"
           ? "fill-current opacity-30"
-          : "fill-line-strong";
+          : "fill-mark-faint";
   return (
     <rect
       x={cell.x - PIXEL / 2}

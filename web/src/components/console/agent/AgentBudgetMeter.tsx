@@ -13,7 +13,7 @@ export function AgentBudgetMeter({ meter, upsell }: { meter: BudgetMeter; upsell
   return (
     <section
       aria-label={meter.title}
-      className="rounded-xl border border-line bg-raised/60 px-4 pt-3 pb-3.5"
+      className="rounded-lg border border-line bg-raised/60 px-4 pt-3 pb-3.5"
     >
       <div className="flex items-baseline justify-between gap-4 text-ui">
         <span className="font-medium text-fg">{meter.title}</span>

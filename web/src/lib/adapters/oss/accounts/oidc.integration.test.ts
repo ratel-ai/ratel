@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:cryp
 import { describe, it } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { DEMO_VISITOR_EMAIL, DEMO_VISITOR_EXTERNAL_ID } from "./demo-state";
 import {
   beginSignIn,
   completeSignIn,
@@ -228,6 +229,22 @@ describe("OIDC sign-in, the protocol", () => {
     assert.ok(result.ok);
     assert.equal(result.next, "/");
   });
+
+  it("keeps the next page on this site when the cookie names another origin", async () => {
+    const idp = fakeProvider();
+    const { cookie, returnedState } = await idp.start();
+    const pending = JSON.parse(Buffer.from(cookie, "base64url").toString("utf8"));
+    const forged = Buffer.from(JSON.stringify({ ...pending, next: "//evil.example" })).toString(
+      "base64url",
+    );
+    const result = await completeSignIn(
+      SETTINGS,
+      { code: "good-code", state: returnedState, cookie: forged, redirectUri: REDIRECT },
+      idp.deps,
+    );
+    assert.ok(result.ok);
+    assert.equal(result.next, "/");
+  });
 });
 
 describe("OIDC sign-in, who gets in", () => {
@@ -282,6 +299,24 @@ describe("OIDC sign-in, who gets in", () => {
     });
     assert.equal(result.ok, false);
     assert.equal(await checkPassword(database, "eve@other.test", ""), null);
+  });
+
+  it("never signs in as the demo visitor, even when a provider vouches for its address", async () => {
+    const database = await db();
+    await withAdmin(database);
+    await createAccount(database, {
+      email: DEMO_VISITOR_EMAIL,
+      name: "Demo visitor",
+      password: "correct horse battery",
+      role: "member",
+      externalId: DEMO_VISITOR_EXTERNAL_ID,
+    });
+    const result = await signInIdentity(
+      database,
+      { ...SETTINGS, allowedEmails: [DEMO_VISITOR_EMAIL] },
+      { subject: "user-7", email: DEMO_VISITOR_EMAIL, name: "Demo" },
+    );
+    assert.equal(result.ok, false);
   });
 
   it("never makes the first admin: an install without an account asks for setup first", async () => {

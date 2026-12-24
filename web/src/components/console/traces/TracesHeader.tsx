@@ -7,11 +7,9 @@ import { TabNav } from "@ratel/design-system/tabs";
 import { CalendarRange, Check, ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { RANGE_PRESETS, type RangePreset } from "@/lib/synthesis/dashboard";
-import { tabSearch, withRangePreset } from "@/lib/synthesis/traces/v2/filters";
+import { tabSearch } from "@/lib/synthesis/traces/v2/filters";
 import { formatDayRange } from "@/lib/synthesis/traces/v2/format";
-import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
-import type { SearchUpdate } from "./navigation";
-import { TRACES_TAB_LABELS, TRACES_TITLE } from "./TracesSkeletons";
+import { TRACES_HEADER_CLASS, TRACES_TAB_LABELS, TRACES_TITLE } from "./TracesSkeletons";
 
 export interface TimeWindow {
   preset: RangePreset | "custom";
@@ -22,24 +20,19 @@ export interface TimeWindow {
 }
 
 /**
- * The Traces frame shared by Runs (Turns and Sessions with the redesign), Spans and Logs: one title, the time window
- * on the right, and the tabs below. Tabs carry the window and the filters, so
- * moving between them keeps the question the reader is asking.
+ * The Traces frame shared by Sessions, Turns, Spans and Logs: one title, Explore on the right,
+ * and the tabs below. Each tab's time control sits in its summary card (RTL-25), not here. Tabs
+ * carry the window and the filters, so moving between them keeps the question the reader is asking.
  */
 export function TracesHeader({
   projectId,
   search,
-  timeWindow,
-  onSearchChange,
   actions,
 }: {
   projectId: string;
   /** The current query string, with its `?`. */
   search: string;
-  /** The tab's own time window; the Sessions tab has none (the summary header holds the timeframe). */
-  timeWindow: TimeWindow | null;
-  /** Applies a new query string (the page owns navigation and its pending state). */
-  onSearchChange: (next: SearchUpdate) => void;
+  /** The header's right side: Explore. */
   actions?: ReactNode;
 }) {
   const root = `/project/${encodeURIComponent(projectId)}/traces`;
@@ -52,22 +45,8 @@ export function TracesHeader({
   return (
     <PageHeader
       title={TRACES_TITLE}
-      actions={
-        <>
-          {actions}
-          {timeWindow ? (
-            <TimeWindowMenu
-              timeWindow={timeWindow}
-              onToday={() =>
-                onSearchChange((current) =>
-                  withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
-                )
-              }
-              onSelect={(preset) => onSearchChange((current) => withRangePreset(current, preset))}
-            />
-          ) : null}
-        </>
-      }
+      className={TRACES_HEADER_CLASS}
+      actions={actions}
       tabs={
         <TabNav
           label="Traces sections"
@@ -107,10 +86,13 @@ export function TimeWindowMenu({
   onToday,
   onSelect,
   anchor,
+  align = "end",
 }: {
   timeWindow: TimeWindow;
   onToday: () => void;
   onSelect: (preset: RangePreset) => void;
+  /** Which edge of the button the menu lines up with. */
+  align?: "start" | "end";
   /** The menu's name for the agent's page tools (`data-agent-anchor`), on its button. */
   anchor?: string;
 }) {
@@ -133,7 +115,7 @@ export function TimeWindowMenu({
         <span className="tabular-nums">{label}</span>
         <ChevronDown className="size-3.5 text-fg-subtle" aria-hidden />
       </MenuTrigger>
-      <MenuContent align="end" className="min-w-52">
+      <MenuContent align={align} className="min-w-52">
         {zoomed ? (
           <>
             <MenuItem icon={<Check />} disabled>
@@ -160,5 +142,5 @@ export function TimeWindowMenu({
 }
 
 function Spacer() {
-  return <span aria-hidden className="size-4" />;
+  return <span aria-hidden className="size-3.5" />;
 }

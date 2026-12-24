@@ -116,7 +116,7 @@ export interface ComputeDeps {
   /** The `unifiedRunStatus` switch for the project (RP-1797); absent, off. */
   unifiedRunStatus?: boolean;
   /**
-   * `healthFixedWindow` for the project (RP-1800, RP-1820): a slow task against the others, and
+   * RP-1800, RP-1820: a slow task against the others, and
    * the RP-1801 Blind and repeat rules. Absent, as before.
    */
   fixedWindow?: boolean;

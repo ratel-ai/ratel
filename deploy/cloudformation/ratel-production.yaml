@@ -1,0 +1,953 @@
+AWSTemplateFormatVersion: "2010-09-09"
+# Ratel for production on AWS, in a network of its own: `web` and `worker` on ECS Fargate behind a
+# load balancer, Postgres on RDS, and one ClickHouse server on EC2 for the telemetry tables
+# (ADR-0025). With Kafka=true, Amazon MSK is the ingest queue (ADR-0010). Guide:
+# docs/self-hosting/aws-production.md. CI uploads this file to S3 (deploy-templates.yml).
+Description: Ratel, self-hosted, for production (ECS Fargate, RDS Postgres, one ClickHouse server, optional Kafka).
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: Ratel }
+        Parameters: [Version, OrgName, AdminEmail, BootstrapApiKey, WebCount]
+      - Label: { default: Access }
+        Parameters: [Domain, HostedZoneId, WebCidr]
+      - Label: { default: Postgres }
+        Parameters: [DbInstanceClass, DbStorageGb, DbMaxStorageGb, DbMultiAz]
+      - Label: { default: ClickHouse }
+        Parameters: [ClickHouseInstanceType, ClickHouseStorageGb, ClickHouseVersion]
+      - Label: { default: Kafka }
+        Parameters: [Kafka, KafkaInstanceType, KafkaStorageGb, KafkaVersion]
+      - Label: { default: Network }
+        Parameters: [VpcCidr]
+
+Parameters:
+  Version:
+    Type: String
+    Default: 0.22.0 # x-release-please-version
+    # Not 0.14 or older: those releases have no console sign-in and no ClickHouse, and this stack
+    # puts the console on a public load balancer.
+    AllowedPattern: "^(edge|0\\.(1[5-9]|[2-9][0-9])\\.[0-9]+(-[A-Za-z0-9.]+)?|[1-9][0-9]*\\.[0-9]+\\.[0-9]+(-[A-Za-z0-9.]+)?)$"
+    ConstraintDescription: X.Y.Z from 0.15.0, or edge
+    Description: "The Ratel release to run: a tag of the image ratelai/ratel, 0.15.0 or newer (edge follows main). To upgrade, update the stack with a newer X.Y.Z."
+  OrgName:
+    Type: String
+    Default: Ratel
+    MinLength: 1
+    MaxLength: 80
+    Description: The organization's name in the console.
+  AdminEmail:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$"
+    ConstraintDescription: an email address
+    Description: "The console's first admin. Its password is made by the stack: see the output AdminPassword."
+  BootstrapApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^rtl_[A-Za-z0-9_-]{32,}$"
+    ConstraintDescription: rtl_ and 32 or more letters, digits, - or _
+    Description: "Optional. A first API key that works with no browser, for a CI job or a script: rtl_ and 32 or more letters, digits, - or _. The first start stores its hash in a project named Default. Empty: make keys in the console."
+  WebCount:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    MaxValue: 10
+    Description: How many web tasks serve the console and the APIs.
+  Domain:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$"
+    Description: "A DNS name for the console, in the Route 53 zone of HostedZoneId. With it the stack makes a certificate and serves HTTPS. Empty: HTTP only, on the load balancer's own name, for a first look."
+  HostedZoneId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^Z[A-Z0-9]+$"
+    Description: The id of the public Route 53 hosted zone that holds Domain. Empty without Domain.
+  WebCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    AllowedPattern: "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"
+    Description: Who reaches the load balancer. The console has its own sign-in, and the API routes ask for a project key.
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.medium
+    AllowedValues: [db.t4g.medium, db.t4g.large, db.m7g.large, db.m7g.xlarge, db.r7g.large, db.r7g.xlarge]
+  DbStorageGb:
+    Type: Number
+    Default: 50
+    MinValue: 20
+    MaxValue: 4000
+    Description: The first size of the database's disk. It grows by itself up to DbMaxStorageGb.
+  DbMaxStorageGb:
+    Type: Number
+    Default: 200
+    MinValue: 22
+    MaxValue: 16000
+    Description: How far the database's disk may grow by itself. More than DbStorageGb.
+  DbMultiAz:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: "true: a standby database in a second zone, at about twice the cost."
+  ClickHouseInstanceType:
+    Type: String
+    Default: m7i.large
+    AllowedValues: [t3.large, m6i.large, m6i.xlarge, m6i.2xlarge, m7i.large, m7i.xlarge, m7i.2xlarge, r7i.large, r7i.xlarge]
+    Description: 8 GB of RAM or more.
+  ClickHouseStorageGb:
+    Type: Number
+    Default: 100
+    MinValue: 20
+    MaxValue: 16000
+    Description: The size of ClickHouse's own data disk. A snapshot of it is taken each day and kept for 7 days.
+  ClickHouseVersion:
+    Type: String
+    Default: "25.8"
+    AllowedPattern: "^[0-9]+\\.[0-9]+(\\.[0-9.]+)?(-alpine)?$"
+    Description: A tag of the image clickhouse/clickhouse-server.
+  Kafka:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: "true: an Amazon MSK cluster of two brokers is the ingest queue. The routes publish each accepted request and the worker stores it. It adds about 20 minutes to the launch."
+  KafkaInstanceType:
+    Type: String
+    Default: kafka.t3.small
+    AllowedValues: [kafka.t3.small, kafka.m5.large, kafka.m7g.large, kafka.m7g.xlarge]
+  KafkaStorageGb:
+    Type: Number
+    Default: 50
+    MinValue: 10
+    MaxValue: 16000
+    Description: The disk of each broker.
+  KafkaVersion:
+    Type: String
+    Default: 3.9.x
+    Description: An Apache Kafka version of Amazon MSK.
+  VpcCidr:
+    Type: String
+    Default: 10.42.0.0/16
+    AllowedPattern: "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/16$"
+    ConstraintDescription: a /16 range
+    Description: The address range of the stack's network.
+  ClickHouseImageParameter:
+    Type: String
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: "The SSM parameter of the ClickHouse server's image (Amazon Linux 2023). Read once, when the stack is created: an update keeps the server."
+
+Rules:
+  DomainNeedsZone:
+    RuleCondition: !Not [!Equals [!Ref Domain, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref HostedZoneId, ""]]
+        AssertDescription: Domain needs HostedZoneId.
+
+Conditions:
+  HasDomain: !Not [!Equals [!Ref Domain, ""]]
+  NoDomain: !Equals [!Ref Domain, ""]
+  WithKafka: !Equals [!Ref Kafka, "true"]
+  HasBootstrapKey: !Not [!Equals [!Ref BootstrapApiKey, ""]]
+  MultiAz: !Equals [!Ref DbMultiAz, "true"]
+
+Resources:
+  # ---------------------------------------------------------------------------------------------
+  # Network: two public subnets (load balancer, NAT) and two private ones (everything else).
+  # ---------------------------------------------------------------------------------------------
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref InternetGateway }
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: !Select [0, !Cidr [!Ref VpcCidr, 4, 8]]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-public-a" }]
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: !Select [1, !Cidr [!Ref VpcCidr, 4, 8]]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-public-b" }]
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: !Select [2, !Cidr [!Ref VpcCidr, 4, 8]]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-private-a" }]
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: !Select [3, !Cidr [!Ref VpcCidr, 4, 8]]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-private-b" }]
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-public" }]
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties: { RouteTableId: !Ref PublicRouteTable, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref InternetGateway }
+  PublicRouteA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnetA, RouteTableId: !Ref PublicRouteTable }
+  PublicRouteB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnetB, RouteTableId: !Ref PublicRouteTable }
+  NatAddress:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties: { Domain: vpc }
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatAddress.AllocationId
+      SubnetId: !Ref PublicSubnetA
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-private" }]
+  # Images come from Docker Hub and packages from the internet, through the NAT gateway.
+  PrivateRoute:
+    Type: AWS::EC2::Route
+    Properties: { RouteTableId: !Ref PrivateRouteTable, DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref NatGateway }
+  PrivateRouteA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateSubnetA, RouteTableId: !Ref PrivateRouteTable }
+  PrivateRouteB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateSubnetB, RouteTableId: !Ref PrivateRouteTable }
+
+  LoadBalancerGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Ratel load balancer
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: !Ref WebCidr }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: !Ref WebCidr }
+  AppGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Ratel web and worker tasks
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 3000, ToPort: 3000, SourceSecurityGroupId: !Ref LoadBalancerGroup }
+  DatabaseGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Ratel Postgres
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref AppGroup }
+  ClickHouseGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Ratel ClickHouse
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 8123, ToPort: 8123, SourceSecurityGroupId: !Ref AppGroup }
+  KafkaGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: WithKafka
+    Properties:
+      GroupDescription: Ratel Kafka
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 9098, ToPort: 9098, SourceSecurityGroupId: !Ref AppGroup }
+
+  # ---------------------------------------------------------------------------------------------
+  # Secrets, made by the stack. Keep them: a lost hash salt splits old hashes from new, and a lost
+  # secret key opens no stored Slack secret.
+  # ---------------------------------------------------------------------------------------------
+  DatabasePassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub "${AWS::StackName}: the Postgres user ratel"
+      GenerateSecretString: { PasswordLength: 32, ExcludePunctuation: true }
+  # The app takes the database as one URL, so the URL is a secret of its own.
+  DatabaseUrl:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub "${AWS::StackName}: DATABASE_URL"
+      SecretString: !Sub "postgres://ratel:{{resolve:secretsmanager:${DatabasePassword}:SecretString}}@${Database.Endpoint.Address}:5432/ratel"
+  HashSalt:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub "${AWS::StackName}: TRACE_SIGNALS_HASH_SALT"
+      GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true }
+  SecretKey:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub "${AWS::StackName}: RATEL_SECRET_KEY"
+      GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true }
+  AdminPassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub "${AWS::StackName}: the first password of the console admin ${AdminEmail}"
+      GenerateSecretString: { PasswordLength: 24, ExcludePunctuation: true }
+  BootstrapKey:
+    Type: AWS::SecretsManager::Secret
+    Condition: HasBootstrapKey
+    Properties:
+      Description: !Sub "${AWS::StackName}: RATEL_BOOTSTRAP_API_KEY"
+      SecretString: !Ref BootstrapApiKey
+  ClickHousePassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub "${AWS::StackName}: the ClickHouse user ratel"
+      GenerateSecretString: { PasswordLength: 32, ExcludePunctuation: true }
+  ClickHouseRqlPassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub "${AWS::StackName}: the ClickHouse user of RQL"
+      GenerateSecretString: { PasswordLength: 32, ExcludePunctuation: true }
+
+  # ---------------------------------------------------------------------------------------------
+  # Postgres. A delete of the stack, or a replacement, leaves a final snapshot.
+  # ---------------------------------------------------------------------------------------------
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: !Sub "${AWS::StackName} Postgres"
+      SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: "16"
+      AutoMinorVersionUpgrade: true
+      DBInstanceClass: !Ref DbInstanceClass
+      DBName: ratel
+      MasterUsername: ratel
+      MasterUserPassword: !Sub "{{resolve:secretsmanager:${DatabasePassword}:SecretString}}"
+      AllocatedStorage: !Ref DbStorageGb
+      MaxAllocatedStorage: !Ref DbMaxStorageGb
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: !If [MultiAz, true, false]
+      BackupRetentionPeriod: 7
+      CopyTagsToSnapshot: true
+      PubliclyAccessible: false
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups: [!Ref DatabaseGroup]
+
+  # ---------------------------------------------------------------------------------------------
+  # Helper for two values CloudFormation cannot give: the ClickHouse server's image, read once and
+  # then kept (a newer image at an update would replace the server), and the brokers of MSK.
+  # ---------------------------------------------------------------------------------------------
+  HelperRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+      Policies:
+        - PolicyName: lookups
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "ssm:GetParameter"
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}::parameter/aws/service/*"
+              - Effect: Allow
+                Action: "kafka:GetBootstrapBrokers"
+                Resource: "*"
+  # The helper's log group belongs to the stack, so a delete of the stack leaves none behind.
+  HelperLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      RetentionInDays: 14
+  Helper:
+    Type: AWS::Lambda::Function
+    Properties:
+      LoggingConfig: { LogGroup: !Ref HelperLogs }
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 60
+      Role: !GetAtt HelperRole.Arn
+      Code:
+        ZipFile: |
+          import boto3
+          import cfnresponse
+
+
+          def handler(event, context):
+              props = event["ResourceProperties"]
+              kind = event["ResourceType"]
+              try:
+                  if event["RequestType"] == "Delete":
+                      cfnresponse.send(event, context, cfnresponse.SUCCESS, {}, event["PhysicalResourceId"])
+                  elif kind == "Custom::PinnedImage":
+                      # The image of the first read stays: it is this resource's id.
+                      if event["RequestType"] == "Update":
+                          image = event["PhysicalResourceId"]
+                      else:
+                          image = boto3.client("ssm").get_parameter(Name=props["Parameter"])["Parameter"]["Value"]
+                      cfnresponse.send(event, context, cfnresponse.SUCCESS, {"ImageId": image}, image)
+                  elif kind == "Custom::KafkaBrokers":
+                      brokers = boto3.client("kafka").get_bootstrap_brokers(ClusterArn=props["ClusterArn"])
+                      value = brokers["BootstrapBrokerStringSaslIam"]
+                      cfnresponse.send(event, context, cfnresponse.SUCCESS, {"Brokers": value}, props["ClusterArn"])
+                  else:
+                      raise ValueError(f"unknown resource type {kind}")
+              except Exception as error:
+                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, event.get("PhysicalResourceId", "failed"), reason=str(error))
+
+  # ---------------------------------------------------------------------------------------------
+  # ClickHouse: one server, with its data on a disk of its own. The disk outlives the server: a
+  # delete of the stack leaves a final snapshot, and a policy takes one each day.
+  # ---------------------------------------------------------------------------------------------
+  ClickHouseImage:
+    Type: Custom::PinnedImage
+    Properties:
+      ServiceToken: !GetAtt Helper.Arn
+      Parameter: !Ref ClickHouseImageParameter
+  ClickHouseData:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      AvailabilityZone: !GetAtt PrivateSubnetA.AvailabilityZone
+      Size: !Ref ClickHouseStorageGb
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - { Key: Name, Value: !Sub "${AWS::StackName}-clickhouse" }
+        - { Key: ratel-backup, Value: !Ref AWS::StackName }
+  ClickHouseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: "sts:AssumeRole" }
+      # Session Manager is the way in: the server has no SSH port and no public address.
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      Policies:
+        - PolicyName: read-its-password
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: "secretsmanager:GetSecretValue", Resource: !Ref ClickHousePassword }
+  ClickHouseProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref ClickHouseRole] }
+  # The stack waits for ClickHouse to answer: the user data signals its exit code.
+  ClickHouse:
+    Type: AWS::EC2::Instance
+    DependsOn: [PrivateRoute, PrivateRouteA]
+    CreationPolicy:
+      ResourceSignal: { Timeout: PT15M }
+    Properties:
+      ImageId: !GetAtt ClickHouseImage.ImageId
+      InstanceType: !Ref ClickHouseInstanceType
+      IamInstanceProfile: !Ref ClickHouseProfile
+      SubnetId: !Ref PrivateSubnetA
+      SecurityGroupIds: [!Ref ClickHouseGroup]
+      MetadataOptions: { HttpTokens: required }
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 30, VolumeType: gp3, Encrypted: true }
+      Volumes:
+        - { VolumeId: !Ref ClickHouseData, Device: /dev/sdf }
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-clickhouse" }]
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # Ratel ClickHouse (deploy/cloudformation): mounts the data disk and runs the server.
+            set -euo pipefail
+            trap '/opt/aws/bin/cfn-signal -e $? --stack "${AWS::StackName}" --resource ClickHouse --region "${AWS::Region}" || true' EXIT
+            dnf install -y docker
+            systemctl enable --now docker
+
+            # The data disk, by its volume id. A new disk gets a filesystem; a disk with data keeps it.
+            disk=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${VolumeSerial}
+            for _ in $(seq 60); do [ -e "$disk" ] && break; sleep 2; done
+            blkid "$disk" >/dev/null 2>&1 || mkfs.xfs "$disk"
+            mkdir -p /var/lib/clickhouse
+            echo "UUID=$(blkid -s UUID -o value "$disk") /var/lib/clickhouse xfs defaults,nofail 0 2" >> /etc/fstab
+            mount /var/lib/clickhouse
+
+            secret=$(aws secretsmanager get-secret-value --region "${AWS::Region}" --secret-id "${ClickHousePassword}" --query SecretString --output text)
+            umask 077
+            printf 'CLICKHOUSE_USER=ratel\nCLICKHOUSE_PASSWORD=%s\nCLICKHOUSE_DB=ratel\nCLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1\n' "$secret" > /etc/clickhouse.env
+            docker run -d --name clickhouse --restart unless-stopped --env-file /etc/clickhouse.env \
+              --ulimit nofile=262144:262144 -p 8123:8123 -v /var/lib/clickhouse:/var/lib/clickhouse \
+              "clickhouse/clickhouse-server:${ClickHouseVersion}"
+            for _ in $(seq 90); do curl -fs http://127.0.0.1:8123/ping >/dev/null && exit 0; sleep 2; done
+            echo "ClickHouse did not answer" >&2
+            exit 1
+          - VolumeSerial: !Join ["", !Split ["-", !Ref ClickHouseData]]
+  BackupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: dlm.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole"]
+  ClickHouseBackup:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: !Sub "${AWS::StackName} daily snapshot of the ClickHouse data"
+      State: ENABLED
+      ExecutionRoleArn: !GetAtt BackupRole.Arn
+      PolicyDetails:
+        ResourceTypes: [VOLUME]
+        TargetTags: [{ Key: ratel-backup, Value: !Ref AWS::StackName }]
+        Schedules:
+          - Name: daily
+            CopyTags: true
+            CreateRule: { Interval: 24, IntervalUnit: HOURS, Times: ["03:00"] }
+            RetainRule: { Count: 7 }
+
+  # ---------------------------------------------------------------------------------------------
+  # Kafka (Kafka=true): two brokers, IAM login over TLS. The app does not create topics: the web
+  # task creates them before it starts (docs/self-hosting/kafka.md).
+  # ---------------------------------------------------------------------------------------------
+  KafkaSettings:
+    Type: AWS::MSK::Configuration
+    Condition: WithKafka
+    Properties:
+      Name: !Sub "${AWS::StackName}-kafka"
+      KafkaVersionsList: [!Ref KafkaVersion]
+      # Two brokers: each topic, and Kafka's own offsets and transaction topics, keep two copies.
+      # A record holds a request of up to 4,000,000 bytes and its envelope.
+      ServerProperties: |
+        auto.create.topics.enable=false
+        unclean.leader.election.enable=false
+        default.replication.factor=2
+        min.insync.replicas=1
+        offsets.topic.replication.factor=2
+        transaction.state.log.replication.factor=2
+        transaction.state.log.min.isr=1
+        message.max.bytes=4300000
+        replica.fetch.max.bytes=4300000
+        replica.fetch.response.max.bytes=8600000
+  KafkaCluster:
+    Type: AWS::MSK::Cluster
+    Condition: WithKafka
+    Properties:
+      ClusterName: !Ref AWS::StackName
+      KafkaVersion: !Ref KafkaVersion
+      NumberOfBrokerNodes: 2
+      BrokerNodeGroupInfo:
+        InstanceType: !Ref KafkaInstanceType
+        ClientSubnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+        SecurityGroups: [!Ref KafkaGroup]
+        StorageInfo:
+          EBSStorageInfo: { VolumeSize: !Ref KafkaStorageGb }
+      ClientAuthentication:
+        Sasl:
+          Iam: { Enabled: true }
+      EncryptionInfo:
+        EncryptionInTransit: { ClientBroker: TLS, InCluster: true }
+      ConfigurationInfo:
+        Arn: !Ref KafkaSettings
+        Revision: !GetAtt KafkaSettings.LatestRevision.Revision
+  KafkaBrokers:
+    Type: Custom::KafkaBrokers
+    Condition: WithKafka
+    Properties:
+      ServiceToken: !GetAtt Helper.Arn
+      ClusterArn: !Ref KafkaCluster
+
+  # ---------------------------------------------------------------------------------------------
+  # Load balancer. With a domain: a certificate, HTTPS, and HTTP redirected to it.
+  # ---------------------------------------------------------------------------------------------
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: PublicRoute
+    Properties:
+      Type: application
+      Scheme: internet-facing
+      Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref LoadBalancerGroup]
+  WebTargets:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      TargetType: ip
+      Protocol: HTTP
+      Port: 3000
+      HealthCheckPath: /api/health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 4
+      TargetGroupAttributes:
+        - { Key: deregistration_delay.timeout_seconds, Value: "30" }
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: HasDomain
+    Properties:
+      DomainName: !Ref Domain
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - { DomainName: !Ref Domain, HostedZoneId: !Ref HostedZoneId }
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: HasDomain
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTPS
+      Port: 443
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates: [{ CertificateArn: !Ref Certificate }]
+      DefaultActions:
+        - { Type: forward, TargetGroupArn: !Ref WebTargets }
+  HttpRedirect:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: HasDomain
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: redirect
+          RedirectConfig: { Protocol: HTTPS, Port: "443", StatusCode: HTTP_301 }
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: NoDomain
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - { Type: forward, TargetGroupArn: !Ref WebTargets }
+  DomainRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasDomain
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref Domain
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt LoadBalancer.DNSName
+        HostedZoneId: !GetAtt LoadBalancer.CanonicalHostedZoneID
+
+  # ---------------------------------------------------------------------------------------------
+  # The app: `web` serves and only queues jobs, `worker` runs them, from the same image (ADR-0005).
+  # ---------------------------------------------------------------------------------------------
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Ref AWS::StackName
+  Logs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/ecs/${AWS::StackName}"
+      RetentionInDays: 30
+  # Starts the tasks: pulls the image, writes the logs and reads the secrets.
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"]
+      Policies:
+        - PolicyName: read-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "secretsmanager:GetSecretValue"
+                Resource:
+                  - !Ref DatabaseUrl
+                  - !Ref HashSalt
+                  - !Ref SecretKey
+                  - !Ref AdminPassword
+                  - !Ref ClickHousePassword
+                  - !Ref ClickHouseRqlPassword
+                  - !If [HasBootstrapKey, !Ref BootstrapKey, !Ref AWS::NoValue]
+  # What the app itself may call in AWS: nothing, except its Kafka cluster.
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: "sts:AssumeRole" }
+  KafkaAccess:
+    Type: AWS::IAM::Policy
+    Condition: WithKafka
+    Properties:
+      PolicyName: kafka
+      Roles: [!Ref TaskRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ["kafka-cluster:Connect", "kafka-cluster:DescribeCluster", "kafka-cluster:WriteDataIdempotently"]
+            Resource: !Ref KafkaCluster
+          - Effect: Allow
+            Action:
+              - "kafka-cluster:CreateTopic"
+              - "kafka-cluster:DescribeTopic"
+              - "kafka-cluster:DescribeTopicDynamicConfiguration"
+              - "kafka-cluster:WriteData"
+              - "kafka-cluster:ReadData"
+            Resource: !Sub "arn:${AWS::Partition}:kafka:${AWS::Region}:${AWS::AccountId}:topic/${AWS::StackName}/*"
+          - Effect: Allow
+            Action: ["kafka-cluster:AlterGroup", "kafka-cluster:DescribeGroup"]
+            Resource: !Sub "arn:${AWS::Partition}:kafka:${AWS::Region}:${AWS::AccountId}:group/${AWS::StackName}/*"
+
+  WebTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${AWS::StackName}-web"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "1024"
+      Memory: "2048"
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        # Creates the ingest topic and its dead-letter topic, then exits. Safe to run again.
+        - !If
+          - WithKafka
+          - Name: kafka-topics
+            Image: !Sub "ratelai/ratel:${Version}"
+            Essential: false
+            WorkingDirectory: /app/web
+            EntryPoint: [node, -e]
+            Command:
+              - |
+                const tls = require("node:tls");
+                const { KafkaJS } = require("@confluentinc/kafka-javascript");
+                const { generateAuthToken } = require("aws-msk-iam-sasl-signer-js");
+                const region = process.env.INGEST_KAFKA_REGION;
+                const kafka = new KafkaJS.Kafka({
+                  kafkaJS: {
+                    clientId: "ratel-topics",
+                    brokers: process.env.INGEST_KAFKA_BROKERS.split(","),
+                    ssl: true,
+                    sasl: {
+                      mechanism: "oauthbearer",
+                      oauthBearerProvider: async () => {
+                        const { token, expiryTime } = await generateAuthToken({ region });
+                        return { value: token, lifetime: expiryTime, principal: "ratel-topics" };
+                      },
+                    },
+                  },
+                  // librdkafka does not read Node's trust store: it gets the CAs Node trusts.
+                  "ssl.ca.pem": (tls.getCACertificates?.("default") ?? tls.rootCertificates).join("\n"),
+                });
+                (async () => {
+                  const admin = kafka.admin();
+                  await admin.connect();
+                  const existing = new Set(await admin.listTopics());
+                  const topics = [["ratel-ingest", 6], ["ratel-ingest-dead-letters", 1]]
+                    .filter(([topic]) => !existing.has(topic))
+                    .map(([topic, numPartitions]) => ({
+                      topic,
+                      numPartitions,
+                      replicationFactor: 2,
+                      configEntries: [{ name: "max.message.bytes", value: "4300000" }],
+                    }));
+                  if (topics.length > 0) await admin.createTopics({ topics });
+                  await admin.disconnect();
+                  console.log(`topics ready (${topics.length} created)`);
+                })().catch((error) => {
+                  console.error(error);
+                  process.exit(1);
+                });
+            Environment:
+              - { Name: INGEST_KAFKA_BROKERS, Value: !GetAtt KafkaBrokers.Brokers }
+              - { Name: INGEST_KAFKA_REGION, Value: !Ref AWS::Region }
+            LogConfiguration:
+              LogDriver: awslogs
+              Options: { awslogs-group: !Ref Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: kafka-topics }
+          - !Ref AWS::NoValue
+        - Name: web
+          Image: !Sub "ratelai/ratel:${Version}"
+          Essential: true
+          PortMappings: [{ ContainerPort: 3000 }]
+          DependsOn: !If
+            - WithKafka
+            - [{ ContainerName: kafka-topics, Condition: SUCCESS }]
+            - !Ref AWS::NoValue
+          Environment:
+            - { Name: APP_ROLE, Value: api }
+            # Each web task migrates Postgres and ClickHouse at its start, under a lock.
+            - { Name: DATABASE_MIGRATE_ON_BOOT, Value: "1" }
+            - { Name: RATEL_INSECURE_DEFAULTS, Value: "0" }
+            - { Name: RATEL_ORG_NAME, Value: !Ref OrgName }
+            - { Name: RATEL_ADMIN_EMAIL, Value: !Ref AdminEmail }
+            - Name: BASE_URL
+              Value: !If [HasDomain, !Sub "https://${Domain}", !Sub "http://${LoadBalancer.DNSName}"]
+            - { Name: CLICKHOUSE_URL, Value: !Sub "http://${ClickHouse.PrivateIp}:8123" }
+            - { Name: CLICKHOUSE_USER, Value: ratel }
+            - { Name: CLICKHOUSE_DATABASE, Value: ratel }
+            - !If [WithKafka, { Name: INGEST_KAFKA_WRITE, Value: "1" }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_WRITE_TOPIC, Value: ratel-ingest }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_QUEUE, Value: kafka }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_BROKERS, Value: !GetAtt KafkaBrokers.Brokers }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_SECURITY, Value: iam }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_REGION, Value: !Ref AWS::Region }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_TOPICS, Value: ratel-ingest }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_GROUP_ID, Value: ratel-ingest }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_DEAD_LETTER_TOPIC, Value: ratel-ingest-dead-letters }, !Ref AWS::NoValue]
+          Secrets:
+            - { Name: DATABASE_URL, ValueFrom: !Ref DatabaseUrl }
+            - { Name: TRACE_SIGNALS_HASH_SALT, ValueFrom: !Ref HashSalt }
+            - { Name: RATEL_SECRET_KEY, ValueFrom: !Ref SecretKey }
+            - { Name: RATEL_ADMIN_PASSWORD, ValueFrom: !Ref AdminPassword }
+            - !If [HasBootstrapKey, { Name: RATEL_BOOTSTRAP_API_KEY, ValueFrom: !Ref BootstrapKey }, !Ref AWS::NoValue]
+            - { Name: CLICKHOUSE_PASSWORD, ValueFrom: !Ref ClickHousePassword }
+            - { Name: CLICKHOUSE_RQL_PASSWORD, ValueFrom: !Ref ClickHouseRqlPassword }
+          # On Fargate the server listens on the task's own address, not on 127.0.0.1: ECS sets
+          # HOSTNAME, which the image reads as the address to listen on.
+          HealthCheck:
+            Command:
+              - CMD
+              - node
+              - -e
+              - "fetch('http://' + require('os').hostname() + ':3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+            Interval: 10
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 120
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: web }
+  WorkerTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${AWS::StackName}-worker"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "1024"
+      Memory: "4096"
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: worker
+          Image: !Sub "ratelai/ratel:${Version}"
+          Essential: true
+          # On a stop it finishes the step in flight first.
+          StopTimeout: 60
+          Environment:
+            - { Name: APP_ROLE, Value: worker }
+            - { Name: NEXT_MANUAL_SIG_HANDLE, Value: "true" }
+            - { Name: RATEL_INSECURE_DEFAULTS, Value: "0" }
+            - { Name: RATEL_ORG_NAME, Value: !Ref OrgName }
+            - Name: BASE_URL
+              Value: !If [HasDomain, !Sub "https://${Domain}", !Sub "http://${LoadBalancer.DNSName}"]
+            - { Name: CLICKHOUSE_URL, Value: !Sub "http://${ClickHouse.PrivateIp}:8123" }
+            - { Name: CLICKHOUSE_USER, Value: ratel }
+            - { Name: CLICKHOUSE_DATABASE, Value: ratel }
+            - !If [WithKafka, { Name: INGEST_KAFKA_WRITE, Value: "1" }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_WRITE_TOPIC, Value: ratel-ingest }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_QUEUE, Value: kafka }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_BROKERS, Value: !GetAtt KafkaBrokers.Brokers }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_SECURITY, Value: iam }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_REGION, Value: !Ref AWS::Region }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_TOPICS, Value: ratel-ingest }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_GROUP_ID, Value: ratel-ingest }, !Ref AWS::NoValue]
+            - !If [WithKafka, { Name: INGEST_KAFKA_DEAD_LETTER_TOPIC, Value: ratel-ingest-dead-letters }, !Ref AWS::NoValue]
+          Secrets:
+            - { Name: DATABASE_URL, ValueFrom: !Ref DatabaseUrl }
+            - { Name: TRACE_SIGNALS_HASH_SALT, ValueFrom: !Ref HashSalt }
+            - { Name: RATEL_SECRET_KEY, ValueFrom: !Ref SecretKey }
+            - { Name: CLICKHOUSE_PASSWORD, ValueFrom: !Ref ClickHousePassword }
+            - { Name: CLICKHOUSE_RQL_PASSWORD, ValueFrom: !Ref ClickHouseRqlPassword }
+          HealthCheck:
+            Command:
+              - CMD
+              - node
+              - -e
+              - "fetch('http://' + require('os').hostname() + ':3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+            Interval: 10
+            Timeout: 5
+            Retries: 6
+            StartPeriod: 180
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: worker }
+
+  # A failed rollout goes back to the tasks that ran before it.
+  WebService:
+    Type: AWS::ECS::Service
+    DependsOn: [PrivateRoute, PrivateRouteA, PrivateRouteB]
+    Properties:
+      ServiceName: web
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      TaskDefinition: !Ref WebTask
+      DesiredCount: !Ref WebCount
+      HealthCheckGracePeriodSeconds: 300
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+          SecurityGroups: [!Ref AppGroup]
+      LoadBalancers:
+        - { ContainerName: web, ContainerPort: 3000, TargetGroupArn: !Ref WebTargets }
+  # Starts after `web` is healthy, which has migrated by then: the worker never migrates.
+  WorkerService:
+    Type: AWS::ECS::Service
+    DependsOn: WebService
+    Properties:
+      ServiceName: worker
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      TaskDefinition: !Ref WorkerTask
+      DesiredCount: 1
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 100
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+          SecurityGroups: [!Ref AppGroup]
+
+Outputs:
+  Url:
+    Description: The console. Sign in as AdminEmail with the password of the output AdminPassword.
+    Value: !If [HasDomain, !Sub "https://${Domain}", !Sub "http://${LoadBalancer.DNSName}"]
+  AdminPassword:
+    Description: Where the first admin's password is. Open it in Secrets Manager and choose "Retrieve secret value".
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/secretsmanager/secret?name=${AdminPassword}&region=${AWS::Region}"
+  Logs:
+    Description: The log group of web, worker and the topic step.
+    Value: !Ref Logs
+  ClickHouseInstance:
+    Description: "The ClickHouse server. Connect with Session Manager: aws ssm start-session --target <this id>."
+    Value: !Ref ClickHouse

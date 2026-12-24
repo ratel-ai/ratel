@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { adaptiveRankingCrumbs } from "@/components/console/adaptive-ranking/RankingView";
 import { alertsHref } from "@/lib/views/alerts/links";
 import { dashboardsHref } from "@/lib/views/dashboards/links";
 import {
@@ -8,7 +9,7 @@ import {
   catalogCrumbs,
   dashboardsCrumbs,
   fixesCrumbs,
-  improvementsCrumbs,
+  insightsCrumbs,
   intentsCrumbs,
   tracesCrumbs,
 } from "./crumbs";
@@ -18,25 +19,32 @@ const P1 = "11111111-1111-4111-8111-111111111111";
 const root = `/project/${P1}`;
 
 test("a page's crumbs follow the rail's groups, linked to each group's landing page", () => {
-  assert.deepEqual(improvementsCrumbs(P1), [
-    { label: "Improvements", href: `${root}/improvement` },
-  ]);
-  assert.deepEqual(fixesCrumbs(P1), [
-    { label: "Improvements", href: `${root}/improvement` },
-    { label: "Fixes", href: `${root}/improvement/fixes` },
-  ]);
+  assert.deepEqual(fixesCrumbs(P1), [{ label: "Improvements", href: `${root}/improvement/fixes` }]);
+  assert.deepEqual(insightsCrumbs(P1), [{ label: "Insights", href: `${root}/tasks` }]);
   assert.deepEqual(intentsCrumbs(P1), [{ label: "Intents", href: `${root}/intents` }]);
-  assert.deepEqual(agentHealthCrumbs(P1), [{ label: "Agent health", href: `${root}/health` }]);
-  assert.deepEqual(catalogCrumbs(P1), [{ label: "Catalog", href: `${root}/catalogs` }]);
+  assert.deepEqual(agentHealthCrumbs(P1), [{ label: "Agent Health", href: `${root}/health` }]);
+  assert.deepEqual(catalogCrumbs(P1), [{ label: "Context", href: `${root}/catalogs` }]);
   assert.deepEqual(tracesCrumbs(P1), [{ label: "Traces", href: `${root}/traces` }]);
   assert.deepEqual(dashboardsCrumbs(P1), [{ label: "Dashboards", href: dashboardsHref(P1) }]);
   assert.deepEqual(alertsCrumbs(P1), [{ label: "Alerts", href: alertsHref(P1) }]);
+  assert.deepEqual(adaptiveRankingCrumbs(P1), [
+    { label: "Context", href: `${root}/catalogs` },
+    { label: "Tools & Skills", href: `${root}/catalogs/tools` },
+    { label: "Adaptive Ranking", href: `${root}/improvement/adaptive-ranking` },
+  ]);
+});
+
+test("the Improvements crumb above a fix opens that fix in the list when it is still open", () => {
+  const fix = `${root}/improvement/fixes?peek=f1`;
+  assert.deepEqual(fixesCrumbs(P1, fix), [{ label: "Improvements", href: fix }]);
+  assert.deepEqual(fixesCrumbs(P1, null), fixesCrumbs(P1));
 });
 
 test("a skeleton's crumbs, without a project, carry the same words and no link", () => {
   for (const [withProject, without] of [
-    [improvementsCrumbs(P1), improvementsCrumbs()],
+    [adaptiveRankingCrumbs(P1), adaptiveRankingCrumbs()],
     [fixesCrumbs(P1), fixesCrumbs()],
+    [insightsCrumbs(P1), insightsCrumbs()],
     [intentsCrumbs(P1), intentsCrumbs()],
     [agentHealthCrumbs(P1), agentHealthCrumbs()],
     [catalogCrumbs(P1), catalogCrumbs()],

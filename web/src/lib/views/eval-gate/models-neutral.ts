@@ -35,7 +35,7 @@ import {
  * null when the deployment has no model for it.
  */
 
-type Options = Pick<ModelOptions, "config" | "environment">;
+type Options = Pick<ModelOptions, "config" | "environment" | "claude">;
 type SmallOptions = Options & Pick<ModelOptions, "model">;
 
 /** Turns a refused key into `ModelRefused`, as the Claude code does: no further call can succeed. */

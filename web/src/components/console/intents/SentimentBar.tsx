@@ -6,7 +6,7 @@ const pct = (value: number) => `${Math.round(value * 100)}%`;
 /** How a topic's turns read, in the order a reader scans them: good, plain, bad. */
 const SEGMENTS = [
   { key: "positive", label: "Positive", className: "bg-success" },
-  { key: "neutral", label: "Neutral", className: "bg-fg-faint" },
+  { key: "neutral", label: "Neutral", className: "bg-mark" },
   { key: "negative", label: "Negative", className: "bg-danger" },
 ] as const;
 

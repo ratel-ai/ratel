@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { loadReadingCoverage } from "@/lib/views/health/coverage-load";
 
@@ -19,20 +20,33 @@ test("the window's runs: closed turns, and agent traces that made no turn", asyn
     prefix: string,
     n: number,
     llmCalls: number | null,
-    models: string,
+    models: string[],
     daysAgo: number,
   ) =>
-    client.query(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, llm_calls, models, spans_max_received_at)
-       select $1, $2 || k, at, 1, false, 0, 0, 0, $3::int, $4::text[], at
-       from (select k, $5::timestamptz - make_interval(days => $6::int) - k * interval '1 minute' as at from generate_series(1, $7::int) k) t`,
-      [PROJECT_ID, prefix, llmCalls, models, NOW.toISOString(), daysAgo, n],
+    seedTraceSummaries(
+      Array.from({ length: n }, (_, i) => {
+        const k = i + 1;
+        const at = new Date(NOW.getTime() - daysAgo * 86_400_000 - k * 60_000);
+        return {
+          projectId: PROJECT_ID,
+          traceId: `${prefix}${k}`,
+          startedAt: at,
+          durationMs: 1,
+          hasError: false,
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: "0",
+          llmCalls,
+          models,
+          spansMaxReceivedAt: at,
+        };
+      }),
     );
-  await traces("t", 30, 1, "{}", 0);
-  await traces("before-flag", 60, 2, "{}", 3);
-  await traces("old-row", 10, null, "{gpt}", 3);
-  await traces("web-request", 500, 0, "{}", 1);
-  await traces("outside", 40, 1, "{}", 40);
+  await traces("t", 30, 1, [], 0);
+  await traces("before-flag", 60, 2, [], 3);
+  await traces("old-row", 10, null, ["gpt"], 3);
+  await traces("web-request", 500, 0, [], 1);
+  await traces("outside", 40, 1, [], 40);
 
   const run = { readAt: NOW, windowDays: 30, turnsScanned: 20 };
   const otlp = await loadReadingCoverage(PROJECT_ID, { ...run, mix: OTLP }, NOW, db);

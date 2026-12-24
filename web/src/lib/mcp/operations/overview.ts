@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { cardDto } from "@/lib/agents/cards/dto";
+import { cardDtos } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { memberSetupCard } from "@/lib/agents/cards/wiring";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
-import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext, membershipFor } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { mcpActor } from "@/lib/mcp/operations/health";
 import { cappedResult, headline } from "@/lib/mcp/operations/monitoring/results";
@@ -17,7 +18,6 @@ import { checkAgentBudget } from "@/lib/platform/entitlements";
 import type { Organization } from "@/lib/platform/organizations";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
-import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { healthUnlockLine } from "@/lib/views/health/unlock";
 import type { AttentionItem } from "@/lib/views/home/attention";
@@ -29,7 +29,8 @@ import {
   loadFocusedOverview,
   type MetricsData,
 } from "@/lib/views/home/focused-load";
-import type { NeedsYou, NeedsYouLoader } from "@/lib/views/home/needs-you";
+import { countedCards, type NeedsYou, type NeedsYouLoader } from "@/lib/views/home/needs-you";
+import { DEFAULT_OVERVIEW_WINDOW, overviewRangeParam } from "@/lib/views/home/overview-model";
 import {
   changeOverviewLayout,
   LAYOUT_REFUSALS,
@@ -51,7 +52,6 @@ import {
   isDashboardItem,
   type OfferedWidgets,
   OVERVIEW_WIDGETS,
-  type OverviewItemId,
   type OverviewLayout,
   type OverviewPlacement,
   type OverviewWidget,
@@ -70,8 +70,7 @@ import type { Topology } from "@/lib/views/project-entities/topology";
  * The Overview over MCP: `get_overview` reads what the person sees on the
  * web, through the page's own loader and layout, or one widget of it through the same loader, and
  * `change_overview_layout` arranges it through the web's own action. `list_overview_changes`,
- * `undo_overview_change` and `restore_overview_layout` are the web's History, Undo and Restore. All
- * draw the overview view.
+ * `undo_overview_change` and `restore_overview_layout` are the web's History, Undo and Restore.
  * A later widget needs an entry in `WIDGET_DATA`, and no operation.
  */
 
@@ -117,8 +116,7 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
   widgets: WIDGET_CATALOG,
   offeredWidgets: async (projectId, auth) => offeredWidgets(await setupForCaller(projectId, auth)),
-  needsYou: async (project, auth) =>
-    needsYouFor(auth) ? mcpNeedsYou(project.id, auth) : undefined,
+  needsYou: async (project, auth) => (needsYouFor(auth) ? mcpNeedsYou(project, auth) : undefined),
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   widgetData: WIDGET_DATA,
   restricted: isRestrictedBySupportSession,
@@ -170,8 +168,8 @@ export function overviewOperations(
         widgetId: WIDGET_ID.optional().describe("With dashboardId. get_dashboard gives the IDs."),
         range: z
           .enum(["7d", "30d"])
-          .default("7d")
-          .describe("The window of the data: 7 days or 30 days."),
+          .default(overviewRangeParam(DEFAULT_OVERVIEW_WINDOW))
+          .describe("The window of the data: 7 days or 30 days. The Overview page shows 30 days."),
       }),
       async execute(ctx, params) {
         const { project, organization } = await requireOverview(deps, ctx.projectId);
@@ -181,7 +179,6 @@ export function overviewOperations(
           : await savedLayout(project.id, layoutDeps(deps, ctx.auth));
         const { layout } = saved;
         const data = await load(deps, { project, organization }, layout, params.range, ctx.auth);
-        const view = ctx.forView ? { view: overviewView(data, alone?.[0].id) } : {};
         const tracker = new TruncationTracker();
         if (alone) {
           const [{ id }] = alone;
@@ -194,7 +191,6 @@ export function overviewOperations(
                 : { [id]: deps.widgetData[id](data) }),
             },
             truncated: tracker.value,
-            ...view,
           };
         }
         const removed = layout.filter((placed) => placed.removed).map(({ id }) => id);
@@ -221,7 +217,6 @@ export function overviewOperations(
                 hint: `These widgets are removed and have no data: ${removed.join(", ")}. Call get_overview with widget to read one. Call change_overview_layout with change "add" to add one again.`,
               }
             : {}),
-          ...view,
         };
       },
     }),
@@ -248,24 +243,6 @@ export function overviewOperations(
             layout: snapshotView(snapshot),
             changes: entries.map(changeView),
           },
-          ...(ctx.forView
-            ? {
-                view: {
-                  kind: "overview-history",
-                  project: { id: project.id, name: project.name },
-                  root: projectRoot(project.id),
-                  now: deps.now().toISOString(),
-                  entries: entries.map(({ id, source, summary, current, readable, at }) => ({
-                    id,
-                    source,
-                    summary,
-                    current,
-                    readable,
-                    at: at.toISOString(),
-                  })),
-                },
-              }
-            : {}),
         };
       },
     }),
@@ -326,7 +303,7 @@ export function overviewWriteOperations(
           layoutDeps(deps, ctx.auth),
           params.revision ?? null,
         );
-        return changedResult(deps, overview, changed, ctx.forView, ctx.auth);
+        return changedResult(changed);
       },
     }),
     defineOperation({
@@ -347,7 +324,7 @@ export function overviewWriteOperations(
           layoutDeps(deps, ctx.auth),
           params.revision,
         );
-        return changedResult(deps, overview, changed, ctx.forView, ctx.auth);
+        return changedResult(changed);
       },
     }),
     defineOperation({
@@ -377,7 +354,7 @@ export function overviewWriteOperations(
           layoutDeps(deps, ctx.auth),
           params.revision,
         );
-        return changedResult(deps, overview, changed, ctx.forView, ctx.auth);
+        return changedResult(changed);
       },
     }),
   ];
@@ -407,11 +384,23 @@ function needsYouFor(auth: McpAuthContext): boolean {
 }
 
 /** The caller's cards, as the widget lists them. */
-function mcpNeedsYou(projectId: string, auth: McpAuthContext): NeedsYouLoader {
+function mcpNeedsYou(
+  { id: projectId, organizationId }: { id: string; organizationId: string },
+  auth: McpAuthContext,
+): NeedsYouLoader {
   return async () => {
     const actor = mcpActor(auth, projectId);
+    const setup = memberSetupCard(
+      async () => {
+        const role = auth.kind === "oauth" ? membershipFor(auth, organizationId)?.role : null;
+        return role ? { kind: "member", role } : null;
+      },
+      async () => false,
+    );
     const [listed, organization] = await Promise.all([
-      memberCards(createDrizzleCardStore(getDb()), projectId, actor, new Date()),
+      memberCards(createDrizzleCardStore(getDb()), projectId, actor, new Date(), () =>
+        setup.read({ projectId, organizationId, actor, name: actor }),
+      ),
       getOrganizationByProjectId(projectId),
     ]);
     // A project key has no person: only the organization's cap applies to it.
@@ -421,7 +410,7 @@ function mcpNeedsYou(projectId: string, auth: McpAuthContext): NeedsYouLoader {
           userId: auth.kind === "oauth" ? actor : null,
         })
       : ({ allowed: true } as const);
-    return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
+    return { cards: await cardDtos(projectId, listed.cards), settings: listed.settings, limit };
   };
 }
 
@@ -492,21 +481,6 @@ async function load(
   });
 }
 
-/** What the overview view draws (mcp-apps/views/overview). `widget`: that one alone. */
-function overviewView(
-  overview: FocusedOverviewData,
-  /** The entry that was asked for alone. */
-  widget: OverviewItemId | null = null,
-) {
-  return {
-    kind: "overview",
-    overview,
-    // The Agents and MCP servers pages always exist: the map links to them.
-    linked: true,
-    ...(widget ? { widget } : {}),
-  };
-}
-
 /** The layout of the one widget that was asked for; null for the whole Overview. */
 async function onlyLayout(
   deps: OverviewOperationDeps,
@@ -572,29 +546,13 @@ function refused({ reason }: LayoutRefused): McpOperationError {
 }
 
 /** What a change, an undo and a restore answer. */
-async function changedResult(
-  deps: OverviewOperationDeps,
-  overview: Awaited<ReturnType<typeof requireOverview>>,
-  changed: LayoutChangeResult,
-  forView: boolean | undefined,
-  auth: McpAuthContext,
-) {
+function changedResult(changed: LayoutChangeResult) {
   if (!changed.ok) throw refused(changed);
-  // The layout is saved: a drawing that fails never makes the change look refused.
-  const view = forView
-    ? await loadOrFallback({
-        operation: "overview_mcp_changed_view",
-        distinctId: `project:${overview.project.id}`,
-        fallback: null,
-        load: async () => overviewView(await load(deps, overview, changed.layout, "7d", auth)),
-      })
-    : null;
   return {
     data: { changed: changed.changed, layout: snapshotView(changed) },
     hint: changed.changed
       ? "The web page shows this layout when the person loads the Overview again."
       : "The layout was that one already. Nothing changed.",
-    ...(view ? { view } : {}),
   };
 }
 
@@ -632,7 +590,8 @@ function layoutChange(params: ChangeParams): Record<string, unknown> {
 function pageData(data: FocusedOverviewData) {
   return {
     project: { id: data.project.id, name: data.project.name },
-    href: data.window === 7 ? data.root : `${data.root}?range=${data.rangeParam}`,
+    // The page has no window switch: it always shows the last 30 days.
+    href: data.root,
     range: data.rangeParam,
     lastEventAt: data.lastEventAt?.toISOString() ?? null,
     hasTelemetry: data.hasTelemetry,
@@ -744,13 +703,18 @@ function metricsView(metrics: MetricsData | "failed") {
 function topologyView(topology: Topology | "failed") {
   if (topology === "failed") return { failed: true };
   return {
-    nodes: topology.nodes.map(({ id, kind, name, count, errorRate, failing }) => ({
-      id,
-      kind,
-      name,
-      count,
-      errorRate: round(errorRate),
-      failing,
+    nodes: topology.nodes.map((node) => ({
+      id: node.id,
+      kind: node.kind,
+      name: node.name,
+      count: node.count,
+      errorRate: round(node.errorRate),
+      failing: node.failing,
+      unhealthy: node.unhealthy,
+      repo: node.repo,
+      costUsd: node.costUsd === null ? null : round(node.costUsd),
+      p95Ms: node.p95Ms === null ? null : Math.round(node.p95Ms),
+      evals: node.evals && { correct: round(node.evals.correct), cases: node.evals.cases },
     })),
     edges: topology.edges,
     leftOut: topology.omitted,
@@ -782,11 +746,11 @@ function healthView({ windowDays, href, card }: FocusedHealth) {
   };
 }
 
-/** The caller's cards, as list_agent_cards gives them, without their evidence and visuals. */
+/** The caller's cards, as list_agent_cards gives them, without their evidence and visuals (a fix's face stays). */
 function needsYouView(needsYou: NeedsYou | "failed") {
   if (needsYou === "failed") return { failed: true };
   return {
-    count: needsYou.cards.length,
+    count: countedCards(needsYou.cards).length,
     cards: needsYou.cards.map((card) => ({
       id: card.id,
       kind: card.kind,
@@ -796,8 +760,12 @@ function needsYouView(needsYou: NeedsYou | "failed") {
       summary: card.summary,
       ...(card.action ? { action: card.action } : {}),
       ...(card.resolution ? { resolution: card.resolution, outcome: card.outcome } : {}),
+      // RTL-2306: a card about a fix shows its stage, live metric and eval results, as on Overview.
+      ...(card.fix ? { fix: card.fix } : {}),
       actions: card.actions,
-      threadHref: card.threadHref,
+      ...(card.threadHref ? { threadHref: card.threadHref } : {}),
+      // Ratel's own card: what it offers to set up, and where a person does it.
+      ...(card.setup ? { setup: card.setup } : {}),
     })),
     limit: needsYou.limit,
     hint: needsYou.limit.allowed

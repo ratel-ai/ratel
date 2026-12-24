@@ -23,7 +23,7 @@ import { agentHealthHref } from "@/lib/views/tasks/paths";
 
 export const TASKS_TITLE = "Tasks";
 
-const FRAME = "rounded-lg border border-line dot-grid-backdrop";
+const FRAME = "rounded-lg border border-line bg-raised dot-grid-backdrop";
 
 /**
  * Agent health › Tasks: what does my agent do for an ask, and how well? Four

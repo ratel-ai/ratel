@@ -51,6 +51,7 @@ import { CatalogItemDetail } from "./CatalogItemDetail";
 import { ProvenanceBadge, SkillStatusDot } from "./ProvenanceBadge";
 import { SkillActions } from "./SkillActions";
 import { TablePager } from "./TablePager";
+import { ToolsSkillsTabs } from "./ToolsSkillsTabs";
 import { useCatalogStore } from "./use-catalog-store";
 import { useSearchParamState, useUrlWriter } from "./use-url-param";
 
@@ -367,15 +368,9 @@ export function SkillsCatalog({
     <>
       <PageHeader
         crumbs={catalogCrumbs(projectId)}
-        title="Skills"
-        actions={
-          <>
-            <Link href={`${root}/playground`} className={buttonVariants({ variant: "secondary" })}>
-              Test a search
-            </Link>
-            {newSkill}
-          </>
-        }
+        title="Tools & Skills"
+        tabs={<ToolsSkillsTabs projectId={projectId} />}
+        actions={newSkill}
       />
       <PageBody wide>
         {counts.total === 0 ? (

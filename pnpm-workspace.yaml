@@ -9,3 +9,8 @@ overrides:
   # drizzle-kit 0.31 pulls in the deprecated @esbuild-kit/core-utils, which pins esbuild ~0.18.20.
   # Remove when drizzle-kit no longer depends on @esbuild-kit/esm-loader.
   '@esbuild-kit/core-utils>esbuild': ^0.25.0
+
+# Packages whose install scripts pnpm runs. @confluentinc/kafka-javascript downloads its prebuilt
+# librdkafka binary in its install script (ADR-0031).
+onlyBuiltDependencies:
+  - '@confluentinc/kafka-javascript'

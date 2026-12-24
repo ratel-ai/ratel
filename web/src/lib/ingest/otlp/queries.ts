@@ -1,19 +1,15 @@
-import {
-  and,
-  eq,
-  getTableColumns,
-  gte,
-  inArray,
-  isNull,
-  lt,
-  notInArray,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { CategorySplits, ToolsByName } from "@/lib/ingest/categorize";
 import type { ContextSource } from "@/lib/ingest/context";
-import { logsReader, modelCallsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { storedSpanIds, tracesWithModelCalls } from "@/lib/ingest/otlp/clickhouse-reads";
+import {
+  buildLogRow,
+  buildSpanRow,
+  logsReader,
+  modelCallsReader,
+  spansReader,
+} from "@/lib/ingest/otlp/clickhouse-write";
 import {
   eventMetrics,
   events,
@@ -21,18 +17,28 @@ import {
   type NewEventMetric,
   type NewOtelLog,
   type NewOtelSpan,
-  otelLogs,
-  otelSpans,
 } from "@/lib/ingest/otlp/schema";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
 import type { NewRuntimeCatalogEntry } from "@/lib/ingest/runtime-catalog/schema";
-import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
+import {
+  ID_INDEX_UNDER_FINAL,
+  onlyClient,
+  storedClickHouseKeys,
+  storedClickHouseRows,
+  withOnlyRetries,
+  writeVersion,
+} from "@/lib/platform/clickhouse/only";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
+import {
+  withClickHouseWrites,
+  writeClickHouse,
+  writeClickHouseRows,
+} from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
 import { storableRow } from "@/lib/platform/storable";
 import { reportServerException } from "@/lib/platform/telemetry";
-import { NON_ROUND_TRIP_OPERATIONS } from "./constants";
 
 /**
  * The event, span and log writes, and the derived-metric reads the overview and the MCP cost
@@ -349,8 +355,6 @@ export async function getToolMetrics(
 
 export type OtelSpansDb = Pick<ReturnType<typeof getDb>, "insert" | "transaction" | "execute">;
 
-const OTEL_SPAN_INSERT_CHUNK_SIZE = 500;
-
 /**
  * What a stored span with the same id gets. `ignore` (live OTLP ingest): it is
  * kept, so a retried export is a no-op. `update` (Agent health imports and their
@@ -359,19 +363,6 @@ const OTEL_SPAN_INSERT_CHUNK_SIZE = 500;
  */
 export type OtelSpanConflict = "ignore" | "update";
 
-/** The columns an import rewrite replaces: all but the key and the project. */
-const OTEL_SPAN_REWRITE_SET = Object.fromEntries(
-  Object.entries(getTableColumns(otelSpans))
-    .filter(([key]) => key !== "id" && key !== "projectId" && key !== "receivedAt")
-    // A rewrite without events, links or property values keeps the stored ones.
-    .map(([key, column]) => [
-      key,
-      key === "events" || key === "links" || key === "properties"
-        ? sql.raw(`coalesce(excluded."${column.name}", "otel_spans"."${column.name}")`)
-        : sql.raw(`excluded."${column.name}"`),
-    ]),
-);
-
 export interface InsertOtelSpansOptions {
   onConflict?: OtelSpanConflict;
   /** With `ignore`: also return how many new rows each trace got. */
@@ -379,10 +370,9 @@ export interface InsertOtelSpansOptions {
 }
 
 /**
- * Persist a bounded batch of mapped OTLP spans.
+ * Persist a bounded batch of mapped OTLP spans in ClickHouse.
  *
- * Duplicate deterministic ids are collapsed before writing, and each statement
- * stays below the PostgreSQL parameter ceiling. `accepted` counts new rows only.
+ * Duplicate deterministic ids are collapsed before writing. `accepted` counts new rows only.
  * With `onConflict: "update"`, a rewritten row is counted in `updated` and gets a
  * new `received_at`, so the trace summary sweep recomputes its trace.
  */
@@ -402,83 +392,94 @@ export async function insertOtelSpans(
     if (!byId.has(row.id)) byId.set(row.id, storableRow({ ...row, projectId }));
   }
 
-  const uniqueRows = [...byId.values()];
-  // The stored spans go to ClickHouse once the transaction commits (ADR-0025).
-  return withClickHouseWrites(db, () =>
-    db.transaction(async (tx) => {
-      let accepted = 0;
-      let updated = 0;
-      const acceptedByTrace = new Map<string, number>();
-      for (let offset = 0; offset < uniqueRows.length; offset += OTEL_SPAN_INSERT_CHUNK_SIZE) {
-        const insert = tx
-          .insert(otelSpans)
-          .values(uniqueRows.slice(offset, offset + OTEL_SPAN_INSERT_CHUNK_SIZE));
-        if (onConflict === "ignore") {
-          const inserted = await insert
-            .onConflictDoNothing()
-            .returning({ id: otelSpans.id, traceId: otelSpans.traceId });
-          await writeClickHouse(
-            tx,
-            spansReader,
-            inserted.map((row) => ({ projectId, key: row.id })),
-          );
-          accepted += inserted.length;
-          for (const { traceId } of inserted) {
-            acceptedByTrace.set(traceId, (acceptedByTrace.get(traceId) ?? 0) + 1);
-          }
-          continue;
-        }
-        const written = await insert
-          .onConflictDoUpdate({
-            target: otelSpans.id,
-            set: { ...OTEL_SPAN_REWRITE_SET, receivedAt: sql`now()` },
-            // A row of another project is never rewritten (ids are per project anyway).
-            setWhere: sql`${otelSpans.projectId} = excluded."project_id"`,
-          })
-          // `xmax = 0` only on a row this statement inserted; an updated row has the updating transaction's id.
-          .returning({ id: otelSpans.id, inserted: sql<boolean>`(xmax = 0)` });
-        for (const row of written) {
-          if (row.inserted) accepted += 1;
-          else updated += 1;
-        }
-        // A rewritten span whose start moved is deleted under its old start too.
-        await writeClickHouse(
-          tx,
-          spansReader,
-          written.map((row) => ({ projectId, key: row.id })),
-        );
-      }
-      if (onConflict === "update") return { accepted, updated };
-      return countByTrace ? { accepted, acceptedByTrace } : { accepted };
-    }),
-  );
+  // ClickHouse is the only store of spans (ADR-0025).
+  return insertOtelSpansInClickHouse(projectId, [...byId.values()], db, {
+    onConflict,
+    countByTrace,
+  });
 }
+
+/**
+ * `insertOtelSpans`' write: the spans are built (`buildSpanRow`) and written to `spans`. `ignore`: a span ClickHouse already
+ * holds is left as it is and not counted, as `on conflict do nothing`. `update`: a stored span is
+ * written again with a new `received_at`, keeping its stored events, links and property values
+ * when the new row has none, and is deleted under its old start when that moved. A failed
+ * ClickHouse read or write throws, so the batch fails and is tried again.
+ */
+async function insertOtelSpansInClickHouse(
+  projectId: string,
+  rows: (NewOtelSpan & { projectId: string })[],
+  db: OtelSpansDb,
+  { onConflict, countByTrace }: { onConflict: OtelSpanConflict; countByTrace: boolean },
+): Promise<{ accepted: number; updated?: number; acceptedByTrace?: Map<string, number> }> {
+  const ids = rows.map((row) => row.id);
+  const receivedAt = new Date();
+  const version = writeVersion();
+  if (onConflict === "ignore") {
+    const stored = await withOnlyRetries("spans", projectId, ids.length, (client) =>
+      // Every version of a span has one id, so the read may trust the index of `id` under `FINAL`.
+      storedClickHouseKeys(
+        client,
+        "spans",
+        spansReader.keyExpr,
+        projectId,
+        ids,
+        ID_INDEX_UNDER_FINAL,
+      ),
+    );
+    const fresh = rows.filter((row) => !stored.has(row.id));
+    await writeClickHouseRows(
+      db,
+      SPANS,
+      projectId,
+      fresh.map((row) => buildSpanRow(row, version, receivedAt)),
+    );
+    if (!countByTrace) return { accepted: fresh.length };
+    const acceptedByTrace = new Map<string, number>();
+    for (const { traceId } of fresh) {
+      acceptedByTrace.set(traceId, (acceptedByTrace.get(traceId) ?? 0) + 1);
+    }
+    return { accepted: fresh.length, acceptedByTrace };
+  }
+  const stored = await withOnlyRetries("spans", projectId, ids.length, (client) =>
+    storedClickHouseRows(client, "spans", spansReader.keyExpr, projectId, ids),
+  );
+  const built = rows.map((row) => {
+    const old = stored.get(row.id);
+    if (!old) return buildSpanRow(row, version, receivedAt);
+    // A rewrite takes a new receipt time, and keeps the stored events, links and property values
+    // when it has none.
+    const next = buildSpanRow({ ...row, receivedAt }, version, receivedAt);
+    if (row.events == null) next.events = old.events ?? null;
+    if (row.links == null) next.links = old.links ?? null;
+    if (row.properties == null) next.properties = old.properties ?? {};
+    return next;
+  });
+  await writeClickHouseRows(db, SPANS, projectId, built, { moved: true });
+  return { accepted: rows.length - stored.size, updated: stored.size };
+}
+
+const SPANS = spansReader;
+const LOGS = logsReader;
 
 /** Which of these span rows are stored. Read on the refusal path only. */
 export async function findStoredOtelSpans(
   projectId: string,
   spans: readonly { id: string }[],
-  db: Pick<ReturnType<typeof getDb>, "select"> = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: Pick<ReturnType<typeof getDb>, "select">,
 ): Promise<Set<string>> {
   if (spans.length === 0) return new Set();
-  const rows = await db
-    .select({ id: otelSpans.id })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        inArray(
-          otelSpans.id,
-          spans.map(({ id }) => id),
-        ),
-      ),
-    );
-  return new Set(rows.map(({ id }) => id));
+  // ClickHouse is the only store of spans (ADR-0025).
+  return storedSpanIds(
+    await onlyClient(),
+    projectId,
+    spans.map(({ id }) => id),
+  );
 }
 
 export type OtelLogsDb = Pick<ReturnType<typeof getDb>, "insert" | "transaction" | "execute">;
 
-const OTEL_LOG_INSERT_CHUNK_SIZE = 500;
 const otelLogsLogger = getLogger("db/otel-logs");
 
 /**
@@ -512,26 +513,7 @@ export async function insertOtelLogs(
   }
 
   const uniqueRows = [...byId.values()];
-  // The stored logs go to ClickHouse once the transaction commits (ADR-0025).
-  const result = await withClickHouseWrites(db, () =>
-    db.transaction(async (tx) => {
-      let accepted = 0;
-      for (let offset = 0; offset < uniqueRows.length; offset += OTEL_LOG_INSERT_CHUNK_SIZE) {
-        const inserted = await tx
-          .insert(otelLogs)
-          .values(uniqueRows.slice(offset, offset + OTEL_LOG_INSERT_CHUNK_SIZE))
-          .onConflictDoNothing()
-          .returning({ id: otelLogs.id });
-        await writeClickHouse(
-          tx,
-          logsReader,
-          inserted.map((row) => ({ projectId, key: row.id })),
-        );
-        accepted += inserted.length;
-      }
-      return { accepted };
-    }),
-  );
+  const result = await insertOtelLogsInClickHouse(projectId, uniqueRows, db);
 
   if (definitions.size > 0) {
     try {
@@ -553,30 +535,41 @@ export async function insertOtelLogs(
 }
 
 /**
+ * `insertOtelLogs`' write to ClickHouse, the only store of logs: a log ClickHouse already holds is
+ * left as it is and not counted. A failed ClickHouse read or write throws.
+ */
+async function insertOtelLogsInClickHouse(
+  projectId: string,
+  uniqueRows: NewOtelLog[],
+  db: OtelLogsDb,
+): Promise<{ accepted: number }> {
+  const ids = uniqueRows.map((row) => row.id);
+  const stored = await withOnlyRetries("logs", projectId, ids.length, (client) =>
+    storedClickHouseKeys(client, "logs", logsReader.keyExpr, projectId, ids),
+  );
+  const fresh = uniqueRows.filter((row) => !stored.has(row.id));
+  const receivedAt = new Date();
+  const version = writeVersion();
+  await writeClickHouseRows(
+    db,
+    LOGS,
+    projectId,
+    fresh.map((row) => buildLogRow({ ...row, projectId }, version, receivedAt)),
+  );
+  return { accepted: fresh.length };
+}
+
+/**
  * The subset of `traceIds` with a stored model-call span: an `llm_call` that is neither an
  * agent wrapper nor an embeddings or retrieval operation. Feeds the agent-span dedupe,
- * which must not count a wrapper's summed usage as one more call; uses
- * `otel_spans_project_trace_idx`.
+ * which must not count a wrapper's summed usage as one more call. Read from ClickHouse.
  */
 export async function findTracesWithModelCalls(
   projectId: string,
   traceIds: string[],
-  db: Pick<ReturnType<typeof getDb>, "selectDistinct"> = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: Pick<ReturnType<typeof getDb>, "selectDistinct">,
 ): Promise<Set<string>> {
   if (traceIds.length === 0) return new Set();
-  const rows = await db
-    .selectDistinct({ traceId: otelSpans.traceId })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        inArray(otelSpans.traceId, traceIds),
-        eq(otelSpans.spanClass, "llm_call"),
-        or(
-          isNull(otelSpans.operationName),
-          notInArray(otelSpans.operationName, [...NON_ROUND_TRIP_OPERATIONS]),
-        ),
-      ),
-    );
-  return new Set(rows.map((row) => row.traceId));
+  return tracesWithModelCalls(await telemetryReadClient(), projectId, traceIds);
 }

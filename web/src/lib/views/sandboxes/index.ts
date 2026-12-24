@@ -12,12 +12,15 @@ import { type SecretSource, secretSources } from "./secret-values";
 /** The public interface of the module: other modules import only this file. */
 export type { RatelYaml } from "./domain/config";
 export type { SmokeResult } from "./domain/contract";
+export type { VersionOrigin } from "./domain/origin";
 export type { RunStatus, SandboxRun, ToolFixture } from "./domain/run";
 export { apiStatus as sandboxRunStatus } from "./domain/run";
 export { sandboxesEnabledForProject, sandboxOrganizationIds } from "./gate";
 export { sandboxesHref, sandboxHref } from "./paths";
+export { configReadsOf, type RunConfigReads, sandboxRunsToday } from "./run-config";
 export type { StartRunOptions, StartRunResult } from "./runs";
 export type { SecretSource as SandboxSecretSource } from "./secret-values";
+export { olderOfOriginIds, repeatedVersionIds, versionLabel } from "./version-label";
 
 /** A version as another module reads it. */
 export type SandboxVersionSummary = Pick<
@@ -40,6 +43,7 @@ export type SandboxVersionDetail = Pick<
   | "sandboxId"
   | "name"
   | "git"
+  | "origin"
   | "status"
   | "reason"
   | "config"
@@ -116,7 +120,8 @@ function summary(version: SandboxVersion): SandboxVersionSummary {
 
 function detail(version: SandboxVersion): SandboxVersionDetail {
   const { id, projectId, sandboxId, name, git, status, reason, config, smoke, createdAt } = version;
-  return { id, projectId, sandboxId, name, git, status, reason, config, smoke, createdAt };
+  const origin = version.origin ?? null;
+  return { id, projectId, sandboxId, name, git, origin, status, reason, config, smoke, createdAt };
 }
 
 /**

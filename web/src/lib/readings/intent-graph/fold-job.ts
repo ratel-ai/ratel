@@ -3,6 +3,7 @@ import { FOLD_MIN_INTERVAL_MS } from "@/lib/ingest/trace-events/fold-schedule";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "@/lib/ingest/trace-events/maintenance";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { runPaced } from "@/lib/platform/paced";
 import {
   reportServerException,
   trackServerEvent as trackServerEventFn,
@@ -15,11 +16,14 @@ import {
   catalogDriftEnabledForActor,
   loadCatalogDriftFacts as loadCatalogDriftFactsFn,
 } from "@/lib/readings/intent-graph/catalog-drift-queries";
-import { type CompactionOptions, compactIntentGraph } from "@/lib/readings/intent-graph/compact";
+import {
+  type CompactionOptions,
+  compactIntentGraphSteps,
+} from "@/lib/readings/intent-graph/compact";
 import {
   type FoldShadow,
   foldablePrefix,
-  foldEventsIntoGraph,
+  foldEventsIntoGraphSteps,
   turnKey,
 } from "@/lib/readings/intent-graph/fold";
 import { graphToolIds, pruneGoneTools } from "@/lib/readings/intent-graph/prune-gone-tools";
@@ -278,7 +282,7 @@ export async function foldProjectIntentGraph(
       const cursor = await deps.getCursor(projectId, tx);
       const since: Date | string =
         cursor ?? new Date(deps.now().getTime() - RUNTIME_EVENT_RETENTION_DAYS * 86_400_000);
-      const read = await deps.listEvents(projectId, since, tx, deps.pageLimit, deps.commitLagMs);
+      const read = await deps.listEvents(projectId, since, deps.pageLimit, deps.commitLagMs);
       if (read.length === 0) return null;
       // A search whose invoke has not arrived yet waits for the next run, so
       // the turn is folded whole. Nothing foldable: leave the cursor alone.
@@ -297,7 +301,7 @@ export async function foldProjectIntentGraph(
       const searchIds = rows
         .filter((r) => r.type === "search" || r.type === "skill_search")
         .map((r) => r.id);
-      const hits = await deps.listHits(searchIds, tx);
+      const hits = await deps.listHits(searchIds, projectId);
       // An OTLP trace that began before this page: the ask already learned
       // from it, so its repeat here is not learned again. The trace id is the
       // lane's session and turn, so the key is the fold's turn key.
@@ -309,7 +313,7 @@ export async function foldProjectIntentGraph(
         ),
       ];
       const priorAsks = new Map(
-        [...(await deps.listLastFoldedAsks(projectId, continuedTraces, cursor, tx))].map(
+        [...(await deps.listLastFoldedAsks(projectId, continuedTraces, cursor))].map(
           ([traceId, ask]) => [turnKey({ sessionId: traceId, turnId: traceId }), ask],
         ),
       );
@@ -347,14 +351,16 @@ export async function foldProjectIntentGraph(
         const current = await deps.getIntentGraph(projectId, target.key, tx);
         const baseJson = current ? JSON.stringify(current.document) : null;
         const baseRev = current?.rev ?? 0;
-        const folded = foldEventsIntoGraph({
-          rows: target.rows,
-          hits,
-          baseJson,
-          shadow: (await loadShadow()) ?? undefined,
-          reports: { graphKey: target.key, graphBySource },
-          priorAsks,
-        });
+        const folded = await runPaced(
+          foldEventsIntoGraphSteps({
+            rows: target.rows,
+            hits,
+            baseJson,
+            shadow: (await loadShadow()) ?? undefined,
+            reports: { graphKey: target.key, graphBySource },
+            priorAsks,
+          }),
+        );
         // Structure only: the cluster cap is applied after compaction, by the trim below.
         const capOptions = { maxClusters: null };
         const document = validateIntentGraph(JSON.parse(folded.json), capOptions);
@@ -365,10 +371,9 @@ export async function foldProjectIntentGraph(
         let mergedCount = 0;
         const pressure = document.graph.intents.length > pressureClusters;
         try {
-          const compacted = compactIntentGraph(document.graph, {
-            ...deps.compactionOptions,
-            pressure,
-          });
+          const compacted = await runPaced(
+            compactIntentGraphSteps(document.graph, { ...deps.compactionOptions, pressure }),
+          );
           const revalidated = validateIntentGraph(compacted.graph, capOptions);
           if (!revalidated.ok)
             throw new Error(`compacted graph invalid: ${revalidated.details.join("; ")}`);
@@ -591,7 +596,7 @@ async function foldBacklogToWaitFor(
     const cursor = await deps.getCursor(projectId, tx);
     return cursor === null
       ? null
-      : deps.listEvents(projectId, cursor, tx, deps.minBatch, deps.commitLagMs);
+      : deps.listEvents(projectId, cursor, deps.minBatch, deps.commitLagMs);
   });
   return ahead === null ? 0 : eventsToWaitFor(ahead, deps, deps.now().getTime());
 }

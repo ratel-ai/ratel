@@ -31,10 +31,8 @@ test("the install link goes straight to the local setup route, with the fake's c
 
 test("the fake GitHub holds the demo repository and reports it for the fake's code", async () => {
   const app = localFakeGitHubApp();
-  const installation = await app.userInstallation(
-    LOCAL_FAKE_GITHUB.code,
-    LOCAL_FAKE_GITHUB.installationId,
-  );
+  const [installation] = await app.userInstallations(LOCAL_FAKE_GITHUB.code);
+  assert.equal(installation?.id, LOCAL_FAKE_GITHUB.installationId);
   assert.equal(installation?.account, "ratel-demo");
   const [repository] = await app.listInstallationRepositories(LOCAL_FAKE_GITHUB.installationId);
   assert.equal(repository?.fullName, "ratel-demo/support-agents");

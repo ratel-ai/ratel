@@ -15,15 +15,20 @@ import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getLogger } from "@/lib/platform/logger";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import {
+  existingInstallationLink,
   githubAppSetupView,
   installLink,
   listCodeAgents,
+  listCodeMcpServers,
   listDetectionStatuses,
   listProjectRepositories,
   listSandboxBuilds,
+  offeredInstallations,
   releaseServiceDeps,
   releasesFor,
+  repositoryConnectionDeps,
   repositoryLinkDeps,
   repositoryStatusCounts,
   type SimulatedAgentView,
@@ -68,18 +73,35 @@ async function RepositoriesSettingsPageContent({
     );
   }
   const scope = await requireProjectScope(projectId);
-  const [repositories, codeAgents, detections, releases, builds, restricted, offer] =
-    await Promise.all([
-      listProjectRepositories(scope.project.id, repositoryLinkDeps()),
-      listCodeAgents(scope.project.id),
-      listDetectionStatuses(scope.project.id),
-      // RAT-2206: empty without a linked repository; a failed read hides the table.
-      releasesFor(scope.project.id, releaseServiceDeps()).catch(() => []),
-      listSandboxBuilds(scope.project.id),
-      isRestrictedBySupportSession(),
-      simulatedOffer(scope.project.id),
-    ]);
-  const installUrl = await installLink({ projectId: scope.project.id, userId: scope.user.id });
+  const [
+    repositories,
+    codeAgents,
+    detections,
+    releases,
+    builds,
+    restricted,
+    offer,
+    mcpServers,
+    evals,
+  ] = await Promise.all([
+    listProjectRepositories(scope.project.id, repositoryLinkDeps()),
+    listCodeAgents(scope.project.id),
+    listDetectionStatuses(scope.project.id),
+    // RAT-2206: empty without a linked repository; a failed read hides the table.
+    releasesFor(scope.project.id, releaseServiceDeps()).catch(() => []),
+    listSandboxBuilds(scope.project.id),
+    isRestrictedBySupportSession(),
+    simulatedOffer(scope.project.id),
+    listCodeMcpServers(scope.project.id),
+    evalsEnabledForProject(scope.project.id),
+  ]);
+  const person = { projectId: scope.project.id, userId: scope.user.id };
+  const offerId = typeof search.offer === "string" ? search.offer : null;
+  const [installUrl, existingUrl, offered] = await Promise.all([
+    installLink(person),
+    existingInstallationLink(person),
+    offerId ? offeredInstallations({ ...person, offerId }, repositoryConnectionDeps()) : null,
+  ]);
   const appSetup = installUrl
     ? ({ kind: "ready" } as const)
     : await githubAppSetupView({
@@ -115,11 +137,17 @@ async function RepositoriesSettingsPageContent({
       root={`${projectSettingsRoot(scope.project.id)}/repositories`}
       repositories={repositories}
       agents={codeAgents}
+      mcpServers={mcpServers}
+      evals={evals}
       detections={detections}
       releases={releases}
       checklist={checklist}
       pane={pane}
       installUrl={installUrl}
+      existingUrl={existingUrl}
+      offer={offerId ? { id: offerId, installations: offered } : null}
+      organizationName={scope.organization.name}
+      isAdmin={scope.role === "admin"}
       appSetup={appSetup}
       appCreated={search.github_app === "created"}
       ownApp={getConfig().app.composition === "oss"}

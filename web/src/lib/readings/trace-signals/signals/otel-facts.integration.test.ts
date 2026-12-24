@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { listClosedTurnsPage } from "@/lib/ledger/closed-turns";
 import { turn } from "@/lib/ledger/test-support";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { loadAnalysisContext } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { computeSignals, signalWindow } from "@/lib/readings/trace-signals/signals/compute";
 import {
+  clearClickHouseProject,
   PROJECT_ID,
   seedLedger,
   setupDb,
@@ -25,29 +28,31 @@ const WINDOW = { start: new Date("2026-08-31T00:00:00Z"), end: new Date("2026-09
 const OTHER_PROJECT = "33333333-3333-4333-8333-333333333333";
 
 async function insertModelCall(
-  client: PGlite,
   traceId: string,
   n: number,
   opts: { at?: Date; project?: string; menu?: unknown; finishReason?: string } = {},
 ) {
-  const payload = JSON.stringify({
-    type: "otlp_model_call",
-    derived_from: "otlp",
-    ...(opts.menu !== undefined ? { menu: opts.menu } : {}),
-    ...(opts.finishReason !== undefined ? { finish_reason: opts.finishReason } : {}),
-  });
-  await client.query(
-    `insert into trace_events (id, project_id, type, occurred_at, received_at, ingest_source, client_event_id, trace_id,
-       input_tokens, output_tokens, payload)
-     values (gen_random_uuid(), $1, 'otlp_model_call', $2, $2, 'otlp', $3, $4, 100, 10, $5::jsonb)`,
-    [
-      opts.project ?? PROJECT_ID,
-      (opts.at ?? START).toISOString(),
-      `otlp:model:${traceId}:${n}`,
+  const at = opts.at ?? START;
+  await seedTraceEvents([
+    {
+      id: randomUUID(),
+      projectId: opts.project ?? PROJECT_ID,
+      type: "otlp_model_call",
+      occurredAt: at,
+      receivedAt: at,
+      ingestSource: "otlp",
+      clientEventId: `otlp:model:${traceId}:${n}`,
       traceId,
-      payload,
-    ],
-  );
+      inputTokens: 100,
+      outputTokens: 10,
+      payload: {
+        type: "otlp_model_call",
+        derived_from: "otlp",
+        ...(opts.menu !== undefined ? { menu: opts.menu } : {}),
+        ...(opts.finishReason !== undefined ? { finish_reason: opts.finishReason } : {}),
+      },
+    },
+  ]);
 }
 
 /**
@@ -57,6 +62,8 @@ async function insertModelCall(
 async function seedOtelProject(
   client: PGlite,
   db: Parameters<typeof seedLedger>[1],
+  /** Tool calls to leave as the SDK's (`ingest_source = 'runtime'`), by tool and trace. */
+  runtime: { toolId: string; traceId: string } | null = null,
 ): Promise<void> {
   const switches = times(14, (i) =>
     turn({ lane: "otlp", traceId: `sw-${i}`, session: `sw-${i}` })
@@ -66,35 +73,37 @@ async function seedOtelProject(
   const plain = times(18, (i) =>
     turn({ lane: "otlp", traceId: `ok-${i}`, session: `ok-${i}` }).end("a"),
   );
-  await seedLedger(client, db, [...switches, ...plain]);
-  await client.exec(`
-    update trace_events set ingest_source = 'otlp', payload = '{"derived_from":"otlp"}'::jsonb;
-    update trace_events set error_message = 'timeout' where type = 'invoke_error';
-    update trace_events set payload = '{"derived_from":"otlp","result_empty":true}'::jsonb
-      where tool_id = 'b' and trace_id in ('sw-0', 'sw-1', 'sw-2', 'sw-3');
-    update trace_events set payload = '{"derived_from":"otlp","result_empty":"true"}'::jsonb
-      where tool_id = 'b' and trace_id = 'sw-4';
-  `);
+  const empty = ["sw-0", "sw-1", "sw-2", "sw-3"];
+  await seedLedger(client, db, [...switches, ...plain], (row) => ({
+    ...row,
+    ingestSource:
+      runtime && row.toolId === runtime.toolId && row.traceId === runtime.traceId
+        ? "runtime"
+        : "otlp",
+    errorMessage: row.type === "invoke_error" ? "timeout" : null,
+    payload:
+      row.toolId === "b" && empty.includes(row.traceId ?? "")
+        ? { derived_from: "otlp", result_empty: true }
+        : row.toolId === "b" && row.traceId === "sw-4"
+          ? { derived_from: "otlp", result_empty: "true" }
+          : { derived_from: "otlp" },
+  }));
   for (let i = 0; i < 14; i++)
-    for (let n = 0; n < 12; n++) await insertModelCall(client, `sw-${i}`, n, { menu: ["a", "b"] });
+    for (let n = 0; n < 12; n++) await insertModelCall(`sw-${i}`, n, { menu: ["a", "b"] });
   for (let i = 0; i < 18; i++)
-    for (let n = 0; n < 2; n++) await insertModelCall(client, `ok-${i}`, n, { menu: ["a", "b"] });
+    for (let n = 0; n < 2; n++) await insertModelCall(`ok-${i}`, n, { menu: ["a", "b"] });
 }
 
 test("the OTel facts read takes OTLP rows with a fact, in the window, of this project only", async () => {
   const { client, db } = await setupDb();
-  await client.exec(`insert into projects (id, organization_id, name, slug)
-    select '${OTHER_PROJECT}', organization_id, 'Other', 'other' from projects where id = '${PROJECT_ID}'`);
-  await seedOtelProject(client, db);
-  await insertModelCall(client, "sw-0", 99, { at: new Date("2026-07-01T00:00:00Z") });
-  await insertModelCall(client, "sw-0", 98, { project: OTHER_PROJECT });
-  await insertModelCall(client, "odd-menu", 0, { menu: "not a list" });
-  await insertModelCall(client, "cut", 0, { finishReason: "aborted" });
-  await client.exec(
-    `update trace_events set ingest_source = 'runtime' where tool_id = 'a' and trace_id = 'ok-0'`,
-  );
+  await clearClickHouseProject(OTHER_PROJECT);
+  await seedOtelProject(client, db, { toolId: "a", traceId: "ok-0" });
+  await insertModelCall("sw-0", 99, { at: new Date("2026-07-01T00:00:00Z") });
+  await insertModelCall("sw-0", 98, { project: OTHER_PROJECT });
+  await insertModelCall("odd-menu", 0, { menu: "not a list" });
+  await insertModelCall("cut", 0, { finishReason: "aborted" });
 
-  const facts = await loadOtelFacts(PROJECT_ID, WINDOW, db);
+  const facts = await loadOtelFacts(PROJECT_ID, WINDOW);
   assert.ok(facts);
   const steps = [...facts.stepFacts.values()];
   assert.equal(
@@ -116,7 +125,7 @@ test("the OTel facts read takes OTLP rows with a fact, in the window, of this pr
   assert.equal(facts.traces.get("sw-0")?.aborted, false, "rows without one cut nothing off");
   assert.equal(facts.traces.size, 34);
 
-  const capped = await loadOtelFacts(PROJECT_ID, WINDOW, db, 5);
+  const capped = await loadOtelFacts(PROJECT_ID, WINDOW, undefined, 5);
   assert.equal(
     capped!.stepFacts.size + [...capped!.traces.values()].reduce((n, t) => n + t.modelCalls, 0),
     5,

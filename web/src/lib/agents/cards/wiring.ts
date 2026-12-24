@@ -1,4 +1,6 @@
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import { rejectRequestOfCard } from "@/lib/agents/fix-requests/decide";
+import { liveDecideDeps } from "@/lib/agents/fix-requests/wiring";
 import { learnFromCard } from "@/lib/agents/memory/feedback";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { projectAgentAuth } from "@/lib/agents/runtime/job";
@@ -9,7 +11,9 @@ import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { gitHubAppReady } from "@/lib/views/repositories/wiring";
 import type { ApplyResult, CardActionDeps } from "./actions";
+import { connectGitHubCard, type SetupCard } from "./connect-github";
 import type { CardSurface } from "./domain";
 import { type ApprovedCall, type ApproverRights, approverRefusal } from "./rights";
 import type { Card } from "./types";
@@ -21,6 +25,17 @@ const logger = getLogger("agents/cards");
  * have none (not a member, or a credential that never approves).
  */
 export type ApproverLookup = (subject: AgentSubject) => Promise<ApproverRights | null>;
+
+/**
+ * Ratel's own card of a member's list (`connect-github.ts`) on the database and this install's
+ * GitHub App: for the card actions, the Overview and `get_overview`.
+ */
+export function memberSetupCard(
+  rights: ApproverLookup,
+  restricted: AgentAccessDeps["isRestricted"],
+): SetupCard {
+  return connectGitHubCard(getDb(), { rights, restricted, appReady: gitHubAppReady });
+}
 
 /**
  * The card actions wired to the database and to the Project Agent's identity: the console's
@@ -40,6 +55,7 @@ export function cardActionDeps(
     ...access,
     // Each change reaches the card's Slack message (spec 9.3).
     store: slackSyncedCardStore(db),
+    setup: memberSetupCard(approver, access.isRestricted),
     audit,
     checkApprover: approverCheck(approver),
     applyOperation: applyAsProjectAgent,
@@ -60,6 +76,17 @@ export function cardActionDeps(
         logger.error(
           { err: error, project_id: signal.card.projectId, card_id: signal.card.id },
           "agent_memory_learn_failed",
+        );
+      }
+    },
+    // A rejected card of a fix rejects the fix's request; the card's reject stands when it fails.
+    onRejected: async (card) => {
+      try {
+        await rejectRequestOfCard(card, liveDecideDeps());
+      } catch (error) {
+        logger.error(
+          { err: error, project_id: card.projectId, card_id: card.id },
+          "fix_request_reject_failed",
         );
       }
     },

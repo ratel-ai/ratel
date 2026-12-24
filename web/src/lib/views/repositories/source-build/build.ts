@@ -3,6 +3,7 @@ import type { BundleStore } from "@/lib/contracts/bundle-store";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import type { UsageLimitsPort, UsageSubject } from "@/lib/contracts/usage-limits";
 import { getLogger } from "@/lib/platform/logger";
+import { buildOriginOf } from "@/lib/views/sandboxes/domain/origin";
 import { bundleKey } from "@/lib/views/sandboxes/domain/version";
 import { SOURCE_TOO_LONG_REASON } from "@/lib/views/sandboxes/image-build-job";
 import type { VersionStore } from "@/lib/views/sandboxes/ports/version-store";
@@ -66,6 +67,9 @@ export type StartSourceBuildInput = {
   /** What asked for it: `setup` (the wizard), `push`, `pull_request`, `manual`. */
   trigger: string;
   pullRequest?: number | null;
+  /** The branch and the pull request title of the change, from its GitHub event. */
+  branch?: string | null;
+  pullRequestTitle?: string | null;
 };
 
 export type SourceBuildJobPayload = { buildId: string };
@@ -93,6 +97,8 @@ export async function startSourceBuild(
       commitSha: input.commitSha,
       trigger: input.trigger,
       pullRequest: input.pullRequest ?? null,
+      branch: input.branch ?? null,
+      pullRequestTitle: input.pullRequestTitle ?? null,
       state: "queued",
       reason: null,
       kind: "source",
@@ -229,6 +235,12 @@ async function buildVersion(
       config: configured.config,
       image: null,
       git: { commit: commitSha, dirty: false },
+      // What the event that started the build named, read with the rules of a push.
+      origin: buildOriginOf({
+        branch: build.branch ?? null,
+        pullRequest: build.pullRequest,
+        pullRequestTitle: build.pullRequestTitle ?? null,
+      }),
       bundle,
       source: "ratel_build",
     },

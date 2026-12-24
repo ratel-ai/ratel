@@ -56,7 +56,7 @@ export function FoundMeter({
               state === "kept" && "bg-fg-subtle",
               state === "gained" && "bg-success",
               state === "lost" && "bg-danger",
-              state === "missed" && "bg-line-strong",
+              state === "missed" && "bg-mark-faint",
             )}
           />
         );

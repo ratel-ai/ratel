@@ -3,6 +3,11 @@ import { test } from "node:test";
 import { agentHref, agentsHref, agentTracesHref, parseAgentKey, traceStepHref } from "../paths";
 
 test("the list and detail links keep the window and the environment", () => {
+  assert.equal(agentsHref("p1", { workflow: true, range: "7d" }), "/project/p1/workflows?range=7d");
+  assert.equal(
+    agentHref("p1", "checkout/v2", { workflow: true, environment: "prod" }),
+    "/project/p1/workflows/checkout%2Fv2?facetEnvironment=prod",
+  );
   assert.equal(agentsHref("p1"), "/project/p1/agents");
   assert.equal(
     agentsHref("p1", { range: "7d", environment: "prod" }),

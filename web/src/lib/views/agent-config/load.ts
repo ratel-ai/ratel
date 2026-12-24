@@ -6,7 +6,7 @@ import {
   serializePrompt,
 } from "@/lib/catalog/agent-config/serialize";
 import { loadPriceBook } from "@/lib/ingest/model-pricing/price-book";
-import { listSeenModels } from "@/lib/ingest/model-pricing/store";
+import { seenModels } from "@/lib/ingest/model-pricing/seen-models-cache";
 import { priceFor } from "@/lib/ingest/pricing";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -50,7 +50,7 @@ export async function loadModelsPage(projectId: string): Promise<ModelsPageData>
       operation: "agent_config_seen_models",
       distinctId: `project:${projectId}`,
       fallback: [],
-      load: () => listSeenModels(projectId, db),
+      load: () => seenModels.get(projectId),
     }),
     loadOrFallback({
       operation: "agent_config_price_book",

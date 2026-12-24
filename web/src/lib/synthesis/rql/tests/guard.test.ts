@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compileRql, countRqlUsage } from "../compile";
+import { printed } from "./test-support";
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
@@ -56,7 +57,7 @@ test("a $ and an e before a quote stay legal in quoted text, in a quoted name an
   const value = await compileRql("select count(*) from traces where service_name = 'a $$ b'", {
     now: NOW,
   });
-  assert.ok(value.ok && value.params.includes("a $$ b"));
+  assert.ok(value.ok && printed(value).params.includes("a $$ b"));
 });
 
 test("a -- comment ends at each line end the parser reads, for the list and depth limits too", async () => {
@@ -128,7 +129,7 @@ test("the numbers RQL has still compile, and a digit in a name, text or comment 
   ] as const) {
     const result = await compileRql(text, { now: NOW });
     if (!result.ok) assert.fail(`${text}: ${result.error.code} ${result.error.message}`);
-    assert.ok(result.params.includes(value), text);
+    assert.ok(printed(result).params.includes(value), text);
   }
   for (const text of [
     "select p95(duration_ms) as p95_ms from traces",

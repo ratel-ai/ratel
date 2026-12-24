@@ -28,7 +28,7 @@ test("its own flag turns it on in either edition, and only it", () => {
   const config = settings({ flags: { rankingCatalogDrift: true } });
   for (const edition of [OSS, CLOUD]) {
     assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", config, edition), true);
-    assert.equal(experimentalFeatureEnabled("onboardingFlow", config, edition), false);
+    assert.equal(experimentalFeatureEnabled("agentConnect", config, edition), false);
   }
 });
 
@@ -78,7 +78,7 @@ test("D4: GitHub repositories, agents and evals are on only by their own flag", 
 
 test("experimentalFeatures turns every other feature on in the open-source edition", () => {
   const config = settings({ experimentalFeatures: true });
-  for (const flag of ["rankingCatalogDrift", "onboardingFlow"] as const) {
+  for (const flag of ["rankingCatalogDrift", "agentConnect"] as const) {
     assert.equal(experimentalFeatureEnabled(flag, config, OSS), true);
   }
   assert.equal(
@@ -376,40 +376,8 @@ test("each decision's span names its flag and its subject", async () => {
   );
 });
 
-// RTL-2188: a switch that needs a part of the deployment is off without it, whatever forces it.
-test("the RQL switches are off without a ClickHouse URL and the RQL password", async () => {
-  const { deploymentCanRun, featureEnabled, featureOffForAll } = await import(
-    "@/lib/platform/experimental-features"
-  );
-  const subject = { projectId: "p-1" };
-  const forced = { flags: { rqlClickhouse: true, rqlClickhouseShadow: true } } as const;
-  const ready = { telemetry: { clickhouse: { url: "http://localhost:8123", rqlPassword: "x" } } };
-  for (const flag of ["rqlClickhouse", "rqlClickhouseShadow"] as const) {
-    for (const config of [
-      settings({ experimentalFeatures: true }),
-      settings({ ...forced }),
-      settings({ experimentalFeatures: true, telemetry: { clickhouse: { url: "http://x:8123" } } }),
-    ]) {
-      assert.equal(deploymentCanRun(flag, config), false);
-      assert.equal(experimentalFeatureEnabled(flag, config, OSS), false);
-      assert.equal(
-        await featureEnabled(flag, subject, { config, edition: OSS, port: undefined }),
-        false,
-      );
-      const port = { enabled: async () => true };
-      assert.equal(await featureEnabled(flag, subject, { config, edition: CLOUD, port }), false);
-      assert.equal(featureOffForAll(flag, { config, port }), true);
-    }
-    const on = settings({ ...forced, ...ready });
-    assert.equal(deploymentCanRun(flag, on), true);
-    assert.equal(
-      await featureEnabled(flag, subject, { config: on, edition: CLOUD, port: undefined }),
-      true,
-    );
-    assert.equal(
-      experimentalFeatureEnabled(flag, settings({ experimentalFeatures: true, ...ready }), OSS),
-      true,
-    );
-  }
+// RTL-2188: a switch that needs no part of the deployment can always run.
+test("a switch with no need of the deployment can run", async () => {
+  const { deploymentCanRun } = await import("@/lib/platform/experimental-features");
   assert.equal(deploymentCanRun("rankingCatalogDrift", settings()), true);
 });

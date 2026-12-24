@@ -25,6 +25,49 @@ test("a done detection says the commit it read and how many agents it found", ()
   );
 });
 
+test("a done detection names what it could not read: a failed model call or key search", () => {
+  const done = (result: Record<string, unknown>) =>
+    toDetectionStatus({
+      status: "done",
+      result: {
+        sha: SHA,
+        found: ["web#a", "web#b"],
+        staticOnly: [],
+        missing: 0,
+        skipped: 0,
+        ...result,
+      },
+      finishedAt: AT,
+    });
+  assert.deepEqual(
+    done({
+      factsErrors: [
+        { agent: "web#a", error: "the model call failed: overloaded" },
+        { agent: "web#b", error: "the model call failed: overloaded" },
+      ],
+      keySearchError: null,
+    }),
+    {
+      state: "done",
+      sha: SHA,
+      found: 2,
+      at: AT.toISOString(),
+      problem: "2 agents have no model, prompts or tools: the model call failed: overloaded",
+    },
+  );
+  assert.equal(
+    (
+      done({
+        factsErrors: [],
+        keySearchError: "the code was not searched for agent keys: HTTP 502",
+      }) as {
+        problem?: string;
+      }
+    ).problem,
+    "the code was not searched for agent keys: HTTP 502",
+  );
+});
+
 test("a skipped detection keeps its reason, and an error is a failure", () => {
   assert.deepEqual(
     toDetectionStatus({
@@ -55,5 +98,23 @@ test("each repository keeps its newest detection", () => {
   assert.deepEqual(latestByRepository(rows), {
     7: { state: "running" },
     9: { state: "failed", at: AT.toISOString() },
+  });
+});
+
+test("a detection that looked for MCP servers says how many it found, and what stopped it", () => {
+  const row = (mcpServers?: unknown) => ({
+    status: "done",
+    finishedAt: new Date("2026-11-30T09:00:00Z"),
+    result: { sha: "a".repeat(40), found: [], ...(mcpServers ? { mcpServers } : {}) },
+  });
+  const servers = (mcpServers?: unknown) => {
+    const status = toDetectionStatus(row(mcpServers));
+    return status?.state === "done" ? status.mcpServers : "not done";
+  };
+  assert.equal(servers(), undefined);
+  assert.deepEqual(servers({ found: ["a.ts"], missing: 0, error: null }), { found: 1 });
+  assert.deepEqual(servers({ found: [], missing: 0, error: "too large" }), {
+    found: 0,
+    problem: "too large",
   });
 });

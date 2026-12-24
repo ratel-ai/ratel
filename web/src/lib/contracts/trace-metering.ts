@@ -41,4 +41,33 @@ export interface TraceMeteringPort {
     scope: TraceMeteringScope,
     spansByTrace: ReadonlyMap<string, number>,
   ): Promise<void>;
+  /**
+   * What ingest refuses at the door, before an export is read, published or stored. Called only
+   * while `isMetered`, once per export, so the edition caches its answer. Absent, or failing,
+   * ingest admits the export as before.
+   */
+  admission?(scope: TraceMeteringScope): Promise<TraceAdmission>;
 }
+
+/** A token bucket: `perMinute` refills it, `burst` is how much it holds. */
+export interface SpanRateBucket {
+  perMinute: number;
+  burst: number;
+}
+
+/** The edition's answer for one organization at the ingest door. */
+export interface TraceAdmission {
+  /**
+   * Every new trace of the organization would be dropped now (at its ingested allowance, on a plan
+   * that drops past it). Ingest answers 429 instead of carrying spans that the meter drops.
+   */
+  refuseNewTraces: boolean;
+  /**
+   * The spans a minute that the organization may send with secret keys, across its projects. Null:
+   * no bound. Ingest-only (shared) keys keep their own limits.
+   */
+  spanRate: SpanRateBucket | null;
+}
+
+/** The answer that changes nothing: ingest admits as it did before admission existed. */
+export const ADMIT_ALL: TraceAdmission = Object.freeze({ refuseNewTraces: false, spanRate: null });

@@ -8,7 +8,7 @@ import { timed } from "@/lib/contracts/timing-spans";
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
-import { resolveTraceRange, type TraceListSearchParams } from "@/lib/synthesis/traces/view";
+import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
 import { askConfigured } from "@/lib/views/ask/model";
 import { BUILT_BY_ASK_PARAM } from "@/lib/views/ask/outcome";
 import { askLeftOut } from "@/lib/views/ask/store";
@@ -17,6 +17,7 @@ import { filtersProblem, shownFilters } from "@/lib/views/dashboards/filters";
 import { ADD_SCORER_PARAM } from "@/lib/views/dashboards/links";
 import { getDashboard } from "@/lib/views/dashboards/store";
 import { isWidget } from "@/lib/views/dashboards/stored-widget";
+import { dashboardTimeWindow } from "@/lib/views/dashboards/time-window";
 import { scorerWidget } from "@/lib/views/dashboards/widget";
 import { dashboardsScope } from "../context";
 import { loadWidgetForm } from "../form-data";
@@ -63,12 +64,9 @@ async function ScopedDashboardPageContent({ params, searchParams }: ScopedDashbo
 
   const now = new Date();
   const search = await searchParams;
-  // The saved range, unless the address has one.
-  const ownRange = search.range || search.from || search.to;
-  const range = resolveTraceRange(
-    ownRange ? search : { ...search, range: dashboard.range ?? undefined },
-    now,
-  );
+  // The range of the address (the shared time picker's), else the saved range.
+  const time = dashboardTimeWindow(search, dashboard.range ?? null, now);
+  const range = time.resolved;
   const filters = shownFilters(searchFromParams(search), dashboard.filters);
   const problem = filtersProblem(
     dashboard.widgets.filter(isWidget).map(({ query }) => query),
@@ -118,12 +116,8 @@ async function ScopedDashboardPageContent({ params, searchParams }: ScopedDashbo
           result: results[index] ?? null,
         }))}
         facets={form.then(({ facets }) => facets)}
-        timeWindow={{
-          preset: range.preset,
-          from: range.from,
-          to: range.to,
-          today: now.toISOString().slice(0, 10),
-        }}
+        timeWindow={time.picker}
+        range={time.range}
       />
     </DashboardFormProviders>
   );

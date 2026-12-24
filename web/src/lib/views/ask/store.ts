@@ -1,9 +1,15 @@
 import { and, desc, eq, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
-import type { AskOutcome, AskTarget, EarlierAsk, RefusedWidget } from "./domain";
+import {
+  ASK_TARGETS,
+  type AskOutcome,
+  type AskTarget,
+  type EarlierAsk,
+  type RefusedWidget,
+} from "./domain";
 import { ASK_EARLIER_ASKS, ASK_LIMITS } from "./limits";
-import { askRequests, type StoredDraft } from "./schema";
+import { askRequests, type StoredAskTarget, type StoredDraft } from "./schema";
 
 /**
  * The stored asks, and the limits of `ask-limits` they count. A draft first holds its place: under
@@ -28,7 +34,7 @@ export interface AskHoldInput {
   projectId: string;
   actor: string;
   surface: "console" | "mcp";
-  target: AskTarget;
+  target: StoredAskTarget;
   dashboardId: string | null;
   words: string;
   model: string;
@@ -269,6 +275,7 @@ export async function listEarlierAsks(
       and(
         eq(askRequests.projectId, projectId),
         isNotNull(askRequests.draft),
+        inArray(askRequests.target, ASK_TARGETS),
         actor === null
           ? undefined
           : or(eq(askRequests.actor, actor), inArray(askRequests.outcome, ["kept", "edited"])),
@@ -277,7 +284,7 @@ export async function listEarlierAsks(
     .orderBy(desc(askRequests.createdAt), desc(askRequests.id))
     .limit(limit);
   return rows.map(({ target, words, outcome, draft }) => ({
-    target,
+    target: target as AskTarget,
     words,
     outcome,
     widgets: (draft?.widgets ?? []).map(({ title }) => title),

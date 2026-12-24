@@ -4,6 +4,7 @@ import { ConnectDevicePanel } from "@/components/console/connect/ConnectDevicePa
 import { ConnectSkeleton } from "@/components/console/connect/ConnectSkeleton";
 import { CONNECT_PAGE_TITLE } from "@/components/console/connect/copy";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { parseProjectName } from "@/lib/console/connect/codes";
 import { readPendingDevice } from "@/lib/console/connect/console";
 import { connectConsoleDeps } from "@/lib/console/connect/wiring";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -14,12 +15,17 @@ import { getSessionContext } from "@/lib/platform/session";
 export const metadata = { title: CONNECT_PAGE_TITLE };
 
 type ConnectPageProps = {
-  searchParams: Promise<{ code?: string | string[]; project?: string | string[] }>;
+  searchParams: Promise<{
+    code?: string | string[];
+    project?: string | string[];
+    name?: string | string[];
+  }>;
 };
 
 /**
  * /connect: the device flow's approval (`ratel connect` without a code). The person checks the code
- * their terminal shows, picks a project, and approves or denies. Off (`agentConnect`) for all of
+ * their terminal shows, picks a project or names a new one (prefilled with the `name` the CLI
+ * suggests), and approves or denies. Off (`agentConnect`) for all of
  * the person's organizations, it is the console's not-found page.
  */
 export default function ConnectPage(props: ConnectPageProps) {
@@ -65,6 +71,8 @@ async function ConnectPageContent({ searchParams }: ConnectPageProps) {
         sample: project.isDemo,
       }))}
       initialProjectId={one(params.project) ?? null}
+      suggestedName={parseProjectName(one(params.name)) ?? ""}
+      organizations={enabled.map((id) => ({ id, name: names.get(id) ?? id }))}
     />
   );
 }

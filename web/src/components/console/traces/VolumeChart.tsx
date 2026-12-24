@@ -524,7 +524,7 @@ function VolumeTable({
   const noun = TURN_NOUN;
   const busy = buckets.filter((bucket) => bucket.count > 0);
   return (
-    <div className="max-h-64 overflow-y-auto rounded-lg border border-line">
+    <div className="max-h-64 overflow-y-auto rounded-lg border border-line bg-raised">
       <table className="w-full border-separate border-spacing-0 text-ui">
         <caption className="sr-only">{noun.many} per time bucket</caption>
         <thead>

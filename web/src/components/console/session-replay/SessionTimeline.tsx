@@ -199,8 +199,8 @@ function StepStrip({
                 row.index === current
                   ? "bg-accent-mark"
                   : row.kind === "turn"
-                    ? "bg-line-active"
-                    : "bg-line group-hover:bg-line-strong",
+                    ? "bg-mark"
+                    : "bg-mark-track group-hover:bg-mark-faint",
               )}
             />
             <span

@@ -8,6 +8,7 @@ import {
   quoteIdentifier,
   readClickHouseMigrations,
   renderClickHouseSql,
+  runMigrationStep,
   splitStatements,
 } from "./migrate";
 
@@ -96,4 +97,30 @@ test("only a type import names @clickhouse/client outside client.ts, so the driv
   };
   walk(src);
   assert.deepEqual(offenders, []);
+});
+
+test("a failed ClickHouse migration ends the step with success, or fails it when ClickHouse is required", async () => {
+  const failing = [
+    async () => {
+      throw new Error("ClickHouse refused the statement");
+    },
+  ];
+  const logged: unknown[] = [];
+  const failure = await runMigrationStep({
+    postgres: async () => undefined,
+    clickhouse: failing,
+    onClickHouseFailure: (fault) => logged.push(fault),
+  });
+  assert.equal(failure?.error, "ClickHouse refused the statement");
+  // ClickHouse is the only store of the trace data, so the boot and the deploy stop.
+  await assert.rejects(
+    runMigrationStep({
+      postgres: async () => undefined,
+      clickhouse: failing,
+      clickHouseRequired: true,
+      onClickHouseFailure: (fault) => logged.push(fault),
+    }),
+    /ClickHouse refused the statement/,
+  );
+  assert.equal(logged.length, 2, "the failure is logged both times");
 });
