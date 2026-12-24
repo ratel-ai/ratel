@@ -366,6 +366,8 @@ test("the Codex models double their cache rates over 272k prompt tokens", () => 
   assert.equal(costFor("gpt-6-sol", usage, C), 0.68);
   // gpt-5.6-luna long: 50k * $0.40 + 200k * $0.04 + 50k * $0.50 + 10k * $1.80.
   assert.equal(costFor("gpt-5.6-luna", usage, C), 0.071);
+  // gpt-5.6-sol long: 50k * $10 + 200k * $1 + 50k * $12.50 + 10k * $45.
+  assert.equal(costFor("gpt-5.6-sol", usage, C), 1.775);
 });
 
 test("a Claude alias prices as the model it names (AOBS-3)", () => {
