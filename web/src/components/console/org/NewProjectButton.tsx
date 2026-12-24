@@ -28,7 +28,9 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
   return (
     <Button type="submit" variant="primary" disabled={disabled} loading={pending}>
       {pending ? null : <Plus aria-hidden />}
-      {pending ? "Opening…" : "New project"}
+      {/* In its own element: page translation replaces bare text, and React would throw when it puts
+          the icon back before it. */}
+      <span>{pending ? "Opening…" : "New project"}</span>
     </Button>
   );
 }
