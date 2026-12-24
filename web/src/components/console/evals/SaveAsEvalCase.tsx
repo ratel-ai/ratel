@@ -9,13 +9,13 @@ import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import type { CheckOperator } from "@/lib/contracts/check";
+import type { TrialCheckOperator } from "@/lib/contracts/check";
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { SaveTarget } from "@/lib/views/evals/domain/eval-target";
 import { datasetHref } from "@/lib/views/evals/paths";
 import { chosenTargets, type SaveOptions, targetDataset } from "@/lib/views/evals/save-target";
 
-const OPERATORS: Record<CheckOperator, string> = {
+const OPERATORS: Record<TrialCheckOperator, string> = {
   eq: "is",
   ne: "is not",
   contains: "contains",
@@ -24,6 +24,7 @@ const OPERATORS: Record<CheckOperator, string> = {
   lt: "is less than",
   lte: "is at most",
   exists: "exists",
+  equals_expected: "equals the expected answer",
 };
 
 /** A scorer in one line: its name, whether it decides the trial, and what it checks or asks. */
