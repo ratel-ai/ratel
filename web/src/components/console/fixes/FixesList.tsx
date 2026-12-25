@@ -52,14 +52,7 @@ import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { settle } from "@/lib/views/quality/suggestions";
 import { CopyChangeButton } from "./CopyChangeButton";
 import { AffectsPins } from "./FixAffects";
-import {
-  EffectValue,
-  EvidenceBar,
-  FixTitle,
-  FixTitleCell,
-  MeasuredEffectValue,
-  ProblemValue,
-} from "./FixCells";
+import { EvidenceBar, FixTitle, FixTitleCell, MeasuredEffectValue, ProblemValue } from "./FixCells";
 import { FixDetail } from "./FixDetail";
 import { FIX_KIND_ICONS } from "./kind-icons";
 import { MarkShippedButton } from "./MarkShippedButton";
@@ -518,7 +511,6 @@ export function FixesList({
   const proven = model.provenOnly === true;
   // The eval column shows only when a listed fix has a badge.
   const anyEval = evalBadges !== null && open.some((fix) => evalBadges[fix.id] !== undefined);
-  const anyPossible = untested.some((fix) => fix.source === "hallucination" && fix.effect !== null);
   // The Fix column takes the room left and truncates inside it. Narrower than lg the problem, and
   // narrower than md the effect, move under the title: a phone keeps one readable column.
   const columns = (withEffect: boolean): readonly Column<Fix>[] => [
@@ -559,23 +551,6 @@ export function FixesList({
             hiddenBelow: "md",
             className: "min-w-44 whitespace-nowrap",
             cell: (fix) => <MeasuredEffectValue fix={fix} icons={proven} />,
-          } satisfies Column<Fix>,
-        ]
-      : []),
-    // Not tested, but a bound is known: what the fix could do at most.
-    ...(!withEffect && anyPossible
-      ? [
-          {
-            id: "possible",
-            header: "Possible effect",
-            hiddenBelow: "md",
-            className: "min-w-44 whitespace-nowrap",
-            cell: (fix) =>
-              fix.effect ? (
-                <span title={fix.effect.detail ?? undefined}>
-                  <EffectValue effect={fix.effect} gain={fix.gain} icons={proven} />
-                </span>
-              ) : null,
           } satisfies Column<Fix>,
         ]
       : []),
