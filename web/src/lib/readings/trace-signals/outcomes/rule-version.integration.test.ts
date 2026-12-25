@@ -43,8 +43,8 @@ function read(db: Db, over: Partial<OutcomeRunDeps> = {}) {
 }
 
 test("the silent causes are rule version 4 of the turn rows; the task rows are 6, with their cost", () => {
-  assert.equal(OUTCOME_RULE_VERSION, 5);
-  assert.equal(TASK_RULE_VERSION, 7);
+  assert.equal(OUTCOME_RULE_VERSION, 6);
+  assert.equal(TASK_RULE_VERSION, 8);
 });
 
 test("a turn row of rule version 3 is read again: the claim it called completed fails with its silent cause", async () => {

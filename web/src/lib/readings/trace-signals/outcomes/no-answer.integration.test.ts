@@ -98,6 +98,7 @@ test("each run comes back with its model calls in full and whether it holds an e
         outputTokens: 40,
         failed: false,
         reasoningTokens: null,
+        tookMs: null,
       },
       {
         at: AT + 9_000,
@@ -105,6 +106,7 @@ test("each run comes back with its model calls in full and whether it holds an e
         outputTokens: null,
         failed: false,
         reasoningTokens: null,
+        tookMs: null,
       },
     ],
   );

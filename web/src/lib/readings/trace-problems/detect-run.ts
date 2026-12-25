@@ -1,4 +1,8 @@
-import { modelCallCutOff } from "@/lib/readings/trace-signals/signals/cut-off";
+import {
+  answeredAtEnd,
+  modelCallCutOff,
+  type RunModelCall,
+} from "@/lib/readings/trace-signals/signals/cut-off";
 import {
   type Cause,
   type CauseKind,
@@ -128,10 +132,24 @@ function cutOffByFinishReason(models: readonly ModelCall[]): boolean {
   return aborted;
 }
 
-/** Where the project reports no finish reasons: the run's last model call returned no output tokens and did not fail. */
+/** A model call as the shared rules read it: an output count that was not sent is null, never 0. */
+const runCallOf = (model: ModelCall): RunModelCall => ({
+  at: model.at,
+  tookMs: model.tookMs ?? null,
+  finishReason: model.finishReason ?? null,
+  outputTokens: model.outputReported === false ? null : model.outputTokens,
+  failed: model.failed === true,
+});
+
+/** Where the project reports no finish reasons: the run's last model call returned no output tokens and did not fail, and no call beside it answered. */
 function cutOffByTokens(models: readonly ModelCall[]): boolean {
   const last = inOrder(models).at(-1);
-  return last !== undefined && last.failed !== true && last.outputTokens === 0;
+  return (
+    last !== undefined &&
+    last.failed !== true &&
+    last.outputTokens === 0 &&
+    !answeredAtEnd(models.map(runCallOf))
+  );
 }
 
 /** How a run of this window is read as ended without an answer; null where neither finish reasons nor output tokens say it. */
@@ -551,7 +569,10 @@ function limitRunOf(run: RunSummary, entry: RunCalls | null): LimitRun {
     durationMs: run.durationMs,
     failed: run.failed,
     lastActiveAt: entry === null ? null : lastActivityAt(run, entry),
-    unanswered: last === undefined || last.outputReported === false || last.outputTokens === 0,
+    unanswered:
+      last === undefined ||
+      ((last.outputReported === false || last.outputTokens === 0) &&
+        !answeredAtEnd(entry!.models.map(runCallOf))),
   };
 }
 

@@ -96,3 +96,20 @@ same tasks is 88.6 %. Good tasks marked failed go from 2 to 0. 18 failed tasks e
 and show as `unknown`. The 14 failed tasks still shown as
 completed are wrong answers that no rule reads. The trace-problems bench does not change: it sends
 no replies and no messages.
+
+## Changes on 2026-12-25: a missing sign is not a failure
+
+Outcome rule version 6 and task rule version 8. Some agents write one record per model when the run
+closes, some send no output count, and some stop a run on purpose when a newer message comes. The
+rules read these as failures. Three general rules, shared by the issues and task completion:
+
+1. **A call is placed by its end** (`answeredAtEnd`). An answer at the close of the run clears
+   `looped_out`, `no_answer` and `time_limit_cut`, whichever record holds it.
+2. **No sign is `unknown`** (`endingUnreported`). A last call with no output count and no finish
+   reason does not show how the run ended.
+3. **A run that the session goes on from within 30 seconds** (`continuedRuns`) is `unknown`, not
+   `tool_pending`: the next run says how the task went.
+
+We accept the cost: a run that dies without a last record is `unknown`, not failed. A tool that
+waits for the person and reports only after the answer can still look like `tool_pending`, because
+the trace does not name the tool that never reported.

@@ -5,7 +5,11 @@ import {
 } from "@/lib/readings/trace-problems/thresholds";
 import type { EndingReader } from "@/lib/readings/trace-signals/outcomes/endings/types";
 import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
-import { askedForTool, type RunModelCall } from "@/lib/readings/trace-signals/signals/cut-off";
+import {
+  answeredAtEnd,
+  askedForTool,
+  type RunModelCall,
+} from "@/lib/readings/trace-signals/signals/cut-off";
 import { endedInLoop, type LoopEnd } from "@/lib/readings/trace-signals/signals/loops";
 
 /**
@@ -34,14 +38,15 @@ export function loopOfSteps(
 
 /**
  * Whether the run's model calls show that no answer came after its last tool
- * call: its last model call came before it, failed, asked for another tool, or
- * gave no output. A last call that reports neither a finish reason nor an
- * output count shows nothing, so it is not proof.
+ * call: its last model call ended before it, failed, asked for another tool, or
+ * gave no output, and no call beside it shows an answer (`answeredAtEnd`). A
+ * last call that reports neither a finish reason nor an output count shows
+ * nothing, so it is not proof. A last call the caller stopped is `no_answer`.
  */
 function endedUnanswered(calls: readonly RunModelCall[], lastToolAt: number): boolean {
   const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
-  if (last === undefined) return false;
-  if (last.at <= lastToolAt || last.failed) return true;
+  if (last === undefined || answeredAtEnd(calls, lastToolAt)) return false;
+  if (last.at + (last.tookMs ?? 0) <= lastToolAt || last.failed) return true;
   const reason = last.finishReason?.trim() ?? "";
   return reason.length > 0 ? askedForTool(last) : last.outputTokens === 0;
 }

@@ -13,8 +13,10 @@
  *   5  a reply that only says the agent cannot do it fails its turn (`could_not_do`); a "not found"
  *      for a record an earlier call gave is a `tool_fault`; an apology for a
  *      failed call does not correct the turn before it
+ *   6  a run's close is read by when its calls end: an answer there beats a missing sign, a run
+ *      that does not say how it ended is not failed, and neither is one the session went on from
  */
-export const OUTCOME_RULE_VERSION = 5;
+export const OUTCOME_RULE_VERSION = 6;
 
 /** Why a call failed, sorted from its error message (`error-cause.ts`). */
 export const OUTCOME_CAUSES = [
@@ -288,8 +290,10 @@ export type FrictionReason = (typeof FRICTION_REASONS)[number];
  *   7  a retry, a repeat, an objection and a pause stay in the task before them
  *      (`follow-ups.ts`), and a session that ends on searches alone, or on a
  *      reply that only says something was not found, is `unknown`
+ *   8  a task that ends on a run that does not say how it ended, or that the session went on
+ *      from at once, is `unknown` (`OUTCOME_RULE_VERSION` 6)
  */
-export const TASK_RULE_VERSION = 7;
+export const TASK_RULE_VERSION = 8;
 
 /**
  * What the agent's next reply shows about the message it answers, where the

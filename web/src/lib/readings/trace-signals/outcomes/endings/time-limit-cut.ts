@@ -2,6 +2,7 @@ import { type LimitRun, timeLimitCuts } from "@/lib/readings/trace-problems/dete
 import type { EndingReader } from "@/lib/readings/trace-signals/outcomes/endings/types";
 import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
 import type { RunEndings } from "@/lib/readings/trace-signals/outcomes/run-queries";
+import { answeredAtEnd } from "@/lib/readings/trace-signals/signals/cut-off";
 
 /** A run of the window as the time-limit rule reads it; null without its span. */
 function limitRunOf(traceId: string, run: RunEndings): LimitRun | null {
@@ -13,7 +14,7 @@ function limitRunOf(traceId: string, run: RunEndings): LimitRun | null {
     durationMs: run.span.durationMs,
     failed: run.failed,
     lastActiveAt: run.span.lastActiveAt,
-    unanswered: last === undefined || (last.outputTokens ?? 0) === 0,
+    unanswered: last === undefined || ((last.outputTokens ?? 0) === 0 && !answeredAtEnd(run.calls)),
   };
 }
 

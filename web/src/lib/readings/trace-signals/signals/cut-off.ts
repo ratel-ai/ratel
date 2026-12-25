@@ -80,6 +80,39 @@ export function stoppedAtLimit(call: { finishReason?: string | null }): boolean 
 export interface RunModelCall extends ModelCallEnding {
   /** Epoch ms the call happened: the run's calls are read in this order. */
   at: number;
+  /** How long the call took; null or absent where its row carries no time. */
+  tookMs?: number | null;
+}
+
+/** When the call ended; when it started, where its length is not known. */
+const endOf = (call: RunModelCall): number => call.at + (call.tookMs ?? 0);
+
+/**
+ * Model calls that end this close to the run's last one are its close together:
+ * an SDK that writes one usage record per model at the end writes them at once,
+ * in no order that says which one held the answer.
+ */
+const CLOSING_MS = 1_000;
+
+/**
+ * Whether the run's close shows an answer: a call that did not fail ended with
+ * the run's last model call, at or after `after`, and either ended its turn by
+ * itself or, where it names no finish reason, wrote output. Read before any rule
+ * that takes a missing sign for a failure. A call is placed by its **end**: one
+ * span may hold the whole run, from before its first tool call to its answer.
+ */
+export function answeredAtEnd(
+  calls: readonly RunModelCall[],
+  after: number = Number.NEGATIVE_INFINITY,
+): boolean {
+  const close = Math.max(...calls.map(endOf)) - CLOSING_MS;
+  return calls.some(
+    (call) =>
+      !call.failed &&
+      endOf(call) >= close &&
+      endOf(call) >= after &&
+      (hasFinishReason(call) ? stoppedByItself(call) : (call.outputTokens ?? 0) > 0),
+  );
 }
 
 /**
@@ -117,7 +150,9 @@ export function endingsReadOf(runs: readonly (readonly ModelCallEnding[])[]): En
  * Read by finish reason, call by call in time order as Agent health reads
  * "Aborted" ({@link modelCallCutOff}); or, where the project reports no
  * finish reasons, a last model call that did not fail and returned no output
- * tokens. A run with no model call is never read as one.
+ * tokens, with no answer beside it ({@link answeredAtEnd}). A last call that sent
+ * no output count says nothing ({@link endingUnreported}). A run with no model
+ * call is never read as one.
  */
 export function runEndedWithoutAnswer(
   calls: readonly RunModelCall[],
@@ -126,7 +161,7 @@ export function runEndedWithoutAnswer(
   const ordered = [...calls].sort((a, b) => a.at - b.at);
   if (endings === "tokens") {
     const last = ordered.at(-1);
-    return last !== undefined && !last.failed && (last.outputTokens ?? 0) === 0;
+    return last !== undefined && !last.failed && last.outputTokens === 0 && !answeredAtEnd(ordered);
   }
   let aborted = false;
   let reportsEndings = false;
@@ -135,6 +170,22 @@ export function runEndedWithoutAnswer(
     reportsEndings ||= !call.failed && hasFinishReason(call) && (call.outputTokens ?? 0) > 0;
   }
   return aborted;
+}
+
+/**
+ * Whether nothing says how the run ended, where runs are read by output tokens:
+ * its last model call sent neither an output count nor a finish reason, and no
+ * call beside it shows an answer. It may have answered, so it is never a failure.
+ */
+export function endingUnreported(calls: readonly RunModelCall[], endings: EndingsRead): boolean {
+  const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
+  return (
+    endings === "tokens" &&
+    last !== undefined &&
+    !last.failed &&
+    last.outputTokens === null &&
+    !answeredAtEnd(calls)
+  );
 }
 
 /**

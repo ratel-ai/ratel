@@ -1,3 +1,4 @@
+import { continuedRuns } from "@/lib/readings/trace-signals/signals/continued";
 import {
   hasFinishReason,
   type ReasonedModelCall,
@@ -21,7 +22,7 @@ import type {
  * - `tool_pending`: the last model call asked for a tool that never started
  *   (`runEndedOnPendingTool`). Read only where some run of the window has a
  *   tool call: an agent that sends its model calls alone would always look
- *   pending.
+ *   pending. A run the session went on from at once is left out (`continuedRuns`).
  * - `empty_answer`: the last model call ended its turn by itself with no
  *   visible text (`runEndedEmpty`). A call that sent no output count is never
  *   read.
@@ -43,6 +44,7 @@ const round = (value: number): number => Math.round(value * 10_000) / 10_000;
 /** A model call as the ending rules read it: an output count that was not sent is null, never 0. */
 const endingOf = (model: ModelCall): ReasonedModelCall => ({
   at: model.at,
+  tookMs: model.tookMs ?? null,
   finishReason: model.finishReason ?? null,
   outputTokens: model.outputReported === false ? null : model.outputTokens,
   failed: model.failed === true,
@@ -75,10 +77,20 @@ export function detectRunEndings(
     return entry?.models.some((model) => hasFinishReason(endingOf(model))) ? [{ run, entry }] : [];
   });
   const sendsTools = read.some(({ entry }) => entry.calls.length > 0);
+  const continued = continuedRuns(
+    runs.flatMap((run) => {
+      const sessionId = byRun.get(run.traceId)?.sessionId;
+      return sessionId === undefined
+        ? []
+        : [{ runId: run.traceId, sessionId, at: run.at, endAt: run.at + run.durationMs }];
+    }),
+  );
   const found = read.flatMap(({ run, entry }) => {
     if (run.failed || told.has(run.traceId)) return [];
     const kind = endingKindOf(entry);
-    return kind === null || (kind === "tool_pending" && !sendsTools) ? [] : [{ run, entry, kind }];
+    if (kind === null) return [];
+    if (kind === "tool_pending" && (!sendsTools || continued.has(run.traceId))) return [];
+    return [{ run, entry, kind }];
   });
 
   const instances = found.map(({ run, entry, kind }): ProblemInstance => {

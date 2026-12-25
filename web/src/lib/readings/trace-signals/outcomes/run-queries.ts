@@ -598,6 +598,7 @@ export async function loadRunEndings(
       output_tokens: number | null;
       finish_reason: string | null;
       failed: boolean | number;
+      took_ms: string | number | null;
     };
     const calls = await chRows<CallRow>(
       client,
@@ -605,7 +606,7 @@ export async function loadRunEndings(
               if(occurred_at IS NULL, NULL,
                 intDiv(toUnixTimestamp64Micro(occurred_at) + 500, 1000)) AS at_ms,
               output_tokens, ${payloadText("finish_reason")} AS finish_reason,
-              coalesce(error_message, ${payloadText("error")}) IS NOT NULL AS failed
+              coalesce(error_message, ${payloadText("error")}) IS NOT NULL AS failed, took_ms
             FROM ${TRACE_EVENTS}
             WHERE project_id = ${projectId} AND type = 'otlp_model_call' AND trace_id IN ${ids}`,
     );
@@ -627,6 +628,7 @@ export async function loadRunEndings(
       const entry = out.get(row.trace_id) ?? { calls: [], failed: false };
       entry.calls.push({
         at: Number(row.at_ms),
+        tookMs: row.took_ms === null ? null : Number(row.took_ms),
         finishReason: row.finish_reason,
         outputTokens: row.output_tokens === null ? null : Number(row.output_tokens),
         failed: row.failed === true || row.failed === 1,
