@@ -98,14 +98,14 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
     title: "Push to a sandbox",
     by: "agent",
     action:
-      "Follow steps 1 to 5 of evals_setup_guide: ratel init, ratel doctor, the secrets a person sets, and ratel push, until sandbox_list shows a ready version.",
+      "Follow steps 1 to 6 of evals_setup_guide: ratel init, ratel doctor, the secrets a person sets, the project key a person makes, and ratel push, until sandbox_list shows a ready version.",
     tools: ["evals_setup_guide", "sandbox_list"],
   },
   evals: {
     title: "Run the first eval",
     by: "agent",
     action:
-      "Follow steps 6 to 9 of evals_setup_guide: a dataset from recent traces, an eval, its first run and a pinned baseline.",
+      "Follow steps 7 to 10 of evals_setup_guide: a dataset from recent traces, an eval, its first run and a pinned baseline.",
     tools: ["evals_setup_guide", "evals_start_run"],
   },
 };
