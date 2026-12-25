@@ -21,8 +21,8 @@ handlers and drain steps through its own `register.ts`, collected by `lib/compos
 | `background-drain.ts` | `GET /api/cron/drain` (the background drain): closed without `CRON_SECRET`, 202 at once, the tick after the response, one at a time per process (`drain_skipped_busy`) under the `CRON_DRAIN_TIMEOUT_MS` watchdog (`drain_timed_out` frees the slot); an API-only process answers 202 and runs nothing |
 | `drain-observer.ts` | the drain's outcome in the logs for the deployment's Datadog drain monitors: `drain_started`, `drain_completed` with the age of the oldest queued job of tier 0 or 1 (`readOldestQueuedJobAgeMs`; tier 2 sweeps wait on purpose), `job_queue_lagging` past 10 minutes, `drain_failed`; the cron route and the worker's sweep both report through it. The worker's sweep also has a watchdog (`timedDrain`): `drain_progress` after each finished job, `drain_timed_out` after `CRON_DRAIN_TIMEOUT_MS` (10 minutes by default, `0` turns it off) with no finished job, and `drain_skipped_hung` while two sweeps are unsettled, so a hung sweep never stops the analysis lane |
 | `scheduler.ts` | the in-process timer an all-in-one process runs the tick with (`RATEL_CRON=inprocess`, the OSS default); Cloud uses an external caller |
-| `worker.ts` | the worker's loop: one step at a time, the tick every 60 s, a drain otherwise, a 3 s wait when nothing is queued; plus the registrations' lanes (`Registration.workerLanes`, the ingest queue's persist lane), `concurrency` copies each; `analysis: false` runs only those |
-| `worker-start.ts` | the loop wired to `drainProjectJobs` (an analysis lane and an import lane), the registrations' lanes and `runDrainTick` (observed, `workerTick`), started once per process (`lanesOnly` for `APP_ROLE=persist`); once a day `reportTopQueries` logs the database's most expensive statements as `db_top_query` and resets the counts; on SIGTERM it finishes the step in flight, flushes the self-telemetry when that is on, then exits What runs `beside` the loop (the Kafka consumer) is stopped with it, before that flush |
+| `worker.ts` | the worker's loop: one step at a time, the tick every 60 s, a drain otherwise, a 3 s wait when nothing is queued; plus the registrations' lanes (`Registration.workerLanes`, the ingest queue's persist lane), `concurrency` copies each; `analysis: false` runs only those. A lane names the roles that run it (`WorkerLane.roles`; absent: `worker` and `persist`) |
+| `worker-start.ts` | the loop wired to `drainProjectJobs` (an analysis lane and an import lane), the registrations' lanes and `runDrainTick` (observed, `workerTick`), started once per process (`lanesOnly` for `APP_ROLE=persist`; `startAllInOneLanes` for `APP_ROLE=all`, which runs only the lanes that name `all`); once a day `reportTopQueries` logs the database's most expensive statements as `db_top_query` and resets the counts; on SIGTERM it finishes the step in flight, flushes the self-telemetry when that is on, then exits What runs `beside` the loop (the Kafka consumer) is stopped with it, before that flush |
 
 ## Roles
 
@@ -30,7 +30,7 @@ One image, five roles ([ADR-0005](../../../../docs/adr/0005-background-worker.md
 
 | `APP_ROLE` | After a response | Minute tick | `GET /api/cron/drain` | Migrates |
 |---|---|---|---|---|
-| `all` (default; `pnpm dev`, one container) | drains | `scheduler.ts`, or the caller with `RATEL_CRON=external` | runs a tick | yes |
+| `all` (default; `pnpm dev`, one container) | drains; also runs the lanes that name `all` | `scheduler.ts`, or the caller with `RATEL_CRON=external` | runs a tick | yes |
 | `api` (`web` in `docker-compose.yml`) | only queues | none | 202, skipped | yes |
 | `worker` | serves no traffic | `worker.ts` | runs a tick | never |
 | `ingest` | only queues | none | 202, skipped | never |

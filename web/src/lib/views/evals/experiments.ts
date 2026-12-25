@@ -151,7 +151,7 @@ export const CLAIM_STOPPED_MS = 10 * 60_000;
 export const MAX_RUNNING_EXPERIMENTS = 10;
 /**
  * The longest time that the VM start budgets of a minute and an hour hold a trial back. Each step
- * of the drain tries the start again. After this time the trial is invalid, with the limit name.
+ * of the run tries the start again. After this time the trial is invalid, with the limit name.
  */
 export const MAX_START_WAIT_MS = 30 * 60_000;
 /** The VM start budgets that free a unit in a short time: a refusal waits, not ends the trial. */
@@ -311,12 +311,9 @@ export function advanceExperiment(
         }
       });
       const mayStart = !late() && (await deps.sandboxes.enabled(experiment.projectId));
-      const starts = mayStart
-        ? await experiments.claimStarts(experiment, OPEN_TRIALS, deps.now())
-        : [];
-      await inParallel(starts, (trial) => startTrial(experiment, trial, deps));
+      const started = mayStart ? await startTrials(experiment, deps) : 0;
       const closed = await experiments.close(experiment.id, deps.now());
-      return { started: starts.length, finished, closed };
+      return { started, finished, closed };
     },
     { attributes },
   );
@@ -392,11 +389,41 @@ export async function scoreRun(
   return { ...base, result: score.result, reason: score.invalidReason, scorers: score.scorers };
 }
 
+/**
+ * Starts the next trials until there is no place. The first one goes alone: a run steps every few
+ * seconds, and most steps find its VM full. Such a step costs one claim and one refused start.
+ */
+async function startTrials(experiment: Experiment, deps: ExperimentDeps): Promise<number> {
+  const { experiments } = deps;
+  const tried = new Set<string>();
+  let full = false;
+  for (const limit of [1, OPEN_TRIALS]) {
+    if (full) break;
+    const claimed = await experiments.claimStarts(experiment, OPEN_TRIALS, deps.now(), limit);
+    await inParallel(claimed, async (trial) => {
+      tried.add(trial.id);
+      if (full) return experiments.releaseStart(trial.id);
+      const refused = await startTrial(experiment, trial, deps);
+      if (!refused) return;
+      full = true;
+      // The trials that would start now wait from the same time, so they also end at the same time.
+      if (refused === "waiting") {
+        await experiments.holdStarts(experiment.id, OPEN_TRIALS, deps.now());
+      }
+    });
+  }
+  return tried.size;
+}
+
+/**
+ * `full` and `waiting`: the trial went back, and no other trial of the run can start now. A trial
+ * that is `waiting` needs a new VM, and a start budget has none.
+ */
 async function startTrial(
   experiment: Experiment,
   trial: Trial,
   deps: ExperimentDeps,
-): Promise<void> {
+): Promise<"full" | "waiting" | undefined> {
   const { projectId, organizationId } = experiment;
   let sandboxRunId: string | undefined;
   try {
@@ -419,7 +446,8 @@ async function startTrial(
     );
     if (started.ok) {
       sandboxRunId = started.run.id;
-      return await deps.experiments.markRunning(trial.id, sandboxRunId);
+      await deps.experiments.markRunning(trial.id, sandboxRunId);
+      return;
     }
     // A place gets free when a run ends.
     if (
@@ -428,14 +456,16 @@ async function startTrial(
         started.limit === "sandbox_concurrent_instances" &&
         started.max > 0)
     ) {
-      return await deps.experiments.releaseStart(trial.id);
+      await deps.experiments.releaseStart(trial.id);
+      return "full";
     }
     // A unit of the budget of a minute or an hour gets free soon. The daily limits do not change
     // in the time of a run.
     if (started.reason === "limit_reached" && WAITING_LIMITS.includes(started.limit)) {
       const since = trial.startWaitingSince;
       if (!since || deps.now().getTime() - since.getTime() <= MAX_START_WAIT_MS) {
-        return await deps.experiments.releaseStart(trial.id, deps.now());
+        await deps.experiments.releaseStart(trial.id, deps.now());
+        return "waiting";
       }
     }
     const why =

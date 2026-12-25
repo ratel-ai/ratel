@@ -6,6 +6,7 @@ import {
   eq,
   getTableColumns,
   inArray,
+  isNull,
   lt,
   ne,
   notExists,
@@ -185,6 +186,15 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
       return rows.map(toExperiment);
     },
 
+    listRunningIds(limit) {
+      return db
+        .select({ id: evalExperiments.id, projectId: evalExperiments.projectId })
+        .from(evalExperiments)
+        .where(eq(evalExperiments.state, "running"))
+        .orderBy(sql`random()`)
+        .limit(limit);
+    },
+
     async caseVersion(versionId) {
       const [row] = await db
         .select()
@@ -193,7 +203,7 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
       return row ? toVersion(row) : null;
     },
 
-    claimStarts({ id: experimentId, projectId }, open, now) {
+    claimStarts({ id: experimentId, projectId }, open, now, limit = open) {
       return db.transaction(async (tx) => {
         // One claim of a project at a time, so the count below is right.
         await tx.execute(
@@ -210,7 +220,7 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
               inArray(evalTrials.state, ["starting", "running"]),
             ),
           );
-        const room = open - (row?.open ?? 0);
+        const room = Math.min(open - (row?.open ?? 0), limit);
         if (room <= 0) return [];
         const next = await tx
           .select({ id: evalTrials.id })
@@ -251,6 +261,25 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
         .update(evalTrials)
         .set({ state: "pending", claimedAt: null, ...waiting })
         .where(and(eq(evalTrials.id, trialId), eq(evalTrials.state, "starting")));
+    },
+
+    async holdStarts(experimentId, limit, since) {
+      const next = db
+        .select({ id: evalTrials.id })
+        .from(evalTrials)
+        .where(and(eq(evalTrials.experimentId, experimentId), eq(evalTrials.state, "pending")))
+        .orderBy(asc(evalTrials.position))
+        .limit(limit);
+      await db
+        .update(evalTrials)
+        .set({ startWaitingSince: since })
+        .where(
+          and(
+            inArray(evalTrials.id, next),
+            eq(evalTrials.state, "pending"),
+            isNull(evalTrials.startWaitingSince),
+          ),
+        );
     },
 
     async listRunningTrials(experimentId, limit) {
