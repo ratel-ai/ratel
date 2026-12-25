@@ -7,6 +7,7 @@ import {
   aba,
   base58check,
   belgianNn,
+  blake2b,
   bsn,
   card,
   chinaId,
@@ -18,6 +19,7 @@ import {
   hetu,
   iban,
   maestroOnly,
+  nanoChecksum,
   nhs,
   nie,
   nifPt,
@@ -126,6 +128,18 @@ const SAMPLES: Record<string, { pos: Sample[]; neg: string[] }> = {
     pos: ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"],
     // The last one has the shape and not the check: an id, not an address.
     neg: ["1A1zP1eP5", "3b1c44298fc1c149afbf4c8996fb9242", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb"],
+  },
+  NANO_ADDRESS: {
+    pos: [
+      "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3",
+      "xrb_1111111111111111111111111111111111111111111111111111hifc8npp",
+    ],
+    // One character short, an `l`, which the alphabet leaves out, and the shape with a wrong check.
+    neg: [
+      "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr",
+      "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohl",
+      "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr1",
+    ],
   },
   ETH_ADDRESS: { pos: ["0x52908400098527886E0F7030069857D2E4169EE7"], neg: ["0x1234"] },
   IPV4: {
@@ -654,6 +668,17 @@ const PUBLISHED: [check: (text: string) => boolean, valid: string[], invalid: st
     ["GB82WEST12345698765431", "GB83WEST12345698765432", "DE89370400440532013001"],
   ],
   [base58check, ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"], ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb"]],
+  [
+    nanoChecksum,
+    [
+      "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3",
+      "xrb_1111111111111111111111111111111111111111111111111111hifc8npp",
+    ],
+    [
+      "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr1",
+      "nano_1111111111111111111111111111111111111111111111111111hifc8npq",
+    ],
+  ],
   [tckn, ["10000000146"], ["10000000147"]],
   [pesel, ["44051401359", "02070803628"], ["44051401358"]],
   [codiceFiscale, ["RSSMRA85T10A562S"], ["RSSMRA85T10A562T"]],
@@ -689,4 +714,12 @@ test("each check digit accepts published values and refuses them with the check 
   assert.equal(card("6759649826438453"), true);
   assert.equal(maestroOnly("6759649826438453"), true);
   assert.equal(maestroOnly("4111111111111111"), false);
+});
+
+test("blake2b gives the RFC 7693 digest of abc", () => {
+  const digest = blake2b(new TextEncoder().encode("abc"), 64);
+  assert.equal(
+    Buffer.from(digest).toString("hex"),
+    "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923",
+  );
 });

@@ -5,6 +5,7 @@ import {
   iban,
   ibanLength,
   maestroOnly,
+  nanoChecksum,
 } from "@/lib/ingest/pii/rules/checksums";
 import {
   CHECKED,
@@ -176,6 +177,16 @@ export const FINANCIAL_RULES: readonly PiiRule[] = [
     re: /(?<![A-Za-z0-9])(?:bc1[ac-hj-np-z02-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})(?![A-Za-z0-9])/g,
     // A legacy address checks itself: an id that only looks like one does not pass.
     validate: (match) => match.startsWith("bc1") || base58check(match),
+    digits: true,
+    confidence: SHAPED,
+  },
+  {
+    id: "NANO_ADDRESS",
+    type: "CRYPTO_ADDRESS",
+    // Nano (XNO): `nano_` (or the older `xrb_`), then 60 characters of its own base32 alphabet,
+    // which has no 0, 2, l or v. The last 8 characters are a BLAKE2b digest of the key: checked.
+    re: /(?<![A-Za-z0-9_])(?:nano|xrb)_[13][13-9a-km-uw-z]{59}(?![A-Za-z0-9])/g,
+    validate: nanoChecksum,
     digits: true,
     confidence: SHAPED,
   },
