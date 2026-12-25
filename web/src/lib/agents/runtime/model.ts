@@ -1,7 +1,14 @@
 import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
-import { generateText, isStepCount, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
+import {
+  generateText,
+  isStepCount,
+  type LanguageModel,
+  type ModelMessage,
+  type SystemModelMessage,
+  type ToolSet,
+} from "ai";
 import type { AgentModelConfig } from "@/lib/agents/config";
 import { bedrockRegionOf } from "@/lib/contracts/claude-bedrock";
 import { bedrockProfileIn } from "@/lib/readings/anthropic/client";
@@ -12,7 +19,15 @@ import { bedrockProfileIn } from "@/lib/readings/anthropic/client";
  * only this, so a test drives it with a fake model.
  */
 
-export type StepUsage = { inputTokens: number; outputTokens: number; cachedTokens: number };
+export type StepUsage = {
+  /** Every prompt token: the fresh ones, those read from the cache and those written to it. */
+  inputTokens: number;
+  outputTokens: number;
+  /** Prompt tokens read from the cache (a part of the input). */
+  cachedTokens: number;
+  /** Prompt tokens written to the cache (a part of the input); absent for none. */
+  cacheWriteTokens?: number;
+};
 
 export type StepToolCall = {
   toolCallId: string;
@@ -60,6 +75,12 @@ export interface AgentModel {
   }): Promise<{ decision: SteerDecision; usage: StepUsage }>;
 }
 
+/** Ends a cached prefix. Each provider reads its own key and ignores the other. */
+const CACHE_MARKER = {
+  anthropic: { cacheControl: { type: "ephemeral" } },
+  bedrock: { cachePoint: { type: "default" } },
+} satisfies ModelMessage["providerOptions"];
+
 const DECIDE_SYSTEM = [
   "You route a chat message that arrived while an assistant works on a request.",
   "Answer `steer` when the new message changes, corrects, narrows or cancels the work in progress.",
@@ -101,8 +122,7 @@ export function aiSdkAgentModel(
     async step({ model, system, messages, tools, maxOutputTokens }) {
       const result = await generateText({
         model: modelFor(config, model),
-        system,
-        messages,
+        ...cachedPrompt(system, messages, tools),
         tools,
         maxOutputTokens,
         stopWhen: isStepCount(1),
@@ -143,6 +163,35 @@ export function aiSdkAgentModel(
         usage: usageOf(result.usage),
       };
     },
+  };
+}
+
+/**
+ * The prompt with its cache markers: Claude caches the tools, the system prompt and the messages up
+ * to each one. Three of the four that a request may have:
+ * - the system prompt, which another run with the same memory may read;
+ * - the message before the last answer, where the step before this one ended. Claude looks back
+ *   only about 20 blocks from a marker, and one step with many tool calls adds more than that;
+ * - the last message, for the next step to read.
+ *
+ * A call with no tools is a whole turn (a triage). No step reads its prompt again, so it does not
+ * pay for a cache write.
+ */
+function cachedPrompt(
+  system: string,
+  messages: readonly ModelMessage[],
+  tools: ToolSet,
+): { system: string | SystemModelMessage; messages: ModelMessage[] } {
+  if (Object.keys(tools).length === 0) return { system, messages: [...messages] };
+  const lastAnswer = messages.findLastIndex((message) => message.role === "assistant");
+  const marked = new Set([lastAnswer - 1, messages.length - 1]);
+  return {
+    system: { role: "system", content: system, providerOptions: CACHE_MARKER },
+    messages: messages.map((message, index) =>
+      marked.has(index)
+        ? { ...message, providerOptions: { ...message.providerOptions, ...CACHE_MARKER } }
+        : message,
+    ),
   };
 }
 
@@ -191,11 +240,15 @@ function answerCallsNotRun(messages: readonly ModelMessage[]): {
 function usageOf(usage: {
   inputTokens: number | undefined;
   outputTokens: number | undefined;
-  inputTokenDetails?: { cacheReadTokens: number | undefined };
+  inputTokenDetails?: {
+    cacheReadTokens: number | undefined;
+    cacheWriteTokens: number | undefined;
+  };
 }): StepUsage {
   return {
     inputTokens: usage.inputTokens ?? 0,
     outputTokens: usage.outputTokens ?? 0,
     cachedTokens: usage.inputTokenDetails?.cacheReadTokens ?? 0,
+    cacheWriteTokens: usage.inputTokenDetails?.cacheWriteTokens ?? 0,
   };
 }

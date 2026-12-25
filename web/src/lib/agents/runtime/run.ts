@@ -336,13 +336,19 @@ class Run {
 
   /**
    * Why the next model call may not run, or null when it may. The call's worst case (`estimate`,
-   * priced with no cache) must fit in what is left of the budget.
+   * priced as if the cache holds none of its input and the call writes all of it) must fit in what
+   * is left of the budget. A call that writes no cache (a triage, a decision) costs less than that.
    */
   private async mayCall(
     model: string,
     estimate: { inputTokens: number; outputTokens: number },
   ): Promise<string | null> {
-    const worstUsd = this.deps.price(model, { ...estimate, cachedTokens: 0 });
+    const worstUsd = this.deps.price(model, {
+      ...estimate,
+      cachedTokens: 0,
+      // A written token costs more than a fresh one.
+      cacheWriteTokens: estimate.inputTokens,
+    });
     if (this.costUsd >= this.deps.budgetUsd || this.costUsd + worstUsd > this.deps.budgetUsd) {
       return `The run stopped: it reached its budget of $${this.deps.budgetUsd.toFixed(2)}.`;
     }
@@ -378,6 +384,7 @@ class Run {
     work: () => Promise<T>,
   ): Promise<T> {
     const result = await this.deps.track(model, work);
+    const { inputTokens, outputTokens, cachedTokens } = result.usage;
     const costUsd = this.deps.price(model, result.usage);
     this.modelCalls += 1;
     this.costUsd += costUsd;
@@ -388,7 +395,9 @@ class Run {
       threadId: this.thread.id,
       runJobId: this.runJobId,
       model,
-      ...result.usage,
+      inputTokens,
+      outputTokens,
+      cachedTokens,
       costUsd,
     });
     const traceId = this.traceStored ? undefined : this.deps.traceId();
