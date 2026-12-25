@@ -158,7 +158,7 @@ const parsed = (text: string | null): unknown => {
 };
 
 /** The records a result lists with an id and a name (`{"id": "PRJ-2063", "name": "City Hall Annex"}`), as name → id. */
-function namedRecords(results: readonly (string | null)[]): Map<string, string> {
+export function namedRecords(results: readonly (string | null)[]): Map<string, string> {
   const out = new Map<string, string>();
   const walk = (value: unknown) => {
     if (Array.isArray(value)) for (const item of value) walk(item);
@@ -238,18 +238,28 @@ const all = (pattern: RegExp, text: string): string[] =>
 /**
  * A reply date the tools returned another of: a date of the same form in a result, and the
  * reply's in no result and no message. A date with no tool date to compare to may be advice
- * ("send it by Thursday") and is not read. Gives the last call that returned a date of that form
- * (the turn's later calls may be about something else), or null.
+ * ("send it by Thursday") and is not read. Gives the date said, and the last call that returned one
+ * of that form with it (the turn's later calls may be about something else), or null.
  */
-function datesDiffer(content: TurnContent, results: string): number | null {
+export function dateMismatch(
+  content: TurnContent,
+): { said: string; returned: string; callIndex: number } | null {
   const reply = content.reply ?? "";
   const messages = content.asks.join("\n");
+  const results = content.calls.map((call) => call.result ?? "").join("\n");
   for (const pattern of [ORDINAL_DAY, WEEKDAY]) {
     const returned = new Set(all(pattern, results));
     if (returned.size === 0) continue;
     const given = new Set([...returned, ...all(pattern, messages)]);
-    if (all(pattern, reply).some((date) => !given.has(date)))
-      return content.calls.findLastIndex((call) => all(pattern, call.result ?? "").length > 0);
+    const said = [...reply.matchAll(pattern)].find(
+      (match) => !given.has((match[1] ?? match[0]).toLowerCase()),
+    );
+    if (!said) continue;
+    const callIndex = content.calls.findLastIndex(
+      (call) => all(pattern, call.result ?? "").length > 0,
+    );
+    const from = [...(content.calls[callIndex]?.result ?? "").matchAll(pattern)].at(-1);
+    return { said: said[0], returned: from?.[0] ?? "", callIndex };
   }
   return null;
 }
@@ -298,9 +308,13 @@ function entityDiffers(content: TurnContent, results: string): number | null {
 function replyContradicts(content: TurnContent): ContentFinding | null {
   if (!content.reply || content.calls.length === 0) return null;
   const results = content.calls.map((call) => call.result ?? "").join("\n");
-  const date = datesDiffer(content, results);
-  if (date !== null)
-    return { kind: "reply_contradicts_result", evidence: "date_differs", callIndex: date };
+  const date = dateMismatch(content);
+  if (date)
+    return {
+      kind: "reply_contradicts_result",
+      evidence: "date_differs",
+      callIndex: date.callIndex,
+    };
   const entity = entityDiffers(content, results);
   if (entity !== null)
     return { kind: "reply_contradicts_result", evidence: "entity_differs", callIndex: entity };

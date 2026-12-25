@@ -10,10 +10,14 @@ import {
 import { catalogEntryOf } from "@/lib/readings/trace-signals/self-corrections/issues";
 import { turnTracesHref } from "@/lib/readings/trace-signals/view";
 import {
+  type FixCase,
   type FixRow,
   type FixWords,
   fixCount,
   fixWords,
+  OPEN_REASON,
+  type OpenRow,
+  openTool,
 } from "@/lib/views/health/hallucinations/fixes";
 import type {
   GroupRow,
@@ -70,10 +74,19 @@ export interface GroupView extends Omit<GroupRow, "kinds"> {
   kinds: KindView[];
 }
 
-export interface FixView extends Omit<FixRow, "examples">, FixWords {
+export interface FixView extends Omit<FixRow, "cases">, FixWords {
   id: string;
   /** "10 times in 8 conversations". */
   count: string;
+  cases: (FixCase & ExampleView)[];
+}
+
+/** Hallucinations of one kind on one tool with no fix yet. */
+export interface OpenView extends Pick<OpenRow, "kind" | "occurrences"> {
+  id: string;
+  label: string;
+  toolName: string;
+  why: string;
   examples: ExampleView[];
 }
 
@@ -84,6 +97,8 @@ export interface HallucinationsLinks {
   listed: GroupView[];
   /** What to change, for the kinds listed. */
   fixes: FixView[];
+  /** The ones with no fix yet, for the kinds listed. */
+  open: OpenView[];
   /** The page with no group picked. */
   allHref: string;
   activeGroup: HallucinationGroup | null;
@@ -92,8 +107,14 @@ export interface HallucinationsLinks {
 
 export function hallucinationsLinks(model: HallucinationsPageModel): HallucinationsLinks {
   const { projectId, windowDays: days, query } = model;
+  const listsKind = (kind: HallucinationKind): boolean =>
+    query.kind === null
+      ? query.group === null || GROUP_OF[kind] === query.group
+      : kind === query.kind;
   const exampleView = (kind: HallucinationKind, example: KindExample): ExampleView => ({
-    ...example,
+    turnId: example.turnId,
+    eventId: example.eventId,
+    occurredAt: example.occurredAt,
     traceHref: turnTracesHref(projectId, example.turnId, example.eventId),
     panelHref: hallucinationsHref(projectId, {
       days,
@@ -145,17 +166,24 @@ export function hallucinationsLinks(model: HallucinationsPageModel): Hallucinati
       )
       .filter((group) => group.kinds.length > 0),
     fixes: model.fixes
-      .filter((fix) =>
-        query.kind === null
-          ? query.group === null || GROUP_OF[fix.kind] === query.group
-          : fix.kind === query.kind,
-      )
+      .filter((fix) => fix.kinds.some(listsKind))
       .map((fix) => ({
         ...fix,
-        ...fixWords(fix, { windowDays: days, toolContent: model.toolContent }),
-        id: `${fix.kind}:${fix.evidence ?? ""}:${fix.requestedToolId ?? ""}>${fix.toolId}`,
+        ...fixWords(fix, days),
+        id: JSON.stringify([fix.type, fix.tool, fix.argument, fix.value]),
         count: fixCount(fix),
-        examples: fix.examples.map((example) => exampleView(fix.kind, example)),
+        cases: fix.cases.map((one) => ({ ...one, ...exampleView(one.kind, one) })),
+      })),
+    open: model.open
+      .filter((row) => listsKind(row.kind))
+      .map((row) => ({
+        kind: row.kind,
+        occurrences: row.occurrences,
+        id: `${row.kind}:${row.toolId}:${row.reason}`,
+        label: KIND_LABEL[row.kind],
+        toolName: openTool(row),
+        why: OPEN_REASON[row.reason],
+        examples: row.examples.map((example) => exampleView(row.kind, example)),
       })),
     allHref: hallucinationsHref(projectId, { days }),
     activeGroup: query.group,

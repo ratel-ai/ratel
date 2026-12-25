@@ -151,7 +151,7 @@ through `featureEnabled`; `switch.integration.test.ts` runs the job behind the r
 `FF_HALLUCINATION_DETECTION` unset, `0` and `1`. The reading needs no core gate of its own:
 `run.ts` asks its `enabled` dep first and returns null, so with the switch off nothing is loaded
 or written.
-The page files (`page-*`, `paths`, `fixes`, `rate-card`, `turn-markers`) are `lib/views/health/hallucinations`.
+The page files (`page-*`, `paths`, `fixes` with the causes and the traces they rest on (`fix-causes`, `fix-evidence`), `rate-card`, `turn-markers`) are `lib/views/health/hallucinations`.
 
 **Where the trace data comes from.** The events (`trace_events`), spans and trace summaries are
 read from ClickHouse (ADR-0025). A join with the turn ledger or a reading's table, which stay in

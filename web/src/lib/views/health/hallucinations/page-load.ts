@@ -1,5 +1,6 @@
 import { getDb } from "@/lib/platform/db/client";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
+import { loadFixEvidence, MAX_FIX_FINDINGS } from "@/lib/views/health/hallucinations/fix-evidence";
 import {
   buildHallucinationsPage,
   type HallucinationsPageModel,
@@ -38,6 +39,12 @@ export async function loadHallucinationsPage(
     loadLastRead(options.projectId, db),
     loadCoverage(options.projectId, window, db),
   ]);
+  // The page stands without its fixes: a store that does not answer leaves only them out.
+  const evidence = await loadFixEvidence(
+    options.projectId,
+    found.findings.slice(0, MAX_FIX_FINDINGS),
+    db,
+  ).catch(() => null);
   // Tools the rules have nothing to read for are checked by name instead.
   const toolNames =
     found.findings.length === 0 && turns > 0 && uncheckedReason("tool", coverage) !== null
@@ -53,6 +60,7 @@ export async function loadHallucinationsPage(
       partialAt: lastRead.partialAt,
       capped: found.capped,
       coverage,
+      evidence,
       aliases: lastRead.aliases,
       toolNames,
     },

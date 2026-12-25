@@ -139,10 +139,13 @@ function Body({
           </Section>
           <Section
             title={<NounTitle icon={Wrench}>How to fix them</NounTitle>}
-            description="A fix for each hallucination, most frequent first. Copy its prompt into your coding agent to make the change."
+            description="Each fix comes from a cause your traces show in more than one conversation. The same conversations are its test."
           >
             <div className={DIM_FOR_REGION}>
-              <FixList fixes={links.fixes} now={now} />
+              <FixList fixes={links.fixes} open={links.open} read={model.fixesRead} now={now} />
+              {model.fixesOf === null ? null : (
+                <p className="pt-3 text-xs text-fg-subtle">{`Read from the newest ${formatCount(model.fixesOf)} hallucinations.`}</p>
+              )}
             </div>
           </Section>
           <Section
@@ -159,7 +162,14 @@ function Body({
             </div>
             <Footnotes model={model} now={now} />
           </Section>
-          <KindPanel groups={links.listed} fixes={links.fixes} now={now} turn={turn} />
+          <KindPanel
+            groups={links.listed}
+            fixes={links.fixes}
+            open={links.open}
+            read={model.fixesRead}
+            now={now}
+            turn={turn}
+          />
         </div>
       )}
     </>

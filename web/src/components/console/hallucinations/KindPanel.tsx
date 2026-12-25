@@ -11,7 +11,12 @@ import { percent, plural } from "@/components/console/sentiment/copy";
 import { type PanelTurn, useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
-import type { FixView, GroupView, KindView } from "@/lib/views/health/hallucinations/page-links";
+import type {
+  FixView,
+  GroupView,
+  KindView,
+  OpenView,
+} from "@/lib/views/health/hallucinations/page-links";
 import { KIND_PEEK } from "@/lib/views/health/hallucinations/paths";
 
 /**
@@ -25,12 +30,18 @@ import { KIND_PEEK } from "@/lib/views/health/hallucinations/paths";
 export function KindPanel({
   groups,
   fixes,
+  open,
+  read,
   now,
   turn,
 }: {
   groups: readonly GroupView[];
   /** What to change, for every kind listed. */
   fixes: readonly FixView[];
+  /** The ones with no fix yet. */
+  open: readonly OpenView[];
+  /** Whether the traces the fixes rest on could be read. */
+  read: boolean;
   now: string;
   turn: PanelTurn | null;
 }) {
@@ -61,7 +72,9 @@ export function KindPanel({
       ) : kind ? (
         <Body
           kind={kind}
-          fixes={fixes.filter((fix) => fix.kind === kind.kind)}
+          fixes={fixes.filter((fix) => fix.kinds.includes(kind.kind))}
+          open={open.filter((row) => row.kind === kind.kind)}
+          read={read}
           now={now}
           onOpenTurn={panel.onOpen}
         />
@@ -73,11 +86,15 @@ export function KindPanel({
 function Body({
   kind,
   fixes,
+  open,
+  read,
   now,
   onOpenTurn,
 }: {
   kind: KindView;
   fixes: readonly FixView[];
+  open: readonly OpenView[];
+  read: boolean;
   now: string;
   onOpenTurn: ReturnType<typeof useTurnPanel>["onOpen"];
 }) {
@@ -102,8 +119,7 @@ function Body({
 
       <section className="flex flex-col gap-3" aria-label="How to fix it">
         <h3 className="text-sm font-semibold text-fg">How to fix it</h3>
-        {/* Its calls are listed below, under "Where it happened". */}
-        <FixList fixes={fixes} now={now} examples={false} />
+        <FixList fixes={fixes} open={open} read={read} now={now} />
       </section>
 
       <section className="flex flex-col gap-3" aria-label={reroute ? "Asked for and ran" : "Tools"}>
