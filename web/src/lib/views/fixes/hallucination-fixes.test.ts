@@ -6,7 +6,8 @@ import { changeOf } from "@/lib/views/eval-gate/change";
 import type { FixPlace, FixRow } from "@/lib/views/health/hallucinations/fixes";
 import { render } from "@/lib/views/tasks/test-support";
 import { buildFixes } from "./build";
-import { problemFigure } from "./review";
+import { possibleEffect, possibleTotal } from "./hallucination-fixes";
+import { isTested, problemFigure } from "./review";
 import { fixesInput, PROJECT_ID } from "./test-fixtures";
 
 /** Hallucinations' fixes on Need you. Every name, id and date here is invented. */
@@ -58,7 +59,7 @@ const missing = row({
   place: { tool: "export_pdf", argument: null, helper: null },
 });
 const model = (rows: FixRow[], over: Parameters<typeof fixesInput>[0] = {}) =>
-  buildFixes(fixesInput({ hallucinations: { rows, windowDays: 30 }, ...over }));
+  buildFixes(fixesInput({ hallucinations: { rows, found: 48, windowDays: 30 }, ...over }));
 const ours = (rows: FixRow[], over: Parameters<typeof fixesInput>[0] = {}) =>
   model(rows, over).open.filter((fix) => fix.source === "hallucination");
 
@@ -124,4 +125,26 @@ test("with proven fixes on, it stays, with the instructions for a coding agent",
   const [fix] = ours([row()], { provenOnly: true });
   assert.equal(fix!.actions.copy!.text, ours([row()])[0]!.actions.copy!.text);
   assert.notEqual(fix!.actions.copy!.label, "Copy prompt");
+});
+
+test("what a fix could do at most: a share of every hallucination found, said as up to and never as tested", async () => {
+  const [fix] = ours([row()]);
+  assert.equal(fix!.effect!.value, "Up to 25% fewer hallucinations");
+  assert.match(fix!.effect!.detail!, /^12 of the 48 found in the last 30 days, if /);
+  assert.equal(isTested(fix!), false);
+  assert.match(possibleEffect(1, 900, 30).value, /1%/);
+  for (const proven of [false, true]) {
+    const html = await render(
+      createElement(FixDetail, { fix: fix!, actions: null, projectId: PROJECT_ID, proven }),
+    );
+    assert.match(html, /Up to 25% fewer hallucinations/);
+    assert.match(html, /12 of the 48 found/);
+    assert.doesNotMatch(html, /Not measured/);
+  }
+});
+
+test("together the fixes add up, and a project without one says nothing", () => {
+  const all = model([row(), missing]).open;
+  assert.equal(possibleTotal(all)!.figure, "Up to 50%");
+  assert.equal(possibleTotal(buildFixes(fixesInput()).open), null);
 });

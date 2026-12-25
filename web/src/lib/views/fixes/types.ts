@@ -270,6 +270,9 @@ export interface HallucinationDetail {
   source: "hallucination";
   /** Times it happened in the window. */
   occurrences: number;
+  /** Every hallucination found in the window, whatever its cause, and the window's days. */
+  found: number;
+  windowDays: number;
   /** The change, in one or two sentences, then step by step. */
   change: string;
   steps: string[];

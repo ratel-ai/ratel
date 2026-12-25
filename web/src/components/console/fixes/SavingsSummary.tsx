@@ -11,6 +11,7 @@ import { formatTokens } from "@/lib/synthesis/tool-crafter/suggestion-model";
 import { formatMoney, formatPercent } from "@/lib/synthesis/traces/v2/format";
 import { SAVINGS_PERIODS, savingsForPeriod } from "@/lib/views/fixes/period";
 import type {
+  FixEffect,
   FixSavings,
   FixSavingsEntry,
   FixSavingsSummary,
@@ -36,10 +37,20 @@ const PERIOD_OPTIONS = [
 ] as const;
 
 /** Show the supplied rates as totals and a task breakdown for one period. */
-export function SavingsSummary({ savings }: { savings: FixSavingsSummary }) {
+export function SavingsSummary({
+  savings,
+  hallucinations = null,
+}: {
+  savings: FixSavingsSummary;
+  /** What the open fixes of hallucinations could do together; null without one. */
+  hallucinations?: FixEffect | null;
+}) {
   const [period, setPeriod] = useSavingsPeriod();
   const periodLabel = SAVINGS_PERIODS[period].label;
   const total = savingsForPeriod(savings.total.absolute, savings.total.windowDays, period);
+  // A measure no fix has says nothing beside one that does; with none at all, each says so.
+  const measured = METRICS.filter(({ key }) => total[key] !== null);
+  const cards = measured.length > 0 || hallucinations ? measured : METRICS;
   const rows = savings.tasks.map((entry) => ({
     ...entry,
     absolute: savingsForPeriod(entry.absolute, entry.windowDays, period),
@@ -81,22 +92,33 @@ export function SavingsSummary({ savings }: { savings: FixSavingsSummary }) {
         />
       </div>
       <StatRow
-        stats={METRICS.map(({ key, label, format }) => ({
-          label,
-          value: total[key] === null ? "Not measured" : format(total[key]),
-          hint: (
-            <>
-              {periodLabel}
-              {period === "month" ? " (30 days)" : ""}
-              {savings.total.relative[key] !== null ? (
-                <>
-                  {" "}
-                  · <SavingsShare value={savings.total.relative[key]} /> of project usage
-                </>
-              ) : null}
-            </>
-          ),
-        }))}
+        stats={[
+          ...(hallucinations
+            ? [
+                {
+                  label: "Fewer hallucinations",
+                  value: hallucinations.figure,
+                  hint: hallucinations.detail,
+                },
+              ]
+            : []),
+          ...cards.map(({ key, label, format }) => ({
+            label,
+            value: total[key] === null ? "Not measured" : format(total[key]),
+            hint: (
+              <>
+                {periodLabel}
+                {period === "month" ? " (30 days)" : ""}
+                {savings.total.relative[key] !== null ? (
+                  <>
+                    {" "}
+                    · <SavingsShare value={savings.total.relative[key]} /> of project usage
+                  </>
+                ) : null}
+              </>
+            ),
+          })),
+        ]}
       />
       <Disclosure title="Savings by task" hint={`${savings.tasks.length} tasks · ${periodLabel}`}>
         <DataTable

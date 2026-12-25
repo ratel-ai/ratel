@@ -307,7 +307,12 @@ function ProvenHero({
             <p className="text-xs text-fg-subtle">Today, before the fix</p>
           </>
         ) : (
-          <EffectList effect={fix.effect} gain={fix.gain} />
+          <>
+            <EffectList effect={fix.effect} gain={fix.gain} />
+            {fix.source === "hallucination" && fix.effect?.detail ? (
+              <p className="text-xs text-fg-subtle tabular-nums">{fix.effect.detail}</p>
+            ) : null}
+          </>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">{actions}</div>

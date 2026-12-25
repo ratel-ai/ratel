@@ -270,7 +270,7 @@ export async function loadFixes(input: {
     undefined,
     getAgentHealthLimits(organization).agentHealthWindowDays,
   );
-  const hallucinationRows =
+  const hallucinations =
     input.hallucinations === true &&
     (await (deps.hallucinationsEnabled ?? hallucinationDetectionEnabled)(organization).catch(
       () => false,
@@ -287,7 +287,7 @@ export async function loadFixes(input: {
               db: (deps.db ?? getDb()) as ReturnType<typeof getDb>,
             }),
         })
-      : [];
+      : { rows: [], found: 0 };
 
   const failed: FixSource[] = [];
   if (loadDrafts && drafts === null) failed.push("craft");
@@ -295,7 +295,7 @@ export async function loadFixes(input: {
   if (rewritesOn && rewrites === null) failed.push("rewrite");
   if (gaps === null) failed.push("intent");
   if (sessionIssues === null) failed.push("session");
-  if (hallucinationRows === null) failed.push("hallucination");
+  if (hallucinations === null) failed.push("hallucination");
 
   const shown = getAgentHealthLimits(organization).agentHealthSignalsShown;
   const spanDays =
@@ -382,7 +382,7 @@ export async function loadFixes(input: {
     failed,
     sessionIssues,
     ...(agentFixes ? { agentFixes } : {}),
-    hallucinations: { rows: hallucinationRows ?? [], windowDays: hallucinationWindow },
+    hallucinations: hallucinations && { ...hallucinations, windowDays: hallucinationWindow },
     sessionApplied:
       sessionApplied?.map((applied) => ({
         issue: applied.issue,

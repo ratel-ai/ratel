@@ -155,7 +155,7 @@ export function EffectValue({
   const [period] = useSavingsPeriod();
   const parts = icons && gain !== undefined ? fixSavingsParts(gain, period) : null;
   if (parts) return <EffectIcons parts={parts} tone={effect?.tone} className={className} />;
-  const text = gain === undefined ? effect?.value : fixSavingsText(gain, period);
+  const text = gain === undefined ? effect?.value : (fixSavingsText(gain, period) ?? effect?.value);
   return (
     <span
       className={cn("text-fg tabular-nums", !text && "text-fg-faint", className)}

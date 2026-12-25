@@ -6,6 +6,7 @@ import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { ArchivedFix } from "@/lib/views/fixes/archived";
+import { possibleTotal } from "@/lib/views/fixes/hallucination-fixes";
 import type { ReleaseMark } from "@/lib/views/fixes/release";
 import type { FixShipped } from "@/lib/views/fixes/shipped";
 import type { FixesModel, FixSource } from "@/lib/views/fixes/types";
@@ -119,7 +120,10 @@ export function FixesPage({
               archive={archived !== null}
               releases={releases}
             />
-            <SavingsSummary savings={model.stats.savings} />
+            <SavingsSummary
+              savings={model.stats.savings}
+              hallucinations={possibleTotal(model.open)}
+            />
           </>
         )}
         {archived ? <ArchivedFixes projectId={projectId} archived={archived} now={now} /> : null}

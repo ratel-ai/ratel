@@ -4,7 +4,7 @@ import type { CauseType } from "@/lib/views/health/hallucinations/fix-causes";
 import { type FixRow, fixCount, fixWords } from "@/lib/views/health/hallucinations/fixes";
 import { EVIDENCE_LABEL, strengthOf } from "./copy";
 import type { FixKind } from "./kinds";
-import type { FixEvidence, HallucinationDetail } from "./types";
+import type { Fix, FixEffect, FixEvidence, HallucinationDetail } from "./types";
 
 /**
  * A hallucination's cause (`health/hallucinations/fixes.ts`) told as a fix of
@@ -27,6 +27,8 @@ const KIND_OF_CAUSE: Readonly<Record<CauseType, FixKind>> = {
 
 export interface HallucinationFixInput {
   rows: readonly FixRow[];
+  /** Every hallucination of the window the causes were read from, with or without one. */
+  found: number;
   windowDays: WindowDays;
 }
 
@@ -37,6 +39,7 @@ export interface HallucinationFix {
   why: string;
   /** Catalog ids of the tools the change touches; a name that is no tool is left out. */
   toolIds: string[];
+  effect: FixEffect;
   evidence: FixEvidence;
   prompt: string;
   /** A tool that writes ran for another action. */
@@ -51,9 +54,45 @@ const toolsOf = (row: FixRow): string[] =>
     row.type !== "missing_tool" ? [tool] : helper ? [helper] : [],
   );
 
+/** A share in whole percent; a small one is never "0%". */
+const percent = (part: number, whole: number): string =>
+  `${Math.min(100, Math.max(1, Math.round((part / Math.max(whole, 1)) * 100)))}%`;
+
+/**
+ * The most a fix can do: end its cause, and so every hallucination its traces
+ * tie to it. A bound and not a measurement, so its words say "up to".
+ */
+export function possibleEffect(prevented: number, found: number, windowDays: number): FixEffect {
+  const value = `Up to ${percent(prevented, found)} fewer hallucinations`;
+  return {
+    value,
+    figure: value,
+    unit: "",
+    detail: `${prevented.toLocaleString("en-US")} of the ${found.toLocaleString("en-US")} found in the last ${windowDays} days, if the change ends this cause`,
+    tone: "good",
+    basis: "runs",
+    also: [],
+  };
+}
+
+/** What every open fix of a hallucination could do together: no hallucination is in two. Null without one. */
+export function possibleTotal(fixes: readonly Pick<Fix, "detail">[]): FixEffect | null {
+  const details = fixes.flatMap(({ detail }) =>
+    detail.source === "hallucination" ? [detail] : [],
+  );
+  const first = details[0];
+  if (!first) return null;
+  const prevented = details.reduce((sum, detail) => sum + detail.occurrences, 0);
+  return {
+    ...possibleEffect(prevented, first.found, first.windowDays),
+    figure: `Up to ${percent(prevented, first.found)}`,
+    detail: `${prevented.toLocaleString("en-US")} of the ${first.found.toLocaleString("en-US")} found in the last ${first.windowDays} days`,
+  };
+}
+
 export function hallucinationFixes(
   projectId: string,
-  { rows, windowDays }: HallucinationFixInput,
+  { rows, found, windowDays }: HallucinationFixInput,
   /** The catalog's names, by id. */
   names: ReadonlyMap<string, string>,
 ): HallucinationFix[] {
@@ -68,6 +107,7 @@ export function hallucinationFixes(
       title: words.action,
       why: `${words.title}. ${words.proof}`,
       toolIds: [...new Set(toolsOf(row).map((name) => idOf.get(name) ?? name))],
+      effect: possibleEffect(row.occurrences, found, windowDays),
       evidence: { strength, label: EVIDENCE_LABEL[strength], detail: `Seen ${fixCount(row)}` },
       prompt: words.prompt,
       acted: row.acted,
@@ -75,6 +115,8 @@ export function hallucinationFixes(
       detail: {
         source: "hallucination",
         occurrences: row.occurrences,
+        found,
+        windowDays,
         change: words.fix,
         steps: words.steps,
         places: row.places.map((place, at) => ({

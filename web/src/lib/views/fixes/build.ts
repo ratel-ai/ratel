@@ -1142,7 +1142,7 @@ function hallucinationSeed(fix: HallucinationFix): Seed {
     title: {},
     titles: { title: fix.title, short: fix.title },
     why: fix.why,
-    effect: null,
+    effect: fix.effect,
     gain: null,
     evidence: fix.evidence,
     copy: { label: "Copy prompt", text: fix.prompt },
