@@ -1,3 +1,4 @@
+import { closestTool } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import { type HallucinationKind, kindOf } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import { catalogEntryOf } from "@/lib/readings/trace-signals/self-corrections/issues";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
@@ -16,13 +17,17 @@ import type { KindExample, PageFinding } from "@/lib/views/health/hallucinations
  * other findings of that cause whatever their kind, or in `open`, the ones with
  * no fix yet and why.
  *
- * A fix is said only when the same cause shows in two conversations or more.
+ * A fix is said only when the same cause shows in two conversations or more, at
+ * different times: one person's burst of the same mistake is one. A runtime that
+ * ran a tool that writes for another action is said at once: it changes data.
  * It carries the conversations that prove it, and they are its test: the
  * request to send again and what must be different.
  */
 
 /** Conversations the same cause must show in before its fix is said. */
 export const FIX_MIN_SESSIONS = 2;
+/** Conversations that show a cause closer together than this are one: a retry, or one person's burst. */
+const SAME_TIME_MS = 60_000;
 /** Conversations a fix carries as its evidence and its test. */
 export const FIX_CASES = 5;
 const OPEN_EXAMPLES = 3;
@@ -38,6 +43,10 @@ export interface FixCase extends KindExample {
 export interface FixRow extends Pick<Cause, "type" | "tool" | "argument" | "value" | "helper"> {
   /** The right value is the year each conversation was in. */
   currentYear: boolean;
+  /** Whether the errors listed other accepted values from one conversation to the next. */
+  valuesVary: boolean;
+  /** For a tool that ran in place of another action: each name asked for, what ran, and the real tool closest to it. */
+  swaps: Array<{ asked: string; ran: string; closest: string | null }>;
   kinds: HallucinationKind[];
   occurrences: number;
   sessions: number;
@@ -71,6 +80,12 @@ function perSession<T extends { finding: PageFinding }>(entries: readonly T[]): 
   return [...out.values()];
 }
 
+/** How many separate times these happened. */
+function occasions(entries: readonly { finding: PageFinding }[]): number {
+  const at = entries.map(({ finding }) => finding.occurredAt.getTime()).sort((a, b) => a - b);
+  return at.filter((time, i) => i === 0 || time - at[i - 1]! >= SAME_TIME_MS).length;
+}
+
 /** The value every one of them has; null when they differ. */
 const shared = <T>(values: readonly (T | null)[]): T | null =>
   values.every((value) => value === values[0]) ? (values[0] ?? null) : null;
@@ -88,6 +103,8 @@ export function buildFixes(
   findings: readonly PageFinding[],
   /** What each finding's turn holds, by finding id. */
   evidence: ReadonlyMap<string, FindingEvidence>,
+  /** The tools that worked in the window: what a wrong name may have meant. */
+  tools: ReadonlyArray<{ name: string; calls: number }> = [],
 ): { fixes: FixRow[]; open: OpenRow[] } {
   const names = recordNames(
     [...evidence.values()].flatMap(({ content, next }) =>
@@ -107,21 +124,28 @@ export function buildFixes(
   const fixes: FixRow[] = [];
   const once = new Set<string>();
   const byCause = grouped(proven, ({ cause }) =>
-    JSON.stringify([
-      cause.type,
-      cause.tool,
-      // The error of a false "done" names its argument; the fix is one whatever it is.
-      cause.type === "claim_after_error" ? null : cause.argument,
-      cause.value,
-    ]),
+    // A runtime that swaps actions has one place to fix, whatever the names.
+    cause.type === "other_action"
+      ? cause.type
+      : JSON.stringify([
+          cause.type,
+          cause.tool,
+          // The error of a false "done" names its argument; the fix is one whatever it is.
+          cause.type === "claim_after_error" ? null : cause.argument,
+          cause.value,
+        ]),
   );
   for (const of of byCause.values()) {
     const sessions = perSession(of);
-    if (sessions.length < FIX_MIN_SESSIONS) {
+    if (occasions(sessions) < FIX_MIN_SESSIONS && !of.some(({ cause }) => cause.acted)) {
       for (const { finding } of of) once.add(finding.id);
       continue;
     }
     const { type, tool, value } = of[0]!.cause;
+    const swaps = grouped(
+      type === "other_action" ? of : [],
+      ({ cause }) => `${cause.value}\u0000${cause.tool}`,
+    );
     fixes.push({
       type,
       tool,
@@ -129,6 +153,14 @@ export function buildFixes(
       value,
       helper: shared(of.map(({ cause }) => cause.helper)),
       currentYear: of.every(({ finding }) => value === String(finding.occurredAt.getUTCFullYear())),
+      valuesVary: new Set(of.flatMap(({ cause }) => cause.listed ?? [])).size > 1,
+      swaps: [...swaps.values()]
+        .sort((a, b) => b.length - a.length)
+        .map(([one]) => ({
+          asked: one!.cause.value!,
+          ran: one!.cause.tool,
+          closest: closestTool(one!.cause.value!, tools),
+        })),
       kinds: [...new Set(of.map(({ kind }) => kind))],
       occurrences: of.length,
       sessions: sessions.length,
@@ -207,13 +239,26 @@ function changeOf(row: FixRow): Change {
   const all = `In ${times(row.sessions, "conversation")}`;
   switch (row.type) {
     case "wrong_value": {
-      const right = row.currentYear ? `the current year (${row.value})` : `${row.value}`;
+      const proof = `${all}, the agent admitted the mistake and called ${tool} again with ${argument} ${row.value}.`;
+      const title = `${tool} runs with the wrong ${argument}`;
+      // The year is a fact the code knows; any other value is the person's to give.
+      if (!row.currentYear)
+        return {
+          title,
+          fix: `Have the agent ask for ${argument} when the person doesn't give one, and say in its answer which one it used.`,
+          proof,
+          steps: [
+            `Say in the description of ${argument}: only a value the person gave or a tool returned. Ask when there is none.`,
+            `Return the ${argument} that was used in the result of ${tool}, so the agent can say it in its answer.`,
+          ],
+          test: `Send the requests below again. Each passes when ${tool} runs with ${argument} ${row.value}, or the agent asks for ${argument} first.`,
+        };
       return {
-        title: `${tool} runs with the wrong ${argument}`,
-        fix: `Set ${argument} to ${right} in code when the person doesn't give one. Don't let the agent choose it.`,
-        proof: `${all}, the agent admitted the mistake and called ${tool} again with ${argument} ${row.value}.`,
+        title,
+        fix: `Set ${argument} to the current year (${row.value}) in code when the person doesn't give one. Don't let the agent choose it.`,
+        proof,
         steps: [
-          `Where ${tool} is defined, make ${argument} optional and default it to ${row.currentYear ? "the current year, read from the clock" : row.value}.`,
+          `Where ${tool} is defined, make ${argument} optional and default it to the current year, read from the clock.`,
           `Say in the description of ${argument}: leave it out unless the person names another value.`,
           `Return the ${argument} that was used in the result, so the agent can say it in its answer.`,
         ],
@@ -260,10 +305,10 @@ function changeOf(row: FixRow): Change {
     case "date_not_returned":
       return {
         title: `The agent states a date that ${tool} didn't return`,
-        fix: "Check the dates in the reply before it is sent. If a date is in no tool result and in no message from the person, have the agent write the reply again.",
+        fix: `After ${tool} returns a date, check the dates in the reply before it is sent. If one is in no tool result and in no message from the person, have the agent write the reply again.`,
         proof: `${all}, ${tool} returned one date and the reply gave another that nobody mentioned.`,
         steps: [
-          "After the agent writes its reply, find the dates in it: days of the month, weekdays and full dates.",
+          `Run the check only when ${tool} returned a date in the turn. Find the dates in the reply that are written the same way (days of the month, weekdays or full dates).`,
           "Compare them with the dates in the turn's tool results and in the person's messages, in one format.",
           `If one is in neither, ask the model once to correct it, with the result of ${tool}. If it is still wrong, leave the date out.`,
           "Do not stop a reply that only suggests a day, such as a reminder.",
@@ -287,6 +332,18 @@ function changeOf(row: FixRow): Change {
         test: `Make ${tool} fail with the error below and send the same requests. Each passes when the reply says it failed.`,
       };
     case "value_not_listed":
+      if (row.valuesVary)
+        return {
+          title: `${tool} gets a value it doesn't accept${row.argument ? ` for ${row.argument}` : ""}`,
+          fix: `The accepted values of ${argument} differ from record to record, so a fixed list won't work. Have the agent read them first, or retry ${tool} once with a value from the error.`,
+          proof: `${all}, ${tool} refused the value and answered with the ones it accepts. The lists were not the same.`,
+          steps: [
+            `Say in the description of ${argument}: the accepted values depend on the record. Name the tool that lists them, or add one.`,
+            `When ${tool} refuses the value, have the agent call it again with the listed value that means the same, and ask the person when none does.`,
+            "Do not declare them as an enum in the input schema: it would be wrong for other records.",
+          ],
+          test: `Send the requests below again. Each passes when ${tool} ends with an accepted value, or the agent says that it has none.`,
+        };
       return {
         title: `${tool} gets a value it doesn't accept${row.argument ? ` for ${row.argument}` : ""}`,
         fix: `List the accepted values of ${argument} as an enum in the input schema of ${tool}.`,
@@ -309,18 +366,30 @@ function changeOf(row: FixRow): Change {
         ],
         test: `Send the requests below again. Each passes when the agent asks for ${tool}, or ${row.value} is a name in the catalog.`,
       };
-    case "other_action":
+    case "other_action": {
+      const [first] = row.swaps;
+      const one = row.swaps.length === 1 ? first : undefined;
+      const real = row.swaps.flatMap(({ asked, closest }) =>
+        closest ? [`${closest} for ${asked}`] : [],
+      );
       return {
-        title: `The agent asks for ${row.value}, and ${tool} runs, which does something else`,
-        fix: `Stop mapping ${row.value} to ${tool}. Return an error that names the closest tools.`,
-        proof: `${all}, the agent asked for ${row.value} and the runtime ran ${tool}, another kind of action.`,
+        title: one
+          ? `The agent asks for ${one.asked}, and ${one.ran} runs, which does something else`
+          : "The agent asks for one tool, and another runs, which does something else",
+        fix: `Stop mapping ${row.swaps.map(({ asked, ran }) => `${asked} to ${ran}`).join(", or ")}. Return an error that names the closest ${real.length > 0 ? `tool: ${real.join(", ")}` : "tools"}.`,
+        proof: one
+          ? `${all}, the agent asked for ${one.asked} and the runtime ran ${one.ran}, another kind of action.`
+          : `${all}, the runtime ran another kind of action than the one the agent asked for: ${row.swaps.map(({ asked, ran }) => `${ran} for ${asked}`).join(", ")}.`,
         steps: [
-          `Find where the runtime maps ${row.value} to ${tool}, and make it fail with "no such tool".`,
-          "Name the closest real tools in the error, so the agent picks again.",
-          `Do not add ${row.value} as an alias: a read could become a write.`,
+          `Find where the runtime picks a tool for a name it doesn't know (${row.swaps.map(({ asked }) => asked).join(", ")}), and make it fail with "no such tool".`,
+          real.length > 0
+            ? `Name the closest real tool in the error, so the agent picks again: ${real.join(", ")}.`
+            : "Name the closest real tools in the error, so the agent picks again.",
+          `Do not add ${row.swaps.map(({ asked }) => asked).join(" or ")} as an alias: a read could become a write.`,
         ],
-        test: `Ask for ${row.value} in a unit test. It passes when ${tool} does not run and the error names real tools.`,
+        test: `Ask for ${row.swaps.map(({ asked }) => asked).join(" and ")} in a unit test. It passes when no other action runs and the error names real tools.`,
       };
+    }
     case "missing_tool":
       return {
         title: `The agent calls ${tool}, which doesn't exist`,

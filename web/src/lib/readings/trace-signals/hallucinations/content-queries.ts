@@ -1,5 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { events } from "@/lib/ingest/otlp/schema";
+import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
@@ -55,8 +57,22 @@ export async function loadTurnContents(
     const trace = ids.map((id) => traceOf.get(id)).find((id) => id !== undefined);
     if (trace) turnTrace.set(turnId, trace);
   }
+  const byTrace = await contentsByTrace(projectId, [...turnTrace.values()], db);
+  for (const [turnId, trace] of turnTrace) {
+    const content = byTrace.get(trace);
+    if (content) out.set(turnId, content);
+  }
+  return out;
+}
+
+/** The conversation each trace's last model call carried; a trace that kept none is absent. */
+async function contentsByTrace(
+  projectId: string,
+  traceIds: readonly string[],
+  db: ContentDb,
+): Promise<Map<string, TurnContent>> {
   const byTrace = new Map<string, TurnContent>();
-  for (const traces of chunks([...new Set(turnTrace.values())])) {
+  for (const traces of chunks([...new Set(traceIds)])) {
     const calls = await db
       .select({
         traceId: events.traceId,
@@ -79,8 +95,74 @@ export async function loadTurnContents(
       if (content) byTrace.set(call.traceId, content);
     }
   }
-  for (const [turnId, trace] of turnTrace) {
-    const content = byTrace.get(trace);
+  return byTrace;
+}
+
+/** An OTLP turn's key starts with this, then its trace id. */
+const OTLP_KEY = "otlp:";
+
+/** The turn after each of these in its conversation, by the earlier turn's id; the last one has none. */
+export async function loadNextTurns(
+  projectId: string,
+  turnIds: readonly string[],
+  db: ContentDb = getDb(),
+): Promise<Map<string, { id: string; turnKey: string }>> {
+  const out = new Map<string, { id: string; turnKey: string }>();
+  const later = alias(traceTurns, "later");
+  for (const ids of chunks([...new Set(turnIds)])) {
+    const rows = await db
+      .select({
+        turnId: traceTurns.id,
+        id: later.id,
+        turnKey: later.turnKey,
+      })
+      .from(traceTurns)
+      .innerJoin(
+        later,
+        and(
+          eq(later.projectId, traceTurns.projectId),
+          eq(later.sessionId, traceTurns.sessionId),
+          sql`${later.id} = (select n.id from ${traceTurns} n where n.project_id = ${traceTurns.projectId}
+            and n.session_id = ${traceTurns.sessionId} and n.started_at > ${traceTurns.startedAt}
+            order by n.started_at, n.id limit 1)`,
+        ),
+      )
+      .where(and(eq(traceTurns.projectId, projectId), inArray(traceTurns.id, ids)));
+    for (const { turnId, ...next } of rows) out.set(turnId, next);
+  }
+  return out;
+}
+
+/**
+ * The conversation of the turn after each of these, by the earlier turn's id: by the trace its key
+ * names, which a turn with no call has too, else by its calls.
+ */
+export async function loadNextContents(
+  projectId: string,
+  turnIds: readonly string[],
+  db: ContentDb = getDb(),
+): Promise<Map<string, TurnContent>> {
+  const next = await loadNextTurns(projectId, turnIds, db);
+  const out = new Map<string, TurnContent>();
+  if (next.size === 0) return out;
+  const traceOf = new Map(
+    [...next.values()].flatMap(({ id, turnKey }) =>
+      turnKey.startsWith(OTLP_KEY) ? [[id, turnKey.slice(OTLP_KEY.length)] as const] : [],
+    ),
+  );
+  const events = new Map<string, string[]>();
+  for (const ids of chunks([...next.values()].map(({ id }) => id).filter((id) => !traceOf.has(id))))
+    for (const row of await db
+      .select({ turnId: traceTurnSteps.turnId, eventId: traceTurnSteps.traceEventId })
+      .from(traceTurnSteps)
+      .where(and(eq(traceTurnSteps.projectId, projectId), inArray(traceTurnSteps.turnId, ids))))
+      events.set(row.turnId, [...(events.get(row.turnId) ?? []), row.eventId]);
+  const [byTrace, byCalls] = await Promise.all([
+    contentsByTrace(projectId, [...traceOf.values()], db),
+    loadTurnContents(projectId, [...events], db),
+  ]);
+  for (const [turnId, { id }] of next) {
+    const content = byTrace.get(traceOf.get(id) ?? "") ?? byCalls.get(id);
     if (content) out.set(turnId, content);
   }
   return out;

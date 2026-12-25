@@ -146,11 +146,27 @@ export function uncheckedKinds(
       "This project sends no tool arguments or results, so the record a call used and the answer cannot be compared with what was asked and returned.";
     for (const kind of ["wrong_reference", "reply_contradicts_result"] as const)
       if (!found(kind)) out.push({ kind, reason });
+    if (!found("unknown_reference"))
+      out.push({
+        kind: "unknown_reference",
+        reason:
+          "This project sends no tool arguments or results, so a record that was not found cannot be told from one the person mistyped.",
+      });
   }
   return out;
 }
 
+/** How many of the newest turns carry the agent's reply in words (`page-queries.ts`, `loadReplyShare`). */
+export interface ReplyShare {
+  turns: number;
+  withReply: number;
+}
+
 export interface HallucinationsPageInput {
+  /** The tools that worked in the window; read for the fixes that name a tool. */
+  tools?: ReadonlyArray<{ name: string; calls: number }>;
+  /** Read only when nothing was found; null when it was not. */
+  replyShare?: ReplyShare | null;
   projectId: string;
   windowDays: WindowDays;
   findings: readonly PageFinding[];
@@ -198,6 +214,8 @@ export interface HallucinationsPageModel {
   aliases: StoredAlias[];
   /** How tools were checked when the rules had nothing to read: by name. Null: the rules checked them, or nothing could. */
   toolNames: ToolNameCheck | null;
+  /** How many turns carried a reply to check, when nothing was found. */
+  replyShare: ReplyShare | null;
 }
 
 const share = (part: number, whole: number): number => (whole === 0 ? 0 : part / whole);
@@ -316,6 +334,7 @@ export function buildHallucinationsPage(
       ? buildFixes(
           findings.filter((finding) => input.evidence?.has(finding.id)),
           input.evidence,
+          input.tools,
         )
       : { fixes: [], open: [] }),
     fixesRead: input.evidence != null,
@@ -326,6 +345,7 @@ export function buildHallucinationsPage(
     capped: input.capped,
     aliases: [...(input.aliases ?? [])],
     toolNames: (input.toolNames?.callsOnWorking ?? 0) > 0 ? (input.toolNames ?? null) : null,
+    replyShare: input.replyShare ?? null,
   };
 }
 
@@ -361,5 +381,6 @@ export function unavailableHallucinationsPage(
     capped: false,
     aliases: [],
     toolNames: null,
+    replyShare: null,
   };
 }

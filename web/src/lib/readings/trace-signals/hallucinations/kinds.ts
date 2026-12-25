@@ -103,7 +103,7 @@ export const KIND_MEANING: Record<HallucinationKind, string> = {
   tool_action_changed:
     "The agent asked for a tool by a name that is not in the catalog, and the tool that ran does something else: a read became a write, an update became a create.",
   unknown_reference:
-    "The call named a record that does not exist: the tool answered that it was not found, with no hint that access was the reason.",
+    "The call named a record that does not exist, and the trace shows the agent made the id up: no message and no earlier result gave it, or the agent only looked it up after the call failed.",
   value_not_allowed:
     "The call sent a value the tool does not take, and the tool answered with the values it does.",
   wrong_reference:
@@ -111,7 +111,7 @@ export const KIND_MEANING: Record<HallucinationKind, string> = {
   reply_contradicts_result:
     "The reply states a date or a place that differs from the one the tools returned or the person named. Read where the project sends the conversation.",
   corrected_by_person:
-    'The agent\'s next reply concedes a mistake ("My mistake, I read…", "You\'re right, I used…"): the person said this answer was wrong.',
+    'The agent\'s next reply concedes a mistake ("My mistake, I read…", "You\'re right, I used…"): the person said this answer was wrong, and a fact in it changed.',
   claimed_done_after_failure:
     "The reply says the work is done, but the call that would have done it failed and nothing after it made up for it.",
   done_but_person_says_not:

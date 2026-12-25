@@ -9,15 +9,19 @@ import {
 } from "@/lib/readings/trace-signals/hallucinations/claims";
 import {
   contentFindings,
-  suppliedByPerson,
   type TurnContent,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
+import { correctsFact } from "@/lib/readings/trace-signals/hallucinations/corrections";
 import {
   detectHallucinations,
   type Finding,
   requestedOf,
   unrecoveredActingFailure,
 } from "@/lib/readings/trace-signals/hallucinations/detect";
+import {
+  inventedReference,
+  lookedUpAfter,
+} from "@/lib/readings/trace-signals/hallucinations/invented-reference";
 import {
   GROUP_OF,
   HALLUCINATION_KINDS,
@@ -117,6 +121,14 @@ export interface HallucinationRunDeps {
     projectId: string,
     range: { from: Date; to: Date },
   ) => Promise<ReadonlySet<string>>;
+  /**
+   * The conversation of the turn after each of these, where the person's correction is: it says
+   * whether they corrected a fact. A turn with none is absent, and its correction is not a finding.
+   */
+  loadNextContents?: (
+    projectId: string,
+    turnIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, TurnContent>>;
   replaceRows: (
     projectId: string,
     range: { from: Date; to: Date },
@@ -141,9 +153,20 @@ export interface HallucinationRunResult {
 const callEvents = (turn: SignalTurn): string[] =>
   stepCalls(turn.steps).flatMap(({ step }) => stepEventIds(step));
 
+/** Where an item stands among those of its name, counted from the last. */
+const fromLast = (names: readonly string[], index: number): number =>
+  names.slice(index).filter((name) => name === names[index]).length;
+
+/** The index of the nth item of a name, counted from the last; -1 when there are fewer. */
+function nthFromLast(names: readonly string[], name: string, nth: number): number {
+  let seen = 0;
+  return names.findLastIndex((one) => one === name && ++seen === nth);
+}
+
 /**
- * The step of a content call: the call's name, counted in order, among the turn's calls; the
- * turn's last call when the names do not line up (a runtime that renames, a trace cut short).
+ * The step of a content call: the call's name, counted from the last (a model with memory sends
+ * the conversation's earlier calls first), among the turn's calls; the turn's last call when the
+ * names do not line up (a runtime that renames, a call of an earlier turn).
  */
 function stepOfCall(
   steps: readonly StepDraft[],
@@ -151,15 +174,17 @@ function stepOfCall(
   index: number,
 ): StepDraft | null {
   const calls = stepCalls(steps);
-  const name = content.calls[index]?.name;
-  if (name !== undefined) {
-    const nth = content.calls
-      .slice(0, index + 1)
-      .filter((call) => toolName(call.name) === toolName(name)).length;
-    const same = calls.filter(({ node }) => toolName(node) === toolName(name));
-    if (same[nth - 1]) return same[nth - 1]!.step;
-  }
-  return calls.at(-1)?.step ?? null;
+  const names = content.calls.map((call) => toolName(call.name));
+  const name = names[index];
+  const at =
+    name === undefined
+      ? -1
+      : nthFromLast(
+          calls.map(({ node }) => toolName(node)),
+          name,
+          fromLast(names, index),
+        );
+  return (calls[at] ?? calls.at(-1))?.step ?? null;
 }
 
 /** The index of the content call a step is, by the same count; null when it has none. */
@@ -171,12 +196,28 @@ function callOfStep(
   const calls = stepCalls(steps);
   const at = calls.findIndex(({ step }) => step.ordinal === ordinal);
   if (at < 0) return null;
-  const name = toolName(calls[at]!.node);
-  const nth = calls.slice(0, at + 1).filter(({ node }) => toolName(node) === name).length;
-  let seen = 0;
-  for (const [index, call] of content.calls.entries())
-    if (toolName(call.name) === name && ++seen === nth) return index;
-  return null;
+  const names = calls.map(({ node }) => toolName(node));
+  const index = nthFromLast(
+    content.calls.map((call) => toolName(call.name)),
+    names[at]!,
+    fromLast(names, at),
+  );
+  return index < 0 ? null : index;
+}
+
+/** Whether the trace shows that the agent made up the record a call did not find (`invented-reference.ts`). */
+function madeUp(turn: SignalTurn, content: TurnContent | undefined, finding: Finding): boolean {
+  const index = content ? callOfStep(turn.steps, content, finding.stepOrdinal) : null;
+  if (content && index !== null) return inventedReference(content, index);
+  return lookedUpAfter(
+    turn.steps.map((step) => ({
+      ordinal: step.ordinal,
+      tool: nodeIdOf(step),
+      ok: step.outcome === "ok",
+    })),
+    finding.stepOrdinal,
+    finding.toolId,
+  );
 }
 
 /**
@@ -237,6 +278,11 @@ export async function recordHallucinations(
             withCalls.map((turn) => [turn.id, callEvents(turn)] as const),
           )
         : new Map<string, TurnContent>();
+    const correctedHere = withCalls.filter((turn) => corrected.has(turn.id)).map(({ id }) => id);
+    const nextContents =
+      deps.loadNextContents && correctedHere.length > 0
+        ? await deps.loadNextContents(projectId, correctedHere)
+        : new Map<string, TurnContent>();
     for (const turn of page) {
       turns += 1;
       for (const step of turn.steps) {
@@ -271,12 +317,9 @@ export async function recordHallucinations(
         noSuchTool: facts.noSuchTool,
         catalog,
         reply: replies.get(turn.id) ?? null,
-      }).filter((finding) => {
-        // A record the person named that is not there is their typo, not the agent's invention.
-        if (finding.kind !== "unknown_reference" || !content) return true;
-        const index = callOfStep(turn.steps, content, finding.stepOrdinal);
-        return index === null || !suppliedByPerson(content, index);
-      });
+      }).filter(
+        (finding) => finding.kind !== "unknown_reference" || madeUp(turn, content, finding),
+      );
       if (content)
         for (const extra of contentFindings(content)) {
           const step = stepOfCall(turn.steps, content, extra.callIndex);
@@ -296,15 +339,18 @@ export async function recordHallucinations(
       // The person corrected the answer on the next turn: on the last call, unless an answer or
       // completion finding already says what was wrong. Only an answer: the call worked and the
       // reply admits nothing ("Sorry, the service didn't respond" is not an answer to correct, and
-      // the next turn's apology for it again is not a concession).
+      // the next turn's apology for it again is not a concession). Only a fact: the next turn has
+      // to change one (`corrections.ts`), or it is a matter of taste or about something else.
       const lastCall = stepCalls(turn.steps).at(-1)?.step;
-      const answer = content?.reply ?? replies.get(turn.id) ?? null;
+      const next = nextContents.get(turn.id);
       if (
         corrected.has(turn.id) &&
         lastCall &&
         lastCall.outcome === "ok" &&
-        answer !== null &&
-        !admitsFailure(answer) &&
+        content &&
+        next &&
+        !admitsFailure(content.reply) &&
+        correctsFact(content, next) &&
         !findings.some(
           (finding) =>
             GROUP_OF[finding.kind] === "answer" || GROUP_OF[finding.kind] === "completion",

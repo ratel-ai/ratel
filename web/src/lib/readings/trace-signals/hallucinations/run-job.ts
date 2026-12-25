@@ -1,5 +1,8 @@
 import { listClosedTurnsPage, TURN_PAGE_SIZE } from "@/lib/ledger/closed-turns";
-import { loadTurnContents } from "@/lib/readings/trace-signals/hallucinations/content-queries";
+import {
+  loadNextContents,
+  loadTurnContents,
+} from "@/lib/readings/trace-signals/hallucinations/content-queries";
 import { hallucinationReadingEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import {
   type HallucinationRunDeps,
@@ -50,6 +53,7 @@ export function hallucinationRunDeps(budget: HallucinationBudget): Hallucination
     loadFalseSuccessTurns: (projectId, range) => loadFalseSuccessTurns(projectId, range),
     loadTurnContents: (projectId, turns) => loadTurnContents(projectId, turns),
     loadCorrectedTurns: (projectId, range) => loadCorrectedTurns(projectId, range),
+    loadNextContents: (projectId, turnIds) => loadNextContents(projectId, turnIds),
     replaceRows: (projectId, range, rows) => replaceHallucinations(projectId, range, rows),
     pageSize: TURN_PAGE_SIZE,
     ...budget,

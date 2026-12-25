@@ -404,7 +404,7 @@ test("the content kinds are not checked where the project sends no tool argument
   );
   assert.deepEqual(
     model.uncheckedKinds.map((entry) => entry.kind),
-    ["wrong_reference", "reply_contradicts_result"],
+    ["wrong_reference", "reply_contradicts_result", "unknown_reference"],
   );
   assert.match(model.uncheckedKinds[0]!.reason, /no tool arguments or results/);
   // The answer group is still checked: a corrected answer is read from the replies.

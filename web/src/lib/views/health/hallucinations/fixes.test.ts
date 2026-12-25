@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { closestTool } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import type {
   ContentCall,
   TurnContent,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 import type { FindingEvidence } from "@/lib/views/health/hallucinations/fix-causes";
+import { listedValues } from "@/lib/views/health/hallucinations/fix-causes";
 import { buildFixes, FIX_CASES, fixWords } from "@/lib/views/health/hallucinations/fixes";
 import { hallucinationsLinks } from "@/lib/views/health/hallucinations/page-links";
 import {
@@ -51,13 +53,14 @@ const turn = (ask: string, calls: ContentCall[], reply = "Here it is."): TurnCon
   calls,
   reply,
 });
-const build = (cases: Case[]) =>
+const build = (cases: Case[], tools: Array<{ name: string; calls: number }> = []) =>
   buildFixes(
     cases.map(([finding]) => finding),
     new Map(cases.map(([finding, evidence]) => [finding.id, evidence])),
+    tools,
   );
-const words = (cases: Case[]) => {
-  const { fixes } = build(cases);
+const words = (cases: Case[], tools: Array<{ name: string; calls: number }> = []) => {
+  const { fixes } = build(cases, tools);
   assert.equal(fixes.length, 1);
   return { row: fixes[0]!, ...fixWords(fixes[0]!, 30) };
 };
@@ -201,7 +204,10 @@ test("a date no tool returned: the fix checks the reply, and the evidence has bo
       {
         content: turn(
           "Is the roof on track?",
-          [call("get_schedule", {}, { finish: "the 21st" }), call("get_weather", {}, {})],
+          [
+            call("get_schedule", {}, { activity: "roof", finish: "the 21st" }),
+            call("get_weather", {}, {}),
+          ],
           "The roof on the 19th is on track.",
         ),
       },
@@ -317,4 +323,56 @@ test("the page's fixes follow the picked group and kind, and say when the traces
   );
   assert.equal(model(true).fixesRead, true);
   assert.equal(model(false).fixesRead, false);
+});
+
+test("accepted values that differ from record to record are not an enum", () => {
+  const refused = (list: string) =>
+    one({}, { error: `Invalid status: not available here. Available: ${list}. Pick one.` });
+  const vary = words([refused("To Do (a1), Done (a2)"), refused("Open (b1), Done (b2)")]);
+  assert.match(vary.fix, /differ from record to record/);
+  assert.match(vary.prompt, /Do not declare them as an enum/);
+  const same = words([refused("Open, Done"), refused("Done, Open")]);
+  assert.match(same.fix, /as an enum/);
+  assert.equal(listedValues("must be one of: 'open', 'closed' or 'late'"), "closed, late, open");
+  assert.equal(listedValues("The status is wrong."), null);
+});
+
+test("a runtime that swaps actions is one fix for every name, and names the real tools", () => {
+  const swap = (requestedToolId: string, toolId: string) =>
+    one({ kind: "tool_action_changed", toolId, requestedToolId });
+  const tools = [
+    { name: "find_documents", calls: 900 },
+    { name: "get_document_content", calls: 300 },
+    { name: "create_document", calls: 50 },
+    { name: "add_comment", calls: 20 },
+  ];
+  const fix = words(
+    [
+      swap("get_document", "create_document"),
+      swap("get_document", "create_document"),
+      swap("create_comment", "delete_comment"),
+    ],
+    tools,
+  );
+  assert.equal(fix.row.occurrences, 3);
+  assert.match(fix.fix, /get_document_content for get_document, add_comment for create_comment/);
+  assert.equal(closestTool("get_invoice", tools), null);
+  // It wrote for another action: said at once. A read that ran instead can wait for a second time.
+  assert.equal(build([swap("create_comment", "delete_comment")]).fixes.length, 1);
+  assert.equal(build([swap("create_comment", "list_comments")]).fixes.length, 0);
+});
+
+test("conversations of one moment are one occasion, not proof of a cause", () => {
+  const occurredAt = new Date("2026-09-01T10:00:00Z");
+  const error = "Must be one of: open, closed";
+  assert.equal(
+    build([one({ occurredAt }, { error }), one({ occurredAt }, { error })]).fixes.length,
+    0,
+  );
+});
+
+test("a corrected value other than the year is asked for, never set as a default", () => {
+  const fix = words([rates("steel", "wood"), rates("steel", "glass")]);
+  assert.match(fix.fix, /Have the agent ask for year/);
+  assert.doesNotMatch(fix.prompt, /default it/);
 });

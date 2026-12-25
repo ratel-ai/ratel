@@ -94,7 +94,9 @@ test("a window's findings are written once, with their counts", async () => {
       .invoke("update_task")
       .error("update_task")
       .invoke("update_task")
-      .error("update_task"),
+      .error("update_task")
+      .invoke("find_tasks")
+      .invoke("update_task"),
     fresh({ session: "clean" }).invoke("create_task"),
   ]);
   const { store, run } = harness(turns, {
@@ -360,7 +362,7 @@ test("where the project sends the conversation, the content rules add their find
   );
 });
 
-test("a record the person named themselves that is not found is their typo, not the agent's invention", async () => {
+test("a record that is not found is a finding only where the trace shows the agent made it up", async () => {
   const turns = signalTurns([
     fresh({ session: "typed" }).invoke("get_rfi").error("get_rfi"),
     fresh({ session: "guessed" }).invoke("get_rfi").error("get_rfi"),
@@ -397,10 +399,7 @@ test("a record the person named themselves that is not found is their typo, not 
   const sessionOf = new Map(turns.map((turn) => [turn.id, turn.sessionId]));
   assert.deepEqual(
     store.rows.map((row) => [sessionOf.get(row.turnId), row.kind]),
-    [
-      ["guessed", "unknown_reference"],
-      ["no content", "unknown_reference"],
-    ],
+    [["guessed", "unknown_reference"]],
   );
 });
 
@@ -413,21 +412,50 @@ test("an answer the person corrected on the next turn is a finding on its last c
     // "Corrected" too, but the reply owned up to a failure: nothing was answered.
     fresh({ session: "admitted" }).invoke("track_po").error("track_po"),
     fresh({ session: "refused" }).invoke("get_schedule"),
+    // Corrected by the reading, but the next turn changes no fact, or has no conversation.
+    fresh({ session: "taste" }).invoke("get_rfi"),
+    fresh({ session: "last" }).invoke("get_rfi"),
   ]);
   const answer = (reply: string, name: string) => ({
     ask: "?",
     asks: ["?"],
-    calls: [{ name, args: {}, result: "{}" }],
+    calls: [{ name, args: { id: "A-1" } as unknown, result: "{}" }],
     reply,
   });
   const { store, run } = harness(
     turns,
     {},
     {
-      loadCorrectedTurns: async () =>
-        new Set([turns[0]!.id, turns[1]!.id, turns[3]!.id, turns[4]!.id]),
+      loadCorrectedTurns: async () => new Set([0, 1, 3, 4, 5, 6].map((at) => turns[at]!.id)),
+      loadNextContents: async (_projectId, ids) =>
+        new Map(
+          ids.flatMap((id) =>
+            id === turns[6]!.id
+              ? []
+              : [
+                  [
+                    id,
+                    {
+                      ask: "No.",
+                      asks: ["No."],
+                      calls:
+                        id === turns[5]!.id
+                          ? []
+                          : ["get_rfi", "get_schedule", "track_po"].map((name) => ({
+                              name,
+                              args: { id: "B-2" },
+                              result: "{}",
+                            })),
+                      reply: "You're right, I read the wrong one.",
+                    },
+                  ] as const,
+                ],
+          ),
+        ),
       loadTurnContents: async () =>
         new Map([
+          [turns[5]!.id, answer("RFI-047 is answered.", "get_rfi")],
+          [turns[6]!.id, answer("RFI-047 is answered.", "get_rfi")],
           [turns[0]!.id, answer("RFI-047 is answered: use the 6 in. slab.", "get_rfi")],
           [turns[3]!.id, answer("Sorry, the tracking service didn't respond.", "track_po")],
           [
@@ -439,7 +467,9 @@ test("an answer the person corrected on the next turn is a finding on its last c
             {
               ask: "Is the pour on the 21st on track?",
               asks: ["Is the pour on the 21st on track?"],
-              calls: [{ name: "get_schedule", args: {}, result: '{"finish":"the 21st"}' }],
+              calls: [
+                { name: "get_schedule", args: {}, result: '{"pour":"slab","finish":"the 21st"}' },
+              ],
               reply: "The pour on the 19th is on track.",
             },
           ],

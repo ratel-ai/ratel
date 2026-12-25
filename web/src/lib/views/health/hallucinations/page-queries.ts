@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { events } from "@/lib/ingest/otlp/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { type ChSql, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
@@ -6,12 +6,17 @@ import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { payloadFilled } from "@/lib/readings/trace-event-reads";
 import type { StoredAlias } from "@/lib/readings/trace-signals/hallucinations/run";
+import { loadTurnReplies } from "@/lib/readings/trace-signals/outcomes/text-queries";
 import {
   traceHallucinations,
   traceSignalRuns,
   traceTurnOutcomes,
 } from "@/lib/readings/trace-signals/schema";
-import type { PageCoverage, PageFinding } from "@/lib/views/health/hallucinations/page-model";
+import type {
+  PageCoverage,
+  PageFinding,
+  ReplyShare,
+} from "@/lib/views/health/hallucinations/page-model";
 
 /**
  * The Hallucinations page's reads: the window's findings with the turn they
@@ -177,6 +182,52 @@ export async function loadCoverage(
     ),
   ]);
   return { requestedToolIds, errorText, replies, modelReads, toolContent };
+}
+
+/** Turns read to see whether the agent's replies are sent. */
+const REPLY_SAMPLE = 100;
+
+/**
+ * Of the window's newest turns, how many carry the agent's reply in words. A project can send
+ * messages with their text left out, and then no answer was checked whatever the coverage says.
+ */
+export async function loadReplyShare(
+  projectId: string,
+  window: PageWindow,
+  db: PageDb = getDb(),
+): Promise<ReplyShare> {
+  const turns = await db
+    .select({ id: traceTurns.id })
+    .from(traceTurns)
+    .where(
+      and(
+        eq(traceTurns.projectId, projectId),
+        eq(traceTurns.status, "closed"),
+        gte(traceTurns.endedAt, window.from),
+        lt(traceTurns.endedAt, window.to),
+      ),
+    )
+    .orderBy(desc(traceTurns.endedAt), desc(traceTurns.id))
+    .limit(REPLY_SAMPLE);
+  if (turns.length === 0) return { turns: 0, withReply: 0 };
+  const steps = await db
+    .select({ turnId: traceTurnSteps.turnId, eventId: traceTurnSteps.traceEventId })
+    .from(traceTurnSteps)
+    .where(
+      and(
+        eq(traceTurnSteps.projectId, projectId),
+        inArray(
+          traceTurnSteps.turnId,
+          turns.map(({ id }) => id),
+        ),
+        lte(traceTurnSteps.ordinal, 3),
+      ),
+    );
+  const events = new Map<string, string[]>();
+  for (const step of steps)
+    events.set(step.turnId, [...(events.get(step.turnId) ?? []), step.eventId]);
+  const replies = await loadTurnReplies(projectId, [...events], db);
+  return { turns: turns.length, withReply: replies.size };
 }
 
 /**

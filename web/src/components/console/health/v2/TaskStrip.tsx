@@ -6,7 +6,7 @@ import { percent, plural, STATUS_COLOR } from "@/components/console/sentiment/co
 import { RootCauseLink } from "@/components/console/sentiment/RootCausesHost";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { windowPhrase } from "@/lib/readings/trace-signals/view";
-import { NONE_FOUND, TRUSTWORTHY } from "@/lib/views/health/hallucinations/clean";
+import { NONE_FOUND } from "@/lib/views/health/hallucinations/clean";
 import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/rate-card";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import { TASK_FILTER_LABEL, TASK_FILTER_MEANING } from "@/lib/views/traces/sentiment/page-kinds";
@@ -165,7 +165,7 @@ function Hallucinations({
                 data-health-hallucination-clean=""
               >
                 <CircleCheck aria-hidden className="size-3.5 text-success" />
-                {card.byNameOnly ? NONE_FOUND : TRUSTWORTHY}
+                {NONE_FOUND}
               </span>
             ) : change ? (
               <span

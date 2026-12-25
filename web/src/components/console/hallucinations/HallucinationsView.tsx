@@ -139,7 +139,7 @@ function Body({
           </Section>
           <Section
             title={<NounTitle icon={Wrench}>How to fix them</NounTitle>}
-            description="Each fix comes from a cause your traces show in more than one conversation. The same conversations are its test."
+            description="Each fix comes from a cause your traces show in more than one conversation, or once when the wrong tool changed data. The same conversations are its test."
           >
             <div className={DIM_FOR_REGION}>
               <FixList fixes={links.fixes} open={links.open} read={model.fixesRead} now={now} />
@@ -180,6 +180,8 @@ function Body({
 function NothingFound({ model, span }: { model: HallucinationsPageModel; span: string }) {
   const result = cleanResult({
     groups: model.groups,
+    uncheckedKinds: model.uncheckedKinds,
+    replyShare: model.replyShare,
     toolNames: model.toolNames,
     turns: model.totals.turns,
     span,

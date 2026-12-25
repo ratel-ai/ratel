@@ -1,13 +1,18 @@
 import { errorHint } from "@/lib/readings/trace-problems/hints";
-import { toolName } from "@/lib/readings/trace-signals/hallucinations/action-class";
+import { actionClassOf, toolName } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import {
-  type ContentCall,
   dateMismatch,
   idsIn,
   namedRecords,
   nearMiss,
   type TurnContent,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
+import {
+  type Changed,
+  correction,
+  oneChange,
+  scalars,
+} from "@/lib/readings/trace-signals/hallucinations/corrections";
 import { catalogEntryOf } from "@/lib/readings/trace-signals/self-corrections/issues";
 import type { PageFinding } from "@/lib/views/health/hallucinations/page-model";
 
@@ -40,6 +45,10 @@ export interface Cause {
   value: string | null;
   /** Another tool the fix uses: the one that has the id, or the one the agent went on with. */
   helper: string | null;
+  /** The values the error said it takes, as one text; absent when it lists none. */
+  listed?: string | null;
+  /** The runtime did something the agent did not ask for: a tool that writes ran for another action. */
+  acted?: boolean;
   /** What happened, and what should have, in this conversation. */
   got: string;
   want: string;
@@ -89,55 +98,10 @@ export const quoted = (text: string): string => {
 
 const prefixOf = (id: string): string => id.slice(0, id.indexOf("-"));
 
-/** A call's plain arguments: text, numbers and yes/no, by name. */
-const scalars = (call: ContentCall): Map<string, string> =>
-  new Map(
-    call.args && typeof call.args === "object" && !Array.isArray(call.args)
-      ? Object.entries(call.args).flatMap(([key, value]): [string, string][] =>
-          ["string", "number", "boolean"].includes(typeof value) ? [[key, String(value)]] : [],
-        )
-      : [],
-  );
-
 const idOf = (value: string): string | null => {
   const ids = idsIn(value);
   return ids.length === 1 ? ids[0]! : null;
 };
-
-interface Changed {
-  tool: string;
-  argument: string;
-  from: string;
-  to: string;
-}
-
-/** The one argument both calls sent with a different value; null when none or several did. */
-function oneChange(before: ContentCall, after: ContentCall): Changed | null {
-  const was = scalars(before);
-  const changed = [...scalars(after)].filter(([key, to]) => was.has(key) && was.get(key) !== to);
-  const [only] = changed;
-  return only && changed.length === 1
-    ? { tool: before.name, argument: only[0], from: was.get(only[0])!, to: only[1] }
-    : null;
-}
-
-/** What the agent did differently once the person corrected it: the first tool it called again with one other value. */
-function correction(content: TurnContent, next: TurnContent): Changed | null {
-  // A model with memory sends the earlier calls again: they are not the correction.
-  let own = 0;
-  while (
-    own < content.calls.length &&
-    JSON.stringify(next.calls[own]) === JSON.stringify(content.calls[own])
-  )
-    own += 1;
-  for (const after of next.calls.slice(own)) {
-    const before = content.calls.findLast((call) => toolName(call.name) === toolName(after.name));
-    if (!before) continue;
-    const same = JSON.stringify(before.args) === JSON.stringify(after.args);
-    if (!same) return oneChange(before, after);
-  }
-  return null;
-}
 
 const sent = (change: Changed): string => `${change.argument}: ${quoted(change.from)}`;
 const should = (change: Changed): string => `${change.argument}: ${quoted(change.to)}`;
@@ -267,6 +231,23 @@ function lookupCause(finding: PageFinding, evidence: FindingEvidence): Cause | n
   };
 }
 
+/**
+ * The values an error says a tool takes ("one of: open, closed", "Available: To Do, Done"), sorted
+ * and joined, so two errors with the same list compare equal; null when it lists fewer than two.
+ */
+export function listedValues(error: string): string | null {
+  const list = error.match(
+    /\b(?:one of|available|allowed|accepted|valid|supported|expected|options|choices)\b[^:.;\n]{0,40}:\s*(.+)/i,
+  )?.[1];
+  if (!list) return null;
+  const values = list
+    .split(/\.(?:\s|$)/)[0]!
+    .split(/\s*(?:,|\||\bor\b|\band\b)\s*/)
+    .map((value) => value.replace(/^[\s"'`[({]+|[\s"'`\]})]+$/g, ""))
+    .filter(Boolean);
+  return values.length < 2 ? null : [...new Set(values)].sort().join(", ");
+}
+
 /** The cause of one finding, or null when its trace does not prove one. */
 export function causeOf(
   finding: PageFinding,
@@ -314,6 +295,7 @@ export function causeOf(
       return {
         ...plain,
         type: "value_not_listed",
+        listed: listedValues(error),
         argument: errorHint(error)?.argument ?? null,
         got: `${tool} answered "${quoted(error)}"`,
         want: `${tool} gets one of the values it accepts`,
@@ -326,6 +308,7 @@ export function causeOf(
       return {
         ...plain,
         type: other ? "other_action" : "other_name",
+        acted: other && !["read", null].includes(actionClassOf(finding.toolId)),
         value: asked,
         got: `the agent asked for ${asked}, and ${tool} ran`,
         want: other ? `${asked} fails, and ${tool} does not run` : `the agent asks for ${tool}`,

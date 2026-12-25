@@ -124,3 +124,42 @@ export function isProbe(id: string): boolean {
   const verb = firstVerb(id);
   return verb !== null && PROBES.has(verb);
 }
+
+/** What a tool works on: the words of its own name that are no verb, a plural as its singular. */
+const nounsOf = (id: string): string[] =>
+  wordsOf(toolName(id.replace(/([a-z0-9])([A-Z])/g, "$1_$2")))
+    .filter((word) => !CLASS_OF.has(word))
+    .map((word) => (word.length > 3 ? word.replace(/s$/, "") : word));
+
+interface Candidate {
+  nouns: string[];
+  calls: number;
+  sameVerb: boolean;
+}
+
+/**
+ * The real tool a wrong name most likely meant: one that does the same kind of thing to the same
+ * things (`create_comment` → `add_comment`, `get_file` → `get_file_content`), one with the same
+ * verb first, then the fewest other words, then the most used. Null when none does, or when two fit as well.
+ */
+export function closestTool(
+  asked: string,
+  tools: ReadonlyArray<{ name: string; calls: number }>,
+): string | null {
+  const wanted = nounsOf(asked);
+  const action = actionClassOf(asked);
+  if (wanted.length === 0 || action === null) return null;
+  const verb = firstVerb(asked);
+  const order = (a: Candidate, b: Candidate) =>
+    Number(b.sameVerb) - Number(a.sameVerb) || a.nouns.length - b.nouns.length || b.calls - a.calls;
+  const [best, second] = tools
+    .filter(({ name }) => toolName(name) !== toolName(asked) && actionClassOf(name) === action)
+    .map((tool) => ({
+      ...tool,
+      nouns: nounsOf(tool.name),
+      sameVerb: firstVerb(tool.name) === verb,
+    }))
+    .filter(({ nouns }) => wanted.every((noun) => nouns.includes(noun)))
+    .sort(order);
+  return !best || (second && order(best, second) === 0) ? null : best.name;
+}

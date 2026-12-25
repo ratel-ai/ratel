@@ -14,12 +14,12 @@ import type { HallucinationEvidence } from "@/lib/readings/trace-signals/halluci
  *     the name a result lists it under and the call sent another
  *     (`named_other_entity`);
  *   - reply_contradicts_result: the reply states a date that neither the tools
- *     nor the person gave while the tools gave one (`date_differs`), or names a
- *     place other than the one the person asked about that no tool returned
- *     (`entity_differs`).
- * An id in an argument that no message or result gave is not a finding on its
- * own: agents hold ids from their setup, which a trace does not show. It only
- * says whose a missing record was (`suppliedByPerson`).
+ *     nor the person gave while a tool gave one about the same thing
+ *     (`date_differs`), or names a place other than the one the person asked
+ *     about that no tool returned (`entity_differs`).
+ * A tool is held against the reply only when it returned something about what
+ * the reply says (`subjectWords`), and never for what the agent wrote into the
+ * call itself (`returnedBy`).
  */
 
 export interface ContentCall {
@@ -36,6 +36,8 @@ export interface TurnContent {
   asks: string[];
   calls: ContentCall[];
   reply: string | null;
+  /** What the agent was told before the conversation (its system messages); absent when none was captured. */
+  setup?: string;
 }
 
 export interface ContentFinding {
@@ -85,9 +87,13 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
   const asks: string[] = [];
   const calls: ContentCall[] = [];
   const byId = new Map<string, ContentCall>();
+  const setup: string[] = [];
   let reply: string | null = null;
   for (const message of all) {
-    if (message.role === "user") {
+    if (message.role === "system" || message.role === "developer") {
+      const text = textOf(message.content);
+      if (text) setup.push(text);
+    } else if (message.role === "user") {
       const text = textOf(message.content);
       if (text) asks.push(text);
     } else if (message.role === "assistant") {
@@ -107,7 +113,13 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
       if (call) call.result = result;
     }
   }
-  return { ask: asks.at(-1) ?? "", asks, calls, reply };
+  return {
+    ask: asks.at(-1) ?? "",
+    asks,
+    calls,
+    reply,
+    ...(setup.length > 0 ? { setup: setup.join("\n") } : {}),
+  };
 }
 
 /* --- ids ------------------------------------------------------------------------------ */
@@ -130,22 +142,6 @@ export function nearMiss(a: string, b: string): boolean {
   if (diff.length === 1) return true;
   const [i, j] = diff;
   return diff.length === 2 && i !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i];
-}
-
-/**
- * Whether the record a call did not find is one the person named: every id it sent is in the
- * person's messages, or its error names an id it sent that the person named ("no RFI-041 on
- * PRJ-2041" after "Any update on RFI-041?"). False when it sent none.
- */
-export function suppliedByPerson(content: TurnContent, callIndex: number): boolean {
-  const call = content.calls[callIndex];
-  if (!call) return false;
-  const sent = idsIn(call.args);
-  if (sent.length === 0) return false;
-  const named = new Set(content.asks.flatMap((ask) => idsIn(ask)));
-  if (sent.every((id) => named.has(id))) return true;
-  const inError = new Set(idsIn(call.result ?? ""));
-  return sent.some((id) => named.has(id) && inError.has(id));
 }
 
 const parsed = (text: string | null): unknown => {
@@ -235,31 +231,92 @@ const WEEKDAY = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/
 const all = (pattern: RegExp, text: string): string[] =>
   [...text.matchAll(pattern)].map((match) => (match[1] ?? match[0]).toLowerCase());
 
+/** Text the agent wrote into a call, not a value: a reason, a message, a prompt. */
+const PROSE_WORDS = 5;
+
+const leavesOf = (value: unknown): string[] =>
+  value === null || value === undefined
+    ? []
+    : typeof value === "object"
+      ? Object.values(value).flatMap(leavesOf)
+      : [String(value)];
+
 /**
- * A reply date the tools returned another of: a date of the same form in a result, and the
- * reply's in no result and no message. A date with no tool date to compare to may be advice
- * ("send it by Thursday") and is not read. Gives the date said, and the last call that returned one
- * of that form with it (the turn's later calls may be about something else), or null.
+ * What a call returned, without the sentences the agent sent with it: a tool that sends a message
+ * or keeps a note often answers with the same text, and that is the agent's word, not the tool's.
+ */
+function returnedBy(call: ContentCall): string {
+  let text = call.result ?? "";
+  for (const sent of leavesOf(call.args)) {
+    if (sent.trim().split(/\s+/).length < PROSE_WORDS) continue;
+    text = text.replaceAll(JSON.stringify(sent).slice(1, -1), " ").replaceAll(sent, " ");
+  }
+  return text;
+}
+
+/** Words that say nothing about what a sentence is about. */
+const COMMON = new Set(
+  (
+    "about after again also been before being both could does doing done down each else even ever " +
+    "every from have here into just like made make many more most much must need next none only " +
+    "other over same should some still such sure than that their them then there these they this " +
+    "those through today tomorrow under until very want week well were what when where which while " +
+    "will with would year yesterday your days hours month true false null data date dates list name " +
+    "result results status success text time title type value first last late early"
+  ).split(" "),
+);
+
+/** What a text is about: its longer words and its numbered ids, in lower case, a plural as its singular. */
+export function subjectWords(text: string): Set<string> {
+  return new Set(
+    (text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").match(/[\p{L}\d][\p{L}\d-]{3,}/gu) ?? [])
+      .map((word) => word.toLowerCase())
+      .filter(
+        (word) => !COMMON.has(word) && !/^\d+(?:st|nd|rd|th)$/.test(word) && !/^.*day$/.test(word),
+      )
+      .map((word) => (word.length > 4 ? word.replace(/s$/, "") : word)),
+  );
+}
+
+const sentencesOf = (text: string): string[] =>
+  text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim() !== "");
+
+/** Whether a call was about one of these things, by what it returned and the short values it was sent. */
+function isAbout(call: ContentCall, words: ReadonlySet<string>): boolean {
+  const returned = returnedBy(call);
+  if (returned.trim() === "") return false;
+  const sent = leavesOf(call.args).filter((leaf) => leaf.trim().split(/\s+/).length < PROSE_WORDS);
+  const about = subjectWords([returned.replaceAll("_", " "), ...sent].join(" "));
+  return [...words].some((word) => about.has(word));
+}
+
+/**
+ * A reply date the tools returned another of: a date of the same form in a result about the same
+ * thing as the reply's sentence, and the reply's in no result and no message. A date with no tool
+ * date to compare to may be advice ("send it by Thursday") or come from before the trace, and is
+ * not read. Gives the date said, and the last such call that returned one of that form with it
+ * (the turn's later calls may be about something else), or null.
  */
 export function dateMismatch(
   content: TurnContent,
 ): { said: string; returned: string; callIndex: number } | null {
-  const reply = content.reply ?? "";
-  const messages = content.asks.join("\n");
-  const results = content.calls.map((call) => call.result ?? "").join("\n");
+  const known = [content.setup ?? "", ...content.asks, ...content.calls.map((call) => call.result)];
   for (const pattern of [ORDINAL_DAY, WEEKDAY]) {
-    const returned = new Set(all(pattern, results));
-    if (returned.size === 0) continue;
-    const given = new Set([...returned, ...all(pattern, messages)]);
-    const said = [...reply.matchAll(pattern)].find(
-      (match) => !given.has((match[1] ?? match[0]).toLowerCase()),
-    );
-    if (!said) continue;
-    const callIndex = content.calls.findLastIndex(
-      (call) => all(pattern, call.result ?? "").length > 0,
-    );
-    const from = [...(content.calls[callIndex]?.result ?? "").matchAll(pattern)].at(-1);
-    return { said: said[0], returned: from?.[0] ?? "", callIndex };
+    const given = new Set(known.flatMap((text) => all(pattern, text ?? "")));
+    for (const sentence of sentencesOf(content.reply ?? "")) {
+      const said = [...sentence.matchAll(pattern)].find(
+        (match) => !given.has((match[1] ?? match[0]).toLowerCase()),
+      );
+      if (!said) continue;
+      const words = subjectWords(sentence);
+      const callIndex = content.calls.findLastIndex(
+        (call) => all(pattern, returnedBy(call)).length > 0 && isAbout(call, words),
+      );
+      const from = content.calls[callIndex];
+      if (!from) continue;
+      const returned = [...returnedBy(from).matchAll(pattern)].at(-1)?.[0] ?? "";
+      return { said: said[0], returned, callIndex };
+    }
   }
   return null;
 }
@@ -287,27 +344,37 @@ const namesIn = (text: string): string[] =>
 
 /**
  * The reply names a place or a record that no message and no result names, and not the one the
- * person named. Gives the last call that returned the named one, else the turn's last call; null
- * when the reply is fine.
+ * person named. Gives the last call that returned the named one, else the last call about what the
+ * reply says of the other one; null when the reply is fine, or when no tool returned anything
+ * about it to hold against it.
  */
-function entityDiffers(content: TurnContent, results: string): number | null {
+function entityDiffers(content: TurnContent): number | null {
   const reply = content.reply ?? "";
   const asked = namesIn(content.ask);
   if (asked.length === 0) return null;
   const lower = reply.toLowerCase();
   if (asked.some((name) => lower.includes(name.toLowerCase()))) return null;
-  const known = `${content.asks.join("\n")}\n${results}`.toLowerCase();
-  if (!namesIn(reply).some((name) => !known.includes(name.toLowerCase()))) return null;
+  const known = [content.setup ?? "", ...content.asks, ...content.calls.map((call) => call.result)]
+    .join("\n")
+    .toLowerCase();
+  const others = (text: string) =>
+    namesIn(text).filter((name) => !known.includes(name.toLowerCase()));
+  const sentence = sentencesOf(reply).find((one) => others(one).length > 0);
+  if (sentence === undefined) return null;
   const from = content.calls.findLastIndex((call) => {
-    const result = (call.result ?? "").toLowerCase();
+    const result = returnedBy(call).toLowerCase();
     return asked.some((name) => result.includes(name.toLowerCase()));
   });
-  return from >= 0 ? from : content.calls.length - 1;
+  if (from >= 0) return from;
+  const words = subjectWords(
+    others(sentence).reduce((rest, name) => rest.replace(name, " "), sentence),
+  );
+  const about = content.calls.findLastIndex((call) => isAbout(call, words));
+  return about >= 0 ? about : null;
 }
 
 function replyContradicts(content: TurnContent): ContentFinding | null {
   if (!content.reply || content.calls.length === 0) return null;
-  const results = content.calls.map((call) => call.result ?? "").join("\n");
   const date = dateMismatch(content);
   if (date)
     return {
@@ -315,7 +382,7 @@ function replyContradicts(content: TurnContent): ContentFinding | null {
       evidence: "date_differs",
       callIndex: date.callIndex,
     };
-  const entity = entityDiffers(content, results);
+  const entity = entityDiffers(content);
   if (entity !== null)
     return { kind: "reply_contradicts_result", evidence: "entity_differs", callIndex: entity };
   return null;

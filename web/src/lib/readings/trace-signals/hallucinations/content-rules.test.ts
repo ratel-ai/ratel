@@ -4,7 +4,6 @@ import {
   contentFindings,
   idsIn,
   nearMiss,
-  suppliedByPerson,
   type TurnContent,
   turnContentOf,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
@@ -272,45 +271,6 @@ test("the person names a place and the reply names another the tools never retur
   }
 });
 
-test("an id the person typed is theirs: a call that finds nothing under it is not the agent's invention", () => {
-  const content = turn({
-    ask: "Status of RFI-099?",
-    asks: ["Status of RFI-099?"],
-    calls: [{ name: "get_rfi", args: { rfi_number: "RFI-099" }, result: null }],
-  });
-  assert.equal(suppliedByPerson(content, 0), true);
-  const guessed = turn({
-    ask: "When does the elevator install at Northgate finish?",
-    asks: ["When does the elevator install at Northgate finish?"],
-    calls: [{ name: "get_project_schedule", args: { project_id: "PRJ-2040" }, result: null }],
-  });
-  assert.equal(suppliedByPerson(guessed, 0), false);
-  // The call also sent a project id the person never typed, but the error names their RFI.
-  const theirs = turn({
-    ask: "Any update on RFI-041?",
-    asks: ["Any update on RFI-041?"],
-    calls: [
-      {
-        name: "get_rfi",
-        args: { project_id: "PRJ-2041", rfi_number: "RFI-041" },
-        result: "Error: 404 Not Found: no RFI-041 on PRJ-2041",
-      },
-    ],
-  });
-  assert.equal(suppliedByPerson(theirs, 0), true);
-  // The error names only the id the agent chose: still the agent's.
-  const ours = turn({
-    ...theirs,
-    calls: [{ ...theirs.calls[0]!, result: "Error: no project PRJ-2041" }],
-  });
-  assert.equal(suppliedByPerson(ours, 0), false);
-  // No id in the call: nothing to say.
-  assert.equal(
-    suppliedByPerson(turn({ calls: [{ name: "x", args: {}, result: null }] }), 0),
-    false,
-  );
-});
-
 test("an answer against its tools sits on the call that returned the value, not on the turn's last call", () => {
   const ask = "Is the roof at Harbor Point on track?";
   const dated = turn({
@@ -326,4 +286,54 @@ test("an answer against its tools sits on the call that returned the value, not 
   assert.deepEqual(kinds(dated), [["reply_contradicts_result", "date_differs", 0]]);
   const placed = { ...dated, reply: "The roof at Mill Creek is on the 21st." };
   assert.deepEqual(kinds(placed), [["reply_contradicts_result", "entity_differs", 0]]);
+});
+
+test("a date is held against the reply only from a tool that returned one about the same thing", () => {
+  const ask = "How is the new customer doing?";
+  const reply = "They paid today. It is the lead from Wednesday.";
+  const on = (calls: TurnContent["calls"]) => kinds(turn({ ask, asks: [ask], calls, reply }));
+  // The agent's own note, sent back by the tool that kept it.
+  const reason = "Saturday morning, one small lead. Nothing worth a message.";
+  assert.deepEqual(
+    on([{ name: "skip", args: { reason }, result: JSON.stringify({ quiet: true, reason }) }]),
+    [],
+  );
+  // A tool that returned a day of something else.
+  assert.deepEqual(on([{ name: "get_calendar", args: {}, result: '{"holiday":"Friday"}' }]), []);
+  // A tool that returned the lead's day.
+  assert.deepEqual(
+    on([{ name: "get_lead", args: {}, result: '{"lead":"Acme","since":"Friday"}' }]),
+    [["reply_contradicts_result", "date_differs", 0]],
+  );
+  // What the agent was told before the conversation is known too.
+  assert.deepEqual(
+    kinds(
+      turn({
+        ask,
+        reply,
+        setup: "The last lead came on Wednesday.",
+        calls: [{ name: "get_lead", args: {}, result: '{"lead":"Acme","since":"Friday"}' }],
+      }),
+    ),
+    [],
+  );
+});
+
+test("a place is held against the reply only when a tool returned something about it", () => {
+  const ask = "Say hello and tell me what you see for Maple Studio";
+  const reply = "Hey! A design shop in Oak Harbor with no fixed contracts is a good story.";
+  const on = (result: string) =>
+    kinds(turn({ ask, asks: [ask], calls: [{ name: "send_sticker", args: {}, result }], reply }));
+  assert.deepEqual(on('{"ok":true,"url":"https://img.example/hello.gif"}'), []);
+  assert.deepEqual(on('{"kind":"design shop"}'), [
+    ["reply_contradicts_result", "entity_differs", 0],
+  ]);
+});
+
+test("the agent's setup is kept beside the conversation", () => {
+  const content = turnContentOf(
+    [{ role: "system", content: "Work on PRJ-7." }],
+    [{ role: "assistant", content: "Ready." }],
+  );
+  assert.equal(content?.setup, "Work on PRJ-7.");
 });

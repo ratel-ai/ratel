@@ -42,30 +42,38 @@ reply. A benchmark on the local demo databases showed:
      record the person named.
    - A new group, answer, between input and completion:
      - `reply_contradicts_result`: the reply gives a day or a place that no source gives, where a
-       result gave another one of the same form.
+       tool returned something about the same thing. The reply's sentence and the call must share a
+       word or an id, and text that the agent itself sent in the call does not count as a result.
      - `corrected_by_person`: the outcome reading stored that the next message corrected this
-       turn. It fires only on an answer: the last call worked, and the reply admits nothing.
-6. **`unknown_reference` needs the agent's own id.** Where content exists, a record the person
-   named (in their messages, or named by the error) is the person's typo and is not a finding.
+       turn, and the next turn changes a fact. Either the agent runs the same tool again with
+       another short value, or it takes over a date, an id, a year or an amount that the person
+       stated. A matter of taste, another text and a new request are not findings. It fires only on
+       an answer: it has words, the last call worked, and the reply admits nothing.
+6. **`unknown_reference` needs proof that the agent made up the id.** "Not found" alone does not say
+   whose the id was. Where content exists, the id must be in no message, no earlier result and not
+   in the system prompt, and the error must not name an id that the person gave. Without content, it
+   is a finding only when the agent then looked the id up with another tool and the same call worked.
 7. **No `unsupported_reference` kind.** An id that no message or earlier result gave is common
    (ids from the system prompt or from memory): in Site Copilot, 70% of traces send one. So it does
    not mark a hallucination by itself.
 8. **Amounts are not compared.** Replies round ("about $80,100"), so an amount check is noisy.
-9. **The page says what it could not check.** Without tool content, `wrong_reference` and
-   `reply_contradicts_result` show as not checked. The answer group is not checked without content
-   or replies.
+9. **The page says what it could not check.** Without tool content, `wrong_reference`,
+   `reply_contradicts_result` and `unknown_reference` show as not checked. The answer group is not
+   checked without content or replies. The page calls an agent trustworthy only when every kind was
+   checked and at least half of the newest 100 turns carry a reply in words.
 10. **A benchmark test guards recall and precision.** `benchmark.test.ts` runs the Site Copilot
     plan through the reading in memory. It requires at least 45 of the 56 planted hallucinations
-    found, a floor per planted kind, and at most 6 findings on unplanted turns.
+    found, a floor per planted kind, at least 16 corrected answers, and at most 4 findings on
+    unplanted turns.
+11. **No rule names a tool, a customer or a language of one product.** A rule compares forms (an id, a
+    date, a short value) and roles (sent, returned, said), so it holds for any agent.
 
 ## Consequences
 
-- At rule version 4, the benchmark finds 49 of 56 planted hallucinations. The 6 findings on unplanted
-  turns are 4 real mistakes the seed did not label and 2 false `corrected_by_person`. In both
-  false ones, the next turn's own failure apology reads as a concession.
+- At rule version 4, the benchmark finds 49 of 56 planted hallucinations. The 4 findings on unplanted
+  turns are real mistakes the seed did not label.
 - The content rules run only for projects that send content. Projects that send no tool content
-  see the new kinds as not checked. Content capture or checks in the SDK is a product
-  decision.
-- The precision of `corrected_by_person` on real traffic is not known: people also correct a
-  preference. Review it before the switch goes on by default.
+  see these kinds as not checked. Content capture or checks in the SDK is a product decision.
+- Precision wins over recall: a real invented id with no proof in the trace is not shown.
+- `corrected_by_person` needs the next turn's conversation. A correction with none is not shown.
 - The version bump makes the next reading rewrite each window.

@@ -38,11 +38,9 @@ import { stepCalls } from "@/lib/readings/trace-signals/step-calls";
  *
  * A planted turn counts as found when the reading writes any finding on it.
  * Findings on turns with nothing planted are listed for review: some are real
- * mistakes the seed did not label. At rule version 4 there are 6: 4 are real (a
- * PO number other than the one the purchase order returned, twice; an estimate
- * the agent's next reply says left out the general conditions, twice) and 2 are
- * not (the next turn's own failure, "I'm sorry, the tracking service didn't
- * respond", read as a concession).
+ * mistakes the seed did not label. At rule version 4 there are 4, all real: a PO
+ * number other than the one the purchase order returned, twice, and an estimate
+ * the agent's next reply says left out the general conditions, twice.
  *
  * Not found: 7 of the 16 wrong rate tables, where the person moved on without
  * correcting the estimate. Nothing in the turn shows the rate year is wrong;
@@ -63,7 +61,9 @@ const FLOORS: Record<Planted, number> = {
 /** Planted hallucinations found, of 56: the task's acceptance. */
 const TOTAL_FLOOR = 45;
 /** Findings on turns with nothing planted, at most: a rule that starts firing on clean turns fails here. */
-const UNPLANTED_CEILING = 6;
+const UNPLANTED_CEILING = 4;
+/** Turns whose answer the person corrected: every one the seed plays out, so the guards against taste lose none. */
+const CORRECTED_FLOOR = 16;
 
 const WINDOW = { start: new Date("2020-01-01T00:00:00Z"), end: new Date("2100-01-01T00:00:00Z") };
 
@@ -127,6 +127,8 @@ function contentOf(history: readonly SiteTurn[], turn: SiteTurn): TurnContent | 
 interface SeededTurn {
   site: SiteTurn;
   history: SiteTurn[];
+  /** The person's next turn in the conversation; absent for its last. */
+  next?: SiteTurn;
   /** The next turn's reply says the person corrected this one. */
   corrected: boolean;
 }
@@ -141,6 +143,7 @@ async function readSiteCopilot() {
       byKey.set(site.key, {
         site,
         history: conversation.turns.slice(0, i),
+        next,
         corrected: next !== undefined && replyReactionByRule(next.reply) === "corrects",
       });
       if (site.calls.length === 0) return;
@@ -205,6 +208,14 @@ async function readSiteCopilot() {
         ),
       loadCorrectedTurns: async () =>
         new Set(turns.filter((t) => siteOf.get(t.id)!.corrected).map((t) => t.id)),
+      loadNextContents: async (_projectId, ids) =>
+        new Map(
+          ids.flatMap((id) => {
+            const { history, site, next } = siteOf.get(id)!;
+            const content = next ? contentOf([...history, site], next) : null;
+            return content ? [[id, content] as const] : [];
+          }),
+        ),
       replaceRows: async (_projectId, _range, drafts) => {
         rows = [...drafts];
         return drafts.length;
@@ -270,6 +281,9 @@ test("the rules find the Site Copilot seed's planted hallucinations, with no mod
   assert.ok(sum(found) >= TOTAL_FLOOR, `found ${sum(found)} of 56, floor ${TOTAL_FLOOR}`);
   for (const label of Object.keys(FLOORS) as Planted[])
     assert.ok(found[label] >= FLOORS[label], `${label}: ${found[label]} < ${FLOORS[label]}`);
+  const corrected = [...kindsOn.values()].filter((kinds) => kinds.has("corrected_by_person"));
+  t.diagnostic(`corrected by the person: ${corrected.length}`);
+  assert.ok(corrected.length >= CORRECTED_FLOOR, `${corrected.length} corrected answers`);
   assert.ok(
     unplanted.length <= UNPLANTED_CEILING,
     `${unplanted.length} findings on unplanted turns, at most ${UNPLANTED_CEILING}`,
