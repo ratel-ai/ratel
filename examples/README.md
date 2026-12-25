@@ -13,6 +13,7 @@ so you can compare what each framework sends.
 | [`langgraph`](langgraph/) | Python | OpenInference for LangChain | traces |
 | [`pydantic-ai`](pydantic-ai/) | Python | pydantic-ai's built-in instrumentation | traces |
 | [`plain-otel-genai`](plain-otel-genai/) | Python | Hand-written GenAI spans and log events, no framework | traces and logs |
+| [`mcp-streamable-http`](mcp-streamable-http/) | Python | Hand-written GenAI spans for a Streamable HTTP MCP client | traces |
 
 ## Before you start
 
