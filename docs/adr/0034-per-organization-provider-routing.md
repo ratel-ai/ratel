@@ -128,6 +128,6 @@ Each outbound call of `web/src` that carries customer content to a third party.
   such a call in that region: the configuration's default would decide.
 - **Thresholds per vendor.** `DECISION_MIN_CONFIDENCE` counts only for the vendor the deployment
   names: a threshold measured on one vendor says nothing about another an organization is routed
-  to. `DECISION_MIN_CONFIDENCE_BY_VENDOR` (`levanto=0.6,openai=0.8`) sets one per vendor and wins.
+  to. `DECISION_MIN_CONFIDENCE_BY_VENDOR` (`levanto=0.8,openai=0.8`) sets one per vendor and wins.
 - **Number.** This record was written as 0031, then 0032; main took both numbers first (the Kafka
   client, the alert incidents), so it is 0034.

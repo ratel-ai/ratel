@@ -74,8 +74,9 @@ priced as the model behind it, by `MODEL_PRICES` too when that names the model a
 Decision) share one client; `custom` is any other System One server. Models are pinned. The hosted
 embedding endpoint's vendor stays private.
 
-**10. Thresholds belong to the vendor.** OpenAI's keeps its measured 0.8. Any other is held to 0.9
-until `DECISION_MIN_CONFIDENCE` says it was measured.
+**10. Thresholds belong to the model.** OpenAI's keeps its measured 0.8. Another vendor's model has
+the threshold that Ratel measured for that exact model id (`levanto-sage-2.1`: 0.8), else 0.9: a new
+release is not measured until someone measures it. `DECISION_MIN_CONFIDENCE` wins over both.
 
 **11. The eval gate keeps its Claude code**, wherever Claude is hosted, and has the same on any
 other model (`models-neutral.ts`). Until that code moves into the kit, `models.chat` gives no
