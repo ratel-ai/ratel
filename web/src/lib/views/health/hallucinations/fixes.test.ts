@@ -71,8 +71,8 @@ const rates = (to: number | string, wrong: number | string = 2025) =>
 
 test("a value the person corrected: the fix names the argument and the value the agent then sent", () => {
   const fix = words([rates(2026), rates(2026)]);
-  assert.equal(fix.title, "estimate runs with the wrong year");
-  assert.match(fix.fix, /Set year to the current year \(2026\) in code/);
+  assert.equal(fix.action, "Don't let the agent fill in a missing value on its own");
+  assert.match(fix.places[0]!, /Default year to the current year \(2026\)/);
   assert.deepEqual([fix.row.cases[0]!.got, fix.row.cases[0]!.want], ["year: 2025", "year: 2026"]);
 });
 
@@ -119,7 +119,7 @@ test("a mistyped id is one fix, whether the rules or the person found it", () =>
     ),
   ]);
   assert.equal(fix.row.type, "mistyped_id");
-  assert.equal(fix.row.argument, "number");
+  assert.equal(fix.row.places[0]!.argument, "number");
   assert.deepEqual([...fix.row.kinds].sort(), ["corrected_by_person", "wrong_reference"]);
   assert.match(fix.prompt, /number: RFI-074\. Should be: number: RFI-047/);
 });
@@ -148,7 +148,7 @@ test("another record than the one named: the fix takes the name, and says which 
     );
   const fix = words([make(), make()]);
   assert.equal(fix.row.type, "wrong_record");
-  assert.match(fix.fix, /Let get_order take the record's name.*list_projects already returns both/);
+  assert.match(fix.places[0]!, /a name next to project_id\. list_projects already returns both/);
   assert.equal(fix.row.cases[0]!.want, "project_id: PRJ-2063");
 });
 
@@ -165,10 +165,10 @@ test("an id that doesn't exist: the lookup that got the right one is the fix", (
     call("get_schedule", { project_id: "PRJ-2041" }),
   ]);
   const fix = words([one(over, { steps, content }), one(over, { steps, content })]);
-  assert.equal(fix.title, "The agent guesses project_id for get_schedule");
-  assert.match(fix.fix, /get project_id from list_projects/);
+  assert.equal(fix.action, "Have the agent look IDs up, never guess them");
+  assert.deepEqual(fix.places, ["Get project_id from list_projects first."]);
   // Steps alone prove the order, not the argument.
-  assert.equal(words([one(over, { steps }), one(over, { steps })]).row.argument, null);
+  assert.equal(words([one(over, { steps }), one(over, { steps })]).row.places[0]!.argument, null);
   // The id that worked is in no result of the lookup, or nothing worked after: no cause.
   const elsewhere = {
     ...content,
@@ -198,7 +198,7 @@ test("a date no tool returned: the fix checks the reply, and the evidence has bo
       },
     );
   const fix = words([make(), make()]);
-  assert.equal(fix.title, "The agent states a date that get_schedule didn't return");
+  assert.equal(fix.row.places[0]!.tool, "get_schedule");
   assert.equal(fix.row.cases[0]!.got, 'the reply says "19th"');
   assert.match(fix.row.cases[0]!.want, /"21st", as get_schedule returned/);
 });
@@ -210,32 +210,32 @@ test("done after a failure: the fix also names the argument when every error doe
     failed("422 Unprocessable Entity: discipline is required"),
     failed("422 Unprocessable Entity: discipline is required"),
   ]);
-  assert.equal(fix.row.argument, "discipline");
-  assert.match(fix.prompt, /Fix the failure too: discipline/);
+  assert.equal(fix.row.places[0]!.argument, "discipline");
+  assert.match(fix.prompt, /The failure: discipline was wrong or missing/);
   const mixed = words([failed("discipline is required"), failed("the server is down")]);
-  assert.equal(mixed.row.argument, null);
-  assert.doesNotMatch(mixed.prompt, /Fix the failure too/);
+  assert.equal(mixed.row.places[0]!.argument, null);
+  assert.doesNotMatch(mixed.prompt, /The failure:/);
 });
 
 test("the tool kinds: an alias for one name, never for another action, and the tool the agent went on with", () => {
   const twice = (over: Partial<PageFinding>, evidence: Partial<FindingEvidence> = {}) =>
     words([one(over, evidence), one(over, evidence)]);
   const name = twice({ kind: "tool_rerouted", toolId: "find_order", requestedToolId: "get_order" });
-  assert.match(name.fix, /register get_order as an alias/);
+  assert.deepEqual(name.places, ["Replace get_order with this name."]);
   const action = twice({
     kind: "tool_action_changed",
     toolId: "create_order",
     requestedToolId: "update_order",
   });
-  assert.match(action.fix, /Stop mapping update_order to create_order/);
-  assert.match(action.prompt, /Do not add update_order as an alias/);
+  assert.match(action.prompt, /- create_order \(2 times\): It ran for update_order/);
+  assert.match(action.prompt, /Do not add these names as aliases/);
   const missing = twice(
     { kind: "unknown_tool", toolId: "export_pdf" },
     { steps: [{ ordinal: 2, tool: "export_report", ok: true }] },
   );
-  assert.match(missing.fix, /Point export_pdf to export_report/);
+  assert.match(missing.places[0]!, /Use export_report instead/);
   const value = twice({}, { error: "Invalid status 'done'. Must be one of: open, closed" });
-  assert.match(value.fix, /as an enum in the input schema of set_status/);
+  assert.match(value.places[0]!, /List the accepted values of the argument as an enum/);
 });
 
 test("one conversation is not enough, and a finding whose trace proves no cause has no fix", () => {
@@ -275,9 +275,9 @@ test("accepted values that differ from record to record are not an enum", () => 
     one({}, { error: `Invalid status: not available here. Available: ${list}. Pick one.` });
   const vary = words([refused("To Do (a1), Done (a2)"), refused("Open (b1), Done (b2)")]);
   assert.match(vary.fix, /differ from record to record/);
-  assert.match(vary.prompt, /Do not declare them as an enum/);
+  assert.match(vary.prompt, /differ from record to record: read them first/);
   const same = words([refused("Open, Done"), refused("Done, Open")]);
-  assert.match(same.fix, /as an enum/);
+  assert.match(same.places[0]!, /as an enum/);
   assert.equal(listedValues("must be one of: 'open', 'closed' or 'late'"), "closed, late, open");
   assert.equal(listedValues("The status is wrong."), null);
 });
@@ -300,7 +300,10 @@ test("a runtime that swaps actions is one fix for every name, and names the real
     tools,
   );
   assert.equal(fix.row.occurrences, 3);
-  assert.match(fix.fix, /get_document_content for get_document, add_comment for create_comment/);
+  assert.deepEqual(fix.places, [
+    "It ran for get_document. Name get_document_content in the error.",
+    "It ran for create_comment. Name add_comment in the error.",
+  ]);
   assert.equal(closestTool("get_invoice", tools), null);
   // It wrote for another action: said at once. A read that ran instead can wait for a second time.
   assert.equal(build([swap("create_comment", "delete_comment")]).length, 1);
@@ -315,6 +318,34 @@ test("conversations of one moment are one occasion, not proof of a cause", () =>
 
 test("a corrected value other than the year is asked for, never set as a default", () => {
   const fix = words([rates("steel", "wood"), rates("steel", "glass")]);
-  assert.match(fix.fix, /Have the agent ask for year/);
-  assert.doesNotMatch(fix.prompt, /default it/);
+  assert.match(fix.places[0]!, /Ask for year/);
+  assert.doesNotMatch(fix.prompt, /Default year/);
+});
+
+test("one cause on several tools is one fix in words for any agent, with each tool inside it", () => {
+  const refused = (toolId: string, field: string) =>
+    one({ toolId }, { error: `Invalid ${field} 'x'. Must be one of: open, closed` });
+  const fix = words([
+    refused("set_status", "status"),
+    refused("set_status", "status"),
+    refused("update_ticket", "priority"),
+  ]);
+  assert.deepEqual(
+    fix.row.places.map((place) => [place.tool, place.argument, place.occurrences]),
+    [
+      ["set_status", null, 2],
+      ["update_ticket", null, 1],
+    ],
+  );
+  for (const text of [fix.action, fix.title, fix.fix, fix.proof, fix.test, ...fix.steps])
+    assert.doesNotMatch(text, /set_status|update_ticket|priority/);
+  // The examples cover both tools before they repeat one.
+  assert.deepEqual(new Set(fix.row.cases.slice(0, 2).map((at) => at.tool)).size, 2);
+});
+
+test("a cause seen once on each of two tools is proven; a preference stays out of the fix it would join", () => {
+  const guess = (toolId: string) => one({ toolId }, { error: "Must be one of: open, closed" });
+  assert.equal(build([guess("a_tool"), guess("b_tool")])[0]!.places.length, 2);
+  const fix = words([rates(2026), rates(2026), rates("glass", "wood")]);
+  assert.deepEqual([fix.row.places.length, fix.row.occurrences], [1, 2]);
 });

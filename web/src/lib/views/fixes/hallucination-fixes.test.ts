@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { FixDetail } from "@/components/console/fixes/FixDetail";
 import { changeOf } from "@/lib/views/eval-gate/change";
-import type { FixRow } from "@/lib/views/health/hallucinations/fixes";
+import type { FixPlace, FixRow } from "@/lib/views/health/hallucinations/fixes";
 import { render } from "@/lib/views/tasks/test-support";
 import { buildFixes } from "./build";
 import { problemFigure } from "./review";
@@ -11,17 +11,24 @@ import { fixesInput, PROJECT_ID } from "./test-fixtures";
 
 /** Hallucinations' fixes on Need you. Every name, id and date here is invented. */
 
-const row = (over: Partial<FixRow> = {}): FixRow => ({
-  key: '["lookup_first","lookup_order","order_id",null]',
+type Over = Partial<FixRow> & { place?: Partial<FixPlace> };
+const row = ({ place = {}, ...over }: Over = {}): FixRow => ({
   type: "lookup_first",
-  tool: "lookup_order",
-  argument: "order_id",
-  value: null,
-  helper: "find_task",
   acted: false,
-  currentYear: false,
-  valuesVary: false,
-  swaps: [],
+  places: [
+    {
+      tool: "lookup_order",
+      argument: "order_id",
+      value: null,
+      helper: "find_task",
+      currentYear: false,
+      valuesVary: false,
+      closest: null,
+      occurrences: 12,
+      sessions: 11,
+      ...place,
+    },
+  ],
   kinds: ["unknown_reference"],
   occurrences: 12,
   sessions: 11,
@@ -31,6 +38,7 @@ const row = (over: Partial<FixRow> = {}): FixRow => ({
       eventId: "event-1",
       occurredAt: "2026-10-19T10:00:00.000Z",
       kind: "unknown_reference",
+      tool: "lookup_order",
       ask: "Where is my <b>order</b>?",
       got: "order_id: A-1",
       want: "order_id: A-7",
@@ -39,22 +47,15 @@ const row = (over: Partial<FixRow> = {}): FixRow => ({
   ...over,
 });
 const swap = row({
-  key: "other_action",
   type: "other_action",
-  tool: "notify",
-  argument: null,
-  helper: null,
   acted: true,
-  swaps: [{ asked: "read_note", ran: "notify", closest: "lookup_order" }],
+  place: { tool: "notify", argument: null, value: "read_note", helper: null },
   occurrences: 1,
   sessions: 1,
 });
 const missing = row({
-  key: "missing",
   type: "missing_tool",
-  tool: "export_pdf",
-  argument: null,
-  helper: null,
+  place: { tool: "export_pdf", argument: null, helper: null },
 });
 const model = (rows: FixRow[], over: Parameters<typeof fixesInput>[0] = {}) =>
   buildFixes(fixesInput({ hallucinations: { rows, windowDays: 30 }, ...over }));
@@ -63,12 +64,12 @@ const ours = (rows: FixRow[], over: Parameters<typeof fixesInput>[0] = {}) =>
 
 test("a cause is one fix: verb first, with its kind, count, tools and a prompt to copy", () => {
   const [fix] = ours([row()]);
-  assert.equal(fix!.title, "Call find_task before lookup_order");
+  assert.equal(fix!.title, "Have the agent look IDs up, never guess them");
   assert.equal(fix!.kind, "prerequisite");
-  assert.match(fix!.id, /^hallucination:[0-9a-f]{16}$/);
+  assert.equal(fix!.id, "hallucination:lookup_first");
   assert.deepEqual(
     fix!.subject.tools.map((tool) => tool.id),
-    ["find_task", "lookup_order"],
+    ["lookup_order"],
   );
   assert.deepEqual(problemFigure(fix!), { display: "12", caption: "Hallucinations" });
   assert.equal(fix!.evidence!.strength, "solid");
@@ -95,8 +96,8 @@ test("every other fix stays, in its own order", () => {
 
 test("a tool that changed data for another action is listed first, and a tool that doesn't exist is no pin", () => {
   const fixes = ours([row(), missing, swap]);
-  assert.equal(fixes[0]!.title, "Stop running notify when the agent asks for read_note");
-  const absent = fixes.find((fix) => fix.title === "Remove export_pdf from the prompts")!;
+  assert.equal(fixes[0]!.title, "Return an error for an unknown tool name, never run another tool");
+  const absent = fixes.find((fix) => fix.title === "Name only tools that exist in the prompts")!;
   assert.deepEqual(absent.subject.tools, []);
 });
 
@@ -113,8 +114,8 @@ test("the Panel has the change, its steps, and each conversation as text with it
   const html = await render(
     createElement(FixDetail, { fix: fix!, actions: null, projectId: PROJECT_ID }),
   );
-  assert.match(html, /Have the agent get order_id from find_task/);
-  assert.match(html, /Each passes when the first call to lookup_order works/);
+  assert.match(html, /Get order_id from find_task first/);
+  assert.match(html, /Each passes when the first call to the tool works/);
   assert.match(html, /Where is my &lt;b&gt;order&lt;\/b&gt;\?/);
   assert.match(html, /href="[^"]*turn-1[^"]*"/);
 });

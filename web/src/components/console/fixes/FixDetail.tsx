@@ -7,6 +7,7 @@ import Link from "next/link";
 import { type ReactNode, useId } from "react";
 import { FixSource } from "@/components/console/lineage/FixSource";
 import { formatStamp } from "@/lib/console/settings/format";
+import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { type FixMeasured, type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
 import { type FixShipped, shippedLabel } from "@/lib/views/fixes/shipped";
@@ -673,6 +674,27 @@ function HallucinationChange({ detail }: { detail: HallucinationDetail }) {
         </p>
         <Steps steps={detail.steps} />
       </DetailSection>
+      <DetailSection title="Where it happens in your agent">
+        <ul
+          className="divide-y divide-line overflow-hidden rounded-lg border border-line"
+          data-fix-places={detail.places.length}
+        >
+          {detail.places.map((place) => (
+            <li
+              key={`${place.tool}:${place.change}`}
+              className="flex items-start justify-between gap-3 px-3 py-2"
+            >
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="font-mono text-xs wrap-anywhere text-fg">{place.tool}</span>
+                <span className="text-xs wrap-anywhere text-fg-muted">{place.change}</span>
+              </span>
+              <span className="shrink-0 text-xs text-fg-subtle tabular-nums">
+                {place.occurrences === 1 ? "1 time" : `${formatCount(place.occurrences)} times`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </DetailSection>
       <DetailSection title="Test it">
         <p className="text-ui wrap-anywhere text-fg-muted">{detail.test}</p>
         <ol
@@ -694,7 +716,9 @@ function HallucinationChange({ detail }: { detail: HallucinationDetail }) {
                 <dd className="wrap-anywhere text-fg">{one.want}</dd>
               </dl>
               <span className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-fg-subtle">{one.kind}</span>
+                <span className="text-fg-subtle">
+                  <span className="font-mono">{one.tool}</span> · {one.kind}
+                </span>
                 <Link href={one.href} prefetch={false} className={LINK}>
                   Open in Traces
                   <ArrowUpRight aria-hidden className="size-3" />

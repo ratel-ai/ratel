@@ -50,7 +50,7 @@ test("a stored finding becomes a fix of the project, unless the switch is off or
     return model.open.filter((fix) => fix.source === "hallucination").map((fix) => fix.title);
   };
   assert.deepEqual(await ours(true, true), [
-    "Stop running delete_note when the agent asks for read_note",
+    "Return an error for an unknown tool name, never run another tool",
   ]);
   assert.deepEqual(await ours(true, false), []);
   assert.deepEqual(await ours(false, true), []);

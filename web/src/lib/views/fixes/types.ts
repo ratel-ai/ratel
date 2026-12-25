@@ -265,7 +265,7 @@ export interface FixSessionEvidence {
   suggestions: SessionSuggestion[];
 }
 
-/** The change behind hallucinations of one cause, and the conversations that prove it: they are its test too. */
+/** The change behind hallucinations of one cause for the whole agent, where it happens, and the conversations that prove it: they are its test too. */
 export interface HallucinationDetail {
   source: "hallucination";
   /** Times it happened in the window. */
@@ -273,12 +273,15 @@ export interface HallucinationDetail {
   /** The change, in one or two sentences, then step by step. */
   change: string;
   steps: string[];
+  /** Where it happens in the agent, most often first, with what to change there. */
+  places: { tool: string; change: string; occurrences: number }[];
   /** How to know that it worked. */
   test: string;
   cases: {
     turnId: string;
     /** The kind of hallucination, in words. */
     kind: string;
+    tool: string;
     /** What the person asked; null where no conversation was captured. */
     ask: string | null;
     got: string;
@@ -297,7 +300,7 @@ export type FixDetail =
   | HallucinationDetail;
 
 export interface Fix {
-  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>`, `session:<stored session issue id>` or `hallucination:<digest of its cause>`. */
+  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>`, `session:<stored session issue id>` or `hallucination:<its cause>`. */
   id: string;
   source: FixSource;
   sourceId: string;

@@ -355,6 +355,7 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
       return {
         type: "agent_change",
         steps: [detail.change, ...detail.steps],
+        places: detail.places,
         test: detail.test,
         examples: detail.cases.map((one) => ({ turnId: one.turnId, href: one.href })),
       };

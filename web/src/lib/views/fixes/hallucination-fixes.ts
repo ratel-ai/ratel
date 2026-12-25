@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { KIND_LABEL } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import { turnTracesHref, type WindowDays } from "@/lib/readings/trace-signals/view";
 import type { CauseType } from "@/lib/views/health/hallucinations/fix-causes";
@@ -46,12 +45,11 @@ export interface HallucinationFix {
   detail: HallucinationDetail;
 }
 
-function toolsOf(row: FixRow): string[] {
-  if (row.type === "missing_tool") return row.helper ? [row.helper] : [];
-  if (row.type === "other_action")
-    return row.swaps.flatMap(({ ran, closest }) => (closest ? [ran, closest] : [ran]));
-  return row.helper ? [row.helper, row.tool] : [row.tool];
-}
+/** The tools to change; for a tool that doesn't exist, the one the agent went on with. */
+const toolsOf = (row: FixRow): string[] =>
+  row.places.flatMap(({ tool, helper }) =>
+    row.type !== "missing_tool" ? [tool] : helper ? [helper] : [],
+  );
 
 export function hallucinationFixes(
   projectId: string,
@@ -64,8 +62,8 @@ export function hallucinationFixes(
     const words = fixWords(row, windowDays);
     const strength = strengthOf(row.sessions);
     return {
-      // The cause can hold a value from a conversation: the id is its digest.
-      sourceId: createHash("sha256").update(row.key).digest("hex").slice(0, 16),
+      // One fix per cause: its name is the same from one read to the next.
+      sourceId: row.type,
       kind: KIND_OF_CAUSE[row.type],
       title: words.action,
       why: `${words.title}. ${words.proof}`,
@@ -79,10 +77,16 @@ export function hallucinationFixes(
         occurrences: row.occurrences,
         change: words.fix,
         steps: words.steps,
+        places: row.places.map((place, at) => ({
+          tool: place.tool,
+          change: words.places[at]!,
+          occurrences: place.occurrences,
+        })),
         test: words.test,
         cases: row.cases.map((one) => ({
           turnId: one.turnId,
           kind: KIND_LABEL[one.kind],
+          tool: one.tool,
           ask: one.ask,
           got: one.got,
           want: one.want,
