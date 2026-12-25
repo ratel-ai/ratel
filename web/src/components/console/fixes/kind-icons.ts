@@ -20,6 +20,7 @@ import {
   PenLine,
   Plug,
   ShieldAlert,
+  ShieldCheck,
   SkipForward,
   SlidersHorizontal,
   Split,
@@ -58,6 +59,7 @@ export const FIX_KIND_ICONS: Readonly<Record<FixKind, LucideIcon>> = {
   limit: Gauge,
   direct: SkipForward,
   model: Coins,
+  check: ShieldCheck,
   agent_fix: Bot,
 };
 

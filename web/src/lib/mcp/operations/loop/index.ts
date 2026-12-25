@@ -166,7 +166,7 @@ export const defaultLoopDeps: LoopOperationDeps = {
   loadProjectFixes,
   loadProjectFixesWithIntents: async (projectId) => {
     const organization = await getOrganizationByProjectId(projectId);
-    return organization ? loadFixes({ projectId, organization }) : null;
+    return organization ? loadFixes({ projectId, organization, hallucinations: true }) : null;
   },
   listEvalBadges: (projectId) => listEvalBadges(projectId),
   runSimulation,
@@ -350,6 +350,13 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
           name: crafted.name,
           json: tracker.text(crafted.json, 2_000),
         })),
+      };
+    case "hallucination":
+      return {
+        type: "agent_change",
+        steps: [detail.change, ...detail.steps],
+        test: detail.test,
+        examples: detail.cases.map((one) => ({ turnId: one.turnId, href: one.href })),
       };
     case "issue":
     case "intent":

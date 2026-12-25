@@ -172,5 +172,5 @@ export async function loadInsight(
 export async function loadProjectFixes(projectId: string): Promise<FixesModel | null> {
   const organization = await getOrganizationByProjectId(projectId);
   if (!organization) return null;
-  return loadFixes({ projectId, organization, topics: false });
+  return loadFixes({ projectId, organization, topics: false, hallucinations: true });
 }

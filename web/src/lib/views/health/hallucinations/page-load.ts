@@ -1,6 +1,5 @@
 import { getDb } from "@/lib/platform/db/client";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
-import { loadFixEvidence, MAX_FIX_FINDINGS } from "@/lib/views/health/hallucinations/fix-evidence";
 import {
   buildHallucinationsPage,
   type HallucinationsPageModel,
@@ -40,19 +39,11 @@ export async function loadHallucinationsPage(
     loadLastRead(options.projectId, db),
     loadCoverage(options.projectId, window, db),
   ]);
-  // The page stands without its fixes: a store that does not answer leaves only them out.
-  const evidence = await loadFixEvidence(
-    options.projectId,
-    found.findings.slice(0, MAX_FIX_FINDINGS),
-    db,
-  ).catch(() => null);
   const none = found.findings.length === 0 && turns > 0;
-  // Tools the rules have nothing to read for are checked by name instead; a tool that ran for
-  // another action needs the names too, to say which one was meant.
+  // Tools the rules have nothing to read for are checked by name instead.
   const byName = none && uncheckedReason("tool", coverage) !== null;
-  const swapped = found.findings.some(({ kind }) => kind === "tool_action_changed");
   const [names, replyShare] = await Promise.all([
-    byName || swapped ? loadToolNames(options.projectId, window, db) : [],
+    byName ? loadToolNames(options.projectId, window, db) : [],
     none ? loadReplyShare(options.projectId, window, db).catch(() => null) : null,
   ]);
   return buildHallucinationsPage(
@@ -65,10 +56,8 @@ export async function loadHallucinationsPage(
       partialAt: lastRead.partialAt,
       capped: found.capped,
       coverage,
-      evidence,
       aliases: lastRead.aliases,
       toolNames: byName ? toolNameCheck(names) : null,
-      tools: names.filter((tool) => tool.worked > 0),
       replyShare,
     },
     options.query,

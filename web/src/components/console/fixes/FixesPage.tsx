@@ -36,6 +36,7 @@ const SOURCE_WORDS: Record<FixSource, string> = {
   issue: "issues from Agent health",
   intent: "skills for your intents",
   session: "session issues",
+  hallucination: "changes that stop hallucinations",
 };
 
 export function FixesPage({

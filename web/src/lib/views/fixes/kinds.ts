@@ -35,6 +35,8 @@ export const FIX_KINDS = [
   "limit",
   "direct",
   "model",
+  // A check in the agent's own code, before a call runs or a reply is sent.
+  "check",
   // The fix a Project Agent investigation wrote, once its cause passed its check (`sessionIssueModel`).
   "agent_fix",
 ] as const;
@@ -65,6 +67,7 @@ export const FIX_KIND_LABELS: Record<FixKind, string> = {
   limit: "Change a limit",
   direct: "Call a tool without the model",
   model: "Use a cheaper model",
+  check: "Add a check",
   agent_fix: "Make the agent's fix",
 };
 

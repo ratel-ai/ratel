@@ -5,13 +5,12 @@ import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-rea
 import { Section } from "@ratel/design-system/section";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
-import { ChartBarBig, CircleCheck, CircleDashed, TriangleAlert, Wrench } from "lucide-react";
+import { ChartBarBig, CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import {
   formatHallucinationRate,
   HALLUCINATIONS_DESCRIPTION,
 } from "@/components/console/hallucinations/copy";
-import { FixList } from "@/components/console/hallucinations/FixList";
 import { GroupDonut } from "@/components/console/hallucinations/GroupDonut";
 import { KindPanel } from "@/components/console/hallucinations/KindPanel";
 import { KindTable } from "@/components/console/hallucinations/KindTable";
@@ -24,6 +23,7 @@ import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { KIND_LABEL } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import { agentHealthHref, windowPhrase } from "@/lib/readings/trace-signals/view";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
+import { fixesRoot } from "@/lib/views/fixes/href";
 import { cleanResult } from "@/lib/views/health/hallucinations/clean";
 import {
   type HallucinationsLinks,
@@ -38,8 +38,8 @@ import type { ToolNameCheck } from "@/lib/views/health/hallucinations/tool-names
  * by rules. Top to bottom: three numbers (the share of turns with one, the
  * occurrences, the turns), the groups as a ring with their share of every
  * occurrence (a slice narrows the table and opens the group's kinds, a kind
- * narrows it further), what to change for each, and the kinds under each group, each opening in the
- * Panel with its tools and the calls in Traces.
+ * narrows it further), and the kinds under each group, each opening in the
+ * Panel with its tools and the calls in Traces. What to change is on Need you.
  */
 export function HallucinationsView({
   model,
@@ -138,19 +138,16 @@ function Body({
             <GroupDonut links={links} total={totals.occurrences} />
           </Section>
           <Section
-            title={<NounTitle icon={Wrench}>How to fix them</NounTitle>}
-            description="Each fix comes from a cause your traces show in more than one conversation, or once when the wrong tool changed data. The same conversations are its test."
-          >
-            <div className={DIM_FOR_REGION}>
-              <FixList fixes={links.fixes} open={links.open} read={model.fixesRead} now={now} />
-              {model.fixesOf === null ? null : (
-                <p className="pt-3 text-xs text-fg-subtle">{`Read from the newest ${formatCount(model.fixesOf)} hallucinations.`}</p>
-              )}
-            </div>
-          </Section>
-          <Section
             title={<NounTitle icon={TriangleAlert}>Hallucinations by group</NounTitle>}
             description="Each group, then its kinds. Several failed tries in a row count once. Click a group to open it, a kind to see its tools and where it happened."
+            actions={
+              <Link
+                href={fixesRoot(model.projectId)}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                See the fixes
+              </Link>
+            }
           >
             {/* A new filter is a new table, so a group listed alone starts open. */}
             <div className={DIM_FOR_REGION}>
@@ -162,14 +159,7 @@ function Body({
             </div>
             <Footnotes model={model} now={now} />
           </Section>
-          <KindPanel
-            groups={links.listed}
-            fixes={links.fixes}
-            open={links.open}
-            read={model.fixesRead}
-            now={now}
-            turn={turn}
-          />
+          <KindPanel groups={links.listed} now={now} turn={turn} />
         </div>
       )}
     </>

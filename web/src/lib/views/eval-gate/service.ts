@@ -161,7 +161,7 @@ function withDeps(partial: Partial<EvalGateDeps> = {}): EvalGateDeps {
 export async function loadFixContext(projectId: string, fixId: string): Promise<FixContext | null> {
   const organization = await getOrganizationByProjectId(projectId);
   if (!organization) return null;
-  const model = await loadFixes({ projectId, organization });
+  const model = await loadFixes({ projectId, organization, hallucinations: true });
   const fix = findFix([...model.open, ...model.applied], fixId);
   return fix ? { projectId, fix } : null;
 }

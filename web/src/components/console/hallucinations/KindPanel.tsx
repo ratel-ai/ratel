@@ -6,22 +6,16 @@ import { Panel, usePeek } from "@ratel/design-system/panel";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { GROUP_COLOR } from "@/components/console/hallucinations/copy";
-import { FixList } from "@/components/console/hallucinations/FixList";
 import { percent, plural } from "@/components/console/sentiment/copy";
 import { type PanelTurn, useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
-import type {
-  FixView,
-  GroupView,
-  KindView,
-  OpenView,
-} from "@/lib/views/health/hallucinations/page-links";
+import type { GroupView, KindView } from "@/lib/views/health/hallucinations/page-links";
 import { KIND_PEEK } from "@/lib/views/health/hallucinations/paths";
 
 /**
  * One kind of hallucination, opened from its row: what it is, how often it
- * happened, what to change for each tool, the tools it happened on (for a reroute, the name the agent
+ * happened, the tools it happened on (for a reroute, the name the agent
  * asked for and the tool that ran, with how many still worked), and where it
  * happened: its newest occurrences, each a date and its turn. `j` and `k`
  * step through the kinds listed. "Open in Traces" shows the turn in this
@@ -29,19 +23,10 @@ import { KIND_PEEK } from "@/lib/views/health/hallucinations/paths";
  */
 export function KindPanel({
   groups,
-  fixes,
-  open,
-  read,
   now,
   turn,
 }: {
   groups: readonly GroupView[];
-  /** What to change, for every kind listed. */
-  fixes: readonly FixView[];
-  /** The ones with no fix yet. */
-  open: readonly OpenView[];
-  /** Whether the traces the fixes rest on could be read. */
-  read: boolean;
   now: string;
   turn: PanelTurn | null;
 }) {
@@ -70,14 +55,7 @@ export function KindPanel({
       {panel.inTurn ? (
         panel.body
       ) : kind ? (
-        <Body
-          kind={kind}
-          fixes={fixes.filter((fix) => fix.kinds.includes(kind.kind))}
-          open={open.filter((row) => row.kind === kind.kind)}
-          read={read}
-          now={now}
-          onOpenTurn={panel.onOpen}
-        />
+        <Body kind={kind} now={now} onOpenTurn={panel.onOpen} />
       ) : null}
     </Panel>
   );
@@ -85,16 +63,10 @@ export function KindPanel({
 
 function Body({
   kind,
-  fixes,
-  open,
-  read,
   now,
   onOpenTurn,
 }: {
   kind: KindView;
-  fixes: readonly FixView[];
-  open: readonly OpenView[];
-  read: boolean;
   now: string;
   onOpenTurn: ReturnType<typeof useTurnPanel>["onOpen"];
 }) {
@@ -115,11 +87,6 @@ function Body({
             <span className="text-fg-subtle tabular-nums">{`${percent(kind.share)} of all hallucinations · ${plural(kind.turns, "turn")}`}</span>
           </dd>
         </dl>
-      </section>
-
-      <section className="flex flex-col gap-3" aria-label="How to fix it">
-        <h3 className="text-sm font-semibold text-fg">How to fix it</h3>
-        <FixList fixes={fixes} open={open} read={read} now={now} />
       </section>
 
       <section className="flex flex-col gap-3" aria-label={reroute ? "Asked for and ran" : "Tools"}>

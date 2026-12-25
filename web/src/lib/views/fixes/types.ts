@@ -21,9 +21,11 @@ import type { SuggestionRow } from "@/lib/views/quality/suggestions";
  * Which engine the fix came from. Never shown; it decides the actions that
  * exist. `intent`: an intent's own numbers (a skill for an intent no skill
  * covers, `skill-gaps.ts`). `session`: a stored session issue that names a
- * change (`session-issues.ts`, behind `sessionIssues`).
+ * change (`session-issues.ts`, behind `sessionIssues`). `hallucination`: a cause
+ * the traces prove behind hallucinations (`hallucination-fixes.ts`, behind
+ * `hallucinationDetection`).
  */
-export type FixSource = "rewrite" | "craft" | "issue" | "intent" | "session";
+export type FixSource = "rewrite" | "craft" | "issue" | "intent" | "session" | "hallucination";
 
 /** `applied` exists only for rewrites, the one change Cloud makes itself. */
 export type FixStatus = "open" | "applied";
@@ -263,15 +265,39 @@ export interface FixSessionEvidence {
   suggestions: SessionSuggestion[];
 }
 
+/** The change behind hallucinations of one cause, and the conversations that prove it: they are its test too. */
+export interface HallucinationDetail {
+  source: "hallucination";
+  /** Times it happened in the window. */
+  occurrences: number;
+  /** The change, in one or two sentences, then step by step. */
+  change: string;
+  steps: string[];
+  /** How to know that it worked. */
+  test: string;
+  cases: {
+    turnId: string;
+    /** The kind of hallucination, in words. */
+    kind: string;
+    /** What the person asked; null where no conversation was captured. */
+    ask: string | null;
+    got: string;
+    want: string;
+    /** The turn in Traces, on its call. */
+    href: string;
+  }[];
+}
+
 export type FixDetail =
   | RewriteDetail
   | CraftDetail
   | IssueDetail
   | IntentDetail
-  | SessionIssueDetail;
+  | SessionIssueDetail
+  | HallucinationDetail;
 
 export interface Fix {
-  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>` or `session:<stored session issue id>`. */
+  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>`, `session:<stored session issue id>` or `hallucination:<digest of its cause>`. */
   id: string;
   source: FixSource;
   sourceId: string;

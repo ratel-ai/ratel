@@ -2,6 +2,7 @@ import "@/lib/views/fixes/craft-drafts";
 import "@/lib/views/quality/fix-rewrites";
 import { and, eq } from "drizzle-orm";
 import { skills as skillsTable } from "@/lib/catalog/schema";
+import { getDb } from "@/lib/platform/db/client";
 import {
   type BoundReadDb,
   supplementaryReadTimeoutMs,
@@ -15,6 +16,7 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadTopicPatterns } from "@/lib/readings/topics/queries";
 import { TOPIC_WINDOW_DAYS } from "@/lib/readings/topics/types";
 import { figureCaption, signalTitle } from "@/lib/readings/trace-signals/claims";
+import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import type { TraceSignalRow, TraceSignalRunRow } from "@/lib/readings/trace-signals/schema";
 import {
   loadCatalogNames,
@@ -33,6 +35,8 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
+import { loadHallucinationFixes } from "@/lib/views/health/hallucinations/fix-load";
+import { parseHallucinationsWindow } from "@/lib/views/health/hallucinations/paths";
 import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { type AgentFixRow, readAgentFixes } from "@/lib/views/health/issue-judge/store";
 import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
@@ -84,6 +88,8 @@ export interface LoadFixesDeps {
   provenFixesEnabled?: (organization: Organization) => Promise<boolean>;
   /** `sessionIssueModel` for the project's organization: the Project Agent's checked fixes. Off, none is read. */
   agentFixesEnabled?: (organization: Organization) => Promise<boolean>;
+  /** `hallucinationDetection` for the project's organization. Off, no fix of a hallucination is read. */
+  hallucinationsEnabled?: (organization: Organization) => Promise<boolean>;
 }
 
 const defaultDeps: LoadFixesDeps = {};
@@ -130,6 +136,12 @@ export async function loadFixes(input: {
   now?: Date;
   /** False skips the topic read, for callers that only need fixes and their issues (the Overview). */
   topics?: boolean;
+  /**
+   * True reads the hallucinations' fixes too (`hallucinationDetection`): for what lists fixes or
+   * opens one. Off by default: they resolve no stored issue, and reading them opens the
+   * conversations behind them.
+   */
+  hallucinations?: boolean;
   deps?: Partial<LoadFixesDeps>;
 }): Promise<FixesModel> {
   const { projectId, organization } = input;
@@ -253,12 +265,37 @@ export async function loadFixes(input: {
       )
     : null;
 
+  // Not in a bound transaction: the errors behind them come from ClickHouse, and no connection waits for it.
+  const hallucinationWindow = parseHallucinationsWindow(
+    undefined,
+    getAgentHealthLimits(organization).agentHealthWindowDays,
+  );
+  const hallucinationRows =
+    input.hallucinations === true &&
+    (await (deps.hallucinationsEnabled ?? hallucinationDetectionEnabled)(organization).catch(
+      () => false,
+    ))
+      ? await loadOrFallback({
+          operation: "fixes_hallucinations",
+          distinctId,
+          fallback: null,
+          load: () =>
+            loadHallucinationFixes({
+              projectId,
+              windowDays: hallucinationWindow,
+              now,
+              db: (deps.db ?? getDb()) as ReturnType<typeof getDb>,
+            }),
+        })
+      : [];
+
   const failed: FixSource[] = [];
   if (loadDrafts && drafts === null) failed.push("craft");
   if (issueRows === null) failed.push("issue");
   if (rewritesOn && rewrites === null) failed.push("rewrite");
   if (gaps === null) failed.push("intent");
   if (sessionIssues === null) failed.push("session");
+  if (hallucinationRows === null) failed.push("hallucination");
 
   const shown = getAgentHealthLimits(organization).agentHealthSignalsShown;
   const spanDays =
@@ -345,6 +382,7 @@ export async function loadFixes(input: {
     failed,
     sessionIssues,
     ...(agentFixes ? { agentFixes } : {}),
+    hallucinations: { rows: hallucinationRows ?? [], windowDays: hallucinationWindow },
     sessionApplied:
       sessionApplied?.map((applied) => ({
         issue: applied.issue,

@@ -784,7 +784,9 @@ export function FixesList({
             gate={
               evalBadges ? (
                 <>
-                  {taskSimulations && showing.subject.tasks.length > 0 ? (
+                  {taskSimulations &&
+                  showing.source !== "hallucination" &&
+                  showing.subject.tasks.length > 0 ? (
                     <div className="flex flex-col gap-2 py-3">
                       <p className="text-sm font-semibold text-fg">Task simulations</p>
                       {showing.subject.tasks.map((task) => (

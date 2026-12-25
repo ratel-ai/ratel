@@ -112,7 +112,7 @@ const defaultDeps: MarkFixShippedDeps = {
   findScope: findProjectScope,
   loadProjectFixes: async (projectId) => {
     const organization = await getOrganizationByProjectId(projectId);
-    return organization ? loadFixes({ projectId, organization }) : null;
+    return organization ? loadFixes({ projectId, organization, hallucinations: true }) : null;
   },
   revalidate: revalidatePath,
   ...defaultRecordFixShipmentDeps,

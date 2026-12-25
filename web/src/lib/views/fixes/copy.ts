@@ -147,6 +147,8 @@ export function fixTitle(kind: FixKind, ctx: TitleContext): string {
       return `Call ${a} without the model call before it`;
     case "model":
       return "Run a task on a cheaper model";
+    case "check":
+      return ctx.tools.length > 0 ? `Add a check around ${a}` : "Add a check";
     case "agent_fix":
       return "Make the change Ratel's agent found";
   }
@@ -210,6 +212,8 @@ export function fixShortTitle(kind: FixKind, ctx: Omit<TitleContext, "sentence">
       return "Call it without the model";
     case "model":
       return "Use a cheaper model";
+    case "check":
+      return "Add a check";
     case "agent_fix":
       return "Make the change the agent found";
   }

@@ -48,7 +48,7 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
   const { project, organization, user } = await requireProjectScope(projectId);
   const now = new Date();
   const [model, evalBadges, shipped, progress, archived, releases] = await Promise.all([
-    loadFixes({ projectId: project.id, organization, now }),
+    loadFixes({ projectId: project.id, organization, now, hallucinations: true }),
     loadEvalBadges(project.id, user.externalId),
     loadShipped(project.id, user.externalId),
     loadPageProgress(project.id, "fixes"),

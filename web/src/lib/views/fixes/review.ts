@@ -106,6 +106,13 @@ export function problemFigure(
       caption: missed === 1 ? "Search missed it" : "Searches missed it",
     };
   }
+  if (fix.detail.source === "hallucination") {
+    const { occurrences } = fix.detail;
+    return {
+      display: occurrences.toLocaleString("en-US"),
+      caption: occurrences === 1 ? "Hallucination" : "Hallucinations",
+    };
+  }
   const seen = /^Seen ([\d,]+) times?/.exec(evidence);
   if (seen?.[1]) {
     return {

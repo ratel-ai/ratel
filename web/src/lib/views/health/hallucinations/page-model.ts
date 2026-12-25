@@ -8,8 +8,6 @@ import {
 } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import type { StoredAlias } from "@/lib/readings/trace-signals/hallucinations/run";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
-import type { FindingEvidence } from "@/lib/views/health/hallucinations/fix-causes";
-import { buildFixes, type FixRow, type OpenRow } from "@/lib/views/health/hallucinations/fixes";
 import type { HallucinationsQuery } from "@/lib/views/health/hallucinations/paths";
 import type { ToolNameCheck } from "@/lib/views/health/hallucinations/tool-names";
 
@@ -163,8 +161,6 @@ export interface ReplyShare {
 }
 
 export interface HallucinationsPageInput {
-  /** The tools that worked in the window; read for the fixes that name a tool. */
-  tools?: ReadonlyArray<{ name: string; calls: number }>;
   /** Read only when nothing was found; null when it was not. */
   replyShare?: ReplyShare | null;
   projectId: string;
@@ -179,8 +175,6 @@ export interface HallucinationsPageInput {
   capped: boolean;
   /** What the window held to read. Absent: everything (every group checked). */
   coverage?: PageCoverage;
-  /** What each finding's trace holds, by finding id (`fix-evidence.ts`); null when it could not be read. */
-  evidence?: ReadonlyMap<string, FindingEvidence> | null;
   /** Names the last reading took for aliases, not findings. */
   aliases?: readonly StoredAlias[];
   /** The tool check by name, loaded only where the rules have nothing to read for tools. */
@@ -196,14 +190,6 @@ export interface HallucinationsPageModel {
   totals: { turns: number; turnsAffected: number; rate: number | null; occurrences: number };
   /** Every group, in their fixed order; one with no occurrence has no kinds. */
   groups: GroupRow[];
-  /** What to change, one per cause the traces prove (`fixes.ts`). */
-  fixes: FixRow[];
-  /** The findings with no fix yet, and why. */
-  open: OpenRow[];
-  /** Whether the traces the fixes rest on could be read. */
-  fixesRead: boolean;
-  /** The findings the fixes were read from, when it is only the newest; else null. */
-  fixesOf: number | null;
   /** Kinds of a checked group that could not be checked, with why (`uncheckedKinds`). */
   uncheckedKinds: Array<{ kind: HallucinationKind; reason: string }>;
   lastReadAt: string | null;
@@ -330,15 +316,6 @@ export function buildHallucinationsPage(
       occurrences: total,
     },
     groups,
-    ...(input.evidence
-      ? buildFixes(
-          findings.filter((finding) => input.evidence?.has(finding.id)),
-          input.evidence,
-          input.tools,
-        )
-      : { fixes: [], open: [] }),
-    fixesRead: input.evidence != null,
-    fixesOf: input.evidence && input.evidence.size < total ? input.evidence.size : null,
     uncheckedKinds: uncheckedKinds(input.coverage ?? EVERYTHING, findings),
     lastReadAt: input.lastReadAt?.toISOString() ?? null,
     partialAt: input.partialAt?.toISOString() ?? null,
@@ -371,10 +348,6 @@ export function unavailableHallucinationsPage(
       kinds: [],
       unchecked: null,
     })),
-    fixes: [],
-    open: [],
-    fixesRead: false,
-    fixesOf: null,
     uncheckedKinds: [],
     lastReadAt: null,
     partialAt: null,
