@@ -158,20 +158,20 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
       cacheWrite: 0.25,
     },
   },
-  // Promotional price until 2026-11-30 (then $5/$30). `gpt-5.6` routes to Sol.
+  // Checked 2026-12-24: the promotional price ended on 2026-11-30. `gpt-5.6` routes to Sol.
   "gpt-5.6-sol": {
-    input: 4,
-    output: 20,
-    cachedInput: 0.4,
-    cacheWrite: 5,
-    longContext: { threshold: 272_000, input: 8, output: 30, cachedInput: 0.8, cacheWrite: 10 },
+    input: 5,
+    output: 30,
+    cachedInput: 0.5,
+    cacheWrite: 6.25,
+    longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1, cacheWrite: 12.5 },
   },
   "gpt-5.6": {
-    input: 4,
-    output: 20,
-    cachedInput: 0.4,
-    cacheWrite: 5,
-    longContext: { threshold: 272_000, input: 8, output: 30, cachedInput: 0.8, cacheWrite: 10 },
+    input: 5,
+    output: 30,
+    cachedInput: 0.5,
+    cacheWrite: 6.25,
+    longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1, cacheWrite: 12.5 },
   },
   "gpt-5.6-terra": {
     input: 2,
@@ -199,8 +199,13 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
     cachedInput: 0.5,
     longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1 },
   },
-  // No cached-input discount.
-  "gpt-5.5-pro": { input: 30, output: 180, cachedInput: 30 },
+  // No cached-input discount (checked 2026-12-24).
+  "gpt-5.5-pro": {
+    input: 30,
+    output: 180,
+    cachedInput: 30,
+    longContext: { threshold: 272_000, input: 60, output: 270, cachedInput: 60 },
+  },
   "gpt-5.4": {
     input: 2.5,
     output: 15,
@@ -237,10 +242,10 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
 
   // Google Gemini: https://ai.google.dev/gemini-api/docs/pricing (checked
   // 2026-11-09). Paid tier, standard, text input. cachedInput is the context
-  // caching rate (storage per hour is not a token price). Gemini 4 Argon and
-  // the 3.6 and 3.8 Flash models are at introductory prices that double on the
-  // date noted: update them then.
-  "gemini-4-argon": { input: 2, output: 10, cachedInput: 0.1 }, // 4/20/0.2 from 2026-12-01
+  // caching rate (storage per hour is not a token price). The 3.6 and 3.8 Flash
+  // models are at introductory prices that double on the date noted: update
+  // them then.
+  "gemini-4-argon": { input: 4, output: 20, cachedInput: 0.2 }, // checked 2026-12-24
   "gemini-3.8-flash": { input: 0.75, output: 3.75, cachedInput: 0.075 }, // 1.5/7.5/0.15 from 2027-01-01
   "gemini-3.6-flash": { input: 0.75, output: 3.75, cachedInput: 0.075 }, // 1.5/7.5/0.15 from 2027-01-01
   "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cachedInput: 0.03 },
