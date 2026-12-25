@@ -5,7 +5,8 @@
  * server in a comment or in a string is never one.
  *
  * It runs in the worker on code that nobody checked, so every step is linear in the file: one pass
- * reads the characters, one the brackets, and no rule may look further than {@link REACH}.
+ * reads the characters, one the ends of the regular expressions (at the first slash that can open
+ * one), one the brackets, and no rule may look further than {@link REACH}.
  * The agents have a reader of their own (`key-anchors.ts`): a change here changes no agent.
  */
 
@@ -13,6 +14,8 @@
 export const REACH = 2_000;
 /** A longer word is generated code: it is cut, so that no rule reads it again and again. */
 const MAX_WORD = 200;
+/** A longer regular expression is none: real ones are short. */
+const MAX_REGEX = 500;
 
 /** A `{…}`, `(…)` or `[…]` group with its named parts at its own depth. */
 export type Group = {
@@ -35,6 +38,9 @@ export type Code = {
   /** The whole string that starts at an offset; null for no string, or one with `${…}` in it. */
   stringAt(at: number): string | null;
 };
+
+/** Where the regular expression that starts at an offset ends; -1 for no end on its line or in reach. */
+type RegexEnd = (from: number) => number;
 
 type Lexed = { skeleton: string; strings: Map<number, string> };
 
@@ -150,6 +156,7 @@ function lexPython(text: string): Lexed {
 
 function lexTypeScript(text: string): Lexed {
   const out = skeletonBuilder();
+  const regexEnd = regexEndsOf(text);
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if (char === '"' || char === "'") {
@@ -157,7 +164,7 @@ function lexTypeScript(text: string): Lexed {
       out.string(char, text.slice(i + 1, end));
       i = text[end] === char ? end : end - 1;
     } else if (char === "`") {
-      const end = templateEnd(text, i + 1);
+      const end = templateEnd(text, i + 1, regexEnd);
       out.string(char, text.slice(i + 1, end));
       i = end;
     } else if (char === "/" && text[i + 1] === "/") {
@@ -167,7 +174,7 @@ function lexTypeScript(text: string): Lexed {
       i = end < 0 ? text.length : end + 1;
       out.code(" ");
     } else if (char === "/" && opensRegex(out.last(), out.lastWord())) {
-      const end = regexEnd(text, i + 1);
+      const end = regexEnd(i + 1);
       // No end on the line: a division, or the slash of a JSX tag.
       if (end < 0) out.code(char);
       else {
@@ -194,7 +201,7 @@ function stringEnd(text: string, from: number, quote: string): number {
  * In the code of a template, the last character of the comment or regular expression that a slash
  * opens; the slash itself when it divides.
  */
-function slashEnd(text: string, at: number): number {
+function slashEnd(text: string, at: number, regexEnd: RegexEnd): number {
   if (text[at + 1] === "/") return lineEnd(text, at) - 1;
   if (text[at + 1] === "*") {
     const end = text.indexOf("*/", at + 2);
@@ -203,12 +210,12 @@ function slashEnd(text: string, at: number): number {
   const before = text.slice(Math.max(0, at - 50), at).trimEnd();
   const last = /(\+\+|--)$/.exec(before)?.[1] ?? before.slice(-1);
   if (!opensRegex(last, /[\w$]*$/.exec(before)?.[0] ?? "")) return at;
-  const end = regexEnd(text, at + 1);
+  const end = regexEnd(at + 1);
   return end < 0 ? at : end;
 }
 
 /** Where a template ends: `${…}` can hold strings, regular expressions and more templates. */
-function templateEnd(text: string, from: number): number {
+function templateEnd(text: string, from: number, regexEnd: RegexEnd): number {
   /** What is open, innermost last: a template, or the braces of a `${…}`. */
   const open: ("`" | "{")[] = ["`"];
   for (let i = from; i < text.length; i++) {
@@ -222,7 +229,7 @@ function templateEnd(text: string, from: number): number {
         open.push("{");
         i++;
       }
-    } else if (char === "/") i = slashEnd(text, i);
+    } else if (char === "/") i = slashEnd(text, i, regexEnd);
     else if (char === "`") open.push("`");
     else if (char === "{") open.push("{");
     else if (char === "}") open.pop();
@@ -242,20 +249,32 @@ function opensRegex(last: string, word: string): boolean {
   return last === "" || "(,=:[!&|?{;+-*%~^>".includes(last) || BEFORE_REGEX.has(word);
 }
 
-/** Where a regular expression ends, or -1 when its line has no end for it. */
-function regexEnd(text: string, from: number): number {
-  let inClass = false;
-  // Real ones are short; the limit keeps a line of slashes linear.
-  const limit = Math.min(text.length, from + 500);
-  for (let i = from; i < limit; i++) {
+/**
+ * Finds the ends of the regular expressions of a text. The first call reads the text once, from its
+ * end, and keeps the end for each offset: a line of slashes with no end is not read for each slash.
+ */
+function regexEndsOf(text: string): RegexEnd {
+  let ends: Int32Array | undefined;
+  return (from) => {
+    ends ??= readRegexEnds(text);
+    const end = ends[2 * from];
+    return end < from + MAX_REGEX ? end : -1;
+  };
+}
+
+/** The end for each offset, or -1: at `2 * offset` outside a `[…]` class, and one later inside it. */
+function readRegexEnds(text: string): Int32Array {
+  // Two more offsets: a backslash skips the character after it, also at the end of the text.
+  const ends = new Int32Array(2 * (text.length + 2)).fill(-1);
+  for (let i = text.length - 1; i >= 0; i--) {
     const char = text[i];
-    if (char === "\n") return -1;
-    if (char === "\\") i++;
-    else if (char === "[") inClass = true;
-    else if (char === "]") inClass = false;
-    else if (char === "/" && !inClass) return i;
+    if (char === "\n") continue;
+    const next = 2 * (char === "\\" ? i + 2 : i + 1);
+    const inClass = ends[char === "]" ? next : next + 1];
+    ends[2 * i] = char === "/" ? i : char === "[" ? inClass : ends[next];
+    ends[2 * i + 1] = inClass;
   }
-  return -1;
+  return ends;
 }
 
 function lineEnd(text: string, from: number): number {
