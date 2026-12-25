@@ -390,6 +390,49 @@ test("a run reserves a call at the price of a cache write, the dearest input", a
   assert.ok((reserved[0] ?? 0) > 100_000 * 2.5e-6 + 4096 * 10e-6, `reserved ${reserved[0]}`);
 });
 
+test("a steer-or-queue decision reserves the whole output cap that it asks for", async () => {
+  const caps: number[] = [];
+  const reserved: number[] = [];
+  const memory = {
+    store: undefined as unknown as ReturnType<typeof createMemoryThreadStore>["store"],
+    threadId: "",
+  };
+  const { model } = scriptedModel([
+    invoke("list_traces", {}, async () => {
+      await post(memory.store, "only the checkout agent", memory.threadId);
+    }),
+    answer("Done."),
+    answer("Done."),
+  ]);
+  const { store, deps } = setup(
+    {
+      ...model,
+      async decide({ maxOutputTokens }) {
+        caps.push(maxOutputTokens);
+        return { decision: "queue", usage: USAGE };
+      },
+    },
+    {
+      budgetUsd: 1_000_000,
+      price: (called, usage) => (called === "claude-haiku-5-5" ? usage.outputTokens : 0),
+      beforeModelCall: async ({ reserveUsd }) => {
+        reserved.push(reserveUsd);
+        return { allowed: true };
+      },
+    },
+  );
+  memory.store = store;
+  const posted = await post(store, "which traces failed today?");
+  memory.threadId = posted.threadId;
+  assert.ok(posted.runJobId);
+  await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+  assert.equal(caps.length, 1);
+  assert.deepEqual(
+    reserved.filter((usd) => usd > 0),
+    caps,
+  );
+});
+
 test("a refusal before a model call stops the run with the gate's message", async () => {
   const { model } = scriptedModel([answer("never")]);
   const { store, deps, usage } = setup(model, {
