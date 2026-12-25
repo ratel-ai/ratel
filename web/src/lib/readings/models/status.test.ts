@@ -158,7 +158,7 @@ test("a decision feature's failure is a decision failure, and outcomes that are 
   try {
     recordModelCall({
       provider: "levanto",
-      model: "levanto-sage-2",
+      model: "levanto-sage-2.1",
       feature: "match_quality_judge",
       payer: "ratel",
       outcome: "error",
