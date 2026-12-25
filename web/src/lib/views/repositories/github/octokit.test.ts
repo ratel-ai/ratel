@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { inspect } from "node:util";
 import sodium from "libsodium-wrappers";
 import { createOctokitGitHubApp, TOKEN_REFRESH_MARGIN_MS } from "./octokit";
-import { GitHubAppError, MAX_TAGS } from "./port";
+import { type GitHubApp, GitHubAppError, MAX_TAGS } from "./port";
 
 const SHA = "a".repeat(40);
 const REPOSITORY = { installationId: 77, fullName: "acme/support-agent" };
@@ -22,6 +22,7 @@ type Route = (url: URL, init: RequestInit) => Response | undefined;
 /** A stub GitHub: each request goes to the first route that answers it. */
 function stubGitHub(routes: Route[], now = () => new Date()) {
   const calls: Array<{ method: string; path: string; authorization: string | null }> = [];
+  const waits: number[] = [];
   const fetchStub = async (input: string | URL | Request, init: RequestInit = {}) => {
     const raw = new URL(typeof input === "string" ? input : input.toString());
     // Octokit escapes the slashes of a `{path}` parameter.
@@ -43,8 +44,11 @@ function stubGitHub(routes: Route[], now = () => new Date()) {
     privateKey: PRIVATE_KEY,
     fetch: fetchStub as typeof fetch,
     now,
+    sleep: async (ms) => {
+      waits.push(ms);
+    },
   });
-  return { app, calls };
+  return { app, calls, waits };
 }
 
 const mintToken: Route = (url, init) =>
@@ -105,6 +109,100 @@ test("reads a raw file, as text or as bytes, and null for a missing path", async
   assert.equal(await app.readFile(REPOSITORY, SHA, "agent/main.py"), "print('hi')\n");
   assert.equal(await app.readFile(REPOSITORY, SHA, "data.bin"), "bytes");
   assert.equal(await app.readFile(REPOSITORY, SHA, "missing.txt"), null);
+});
+
+/** A GitHub that answers the installation's token, and every other request with `answers` in turn. */
+function stubAnswers(...answers: Array<() => Response>) {
+  let next = 0;
+  const stub = stubGitHub([mintToken, () => answers[Math.min(next++, answers.length - 1)]?.()]);
+  const sent = () => stub.calls.filter((call) => !call.path.endsWith("/access_tokens")).length;
+  return { ...stub, sent };
+}
+
+const fails = (status: number) => () => json(status, { message: `Failed for ${TOKEN}` });
+const text = () => new Response("hi", { headers: { "content-type": "text/plain" } });
+/** What Node's `fetch` throws when the connection breaks. */
+const connectionBreaks = () => {
+  throw new TypeError("fetch failed", { cause: new Error("read ECONNRESET") });
+};
+
+test("a read passes after a short GitHub fault or a broken connection", async () => {
+  for (const fault of [fails(500), fails(503), connectionBreaks]) {
+    const { app, sent, waits } = stubAnswers(fault, text);
+    assert.equal(await app.readFile(REPOSITORY, SHA, "a.py"), "hi");
+    assert.equal(sent(), 2);
+    assert.deepEqual(waits, [500]);
+  }
+});
+
+test("each read stops after 3 requests, with the operation and the last status", async () => {
+  const reads: Array<[string, (app: GitHubApp) => Promise<unknown>]> = [
+    ["read_file", (app) => app.readFile(REPOSITORY, SHA, "a.py")],
+    ["read_tree", (app) => app.readTree(REPOSITORY, SHA)],
+    ["branch_head", (app) => app.branchHead(REPOSITORY, "main")],
+    ["commit_of", (app) => app.commitOf(REPOSITORY, SHA)],
+    ["list_tags", (app) => app.listTags(REPOSITORY)],
+    ["compare_commits", (app) => app.compareCommits(REPOSITORY, "a", "b")],
+    ["find_open_pull_request", (app) => app.findOpenPullRequest(REPOSITORY, "ratel/setup")],
+    ["download_tarball", (app) => app.downloadTarball(REPOSITORY, SHA)],
+    ["download_tarball", (app) => app.downloadTarball(REPOSITORY, SHA, { maxBytes: 10 })],
+  ];
+  for (const [operation, read] of reads) {
+    const { app, sent, waits } = stubAnswers(fails(500), fails(500), fails(502));
+    await assert.rejects(read(app), (error: unknown) => {
+      assert.ok(error instanceof GitHubAppError);
+      assert.equal(error.message, `GitHub ${operation} failed (HTTP 502)`);
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+    assert.equal(sent(), 3, operation);
+    assert.deepEqual(waits, [500, 2000], operation);
+  }
+});
+
+test("a 4xx answer, a tarball past the limit and an error that is not GitHub's are not retried", async () => {
+  for (const status of [403, 429]) {
+    const { app, sent } = stubAnswers(fails(status));
+    await assert.rejects(app.readFile(REPOSITORY, SHA, "a.py"), { status });
+    assert.equal(sent(), 1);
+  }
+  const missing = stubAnswers(fails(404));
+  assert.equal(await missing.app.readFile(REPOSITORY, SHA, "a.py"), null);
+  assert.equal(missing.sent(), 1);
+
+  const large = stubAnswers(() => new Response("more than ten bytes"));
+  await assert.rejects(large.app.downloadTarball(REPOSITORY, SHA, { maxBytes: 10 }), {
+    name: "TarballTooLargeError",
+  });
+  assert.equal(large.sent(), 1);
+
+  // A tree without its list: the adapter's own code throws, with no status.
+  const broken = stubAnswers(() => json(200, { sha: SHA }));
+  await assert.rejects(broken.app.readTree(REPOSITORY, SHA), { status: null });
+  assert.equal(broken.sent(), 1);
+});
+
+test("an operation that writes sends a failed request once", async () => {
+  const writes: Array<(app: GitHubApp) => Promise<unknown>> = [
+    (app) => app.upsertIssueComment(REPOSITORY, 12, "before-after", "v1"),
+    (app) => app.putRepositorySecret(REPOSITORY, "RATEL_API_KEY", "value"),
+    (app) =>
+      app.createPullRequest(REPOSITORY, { title: "t", body: "b", head: "ratel/x", base: "main" }),
+    (app) =>
+      app.writeBranch(REPOSITORY, {
+        branch: "ratel/setup",
+        baseSha: SHA,
+        force: false,
+        message: "x",
+        files: {},
+      }),
+  ];
+  for (const write of writes) {
+    const { app, sent, waits } = stubAnswers(fails(500));
+    await assert.rejects(write(app), { name: "GitHubAppError", status: 500 });
+    assert.equal(sent(), 1);
+    assert.deepEqual(waits, []);
+  }
 });
 
 test("lists an installation's repositories with the type of their owner", async () => {

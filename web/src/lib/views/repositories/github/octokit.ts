@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/rest";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
@@ -30,10 +31,15 @@ export type OctokitGitHubAppOptions = {
   /** For tests: the fetch every request goes through. */
   fetch?: typeof fetch;
   now?: () => Date;
+  /** For tests: the wait before a read is sent again. */
+  sleep?: (ms: number) => Promise<unknown>;
 };
 
 /** A cached token is used until this long before it expires. */
 export const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
+
+/** The wait before each new attempt of a read that GitHub failed: one entry per extra attempt. */
+const READ_RETRY_WAITS_MS = [500, 2_000];
 
 /** Octokit's own logging is off: its debug lines can carry request details. */
 const SILENT = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
@@ -48,11 +54,13 @@ const NO_CACHE = {
  * The {@link GitHubApp} that talks to GitHub as the Ratel GitHub App. It signs a JWT with the
  * private key, trades it for an installation token, and keeps each token in memory until 5
  * minutes before it expires. Each call to GitHub runs in the feature span
- * `feature.repositories.github.<operation>`. A failure becomes a {@link GitHubAppError}, which
- * holds no request, so no token and no key reach a log.
+ * `feature.repositories.github.<operation>`. A read of a repository is sent again after a short
+ * GitHub fault, a write never is: a repeat could write twice. A failure becomes a
+ * {@link GitHubAppError}, which holds no request, so no token and no key reach a log.
  */
 export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHubApp {
   const now = options.now ?? (() => new Date());
+  const sleep = options.sleep ?? delay;
   const clientOptions = {
     baseUrl: options.baseUrl,
     request: options.fetch ? { fetch: options.fetch } : undefined,
@@ -95,6 +103,30 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
     const { owner, repo } = splitFullName(repository.fullName);
     return call(operation, repository.installationId, async () =>
       work(await client(repository.installationId), owner, repo),
+    );
+  }
+
+  /** Runs `read`, and again after a wait when GitHub fails. Never give it a write. */
+  async function retried<T>(read: () => Promise<T>): Promise<T> {
+    for (const wait of READ_RETRY_WAITS_MS) {
+      try {
+        return await read();
+      } catch (error) {
+        if (!isGitHubFault(error)) throw error;
+        await sleep(wait);
+      }
+    }
+    return read();
+  }
+
+  /** {@link onRepository} for work that only reads, so all of it can run again. */
+  function readRepository<T>(
+    operation: string,
+    repository: RepositoryRef,
+    work: (octokit: Octokit, owner: string, repo: string) => Promise<T>,
+  ): Promise<T> {
+    return onRepository(operation, repository, (octokit, owner, repo) =>
+      retried(() => work(octokit, owner, repo)),
     );
   }
 
@@ -158,13 +190,13 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
       }),
 
     branchHead: (repository, branch) =>
-      onRepository("branch_head", repository, async (octokit, owner, repo) => {
+      readRepository("branch_head", repository, async (octokit, owner, repo) => {
         const { data } = await octokit.rest.repos.getBranch({ owner, repo, branch });
         return data.commit.sha;
       }),
 
     listTags: (repository) =>
-      onRepository("list_tags", repository, async (octokit, owner, repo) => {
+      readRepository("list_tags", repository, async (octokit, owner, repo) => {
         let read = 0;
         const tags = await octokit.paginate(
           octokit.rest.repos.listTags,
@@ -179,7 +211,7 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
       }),
 
     commitOf: (repository, sha) =>
-      onRepository("commit_of", repository, async (octokit, owner, repo) => {
+      readRepository("commit_of", repository, async (octokit, owner, repo) => {
         try {
           const { data } = await octokit.rest.repos.getCommit({
             owner,
@@ -197,7 +229,7 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
       }),
 
     readTree: (repository, sha) =>
-      onRepository("read_tree", repository, async (octokit, owner, repo) => {
+      readRepository("read_tree", repository, async (octokit, owner, repo) => {
         const { data } = await octokit.rest.git.getTree({
           owner,
           repo,
@@ -211,7 +243,7 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
       }),
 
     readFile: (repository, sha, path) =>
-      onRepository("read_file", repository, async (octokit, owner, repo) => {
+      readRepository("read_file", repository, async (octokit, owner, repo) => {
         try {
           const { data } = await octokit.rest.repos.getContent({
             owner,
@@ -236,25 +268,26 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
       onRepository("download_tarball", repository, async (octokit, owner, repo) => {
         const { maxBytes } = options;
         if (maxBytes === undefined) {
-          const { data } = await octokit.rest.repos.downloadTarballArchive({
-            owner,
-            repo,
-            ref: sha,
-          });
+          const { data } = await retried(() =>
+            octokit.rest.repos.downloadTarballArchive({ owner, repo, ref: sha }),
+          );
           return new Uint8Array(data as ArrayBuffer);
         }
         // The body as a stream, stopped past the limit: a large archive never fills the memory.
-        const { data } = await octokit.rest.repos.downloadTarballArchive({
-          owner,
-          repo,
-          ref: sha,
-          request: { parseSuccessResponseBody: false },
-        });
+        // Only the request is retried, not a stream that breaks.
+        const { data } = await retried(() =>
+          octokit.rest.repos.downloadTarballArchive({
+            owner,
+            repo,
+            ref: sha,
+            request: { parseSuccessResponseBody: false },
+          }),
+        );
         return readCapped(data as unknown as ReadableStream<Uint8Array>, maxBytes);
       }),
 
     compareCommits: (repository, base, head) =>
-      onRepository("compare_commits", repository, async (octokit, owner, repo) => {
+      readRepository("compare_commits", repository, async (octokit, owner, repo) => {
         const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
           owner,
           repo,
@@ -320,7 +353,7 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
       }),
 
     findOpenPullRequest: (repository, branch) =>
-      onRepository("find_open_pull_request", repository, async (octokit, owner, repo) => {
+      readRepository("find_open_pull_request", repository, async (octokit, owner, repo) => {
         const { data } = await octokit.rest.pulls.list({
           owner,
           repo,
@@ -451,6 +484,14 @@ function ownerType(owner: unknown): { ownerType?: AccountType } {
 function statusOf(error: unknown): number | null {
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" ? status : null;
+}
+
+/**
+ * Whether GitHub failed (HTTP 5xx) or the connection to it did: Octokit gives a failed `fetch` the
+ * status 500. An error of this code has no status, so it never counts.
+ */
+function isGitHubFault(error: unknown): boolean {
+  return (statusOf(error) ?? 0) >= 500;
 }
 
 /** A stream's bytes, or a {@link TarballTooLargeError} once they pass `maxBytes`. */
