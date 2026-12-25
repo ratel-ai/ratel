@@ -8,6 +8,7 @@ import {
 } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import type { StoredAlias } from "@/lib/readings/trace-signals/hallucinations/run";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
+import { type FixRow, fixRows } from "@/lib/views/health/hallucinations/fixes";
 import type { HallucinationsQuery } from "@/lib/views/health/hallucinations/paths";
 import type { ToolNameCheck } from "@/lib/views/health/hallucinations/tool-names";
 
@@ -174,6 +175,10 @@ export interface HallucinationsPageModel {
   totals: { turns: number; turnsAffected: number; rate: number | null; occurrences: number };
   /** Every group, in their fixed order; one with no occurrence has no kinds. */
   groups: GroupRow[];
+  /** What to change, per tool and kind, for the issues that repeat (`fixes.ts`). */
+  fixes: FixRow[];
+  /** Whether the window held the conversation: without it, a wrong id may be the person's. */
+  toolContent: boolean;
   /** Kinds of a checked group that could not be checked, with why (`uncheckedKinds`). */
   uncheckedKinds: Array<{ kind: HallucinationKind; reason: string }>;
   lastReadAt: string | null;
@@ -298,6 +303,8 @@ export function buildHallucinationsPage(
       occurrences: total,
     },
     groups,
+    fixes: fixRows(findings),
+    toolContent: (input.coverage ?? EVERYTHING).toolContent,
     uncheckedKinds: uncheckedKinds(input.coverage ?? EVERYTHING, findings),
     lastReadAt: input.lastReadAt?.toISOString() ?? null,
     partialAt: input.partialAt?.toISOString() ?? null,
@@ -329,6 +336,8 @@ export function unavailableHallucinationsPage(
       kinds: [],
       unchecked: null,
     })),
+    fixes: [],
+    toolContent: false,
     uncheckedKinds: [],
     lastReadAt: null,
     partialAt: null,

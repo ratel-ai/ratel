@@ -5,12 +5,13 @@ import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-rea
 import { Section } from "@ratel/design-system/section";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
-import { ChartBarBig, CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
+import { ChartBarBig, CircleCheck, CircleDashed, TriangleAlert, Wrench } from "lucide-react";
 import Link from "next/link";
 import {
   formatHallucinationRate,
   HALLUCINATIONS_DESCRIPTION,
 } from "@/components/console/hallucinations/copy";
+import { FixList } from "@/components/console/hallucinations/FixList";
 import { GroupDonut } from "@/components/console/hallucinations/GroupDonut";
 import { KindPanel } from "@/components/console/hallucinations/KindPanel";
 import { KindTable } from "@/components/console/hallucinations/KindTable";
@@ -37,7 +38,7 @@ import type { ToolNameCheck } from "@/lib/views/health/hallucinations/tool-names
  * by rules. Top to bottom: three numbers (the share of turns with one, the
  * occurrences, the turns), the groups as a ring with their share of every
  * occurrence (a slice narrows the table and opens the group's kinds, a kind
- * narrows it further), and the kinds under each group, each opening in the
+ * narrows it further), what to change for the ones that repeat, and the kinds under each group, each opening in the
  * Panel with its tools and the calls in Traces.
  */
 export function HallucinationsView({
@@ -135,6 +136,14 @@ function Body({
             description="Each group's share of every hallucination in this window. Point at a slice for its share. Pick a group to see its kinds, and a kind to narrow the table."
           >
             <GroupDonut links={links} total={totals.occurrences} />
+          </Section>
+          <Section
+            title={<NounTitle icon={Wrench}>How to fix them</NounTitle>}
+            description="What to change, most frequent first. Copy a prompt into your coding agent to make the change."
+          >
+            <div className={DIM_FOR_REGION}>
+              <FixList fixes={links.fixes} now={now} />
+            </div>
           </Section>
           <Section
             title={<NounTitle icon={TriangleAlert}>Hallucinations by group</NounTitle>}
