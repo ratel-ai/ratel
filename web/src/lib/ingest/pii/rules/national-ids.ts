@@ -245,7 +245,7 @@ export const NATIONAL_ID_RULES: readonly PiiRule[] = [
   {
     id: "BR_CNPJ",
     type: "BR_CPF",
-    re: /(?<![\w.-])\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}(?![\w-])/g,
+    re: /(?<![\w.-])[\dA-Z]{2}\.[\dA-Z]{3}\.[\dA-Z]{3}\/[\dA-Z]{4}-\d{2}(?![\w-])/g,
     validate: cnpj,
     digits: true,
     confidence: CHECKED,
