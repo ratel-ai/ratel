@@ -37,6 +37,7 @@ function finding(kind: string, i: number): PageFinding {
     kind,
     toolId: "update_task",
     requestedToolId: null,
+    evidence: "entity_not_found",
     repeats: 1,
     worked: false,
     occurredAt: new Date(Date.UTC(2026, 8, 1, 9, i)),

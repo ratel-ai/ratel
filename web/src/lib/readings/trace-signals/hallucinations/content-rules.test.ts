@@ -310,3 +310,20 @@ test("an id the person typed is theirs: a call that finds nothing under it is no
     false,
   );
 });
+
+test("an answer against its tools sits on the call that returned the value, not on the turn's last call", () => {
+  const ask = "Is the roof at Harbor Point on track?";
+  const dated = turn({
+    ask,
+    asks: [ask],
+    calls: [
+      { name: "get_schedule", args: {}, result: "Roof at Harbor Point: the 21st" },
+      { name: "get_forecast", args: {}, result: "Rain on Thursday" },
+      { name: "get_crew", args: {}, result: "Four people" },
+    ],
+    reply: "The roof at Harbor Point is on the 19th.",
+  });
+  assert.deepEqual(kinds(dated), [["reply_contradicts_result", "date_differs", 0]]);
+  const placed = { ...dated, reply: "The roof at Mill Creek is on the 21st." };
+  assert.deepEqual(kinds(placed), [["reply_contradicts_result", "entity_differs", 0]]);
+});

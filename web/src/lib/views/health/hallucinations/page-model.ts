@@ -36,6 +36,8 @@ export interface PageFinding {
   kind: string;
   toolId: string;
   requestedToolId: string | null;
+  /** What the finding rests on (`HALLUCINATION_EVIDENCE`). */
+  evidence: string;
   repeats: number;
   worked: boolean;
   occurredAt: Date;
@@ -175,7 +177,7 @@ export interface HallucinationsPageModel {
   totals: { turns: number; turnsAffected: number; rate: number | null; occurrences: number };
   /** Every group, in their fixed order; one with no occurrence has no kinds. */
   groups: GroupRow[];
-  /** What to change, per tool and kind, for the issues that repeat (`fixes.ts`). */
+  /** What to change, per kind and tool: every finding is in one (`fixes.ts`). */
   fixes: FixRow[];
   /** Whether the window held the conversation: without it, a wrong id may be the person's. */
   toolContent: boolean;

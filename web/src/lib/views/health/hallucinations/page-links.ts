@@ -153,7 +153,7 @@ export function hallucinationsLinks(model: HallucinationsPageModel): Hallucinati
       .map((fix) => ({
         ...fix,
         ...fixWords(fix, { windowDays: days, toolContent: model.toolContent }),
-        id: `${fix.kind}:${fix.requestedToolId ?? ""}>${fix.toolId}`,
+        id: `${fix.kind}:${fix.evidence ?? ""}:${fix.requestedToolId ?? ""}>${fix.toolId}`,
         count: fixCount(fix),
         examples: fix.examples.map((example) => exampleView(fix.kind, example)),
       })),

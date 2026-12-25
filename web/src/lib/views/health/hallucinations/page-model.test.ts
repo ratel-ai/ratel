@@ -26,6 +26,7 @@ function finding(over: Partial<PageFinding> = {}): PageFinding {
     kind: "tool_rerouted",
     toolId: "entity_lookup",
     requestedToolId: "get_task",
+    evidence: "requested_differs",
     repeats: 1,
     worked: true,
     occurredAt: new Date(Date.parse("2026-09-01T10:00:00Z") + n * 60_000),

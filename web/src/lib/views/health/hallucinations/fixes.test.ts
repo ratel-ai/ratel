@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { HALLUCINATION_KINDS } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import {
   FIX_EXAMPLES,
-  FIX_MIN_SESSIONS,
+  FIX_SURE_SESSIONS,
   fixRows,
   fixWords,
 } from "@/lib/views/health/hallucinations/fixes";
@@ -28,6 +29,7 @@ function findings(count: number, over: Partial<PageFinding>): PageFinding[] {
       kind: "value_not_allowed",
       toolId: "set_ticket_status",
       requestedToolId: null,
+      evidence: "lists_allowed_values",
       repeats: 1,
       worked: false,
       occurredAt: new Date(Date.parse("2026-09-01T10:00:00Z") + n * 60_000),
@@ -36,42 +38,60 @@ function findings(count: number, over: Partial<PageFinding>): PageFinding[] {
   });
 }
 
-test("a fix needs the same issue on the same tool in enough conversations", () => {
-  assert.equal(FIX_MIN_SESSIONS, 3);
-  assert.deepEqual(fixRows(findings(2, {})), []);
-  // Many times in one conversation is one case.
-  assert.deepEqual(fixRows(findings(9, { sessionId: "one" })), []);
-  // Two tools with two each are not one tool with four.
-  assert.deepEqual(fixRows([...findings(2, { toolId: "a" }), ...findings(2, { toolId: "b" })]), []);
-  const [row, ...rest] = fixRows([...findings(3, {}), ...findings(1, { sessionId: "s-x" })]);
-  assert.equal(rest.length, 0);
-  assert.equal(row!.occurrences, 4);
-  assert.equal(row!.sessions, 4);
+test("every kind has a fix of its own, from its first finding", () => {
+  const rows = fixRows(HALLUCINATION_KINDS.flatMap((kind) => findings(1, { kind })));
+  assert.deepEqual(rows.map((row) => row.kind).sort(), [...HALLUCINATION_KINDS].sort());
+  const words = rows.map((row) => fixWords(row, { windowDays: 30, toolContent: true }));
+  assert.equal(new Set(words.map((fix) => fix.title)).size, HALLUCINATION_KINDS.length);
+  assert.equal(new Set(words.map((fix) => fix.fix)).size, HALLUCINATION_KINDS.length);
+  // A kind a later version writes and this page does not know has none.
+  assert.deepEqual(fixRows(findings(3, { kind: "a_later_kind" })), []);
 });
 
-test("only the kinds whose trace names the change get a fix", () => {
-  const rows = fixRows(
-    [
-      "unknown_tool",
-      "tool_rerouted",
-      "tool_action_changed",
-      "unknown_reference",
-      "value_not_allowed",
-      "wrong_reference",
-      "reply_contradicts_result",
-      "corrected_by_person",
-      "claimed_done_after_failure",
-      "done_but_person_says_not",
-      "a_later_kind",
-    ].flatMap((kind) => findings(3, { kind })),
+test("each tool has its own fix, and every finding is in exactly one", () => {
+  const list = [
+    ...findings(2, { toolId: "a" }),
+    ...findings(3, { toolId: "b" }),
+    ...findings(1, { toolId: "b", kind: "unknown_reference" }),
+  ];
+  const rows = fixRows(list);
+  assert.equal(rows.length, 3);
+  assert.equal(
+    rows.reduce((sum, row) => sum + row.occurrences, 0),
+    list.length,
   );
-  assert.deepEqual(rows.map((row) => row.kind).sort(), [
-    "tool_action_changed",
-    "tool_rerouted",
-    "unknown_reference",
-    "unknown_tool",
-    "value_not_allowed",
+});
+
+test("a wrong record or answer is split by what was wrong; other kinds are not split by evidence", () => {
+  const titles = (kind: string, evidence: string[]) =>
+    fixRows(evidence.flatMap((one) => findings(1, { kind, evidence: one }))).map(
+      (row) => fixWords(row, { windowDays: 30, toolContent: true }).title,
+    );
+  const records = titles("wrong_reference", [
+    "near_miss_of_asked",
+    "asked_other_id",
+    "named_other_entity",
   ]);
+  assert.equal(new Set(records).size, 3);
+  assert.equal(
+    new Set(titles("reply_contradicts_result", ["date_differs", "entity_differs"])).size,
+    2,
+  );
+  assert.equal(titles("unknown_reference", ["entity_not_found", "no_entity_matched"]).length, 1);
+});
+
+test("a fix the trace does not prove says it is worth testing; one seen rarely says it may be chance", () => {
+  const words = (count: number, over: Partial<PageFinding>) =>
+    fixWords(fixRows(findings(count, over))[0]!, { windowDays: 30, toolContent: true });
+  assert.equal(FIX_SURE_SESSIONS, 3);
+  assert.equal(words(3, {}).toTest, false);
+  assert.deepEqual(words(3, {}).notes, []);
+  const answer = words(3, { kind: "corrected_by_person" });
+  assert.equal(answer.toTest, true);
+  assert.match(answer.prompt, /test the change/);
+  assert.deepEqual(words(1, {}).notes, ["Seen in only 1 conversation, so it may be chance."]);
+  // Many times in one conversation is still one conversation.
+  assert.match(words(9, { sessionId: "one" }).notes[0]!, /only 1 conversation,/);
 });
 
 test("the most frequent comes first, and the examples are its newest, in different conversations", () => {
@@ -141,9 +161,9 @@ test("each kind's words name its tools and its own change", () => {
 
 test("without the conversation, a record that doesn't exist may be the person's typo, and the fix says so", () => {
   const [row] = fixRows(findings(3, { kind: "unknown_reference", toolId: "get_order" }));
-  assert.equal(fixWords(row!, { windowDays: 30, toolContent: true }).note, null);
+  assert.deepEqual(fixWords(row!, { windowDays: 30, toolContent: true }).notes, []);
   const unsure = fixWords(row!, { windowDays: 30, toolContent: false });
-  assert.match(unsure.note!, /may have been typed wrong by the person/);
+  assert.match(unsure.notes[0]!, /may have been typed wrong by the person/);
   assert.match(unsure.prompt, /may have been typed wrong by the person/);
 });
 
@@ -190,7 +210,7 @@ test("the page's fixes follow the picked group and kind, and open each example o
     all.map((fix) => fix.kind),
     ["unknown_tool", "unknown_reference", "value_not_allowed"],
   );
-  assert.ok(all[1]!.note, "the coverage reaches the words");
+  assert.ok(all[1]!.notes.length > 0, "the coverage reaches the words");
   assert.match(
     all[0]!.examples[0]!.panelHref,
     /\/project\/p1\/health\/hallucinations\?open=unknown_tool&turn=turn-\d+&call=event-\d+$/,

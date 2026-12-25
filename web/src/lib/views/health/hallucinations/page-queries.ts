@@ -46,6 +46,7 @@ export async function loadPageFindings(
       kind: traceHallucinations.kind,
       toolId: traceHallucinations.toolId,
       requestedToolId: traceHallucinations.requestedToolId,
+      evidence: traceHallucinations.evidence,
       repeats: traceHallucinations.repeats,
       worked: traceHallucinations.worked,
       occurredAt: traceHallucinations.occurredAt,

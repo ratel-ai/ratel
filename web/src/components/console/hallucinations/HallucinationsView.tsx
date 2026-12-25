@@ -38,7 +38,7 @@ import type { ToolNameCheck } from "@/lib/views/health/hallucinations/tool-names
  * by rules. Top to bottom: three numbers (the share of turns with one, the
  * occurrences, the turns), the groups as a ring with their share of every
  * occurrence (a slice narrows the table and opens the group's kinds, a kind
- * narrows it further), what to change for the ones that repeat, and the kinds under each group, each opening in the
+ * narrows it further), what to change for each, and the kinds under each group, each opening in the
  * Panel with its tools and the calls in Traces.
  */
 export function HallucinationsView({
@@ -139,7 +139,7 @@ function Body({
           </Section>
           <Section
             title={<NounTitle icon={Wrench}>How to fix them</NounTitle>}
-            description="What to change, most frequent first. Copy a prompt into your coding agent to make the change."
+            description="A fix for each hallucination, most frequent first. Copy its prompt into your coding agent to make the change."
           >
             <div className={DIM_FOR_REGION}>
               <FixList fixes={links.fixes} now={now} />
@@ -159,7 +159,7 @@ function Body({
             </div>
             <Footnotes model={model} now={now} />
           </Section>
-          <KindPanel groups={links.listed} now={now} turn={turn} />
+          <KindPanel groups={links.listed} fixes={links.fixes} now={now} turn={turn} />
         </div>
       )}
     </>

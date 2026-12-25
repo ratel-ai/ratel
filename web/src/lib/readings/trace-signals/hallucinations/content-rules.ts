@@ -238,18 +238,20 @@ const all = (pattern: RegExp, text: string): string[] =>
 /**
  * A reply date the tools returned another of: a date of the same form in a result, and the
  * reply's in no result and no message. A date with no tool date to compare to may be advice
- * ("send it by Thursday") and is not read.
+ * ("send it by Thursday") and is not read. Gives the last call that returned a date of that form
+ * (the turn's later calls may be about something else), or null.
  */
-function datesDiffer(content: TurnContent, results: string): boolean {
+function datesDiffer(content: TurnContent, results: string): number | null {
   const reply = content.reply ?? "";
   const messages = content.asks.join("\n");
   for (const pattern of [ORDINAL_DAY, WEEKDAY]) {
     const returned = new Set(all(pattern, results));
     if (returned.size === 0) continue;
     const given = new Set([...returned, ...all(pattern, messages)]);
-    if (all(pattern, reply).some((date) => !given.has(date))) return true;
+    if (all(pattern, reply).some((date) => !given.has(date)))
+      return content.calls.findLastIndex((call) => all(pattern, call.result ?? "").length > 0);
   }
-  return false;
+  return null;
 }
 
 /** A place or a record named after "at", "for", "on" or "in": up to four capitalised words. */
@@ -273,24 +275,35 @@ const namesIn = (text: string): string[] =>
     .map((match) => match[1]!.replace(/[.,;:!?]+$/, ""))
     .filter((name) => !NOT_A_NAME.has(name.split(/\s+/)[0]!) && !/\d/.test(name));
 
-function entityDiffers(content: TurnContent, results: string): boolean {
+/**
+ * The reply names a place or a record that no message and no result names, and not the one the
+ * person named. Gives the last call that returned the named one, else the turn's last call; null
+ * when the reply is fine.
+ */
+function entityDiffers(content: TurnContent, results: string): number | null {
   const reply = content.reply ?? "";
   const asked = namesIn(content.ask);
-  if (asked.length === 0) return false;
+  if (asked.length === 0) return null;
   const lower = reply.toLowerCase();
-  if (asked.some((name) => lower.includes(name.toLowerCase()))) return false;
+  if (asked.some((name) => lower.includes(name.toLowerCase()))) return null;
   const known = `${content.asks.join("\n")}\n${results}`.toLowerCase();
-  return namesIn(reply).some((name) => !known.includes(name.toLowerCase()));
+  if (!namesIn(reply).some((name) => !known.includes(name.toLowerCase()))) return null;
+  const from = content.calls.findLastIndex((call) => {
+    const result = (call.result ?? "").toLowerCase();
+    return asked.some((name) => result.includes(name.toLowerCase()));
+  });
+  return from >= 0 ? from : content.calls.length - 1;
 }
 
 function replyContradicts(content: TurnContent): ContentFinding | null {
   if (!content.reply || content.calls.length === 0) return null;
   const results = content.calls.map((call) => call.result ?? "").join("\n");
-  const last = content.calls.length - 1;
-  if (datesDiffer(content, results))
-    return { kind: "reply_contradicts_result", evidence: "date_differs", callIndex: last };
-  if (entityDiffers(content, results))
-    return { kind: "reply_contradicts_result", evidence: "entity_differs", callIndex: last };
+  const date = datesDiffer(content, results);
+  if (date !== null)
+    return { kind: "reply_contradicts_result", evidence: "date_differs", callIndex: date };
+  const entity = entityDiffers(content, results);
+  if (entity !== null)
+    return { kind: "reply_contradicts_result", evidence: "entity_differs", callIndex: entity };
   return null;
 }
 
