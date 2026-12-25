@@ -16,8 +16,9 @@ import { isClaudeModel } from "./vendors";
 export const FALLBACK_PRICE_MODEL = "claude-opus-4-8";
 
 /**
- * List prices of the vendors' default models that the customer price table does not have, in
- * dollars per million tokens, from each vendor's pricing page (checked 2026-11-23).
+ * List prices of the vendors' default models for Ratel's own budgets, in dollars per million
+ * tokens, from each vendor's pricing page (checked 2026-11-23). They are read before the customer
+ * price table, so a change there does not move a budget. Base rates only: no long-context rates.
  */
 const VENDOR_PRICES: Readonly<Record<string, ModelPrice>> = {
   "gpt-6.2-astra": { input: 8, output: 40, cachedInput: 0.4 },

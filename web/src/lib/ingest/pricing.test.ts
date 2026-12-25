@@ -230,8 +230,8 @@ test("a prefix prices only a dated id, never a named variant or a newer version"
   for (const model of [
     "gpt-5.7",
     "gpt-5.3",
-    "claude-opus-5-6",
-    "claude-sonnet-5-6",
+    "claude-opus-5-99",
+    "claude-sonnet-5-99",
     "claude-opus-4-2",
     "gpt-6-astra-1",
     "o3-deep-research",
@@ -296,6 +296,22 @@ test("claude-sonnet-5-5 reads cache hits at 5% of input", () => {
   );
 });
 
+// platform.claude.com, checked 2026-12-24. Each row: 100k in + 100k out, 100k cache reads and
+// 100k cache writes.
+for (const [model, base, cached, written] of [
+  // $4/$20, cache $0.20, write $5.
+  ["claude-opus-5-6", 2.4, 0.02, 0.5],
+  // $2/$10, cache $0.10, write $2.50.
+  ["claude-sonnet-5-6", 1.2, 0.01, 0.25],
+] as const) {
+  test(`${model} is priced at its official rates`, () => {
+    const input_tokens = 100_000;
+    assert.equal(costFor(model, { input_tokens, output_tokens: 100_000 }, C), base);
+    assert.equal(costFor(model, { input_tokens, cached_tokens: 100_000 }, C), cached);
+    assert.equal(costFor(model, { input_tokens, cache_write_tokens: 100_000 }, C), written);
+  });
+}
+
 test("gpt-5.5 bills prompts over 272k at 2x input, 2x cache and 1.5x output", () => {
   // $5/$30 base; 300k in at $10 + 10k out at $45.
   assert.equal(costFor("gpt-5.5", { input_tokens: 300_000, output_tokens: 10_000 }, C), 3.45);
@@ -354,6 +370,40 @@ for (const [model, base, cached, written, long] of [
   });
 }
 
+// developers.openai.com/api/docs/pricing, standard tier, checked 2026-12-24. Each row: 100k in +
+// 100k out, 100k cache reads, 100k cache writes, and 300k in + 10k out (over 272k).
+for (const [model, base, cached, written, long] of [
+  // $8/$40, cache $0.40, write $10; long $16/$60.
+  ["gpt-6.3-astra", 4.8, 0.04, 1, 5.4],
+  ["gpt-6.2-astra", 4.8, 0.04, 1, 5.4],
+  ["gpt-6.3-astra-law", 4.8, 0.04, 1, 5.4],
+  ["gpt-6.2-astra-healthcare", 4.8, 0.04, 1, 5.4],
+  // $2/$10, cache $0.10, write $2.50; long $4/$15.
+  ["gpt-6.2-sol", 1.2, 0.01, 0.25, 1.35],
+  // $30/$180, no cache price; long $60/$270.
+  ["gpt-5.4-pro", 21, 3, 3, 20.7],
+  // $21/$168, no cache price, no long rate.
+  ["gpt-5.2-pro", 18.9, 2.1, 2.1, 7.98],
+  // $1.25/$10, cache $0.125, no write price, no long rate.
+  ["gpt-5-search-api", 1.125, 0.0125, 0.125, 0.475],
+  // $40/$200, cache $2, write $50; long $80/$300.
+  ["gpt-6.2-cyber", 24, 0.2, 5, 27],
+  // $20/$100, cache $2, write $25; long $40/$150.
+  ["gpt-6-cyber", 12, 0.2, 2.5, 13.5],
+  // $10/$50, cache $1, write $12.50; long $20/$75.
+  ["gpt-6-rosalind", 6, 0.1, 1.25, 6.75],
+  // $10/$50, cache $1, no write price; long $20/$75.
+  ["gpt-6-astra-law", 6, 0.1, 1, 6.75],
+] as const) {
+  test(`${model} is priced at its official standard rates`, () => {
+    const input_tokens = 100_000;
+    assert.equal(costFor(model, { input_tokens, output_tokens: 100_000 }, C), base);
+    assert.equal(costFor(model, { input_tokens, cached_tokens: 100_000 }, C), cached);
+    assert.equal(costFor(model, { input_tokens, cache_write_tokens: 100_000 }, C), written);
+    assert.equal(costFor(model, { input_tokens: 300_000, output_tokens: 10_000 }, C), long);
+  });
+}
+
 test("the Codex models double their cache rates over 272k prompt tokens", () => {
   // 300k prompt, 200k cache reads and 50k cache writes, 50k uncached; 10k out.
   const usage = {
@@ -370,11 +420,11 @@ test("the Codex models double their cache rates over 272k prompt tokens", () => 
 
 test("a Claude alias prices as the model it names (AOBS-3)", () => {
   for (const [alias, model] of [
-    ["opus", "claude-opus-5-5"],
-    ["sonnet", "claude-sonnet-5-5"],
+    ["opus", "claude-opus-5-6"],
+    ["sonnet", "claude-sonnet-5-6"],
     ["haiku", "claude-haiku-5-5"],
     ["fable", "claude-fable-5-2"],
-    ["opus[1m]", "claude-opus-5-5"],
+    ["opus[1m]", "claude-opus-5-6"],
   ] as const) {
     for (const book of [undefined, null, CURRENT_PRICES, { overrides: {} }]) {
       assert.deepEqual(resolvePrice(alias, book), resolvePrice(model), alias);
@@ -382,7 +432,7 @@ test("a Claude alias prices as the model it names (AOBS-3)", () => {
     }
   }
   const usage = { input_tokens: 1_000_000, output_tokens: 0 };
-  assert.equal(costFor("opus", usage), costFor("claude-opus-5-5", usage));
+  assert.equal(costFor("opus", usage), costFor("claude-opus-5-6", usage));
 });
 
 test("a project's price of the alias, or of the model it names, wins over the built-in alias price", () => {
@@ -392,8 +442,8 @@ test("a project's price of the alias, or of the model it names, wins over the bu
     price: own,
     source: "custom",
   });
-  assert.deepEqual(resolvePrice("opus", { overrides: { "claude-opus-5-5": own } }), {
-    key: "claude-opus-5-5",
+  assert.deepEqual(resolvePrice("opus", { overrides: { "claude-opus-5-6": own } }), {
+    key: "claude-opus-5-6",
     price: own,
     source: "custom",
   });
