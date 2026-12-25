@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidateProjectPages } from "@/lib/console/revalidate";
 import { findProjectScope, type ProjectScope } from "@/lib/console/scope/project-scope";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
@@ -285,6 +286,8 @@ export async function redetectCodeAgentsAction(
     },
     { repository_id: repositoryId, surface: "console" },
   );
+  // The page shows the queued detection.
+  revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`);
   return { ok: true };
 }
 
@@ -354,6 +357,8 @@ export async function setBuildNotifyAction(
     },
     { build_id: buildId, kind: chosen.notify?.kind ?? "none", surface: "console" },
   );
+  // The build page's notify card shows the choice.
+  revalidatePath(`/project/${scope.project.id}/sandbox-builds/${buildId}`);
   return { ok: true };
 }
 
@@ -446,7 +451,7 @@ export async function setRatelCloudSimulatedAction(
     },
     { on: result.setting.on, surface: "console" },
   );
-  revalidatePath(`/project/${scope.project.id}`, "layout");
+  revalidateProjectPages();
   return { ok: true, setting: result.setting };
 }
 
@@ -597,7 +602,10 @@ async function setupWrite(
   if (finishedSetup(before, await loadSetupStatus(scope.project.id))) {
     await trackServerEvent("feature.repositories.setup_completed", context, { surface: "console" });
   }
-  revalidatePath(`${projectSettingsRoot(scope.project.id)}/repositories`, "layout");
+  revalidatePath(
+    "/(console)/(repositories-gate)/project/[projectId]/settings/repositories",
+    "layout",
+  );
   return shown;
 }
 

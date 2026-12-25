@@ -64,8 +64,9 @@ export async function changeScorerAction(input: unknown): Promise<ScorerActionRe
           { externalId: fields.actor, projectId: fields.project_id, orgId: fields.organization_id },
           fields,
         );
-        revalidatePath(`/project/${fields.project_id}/scorers`, "layout");
-        revalidatePath(`/project/${fields.project_id}/tasks`, "layout");
+        // With a type, the route files' paths, route groups included.
+        revalidatePath("/(console)/project/[projectId]/scorers", "layout");
+        revalidatePath("/(console)/(stage-spine)/project/[projectId]/tasks", "layout");
       },
     }),
   );

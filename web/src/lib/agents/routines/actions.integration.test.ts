@@ -28,8 +28,11 @@ let db: ReturnType<typeof getDb>;
 
 type Member = { id: string; admin?: boolean };
 
-function deps(member: Member = { id: "user_1" }): RoutineActionDeps & { scheduled: string[] } {
+function deps(
+  member: Member = { id: "user_1" },
+): RoutineActionDeps & { scheduled: string[]; invalidated: string[] } {
   const scheduled: string[] = [];
+  const invalidated: string[] = [];
   return {
     getSession: async () => ({
       user: { id: member.id, externalId: member.id, name: member.id.toUpperCase() },
@@ -43,8 +46,10 @@ function deps(member: Member = { id: "user_1" }): RoutineActionDeps & { schedule
     scheduleRun: (projectId) => scheduled.push(projectId),
     defaultBudgetUsd: 0.5,
     surface: "ui",
+    invalidate: (projectId) => invalidated.push(projectId),
     now: () => NOW,
     scheduled,
+    invalidated,
   };
 }
 
@@ -409,4 +414,27 @@ test("in an interactive run, a requested routine waits for the member's approval
     before.routines.length,
     "nothing was created before the approval",
   );
+});
+
+test("each write invalidates the agent's pages; a read, a refusal and a no-op do not", async () => {
+  const member = deps({ id: "user_1" });
+  const created = await createAgentRoutine(weekly, member);
+  assert.ok(created.ok);
+  const routineId = created.routine.id;
+  assert.deepEqual(member.invalidated, [PROJECT]);
+
+  await listAgentRoutines({ projectId: PROJECT }, member);
+  await listAgentRoutineRuns({ projectId: PROJECT, routineId }, member);
+  await createAgentRoutine({ ...weekly, schedule: "not a cron" }, member);
+  await changeAgentRoutine({ projectId: PROJECT, routineId }, member);
+  await enableAgentRoutine({ projectId: PROJECT, routineId }, member);
+  assert.deepEqual(member.invalidated, [PROJECT]);
+
+  assert.ok(
+    (await changeAgentRoutine({ projectId: PROJECT, routineId, name: "Errors" }, member)).ok,
+  );
+  assert.ok((await disableAgentRoutine({ projectId: PROJECT, routineId }, member)).ok);
+  assert.ok((await enableAgentRoutine({ projectId: PROJECT, routineId }, member)).ok);
+  assert.ok((await runAgentRoutine({ projectId: PROJECT, routineId }, member)).ok);
+  assert.deepEqual(member.invalidated, [PROJECT, PROJECT, PROJECT, PROJECT, PROJECT]);
 });

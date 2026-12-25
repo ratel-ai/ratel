@@ -40,6 +40,7 @@ const ctx: OperationContext = {
 function setup() {
   const memory = createMemoryThreadStore();
   const posted: PostMessageInput[] = [];
+  const invalidated: string[] = [];
   const operation = overviewSetupOperations({
     store: () => ({
       ...memory.store,
@@ -54,16 +55,18 @@ function setup() {
         id === CARD ? ({ id, projectId: PROJECT, status: "open", privateTo: null } as Card) : null,
     }),
     scheduleRun: () => {},
+    invalidate: (projectId) => invalidated.push(projectId),
   }).find((entry) => entry.id === "ask_overview");
   assert.ok(operation);
   const run = (params: Record<string, unknown>) =>
     operation.execute(ctx, operation.params.parse({ projectId: PROJECT, ...params }));
-  return { run, posted };
+  return { run, posted, invalidated };
 }
 
 test("ask_overview: a reply on a card starts a private run that replaces it", async () => {
-  const { run, posted } = setup();
+  const { run, posted, invalidated } = setup();
   const result = await run({ text: "Make it 5%", replace: CARD });
+  assert.deepEqual(invalidated, [PROJECT], "the ask invalidates the agent's pages");
   const data = result.data as { threadId: string; started: boolean };
   assert.equal(data.started, true);
   assert.deepEqual(posted[0]?.overview, { cards: [CARD], replace: CARD });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type InvalidateAgentViews, invalidateAgentViews } from "@/lib/agents/invalidate";
 import { agentHref } from "@/lib/agents/paths";
 import {
   type AgentAccessDeps,
@@ -44,6 +45,8 @@ export interface ProjectAgentOperationDeps {
   scheduleRun(projectId: string): void;
   usageByAgent(organizationId: string, since: Date): Promise<AgentUsageRow[]>;
   checkBudget(request: AgentBudgetRequest): Promise<AgentBudgetAnswer>;
+  /** Invalidates the agent's pages after a message, as the console's actions do. */
+  invalidate: InvalidateAgentViews;
   now(): Date;
 }
 
@@ -53,6 +56,7 @@ export const defaultProjectAgentDeps: ProjectAgentOperationDeps = {
   scheduleRun: (projectId) => scheduleProjectDrain(projectId),
   usageByAgent: (organizationId, since) => agentUsageByAgent(getDb(), organizationId, since),
   checkBudget: checkAgentBudget,
+  invalidate: (projectId) => invalidateAgentViews(projectId),
   now: () => new Date(),
 };
 
@@ -86,6 +90,7 @@ export function projectAgentOperations(
           actions,
         );
         if (!sent.ok) throw agentRefusal(sent.error);
+        deps.invalidate(ctx.projectId);
         return {
           data: {
             threadId: sent.threadId,
@@ -116,6 +121,7 @@ export function projectAgentOperations(
           actionDeps(ctx, deps),
         );
         if (!asked.ok) throw agentRefusal(asked.error);
+        deps.invalidate(ctx.projectId);
         return {
           data: {
             threadId: asked.threadId,
@@ -149,6 +155,7 @@ export function projectAgentOperations(
           actionDeps(ctx, deps),
         );
         if (!asked.ok) throw agentRefusal(asked.error);
+        deps.invalidate(ctx.projectId);
         return {
           data: {
             threadId: asked.threadId,

@@ -16,6 +16,9 @@ import {
 // The task loop's shipment record (`fixSeams.recordShipment`): MarkLive queues the post-ship measures.
 import "@/lib/views/task-evals/ship";
 
+/** The tasks and each task's pages, as a route pattern: with a type, route group included. */
+const TASK_PAGES = "/(console)/(stage-spine)/project/[projectId]/tasks";
+
 /**
  * Owned (ADR-0004): the project comes from the console scope.
  */
@@ -34,7 +37,7 @@ export async function changeTaskSimulationAction(
       loadFix: loadFixContext,
       run: async (fixId, options) => {
         const result = await runTaskSimulation(fixId, options);
-        revalidatePath(`/project/${encodeURIComponent(options.projectId)}/tasks`, "layout");
+        revalidatePath(TASK_PAGES, "layout");
         return result;
       },
       observe: async (fields) => {
@@ -48,7 +51,7 @@ export async function changeTaskSimulationAction(
             object_action: event,
           },
         );
-        revalidatePath(`/project/${encodeURIComponent(fields.project_id)}/tasks`, "layout");
+        revalidatePath(TASK_PAGES, "layout");
       },
     });
     return result;

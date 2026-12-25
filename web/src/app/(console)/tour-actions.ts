@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { composition } from "@/lib/composition/ports";
 import { TOUR_STATUS_COOKIE } from "@/lib/console/onboarding/tour-cookie";
@@ -52,6 +53,10 @@ export async function finishOnboardingTourAction(
       secure: BASE_URL.startsWith("https://"),
     },
   });
+  // Every project's Overview offers the tour while it is not done. The edition keeps the status
+  // in its database, where no cookie write clears the browser's cache.
+  // With a type, Next needs the route file's path, route groups included.
+  revalidatePath("/(console)/project/[projectId]", "page");
   logger.info(
     {
       userId: context.user.id,

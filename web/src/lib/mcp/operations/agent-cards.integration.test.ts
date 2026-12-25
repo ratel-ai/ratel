@@ -107,6 +107,7 @@ function operations(withSetup = false) {
       },
       postToThread: async () => {},
       surface: "mcp",
+      invalidate: () => {},
       now: () => new Date("2026-11-30T10:00:00Z"),
     }),
   });

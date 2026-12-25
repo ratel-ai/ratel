@@ -59,6 +59,8 @@ export interface CardActionDeps extends AgentAccessDeps {
   /** A rejected card's own request, when it has one: a fix's request is rejected too (RTL-2302). */
   onRejected?(card: Card): Promise<void>;
   surface: CardSurface;
+  /** Invalidates the pages that show the project's cards, after a member's answer or setting. */
+  invalidate(projectId: string): void;
   now(): Date;
 }
 
@@ -116,6 +118,18 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
   const action = ACTIONS.find((entry) => entry === input.action);
   if (!action) return INVALID;
   const { subject } = access;
+  const acted = await actAs(subject, action, input, deps);
+  if (acted.ok) deps.invalidate(subject.projectId);
+  return acted;
+}
+
+/** The member's answer on one card of their project. */
+async function actAs(
+  subject: AgentSubject,
+  action: MemberAction,
+  input: Record<string, unknown>,
+  deps: CardActionDeps,
+): Promise<CardResult> {
   if (namesSetupCard(input.cardId, deps)) {
     const shown = await setupView(subject, deps);
     if (!shown.ok) return shown;
@@ -231,6 +245,7 @@ export async function changeAgentCardSettings(
   if (typeof input.showResolvedByOthers !== "boolean") return INVALID;
   const settings = { showResolvedByOthers: input.showResolvedByOthers };
   await deps.store.setUserSettings(access.subject.actor, settings);
+  deps.invalidate(access.subject.projectId);
   return { ok: true, settings };
 }
 
