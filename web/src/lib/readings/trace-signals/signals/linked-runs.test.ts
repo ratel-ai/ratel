@@ -194,3 +194,15 @@ test("a linked run's cost uses the project's price book: its own prices with the
     3,
   );
 });
+
+test("a linked call has the price of its own day", () => {
+  const sol = (day: string) =>
+    call("a", "s-1", 0, {
+      model: "gpt-5.6-sol",
+      atMs: Date.parse(day),
+      inputTokens: 100_000,
+      outputTokens: 0,
+    });
+  assert.equal(linkedFactOf([sol("2026-11-30T12:00:00Z")]).costUsd, 0.4);
+  assert.equal(linkedFactOf([sol("2026-12-01T12:00:00Z")]).costUsd, 0.5);
+});

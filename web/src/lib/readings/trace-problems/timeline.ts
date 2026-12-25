@@ -44,7 +44,12 @@ function argsOf(row: ProblemEventRow): Pick<ToolCall, "argsKey" | "argsExact" | 
 function modelCallOf(row: ProblemEventRow): ModelCall {
   const costUsd =
     row.costUsd ??
-    costFor(row.model, { input_tokens: row.inputTokens, output_tokens: row.outputTokens });
+    costFor(
+      row.model,
+      { input_tokens: row.inputTokens, output_tokens: row.outputTokens },
+      undefined,
+      new Date(row.at),
+    );
   const inputTokens = row.inputTokens ?? 0;
   const outputTokens = row.outputTokens ?? 0;
   const cachedTokens = Math.min(inputTokens, Math.max(0, row.cachedTokens ?? 0));

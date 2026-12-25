@@ -48,12 +48,12 @@ type CostSplitDb = Pick<ReturnType<typeof getDb>, "select">;
 
 /**
  * Split a group's stored cost at its model's rates: each part is its tokens at
- * the model's rate, then all parts are scaled so they add up to the stored cost
+ * the model's rate on the day `at`, then all parts are scaled so they add up to the stored cost
  * (a long-context call or a re-price can make the two differ). As `costAt` in
  * pricing.ts, cache reads and writes are subsets of the input.
  */
-export function splitCost(group: CostSplitGroup, book: PriceBook): CostSplit {
-  const price = resolvePrice(group.model, book)?.price;
+export function splitCost(group: CostSplitGroup, book: PriceBook, at?: Date): CostSplit {
+  const price = resolvePrice(group.model, book, at)?.price;
   const input = Math.max(0, group.inputTokens);
   const cached = group.cacheReadCalls > 0 ? clamp(group.cachedTokens, input) : 0;
   const written = group.cacheWriteCalls > 0 ? clamp(group.cacheWriteTokens, input - cached) : 0;
@@ -135,7 +135,7 @@ export async function getDailyCostSplit(
 
   const byDay = new Map<string, CostSplit>();
   for (const { day: key, ...group } of rows) {
-    const split = splitCost(group, book);
+    const split = splitCost(group, book, new Date(key));
     const current = byDay.get(key);
     byDay.set(key, current ? addCostSplits(current, split) : split);
   }

@@ -512,6 +512,7 @@ async function storeDecodedSpans(
   try {
     spanRows = toOtelSpanRows(projectId, spans, dedupe, {
       prices,
+      ...(receivedAt ? { receivedAt } : {}),
       dimensions,
       properties,
       sessionKeys,
