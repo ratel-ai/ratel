@@ -4,13 +4,37 @@ import { projectRoot } from "./navigation";
  * Page breadcrumbs that follow the rail's groups (`./navigation`): a page inside a group starts
  * with the group, and a detail page with the path to it. One helper per path, used by the page and
  * by its skeleton, so the two cannot drift and the header does not move when the page lands.
- * Without a project id (a skeleton, before the page knows it) a crumb carries its label alone and
- * `PageHeader` draws it as plain text.
+ * Without a project id a crumb carries its label and its path in the project: `ConsoleHeader`
+ * links it from the address the shell has (`resolveCrumbs`), so a page draws its crumbs before it
+ * reads anything; `PageHeader` alone draws it as plain text.
  */
-export type NavCrumb = { label: string; href?: string };
+export type NavCrumb = {
+  label: string;
+  href?: string;
+  /** The page's path under its project ("/alerts"), for a crumb drawn before the page knows it. */
+  path?: string;
+};
 
-function crumb(label: string, projectId: string | undefined, path: string): NavCrumb {
-  return projectId ? { label, href: `${projectRoot(projectId)}${path}` } : { label };
+/** One crumb to a page of the project: linked with the project id, else carrying its path. */
+export function projectCrumb(label: string, projectId: string | undefined, path: string): NavCrumb {
+  return projectId ? { label, href: `${projectRoot(projectId)}${path}` } : { label, path };
+}
+
+const crumb = projectCrumb;
+
+/**
+ * The crumbs with a link: a crumb that names its path in the project links into the reader's
+ * project. Without a project (outside the shell) it stays plain text, as before.
+ */
+export function resolveCrumbs(
+  crumbs: readonly NavCrumb[],
+  projectId: string | undefined,
+): { label: string; href?: string }[] {
+  return crumbs.map(({ label, href, path }) => {
+    if (href) return { label, href };
+    if (path && projectId) return { label, href: `${projectRoot(projectId)}${path}` };
+    return { label };
+  });
 }
 
 /**

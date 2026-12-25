@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  currentSettingsSection,
   organizationSettingsRoot,
   organizationSettingsTabs,
   projectSettingsRoot,
@@ -102,4 +103,28 @@ test("each settings section has its icon and one short line for the shell", () =
     assert.match(section.description, /^[A-Z][^.]*\.$/, `${section.label}: one sentence`);
     assert.ok(section.description.length <= 70, `${section.label}: fits one line`);
   }
+});
+
+test("the current section is found from the address, the sections built without a project", () => {
+  const sections = projectSettingsTabs("", { privacy: true });
+  const label = (pathname: string) => currentSettingsSection(sections, pathname)?.label;
+  assert.equal(label("/project/p1/settings"), "General");
+  assert.equal(label("/project/p1/settings/"), "General");
+  assert.equal(label("/project/p1/settings/api-keys"), "API keys");
+  assert.equal(label("/project/p1/settings/privacy?x=1"), "Privacy");
+  assert.equal(label("/project/p1/settings/repositories/setup"), "Repositories");
+  assert.equal(label("/project/p1/settings/unknown"), undefined);
+  assert.equal(label("/project/p1/alerts"), undefined);
+  const org = organizationSettingsTabs("", { danger: true });
+  assert.equal(currentSettingsSection(org, "/org/acme/settings/danger")?.label, "Danger zone");
+  assert.equal(currentSettingsSection(org, "/org/acme/settings")?.label, "General");
+  // The settings segment follows the root: a slug or an id that starts with "settings" is no section.
+  assert.equal(currentSettingsSection(org, "/org/settings-team/settings")?.label, "General");
+  assert.equal(
+    currentSettingsSection(org, "/org/settings-team/settings/danger")?.label,
+    "Danger zone",
+  );
+  assert.equal(label("/project/settings/settings/api-keys#keys"), "API keys");
+  assert.equal(currentSettingsSection(org, "/org/settings-team/members"), undefined);
+  assert.equal(label("/project/p1/settingsx"), undefined);
 });

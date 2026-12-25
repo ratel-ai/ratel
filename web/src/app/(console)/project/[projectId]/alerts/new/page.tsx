@@ -1,10 +1,13 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
 import { NewAlertSkeleton } from "@/components/console/alerts/AlertsSkeletons";
+import { ALERTS_DESCRIPTION } from "@/components/console/alerts/alerts-copy";
 import { NewAlertForm } from "@/components/console/alerts/NewAlertForm";
-import { NewAlertFrame } from "@/components/console/alerts/NewAlertFrame";
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { alertsCrumbs } from "@/lib/console/crumbs";
 import {
   alertQueryOf,
   IN_FRAGMENT,
@@ -25,44 +28,61 @@ type NewAlertPageProps = {
 /**
  * The empty form, or the form with a widget's metric and filter.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the whole header is known, so it draws at once; the form waits on the metrics and
+ * properties in its Suspense.
  */
-export default function NewAlertPage(props: NewAlertPageProps) {
+export default function NewAlertPage({ params, searchParams }: NewAlertPageProps) {
   return (
-    <Suspense fallback={<NewAlertSkeleton />}>
-      <NewAlertPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader crumbs={alertsCrumbs()} title="New alert" description={ALERTS_DESCRIPTION} />
+      <PageBody>
+        <Suspense fallback={<NewAlertSkeleton />}>
+          {Promise.all([params, searchParams]).then(([{ projectId }, search]) => (
+            <NewAlertBody
+              projectId={projectId}
+              start={search[NEW_ALERT_PARAM]}
+              pageFilters={Boolean(search[PAGE_FILTERS_PARAM])}
+            />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function NewAlertPageContent({ params, searchParams }: NewAlertPageProps) {
-  const page = await resolveAlertsPage((await params).projectId);
+async function NewAlertBody({
+  projectId,
+  start,
+  pageFilters,
+}: {
+  projectId: string;
+  /** The `new` parameter: a widget's metric and filter, or the mark that they are in the hash. */
+  start: string | string[] | undefined;
+  pageFilters: boolean;
+}) {
+  const page = await resolveAlertsPage(projectId);
   if (!page)
     return (
-      <DatabaseUnavailable title="New alert">
+      <DatabaseUnavailableNotice>
         Alerts need a database. Set DATABASE_URL to connect one.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   const { scorers, properties, usage, form } = await loadAlertForm(page);
-  const search = await searchParams;
-  const value = search[NEW_ALERT_PARAM];
-  const inFragment = value === IN_FRAGMENT;
-  const start = parseAlertQuery(
-    typeof value === "string" && !inFragment ? alertQueryOf(value) : null,
+  const inFragment = start === IN_FRAGMENT;
+  const query = parseAlertQuery(
+    typeof start === "string" && !inFragment ? alertQueryOf(start) : null,
   );
   return (
-    <NewAlertFrame projectId={page.projectId}>
-      <ScorerPickerProvider projectId={page.projectId} data={scorers}>
-        <PropertyChoicesProvider projectId={page.projectId} choices={properties} usage={usage}>
-          <NewAlertForm
-            projectId={page.projectId}
-            start={start.ok ? start.query : null}
-            inFragment={inFragment}
-            pageFilters={Boolean(search[PAGE_FILTERS_PARAM])}
-            {...form}
-          />
-        </PropertyChoicesProvider>
-      </ScorerPickerProvider>
-    </NewAlertFrame>
+    <ScorerPickerProvider projectId={page.projectId} data={scorers}>
+      <PropertyChoicesProvider projectId={page.projectId} choices={properties} usage={usage}>
+        <NewAlertForm
+          projectId={page.projectId}
+          start={query.ok ? query.query : null}
+          inFragment={inFragment}
+          pageFilters={pageFilters}
+          {...form}
+        />
+      </PropertyChoicesProvider>
+    </ScorerPickerProvider>
   );
 }

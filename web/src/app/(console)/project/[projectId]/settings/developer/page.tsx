@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { DeveloperSettings } from "@/components/console/settings/DeveloperSettings";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import type { SearchParamsRecord } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
 
@@ -30,9 +30,9 @@ export default function DeveloperSettingsPage(props: DeveloperSettingsPageProps)
 async function DeveloperSettingsPageContent({ params, searchParams }: DeveloperSettingsPageProps) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         SDK events become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
   const [{ projectId }, search] = await Promise.all([params, searchParams]);

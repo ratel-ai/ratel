@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { AgentCardChannel } from "@/components/console/agent/AgentCardChannel";
 import { SlackDestinations } from "@/components/console/alerts/SlackDestinations";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
@@ -38,9 +38,9 @@ async function NotificationsPageContent({ params, searchParams }: NotificationsP
   const page = await resolveAlertsPage((await params).projectId);
   if (!page)
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         Notifications become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   const [{ organization, role }, destinations, app, connection, query] = await Promise.all([
     requireProjectScope(page.projectId),

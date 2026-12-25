@@ -1,20 +1,22 @@
-import { notFound } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { AlertDetail } from "@/components/console/alerts/AlertDetail";
+import { AlertDetail, AlertHeaderActions } from "@/components/console/alerts/AlertDetail";
 import { AlertForm } from "@/components/console/alerts/AlertForm";
 import { AlertSkeleton } from "@/components/console/alerts/AlertsSkeletons";
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ChangesBeforeAlert } from "@/components/console/repositories/ChangesBeforeAlert";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { parseProjectUuid } from "@/lib/platform/projects/queries";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { alertsCrumbs } from "@/lib/console/crumbs";
 import { changesBeforeAlert, lastFiredAt } from "@/lib/views/alerts/changes";
-import { unitOf } from "@/lib/views/alerts/format";
-import { getAlertRule, listAlertEvents } from "@/lib/views/alerts/store";
+import { conditionText, unitOf } from "@/lib/views/alerts/format";
+import { listAlertEvents } from "@/lib/views/alerts/store";
 import { listIncidents } from "@/lib/views/incidents/store";
 import { listGithubEvents } from "@/lib/views/repositories";
-import { resolveAlertsPage } from "../context";
 import { loadAlertForm } from "../form-data";
+import { alertItem, readAlert } from "../reads";
 
 export const metadata = { title: "Alert" };
 
@@ -25,38 +27,84 @@ type AlertPageProps = {
   params: Promise<{ projectId: string; ruleId: string }>;
 };
 
+type AlertIds = { projectId: string; ruleId: string };
+
 /**
  * One alert: its open incident, its state, its form, the changes before it fired (with the flag),
  * its incidents and its history.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (the crumb to Alerts at once, the alert's name, condition and actions
+ * each in a small Suspense) and the body in its own, so a click shows the header before any read.
  */
-export default function AlertPage(props: AlertPageProps) {
+export default function AlertPage({ params }: AlertPageProps) {
   return (
-    <Suspense fallback={<AlertSkeleton />}>
-      <AlertPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={alertsCrumbs()}
+        title={
+          <Suspense fallback={<TextPlaceholder className="w-56" />}>
+            {params.then((ids) => (
+              <AlertName {...ids} />
+            ))}
+          </Suspense>
+        }
+        description={
+          <Suspense fallback={<TextPlaceholder className="w-80" />}>
+            {params.then((ids) => (
+              <AlertCondition {...ids} />
+            ))}
+          </Suspense>
+        }
+        actions={
+          <Suspense fallback={<Skeleton className="h-7 w-28" />}>
+            {params.then((ids) => (
+              <AlertActions {...ids} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody wide>
+        <Suspense fallback={<AlertSkeleton />}>
+          {params.then((ids) => (
+            <AlertBody {...ids} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function AlertPageContent({ params }: AlertPageProps) {
-  const { projectId, ruleId } = await params;
-  const page = await resolveAlertsPage(projectId);
-  if (!page)
+async function AlertName({ projectId, ruleId }: AlertIds) {
+  const read = await readAlert(projectId, ruleId);
+  return read ? read.rule.name : "Alert";
+}
+
+async function AlertCondition({ projectId, ruleId }: AlertIds) {
+  const read = await readAlert(projectId, ruleId);
+  return read ? conditionText(read.rule, read.rule) : null;
+}
+
+async function AlertActions({ projectId, ruleId }: AlertIds) {
+  const read = await readAlert(projectId, ruleId);
+  return read ? (
+    <AlertHeaderActions projectId={read.page.projectId} alert={alertItem(read.rule)} />
+  ) : null;
+}
+
+async function AlertBody({ projectId, ruleId }: AlertIds) {
+  const read = await readAlert(projectId, ruleId);
+  if (!read)
     return (
-      <DatabaseUnavailable title="Alert">
+      <DatabaseUnavailableNotice>
         Alerts need a database. Set DATABASE_URL to connect one.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
-  const id = parseProjectUuid(ruleId);
-  const rule = id ? await getAlertRule(page.projectId, id) : null;
-  if (!rule) notFound();
+  const { page, rule } = read;
   const [{ scorers, properties, usage, form }, events, incidents] = await Promise.all([
     loadAlertForm(page),
     listAlertEvents(page.projectId, rule.id),
     listIncidents(page.projectId, undefined, { ruleId: rule.id, limit: INCIDENTS_SHOWN }),
   ]);
-  const { stateChangedAt, ...shown } = rule;
   const firedAt = lastFiredAt(events);
   const changes = firedAt
     ? await changesBeforeAlert(page.projectId, firedAt, (projectId, filter) =>
@@ -67,7 +115,7 @@ async function AlertPageContent({ params }: AlertPageProps) {
     <AlertDetail
       projectId={page.projectId}
       now={new Date().toISOString()}
-      alert={{ ...shown, stateChangedAt: stateChangedAt?.toISOString() ?? null }}
+      alert={alertItem(rule)}
       events={events.map((event) => ({ ...event, at: event.at.toISOString() }))}
       incidents={incidents.map(
         ({ id, openedAt, resolvedAt, resolution, fireValue, peakValue, operator, query }) => ({

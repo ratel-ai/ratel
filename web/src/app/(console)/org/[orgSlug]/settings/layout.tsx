@@ -1,6 +1,12 @@
+import { Page } from "@ratel/design-system/page-header";
 import { type ReactNode, Suspense } from "react";
-import { SettingsFrameSkeleton } from "@/components/console/settings/SettingsFrame";
-import { SettingsShell } from "@/components/console/settings/SettingsShell";
+import {
+  SETTINGS_TITLE,
+  SettingsFrame,
+  SettingsNavSkeleton,
+} from "@/components/console/settings/SettingsFrame";
+import { SettingsNav, SettingsPanelHeading } from "@/components/console/settings/SettingsShell";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { getConfig } from "@/config";
 import { composition, OSS_EDITION } from "@/lib/composition";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
@@ -12,41 +18,70 @@ import { dbConfigured } from "@/lib/platform/db/request";
 import { slackAppAdmin } from "@/lib/views/slack/app-actions";
 import { slackAppAccess } from "./slack/access";
 
-/**
- * Organization settings share one frame (the shell: a section list and a panel): General for everyone, Models in the open-source edition, Slack for the
- * admins who configure the organization's Slack app, Ratel Cloud outside the Cloud composition, Danger zone for the admins who can use it, where the edition has that page. Without a database the page says so
- * on its own.
- *
- * Synchronous, so a click into Settings draws the real header at once (General, not yet a link)
- * while the frame checks the database at request time and the reader's role; Slack, Ratel Cloud
- * and Danger zone join the tabs once it knows.
- */
-export default function OrganizationSettingsLayout(
-  props: Parameters<typeof OrganizationSettingsFrame>[0],
-) {
-  return (
-    <Suspense
-      fallback={
-        <SettingsFrameSkeleton
-          labels={ORGANIZATION_SETTINGS_TAB_LABELS}
-          label="Organization settings"
-        />
-      }
-    >
-      <OrganizationSettingsFrame {...props} />
-    </Suspense>
-  );
-}
+/** Every section an organization's settings can have: the panel names the current one. */
+const ALL_SECTIONS = organizationSettingsTabsFor("", {
+  role: "admin",
+  hasDangerPage: true,
+  hasModelsPage: true,
+  slackApp: true,
+  ratelCloud: true,
+});
 
-async function OrganizationSettingsFrame({
+/**
+ * Organization settings share one frame (a section list and a panel): General for everyone,
+ * Models in the open-source edition, Slack for the admins who configure the organization's Slack
+ * app, Ratel Cloud outside the Cloud composition, Danger zone for the admins who can use it, where
+ * the edition has that page. The layout draws the header and the frame at once; only the section
+ * list waits, in its own Suspense, on the reader's role. The page renders in the panel without
+ * waiting on it. Without a database the page says so in the panel.
+ */
+export default function OrganizationSettingsLayout({
   children,
   params,
 }: {
   children: ReactNode;
   params: Promise<{ orgSlug: string }>;
 }) {
-  if (!(await dbConfigured())) return children;
-  const [{ orgSlug }, ui] = await Promise.all([params, composition.ui?.()]);
+  return (
+    <Page>
+      <ConsoleHeader title={SETTINGS_TITLE} />
+      <SettingsFrame
+        nav={
+          <Suspense
+            fallback={
+              <SettingsNavSkeleton
+                labels={ORGANIZATION_SETTINGS_TAB_LABELS}
+                label="Organization settings"
+              />
+            }
+          >
+            {params.then(({ orgSlug }) => (
+              <OrganizationSettingsNav orgSlug={orgSlug} />
+            ))}
+          </Suspense>
+        }
+        heading={<SettingsPanelHeading sections={ALL_SECTIONS} />}
+      >
+        {children}
+      </SettingsFrame>
+    </Page>
+  );
+}
+
+async function OrganizationSettingsNav({ orgSlug }: { orgSlug: string }) {
+  // Without a database there is no reader to ask: the sections every reader gets.
+  if (!(await dbConfigured()))
+    return (
+      <SettingsNav
+        label="Organization settings"
+        sections={organizationSettingsTabsFor(orgSlug, {
+          role: "member",
+          hasDangerPage: false,
+          slackApp: false,
+        })}
+      />
+    );
+  const ui = await composition.ui?.();
   const { organization, role } = await requireOrganizationScope(orgSlug);
   const slackApp = await slackAppAdmin(organization.slug, slackAppAccess);
   const sections = organizationSettingsTabsFor(organization.slug, {
@@ -56,9 +91,5 @@ async function OrganizationSettingsFrame({
     slackApp: slackApp !== null,
     ratelCloud: getConfig().app.composition !== "cloud",
   });
-  return (
-    <SettingsShell label="Organization settings" sections={sections}>
-      {children}
-    </SettingsShell>
-  );
+  return <SettingsNav label="Organization settings" sections={sections} />;
 }
