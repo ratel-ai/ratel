@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.22.1](https://github.com/ratel-ai/ratel/compare/v0.22.0...v0.22.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **design-system:** keep a loading button from crashing a translated page ([#914](https://github.com/ratel-ai/ratel/issues/914)) ([1acf02e](https://github.com/ratel-ai/ratel/commit/1acf02e2fb839bfed792c9099f9d2c9adab78534))
+* **repositories:** retry GitHub reads after a 5xx or a broken connection ([#936](https://github.com/ratel-ai/ratel/issues/936)) ([9c7fd60](https://github.com/ratel-ai/ratel/commit/9c7fd60ddf6c69a711b6f0c7a7185f71ac74ce2a))
+* **web:** ignore a keydown with no key in the agent widget shortcuts ([#937](https://github.com/ratel-ai/ratel/issues/937)) ([9c392fd](https://github.com/ratel-ai/ratel/commit/9c392fde8132c73fb514c30b40740ea3286dd596))
+
 ## [0.22.0](https://github.com/ratel-ai/ratel/compare/v0.21.0...v0.22.0) (2026-12-24)
 
 
