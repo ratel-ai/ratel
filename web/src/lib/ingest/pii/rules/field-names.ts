@@ -57,6 +57,7 @@ const FIELDS: readonly (readonly [PiiType, readonly string[]])[] = [
       "lastname",
       "fullname",
       "nombre",
+      "nombres",
       "nombre_completo",
       "apellido",
       "apellidos",
@@ -141,10 +142,10 @@ const NOT_PERSONAL = new Set([
 ]);
 
 /**
- * Names that end like a credential's and hold a page of results: `next_page_token`, `cursor`.
+ * Names that end like a credential's and hold a page of results: `next_page_token`, `nextToken`.
  * Paging through an API is not signing in to it, and the value is what a reader follows.
  */
-export const PAGING_NAME = /(^|_)(page_token|continuation_token|sync_token|cursor)$/;
+export const PAGING_NAME = /(^|_)((?:page|continuation|sync|next|prev|previous)_token|cursor)$/;
 
 /** More names for a credential than the raw view's list has. */
 const MORE_CREDENTIALS = /(^|_)(jwt|otp|passcode|pin_code|bearer|session_key|signing_key)$/;
@@ -186,7 +187,7 @@ const NEEDS_DIGIT: ReadonlySet<PiiType> = new Set<PiiType>([
 ]);
 
 /** A field next to `name` that says the object is about a person. */
-const PERSON_SIBLINGS: ReadonlySet<PiiType> = new Set<PiiType>([
+const PERSON_SIBLINGS: ReadonlySet<Found> = new Set<Found>([
   "EMAIL",
   "PHONE",
   "ADDRESS",
@@ -198,14 +199,32 @@ const PERSON_SIBLINGS: ReadonlySet<PiiType> = new Set<PiiType>([
 const NOT_A_PERSON =
   /(^|_)(store|shop|compan(?:y|ies)|organi[sz]ation|org|merchant|vendor|supplier|seller|business|restaurant|hotel|branch|office|venue|place|location|product|item|brand|bank|clinic|hospital|school|team|project|workspace|tenant|carrier|provider|agency|repo|repository|file|tool|model|package|service|function|app|host|server|domain|event|channel|campaign|page|group|bucket|table|column|field|plan|device|agent|skill)s?$/;
 
-/** Names that a thing has as often as a person: `repo_full_name`, `model_display_name`. */
+/**
+ * Names that a thing has as often as a person: the `display_name` of an ad network, the `full_name`
+ * of a repository. Like `name`, they need a record about a person.
+ */
 const SHARED_NAMES = new Set(["full_name", "fullname", "display_name", "nombre"]);
+
+/** What a person is called in a record: `user_display_name`, `{"customer": {"full_name": …}}`. */
+const PERSON_WORD =
+  /(^|_)(user|enduser|customer|contact|person|people|profile|member|patient|employee|lead|recipient|receiver|owner|author|sender|assignee|creator|reporter|manager|guest|client|student|driver|candidate|applicant|attendee|participant|subscriber|buyer|passenger|holder|signer|beneficiary|caller)s?$/;
+
+/** A name for traffic from phones as often as for a phone number: `{"desktop": 9, "mobile": 4}`. */
+const MOBILE = /(^|_)mobile$/;
+/** A field next to `mobile` that says the record counts devices. */
+const DEVICE = /(^|_)(desktop|tablet)$/;
+/** A number with decimals, thousands separators or a minus: an amount, not a phone number. */
+const AMOUNT = /^-|^\d+\.\d+$|^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
+/** Fewer digits than this with nothing between them are a count. */
+const MOBILE_DIGITS = 8;
 
 /** A host, a URL or a wallet under `address`: where a machine is, not where a person lives. */
 const NOT_A_STREET = /[.:/@]|^0x/;
 
 const CACHE_LIMIT = 5000;
-const cache = new Map<string, PiiType | "name" | null>();
+/** A type; a name that is a person's only in a record about one (`name`, a shared name); or nothing. */
+type Found = PiiType | "name" | "shared" | null;
+const cache = new Map<string, Found>();
 
 /** `fullName`, `full-name`, `user.full_name` and `full_name2` as `full_name`. */
 export function fieldName(key: string): string {
@@ -218,12 +237,19 @@ export function fieldName(key: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
-/** What a field of this name holds: a type, the ambiguous `name`, or nothing known. */
-function lookUp(key: string): PiiType | "name" | null {
+/** A shared name with what stands before it: `user_display_name`, `repo_full_name`, `user.fullName`. */
+function sharedName(key: string, prefix: string): Found {
+  const owner = prefix || fieldName(key.slice(0, Math.max(0, key.lastIndexOf("."))));
+  if (owner && NOT_A_PERSON.test(owner)) return null;
+  return PERSON_WORD.test(owner) ? "PERSON_NAME" : "shared";
+}
+
+/** What a field of this name holds: a type, a name of a person or a thing, or nothing known. */
+function lookUp(key: string): Found {
   const kept = cache.get(key);
   if (kept !== undefined) return kept;
   const name = fieldName(key);
-  let found: PiiType | "name" | null = null;
+  let found: Found = null;
   if (name === "name") found = "name";
   else if (PAGING_NAME.test(name)) found = null;
   else if (CREDENTIAL_NAME.test(name) || MORE_CREDENTIALS.test(name)) found = "SECRET";
@@ -231,13 +257,13 @@ function lookUp(key: string): PiiType | "name" | null {
     for (let rest = name; rest; ) {
       if (NOT_PERSONAL.has(rest)) break;
       // `emails`, `phones`, `addresses`: a list of them.
-      const type =
-        BY_NAME.get(rest) ??
-        BY_NAME.get(rest.replace(/e?s$/, "")) ??
-        BY_NAME.get(rest.replace(/s$/, ""));
-      if (type) {
-        const owner = name.slice(0, Math.max(0, name.length - rest.length - 1));
-        if (!(SHARED_NAMES.has(rest) && owner && NOT_A_PERSON.test(owner))) found = type;
+      const known = [rest, rest.replace(/e?s$/, ""), rest.replace(/s$/, "")].find((one) =>
+        BY_NAME.has(one),
+      );
+      if (known !== undefined) {
+        found = SHARED_NAMES.has(known)
+          ? sharedName(key, name.slice(0, Math.max(0, name.length - rest.length - 1)))
+          : (BY_NAME.get(known) ?? null);
         break;
       }
       const cut = rest.indexOf("_");
@@ -250,18 +276,32 @@ function lookUp(key: string): PiiType | "name" | null {
   return found;
 }
 
-/** The type a field name gives a value of its own: no scope, so `name` gives none. */
+/** The type a field name gives a value of its own: no scope, so `name` and `full_name` give none. */
 export function fieldNameType(key: string): PiiType | null {
   const found = lookUp(key);
-  return found === "name" ? null : found;
+  return found === "name" || found === "shared" ? null : found;
+}
+
+/** Whether Ratel knows the name as a field's, whatever the record around it: `Full Name`, `city`. */
+export function isKnownField(key: string): boolean {
+  return lookUp(key) !== null;
+}
+
+/** Whether a value under `mobile` can be a phone number, and not a count. */
+function isMobileNumber(text: string): boolean {
+  if (AMOUNT.test(text)) return false;
+  return !/^\d+$/.test(text) || text.length >= MOBILE_DIGITS;
 }
 
 /** Whether `value` can be of the type its field name says. */
-export function fitsField(type: PiiType, value: string): boolean {
+export function fitsField(type: PiiType, value: string, key: string): boolean {
   const text = value.trim();
   if (EMPTY_VALUE.test(text) || PLACEHOLDER.test(text)) return false;
   if (type === "EMAIL") return text.includes("@");
-  if (type === "PHONE") return text.replace(/\D/g, "").length >= 5;
+  if (type === "PHONE") {
+    if (text.replace(/\D/g, "").length < 5) return false;
+    return !MOBILE.test(fieldName(key)) || isMobileNumber(text);
+  }
   if (type === "ADDRESS") return /\s/.test(text) || !NOT_A_STREET.test(text);
   if (NEEDS_DIGIT.has(type)) return /\d/.test(text);
   return true;
@@ -272,32 +312,40 @@ export function fitsField(type: PiiType, value: string): boolean {
  *
  * `name` alone is a tool name or a schema name far more often than a person: it counts only in an
  * object that also has a field about a person (an email, a phone), and that does not sit under a
- * name for a place or a company (`store`, `merchant`).
+ * name for a place or a company (`store`, `merchant`). `display_name` and `full_name` are read the
+ * same way, and also count in an object named after a person (`user`, `customer`).
  */
 export function fieldType(segment: Segment): PiiType | null {
   if (segment.key === null) return null;
   const found = lookUp(segment.key);
   if (found === null) return null;
-  if (segment.numeric && (found === "SECRET" || found === "name")) return null;
+  const either = found === "name" || found === "shared";
+  if (segment.numeric && (found === "SECRET" || either)) return null;
   let type: PiiType;
-  if (found === "name") {
+  if (either) {
     if (segment.topLevel || !segment.scope) return null;
-    if (segment.scope.name !== null && NOT_A_PERSON.test(fieldName(segment.scope.name)))
-      return null;
-    const personal = segment.scope.keys.some((key) => {
-      const sibling = lookUp(key);
-      return sibling !== null && sibling !== "name" && PERSON_SIBLINGS.has(sibling);
-    });
+    const holder = segment.scope.name === null ? "" : fieldName(segment.scope.name);
+    if (NOT_A_PERSON.test(holder)) return null;
+    const personal =
+      (found === "shared" && PERSON_WORD.test(holder)) ||
+      segment.scope.keys.some((key) => {
+        const sibling = lookUp(key);
+        // Two names that a thing can have do not make it a person.
+        return sibling !== null && PERSON_SIBLINGS.has(sibling);
+      });
     if (!personal) return null;
     type = "PERSON_NAME";
   } else {
     type = found;
   }
+  if (type === "PHONE" && MOBILE.test(fieldName(segment.key))) {
+    if (segment.scope?.keys.some((key) => DEVICE.test(fieldName(key)))) return null;
+  }
   if (segment.topLevel && type !== "SECRET") {
     const namespace = segment.key.slice(0, Math.max(0, segment.key.indexOf(".")));
     if (!PERSON_NAMESPACES.has(namespace)) return null;
   }
-  return fitsField(type, segment.text) ? type : null;
+  return fitsField(type, segment.text, segment.key) ? type : null;
 }
 
 /** `"first_name": "Ana"` in text that is not JSON as a whole: a cut prompt, a message around JSON. */

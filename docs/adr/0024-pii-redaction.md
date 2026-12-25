@@ -57,14 +57,23 @@ postal codes are found by field name only (`{"first_name": "…"}`); names by fi
 phrase that introduces one ("my name is", "me llamo", "ich heiße"). The id of a record
 (`span_id`, `order_id`) is left alone.
 
+**A field name that things share with people needs a record about a person.** `display_name` and
+`full_name` are the name of an ad network or a repository as often as of a person, and a masked
+value cannot be brought back. They count next to a field about a person or under a holder named
+after one, as `name` does. The cost: a person's name in a record that says nothing else about a
+person stays readable, and a project that has such a field names it in a rule.
+
 **A project starts from one template** with every type on, and switches types off and on; it
 stores only the switches. A mode that takes a digit-only ID on its check
 digit alone, with no word that says what it is, is not offered: on real data it was right 0 of
 46 times (the evaluation still measures it). A
-value is masked as the name of its type (`[EMAIL]`). The pipeline also knows a `partial` style
-(`a***@e***.com`) and a `hashed` one (`[EMAIL_3f9a1c]`); the page does not offer them, to keep the
-choice simple: a save with another style is refused, and a stored one is read as `label`, so
-that ingest masks as the page shows. The choice is one row in `pii_redaction_settings` (no row: off),
+value is masked as the name of its type and a code of the value (`[EMAIL_3f9a1c]`, the `hashed`
+style). The first version stored the name alone (`[EMAIL]`, the `label` style), and two tool calls
+about two people then had the same arguments: they could not be told apart, by a reader or by a
+reading. The code is an HMAC under the key described below, cut to six characters. A credential and
+a CVV get no code. The pipeline also knows `label` and a `partial` style (`a***@e***.com`); there is
+no style to choose, to keep the page simple: a save with another style is refused, and a stored one
+is read as `hashed`, so that ingest masks as the page shows. The choice is one row in `pii_redaction_settings` (no row: off),
 with a salt per project that never leaves the server. Ingest reads the choice once a minute. The
 page is Settings > Privacy: the switch alone while redaction is off; once on, the categories (or
 single types in a category's row, which opens in place), the project's own rules, and one preview that runs the same
@@ -73,7 +82,7 @@ typed there is not sent.
 
 **A project adds its own rules**: field names whose whole value is masked, words and phrases
 masked as whole words, values that are never masked, and patterns (regular expressions). A rule's
-label is its mask (`[POLICY_NUMBER]`). Patterns run on RE2 (`re2js`, MIT, no dependencies, the
+label is its mask, with a code (`[POLICY_NUMBER_3f9a1c]`). Patterns run on RE2 (`re2js`, MIT, no dependencies, the
 same engine in ingest and in the browser), whose time grows only with the length of the text: no
 pattern a customer writes can stall ingest. `(a+)+$` on 50,000 characters takes 9 ms there, and
 20 seconds on 29 characters in V8's engine. RE2 has no backreference and no lookahead; Save refuses
@@ -84,7 +93,8 @@ characters, and the editor says when a pattern does not start with fixed text. E
 on its own: one alternation of 20 patterns was slower than the 20 (about 0.9 s a megabyte). The
 editor takes one value per line and tells for each line whether it is a word or phrase, a field
 name or a pattern (regex signs, a name with `_` or camelCase, else a word); the reader can change
-it. A rule with mixed lines is stored as one rule per kind under its label, so the stored format
+it. A line that could be a field name or a word (`full name`, `mobile`) is not guessed: a wrong
+guess leaves the values of the field readable, so the editor asks, and pasted JSON must say. A rule with mixed lines is stored as one rule per kind under its label, so the stored format
 and ingest are unchanged. The editor tests a rule on pasted text before it is added. The rules are stored readable in the same row
 (`custom_rules`), so that an admin sees and copies them as JSON. A finding of a project's rule
 counts as `CUSTOM` in the batch log line, so that no label leaves the project.

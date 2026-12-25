@@ -6,7 +6,9 @@ import { Select } from "@ratel/design-system/select";
 import { useState } from "react";
 import type { PiiSelection } from "@/lib/ingest/pii/presets";
 import {
+  askLine,
   type DraftLine,
+  LINE_ANSWERS,
   markTitle,
   NEVER_MASK,
   RULES_EMPTY,
@@ -82,6 +84,7 @@ export function RulesReadout({
 /**
  * The rule's values as a table, which is also where they are written: a row per value with how
  * Ratel reads it (a picker to change it) and why a line fails, and a last row to add a value.
+ * A value that could be a field name or a word waits for the reader's answer.
  * A value is read once it is in the table, not while it is typed. Pasting lines adds one row each.
  */
 export function RuleLines({
@@ -121,12 +124,12 @@ export function RuleLines({
           {lines.map((line) => (
             <div
               key={line.value}
-              data-pii-line={masks ? line.kind : "allow"}
+              data-pii-line={masks ? (line.kind ?? "ask") : "allow"}
               className="flex flex-col gap-1 px-2 py-1.5"
             >
               <div className="flex items-center gap-2">
                 <LineValue value={line.value} onValue={(to) => onValue(line.value, to)} />
-                {masks ? (
+                {masks && line.kind !== null ? (
                   <Select
                     aria-label={`What ${line.value} is`}
                     className="w-44 shrink-0"
@@ -145,7 +148,9 @@ export function RuleLines({
                   Remove
                 </Button>
               </div>
-              {masks && line.problem ? (
+              {masks && line.ask ? (
+                <LineQuestion value={line.value} onKind={(kind) => onKind(line.value, kind)} />
+              ) : masks && line.problem ? (
                 <p className="px-1 text-xs text-danger">{line.problem}</p>
               ) : masks && line.hint ? (
                 <p className="px-1 text-xs text-fg-subtle">{line.hint}</p>
@@ -191,6 +196,30 @@ export function RuleLines({
       </div>
       {error ? <p className="text-xs text-danger">{error}</p> : null}
     </div>
+  );
+}
+
+/** The question of a line that could be a field name or a word, with what each answer masks. */
+function LineQuestion({ value, onKind }: { value: string; onKind: (kind: ValueKind) => void }) {
+  return (
+    <fieldset className="flex flex-col gap-1.5 px-1 pb-1">
+      <legend className="mb-1 text-xs font-medium text-fg">{askLine(value)}</legend>
+      {LINE_ANSWERS.map(({ kind, label, note }) => (
+        <div key={kind} className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-32 shrink-0"
+            data-pii-answer={kind}
+            onClick={() => onKind(kind)}
+          >
+            {label}
+          </Button>
+          <span className="text-xs text-fg-muted">{note}</span>
+        </div>
+      ))}
+    </fieldset>
   );
 }
 

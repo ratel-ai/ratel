@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { PII_TYPE_IDS, PII_TYPES, type PiiType } from "@/lib/ingest/pii/catalogue";
 import { detectSegment, findWithRule, ruleNeedsContext } from "@/lib/ingest/pii/detect-rules";
 import { policyOf } from "@/lib/ingest/pii/presets";
+import { redactText } from "@/lib/ingest/pii/redact";
 import {
   aba,
   base58check,
@@ -462,7 +463,7 @@ test("field names: one form for every spelling, read by the ending", () => {
     ["customerEmail", "EMAIL"],
     ["phone_number", "PHONE"],
     ["first_name", "PERSON_NAME"],
-    ["fullName", "PERSON_NAME"],
+    ["lastName", "PERSON_NAME"],
     ["billing_address", "ADDRESS"],
     ["postalCode", "POSTAL_CODE"],
     ["city", "CITY"],
@@ -472,7 +473,17 @@ test("field names: one form for every spelling, read by the ending", () => {
     ["mac_address", null],
     ["repo_full_name", null],
     ["modelDisplayName", null],
-    ["display_name", "PERSON_NAME"],
+    // A thing has these as often as a person: the record around them decides, not the name alone.
+    ["display_name", null],
+    ["fullName", null],
+    ["ads_display_name", null],
+    ["user_display_name", "PERSON_NAME"],
+    ["user.fullName", "PERSON_NAME"],
+    ["nombres", "PERSON_NAME"],
+    ["nextToken", null],
+    ["next_token", null],
+    ["previous_token", null],
+    ["refresh_token", "SECRET"],
     ["owner_full_name", "PERSON_NAME"],
     ["tool_name", null],
     ["name", null],
@@ -502,6 +513,80 @@ test("a field name gives its whole value a type, when the value can be one", () 
   assert.equal(of("server.address", "10 Downing St", { topLevel: true }), null);
   assert.equal(of("user.address", "10 Downing St", { topLevel: true }), "ADDRESS");
   assert.equal(of("http.request.header.authorization", "abc", { topLevel: true }), "SECRET");
+});
+
+test("display_name and full_name are a person's name only in a record about a person", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  const masked = (value: unknown) => JSON.parse(redactText(JSON.stringify(value), all));
+  const same = (value: unknown) => assert.deepEqual(masked(value), value);
+  // Things: an ad network, a repository, two shared names together, a product with a name.
+  same({ display_name: "TikTok Ads", id: 7 });
+  same({ full_name: "acme/shop", stars: 12 });
+  same({ name: "ads", display_name: "TikTok Ads", full_name: "TikTok Ads Manager" });
+  same({ campaign: { displayName: "Summer Sale", email: "[EMAIL]" } });
+  same([{ nombre: "Zapatos rojos", precio: 20 }]);
+  // People: an email, a phone or a first name in the record, or a name that says who it is.
+  assert.equal(
+    masked({ display_name: "Ana Rios", email: "ana@example.com" }).display_name,
+    "[NAME]",
+  );
+  assert.equal(masked({ fullName: "Ana Rios", phone: "+34 612 345 678" }).fullName, "[NAME]");
+  assert.equal(masked({ full_name: "Ana Rios", first_name: "Ana" }).full_name, "[NAME]");
+  assert.equal(masked({ user: { display_name: "Ana Rios" } }).user.display_name, "[NAME]");
+  assert.equal(masked({ customers: [{ full_name: "Ana Rios" }] }).customers[0].full_name, "[NAME]");
+  assert.equal(masked({ owner_full_name: "Ana Rios" }).owner_full_name, "[NAME]");
+  // A span attribute under a person's namespace, as before.
+  const attribute = { key: "user.full_name", topLevel: true };
+  assert.equal(fieldType(segmentOf("Ana Rios", attribute)), "PERSON_NAME");
+  // JSON inside a message, whole or cut: the object around the field decides there too.
+  assert.equal(
+    redactText(
+      'Got {"display_name":"TikTok Ads","id":7} and {"display_name":"Ana","email":"a@b.co"}',
+      all,
+    ),
+    'Got {"display_name":"TikTok Ads","id":7} and {"display_name":"[NAME]","email":"[EMAIL]"}',
+  );
+  assert.equal(
+    redactText(
+      'cut: "full_name":"Ana Rios","address":{"city":"Madrid"},"email":"a@b.co"} then',
+      all,
+    ),
+    'cut: "full_name":"[NAME]","address":{"city":"[CITY]"},"email":"[EMAIL]"} then',
+  );
+  assert.equal(
+    redactText('Got {"user":{"display_name":"Ana Rios"}} ok', all),
+    'Got {"user":{"display_name":"[NAME]"}} ok',
+  );
+  const CUT = '{"rows":[{"full_name":"acme/shop","stars":2},{"full_name":"acme/site","sta';
+  // A list cut inside its last record: that record is read as the one before it.
+  assert.equal(
+    redactText('{"rows":[{"full_name":"Ana","email":"a@b.co"},{"full_name":"Leo Vidal","ema', all),
+    '{"rows":[{"full_name":"[NAME]","email":"[EMAIL]"},{"full_name":"[NAME]","ema',
+  );
+  assert.equal(redactText(CUT, all), CUT);
+});
+
+test("mobile is a phone number, not a count of mobile traffic", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  const same = (text: string) => assert.equal(redactText(text, all), text);
+  same('{"mobile":125000}');
+  same('{"mobile":"125000"}');
+  same('{"clicks_mobile":1250000.5}');
+  same('{"mobile":"12,500,000"}');
+  same('{"desktop":98000000,"mobile":125000000}');
+  same('Result {"desktop":980000,"mobile":125000} ok');
+  for (const phone of ['"+34 612 345 678"', '"612345678"', "5511912345678", '"555-0134"']) {
+    assert.equal(redactText(`{"mobile":${phone}}`, all), '{"mobile":"[PHONE]"}', phone);
+  }
+  assert.equal(redactText('{"phone":125000}', all), '{"phone":"[PHONE]"}');
+});
+
+test("a paging token stays readable, a credential does not", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  const page = '{"nextToken":"CAUQAA8xZ2h1","next_token":"b26v89c19zqg8o3f","prevToken":"abc123"}';
+  assert.equal(redactText(page, all), page);
+  assert.match(redactText('{"token":"b26v89c19zqg8o3f"}', all), /"\[[A-Z_]+\]"/);
+  assert.match(redactText('{"accessToken":"b26v89c19zqg8o3f"}', all), /"\[[A-Z_]+\]"/);
 });
 
 test("a card in a row of digits: left when it is introduced as the id of a record", () => {

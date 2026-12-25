@@ -29,7 +29,7 @@ import { PreviewPane } from "./PiiPreview";
 /**
  * Settings > Privacy: whether the project redacts and, once it does, what it identifies (one
  * template the reader switches), the project's own rules, and a preview that runs the rules of
- * ingest on the page. A value is masked as the name of its type (`[EMAIL]`).
+ * ingest on the page. A value is masked as the name of its type and a code (`[EMAIL_3f9a1c]`).
  */
 export function PiiRedactionForm({
   projectId,

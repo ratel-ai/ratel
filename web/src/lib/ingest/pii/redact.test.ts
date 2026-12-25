@@ -327,6 +327,10 @@ test("mask styles: label, partial, hashed; a secret is a label in each", () => {
   }
 });
 
+test("hashed: a CVV stays a label, since its three digits could be guessed from nothing else", () => {
+  assert.equal(maskValue("CARD_CVV", "123", policy({ style: "hashed" })), "[CVV]");
+});
+
 test("hashed: one token per value and project, whatever the spelling", () => {
   const hashed = policy({ style: "hashed" });
   const token = maskValue("EMAIL", "ana@example.com", hashed);

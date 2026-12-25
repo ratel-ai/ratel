@@ -7,7 +7,7 @@ const CHOICE: PiiSettings = {
   enabled: true,
   preset: "standard",
   overrides: { CITY: false },
-  maskStyle: "label",
+  maskStyle: "hashed",
   rules: [{ kind: "fields", label: "POLICY_NUMBER", values: ["policy_number"] }],
 };
 
@@ -51,7 +51,7 @@ test("a choice that is not valid is not saved", async () => {
     [{ ...CHOICE, overrides: { NOT_A_TYPE: false } }, /"NOT_A_TYPE" is not a PII type/],
     [{ ...CHOICE, rules: [{ kind: "patterns", label: "X", values: ["rtl_[0-9"] }] }, /pattern/],
     [{ ...CHOICE, rules: many }, /50/],
-    [{ ...CHOICE, maskStyle: "hashed" }, /invalid/],
+    [{ ...CHOICE, maskStyle: "partial" }, /invalid/],
     [{ ...CHOICE, extra: true }, /invalid/],
   ];
   for (const [choice, error] of invalid) {

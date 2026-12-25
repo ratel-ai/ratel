@@ -14,7 +14,8 @@ import {
 } from "@/lib/ingest/pii/custom-rules";
 import { overridesFor, type PiiSelection, policyOf, selectedTypes } from "@/lib/ingest/pii/presets";
 import { type PreviewPart, previewRedaction } from "@/lib/ingest/pii/redact";
-import type { PiiSettings } from "@/lib/ingest/pii/settings";
+import { isKnownField } from "@/lib/ingest/pii/rules/field-names";
+import { type PiiSettings, PROJECT_MASK_STYLE } from "@/lib/ingest/pii/settings";
 import { CUSTOM_TYPE } from "@/lib/ingest/pii/types";
 
 /**
@@ -30,18 +31,16 @@ export const PII_FIELD_ONLY = "Structured fields only";
 export const PII_FIELD_AND_INTRO = 'Fields and "my name is"';
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";
 
-/**
- * The page offers one mask style: the value becomes the name of its type (`[EMAIL]`). The
- * pipeline also knows Partial and Hashed label; the page does not offer them.
- */
-export const PAGE_MASK_STYLE = "label" as const;
+/** Under the preview: what the code in a mask is for. */
+export const PII_CODE_NOTE =
+  "The same value always gets the same code, so you can follow one person without seeing who it is. The codes here are examples: stored codes differ. Keys, passwords and CVVs get no code.";
 
-/** A stored choice as the page shows and saves it: always with the label style. */
+/** A stored choice as the page shows and saves it: always with the one style of a project. */
 export function pageSettings(settings: PiiSettings): PiiSettings {
-  return { ...settings, maskStyle: PAGE_MASK_STYLE };
+  return { ...settings, maskStyle: PROJECT_MASK_STYLE };
 }
 
-/** A fixed salt: a project's own salt stays on the server. Label style does not use it. */
+/** A fixed salt: a project's own salt stays on the server, so the codes here are not the stored ones. */
 export const PREVIEW_SALT = "preview";
 
 /** Made of parts, so that no scanner reads the sample as a leaked token. */
@@ -95,14 +94,14 @@ export function pageStateOf(settings: PiiSettings): PageState {
   };
 }
 
-/** What the page saves: the template with the reader's switches, with the label style. */
+/** What the page saves: the template with the reader's switches. */
 export function settingsOfPage(state: PageState): PiiSettings {
   const { preset } = state.selection;
   return {
     enabled: state.enabled,
     preset,
     overrides: overridesFor(preset, selectedTypes(state.selection)),
-    maskStyle: PAGE_MASK_STYLE,
+    maskStyle: PROJECT_MASK_STYLE,
     rules: state.rules,
   };
 }
@@ -177,7 +176,7 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
   const policy = {
     types: new Set(PII_TYPE_IDS),
     strict: false,
-    style: PAGE_MASK_STYLE,
+    style: PROJECT_MASK_STYLE,
     salt: PREVIEW_SALT,
   };
   return PII_GROUPS.map((group) => {
@@ -215,7 +214,7 @@ export const RULES_EMPTY = "No rules yet.";
 
 /** What a rule is. Shown above the list. */
 export const RULES_PLAIN =
-  "A rule masks what you write, under a label of your own. Write one value per line: a word or phrase, a field name, or a pattern (regex). Ratel tells which each line is, and you can change it.";
+  "A rule masks what you write, under a label of your own. Write one value per line: a word or phrase, a field name, or a pattern (regex). Ratel tells which each line is, and you can change it. When a line could be a field name or a word, Ratel asks you.";
 
 /** What one line of a masking rule is. Stored as the rule kind of the same name. */
 export type ValueKind = "terms" | "fields" | "patterns";
@@ -239,11 +238,12 @@ export const VALUE_KINDS: readonly ValueKindInfo[] = [
     label: "Word or phrase",
     plural: "Words",
     note: "Masked wherever it is, as whole words, in any case.",
-    tells: "Any line that is not a field name or a pattern.",
+    tells:
+      "Any line that is not a field name or a pattern. Ratel asks about one that could be both, like full name.",
     example: {
       value: "Project Falcon",
       before: "Ship Project Falcon today",
-      after: "Ship [PROJECT] today",
+      after: "Ship [PROJECT_3f9a1c] today",
     },
   },
   {
@@ -255,7 +255,7 @@ export const VALUE_KINDS: readonly ValueKindInfo[] = [
     example: {
       value: "policy_number",
       before: '{"policy_number": "PN-88213"}',
-      after: '{"policy_number": "[POLICY_NUMBER]"}',
+      after: '{"policy_number": "[POLICY_NUMBER_b81d02]"}',
     },
   },
   {
@@ -267,7 +267,7 @@ export const VALUE_KINDS: readonly ValueKindInfo[] = [
     example: {
       value: "rtl_[0-9]{12}",
       before: "Account rtl_204816390527 is late",
-      after: "Account [ACCOUNT_ID] is late",
+      after: "Account [ACCOUNT_ID_7c44ae] is late",
     },
   },
 ];
@@ -320,6 +320,19 @@ export function kindOfValue(value: string): ValueKind {
   return "terms";
 }
 
+/** One to three plain words in lower case: `mobile`, `policy number`. */
+const PLAIN_WORDS = /^[a-z]+(?:[ -][a-z]+){0,2}$/;
+
+/**
+ * Whether a line reads as a word and could as well be the name of a field: `full name`, `mobile`,
+ * `Email`. A wrong guess leaves the values of the field readable, so the editor asks.
+ */
+export function couldBeField(value: string): boolean {
+  const text = value.trim();
+  if (kindOfValue(text) !== "terms") return false;
+  return PLAIN_WORDS.test(text) || (/^[A-Za-z][\w -]*$/.test(text) && isKnownField(text));
+}
+
 /** Fixed text at the start lets RE2 skip ahead; a class or a flag there makes it read every character. */
 const FIXED_START = /^(?:\\b)?[\p{L}\p{N}_\-#@:]{2}/u;
 
@@ -338,7 +351,7 @@ export interface RuleDraft {
   action: RuleAction;
   label: string;
   values: string;
-  /** A line's kind where the reader changed what Ratel told, by the trimmed line. */
+  /** A line's kind where the reader changed what Ratel told or answered it, by the trimmed line. */
   kinds: Readonly<Record<string, ValueKind>>;
 }
 
@@ -346,9 +359,12 @@ export const NEW_RULE: RuleDraft = { action: "mask", label: "", values: "", kind
 
 export interface DraftLine {
   value: string;
-  kind: ValueKind;
+  /** Null while the reader has not said which of two it is (`ask`). */
+  kind: ValueKind | null;
   /** What Ratel told: `kind` differs when the reader changed it. */
   told: ValueKind;
+  /** The line could be a field name or a word, and the reader has not said which. */
+  ask: boolean;
   /** Why the line cannot be used, or null. */
   problem: string | null;
   /** A pattern that will run slowly, or null. */
@@ -371,16 +387,36 @@ function linesOf(text: string): string[] {
 export function draftLines(draft: RuleDraft): DraftLine[] {
   return linesOf(draft.values).map((value) => {
     const told = kindOfValue(value);
-    const kind = draft.kinds[value] ?? told;
+    const ask = draft.kinds[value] === undefined && couldBeField(value);
+    const kind = ask ? null : (draft.kinds[value] ?? told);
     return {
       value,
       kind,
       told,
+      ask,
       problem: kind === "patterns" ? patternProblem(value) : null,
       hint: kind === "patterns" ? patternSpeedHint(value) : null,
     };
   });
 }
+
+/** What the editor asks about a line that could be both. */
+export const askLine = (value: string) => `Is “${value}” a field name or a word?`;
+
+/** The answers, with what each one masks. */
+export const LINE_ANSWERS: readonly { kind: ValueKind; label: string; note: string }[] = [
+  { kind: "fields", label: "Field name", note: "hides the whole value of each field named this" },
+  { kind: "terms", label: "Word or phrase", note: "hides these words in all text" },
+];
+
+/** The first line of a masking draft that waits for an answer, or null. */
+function unanswered(draft: RuleDraft): string | null {
+  if (draft.action === "allow") return null;
+  return draftLines(draft).find((line) => line.ask)?.value ?? null;
+}
+
+const unansweredProblem = (value: string) =>
+  `"${value}" is a field name or a word: say which one first.`;
 
 /*
  * The editor is the line table: a reader adds a value in its last row, changes one in place, or
@@ -411,7 +447,7 @@ export function lineValueProblem(draft: RuleDraft, from: string, to: string): st
 /**
  * The draft with one value changed in place; an empty value removes it. A value that is already
  * in the rule changes nothing (`lineValueProblem` says why). The line keeps a kind the reader
- * chose for it.
+ * chose for it; an answer about a value that could be both was about that value, and goes with it.
  */
 export function withLineValue(draft: RuleDraft, from: string, to: string): RuleDraft {
   const value = to.trim();
@@ -424,7 +460,9 @@ export function withLineValue(draft: RuleDraft, from: string, to: string): RuleD
     lines.map((line) => (line === from ? value : line)),
   );
   const chosen = draft.kinds[from];
-  return chosen === undefined ? changed : withLineKind(changed, value, chosen);
+  return chosen === undefined || couldBeField(from)
+    ? changed
+    : withLineKind(changed, value, chosen);
 }
 
 /** The draft without one value. */
@@ -438,7 +476,7 @@ export function withoutLine(draft: RuleDraft, value: string): RuleDraft {
 /** The draft with one line's kind changed by hand. */
 export function withLineKind(draft: RuleDraft, value: string, kind: ValueKind): RuleDraft {
   const kinds = { ...draft.kinds };
-  if (kind === kindOfValue(value)) delete kinds[value];
+  if (kind === kindOfValue(value) && !couldBeField(value)) delete kinds[value];
   else kinds[value] = kind;
   return { ...draft, kinds };
 }
@@ -500,11 +538,12 @@ export function ruleRows(rules: readonly PiiCustomRule[]): RuleRow[] {
   return rows;
 }
 
-/** A row as the editor holds it: a line's kind is kept by hand where Ratel would tell another. */
+/** A row as the editor holds it: a line's kind is kept where Ratel would tell another, or ask. */
 export function draftOfRow(row: RuleRow): RuleDraft {
   const kinds: Record<string, ValueKind> = {};
   for (const { value, kind } of row.values) {
-    if (kind !== "allow" && kind !== kindOfValue(value)) kinds[value] = kind;
+    if (kind !== "allow" && (kind !== kindOfValue(value) || couldBeField(value)))
+      kinds[value] = kind;
   }
   return {
     action: row.action,
@@ -533,6 +572,8 @@ export function withRule(
     return { ok: false, error: `A rule labelled [${label}] exists. Edit it to add values.` };
   }
   const gone = new Set(replaced?.indices ?? []);
+  const open = unanswered(draft);
+  if (open !== null) return { ok: false, error: unansweredProblem(open) };
   const at = replaced ? Math.min(...replaced.indices) : rules.length;
   const kept: unknown[] = rules.filter((_, index) => !gone.has(index));
   // `at` is the first of the replaced rules, so no rule before it is gone.
@@ -574,7 +615,7 @@ const KIND_OF_READ_AS: Record<string, ValueKind> = {
 
 /** What the JSON editor says about its format. */
 export const RULES_JSON_NOTE =
-  'One entry per rule, as in Add rule: a label and its values. Ratel reads each value as a word, a field name or a pattern. To read a value another way: "read_as": { "k-77": "pattern" }. A never-mask rule is { "never_mask": [ … ] }.';
+  'One entry per rule, as in Add rule: a label and its values. Ratel reads each value as a word, a field name or a pattern. To read a value another way, or to say what one that could be both is: "read_as": { "mobile": "field" }. A never-mask rule is { "never_mask": [ … ] }.';
 
 /** One entry of the JSON: a rule as the editor writes it. */
 type RuleJson =
@@ -636,6 +677,14 @@ function rulesOfEntry(entry: unknown): RulesChange {
     }
   }
   const draft: RuleDraft = { action: "mask", label, values: values.join("\n"), kinds };
+  const open = unanswered(draft);
+  if (open !== null) {
+    const name = JSON.stringify(open);
+    return {
+      ok: false,
+      error: `${name} is a field name or a word. Add "read_as": { ${name}: "field" } or "word".`,
+    };
+  }
   const broken = draftLines(draft).find((line) => line.problem);
   if (broken?.problem) return { ok: false, error: broken.problem };
   return checkCustomRules(rulesOfDraft(draft));
@@ -699,13 +748,15 @@ function valueCount(n: number): string {
  * on, and says how many values it keeps readable.
  */
 export function testRule(draft: RuleDraft, text: string, selection: PiiSelection): RuleTest {
+  const open = unanswered(draft);
+  if (open !== null) return { ok: false, error: unansweredProblem(open) };
   const checked = checkCustomRules(rulesOfDraft(draft));
   if (!checked.ok) return { ok: false, error: checked.error.replace(/^Rule \d+(: | )/, "") };
   const rules = checked.rules;
   const run = (on: PiiSelection, with_: PiiCustomRule[]) =>
     previewRedaction(
       text,
-      policyOf({ ...on, maskStyle: PAGE_MASK_STYLE, rules: with_ }, PREVIEW_SALT),
+      policyOf({ ...on, maskStyle: PROJECT_MASK_STYLE, rules: with_ }, PREVIEW_SALT),
     ).parts;
   if (draft.action === "allow") {
     const parts = run(selection, rules);

@@ -12,7 +12,7 @@ import { CUSTOM_TYPE, type PiiFinding, type PiiPolicy } from "@/lib/ingest/pii/t
  *   can follow one person through a trace without seeing who it is.
  *
  * A secret is a label in every style: no part of a key is safe to show, and a token of a key
- * would let a reader test a guess.
+ * would let a reader test a guess. So is a CVV: it must not be kept in any form.
  */
 
 /** Hex characters of a hashed token. Short on purpose: it tells values apart, it does not name them. */
@@ -78,7 +78,9 @@ function partial(type: PiiType, value: string): string {
 }
 
 export function maskValue(type: PiiType, value: string, policy: Pick<PiiPolicy, "style" | "salt">) {
-  if (policy.style === "label" || piiTypeInfo(type).group === "secret") return label(type);
+  if (policy.style === "label" || type === "CARD_CVV" || piiTypeInfo(type).group === "secret") {
+    return label(type);
+  }
   if (policy.style === "hashed") return hashedLabel(type, value, policy.salt);
   return partial(type, value);
 }
