@@ -66,6 +66,7 @@ import {
   type WindowDays,
   windowOptionsForPlan,
 } from "@/lib/readings/trace-signals/view";
+import { abilityFixId } from "@/lib/views/fixes/ability-fixes";
 import { issueHref } from "@/lib/views/fixes/href";
 import { agentHealthEnabled, toIngestFlagOrganization } from "@/lib/views/health/agent-health-flag";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
@@ -94,6 +95,7 @@ import {
   type ShownFinding,
 } from "@/lib/views/health/issue-judge/shown";
 import { type IssueRow, issueRows, issuesLine } from "@/lib/views/health/issue-rows";
+import { abilityFixable } from "@/lib/views/health/missing-abilities/model";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import {
   type HealthPageState,
@@ -506,6 +508,8 @@ function missingAbilitiesData(report: TaskIssuesReport) {
       sessions: row.sessions,
       lastSeenAt: row.lastSeenAt,
       fix: { what: row.suggestion.what, steps: row.suggestion.steps },
+      // The same fix in list_fixes; null when it names no tool to build.
+      fixId: abilityFixable(row) ? abilityFixId(row.id) : null,
       ...issueTasksView(report, row.id),
     })),
     belowMinimum: abilities.belowMinimum,

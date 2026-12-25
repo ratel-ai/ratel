@@ -1,133 +1,108 @@
 "use client";
 
-import { Disclosure } from "@ratel/design-system/disclosure";
-import { percent, plural } from "@/components/console/sentiment/copy";
-import { TASKS_STEP, TaskItem } from "@/components/console/sentiment/RootCauseDetail";
+import { cn } from "@ratel/design-system/cn";
+import { SquareArrowOutUpRight } from "lucide-react";
+import Link from "next/link";
+import { MeasuredVisual, ShareMeter } from "@/components/console/health/focused/TaskVisuals";
+import { storyDay } from "@/components/console/health/TurnStory";
+import { noRequest, TASKS_STEP } from "@/components/console/sentiment/RootCauseDetail";
 import { SeeMoreList } from "@/components/console/turn-panel/SeeMoreList";
 import type { useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
-import { formatInteger } from "@/lib/synthesis/traces/v2/format";
+import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { TaskIssueRow } from "@/lib/views/health/task-issues/view";
-import type { TaskExampleView } from "@/lib/views/traces/sentiment/page-links";
 
 /**
- * How an issue hurts tasks, first in its panel: its part of the failed and of the slowed-down
- * tasks, what a fix can gain at most (or what the shipped fix changed), and the tasks themselves,
- * each opening as Root cause analysis opens it.
+ * What an issue does to tasks, over what its panel already shows and in place of none of it: its
+ * part of the failed tasks and of those completed after friction, and what its shipped fix changed.
+ * What a fix can gain is told with the fix, on Fixes. It lists no task: the panel's traces are the one place to look.
  */
 export function IssueTasks({
   row,
   totals,
-  now,
-  onOpenTurn,
 }: {
   /** A row that hurt a task (`hurtsTasks`). */
   row: TaskIssueRow;
   /** Every failed and slowed-down task of the window. */
   totals: { failed: number; slowed: number };
-  now: string;
-  onOpenTurn: ReturnType<typeof useTurnPanel>["onOpen"];
 }) {
   return (
     <section
-      className="flex flex-col gap-3 border-b border-line pb-5"
+      className="flex flex-col gap-4 border-b border-line pb-5"
       aria-label="Tasks"
       data-issue-tasks={row.id}
     >
-      <dl className="flex flex-wrap gap-x-10 gap-y-3">
+      <div className="flex flex-wrap gap-x-6 gap-y-4">
         {row.failed > 0 ? (
-          <Share
-            value={row.failedShare}
-            label="of failed tasks"
-            detail={`${formatInteger(row.failed)} of ${formatInteger(totals.failed)}`}
+          <ShareMeter
+            kind="failed"
+            share={row.failedShare}
+            count={row.failed}
+            total={totals.failed}
           />
         ) : null}
         {row.slowed > 0 ? (
-          <Share
-            value={row.slowedShare}
-            label="of slowed-down tasks"
-            detail={`${formatInteger(row.slowed)} of ${formatInteger(totals.slowed)}`}
+          <ShareMeter
+            kind="slowed"
+            share={row.slowedShare}
+            count={row.slowed}
+            total={totals.slowed}
           />
         ) : null}
-      </dl>
-      {row.measured ? (
-        <p className="text-sm text-fg" data-issue-measured="">
-          {row.measured}
-        </p>
-      ) : row.gain ? (
-        <p className="text-sm text-fg" data-issue-gain="">
-          <span className="font-medium">Fix this:</span>{" "}
-          {row.gain.replace(/^./, (letter) => letter.toLowerCase())}
-        </p>
-      ) : null}
-      <div className="flex flex-col gap-1">
-        <Tasks
-          title={`Failed ${plural(row.failed, "task")}`}
-          count={row.failed}
-          tasks={row.tasks.failed}
-          kind="failed"
-          now={now}
-          onOpenTurn={onOpenTurn}
-        />
-        <Tasks
-          title={`Slowed down ${plural(row.slowed, "task")}`}
-          count={row.slowed}
-          tasks={row.tasks.slowed}
-          kind="slowed"
-          now={now}
-          onOpenTurn={onOpenTurn}
-        />
-        {row.also > 0 ? (
-          <p className="pl-1 text-ui text-fg-muted" data-issue-also="">
-            {`Also seen in ${plural(row.also, "task")} that it did not fail or slow down.`}
-          </p>
-        ) : null}
       </div>
+      {row.measured ? <MeasuredVisual measured={row.measured} /> : null}
     </section>
   );
 }
 
-function Share({ value, label, detail }: { value: number; label: string; detail: string }) {
-  return (
-    <div className="flex flex-col-reverse">
-      <dt className="text-xs text-fg-subtle">
-        {label} <span className="tabular-nums">({detail})</span>
-      </dt>
-      <dd className="text-xl font-medium text-fg tabular-nums">
-        {value > 0 && value < 0.005 ? "<1%" : percent(value)}
-      </dd>
-    </div>
-  );
-}
-
-function Tasks({
-  title,
-  count,
+/** The newest tasks an issue hurt, under "Traces" as other issues have them: for a panel with no traces of its own. Each opens at the turn it went wrong in. */
+export function TaskTraces({
   tasks,
-  kind,
   now,
   onOpenTurn,
 }: {
-  title: string;
-  count: number;
-  tasks: readonly TaskExampleView[];
-  kind: "failed" | "slowed";
+  tasks: TaskIssueRow["tasks"];
   now: string;
   onOpenTurn: ReturnType<typeof useTurnPanel>["onOpen"];
 }) {
-  if (count === 0) return null;
-  if (tasks.length === 0) return <p className="pl-1 text-ui text-fg-muted">{title}.</p>;
+  const newest = [...tasks.failed, ...tasks.slowed];
+  if (newest.length === 0) return null;
   return (
-    <div data-issue-task-list={kind}>
-      <Disclosure
-        title={title}
-        hint={
-          count > tasks.length ? `The newest ${formatInteger(tasks.length)} are listed` : undefined
-        }
-      >
-        <SeeMoreList items={tasks} itemKey={(task) => task.taskId} step={TASKS_STEP}>
-          {(task) => <TaskItem example={task} now={now} onOpenTurn={onOpenTurn} />}
-        </SeeMoreList>
-      </Disclosure>
-    </div>
+    <section aria-label="Traces" className="flex flex-col gap-2" data-issue-task-traces="">
+      <h3 className="text-sm font-semibold text-fg">Traces</h3>
+      <SeeMoreList items={newest} itemKey={(task) => task.taskId} step={TASKS_STEP}>
+        {(task) => (
+          <div
+            className="flex items-start justify-between gap-3 border-b border-line py-2.5"
+            data-task-trace={task.taskId}
+          >
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <p
+                className={cn(
+                  "line-clamp-2 text-ui [overflow-wrap:anywhere]",
+                  task.request ? "text-fg" : "text-fg-subtle",
+                )}
+              >
+                {task.request ? <>&ldquo;{task.request}&rdquo;</> : noRequest(task)}
+              </p>
+              <time
+                dateTime={task.startedAt}
+                title={formatRelativeTime(task.startedAt, now)}
+                className="text-xs text-fg-subtle tabular-nums"
+              >
+                {storyDay(task.startedAt)}
+              </time>
+            </div>
+            <Link
+              href={task.traceHref}
+              onClick={onOpenTurn({ turnId: task.turnId, eventId: null })}
+              className="inline-flex shrink-0 items-center gap-1 rounded-sm text-ui text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <SquareArrowOutUpRight aria-hidden strokeWidth={1.5} className="size-3.5" />
+              Open in Traces
+            </Link>
+          </div>
+        )}
+      </SeeMoreList>
+    </section>
   );
 }

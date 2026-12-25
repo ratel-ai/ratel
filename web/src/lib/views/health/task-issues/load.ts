@@ -1,6 +1,9 @@
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { DEFAULT_PROBLEM_THRESHOLDS } from "@/lib/readings/trace-problems/thresholds";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
+import { coveredAbilities } from "@/lib/views/fix-drafts/store";
+import { ABILITY_FIX_DAYS, abilityFixId } from "@/lib/views/fixes/ability-fixes";
 import {
   abilityIssuesOf,
   loadAbilityGroups,
@@ -8,6 +11,7 @@ import {
 } from "@/lib/views/health/missing-abilities/load";
 import type { MissingAbilities } from "@/lib/views/health/missing-abilities/model";
 import type { IssueRow, ProblemsPageModel } from "@/lib/views/health/session-issues/page-model";
+import { readArchivedIssueKeys } from "@/lib/views/health/session-issues/stored";
 import type { PageTask } from "@/lib/views/traces/sentiment/page-model";
 import { loadPageTasks, type PageDb } from "@/lib/views/traces/sentiment/page-queries";
 import { type IssueTaskExamples, loadIssueExamples, loadMeasured } from "./examples";
@@ -82,7 +86,7 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
   });
   const counts = countTaskIssues(tasks, matched);
   // Each only adds to the panel: one that can't be read leaves the numbers as they are.
-  const [examples, measured] = await Promise.all([
+  const [examples, measured, archivedFixes, covered] = await Promise.all([
     request.withExamples
       ? loadIssueExamples({ projectId, tasks, counts, mayRead, db }).catch(
           warned(projectId, new Map<string, IssueTaskExamples>()),
@@ -91,6 +95,12 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
     loadMeasured({ projectId, tasks, matched, window, db }).catch(
       warned(projectId, new Map<string, MeasuredTasks>()),
     ),
+    read.grouped.groups.length > 0
+      ? readArchivedIssueKeys(projectId, db).catch(warned(projectId, new Map<string, string>()))
+      : new Map<string, string>(),
+    read.grouped.groups.length > 0
+      ? coveredAbilities(projectId, db).catch(warned(projectId, new Set<string>()))
+      : new Set<string>(),
   ]);
   return {
     projectId,
@@ -105,7 +115,16 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
     abilities: missingAbilitiesView(
       projectId,
       { ...read, partial: read.partial || capped },
-      { windowDays, mayRead },
+      {
+        windowDays,
+        mayRead,
+        archived: archivedFixes,
+        covered: { has: (id) => covered.has(abilityFixId(id)) },
+        recent: {
+          since: new Date(to.getTime() - ABILITY_FIX_DAYS * DAY_MS),
+          minSessions: DEFAULT_PROBLEM_THRESHOLDS.minIssueSessions,
+        },
+      },
     ),
     partial: capped || read.partial || page.capped !== null || page.whereabouts === undefined,
   };

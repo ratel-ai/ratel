@@ -5,6 +5,7 @@ import type { FixFilters } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
 import { fixSavingsText, type SavingsPeriod } from "@/lib/views/fixes/period";
 import type { EvidenceStrength, Fix, FixSubject } from "@/lib/views/fixes/types";
+import type { IssueGain } from "@/lib/views/health/task-issues/gain";
 import type { SuggestionEffect } from "@/lib/views/quality/suggestions";
 
 /**
@@ -25,10 +26,12 @@ export interface ProblemFigure {
 }
 
 /**
- * What a test measured: the cases a sandbox test fixed and regressed, else the savings over the
+ * What a test measured: for a tool to build, what it does for the tasks (its test sets the share);
+ * the cases a sandbox test fixed and regressed, else the savings over the
  * period, else a replay of past searches, else the pass count of a fix eval before and after.
  */
 export type MeasuredEffect =
+  | { kind: "tasks"; gain: IssueGain }
   | { kind: "savings"; text: string }
   | { kind: "replay"; delta: string; direction: SuggestionEffect["direction"] }
   | TestMeasure;
@@ -53,7 +56,7 @@ const NO_MEASURES: TestMeasures = new Map();
  * The verdicts of an eval that measured nothing: too few runs, a change it cannot simulate, or a
  * replay too far from the recorded path for its numbers to mean anything.
  */
-const UNMEASURED = new Set(["too-few", "unsupported", "unreliable"]);
+export const UNMEASURED: ReadonlySet<string> = new Set(["too-few", "unsupported", "unreliable"]);
 
 /** One pin under a row's title; a click filters the list by it. */
 export interface RowPin {
@@ -145,13 +148,14 @@ export function isTested(
 
 /** What the test measured over the period; null when the fix is not tested. */
 export function measuredEffect(
-  fix: Pick<Fix, "id" | "source" | "detail" | "gain">,
+  fix: Pick<Fix, "id" | "source" | "detail" | "gain" | "taskGain">,
   period: SavingsPeriod = "month",
   measures: TestMeasures = NO_MEASURES,
 ): MeasuredEffect | null {
   if (!isTested(fix, measures)) return null;
   const test = measures.get(fix.id);
   if (test?.kind === "cases") return test;
+  if (fix.taskGain?.tested) return { kind: "tasks", gain: fix.taskGain };
   const text = fix.source === "session" ? null : fixSavingsText(fix.gain, period);
   if (text) return { kind: "savings", text };
   const replay = replayOf(fix);

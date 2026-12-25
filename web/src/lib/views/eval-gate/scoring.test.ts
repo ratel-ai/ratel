@@ -28,7 +28,10 @@ test("each kind's method: retrieval kinds re-rank, behavioral kinds replay, the 
   assert.equal(methodForKind("fail-clearly"), "replay");
   assert.equal(methodForKind("merge"), "replay");
   assert.equal(methodForKind("skill"), "replay");
-  assert.equal(methodForKind("build"), "none");
+  // A tool to build is replayed once its definition is drafted; until then the change says why not.
+  assert.equal(methodForKind("build"), "replay");
+  assert.equal(replayGap("build", emptyChange()), CANT_SIMULATE.noDefinition);
+  assert.equal(methodForKind("split"), "none");
   assert.equal(replayGap("merge", emptyChange()), CANT_SIMULATE.noDefinition);
   assert.equal(replayGap("fail-clearly", failClearly("x")), null);
 });

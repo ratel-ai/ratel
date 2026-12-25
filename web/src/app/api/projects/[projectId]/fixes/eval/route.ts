@@ -7,7 +7,7 @@ import { badgeOf } from "@/lib/views/eval-gate/service";
 import { getEvalSet, listEvalRuns, liveRun } from "@/lib/views/eval-gate/store";
 
 const logger = getLogger("eval-gate/status-route");
-const FIX_ID = /^(rewrite|craft|issue|intent):[^\s]{1,200}$/;
+const FIX_ID = /^(rewrite|craft|issue|intent|ability):[^\s]{1,200}$/;
 
 /**
  * A fix's eval gate badge (`?fix=<fix id>`), read by the eval page while a

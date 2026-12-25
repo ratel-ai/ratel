@@ -260,7 +260,6 @@ export function SummaryView({
             projectId={projectId}
             card={taskCompletion}
             economics={props.taskEconomics ?? null}
-            taskIssues={props.taskIssues ?? null}
           />
         ),
       }}

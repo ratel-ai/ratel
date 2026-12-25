@@ -25,18 +25,32 @@ and the gains of two fixes would count one task twice.
    `wrong_action` have no link.
 4. **A missing ability is an issue** of the tasks that ended on `could_not_do`, one for each
    ability, with the same 5-session minimum. It is not a row of `trace_signals`.
+   Its fix is "Build a tool to …" on Fixes ("Need you"), over the last 30 days, and the issue only
+   links to it. Like every fix, it is "Not tested yet" until a simulation measured it. One model call
+   drafts the tool's definition, or names the tool that already does the request; then there is no
+   fix. The eval gate replays up to 10 refused asks and 5 completed tasks, with and without the
+   tool: a model plays the person, and lookups get the project's own recorded results. The
+   test proves that the agent finds the tool and finishes the ask. It
+   does not prove the customer's own system behind the tool; the count after shipping does. When it is marked shipped, its failed tasks in the 30 days
+   before and since are compared for 60 days. There is no verdict before 7 days and enough tasks.
+   It can be archived. Only its shipment and its archive mark are stored, under a hash.
+   "Other things the agent cannot do" names no tool to build, so it has no fix.
 5. **The gain of a fix is a ceiling, and always says "up to".** Every failed task of the issue
    becomes completed. Each fixed or slowed-down task then costs the average of the priced tasks that
    completed without friction. The definitions of ADR 0034 do the rest. Several issues are read over
-   the union of their tasks. The cost can go up, and is then shown as going up. With fewer than 5
-   failed tasks there is no completion estimate. After a fix ships, the measured change replaces
-   the estimate.
-6. **The 80% message** in Details of tasks names the fewest issues that cover at least 80% of the
-   failed tasks, five at most. When they cover less, it says the share they do cover.
+   the union of their tasks. The cost can go up, and is then shown as going up. Every issue that
+   hurt a task has an estimate, however few its tasks: it counts only the tasks seen. After a fix
+   ships, the measured change replaces the estimate.
+6. **What to fix first is for agents only.** `get_task_economics` returns `fixFirst`: the fewest
+   issues that cover at least 80% of the failed tasks, five at most. When they cover less, it says
+   the share they do cover. Details of tasks does not show it.
 7. **Computed when read.** The matching uses the list that the page already read
    (`AnalyzeOptions.whereabouts`), so it reads no event twice and stores nothing. MCP builds its
    answers from the same report as the console.
-8. **No new switch.** It needs `sessionIssues` and `sentimentAnalysis`. No model call. The health
+8. **One list.** The issues behind failed tasks stand in the groups of the one Issues list. An issue
+   that a listed row already tells adds its tasks to that row, over the union of their tasks. The
+   list never waits for the tasks. Shares and estimates are drawn, not told in sentences.
+9. **No new switch.** It needs `sessionIssues` and `sentimentAnalysis`. No model call. The health
    score does not change.
 
 ## Consequences
@@ -44,8 +58,8 @@ and the gains of two fixes would count one task twice.
 - A fix of an issue that is only "also seen" can help tasks, and we do not count that.
 - A task can be under two root causes when two tools failed in it. Each cause then names only the
   issues about its own tool.
-- Two errors of one tool are two issues, so the message can name one tool twice.
-- On the Site Copilot demo (30 days), four issues cover 121 of 139 failed tasks. The message says
+- Two errors of one tool are two issues, so `fixFirst` can name one tool twice.
+- On the Site Copilot demo (30 days), four issues cover 121 of 139 failed tasks. `fixFirst` says
   completion goes from 89.6% up to 98.7%, and the cost per successful task from $0.0212 to $0.0192.
   A separate SQL calculation gives the same numbers. On Harbor Desk one issue covers all 6 failed
   tasks, and the cost goes up by 1.7%.

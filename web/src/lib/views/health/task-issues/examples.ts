@@ -2,6 +2,9 @@ import { and, eq, gte, inArray, isNotNull, lt } from "drizzle-orm";
 import { getConfig } from "@/config";
 import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
 import { traceTurnOutcomes } from "@/lib/readings/trace-signals/schema";
+import { abilitySubject } from "@/lib/views/fixes/ability-fixes";
+import { abilityShipments } from "@/lib/views/fixes/ability-shipments";
+import { MISSING_ABILITY_KIND } from "@/lib/views/health/missing-abilities/model";
 import { ROW_EXAMPLES, type TaskExample } from "@/lib/views/traces/sentiment/overview";
 import { ROOT_CAUSES } from "@/lib/views/traces/sentiment/page-kinds";
 import type { PageTask } from "@/lib/views/traces/sentiment/page-model";
@@ -130,10 +133,18 @@ export async function loadMeasured(options: {
         lt(traceSessionIssues.fixedAt, window.to),
       ),
     );
+  // A missing ability's fix is applied when its tool ships.
+  const shipped = await abilityShipments(projectId, window.from, options.db);
+  const fixed = [
+    ...rows.map(({ kind, subjectKey, fixedAt }) => ({ id: `${kind}:${subjectKey}`, fixedAt })),
+    ...[...shipped].map(([fixId, fixedAt]) => ({
+      id: `${MISSING_ABILITY_KIND}:${abilitySubject(fixId)}`,
+      fixedAt,
+    })),
+  ];
   const minTasks = getConfig().traceOutcomes.minSessions;
   return new Map(
-    rows.flatMap(({ kind, subjectKey, fixedAt }): [string, MeasuredTasks][] => {
-      const id = `${kind}:${subjectKey}`;
+    fixed.flatMap(({ id, fixedAt }): [string, MeasuredTasks][] => {
       const read = fixedAt && measuredTasks(tasks, matched, id, fixedAt, minTasks);
       return read ? [[id, read]] : [];
     }),

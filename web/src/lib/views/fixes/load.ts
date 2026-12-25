@@ -44,7 +44,10 @@ import {
 } from "@/lib/views/health/session-issues/stored";
 import { claimModel } from "@/lib/views/health/signals/claims-model";
 import { parseRunSummary, toSignalRecord } from "@/lib/views/health/signals/page-view";
+import { taskIssuesEnabled } from "@/lib/views/health/task-issues/read";
 import { loadPromptEditFixes } from "@/lib/views/prompt-edits/fixes";
+import type { AbilityFixes } from "./ability-fixes";
+import { loadAbilityFixes } from "./ability-load";
 import { buildFixes, type IssueInput, type TaskInput, type TopicInput } from "./build";
 import type { CatalogTool } from "./code-free";
 import { NO_PRICE } from "./crafter-types";
@@ -136,6 +139,12 @@ export async function loadFixes(input: {
   now?: Date;
   /** False skips the topic read, for callers that only need fixes and their issues (the Overview). */
   topics?: boolean;
+  /**
+   * Also list a tool to build for what people ask and the agent cannot do. It reads the window's
+   * tasks and replies, so only who lists or opens fixes asks for it. The names come from captured
+   * text: a reader who may not read it gets none.
+   */
+  abilities?: { mayRead: boolean };
   deps?: Partial<LoadFixesDeps>;
 }): Promise<FixesModel> {
   const { projectId, organization } = input;
@@ -259,12 +268,31 @@ export async function loadFixes(input: {
       )
     : null;
 
+  // Behind `sessionIssues` and `sentimentAnalysis`, as the issues they fix.
+  const { abilities: asked } = input;
+  const abilities =
+    asked?.mayRead && (await taskIssuesEnabled(organization))
+      ? await read<AbilityFixes | null>(
+          "fixes_missing_abilities",
+          null,
+          (db) =>
+            loadAbilityFixes(
+              projectId,
+              getAgentHealthLimits(organization).agentHealthWindowDays,
+              now,
+              db,
+            ),
+          supplementary,
+        )
+      : undefined;
+
   const failed: FixSource[] = [];
   if (loadDrafts && drafts === null) failed.push("craft");
   if (issueRows === null) failed.push("issue");
   if (rewritesOn && rewrites === null) failed.push("rewrite");
   if (gaps === null) failed.push("intent");
   if (sessionIssues === null) failed.push("session");
+  if (abilities === null) failed.push("ability");
 
   const shown = getAgentHealthLimits(organization).agentHealthSignalsShown;
   const spanDays =
@@ -326,7 +354,7 @@ export async function loadFixes(input: {
         )
       : new Set<string>();
 
-  const model = buildFixes({
+  const built = buildFixes({
     projectId,
     names,
     rewrites: rewritesOn ? (rewrites?.rewrites ?? []) : null,
@@ -351,6 +379,7 @@ export async function loadFixes(input: {
     failed,
     sessionIssues,
     ...(agentFixes ? { agentFixes } : {}),
+    abilities,
     sessionApplied:
       sessionApplied?.map((applied) => ({
         issue: applied.issue,
@@ -365,6 +394,10 @@ export async function loadFixes(input: {
       ...((await healthOneIssueListEnabled(organization)) ? { onAgentHealth: true } : {}),
     },
   });
+
+  const model: FixesModel = abilities?.archived.length
+    ? { ...built, archivedAbilities: abilities.archived }
+    : built;
 
   // RTL-2303: the proposed prompt edits, behind `fixRequests`. Not read, the rest are still listed.
   const promptEditsOn = await (

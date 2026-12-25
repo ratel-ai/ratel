@@ -34,7 +34,7 @@ async function FixEvalRouteContent({ params }: FixEvalRouteProps) {
   const { projectId, fixId: segment } = await params;
   const { project, user } = await requireProjectScope(projectId);
   const fixId = fixIdFromSegment(segment);
-  if (!/^(rewrite|craft|issue|intent):\S{1,200}$/.test(fixId)) notFound();
+  if (!/^(rewrite|craft|issue|intent|ability):\S{1,200}$/.test(fixId)) notFound();
   const fix = await loadFixContext(project.id, fixId);
   const model = await loadEvalGatePage(
     project.id,

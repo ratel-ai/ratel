@@ -19,7 +19,7 @@ import { matchQualityProposals } from "@/lib/synthesis/match-quality/schema";
 import { toolCraftProposals } from "@/lib/synthesis/tool-crafter/schema";
 import { loadModelCalls } from "@/lib/views/eval-gate/calls";
 import { parseChange } from "@/lib/views/eval-gate/change";
-import { defaultExpected } from "@/lib/views/eval-gate/defaults";
+import { defaultExpected, newToolExpected } from "@/lib/views/eval-gate/defaults";
 import { SIMULATE_FIX_EVAL_JOB } from "@/lib/views/eval-gate/job-kind";
 import { methodForKind, nothingToSimulate, replayGap } from "@/lib/views/eval-gate/method";
 import {
@@ -28,11 +28,13 @@ import {
   resolveEvalModels,
 } from "@/lib/views/eval-gate/models";
 import { createRanker } from "@/lib/views/eval-gate/ranker";
+import { type RecordedCall, readRecording } from "@/lib/views/eval-gate/replay";
 import {
   type EvalDb,
   findRun,
   loadEvidenceTurnIds,
   loadRuns,
+  loadToolRunIds,
   selectHoldoutRuns,
   traceIdsOf,
 } from "@/lib/views/eval-gate/runs";
@@ -67,10 +69,12 @@ import {
   updateEvalSetChange,
 } from "@/lib/views/eval-gate/store";
 import type {
+  CaseResult,
   CaseRole,
   EvalBadge,
   EvalCase,
   FixChange,
+  RunRecord,
   SimMethod,
   SimulationOutcome,
   SimulationSummary,
@@ -78,6 +82,7 @@ import type {
 } from "@/lib/views/eval-gate/types";
 import { evalHref, simulatedLabel } from "@/lib/views/eval-gate/view";
 import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
+import { loadAbilityEvalRuns } from "@/lib/views/fixes/ability-runs";
 import type { FixKind } from "@/lib/views/fixes/kinds";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { findFix } from "@/lib/views/fixes/select";
@@ -162,7 +167,12 @@ function withDeps(partial: Partial<EvalGateDeps> = {}): EvalGateDeps {
 export async function loadFixContext(projectId: string, fixId: string): Promise<FixContext | null> {
   const organization = await getOrganizationByProjectId(projectId);
   if (!organization) return null;
-  const model = await loadFixes({ projectId, organization });
+  const model = await loadFixes({
+    projectId,
+    organization,
+    // Read only for a fix of that source. The caller found the id in a list it may read.
+    ...(fixId.startsWith("ability:") ? { abilities: { mayRead: true } } : {}),
+  });
   const fix = findFix([...model.open, ...model.applied], fixId);
   return fix ? { projectId, fix } : null;
 }
@@ -348,7 +358,11 @@ export async function ensureEvalSet(
       deps.db,
       evidenceTurnIds,
     );
-    return { set: updated ?? existing, created: false };
+    const current = updated ?? existing;
+    // A set made before the tool was drafted holds no run yet.
+    if (fix.source === "ability" && (await listCases(current.id, deps.db)).length === 0)
+      await topUpEvalSet(current, fix, deps);
+    return { set: current, created: false };
   }
   const { set, created } = await createEvalSet(
     {
@@ -388,6 +402,7 @@ export async function topUpEvalSet(
 ): Promise<number> {
   const deps = withDeps(partial);
   const cases = await listCases(set.id, deps.db);
+  if (fix.source === "ability") return topUpAbilitySet(set, fix, cases, deps);
   const evidence = new Set(set.evidenceTurnIds ?? []);
   const holdoutCount = cases.filter((item) => roleOf(item, evidence) === "holdout").length;
   const evidenceCount = cases.length - holdoutCount;
@@ -449,6 +464,53 @@ export async function topUpEvalSet(
     deps.db,
   );
   return addCases(set, drafted, deps.db);
+}
+
+/**
+ * The runs of a tool to build: the asks the agent replied it cannot do, which should now use the
+ * tool, and tasks it completed, which should not. Both count in the verdict, so a tool that the
+ * agent uses where it should not scores against the fix.
+ */
+async function topUpAbilitySet(
+  set: FixEvalSetRow,
+  fix: Pick<Fix, "sourceId">,
+  cases: readonly EvalCase[],
+  deps: EvalGateDeps,
+): Promise<number> {
+  const tool = parseChange(set.change).replay?.tools.find((item) => item.added);
+  if (!tool) return 0;
+  const picked = await loadAbilityEvalRuns(set.projectId, fix.sourceId, {
+    db: deps.db,
+    ...(deps.now ? { now: deps.now() } : {}),
+  });
+  const held = new Set(cases.map((item) => item.turnId));
+  const wanted = [
+    ...picked.asks.map((turnId) => ({ turnId, role: "ask" as const })),
+    ...picked.controls.map((turnId) => ({ turnId, role: "control" as const })),
+  ].filter((item) => !held.has(item.turnId));
+  const runs = await loadRuns(
+    set.projectId,
+    wanted.map((item) => item.turnId),
+    deps.db,
+  );
+  return addCases(
+    set,
+    wanted.flatMap((item): NewCase[] => {
+      const run = runs.get(item.turnId);
+      return run
+        ? [
+            {
+              turnId: item.turnId,
+              traceId: run.traceId,
+              origin: "task",
+              originRef: null,
+              expected: newToolExpected(tool.name, item.role),
+            },
+          ]
+        : [];
+    }),
+    deps.db,
+  );
 }
 
 /** A run a person adds by its run or trace id, with a drafted expected outcome. */
@@ -517,6 +579,31 @@ export async function loadCatalogToolDefs(
   );
 }
 
+/** What each of the project's tools really returned lately: a replay answers a lookup with it. Read in memory only. */
+export async function loadToolLibrary(
+  projectId: string,
+  now: Date,
+  db: EvalDb,
+): Promise<RecordedCall[]> {
+  const runs = await loadRuns(projectId, await loadToolRunIds(projectId, now, db), db);
+  const calls = await loadModelCalls(
+    projectId,
+    [...runs.values()].map(windowOf),
+    { withPayload: true },
+    db,
+  );
+  return [...runs.values()].flatMap(
+    (run) => readRecording(run, calls.get(run.turnId) ?? [])?.calls ?? [],
+  );
+}
+
+const windowOf = (run: RunRecord) => ({
+  turnId: run.turnId,
+  startedAt: new Date(run.startedAt),
+  endedAt: new Date(run.endedAt ?? run.startedAt),
+  traceIds: run.traceIds ?? [],
+});
+
 /**
  * Run one queued simulation: claim it, simulate every run of the set by the
  * method its fix's kind asks for (RC-61: a re-rank, a model replay, or "can't
@@ -584,15 +671,7 @@ async function simulateClaimedRun(
       replayable.length > 0
         ? await loadModelCalls(
             set.projectId,
-            replayable.map((item) => {
-              const run = runs.get(item.turnId)!;
-              return {
-                turnId: run.turnId,
-                startedAt: new Date(run.startedAt),
-                endedAt: new Date(run.endedAt ?? run.startedAt),
-                traceIds: run.traceIds ?? [],
-              };
-            }),
+            replayable.map((item) => windowOf(runs.get(item.turnId)!)),
             { withPayload: true },
             deps.db,
           )
@@ -600,6 +679,10 @@ async function simulateClaimedRun(
     const toolDefs = change.replay?.skill
       ? await loadCatalogToolDefs(set.projectId, change.replay.skill.steps, deps.db)
       : new Map<string, ToolDef>();
+    const library =
+      set.fixKind === "build" && replayable.length > 0
+        ? await loadToolLibrary(set.projectId, now, deps.db)
+        : [];
 
     const simulation = await simulateCases(
       cases.map((item) => ({
@@ -608,7 +691,7 @@ async function simulateClaimedRun(
         calls: calls.get(item.turnId) ?? [],
         role: roleOf(item, evidence),
       })),
-      { ...change, kind: set.fixKind, ranker, toolDefs },
+      { ...change, kind: set.fixKind, ranker, toolDefs, library },
       models,
       {
         dailyLeftUsd: dailyLeft,

@@ -67,6 +67,7 @@ export function taskIssuesReportOf(
         tasks: 6,
         sessions: 6,
         lastSeenAt: "2026-09-01T00:00:00.000Z",
+        hasFix: true,
         suggestion: { what: "Add it.", steps: [], rule: "", watch: "", basis: "kind" as const },
       })),
       belowMinimum: { tasks: 0, abilities: 0 },

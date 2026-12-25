@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { fixFirst } from "./fix-first";
 import { type TasksOf, taskIssuesReportOf } from "./test-support";
 
-/** The message of Details of tasks: what to fix first, and what it can gain. */
+/** The `fixFirst` message in MCP: what to fix first, and what it can gain. */
 
 const failed = (issue: string | null, count: number, costUsd = 0.03): TasksOf => ({
   issue,
@@ -67,10 +67,10 @@ test("one issue", () => {
     messageOf(good(10), failed("error_group:a|x", 9), failed(null, 1))?.text ?? "",
     /^Fix 1 problem to solve 90% of failed tasks\. Task completion up to 95% \(from 50%\)/,
   );
-  // Too few tasks for an estimate: the share alone.
-  assert.equal(
-    messageOf(good(10), failed("error_group:a|x", 2))?.text,
-    "Fix 1 problem to solve 100% of failed tasks.",
+  // Few failed tasks: still an estimate.
+  assert.match(
+    messageOf(good(10), failed("error_group:a|x", 2))?.text ?? "",
+    /^Fix 1 problem to solve 100% of failed tasks\. Task completion up to 100% \(from 83\.3%\)/,
   );
 });
 

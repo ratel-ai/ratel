@@ -2,10 +2,12 @@ import type { TaskColorSlot } from "@ratel/design-system/task-colors";
 import type { EffectChip } from "@/lib/synthesis/tool-crafter/suggestion-model";
 import type { CraftKind } from "@/lib/synthesis/tool-crafter/types";
 import type { EvidenceFact } from "@/lib/synthesis/tool-crafter/view";
+import type { ArchivedFix } from "@/lib/views/fixes/archived";
 import type { FixGroup } from "@/lib/views/fixes/groups";
 import type { FixKind } from "@/lib/views/fixes/kinds";
 import type { FixMeasured } from "@/lib/views/fixes/session-effect";
 import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
+import type { IssueGain } from "@/lib/views/health/task-issues/gain";
 import type { SuggestionRow } from "@/lib/views/quality/suggestions";
 
 /**
@@ -21,9 +23,10 @@ import type { SuggestionRow } from "@/lib/views/quality/suggestions";
  * Which engine the fix came from. Never shown; it decides the actions that
  * exist. `intent`: an intent's own numbers (a skill for an intent no skill
  * covers, `skill-gaps.ts`). `session`: a stored session issue that names a
- * change (`session-issues.ts`, behind `sessionIssues`).
+ * change (`session-issues.ts`, behind `sessionIssues`). `ability`: something people ask for that
+ * the agent has no tool for (`ability-fixes.ts`, behind `sessionIssues` and `sentimentAnalysis`).
  */
-export type FixSource = "rewrite" | "craft" | "issue" | "intent" | "session" | "prompt";
+export type FixSource = "rewrite" | "craft" | "issue" | "intent" | "session" | "ability" | "prompt";
 
 /** `applied` exists only for rewrites, the one change Cloud makes itself. */
 export type FixStatus = "open" | "applied";
@@ -324,7 +327,7 @@ export type FixDetail =
   | PromptEditDetail;
 
 export interface Fix {
-  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>` or `session:<stored session issue id>`. */
+  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>`, `session:<stored session issue id>` or `ability:<hash>`. */
   id: string;
   source: FixSource;
   sourceId: string;
@@ -350,6 +353,8 @@ export interface Fix {
   intent?: FixTopicRef;
   effect: FixEffect | null;
   gain: FixGain | null;
+  /** What it can gain in tasks: completion and cost per successful task. A ceiling, never a test. */
+  taskGain?: IssueGain;
   evidence: FixEvidence | null;
   issues: FixIssueRef[];
   actions: FixActions;
@@ -404,6 +409,8 @@ export interface FixesModel {
    */
   measured?: Fix[];
   stats: FixStats;
+  /** The archived tools to build: their names are read with the open ones, not stored. */
+  archivedAbilities?: readonly ArchivedFix[];
   /** Sources that could not be read; the rest still renders. */
   failed: FixSource[];
   /** Whether description rewrites can appear at all (Quality is on and on the plan). */

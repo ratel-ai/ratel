@@ -1,4 +1,5 @@
 import type { PriceBook } from "@/lib/ingest/pricing";
+import { opensWithRefusal } from "@/lib/readings/trace-signals/outcomes/refusal-reading";
 import { rebaseScorers, scoreReplaySide } from "@/lib/views/task-scorers/replay";
 import type { Scorer, ScorerResult } from "@/lib/views/task-scorers/types";
 import type { ModelCall } from "./calls";
@@ -15,7 +16,7 @@ import {
   recordNoModelKey,
   SpendMeter,
 } from "./models";
-import { replayRun } from "./replay";
+import { type RecordedCall, readRecording, replayRun } from "./replay";
 import { methodTally, scoreCase } from "./score";
 import { affects, type Ranker, simulateRun } from "./simulate";
 import type {
@@ -43,6 +44,8 @@ export interface SimulationChange extends FixChange {
   kind: string;
   ranker?: Ranker | null;
   toolDefs?: ReadonlyMap<string, ToolDef>;
+  /** A tool to build: what the project's other runs recorded, so a lookup gets a real answer. */
+  library?: readonly RecordedCall[];
 }
 
 export interface SimulationBudget {
@@ -77,6 +80,20 @@ type Simulated =
     }
   | { kind: "skipped"; result: CaseResult };
 
+/** The person of a refused ask, on the day of the run: they want what they asked for, and answer what the agent needs to know. */
+export function askerOn(startedAt: string): string {
+  const day = new Date(startedAt);
+  const today = `${day.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })} ${day.toISOString().slice(0, 10)}`;
+  return (
+    `Today is ${today}. You still want what you asked for in the conversation. Answer the agent's question in one ` +
+    "short message. Give exact dates (YYYY-MM-DD), amounts and other simple details when it asks for them: make up " +
+    "plausible ones that fit your ask. Say yes when it asks you to confirm. When it asks for an id or a code you were " +
+    "not given, say you don't have it, and name the project, order or person it belongs to. Ask for nothing new."
+  );
+}
+/** Questions of the agent the person answers on one side. */
+const ASKER_REPLIES = 3;
+
 /** Runs replayed at once. */
 const REPLAY_CONCURRENCY = 4;
 
@@ -101,6 +118,16 @@ export async function simulateCases(
           ? CANT_SIMULATE.dailyBudget
           : replayGap(change.kind, change);
   const halt = { reason: null as string | null };
+  // A tool to build: the agent may look things up that this run did not, so every run's answers count.
+  const library =
+    change.kind === "build" && method === "replay"
+      ? [
+          ...(change.library ?? []),
+          ...cases.flatMap(
+            ({ run, calls }) => (run && readRecording(run, calls ?? [])?.calls) || [],
+          ),
+        ]
+      : [];
 
   const skip = (
     item: EvalCase,
@@ -151,6 +178,23 @@ export async function simulateCases(
       spend: replayMeter,
       maxSteps: budget.maxSteps ?? REPLAY_MAX_STEPS,
       toolDefs: change.toolDefs ?? new Map(),
+      // A tool to build is there so the agent stops saying it cannot: the same rule that failed the task reads the reply.
+      ...(change.kind === "build"
+        ? {
+            newTool: {
+              ask: !!item.expected.useTool,
+              refusal: opensWithRefusal,
+              person: models.person
+                ? {
+                    model: models.person,
+                    description: askerOn(run.startedAt),
+                    replies: ASKER_REPLIES,
+                  }
+                : null,
+              library,
+            },
+          }
+        : {}),
       halt,
       ...(budget.prices ? { prices: budget.prices } : {}),
       ...(dailyLeft < replayCap ? { budgetNote: CANT_SIMULATE.dailyBudget } : {}),

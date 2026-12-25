@@ -158,7 +158,13 @@ export interface MissingAbilityRow {
   sessions: number;
   lastSeenAt: string;
   suggestion: SessionSuggestion;
+  /** Fixes lists its fix: enough sessions asked for it lately, whatever window this row is read over, no other tool covers it, and nobody archived it. */
+  hasFix: boolean;
 }
+
+/** Whether Fixes lists a tool to build for it: only an ability with a name, which this reader may see. */
+export const abilityFixable = (row: Pick<MissingAbilityRow, "ability" | "hasFix">): boolean =>
+  row.ability !== null && row.hasFix;
 
 export interface MissingAbilities {
   rows: readonly MissingAbilityRow[];
@@ -193,14 +199,33 @@ function suggestionOf(name: string | null, tasks: number, windowDays: number): S
     rule: "An agent should have a tool for what people often ask, or say early what it cannot do.",
     watch: `Tasks not completed because the agent cannot do it: ${tasks.toLocaleString("en-US")} over ${windowDays} days.`,
     basis: "kind",
+    ...(name === null
+      ? {}
+      : {
+          unproven: [
+            "Whether the agent should do this at all: if not, tell people early.",
+            "Whether a tool of yours already does it and the agent did not find it.",
+          ],
+        }),
   };
 }
 
 /** The groups as rows. Without `mayRead`, no word of a reply is in them: only the counts. */
 export function missingAbilityRows(
   grouped: AbilityGroups,
-  options: { windowDays: number; mayRead: boolean; idOf: (key: string) => string },
+  options: {
+    windowDays: number;
+    mayRead: boolean;
+    idOf: (key: string) => string;
+    /** The sessions that count as lately, and how many make a fix; absent, the whole window does. */
+    recent?: { since: Date; minSessions: number };
+    /** The issues whose fix was archived, by id. */
+    archived?: { has(id: string): boolean };
+    /** The issues whose fix a test found good enough, by id; absent, no test is asked for. */
+    covered?: { has(id: string): boolean };
+  },
 ): MissingAbilityRow[] {
+  const { recent } = options;
   return grouped.groups.map((group) => {
     const other = group.key === OTHER_ABILITIES;
     const withheld = !other && !options.mayRead;
@@ -221,6 +246,15 @@ export function missingAbilityRows(
       sessions: group.sessions,
       lastSeenAt: group.lastSeenAt.toISOString(),
       suggestion: suggestionOf(ability, group.tasks.length, options.windowDays),
+      hasFix:
+        !options.archived?.has(options.idOf(group.key)) &&
+        !options.covered?.has(options.idOf(group.key)) &&
+        (!recent ||
+          new Set(
+            group.tasks
+              .filter((task) => task.endedAt >= recent.since)
+              .map((task) => task.sessionId),
+          ).size >= recent.minSessions),
     };
   });
 }

@@ -67,12 +67,7 @@ test("every failed and slowed-down task is counted once: under its issue, or und
     [PROJECT_ID],
   );
   const good = all.rows.filter((row) => row.result !== "not_completed" || row.own);
-  assert.ok(
-    own?.gain?.startsWith(
-      `Task completion up to ${rateText(good.length / all.rows.length)} (from `,
-    ),
-    own?.gain ?? "no gain",
-  );
+  assert.equal(rateText(own?.gain?.completion?.to ?? 0), rateText(good.length / all.rows.length));
   assert.equal(own?.tasks.failed.length, failedOnCall.length);
   assert.ok(own?.tasks.failed.every((task) => task.traceHref.endsWith(task.turnIds.at(-1)!)));
   assert.equal(view.none.failed, stored.rows.length - failedOnCall.length);

@@ -5,6 +5,7 @@ import { NounIcon } from "@ratel/design-system/entity";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId } from "react";
+import { GainVisual } from "@/components/console/health/focused/TaskVisuals";
 import { FixSource } from "@/components/console/lineage/FixSource";
 import { formatStamp } from "@/lib/console/settings/format";
 import { type FixMeasured, type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
@@ -383,8 +384,25 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
           ) : null}
         </div>
       </div>
+      {measured ? null : <PossibleEffect fix={fix} />}
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </section>
+  );
+}
+
+/** What a fix can gain in tasks, drawn as its issue's panel draws it. */
+function PossibleEffect({ fix }: { fix: Fix }) {
+  if (!fix.taskGain) return null;
+  const { tested } = fix.taskGain;
+  return (
+    <div className="flex flex-col gap-3 border-t border-line pt-3" data-possible-effect="">
+      <GainVisual gain={fix.taskGain} />
+      <p className="text-xs text-fg-subtle">
+        {tested
+          ? `An estimate from past runs: the fix solved ${tested.solved} of ${tested.of} failed requests. Ratel measures the real change once it ships.`
+          : "An estimate, if the fix works every time. Ratel measures it once the fix ships."}
+      </p>
+    </div>
   );
 }
 
@@ -455,6 +473,7 @@ function ProvenHero({
           <EffectList effect={fix.effect} gain={fix.gain} />
         )}
       </div>
+      {measured ? null : <PossibleEffect fix={fix} />}
       <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </section>
   );

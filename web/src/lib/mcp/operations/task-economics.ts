@@ -35,7 +35,7 @@ import type {
  * task completion is, and cut to the plan's Agent health window. Intent names
  * are written from people's asks, so they are returned only to a caller that
  * may read captured text (`mayReadContent`). With `sessionIssues` on too,
- * `fixFirst` is the 80% message of Details of tasks (`views/health/task-issues/`).
+ * `fixFirst` is what to fix first (`views/health/task-issues/`), which the console does not show.
  */
 
 export const TASK_ECONOMICS_OPERATION = "get_task_economics";

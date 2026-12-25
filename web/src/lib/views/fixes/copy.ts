@@ -296,7 +296,17 @@ export interface AgentHandoff {
   issueIds: readonly string[];
   /** The MCP setup page, absolute; null names the page without a link. */
   mcpSetupUrl: string | null;
+  /** The steps to follow, when the change is not to a tool that exists. */
+  steps?: readonly string[];
 }
+
+const CHANGE_STEPS: readonly string[] = [
+  "Find where the tools named above are defined and called in this codebase.",
+  "Check the problem against the code, and the runs if you can read them.",
+  "Make the change above, and nothing else.",
+  "Tell the user what you changed, in which files, and how to check it.",
+  "Once it ships, the user marks the fix applied in Ratel, and Ratel measures the effect.",
+];
 
 /**
  * The instructions with proven fixes (`sessionIssues`): the fix's own prompt, then what it stands
@@ -337,11 +347,7 @@ export function agentInstructions(prompt: string, handoff: AgentHandoff): string
     }), then go on with what is here.`,
     "",
     "## Steps",
-    "1. Find where the tools named above are defined and called in this codebase.",
-    "2. Check the problem against the code, and the runs if you can read them.",
-    "3. Make the change above, and nothing else.",
-    "4. Tell the user what you changed, in which files, and how to check it.",
-    "5. Once it ships, the user marks the fix applied in Ratel, and Ratel measures the effect.",
+    ...(handoff.steps ?? CHANGE_STEPS).map((step, index) => `${index + 1}. ${step}`),
   ];
   return lines.join("\n");
 }

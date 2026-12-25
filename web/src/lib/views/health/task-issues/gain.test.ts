@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gainText, issueGain, measuredTasks, measuredText } from "./gain";
+import { gainPoints, gainText, issueGain, measuredTasks, measuredText } from "./gain";
 import type { TaskIssue } from "./model";
 
 /** What fixing issues can gain, recomputed here from the tasks. */
@@ -59,13 +59,16 @@ test("several issues are one set of tasks, and an issue only seen in a task gain
   assert.equal(gainOf(WINDOW, "seen"), null);
 });
 
-test("friction only: no completion gain, the cost alone; it can also go up", () => {
+test("friction only: completion stays, the cost moves; it can also go up", () => {
   const down = gainOf(
     [...tasks(10, "completed", null, 0.02), ...tasks(5, FRICTION, "a", 0.05)],
     "a",
   );
-  assert.equal(down?.completion, null);
-  assert.equal(gainText(down!), "Cost per successful task up to 33.3% lower ($0.0300 to $0.0200).");
+  assert.deepEqual(down?.completion, { from: 1, to: 1 });
+  assert.equal(
+    gainText(down!),
+    "Task completion stays at 100%, cost per successful task up to 33.3% lower ($0.0300 to $0.0200).",
+  );
   const up = gainOf([...tasks(10, "completed", null, 0.2), ...tasks(5, FRICTION, "a", 0.05)], "a");
   assert.match(gainText(up!), /up to 33\.3% higher \(\$0\.1500 to \$0\.2000\)/);
 });
@@ -81,22 +84,13 @@ test("no priced task: the completion alone; some unpriced: the coverage shows", 
   assert.match(gainText(some!), /The cost is known for 80% of tasks\.$/);
 });
 
-test("fewer than 5 failed tasks: no completion estimate", () => {
+test("few failed tasks have an estimate too: every issue that hurt a task says something", () => {
   const few = gainOf(
-    [...tasks(10, "completed", null, 0.02), ...tasks(4, "not_completed", "a", 0.01)],
+    [...tasks(98, "completed", null, 0.02), ...tasks(2, "not_completed", "a", 0.02)],
     "a",
   );
-  assert.equal(few, null);
-  const slowed = gainOf(
-    [
-      ...tasks(10, "completed", null, 0.02),
-      ...tasks(4, "not_completed", "a", 0.01),
-      ...tasks(9, FRICTION, "a", 0.04),
-    ],
-    "a",
-  );
-  assert.equal(slowed?.completion, null);
-  assert.doesNotMatch(gainText(slowed!), /completion/);
+  assert.deepEqual(few?.completion, { from: 0.98, to: 1 });
+  assert.match(gainText(few!), /^Task completion up to 100% \(from 98%\), cost/);
 });
 
 test("after a fix, the failed tasks before and since, when both sides have enough tasks", () => {
@@ -120,4 +114,25 @@ test("after a fix, the failed tasks before and since, when both sides have enoug
     "Since the fix it failed 1 of 50 tasks (2%). Before: 10 of 100 (10%).",
   );
   assert.equal(measure(51), null);
+});
+
+test("a tested fix counts only the share of the asks its test solved, and says about", () => {
+  const all = gainOf(WINDOW, "a")!;
+  const half = issueGain(WINDOW, matchedOf(WINDOW), new Set(["a"]), { solved: 4, of: 8 })!;
+  assert.ok(Math.abs(half.completion!.to - 0.89) < 1e-12);
+  // Half of the ten failed tasks and half of the slowed-down ones, at the usual cost.
+  const spend = 80 * 0.02 + 6 * 0.03 + (4 * 0.05 + 10 * 0.01) / 2 + (14 * 0.02) / 2;
+  assert.ok(Math.abs(half.cost!.to - spend / 89) < 1e-12);
+  assert.match(
+    gainText(half),
+    /^Task completion about 89% \(from 84%\), cost per successful task about /,
+  );
+  const whole = issueGain(WINDOW, matchedOf(WINDOW), new Set(["a"]), { solved: 8, of: 8 })!;
+  assert.ok(Math.abs(whole.completion!.to - all.completion!.to) < 1e-12);
+  assert.ok(Math.abs(whole.cost!.to - all.cost!.to) < 1e-12);
+});
+
+test("the points are the difference of the two rates as they read", () => {
+  assert.equal(gainPoints({ from: 0.8964, to: 0.9187 }), 2.3);
+  assert.equal(gainPoints({ from: 0.9, to: 0.9 }), 0);
 });

@@ -116,7 +116,7 @@ export function taskTotalsView({ counts, partial }: TaskIssuesReport) {
   };
 }
 
-/** What to fix first, as Details of tasks says it; null when there is nothing to say. */
+/** What to fix first; null when there is nothing to say. */
 export function fixFirstView(report: TaskIssuesReport) {
   const message = fixFirst(report);
   if (!message) return null;

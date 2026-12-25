@@ -83,7 +83,7 @@ export const defaultFixEvalSetDeps: FixEvalSetDeps = {
 };
 
 /** The fix ids the eval page opens, as its route checks them. */
-const FIX_ID = /^(rewrite|craft|issue|intent):\S{1,200}$/;
+const FIX_ID = /^(rewrite|craft|issue|intent|ability):\S{1,200}$/;
 const MAX_TEXT = 2_000;
 
 const fixIdParam = z
@@ -205,7 +205,7 @@ const expectedFields = {
 type ExpectedEdit = { [K in keyof typeof expectedFields]?: z.infer<(typeof expectedFields)[K]> };
 const EXPECTED_KEYS = Object.keys(expectedFields).filter(
   (key) => key !== "outcome" && key !== "criteria",
-) as (keyof Expected)[];
+) as Exclude<keyof Expected, "useTool">[];
 
 /** The checks an edit turns on, named as the console's event names them. */
 function checksOf(expected: Expected, outcome: string, criteria: string): string[] {

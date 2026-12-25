@@ -202,7 +202,13 @@ export function FixesList({
       return next;
     });
 
-  /** Dismiss a drafted change: the row leaves at once and comes back, with the reason, if the server says no. */
+  /** A tool to build, as archiving names it: it has no stored row, only its id's hash. */
+  const abilityRef = (fix: Fix): FixRef => ({
+    kind: "ability_fix",
+    subjectKey: fix.id.slice("ability:".length),
+  });
+
+  /** Dismiss a drafted change, or archive a tool to build: the row leaves at once and comes back, with the reason, if the server says no. */
   const dismiss = (fix: Fix) => {
     const before = acted.get(fix.id) ?? null;
     setBusyRow(fix.id, true);
@@ -210,7 +216,11 @@ export function FixesList({
     if (current?.id === fix.id) peek.close();
     mark(fix.id, "dismissed");
     startTransition(async () => {
-      const outcome = await settle(() => dismissDraftedFixAction(model.projectId, fix.sourceId));
+      const outcome = await settle(() =>
+        fix.source === "ability"
+          ? setFixArchivedAction(model.projectId, abilityRef(fix), true)
+          : dismissDraftedFixAction(model.projectId, fix.sourceId),
+      );
       setBusyRow(fix.id, false);
       if (!outcome.ok) {
         mark(fix.id, before);
@@ -225,7 +235,13 @@ export function FixesList({
               action: {
                 label: "Undo",
                 onClick: () =>
-                  undoArchive(fix, { kind: "drafted_fix", proposalId: fix.sourceId }, before),
+                  undoArchive(
+                    fix,
+                    fix.source === "ability"
+                      ? abilityRef(fix)
+                      : { kind: "drafted_fix", proposalId: fix.sourceId },
+                    before,
+                  ),
               },
             }
           : {
@@ -345,7 +361,7 @@ export function FixesList({
     if (fix.source === "session") {
       return fix.status === "applied" ? null : () => decideSessionFix(fix, "dismissed");
     }
-    return fix.source === "craft" ? () => dismiss(fix) : null;
+    return fix.source === "craft" || fix.source === "ability" ? () => dismiss(fix) : null;
   };
 
   /** The row's action, and beside it the archive box where the fix can be archived. */
@@ -421,6 +437,8 @@ export function FixesList({
         </>
       );
     }
+    // Shipped: its Shipped section says where, and its measurement what it changed.
+    if (fix.status === "applied" && fix.source === "ability") return null;
     if (fix.status === "applied") {
       return (
         <>
@@ -487,7 +505,8 @@ export function FixesList({
       );
     }
     // A rewrite is dismissed where it is applied, on Quality; a drafted change here.
-    const dismissable = fix.actions.dismiss && fix.source === "craft";
+    const dismissable =
+      fix.actions.dismiss && (fix.source === "craft" || (fix.source === "ability" && archive));
     const shipButton = (
       <MarkShippedButton projectId={model.projectId} fix={fix} shipped={shippedFor(shipped, fix)} />
     );
@@ -878,7 +897,10 @@ export function FixesList({
                     fixId={showing.id}
                     badge={evalBadges[showing.id]}
                     blocked={
-                      showing.kind === "rewrite" || showing.kind === "tell-apart"
+                      // Their change is drafted when a simulation is asked for.
+                      showing.kind === "rewrite" ||
+                      showing.kind === "tell-apart" ||
+                      showing.source === "ability"
                         ? null
                         : nothingToSimulate(showing.kind, changeOf(showing))
                     }

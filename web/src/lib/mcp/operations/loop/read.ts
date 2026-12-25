@@ -169,8 +169,17 @@ export async function loadInsight(
 }
 
 /** The project's fixes, as the Fixes page reads them; null when the project has no organization. */
-export async function loadProjectFixes(projectId: string): Promise<FixesModel | null> {
+export async function loadProjectFixes(
+  projectId: string,
+  /** Whether the caller may read captured text: the tools people ask for are named from it. */
+  options?: { mayRead: boolean },
+): Promise<FixesModel | null> {
   const organization = await getOrganizationByProjectId(projectId);
   if (!organization) return null;
-  return loadFixes({ projectId, organization, topics: false });
+  return loadFixes({
+    projectId,
+    organization,
+    topics: false,
+    ...(options ? { abilities: options } : {}),
+  });
 }

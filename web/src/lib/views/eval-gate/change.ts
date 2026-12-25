@@ -291,6 +291,7 @@ function parseReplay(value: unknown): ReplayChange | null {
             description: tool.description,
             parameters,
             replaces: strings(tool.replaces),
+            ...(tool.added === true ? { added: true } : {}),
           },
         ];
       })
@@ -362,9 +363,11 @@ export function describeReplay(
   const lines: string[] = [];
   for (const tool of replay.tools) {
     lines.push(
-      tool.replaces.length > 0
-        ? `The model is offered ${tool.name} in place of ${tool.replaces.map(name).join(" and ")}.`
-        : `The model is offered ${name(tool.name)}'s new definition.`,
+      tool.added
+        ? `The model is offered ${tool.name}, a tool that does not exist yet. A stand-in answers its calls.`
+        : tool.replaces.length > 0
+          ? `The model is offered ${tool.name} in place of ${tool.replaces.map(name).join(" and ")}.`
+          : `The model is offered ${name(tool.name)}'s new definition.`,
     );
   }
   if (replay.failClearly.length > 0)

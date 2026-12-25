@@ -3,6 +3,7 @@ import {
   Braces,
   CircleDollarSign,
   CircleX,
+  createLucideIcon,
   ListMinus,
   type LucideIcon,
   Timer,
@@ -39,3 +40,13 @@ export const EFFECT_ICON_LABELS: Readonly<Record<EffectChip["icon"], string>> = 
   cost: "Cost",
   tokens: "Tokens",
 };
+
+/** What one completed task costs: lucide's clipboard, as in `ClipboardCheck`, with a euro coin at its corner in place of the check. One bar on the sign: two blur at 16px. */
+export const ClipboardCoin: LucideIcon = createLucideIcon("clipboard-coin", [
+  ["rect", { width: "8", height: "4", x: "8", y: "2", rx: "1", ry: "1", key: "clip" }],
+  ["path", { d: "M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h1", key: "board-left" }],
+  ["path", { d: "M16 4h2a2 2 0 0 1 2 2v.5", key: "board-right" }],
+  ["circle", { cx: "16.5", cy: "16.5", r: "6.5", key: "coin" }],
+  ["path", { d: "M19 14.2a3.2 3.2 0 1 0 0 4.6", key: "euro" }],
+  ["path", { d: "M12.6 16.5h4.2", key: "euro-bar" }],
+]);

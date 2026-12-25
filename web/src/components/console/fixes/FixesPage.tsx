@@ -38,6 +38,7 @@ const SOURCE_WORDS: Record<FixSource, string> = {
   issue: "issues from Agent health",
   intent: "skills for your intents",
   session: "session issues",
+  ability: "tools people ask for",
   prompt: "prompt edits",
 };
 

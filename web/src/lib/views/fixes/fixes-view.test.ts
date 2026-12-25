@@ -730,3 +730,40 @@ test("proven fixes: no copy in the rows, and the archive box with the row's acti
   assert.match(off, />Copy prompt</);
   assert.doesNotMatch(off, /Open a fix for the instructions/);
 });
+
+test("a tested tool to build shows an icon for task completion and one for cost, their figures on hover", () => {
+  const taskGain = {
+    completion: { from: 0.9, to: 0.93 },
+    cost: { from: 0.02, to: 0.019 },
+    coverage: 1,
+    tested: { solved: 7, of: 8 },
+  };
+  const fix = { ...findFix(model.open, "craft:c-merge")!, taskGain };
+  const evalBadges = {
+    [fix.id]: {
+      state: "done" as const,
+      verdict: "better" as const,
+      before: { passed: 5, total: 13, passRate: 5 / 13, score: null },
+      after: { passed: 12, total: 13, passRate: 12 / 13, score: null },
+      runs: 13,
+      finishedAt: null,
+      stale: false,
+    },
+  };
+  const list = (badges: typeof evalBadges | null) =>
+    render(
+      createElement(FixesPage, {
+        projectId: "p1",
+        model: { ...model, open: [fix] },
+        now: NOW.toISOString(),
+        evalBadges: badges,
+      }),
+    );
+  const html = table(list(evalBadges), "tested");
+  assert.match(visibleText(html), /Task completion \+3 pts/);
+  assert.match(visibleText(html), /Cost per successful task ↓5%/);
+  assert.match(html, /data-effect-measure="completion"[^>]*><svg/);
+  assert.match(html, /data-effect-measure="cost"[^>]*><svg/);
+  // Without its test it waits with the others, and claims no effect.
+  assert.doesNotMatch(table(list(null), "untested"), /data-effect-measure/);
+});

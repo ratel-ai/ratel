@@ -63,10 +63,12 @@ export interface ToolDef {
 /** A crafted definition, and the tools it stands in for (empty when it only changes itself). */
 export interface CraftedToolDef extends ToolDef {
   replaces: string[];
+  /** A tool that does not exist yet: every run is offered it beside its own tools. */
+  added?: boolean;
 }
 
 export interface ReplayChange {
-  /** Crafted definitions: new tools (with `replaces`) or a tool's new schema (same name, no `replaces`). */
+  /** Crafted definitions: new tools (with `replaces`, or `added`) or a tool's new schema (same name, no `replaces`). */
   tools: CraftedToolDef[];
   /** Tools whose failures come back as a clear failure. */
   failClearly: string[];
@@ -160,6 +162,11 @@ export interface Expected {
   maxFailedCalls: number | null;
   /** Tools the run should not call (or be offered first). */
   avoidTools: string[];
+  /**
+   * A tool the run should call, with a call that works, and then not reply that it cannot do
+   * the request. For a tool that does not exist yet. Absent (null) turns it off.
+   */
+  useTool?: string | null;
   /*
    * RC-61 outcome checks: what the fix doesn't change directly. Absent (null)
    * on runs added before them, which turns them off.
@@ -192,6 +199,7 @@ export const CHECK_KINDS = [
   "max_searches",
   "max_failed_calls",
   "avoid_tools",
+  "uses_tool",
   "ends_well",
   "max_self_corrections",
   "max_cost",
@@ -210,6 +218,7 @@ export const CHECK_GROUP: Record<CheckKind, CheckGroup> = {
   max_searches: "target",
   max_failed_calls: "target",
   avoid_tools: "target",
+  uses_tool: "target",
   ends_well: "outcome",
   max_self_corrections: "outcome",
   max_cost: "outcome",
@@ -225,6 +234,7 @@ export const CHECK_LABELS: Record<CheckKind, string> = {
   max_searches: "Searches",
   max_failed_calls: "Failed calls",
   avoid_tools: "Avoids tools",
+  uses_tool: "Does it with the new tool",
   ends_well: SCORER_LABELS.ends_well,
   max_self_corrections: "Self-corrections",
   max_cost: "Model cost",
@@ -276,6 +286,8 @@ export interface RunView extends ReplayWork {
   failed: number | null;
   /** Whether the run ended in an answer (a replay's final message, a recorded `stop`); null when unknown. */
   answered?: boolean | null;
+  /** Whether the last reply only says the agent cannot do it. Absent when the reply was not read. */
+  refused?: boolean;
   costUsd?: number | null;
   latencyMs?: number | null;
 }

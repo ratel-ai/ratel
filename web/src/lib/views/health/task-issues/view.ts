@@ -4,7 +4,7 @@ import type { MissingAbilityRow } from "@/lib/views/health/missing-abilities/mod
 import type { IssueRow } from "@/lib/views/health/session-issues/page-model";
 import type { TaskExample } from "@/lib/views/traces/sentiment/overview";
 import { type TaskExampleView, taskExampleView } from "@/lib/views/traces/sentiment/page-links";
-import { gainText, issueGain, measuredText } from "./gain";
+import { type IssueGain, issueGain, type MeasuredTasks } from "./gain";
 import type { TaskIssuesReport } from "./load";
 import { hurtsTasks } from "./model";
 
@@ -29,10 +29,10 @@ export interface TaskIssueRow {
   also: number;
   failedShare: number;
   slowedShare: number;
-  /** What a fix can gain at most, in one sentence; null when there is nothing to say. */
-  gain: string | null;
+  /** What a fix can gain at most; null when there is nothing to say. */
+  gain: IssueGain | null;
   /** What its shipped fix changed: shown in place of `gain`. */
-  measured: string | null;
+  measured: MeasuredTasks | null;
   /** The newest tasks it failed and slowed down, each opening in Traces. */
   tasks: { failed: readonly TaskExampleView[]; slowed: readonly TaskExampleView[] };
   /** Set for a session issue: what its panel shows. */
@@ -41,13 +41,20 @@ export interface TaskIssueRow {
   ability: MissingAbilityRow | null;
 }
 
+/** By session issue id: the row of Agent health's list that tells the same problem, and as which of its members. */
+export type IssueHomes = Readonly<Record<string, { row: string; signal: string }>>;
+
 export interface TaskIssuesView {
   projectId: string;
   windowDays: number;
-  /** Issues that failed or slowed down a task, most failed tasks first. */
+  /** Issues that failed or slowed down a task and have no home, most failed tasks first. */
   rows: readonly TaskIssueRow[];
-  /** The other issues of the list: not rows here, and a link still opens their panel. */
+  /** The other issues: not rows of their own, and a link still opens them. */
   others: readonly TaskIssueRow[];
+  /** By the key of a listed row: the tasks its issues hurt, read together. */
+  folded: Readonly<Record<string, TaskIssueRow>>;
+  /** The listed row a link to an issue opens: only where it is that row's one issue. */
+  opens: IssueHomes;
   failed: number;
   slowed: number;
   /** The failed and slowed-down tasks no listed issue explains. */
@@ -79,34 +86,45 @@ export function issueTitles(
   ]);
 }
 
-export function taskIssuesView(report: TaskIssuesReport): TaskIssuesView {
+export function taskIssuesView(report: TaskIssuesReport, homes: IssueHomes = {}): TaskIssuesView {
   const { counts } = report;
   const titles = issueTitles(report);
   const rowOf = (
     one: { id: string; kind: string; group: ProblemGroup; sessions: number },
     of: Pick<TaskIssueRow, "issue" | "ability">,
+    // The issues the row stands for: a task has one main issue, so their tasks add up.
+    ids: readonly string[] = [one.id],
   ): TaskIssueRow => {
-    const own = counts.issues.get(one.id);
-    const hurts = (own?.failed.length ?? 0) + (own?.slowed.length ?? 0) > 0;
-    const gain = hurts ? issueGain(report.tasks, report.matched, new Set([one.id])) : null;
-    const measured = hurts ? report.measured.get(one.id) : undefined;
-    const examples = report.examples.get(one.id);
-    const linked = (list: readonly TaskExample[] = []) =>
-      list.map((example) => taskExampleView(report.projectId, example));
+    const own = ids.flatMap((id) => counts.issues.get(id) ?? []);
+    const sum = (read: (each: (typeof own)[number]) => number) =>
+      own.reduce((total, each) => total + read(each), 0);
+    const failed = sum((each) => each.failed.length);
+    const slowed = sum((each) => each.slowed.length);
+    const hurts = failed + slowed > 0;
+    const tasksOf = (read: "failed" | "slowed") => {
+      const lists = ids.map((id) => report.examples.get(id)?.[read] ?? []);
+      const newest = Math.max(0, ...lists.map((list) => list.length));
+      return lists
+        .flat()
+        .sort((a, b) => b.endedAt.localeCompare(a.endedAt))
+        .slice(0, newest)
+        .map((example: TaskExample) => taskExampleView(report.projectId, example));
+    };
     return {
       id: one.id,
       kind: one.kind,
       group: one.group,
       title: titles.get(one.id) ?? one.id,
       sessions: one.sessions,
-      failed: own?.failed.length ?? 0,
-      slowed: own?.slowed.length ?? 0,
-      also: own?.also ?? 0,
-      failedShare: own?.failedShare ?? 0,
-      slowedShare: own?.slowedShare ?? 0,
-      gain: gain ? gainText(gain) : null,
-      measured: measured ? measuredText(measured) : null,
-      tasks: { failed: linked(examples?.failed), slowed: linked(examples?.slowed) },
+      failed,
+      slowed,
+      also: sum((each) => each.also),
+      failedShare: sum((each) => each.failedShare),
+      slowedShare: sum((each) => each.slowedShare),
+      gain: hurts ? issueGain(report.tasks, report.matched, new Set(ids)) : null,
+      // Two fixes shipped at two times have no one before and after.
+      measured: (hurts && ids.length === 1 && report.measured.get(ids[0] as string)) || null,
+      tasks: { failed: tasksOf("failed"), slowed: tasksOf("slowed") },
       ...of,
     };
   };
@@ -114,13 +132,28 @@ export function taskIssuesView(report: TaskIssuesReport): TaskIssuesView {
     ...report.abilities.rows.map((ability) => rowOf(ability, { issue: null, ability })),
     ...report.issues.map((issue) => rowOf(issue, { issue, ability: null })),
   ];
+  const isRow = (row: TaskIssueRow) => hurtsTasks(row) && !homes[row.id];
+  const byHome = Map.groupBy(
+    report.issues.filter((issue) => homes[issue.id]),
+    (issue) => homes[issue.id]?.row as string,
+  );
+  const folded = [...byHome].flatMap(([key, [first, ...rest]]) => {
+    if (!first) return [];
+    const ids = [first, ...rest].map(({ id }) => id);
+    const row = rowOf(first, { issue: null, ability: null }, ids);
+    return hurtsTasks(row) ? [[key, { ...row, id: key }] as const] : [];
+  });
   return {
     projectId: report.projectId,
     windowDays: report.windowDays,
     rows: all
-      .filter(hurtsTasks)
+      .filter(isRow)
       .sort((a, b) => b.failed - a.failed || b.slowed - a.slowed || a.title.localeCompare(b.title)),
-    others: all.filter((row) => !hurtsTasks(row)),
+    others: all.filter((row) => !isRow(row)),
+    folded: Object.fromEntries(folded),
+    opens: Object.fromEntries(
+      Object.entries(homes).filter(([, home]) => byHome.get(home.row)?.length === 1),
+    ),
     failed: counts.failed,
     slowed: counts.slowed,
     none: counts.none,

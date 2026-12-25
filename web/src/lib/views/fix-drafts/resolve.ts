@@ -39,6 +39,24 @@ export async function resolveFixChange(
   const config = deps.config ?? getConfig();
   const fallback = changeOf(fix);
   const draft = await latestFixDraft(projectId, fix.id, db);
+  // A tool to build: its drafted definition is the whole change. The first ask queues the draft.
+  if (fix.source === "ability") {
+    if (draft?.status === "ready" && draft.change.replay?.tools.some((tool) => tool.added))
+      return { status: "ready", change: draft.change };
+    // Another tool already does it: there is nothing to build.
+    if (draft?.status === "ready" && draft.change.unsupportedReason)
+      return { status: "unsupported", change: draft.change };
+    if (!draftModelAvailable(config, deps.environment))
+      return {
+        status: "unsupported",
+        change: { ...emptyChange(), unsupportedReason: NO_DRAFT_MODEL_MESSAGE },
+      };
+    await enqueueDraftFix(projectId, fix.id, deps.actor ?? DRAFT_FIX_ACTOR, db);
+    return {
+      status: "drafting",
+      change: { ...emptyChange(), unsupportedReason: DRAFTING_MESSAGE },
+    };
+  }
   if (draft?.status === "ready" && hasEffect(draft.change))
     return { status: "ready", change: changeOf(fix, draft.change) };
   if (hasEffect(fallback)) return { status: "ready", change: fallback };

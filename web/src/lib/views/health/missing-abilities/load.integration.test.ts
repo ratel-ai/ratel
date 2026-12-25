@@ -10,6 +10,10 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { fresh } from "@/lib/readings/trace-signals/signals/test-fixtures";
+import { abilityFixId, abilitySubject } from "@/lib/views/fixes/ability-fixes";
+import { loadAbilityFixes } from "@/lib/views/fixes/ability-load";
+import { liveArchiveDeps, setFixArchived } from "@/lib/views/fixes/archive";
+import { setSessionIssueArchivedBySubject } from "@/lib/views/health/session-issues/stored";
 import { loadTaskIssues } from "@/lib/views/health/task-issues/load";
 import { loadAbilityGroups } from "./load";
 
@@ -130,6 +134,55 @@ test("abilities, the other things and the ones below the minimum add up to the c
   });
   assert.equal(capped.partial, true);
   assert.equal(capped.grouped.groups[0]?.tasks.length, turns.length);
+
+  // Its fix: open with what it can gain, archived and put back, then shipped and measured.
+  const fixes = () => loadAbilityFixes(PROJECT_ID, 30, NOW, db as never);
+  const issueId = read.rows[0]!.id;
+  const [open] = (await fixes()).open;
+  assert.equal(open?.row.id, issueId);
+  assert.equal((await fixes()).open.length, 1);
+  assert.ok((open?.gain?.completion?.to ?? 0) > (open?.gain?.completion?.from ?? 1));
+  const archive = (archived: boolean) =>
+    setFixArchived(
+      {
+        projectId: PROJECT_ID,
+        enabled: true,
+        archived,
+        by: "user_1",
+        now: NOW,
+        ref: { kind: "ability_fix", subjectKey: abilitySubject(issueId) },
+      },
+      {
+        ...liveArchiveDeps(),
+        setSessionIssueArchivedBySubject: (...args) =>
+          setSessionIssueArchivedBySubject(
+            args[0],
+            args[1],
+            args[2],
+            args[3],
+            args[4],
+            db as never,
+          ),
+      },
+    );
+  assert.equal((await archive(true)).ok, true);
+  const put = await fixes();
+  assert.equal(put.open.length, 0);
+  assert.deepEqual(
+    put.archived.map((fix) => fix.title),
+    ["Build a tool to book lifts"],
+  );
+  assert.equal((await archive(false)).ok, true);
+  assert.equal((await fixes()).open.length, 1);
+  await client.query(
+    `insert into fix_shipments (project_id, fix_id, version, shipped_by, shipped_at) values ($1::uuid, $2, 'v2', 'user_1', $3::timestamptz)`,
+    [PROJECT_ID, abilityFixId(issueId), new Date(BASE + 5 * 120_000).toISOString()],
+  );
+  const shipped = await fixes();
+  assert.equal(shipped.open.length, 0);
+  assert.equal(shipped.applied[0]?.measured.before?.times, 5);
+  assert.equal(shipped.applied[0]?.measured.since?.times, 0);
+  assert.equal(shipped.applied[0]?.measured.verdict, "early");
 
   // The Health score's own rows are never written.
   assert.deepEqual((await signals()).rows, before);

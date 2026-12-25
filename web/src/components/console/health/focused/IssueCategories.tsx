@@ -1,20 +1,27 @@
 "use client";
 
 import { Badge, StatusDot } from "@ratel/design-system/badge";
+import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
+import { usePeek } from "@ratel/design-system/panel";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { Tooltip } from "@ratel/design-system/tooltip";
-import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleSlash } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition } from "react";
+import { type ReactNode, useId, useState, useTransition } from "react";
 import { setIssuesArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
 import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { useUntilRead } from "@/components/console/archive/use-until-read";
+import { IssueTasks } from "@/components/console/health/focused/IssueTasks";
+import {
+  type ListedTaskIssues,
+  TaskIssuePanel,
+} from "@/components/console/health/focused/TaskIssuePanel";
 import { Calculating } from "@/components/console/health/v2/Calculating";
 import {
   Dismissed,
@@ -27,6 +34,8 @@ import { useIssuePanel } from "@/components/console/health/v2/use-issue-panel";
 import { ArchivedIssues } from "@/components/console/session-issues/ArchivedIssues";
 import { FoundIssues } from "@/components/console/session-issues/FoundIssues";
 import { ReadIssues } from "@/components/console/session-issues/ReadIssues";
+import { useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
+import { PROBLEM_GROUP_LABELS } from "@/lib/readings/trace-problems/groups";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
@@ -35,8 +44,12 @@ import type { ParetoLead, SessionFixRow } from "@/lib/views/health/grouped-issue
 import type { CategoryRate, IssueCategory } from "@/lib/views/health/issue-categories";
 import type { FoundIssueRow } from "@/lib/views/health/issue-judge/found-rows";
 import type { ReadIssueRow } from "@/lib/views/health/issue-judge/read-questions";
-import type { IssueRow } from "@/lib/views/health/issue-rows";
+import { type IssueRow, issuePeek, peekedIssue, rowOfIssue } from "@/lib/views/health/issue-rows";
+import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
 import type { ArchivedIssues as ArchivedIssuesModel } from "@/lib/views/health/session-issues/one-list";
+import { hurtsTasks } from "@/lib/views/health/task-issues/model";
+import { placeTaskIssues } from "@/lib/views/health/task-issues/place";
+import type { TaskIssueRow } from "@/lib/views/health/task-issues/view";
 import { settle } from "@/lib/views/quality/suggestions";
 
 /** Four short lists read as one: no column heads on screen, no line under the last row. */
@@ -49,6 +62,8 @@ const FLAT_TABLE = "relative [&_thead]:sr-only [&_tbody_tr:last-child>td]:border
 export type ShownCategory = Omit<IssueCategory, "level"> & {
   level: string;
   sessionRows?: readonly SessionFixRow[];
+  /** Issues known by the tasks they hurt, that no other row tells (`placeTaskIssues`). */
+  taskRows?: readonly TaskIssueRow[];
   /** Tidying: starts closed, whatever it costs. */
   quiet?: boolean;
 };
@@ -106,6 +121,32 @@ interface IssueCategoriesProps {
     found: readonly FoundIssueRow[];
     days: number;
   } | null;
+  /**
+   * With `sessionIssues` and `sentimentAnalysis`, what the issues do to the window's tasks: a
+   * row's Panel shows it, and the issues no row told yet join their group. Null, neither.
+   */
+  tasks?: ListedTaskIssues | null;
+}
+
+/** One line of the list, whatever found it: they all stand in the same columns. */
+type Listed =
+  | { from: "health"; key: string; row: IssueRow }
+  | { from: "session"; key: string; row: SessionFixRow }
+  | { from: "tasks"; key: string; row: TaskIssueRow };
+
+const listedOf = (category: ShownCategory): Listed[] => [
+  ...category.rows.map((row): Listed => ({ from: "health", key: row.key, row })),
+  ...(category.sessionRows ?? []).map((row): Listed => ({ from: "session", key: row.id, row })),
+  ...(category.taskRows ?? []).map((row): Listed => ({ from: "tasks", key: row.id, row })),
+];
+
+/** The line with the number of issues the list now has: "10 issues across 6 tools, worst first." */
+function lineOf(line: string, added: number, before: number): string {
+  if (added === 0) return line;
+  const count = `${formatInteger(before + added)} ${before + added === 1 ? "issue" : "issues"}`;
+  return /^No (open )?issues/.test(line)
+    ? line.replace(/^No (open )?issues/, count)
+    : line.replace(/^[\d,]+ issues?\b/, count);
 }
 
 /**
@@ -135,7 +176,20 @@ export function IssueCategories({
   tracesFirst = false,
   closeOnOutsideClick = false,
   byModels = null,
+  tasks = null,
 }: IssueCategoriesProps) {
+  const view = tasks?.view ?? null;
+  const placed = placeTaskIssues<ShownCategory>(categories, view, (row) => ({
+    level: row.group,
+    label: PROBLEM_GROUP_LABELS[row.group],
+    lost: null,
+    rates: [],
+    rows: [],
+    issues: 0,
+    early: 0,
+    healthy: false,
+  }));
+  const router = useRouter();
   const fixable = withFix ? new Set(withFix) : null;
   const first = new Map<string, FirstMark>(
     fixFirst.map((key) => [
@@ -146,7 +200,7 @@ export function IssueCategories({
   const archivedTotal = archive?.count ?? 0;
   const byModelsCount = (byModels?.reads.length ?? 0) + (byModels?.found.length ?? 0);
   const archiving = useArchiveRows(projectId, categories);
-  const shown = archiving.hidden.size > 0 ? categories.map(archiving.leaveOut) : categories;
+  const shown = archiving.hidden.size > 0 ? placed.map(archiving.leaveOut) : placed;
   const rows = shown.flatMap((category) => category.rows);
   const healthArchive = (row: IssueRow) => {
     if (openRow?.key === row.key) close();
@@ -158,12 +212,12 @@ export function IssueCategories({
         .map((signalId): IssueRef => ({ kind: "health_issue", signalId })),
     );
   };
-  const sessionArchive = archive
-    ? (row: SessionFixRow) =>
-        archiving.archive(row.id, [
-          { kind: "session_issue", issueKind: row.issue.kind, subjectKey: row.issue.subjectKey },
-        ])
-    : null;
+  const archiveSession = (id: string, issue: SessionFixRow["issue"]) => {
+    if (peek.id === id) close();
+    archiving.archive(id, [
+      { kind: "session_issue", issueKind: issue.kind, subjectKey: issue.subjectKey },
+    ]);
+  };
   // One tool (or pair) of a row archived from its Panel; the last one left archives the row.
   const memberArchive = (row: IssueRow, memberId: string) => {
     const left = row.memberIds.filter(
@@ -177,6 +231,34 @@ export function IssueCategories({
     if (openRow?.key === row.key) openIssue(left[0]!);
     archiving.archive(memberKey(memberId), [{ kind: "health_issue", signalId: memberId }]);
   };
+  const peek = usePeek();
+  const items = shown.flatMap(listedOf);
+  // What a row does to the tasks: its own numbers, or those of the issues it tells.
+  const byId = new Map(view ? [...view.rows, ...view.others].map((row) => [row.id, row]) : []);
+  const tasksOf = (item: Listed): TaskIssueRow | null => {
+    const own =
+      item.from === "health"
+        ? view?.folded[item.key]
+        : item.from === "session"
+          ? byId.get(item.key)
+          : item.row;
+    return own && hurtsTasks(own) ? own : null;
+  };
+  // A link to an issue that is all a listed row tells opens that row.
+  const peekOf = (id: string | null) => {
+    const home = id ? view?.opens[id] : undefined;
+    return home && rows.some((row) => row.key === home.row) ? issuePeek(home.signal) : id;
+  };
+  const peeked = peekOf(peek.id);
+  const openTask = peeked && !peekedIssue(peeked) ? (byId.get(peeked) ?? null) : null;
+  const order = items.flatMap((item) =>
+    item.from === "health" ? [item.row.peek] : byId.has(item.key) ? [item.key] : [],
+  );
+  const turnPanel = useTurnPanel({
+    turn: tasks?.turn ?? null,
+    openId: view ? peek.id : null,
+    backLabel: openTask?.title ?? rowOfIssue(rows, peekedIssue(peeked))?.title ?? "the issue",
+  });
   const { open, openIssue, close, openRow, panel } = useIssuePanel({
     projectId,
     rows,
@@ -185,6 +267,20 @@ export function IssueCategories({
     lockedPlan,
     tracesFirst,
     closeOnOutsideClick,
+    ...(tasks
+      ? {
+          peekOf,
+          order,
+          lead: (row: IssueRow) => {
+            const own = tasks.view.folded[row.key];
+            return own ? (
+              <div className="mb-6">
+                <IssueTasks row={own} totals={tasks.view} />
+              </div>
+            ) : null;
+          },
+        }
+      : {}),
     actions: archive
       ? (row) => <ArchiveButton data-panel-archive="" onClick={() => healthArchive(row)} />
       : null,
@@ -200,25 +296,40 @@ export function IssueCategories({
       : null,
   });
   const [toggled, setToggled] = useState<Partial<Record<string, boolean>>>({});
-  const [shownRow, setShownRow] = useState<IssueRow | null>(null);
-  if (openRow !== shownRow) {
-    setShownRow(openRow);
-    const level = categories.find((category) =>
-      category.rows.some((row) => row.key === openRow?.key),
+  const openKey = openRow?.key ?? openTask?.id ?? null;
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  if (openKey !== shownKey) {
+    setShownKey(openKey);
+    const level = placed.find((category) =>
+      listedOf(category).some((item) => item.key === openKey),
     )?.level;
     if (level) setToggled((previous) => ({ ...previous, [level]: true }));
   }
-  const listed = issueColumns(
-    rows,
-    (row) => open(row, true),
-    (row) => {
-      const mark = first.get(row.key);
-      return mark ? <FirstBadge mark={mark} /> : null;
-    },
-  );
-  const columns: readonly Column<IssueRow>[] = archive
-    ? [...listed, archiveColumn<IssueRow>(healthArchive, "data-issue-archive")]
-    : listed;
+  const columns = listedColumns({
+    health: issueColumns(
+      rows,
+      (row) => open(row, true),
+      (row) => {
+        const mark = first.get(row.key);
+        return mark ? <FirstBadge mark={mark} /> : null;
+      },
+    ),
+    first,
+    aligned: view !== null,
+    fixOf: (row) => tasks?.fixLinks[row.id] ?? null,
+    onOpen: (id) => peek.open(id),
+    archive: archive ? { health: healthArchive, session: archiveSession } : null,
+  });
+  const openListed = (item: Listed) => {
+    if (item.from === "health") open(item.row);
+    else if (item.from === "tasks" || tasksOf(item)) peek.open(item.key);
+    else router.push(item.row.fix.href);
+  };
+  const task = openTask ? order.indexOf(openTask.id) : -1;
+  const to = (index: number) => {
+    const next = order[index];
+    return task >= 0 && next ? () => peek.open(next) : undefined;
+  };
   // An issue archived here and hidden as slow by design is listed once, under Archived.
   const archivedSignals = new Set(archive?.archived.health.map((issue) => issue.signalId));
   const hiddenSlow = archive
@@ -229,7 +340,7 @@ export function IssueCategories({
       title={<NounTitle noun="issue">Issues</NounTitle>}
       description={
         <>
-          {line}
+          {lineOf(line, count(placed) - count(categories), count(categories))}
           {windowLabel ? (
             <span className="text-fg-subtle"> Read over the {windowLabel}.</span>
           ) : null}
@@ -252,7 +363,7 @@ export function IssueCategories({
           </p>
         ) : null}
         {/* With issues archived, the line above says how many, and Archived lists them. */}
-        {categories.length === 0 && archivedTotal === 0 && byModelsCount === 0 ? (
+        {placed.length === 0 && archivedTotal === 0 && byModelsCount === 0 ? (
           <p className="text-ui text-fg-subtle" data-health-issues-none="">
             No issues in the latest reading.
           </p>
@@ -260,7 +371,7 @@ export function IssueCategories({
         <div
           className={cn(
             "divide-y divide-line overflow-hidden rounded-lg border border-line bg-raised shadow-card",
-            categories.length === 0 && "hidden",
+            placed.length === 0 && "hidden",
           )}
         >
           {shown.map((category) => (
@@ -269,14 +380,12 @@ export function IssueCategories({
               category={category}
               complete={complete}
               columns={columns}
-              selectedKey={openRow?.key ?? null}
+              selectedKey={openKey}
               open={toggled[category.level] ?? startsOpen(category)}
               onToggle={(next) =>
                 setToggled((previous) => ({ ...previous, [category.level]: next }))
               }
-              onRowOpen={open}
-              onSessionArchive={sessionArchive}
-              fixFirst={first}
+              onRowOpen={openListed}
             />
           ))}
         </div>
@@ -310,13 +419,28 @@ export function IssueCategories({
         ) : null}
       </div>
       {panel}
+      {tasks ? (
+        <TaskIssuePanel
+          tasks={tasks}
+          open={openTask}
+          turnPanel={turnPanel}
+          onArchive={archive ? archiveSession : null}
+          onPrevious={to(task - 1)}
+          onNext={to(task + 1)}
+        />
+      ) : null}
     </Section>
   );
 }
 
-/** What costs points is open; without a score, what has an issue. Tidying starts closed. */
-function startsOpen({ lost, issues, quiet }: ShownCategory): boolean {
+/** How many issues the groups count. */
+const count = (categories: readonly ShownCategory[]): number =>
+  categories.reduce((sum, one) => sum + one.issues + one.early, 0);
+
+/** What costs points or fails tasks is open; without a score, what has an issue. Tidying starts closed. */
+function startsOpen({ lost, issues, quiet, taskRows }: ShownCategory): boolean {
   if (quiet) return false;
+  if (taskRows) return true;
   return lost === null ? issues > 0 : lost > 0;
 }
 
@@ -355,30 +479,6 @@ interface FirstMark {
   note: string | null;
 }
 
-/** The issue column with "Fix first" or "Prioritize" after the title of the rows the sentence names. */
-function withFixFirst<T>(
-  columns: readonly Column<T>[],
-  marked: (row: T) => FirstMark | null,
-): readonly Column<T>[] {
-  return columns.map((column) =>
-    column.id !== "issue"
-      ? column
-      : {
-          ...column,
-          cell: (row: T) => {
-            const mark = marked(row);
-            if (!mark) return column.cell(row);
-            return (
-              <span className="flex min-w-0 items-center gap-2">
-                {column.cell(row)}
-                <FirstBadge mark={mark} />
-              </span>
-            );
-          },
-        },
-  );
-}
-
 function Category({
   category,
   complete,
@@ -387,21 +487,18 @@ function Category({
   open,
   onToggle,
   onRowOpen,
-  onSessionArchive,
-  fixFirst,
 }: {
   category: ShownCategory;
   complete: boolean;
-  columns: readonly Column<IssueRow>[];
+  columns: readonly Column<Listed>[];
   selectedKey: string | null;
   open: boolean;
   onToggle: (open: boolean) => void;
-  onRowOpen: (row: IssueRow) => void;
-  onSessionArchive: ((row: SessionFixRow) => void) | null;
-  fixFirst: ReadonlyMap<string, FirstMark>;
+  onRowOpen: (item: Listed) => void;
 }) {
   const id = useId();
   const healthy = category.healthy && complete;
+  const items = listedOf(category);
   return (
     <section
       aria-labelledby={`${id}-title`}
@@ -451,30 +548,22 @@ function Category({
       {/* Closed rows stay in the page, so a `#signal-<id>` link still finds its target. */}
       <div id={`${id}-body`} hidden={!open}>
         <div className="flex flex-col border-t border-line">
-          {category.rows.length > 0 ? (
+          {items.length > 0 ? (
             <DataTable
               caption={`${category.label}: issues, ${category.lost === null ? "worst" : "most points"} first`}
               columns={columns}
-              rows={category.rows}
-              rowKey={(row) => row.key}
+              rows={items}
+              rowKey={(item) => item.key}
               selectedKey={selectedKey}
               onRowOpen={onRowOpen}
               // The categories read as one list: the column heads are only read aloud.
               className={FLAT_TABLE}
             />
-          ) : (category.sessionRows?.length ?? 0) === 0 ? (
+          ) : (
             <p className="px-4 py-2 pl-10 text-ui text-fg-subtle">
               {emptyLine(category, complete)}
             </p>
-          ) : null}
-          {category.sessionRows && category.sessionRows.length > 0 ? (
-            <SessionFixTable
-              label={category.label}
-              rows={category.sessionRows}
-              onArchive={onSessionArchive}
-              fixFirst={fixFirst}
-            />
-          ) : null}
+          )}
         </div>
       </div>
     </section>
@@ -515,105 +604,150 @@ function Rates({ rates }: { rates: readonly CategoryRate[] }) {
   );
 }
 
-/** Session issues with a proven fix, in the category's own table shape: the issue, Fix now, the calls it wastes, its fix. */
-function SessionFixTable({
-  label,
-  rows,
-  onArchive,
-  fixFirst,
+/** A missing ability in a few words: "No tool to schedule inspections"; its panel says it in full. */
+const shortTitle = ({ ability, title }: TaskIssueRow): string =>
+  ability?.ability && !ability.other ? `No tool to ${ability.ability}` : title;
+
+/** Least widths, so an empty cell keeps its place. */
+const WIDTHS: Readonly<Record<string, string>> = {
+  status: "md:min-w-28",
+  measure: "lg:min-w-52",
+  points: "sm:min-w-18",
+  action: "min-w-28",
+  archive: "sm:min-w-14",
+};
+
+/** The columns of every row: Agent health's own, and the same places filled for the other issues. */
+function listedColumns({
+  health,
+  first,
+  aligned,
+  fixOf,
+  onOpen,
+  archive,
 }: {
-  label: string;
-  rows: readonly SessionFixRow[];
-  onArchive: ((row: SessionFixRow) => void) | null;
-  fixFirst: ReadonlyMap<string, FirstMark>;
-}) {
-  const router = useRouter();
-  const listed: readonly Column<SessionFixRow>[] = [
-    {
-      id: "issue",
-      header: "Issue",
-      className: "w-full max-w-0 min-w-32",
-      cell: (row) => (
-        <span
-          className="flex min-w-0 items-center gap-2.5 py-1.5"
-          data-session-fix-row={row.id}
-          data-issue-kind={row.issue.kind}
-        >
-          <CircleAlert aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-fg-muted" />
-          <span className="truncate font-medium text-fg">{row.title}</span>
-        </span>
-      ),
-    },
-    {
-      id: "status",
-      header: "Status",
-      width: "7rem",
-      className: "max-md:hidden",
-      headerClassName: "max-md:hidden",
-      cell: () => <StatusDot tone="danger" label="Fix now" className="whitespace-nowrap" />,
-    },
-    {
-      id: "measure",
-      header: <span className="sr-only">Measure</span>,
-      align: "right",
-      cell: (row) =>
-        row.calls !== null ? (
-          <span className="font-medium whitespace-nowrap text-fg tabular-nums">
-            {formatInteger(row.calls)}
-            <span className="text-fg-muted"> {row.calls === 1 ? "call" : "calls"}</span>
+  health: readonly Column<IssueRow>[];
+  first: ReadonlyMap<string, FirstMark>;
+  /** Rows of every source are in the groups: an empty cell then keeps its place. */
+  aligned: boolean;
+  fixOf: (row: TaskIssueRow) => IssueFixLink | null;
+  onOpen: (id: string) => void;
+  archive: {
+    health: (row: IssueRow) => void;
+    session: (id: string, issue: SessionFixRow["issue"]) => void;
+  } | null;
+}): readonly Column<Listed>[] {
+  type Other = Exclude<Listed, { from: "health" }>;
+  const others: Readonly<Record<string, (item: Other) => ReactNode>> = {
+    issue: (item) => {
+      const mark = first.get(item.key) ?? null;
+      const Icon = item.from === "tasks" && item.row.ability ? CircleSlash : CircleAlert;
+      const marker =
+        item.from === "tasks"
+          ? { "data-task-issue": item.key, "data-issue-kind": item.row.kind }
+          : { "data-session-fix-row": item.key, "data-issue-kind": item.row.issue.kind };
+      return (
+        <span className="flex min-w-0 items-center gap-2.5 py-1.5" {...marker}>
+          <Icon aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-fg-subtle" />
+          <span className="truncate font-medium text-fg" title={item.row.title}>
+            {item.from === "tasks" ? shortTitle(item.row) : item.row.title}
           </span>
-        ) : null,
+          {mark ? <FirstBadge mark={mark} /> : null}
+        </span>
+      );
     },
-    {
-      id: "action",
-      header: <span className="sr-only">Next step</span>,
-      cell: (row) => (
+    status: (item) => {
+      const now = item.from === "session" || item.row.failed > 0;
+      return (
+        <StatusDot
+          tone={now ? "danger" : "neutral"}
+          label={now ? "Fix now" : "Watch"}
+          className="text-xs whitespace-nowrap text-fg-subtle"
+        />
+      );
+    },
+    measure: (item) => {
+      const [value, noun] =
+        item.from === "session" ? [item.row.calls, "call"] : [item.row.sessions, "session"];
+      return value === null ? null : (
+        <span className="inline-flex items-baseline gap-2 whitespace-nowrap">
+          <span className="font-medium text-fg tabular-nums">{formatInteger(value)}</span>
+          <span className="text-left text-xs text-fg-subtle max-lg:sr-only lg:w-36 lg:truncate">
+            {value === 1 ? noun : `${noun}s`}
+          </span>
+        </span>
+      );
+    },
+    action: (item) => {
+      const fix = item.from === "session" ? item.row.fix : fixOf(item.row);
+      return fix ? (
         <Link
-          href={row.fix.href}
-          className={buttonVariants({ variant: "secondary", size: "sm" })}
+          href={fix.href}
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
           data-issue-action="fix"
         >
           Fix
-          <span className="sr-only">: {row.fix.title}</span>
+          <span className="sr-only">: {fix.title}</span>
+          <ArrowUpRight aria-hidden />
         </Link>
-      ),
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => onOpen(item.key)}
+          data-issue-action="details"
+        >
+          Details
+          <span className="sr-only">: {item.row.title}</span>
+        </Button>
+      );
     },
-    ...(onArchive ? [archiveColumn(onArchive, "data-session-fix-archive")] : []),
-  ];
-  const columns = withFixFirst(listed, (row) => fixFirst.get(row.id) ?? null);
-  return (
-    <DataTable
-      caption={`${label}: issues found in sessions, with a proven fix`}
-      columns={columns}
-      rows={rows}
-      rowKey={(row) => row.id}
-      onRowOpen={(row) => router.push(row.fix.href)}
-      className={FLAT_TABLE}
-    />
+  };
+  const columns = health.map(
+    ({ cell, ...column }): Column<Listed> => ({
+      ...column,
+      // Each group is a table of its own: their columns stand under each other.
+      ...(aligned ? { className: cn(column.className, WIDTHS[column.id]) } : {}),
+      cell: (item) =>
+        item.from === "health" ? cell(item.row) : (others[column.id]?.(item) ?? null),
+    }),
   );
+  return [
+    ...columns,
+    ...(archive ? [archiveColumn(archive, aligned ? WIDTHS.archive : undefined)] : []),
+  ];
 }
 
 /** The last column of a list with `sessionIssues`: the archive box; on a phone the Panel has it. */
-function archiveColumn<T>(
-  onArchive: (row: T) => void,
-  marker: "data-issue-archive" | "data-session-fix-archive",
-): Column<T> {
+function archiveColumn(
+  archive: {
+    health: (row: IssueRow) => void;
+    session: (id: string, issue: SessionFixRow["issue"]) => void;
+  },
+  least?: string,
+): Column<Listed> {
   return {
     id: "archive",
     header: <span className="sr-only">Archive</span>,
     width: "2.5rem",
-    className: "max-sm:hidden",
+    className: cn("max-sm:hidden", least),
     headerClassName: "max-sm:hidden",
-    cell: (row) => (
-      <ArchiveButton
-        {...{ [marker]: "" }}
-        onClick={(event) => {
-          // The row opens its Panel on a click; the button only archives.
-          event.stopPropagation();
-          onArchive(row);
-        }}
-      />
-    ),
+    cell: (item) => {
+      const issue = item.from === "health" ? null : item.row.issue;
+      // A missing ability is no stored issue: there is nothing to archive.
+      if (item.from !== "health" && !issue) return null;
+      return (
+        <ArchiveButton
+          {...{ [item.from === "health" ? "data-issue-archive" : "data-session-fix-archive"]: "" }}
+          onClick={(event) => {
+            // The row opens its Panel on a click; the button only archives.
+            event.stopPropagation();
+            if (item.from === "health") archive.health(item.row);
+            else if (issue) archive.session(item.key, issue);
+          }}
+        />
+      );
+    },
   };
 }
 
@@ -685,6 +819,9 @@ function useArchiveRows(projectId: string, source: unknown) {
     rows: category.rows.filter((row) => !hidden.has(row.key)),
     ...(category.sessionRows
       ? { sessionRows: category.sessionRows.filter((row) => !hidden.has(row.id)) }
+      : {}),
+    ...(category.taskRows
+      ? { taskRows: category.taskRows.filter((row) => !hidden.has(row.id)) }
       : {}),
   });
   return { hidden, archive, leaveOut };

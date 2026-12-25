@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
@@ -123,6 +123,45 @@ export async function selectRuns(
   }
 
   return [...picked.values()];
+}
+
+/** Runs of each tool, and in all, that `loadToolRunIds` returns at most. */
+const RUNS_PER_TOOL = 2;
+const TOOL_RUNS = 60;
+const TOOL_RUN_DAYS = 30;
+
+/** The newest runs in which each of the project's tools worked: where its real results are. */
+export async function loadToolRunIds(
+  projectId: string,
+  now: Date = new Date(),
+  db: EvalDb = getDb(),
+): Promise<string[]> {
+  const ranked = db
+    .select({
+      turnId: traceTurnSteps.turnId,
+      place:
+        sql<number>`row_number() over (partition by ${traceTurnSteps.targetId} order by ${traceTurnSteps.occurredAt} desc)`.as(
+          "place",
+        ),
+    })
+    .from(traceTurnSteps)
+    .where(
+      and(
+        eq(traceTurnSteps.projectId, projectId),
+        eq(traceTurnSteps.kind, "invoke"),
+        eq(traceTurnSteps.outcome, "ok"),
+        gte(traceTurnSteps.occurredAt, new Date(now.getTime() - TOOL_RUN_DAYS * 86_400_000)),
+      ),
+    )
+    .as("ranked");
+  const rows = await db
+    .select({ turnId: ranked.turnId, place: sql<number>`min(${ranked.place})`.as("first") })
+    .from(ranked)
+    .where(lte(ranked.place, RUNS_PER_TOOL))
+    .groupBy(ranked.turnId)
+    .orderBy(sql`"first"`, ranked.turnId)
+    .limit(TOOL_RUNS);
+  return rows.map((row) => row.turnId);
 }
 
 /** Every run the issues cite as evidence (`trace_signals.evidence.turnIds`), worst issue first. */

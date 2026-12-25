@@ -17,7 +17,7 @@ import {
   runSimulation,
   topUpEvalSet,
 } from "@/lib/views/eval-gate/service";
-import { getEvalSet, removeCase, updateCase } from "@/lib/views/eval-gate/store";
+import { getEvalSet, listCases, removeCase, updateCase } from "@/lib/views/eval-gate/store";
 import { evalHref } from "@/lib/views/eval-gate/view";
 
 /**
@@ -34,7 +34,7 @@ export type EvalActionResult = { ok: true; message?: string } | { ok: false; mes
 
 const DENIED: EvalActionResult = { ok: false, message: "This eval can't be changed here." };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIX_ID = /^(rewrite|craft|issue|intent):[^\s]{1,200}$/;
+const FIX_ID = /^(rewrite|craft|issue|intent|ability):[^\s]{1,200}$/;
 const MAX_TEXT = 2_000;
 
 interface Actor {
@@ -244,7 +244,12 @@ export async function updateEvalCaseAction(
   try {
     const set = await getEvalSet(actor.projectId, fixId);
     if (!set) return DENIED;
-    const expected = parseExpected(edit);
+    // What the fix itself asks of the run (a tool to build) is not a field of the form: it stays.
+    const current = (await listCases(set.id)).find((item) => item.id === caseId);
+    const expected = {
+      ...parseExpected(edit),
+      ...(current?.expected.useTool ? { useTool: current.expected.useTool } : {}),
+    };
     const updated = await updateCase(set.id, caseId, { expected, outcome, criteria });
     if (!updated) return { ok: false, message: "This run is no longer in the eval." };
     await track(actor, "fix_eval_case_updated", set.fixId, {

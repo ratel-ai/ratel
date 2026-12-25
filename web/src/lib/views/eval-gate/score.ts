@@ -68,6 +68,7 @@ export function hasChecks(expected: Expected, criteria = ""): boolean {
     expected.maxSearches !== null ||
     expected.maxFailedCalls !== null ||
     expected.avoidTools.length > 0 ||
+    !!expected.useTool ||
     expected.endsWell === true ||
     expected.maxSelfCorrections != null ||
     expected.maxCostUsd != null ||
@@ -154,6 +155,22 @@ export function checkSide(
           called === 0 ? "not called" : `called ${plural(called, "time", "times")}`,
         ),
       );
+    }
+  }
+  if (expected.useTool) {
+    if (calls === null) checks.push(unmeasured("uses_tool"));
+    else {
+      const tool = map(expected.useTool);
+      const called = calls.some((id) => id === tool);
+      const worked = calls.some((id, at) => id === tool && view.outcomes?.[at] !== "error");
+      const detail = !called
+        ? "not called"
+        : !worked
+          ? "the call failed"
+          : view.refused
+            ? "called, and still says it cannot"
+            : "called";
+      checks.push(check("uses_tool", worked && !view.refused, detail));
     }
   }
   checks.push(...scored.filter((item) => item.group === "outcome"));

@@ -180,6 +180,7 @@ export class SpendMeter {
   /** A call was refused for want of room. */
   refused = false;
   readonly models = new Set<string>();
+  private inFlight = 0;
   private waiters: (() => void)[] = [];
   constructor(readonly capUsd: number) {}
 
@@ -199,13 +200,14 @@ export class SpendMeter {
     });
     while (this.usd >= this.capUsd || this.usd + this.reserved + usd > this.capUsd) {
       // Spent up, or nothing in flight that could free room: refused.
-      if (this.usd >= this.capUsd || this.reserved <= 0) {
+      if (this.usd >= this.capUsd || this.inFlight === 0) {
         this.refused = true;
         return null;
       }
       await new Promise<void>((resolve) => this.waiters.push(resolve));
     }
     this.reserved += usd;
+    this.inFlight += 1;
     return { usd, open: true };
   }
 
@@ -219,7 +221,9 @@ export class SpendMeter {
   release(reservation: Reservation): void {
     if (!reservation.open) return;
     reservation.open = false;
-    this.reserved = Math.max(0, this.reserved - reservation.usd);
+    this.inFlight -= 1;
+    // Adding and taking away decimals leaves a trace of a hold: with no call in flight there is none.
+    this.reserved = this.inFlight === 0 ? 0 : Math.max(0, this.reserved - reservation.usd);
     const waiting = this.waiters;
     this.waiters = [];
     for (const wake of waiting) wake();

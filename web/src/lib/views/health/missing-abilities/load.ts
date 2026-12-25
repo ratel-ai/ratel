@@ -159,7 +159,13 @@ export function abilityIssueId(projectId: string, key: string): string {
 export function missingAbilitiesView(
   projectId: string,
   read: { grouped: AbilityGroups; partial: boolean },
-  options: { windowDays: number; mayRead: boolean },
+  options: {
+    windowDays: number;
+    mayRead: boolean;
+    recent?: { since: Date; minSessions: number };
+    archived?: { has(id: string): boolean };
+    covered?: { has(id: string): boolean };
+  },
 ): MissingAbilities {
   return {
     rows: missingAbilityRows(read.grouped, {

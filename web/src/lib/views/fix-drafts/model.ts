@@ -17,6 +17,8 @@ export interface DraftModel {
     system: string;
     user: string;
     maxTokens: number;
+    /** The answer's JSON schema. Absent: the rewrite analyst's. */
+    schema?: Record<string, unknown>;
   }): Promise<{ text: string; usage: ModelUsage }>;
 }
 
@@ -76,11 +78,11 @@ export function draftModelFromEnv(
   if (!text) return null;
   return {
     model: text.model,
-    async complete({ system, user, maxTokens }) {
+    async complete({ system, user, maxTokens, schema }) {
       const reply = await text.complete({
         system,
         user,
-        schema: ANALYST_SCHEMA,
+        schema: schema ?? ANALYST_SCHEMA,
         effort: "low",
         maxTokens,
         maxRetries: 0,

@@ -96,3 +96,20 @@ test("a row names the ability and a change; without content access no word of a 
     ],
   );
 });
+
+test("no tool to build is linked for an ability another tool covers", () => {
+  const grouped = groupAbilities(
+    refused("I can't book equipment rentals. Please ask the yard.", 5),
+    5,
+  );
+  const fixable = (covered?: ReadonlySet<string>) =>
+    missingAbilityRows(grouped, {
+      windowDays: 30,
+      mayRead: true,
+      idOf: () => "missing_ability:hash",
+      ...(covered ? { covered } : {}),
+    })[0]?.hasFix;
+  assert.equal(fixable(), true);
+  assert.equal(fixable(new Set()), true);
+  assert.equal(fixable(new Set(["missing_ability:hash"])), false);
+});

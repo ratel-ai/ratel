@@ -12,6 +12,7 @@ import { DAILY_ORG_BUDGET_USD } from "@/lib/views/eval-gate/models";
 import { type EvalDb, loadEvidenceTurnIds, loadRuns } from "@/lib/views/eval-gate/runs";
 import type { loadFixContext } from "@/lib/views/eval-gate/service";
 import { searchFor } from "@/lib/views/eval-gate/simulate";
+import { draftAbilityFix } from "@/lib/views/fix-drafts/ability-job";
 import {
   DRAFT_BUDGET_USD,
   DRAFT_MAX_TOKENS,
@@ -58,6 +59,16 @@ export async function draftFixJob(projectId: string, payload: unknown, deps: Dra
   const ctx = await loadFix(projectId, payload.fixId);
   if (!ctx) return { status: "fix_not_found" };
   const fix = ctx.fix;
+  // A tool to build has its own draft: a definition, not a rewrite.
+  if (fix.source === "ability")
+    return draftAbilityFix(projectId, fix, actor, {
+      db,
+      config,
+      ...(deps.environment ? { environment: deps.environment } : {}),
+      ...(deps.now ? { now: deps.now } : {}),
+      ...(deps.model ? { model: deps.model } : {}),
+      ...(deps.dailyBudgetUsd !== undefined ? { dailyBudgetUsd: deps.dailyBudgetUsd } : {}),
+    });
   if ((fix.kind !== "rewrite" && fix.kind !== "tell-apart") || hasEffect(changeOf(fix)))
     return { status: "not_needed" };
   const existing = await latestFixDraft(projectId, fix.id, db);

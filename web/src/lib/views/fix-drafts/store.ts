@@ -1,10 +1,11 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, like, sql } from "drizzle-orm";
 import { STALE_JOB_MS } from "@/lib/jobs/queries";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { parseChange } from "@/lib/views/eval-gate/change";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import { lockOrganizationSpend, organizationModelSpendSince } from "@/lib/views/eval-gate/store";
+import type { CraftedToolDef } from "@/lib/views/eval-gate/types";
 import { fixDrafts } from "@/lib/views/fix-drafts/schema";
 
 /** Read the newest draft in this project. */
@@ -16,6 +17,51 @@ export async function latestFixDraft(projectId: string, fixId: string, db: EvalD
     .orderBy(desc(fixDrafts.createdAt), desc(fixDrafts.id))
     .limit(1);
   return row ? { ...row, change: parseChange(row.change) } : null;
+}
+
+/** The newest ready draft of each of the project's missing abilities. */
+async function abilityDrafts(projectId: string, db: Pick<EvalDb, "select">) {
+  const rows = await db
+    .select({ fixId: fixDrafts.fixId, change: fixDrafts.change })
+    .from(fixDrafts)
+    .where(
+      and(
+        eq(fixDrafts.projectId, projectId),
+        eq(fixDrafts.status, "ready"),
+        like(fixDrafts.fixId, "ability:%"),
+      ),
+    )
+    .orderBy(fixDrafts.fixId, desc(fixDrafts.createdAt));
+  return rows
+    .filter((row, at) => row.fixId !== rows[at - 1]?.fixId)
+    .map((row) => ({ fixId: row.fixId, change: parseChange(row.change) }));
+}
+
+/** The tool drafted for each of the project's missing abilities, by fix id. */
+export async function draftedAbilityTools(
+  projectId: string,
+  db: Pick<EvalDb, "select"> = getDb(),
+): Promise<Map<string, CraftedToolDef>> {
+  return new Map(
+    (await abilityDrafts(projectId, db)).flatMap(
+      ({ fixId, change }): [string, CraftedToolDef][] => {
+        const tool = change.replay?.tools.find((item) => item.added);
+        return tool ? [[fixId, tool]] : [];
+      },
+    ),
+  );
+}
+
+/** The abilities another tool already covers, by fix id: their draft found it, so there is nothing to build. */
+export async function coveredAbilities(
+  projectId: string,
+  db: Pick<EvalDb, "select"> = getDb(),
+): Promise<Set<string>> {
+  return new Set(
+    (await abilityDrafts(projectId, db))
+      .filter(({ change }) => change.unsupportedReason !== null)
+      .map(({ fixId }) => fixId),
+  );
 }
 
 /**

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fixFirst } from "@/lib/views/health/task-issues/fix-first";
-import { rateText } from "@/lib/views/health/task-issues/gain";
+import { gainText, rateText } from "@/lib/views/health/task-issues/gain";
 import { taskIssuesReportOf } from "@/lib/views/health/task-issues/test-support";
 import { taskIssuesView } from "@/lib/views/health/task-issues/view";
 import { fixFirstView, issueTasksView, taskTotalsView } from "./task-issues";
@@ -30,7 +30,7 @@ test("each issue has the console's link, tasks, shares and estimate", () => {
     );
     assert.equal(rateText(taskImpact.failedShare ?? 0), rateText(row.failedShare));
     assert.equal(rateText(taskImpact.slowedDownShare ?? 0), rateText(row.slowedShare));
-    assert.equal(taskImpact.fixGain?.text, row.gain);
+    assert.equal(taskImpact.fixGain?.text, row.gain ? gainText(row.gain) : null);
     assert.match(taskImpact.fixGain?.text ?? "", /up to/);
   }
   // The shares and the tasks with no issue are all of them.
@@ -62,7 +62,7 @@ test("a shipped fix is measured, not estimated", () => {
   assert.match(taskImpact.sinceFix?.text ?? "", /failed 1 of 40/);
 });
 
-test("fixFirst is the message of Details of tasks", () => {
+test("fixFirst names the issues behind most failed tasks", () => {
   const message = fixFirst(REPORT);
   const view = fixFirstView(REPORT);
   assert.equal(view?.text, message?.text);

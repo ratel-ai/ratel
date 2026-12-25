@@ -170,7 +170,7 @@ function IssuesOfCause({
 export const TASKS_STEP = 5;
 
 /** What a task's request line says when there is no request to show. */
-function noRequest(example: TaskExampleView): string {
+export function noRequest(example: TaskExampleView): string {
   if (example.requestWithheld) return "Request not shown: you may not read people's text here";
   return "No request sent";
 }

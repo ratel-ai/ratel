@@ -3,6 +3,7 @@ import { type FixStageView, loadFixStages } from "@/lib/agents/fix-requests/view
 import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
+import { defaultContentAccessDeps, mayReadContent } from "@/lib/mcp/operations/content-access";
 import { fixesSummary } from "@/lib/mcp/operations/loop/eval-sets";
 import {
   type InsightView,
@@ -57,6 +58,7 @@ import { type FixShipped, shippedByFix, shippedFor } from "@/lib/views/fixes/shi
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
 import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
+import { gainText } from "@/lib/views/health/task-issues/gain";
 import {
   experimentRef,
   fixRef,
@@ -112,7 +114,12 @@ export interface LoopOperationDeps {
   taskEvalViewFor: (projectId: string, taskId: string) => ReturnType<typeof taskEvalViewFor>;
   loadOpenInsights: (projectId: string) => Promise<InsightView[]>;
   loadInsight: (projectId: string, insightId: string) => Promise<InsightView | null>;
-  loadProjectFixes: (projectId: string) => Promise<FixesModel | null>;
+  loadProjectFixes: (
+    projectId: string,
+    options?: { mayRead: boolean },
+  ) => Promise<FixesModel | null>;
+  /** Whether the caller may read captured text; absent reads as no. */
+  mayRead?: (ctx: Pick<OperationContext, "auth" | "projectId">) => Promise<boolean>;
   /** The fixes with the intents each serves, as Fixes reads them, for list_fixes' intent filter. */
   loadProjectFixesWithIntents: (projectId: string) => Promise<FixesModel | null>;
   /** Each simulated fix's eval badge, by fix id, as Fixes shows it (eval gate on). */
@@ -162,6 +169,7 @@ export const defaultLoopDeps: LoopOperationDeps = {
   loadOpenInsights,
   loadInsight,
   loadProjectFixes,
+  mayRead: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   loadProjectFixesWithIntents: async (projectId) => {
     const organization = await getOrganizationByProjectId(projectId);
     return organization ? loadFixes({ projectId, organization }) : null;
@@ -238,15 +246,24 @@ function eventContext(ctx: OperationContext) {
     : { externalId: ctx.auth.externalUserId, projectId: ctx.projectId, ...orgId };
 }
 
-async function requireFixes(deps: LoopOperationDeps, projectId: string): Promise<FixesModel> {
-  const model = await deps.loadProjectFixes(projectId);
+/** The fixes; the ones named from captured text only for a caller that may read it. */
+async function requireFixes(
+  deps: LoopOperationDeps,
+  ctx: Pick<OperationContext, "auth" | "projectId">,
+): Promise<FixesModel> {
+  const mayRead = (await deps.mayRead?.(ctx)) ?? false;
+  const model = await deps.loadProjectFixes(ctx.projectId, { mayRead });
   if (!model) throw notFound("project");
   return model;
 }
 
 /** A fix by its id, an id merged into it, or `issue:<insight id>`; open or applied. */
-async function requireFix(deps: LoopOperationDeps, projectId: string, id: string): Promise<Fix> {
-  const model = await requireFixes(deps, projectId);
+async function requireFix(
+  deps: LoopOperationDeps,
+  ctx: Pick<OperationContext, "auth" | "projectId">,
+  id: string,
+): Promise<Fix> {
+  const model = await requireFixes(deps, ctx);
   const fix = findFix([...model.open, ...model.applied], id);
   if (!fix) throw notFound("fix");
   return fix;
@@ -324,6 +341,10 @@ function fixRow(
     effect: fix.effect
       ? { value: fix.effect.value, detail: fix.effect.detail, basis: fix.effect.basis }
       : null,
+    // What it can gain in tasks: a ceiling over the window, not a test.
+    ...(fix.taskGain
+      ? { [fix.taskGain.tested ? "expectedEffect" : "possibleEffect"]: gainText(fix.taskGain) }
+      : {}),
     evidence: fix.evidence
       ? { strength: fix.evidence.strength, detail: fix.evidence.detail }
       : null,
@@ -519,6 +540,8 @@ async function simulate(
 
 /** How often an agent should look again while a simulation runs. */
 const EVAL_POLL_SECONDS = 20;
+/** A fix's instructions arrive whole: the steps are at their end. */
+const COPY_CHARS = 10_000;
 
 /**
  * A simulation as `run_eval` and `get_eval` report it, with the hint for what
@@ -738,7 +761,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
               if (!found) throw notFound("project");
               return found;
             })
-          : requireFixes(deps, ctx.projectId);
+          : requireFixes(deps, ctx);
         const [model, shipments] = await Promise.all([
           loadModel,
           readProjectShipments(deps, ctx.projectId),
@@ -784,15 +807,16 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
             ...(model.failed.length > 0 ? { sourcesNotRead: model.failed } : {}),
             ...(params.includeArchived && deps.loadArchivedFixes
               ? {
-                  archived: (await deps.loadArchivedFixes(ctx.projectId)).map(
-                    ({ id, kind, title, label, archivedAt }) => ({
-                      id,
-                      kind,
-                      title,
-                      label,
-                      archivedAt,
-                    }),
-                  ),
+                  archived: [
+                    ...(await deps.loadArchivedFixes(ctx.projectId)),
+                    ...(model.archivedAbilities ?? []),
+                  ].map(({ id, kind, title, label, archivedAt }) => ({
+                    id,
+                    kind,
+                    title,
+                    label,
+                    archivedAt,
+                  })),
                 }
               : {}),
           },
@@ -819,7 +843,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
         if (!id)
           throw invalidParams("Pass fixId, or insightId for the fix that resolves that insight.");
         const tracker = new TruncationTracker();
-        const fix = await requireFix(deps, ctx.projectId, id);
+        const fix = await requireFix(deps, ctx, id);
         const [chain, experiments, shipments, projectShipments] = await Promise.all([
           fixChain(deps, ctx.projectId, fix),
           deps.listFixExperiments(ctx.projectId, fix.id),
@@ -848,7 +872,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
               copy: fix.actions.copy
                 ? {
                     label: fix.actions.copy.label,
-                    text: tracker.text(fix.actions.copy.text, 4_000),
+                    text: tracker.text(fix.actions.copy.text, COPY_CHARS),
                   }
                 : null,
               issues: fix.issues.map((issue) => ({
@@ -879,7 +903,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       mutates: false,
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
-        const fix = await requireFix(deps, ctx.projectId, params.fixId);
+        const fix = await requireFix(deps, ctx, params.fixId);
         if (fix.subject.tasks.length > 0) {
           const runs = await deps.latestTaskSimulations(ctx.projectId, fix.id);
           if (runs.length === 0)
@@ -921,7 +945,7 @@ export function loopWriteOperations(deps: LoopOperationDeps = defaultLoopDeps): 
       mutates: true,
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
-        const fix = await requireFix(deps, ctx.projectId, params.fixId);
+        const fix = await requireFix(deps, ctx, params.fixId);
         const actor = actorOf(ctx.auth, ctx.projectId);
         if (fix.subject.tasks.length > 0) {
           const draft = await deps.latestFixDraft(ctx.projectId, fix.id);
@@ -1027,7 +1051,7 @@ export function loopWriteOperations(deps: LoopOperationDeps = defaultLoopDeps): 
         if (params.baselineArm === params.candidateArm) {
           throw invalidParams("baselineArm and candidateArm must differ.");
         }
-        const fix = await requireFix(deps, ctx.projectId, params.fixId);
+        const fix = await requireFix(deps, ctx, params.fixId);
         const name = params.name ?? defaultExperimentName(fix);
         const created = await deps.createFixExperiment({
           projectId: ctx.projectId,
@@ -1102,7 +1126,7 @@ export function loopWriteOperations(deps: LoopOperationDeps = defaultLoopDeps): 
         notes: shipmentFields.shape.notes,
       }),
       async execute(ctx, params) {
-        const fix = await requireFix(deps, ctx.projectId, params.fixId);
+        const fix = await requireFix(deps, ctx, params.fixId);
         let experiment: FixExperimentRow | null = null;
         if (params.experimentId) {
           experiment = await deps.getFixExperiment(ctx.projectId, params.experimentId);

@@ -63,7 +63,7 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
   const { project, organization, user } = await requireProjectScope(projectId);
   const now = new Date();
   const [model, evalBadges, shipped, progress, archived, releases] = await Promise.all([
-    loadFixes({ projectId: project.id, organization, now }),
+    loadFixes({ projectId: project.id, organization, now, abilities: { mayRead: true } }),
     loadEvalBadges(project.id, user.externalId),
     loadShipped(project.id, user.externalId),
     loadPageProgress(project.id, "fixes"),
@@ -82,7 +82,7 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     evalBadges,
     shipped,
     progress,
-    archived,
+    archived: archived && [...archived, ...(model.archivedAbilities ?? [])].sort(newestFirst),
     releases,
     requests,
     review,
@@ -169,6 +169,9 @@ async function loadRequests(
     return {};
   }
 }
+
+const newestFirst = (a: ArchivedFix, b: ArchivedFix): number =>
+  (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "");
 
 /** The archived fixes, behind `sessionIssues` (null when off). A failed read costs the list, never the page. */
 async function loadArchived(
