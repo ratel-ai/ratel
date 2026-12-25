@@ -2,12 +2,14 @@ import { createHash } from "node:crypto";
 import {
   ATTRIBUTE_PREFIX,
   type CheckConfig,
+  EQUALS_EXPECTED,
   OUTPUT_PATH,
   OUTPUT_PREFIX,
   TOOL_ARGUMENTS_PREFIX,
+  type TrialCheckConfig,
 } from "@/lib/contracts/check";
-import { runCheck } from "@/lib/views/scorers/check";
-import type { ScorerDefinition, ScorerTrace } from "@/lib/views/scorers/types";
+import { runCheck, sameValue } from "@/lib/views/scorers/check";
+import type { ScorerTrace } from "@/lib/views/scorers/types";
 import type { EvalScorer } from "./eval";
 
 /** What one trial did: what the scorers read. */
@@ -30,7 +32,7 @@ export type JudgeRefusal = "not_configured" | "refused_budget" | "no_answer" | "
 export type ScorerResult = {
   scorerId: string;
   name: string;
-  kind: ScorerDefinition["kind"];
+  kind: EvalScorer["definition"]["kind"];
   gating: boolean;
   status: "pass" | "fail" | "not_scored";
   reason: string;
@@ -51,13 +53,17 @@ export type ScorerSnapshot = EvalScorer & { hash: string };
 /**
  * The result of a trial from its scorers. A gating scorer that fails makes it `fail`. Otherwise a
  * gating scorer with no result makes it `invalid`. An advisory scorer never changes it.
+ * `expectedOutput` is the expected answer of the row, null when it has none.
  */
 export function scoreTrial(
   trial: TrialRecord,
   scorers: readonly EvalScorer[],
   judged: ReadonlyMap<string, JudgeOutcome>,
+  expectedOutput: string | null = null,
 ): TrialScore {
-  const results = scorers.map((scorer) => scoreOne(trial, scorer, judged.get(scorer.id)));
+  const results = scorers.map((scorer) =>
+    scoreOne(trial, scorer, judged.get(scorer.id), expectedOutput),
+  );
   const gating = results.filter((result) => result.gating);
   const unscored = gating.find(({ status }) => status === "not_scored");
   if (gating.some(({ status }) => status === "fail")) {
@@ -71,7 +77,7 @@ export function scoreTrial(
 }
 
 /** The content hash of a definition. The order of the keys does not matter. */
-export function definitionHash(definition: ScorerDefinition): string {
+export function definitionHash(definition: EvalScorer["definition"]): string {
   return createHash("sha256").update(canonical(definition)).digest("hex");
 }
 
@@ -81,10 +87,13 @@ export function snapshotOf(scorer: EvalScorer): ScorerSnapshot {
 
 /** Runs one check of the shared contract on a trial. */
 export function checkTrial(
-  config: CheckConfig,
+  { op, ...rest }: TrialCheckConfig,
   trial: TrialRecord,
+  expectedOutput: string | null = null,
 ): { status: ScorerResult["status"]; reason: string } {
-  const actual = valueAt(config.path, trial);
+  const actual = valueAt(rest.path, trial);
+  if (op === EQUALS_EXPECTED) return checkExpected(rest.path, actual, expectedOutput);
+  const config: CheckConfig = { ...rest, op };
   const words = `${config.path} ${config.op}${config.value === undefined ? "" : ` ${config.value}`}`;
   if (config.path === "tools" && (config.op === "eq" || config.op === "ne")) {
     // A tool name is a name, not a number: its exact text, so "01" is not the tool "1".
@@ -104,6 +113,66 @@ export function checkTrial(
   return { status: "fail", reason: `${words}: the value is ${shown(actual)}.` };
 }
 
+/**
+ * The exact comparison with the expected answer, which a row keeps as text. Two JSON objects or
+ * lists compare as JSON values. All other values compare as `eq` compares one value, so a list
+ * that only has the expected answer in it is not equal to it.
+ */
+function checkExpected(
+  path: string,
+  actual: unknown,
+  expectedOutput: string | null,
+): { status: ScorerResult["status"]; reason: string } {
+  if (!expectedOutput?.trim()) {
+    return { status: "not_scored", reason: "The row has no expected answer." };
+  }
+  try {
+    const expectedJson = jsonContainer(expectedOutput);
+    const actualJson = jsonContainer(actual);
+    const same =
+      expectedJson && actualJson
+        ? canonical(expectedJson) === canonical(actualJson)
+        : equalsText(path, actual, expectedOutput);
+    const [left, right] = shownPair(expectedJson ?? expectedOutput, actualJson ?? actual);
+    return {
+      status: same ? "pass" : "fail",
+      reason: `The expected answer is ${left}. The value of ${path} is ${right}.`,
+    };
+  } catch (error) {
+    // The agent writes the output: its depth must not stop the scoring of the run.
+    if (!(error instanceof RangeError)) throw error;
+    return { status: "not_scored", reason: "The JSON is nested too deep to compare." };
+  }
+}
+
+function equalsText(path: string, actual: unknown, expected: string): boolean {
+  if (actual === undefined) return false;
+  // A field can have the answer null. An output that is null is no answer.
+  if (actual === null) return path !== OUTPUT_PATH && expected.trim() === "null";
+  // A number loses the last digits of a large integer, such as an id.
+  const left = largeInteger(actual);
+  const right = largeInteger(expected);
+  return left !== null && right !== null ? left === right : sameValue(actual, expected);
+}
+
+/** The exact integer of a text that a number cannot hold. Null for any other value. */
+function largeInteger(value: unknown): bigint | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  return /^-?\d+$/.test(text) && !Number.isSafeInteger(Number(text)) ? BigInt(text) : null;
+}
+
+/** The JSON object or list that the value is, or that its text holds. Null for any other value. */
+function jsonContainer(value: unknown): object | null {
+  if (typeof value === "object") return value;
+  if (typeof value !== "string" || !/^\s*[[{]/.test(value)) return null;
+  try {
+    return JSON.parse(value) as object;
+  } catch {
+    return null;
+  }
+}
+
 const USAGE: ReadonlySet<string> = new Set([
   "cost_usd",
   "input_tokens",
@@ -117,9 +186,12 @@ function scoreOne(
   trial: TrialRecord,
   { id, name, gating, definition }: EvalScorer,
   judged: JudgeOutcome | undefined,
+  expectedOutput: string | null,
 ): ScorerResult {
   const base = { scorerId: id, name, kind: definition.kind, gating };
-  if (definition.kind === "check") return { ...base, ...checkTrial(definition.config, trial) };
+  if (definition.kind === "check") {
+    return { ...base, ...checkTrial(definition.config, trial, expectedOutput) };
+  }
   if (!judged) return { ...base, status: "not_scored", reason: "The judge did not run." };
   if (judged.status === "not_scored") {
     return { ...base, status: "not_scored", reason: judged.reason };
@@ -213,6 +285,24 @@ function shown(value: unknown): string {
   if (value === undefined) return "not there";
   const text = JSON.stringify(value) ?? "not there";
   return text.length > SHOWN_CHARS ? `${text.slice(0, SHOWN_CHARS)}…` : text;
+}
+
+/** Two values as text. Of long values, the part around the first place where they differ. */
+function shownPair(left: unknown, right: unknown): [string, string] {
+  const texts = [left, right].map((value) =>
+    value === undefined ? "not there" : canonical(value),
+  );
+  const [a = "", b = ""] = texts;
+  if (a === b || Math.max(a.length, b.length) <= SHOWN_CHARS) return [cut(a, 0), cut(b, 0)];
+  let at = 0;
+  while (a[at] === b[at]) at += 1;
+  const start = Math.max(0, at - SHOWN_CHARS / 3);
+  return [cut(a, start), cut(b, start)];
+}
+
+function cut(text: string, start: number): string {
+  const end = start + SHOWN_CHARS;
+  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${text.length > end ? "…" : ""}`;
 }
 
 function canonical(value: unknown): string {

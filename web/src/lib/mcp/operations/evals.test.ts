@@ -1061,6 +1061,7 @@ test("evals_create: an eval with its scorers; a name that is taken is a conflict
         trials: 2,
         scorers: [
           { kind: "check", name: "says status", path: "output", op: "contains", value: "shipped" },
+          { kind: "check", name: "exact", path: "output.status", op: "equals_expected" },
         ],
       },
       {
@@ -1073,6 +1074,10 @@ test("evals_create: an eval with its scorers; a name that is taken is a conflict
   );
   assert.equal(result.data.evalId, EVAL);
   assert.deepEqual([made?.name, made?.taskId, made?.content.trials], ["Status", "wf-status", 2]);
+  assert.deepEqual(made?.content.scorers[1]?.definition, {
+    kind: "check",
+    config: { path: "output.status", op: "equals_expected" },
+  });
   const taken = failure(
     await call(
       "evals_create",

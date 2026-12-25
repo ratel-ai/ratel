@@ -17,7 +17,7 @@ import { libraryKey } from "./eval-form";
 import { evalPageModel } from "./eval-page";
 import { evalsPageModel } from "./evals-page";
 import { evalHistory, evalsOverview, withPinnedRuns } from "./history-view";
-import { PREVIEW_CHARS } from "./page-model";
+import { PREVIEW_CHARS, withoutCapturedText } from "./page-model";
 import { runComparison, runOfEval } from "./run-comparison";
 import { runPageModel } from "./run-page";
 import { listScorerLibrary } from "./scorer-library";
@@ -200,13 +200,18 @@ export async function loadTrialPair(
       : null;
   const paired = pairedTrial(run, other, trialId);
   if (!paired) return null;
+  const readContent = await contentOptIn(projectId);
+  const shown = async (trial: Trial) =>
+    !readContent && (await createDrizzleExperimentStore(db).trialFromTrace(projectId, trial.id))
+      ? withoutCapturedText(trial)
+      : trial;
   return {
     evalName: definition.name,
     caseName: paired.caseName,
-    candidate: { runId: run.experiment.id, trial: paired.trial },
+    candidate: { runId: run.experiment.id, trial: await shown(paired.trial) },
     baseline:
       paired.baselineTrial && paired.baselineId
-        ? { runId: paired.baselineId, trial: paired.baselineTrial }
+        ? { runId: paired.baselineId, trial: await shown(paired.baselineTrial) }
         : null,
   };
 }

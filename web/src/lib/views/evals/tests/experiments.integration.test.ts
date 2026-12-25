@@ -396,6 +396,55 @@ test("the results: pass with an advisory judge, fail of a check, fail of the age
   assert.deepEqual([stored?.state, stored?.finishedAt !== null], ["completed", true]);
 });
 
+test("each trial compares with the expected answer of its row, and no judge runs", async () => {
+  const t = await setup();
+  let asked = 0;
+  t.deps.judge.judge = {
+    judgeFor: async () => {
+      asked += 1;
+      return null;
+    },
+  };
+  const exact = await t.evalWith("exact", [
+    {
+      id: "route",
+      name: "Right route",
+      gating: true,
+      definition: { kind: "check", config: { path: "output.route", op: "equals_expected" } },
+    },
+  ]);
+  await t.addCase("right", { expectedOutput: "refund" }, [], exact);
+  await t.addCase("wrong", { expectedOutput: "reject" }, [], exact);
+  await t.addCase("no answer", {}, [], exact);
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run, {}, { route: "refund" });
+  await t.step(experiment);
+  const names = new Map(experiment.caseVersions.map((one) => [one.versionId, one.name]));
+  const results = (await t.trials(experiment.id)).map(({ caseVersionId, result, scorers }) => [
+    names.get(caseVersionId),
+    { result, status: scorers[0]?.status, reason: scorers[0]?.reason },
+  ]);
+  assert.deepEqual(Object.fromEntries(results), {
+    right: {
+      result: "pass",
+      status: "pass",
+      reason: 'The expected answer is "refund". The value of output.route is "refund".',
+    },
+    wrong: {
+      result: "fail",
+      status: "fail",
+      reason: 'The expected answer is "reject". The value of output.route is "refund".',
+    },
+    "no answer": {
+      result: "invalid",
+      status: "not_scored",
+      reason: "The row has no expected answer.",
+    },
+  });
+  assert.equal(asked, 0);
+});
+
 test("the row and its frozen lists do not change after the start", async () => {
   const t = await setup();
   const made = await t.addCase("one");

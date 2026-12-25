@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_EVAL_NAME_CHARS } from "@/lib/views/evals/domain/eval";
 import type { FormContext } from "@/lib/views/evals/eval-form";
-import type { LibraryEntry } from "@/lib/views/evals/scorer-library";
+import { type LibraryEntry, listScorerLibrary } from "@/lib/views/evals/scorer-library";
 import { firstEvalBody, firstEvalSetup } from "./first-eval";
 
 const entry = (over: Partial<LibraryEntry>): LibraryEntry => ({
@@ -48,6 +48,17 @@ test("only the scorers a trial can run with no settings, the project's own first
     setup.scorers.map(({ name }) => name),
     ["Answers the request", "Runs without errors"],
   );
+});
+
+test("the exact scorer is not offered: a row from a trace has no expected answer", async () => {
+  const library = await listScorerLibrary("p", {
+    library: { projectScorers: async () => [] },
+    evals: { list: async () => [] },
+  });
+  assert.ok(library.some(({ id }) => id === "output_equals_expected"));
+  const setup = firstEvalSetup({ sandboxes: [SANDBOX], library });
+  assert.ok(setup.kind === "ready" && setup.scorers.length > 0);
+  assert.ok(!setup.scorers.some(({ key }) => key === "predefined:output_equals_expected"));
 });
 
 test("a sandbox but no scorer a trial can run: the step says so", () => {

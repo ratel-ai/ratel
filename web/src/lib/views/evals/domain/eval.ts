@@ -1,12 +1,15 @@
 import { z } from "zod";
 import {
-  CHECK_OPERATORS,
+  EQUALS_EXPECTED,
   isComparable,
+  isOutputPath,
   isTrialCheckPath,
   MAX_PATH_CHARS,
   MAX_VALUE_CHARS,
+  TRIAL_CHECK_OPERATORS,
+  type TrialCheckConfig,
 } from "@/lib/contracts/check";
-import type { ScorerDefinition } from "@/lib/views/scorers/types";
+import type { JudgeConfig } from "@/lib/views/scorers/types";
 import { PREDEFINED_KEYS } from "./predefined-scorers";
 import { type EvalTarget, SANDBOX_TARGET } from "./target";
 
@@ -34,15 +37,22 @@ const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
 const checkSchema = z
   .object({
     path: z.string().trim().max(MAX_PATH_CHARS).refine(isTrialCheckPath, "choose what to read"),
-    op: z.enum(CHECK_OPERATORS),
+    op: z.enum(TRIAL_CHECK_OPERATORS),
     value: z.union([z.string().min(1).max(MAX_VALUE_CHARS), z.number(), z.boolean()]).optional(),
   })
-  .refine(({ op, value }) => op === "exists" || value !== undefined, {
+  .refine(({ op, value }) => op === "exists" || op === EQUALS_EXPECTED || value !== undefined, {
     message: "give the check a value to compare with",
   })
-  .refine(({ op, value }) => value === undefined || isComparable(op, value), {
-    message: "this operator compares with a number",
-  });
+  .refine(({ op, value }) => op !== EQUALS_EXPECTED || value === undefined, {
+    message: "this operator compares with the expected answer of the row: give no value",
+  })
+  .refine(({ op, path }) => op !== EQUALS_EXPECTED || isOutputPath(path), {
+    message: "this operator reads the output or one field of it",
+  })
+  .refine(
+    ({ op, value }) => op === EQUALS_EXPECTED || value === undefined || isComparable(op, value),
+    { message: "this operator compares with a number" },
+  );
 
 /** A judge of evals answers yes or no. */
 const judgeSchema = z.object({
@@ -53,7 +63,9 @@ const judgeSchema = z.object({
 const definitionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("check"), config: checkSchema }),
   z.object({ kind: z.literal("judge"), config: judgeSchema }),
-]) satisfies z.ZodType<ScorerDefinition>;
+]) satisfies z.ZodType<
+  { kind: "check"; config: TrialCheckConfig } | { kind: "judge"; config: JudgeConfig }
+>;
 
 /**
  * Where a scorer of an eval comes from in the scorer library (decision `scorer-library`): a scorer

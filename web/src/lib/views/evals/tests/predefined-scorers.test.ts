@@ -18,16 +18,21 @@ const TRIAL: TrialRecord = {
 };
 
 /** The one result of a check scorer of the set on `TRIAL`. */
-function checkOn(key: PredefinedKey, settings: Record<string, string | number>, trial = TRIAL) {
+function checkOn(
+  key: PredefinedKey,
+  settings: Record<string, string | number>,
+  trial = TRIAL,
+  expected: string | null = null,
+) {
   const built = buildPredefined(key, settings);
   assert.ok(built.ok, built.ok ? "" : built.message);
   const scorer = { id: key, name: key, gating: true, definition: built.definition };
   assert.ok(evalScorerSchema.safeParse(scorer).success, `${key} is a valid eval scorer`);
-  return scoreTrial(trial, [scorer], new Map()).scorers[0]?.status;
+  return scoreTrial(trial, [scorer], new Map(), expected).scorers[0]?.status;
 }
 
-test("the set has fewer than 12 scorers, with our names and distinct keys", () => {
-  assert.ok(PREDEFINED_SCORERS.length < 12);
+test("the set has at most 13 scorers, with our names and distinct keys", () => {
+  assert.ok(PREDEFINED_SCORERS.length <= 13);
   assert.equal(new Set(PREDEFINED_SCORERS.map(({ key }) => key)).size, PREDEFINED_SCORERS.length);
   assert.ok(PREDEFINED_SCORERS.every(({ kind }) => kind === "check" || kind === "judge"));
 });
@@ -46,6 +51,56 @@ test("Output equals a value", () => {
 test("Output has a field", () => {
   assert.equal(checkOn("output_has_field", { field: "order" }), "pass");
   assert.equal(checkOn("output_has_field", { field: "refund" }), "fail");
+});
+
+/** The output, the expected answer of the row, and the result. */
+const EXPECTED: [string, unknown, string, "pass" | "fail"][] = [
+  ["the same text", "refund", "refund", "pass"],
+  ["another text", "reject", "refund", "fail"],
+  ["the case of the text counts", "Refund", "refund", "fail"],
+  ["a part of the text is not enough", "refund it", "refund", "fail"],
+  ["numbers compare as numbers", 200, "200.0", "pass"],
+  ["another number", 201, "200", "fail"],
+  ["a boolean", true, "true", "pass"],
+  ["a large id that differs in its last digit", "9007199254740993", "9007199254740992", "fail"],
+  ["the same large id", "9007199254740993", "9007199254740993", "pass"],
+  ["a large id as a JSON number", Number("9007199254740993"), "9007199254740993", "pass"],
+  ["a list with one large id", ["9007199254740993"], "9007199254740993", "fail"],
+  ["an object with a key toString", { toString: "x" }, "refund", "fail"],
+  ["an object with its keys in another order", { a: 1, b: [2] }, '{ "b": [2], "a": 1 }', "pass"],
+  ["an object as JSON text", '{"a":1,"b":2}', '{"b":2,"a":1}', "pass"],
+  ["an object with one more key", { a: 1, b: 2 }, '{"a":1}', "fail"],
+  ["the same list", ["a", "b"], '["a", "b"]', "pass"],
+  ["a list in another order", ["b", "a"], '["a", "b"]', "fail"],
+  ["a list that has the expected text", ["refund", "reject"], "refund", "fail"],
+];
+for (const [name, output, expected, status] of EXPECTED) {
+  test(`Output equals the expected answer: ${name} is a ${status}`, () => {
+    const whole = { ...TRIAL, output };
+    const field = { ...TRIAL, output: { route: { name: output } } };
+    assert.equal(checkOn("output_equals_expected", {}, whole, expected), status);
+    assert.equal(
+      checkOn("output_field_equals_expected", { field: "route.name" }, field, expected),
+      status,
+    );
+  });
+}
+
+test("null is an answer of a field, and no output is not", () => {
+  const field = { field: "order" };
+  const trial = { ...TRIAL, output: { order: null } };
+  assert.equal(checkOn("output_field_equals_expected", field, trial, "null"), "pass");
+  assert.equal(checkOn("output_field_equals_expected", field, trial, "A200"), "fail");
+  const none = { ...TRIAL, output: null };
+  assert.equal(checkOn("output_equals_expected", {}, none, "null"), "fail");
+  assert.equal(checkOn("output_field_equals_expected", field, none, "null"), "fail");
+});
+
+test("Output field equals the expected answer: a field that is not there is a fail", () => {
+  assert.equal(
+    checkOn("output_field_equals_expected", { field: "refund" }, TRIAL, "refund"),
+    "fail",
+  );
 });
 
 test("Tool was called (the expected tool of task presets)", () => {
