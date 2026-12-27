@@ -68,6 +68,8 @@ const EXPECTED: [string, unknown, string, "pass" | "fail"][] = [
   ["a number for a code with leading zeros", 7, "007", "fail"],
   ["the text of a number for a code with leading zeros", "7", "007", "fail"],
   ["a code with leading zeros for a number", "007", "7", "fail"],
+  ["a list with one code with leading zeros", ["007"], "007", "fail"],
+  ["an object with a key toString for a code", { toString: "x" }, "007", "fail"],
   ["a boolean", true, "true", "pass"],
   ["a large id that differs in its last digit", "9007199254740993", "9007199254740992", "fail"],
   ["the same large id", "9007199254740993", "9007199254740993", "pass"],

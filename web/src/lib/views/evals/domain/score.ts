@@ -160,7 +160,7 @@ function equalsText(path: string, actual: unknown, expected: string): boolean {
   if (actual === null) return path !== OUTPUT_PATH && expected.trim() === "null";
   // An id or a postal code: 007 is not 7. The check `eq` of a fixed value has no such rule.
   if (hasLeadingZero(actual) || hasLeadingZero(expected)) {
-    return String(actual).trim() === expected.trim();
+    return typeof actual !== "object" && String(actual).trim() === expected.trim();
   }
   // A number loses the last digits of a large integer, such as an id.
   const left = largeInteger(actual);
