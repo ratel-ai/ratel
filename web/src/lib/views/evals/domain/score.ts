@@ -158,10 +158,19 @@ function equalsText(path: string, actual: unknown, expected: string): boolean {
   if (actual === undefined) return false;
   // A field can have the answer null. An output that is null is no answer.
   if (actual === null) return path !== OUTPUT_PATH && expected.trim() === "null";
+  // An id or a postal code: 007 is not 7. The check `eq` of a fixed value has no such rule.
+  if (hasLeadingZero(actual) || hasLeadingZero(expected)) {
+    return String(actual).trim() === expected.trim();
+  }
   // A number loses the last digits of a large integer, such as an id.
   const left = largeInteger(actual);
   const right = largeInteger(expected);
   return left !== null && right !== null ? left === right : sameValue(actual, expected);
+}
+
+/** Whether the value is a text that starts with a zero and one more digit. */
+function hasLeadingZero(value: unknown): boolean {
+  return typeof value === "string" && /^\s*-?0\d/.test(value);
 }
 
 /** The exact integer of a text that a number cannot hold. Null for any other value. */
