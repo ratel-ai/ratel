@@ -364,7 +364,7 @@ export function expectedAnswerNote(
     (one) => one.needsExpected && scorers.some(({ key }) => key === libraryKey(one)),
   );
   return entry
-    ? `"${entry.name}" needs an expected answer. A row from a trace has none, so it is not scored.`
+    ? `"${entry.name}" needs an expected answer. Rows from traces have none.`
     : null;
 }
 

@@ -486,7 +486,7 @@ test("a scorer that needs an expected answer gives a note when the rows come fro
   const traces = { kind: "last_traces", limit: "20" } as const;
   assert.equal(
     note(traces, "is_safe", "matches_expected"),
-    '"Matches" needs an expected answer. A row from a trace has none, so it is not scored.',
+    '"Matches" needs an expected answer. Rows from traces have none.',
   );
   assert.ok(note({ kind: "existing", datasetId: "query" }, "matches_expected"));
   assert.equal(note({ kind: "existing", datasetId: "fixed" }, "matches_expected"), null);
