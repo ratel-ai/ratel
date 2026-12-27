@@ -34,7 +34,12 @@ export type JudgeOutcome =
       model: string;
     }
   | { status: "not_scored"; code: JudgeRefusal; reason: string };
-export type JudgeRefusal = "not_configured" | "refused_budget" | "no_answer" | "call_failed";
+export type JudgeRefusal =
+  | "not_configured"
+  | "refused_budget"
+  | "no_answer"
+  | "call_failed"
+  | "no_expected_answer";
 
 export type ScorerResult = {
   scorerId: string;
@@ -85,6 +90,13 @@ export function scoreTrial(
   return { result: "pass", invalidReason: null, scorers: results };
 }
 
+/** The result of a scorer that needs the expected answer of a row that has none. */
+export const NO_EXPECTED_ANSWER = "The row has no expected answer.";
+
+export function hasExpectedAnswer(expectedOutput: string | null): expectedOutput is string {
+  return expectedOutput !== null && expectedOutput.trim() !== "";
+}
+
 /** The content hash of a definition. The order of the keys does not matter. */
 export function definitionHash(definition: EvalScorer["definition"]): string {
   return createHash("sha256").update(canonical(definition)).digest("hex");
@@ -132,8 +144,8 @@ function checkExpected(
   actual: unknown,
   expectedOutput: string | null,
 ): { status: ScorerResult["status"]; reason: string } {
-  if (!expectedOutput?.trim()) {
-    return { status: "not_scored", reason: "The row has no expected answer." };
+  if (!hasExpectedAnswer(expectedOutput)) {
+    return { status: "not_scored", reason: NO_EXPECTED_ANSWER };
   }
   try {
     const expectedJson = jsonContainer(expectedOutput);

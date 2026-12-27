@@ -345,6 +345,29 @@ export function checkScorers(
     : made;
 }
 
+/**
+ * One line for a chosen scorer that needs an expected answer while the rows come from traces, or
+ * null. It informs the person and refuses nothing. A fixed dataset gives no note: its rows can have
+ * expected answers.
+ */
+export function expectedAnswerNote(
+  { dataset, scorers }: Pick<EvalDraft, "dataset" | "scorers">,
+  ctx: Pick<FormContext, "library"> & {
+    datasets: ReadonlyArray<{ id: string; fromTraces: boolean }>;
+  },
+): string | null {
+  const fromTraces =
+    dataset.kind !== "existing" ||
+    ctx.datasets.some(({ id, fromTraces }) => id === dataset.datasetId && fromTraces);
+  if (!fromTraces) return null;
+  const entry = ctx.library.find(
+    (one) => one.needsExpected && scorers.some(({ key }) => key === libraryKey(one)),
+  );
+  return entry
+    ? `"${entry.name}" needs an expected answer. A row from a trace has none, so it is not scored.`
+    : null;
+}
+
 /** The key of an entry of the scorer library in the picker. */
 export function libraryKey(entry: Pick<LibraryEntry, "source" | "id">): string {
   return `${entry.source}:${entry.id}`;

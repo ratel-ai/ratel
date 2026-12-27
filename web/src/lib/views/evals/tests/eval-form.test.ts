@@ -8,6 +8,7 @@ import {
   type EvalDraft,
   emptyDatasetDraft,
   emptyEvalDraft,
+  expectedAnswerNote,
   type FormContext,
   libraryKey,
   matrixOf,
@@ -53,6 +54,7 @@ const PREDEFINED: LibraryEntry = {
   why: null,
   settings: [{ name: "value", type: "string", description: "The text to look for." }],
   evalName: null,
+  needsExpected: false,
 };
 const JUDGE: LibraryEntry = {
   ...PREDEFINED,
@@ -72,6 +74,7 @@ const PROJECT_SCORER: LibraryEntry = {
   why: null,
   settings: [],
   evalName: null,
+  needsExpected: false,
 };
 const PRESET: LibraryEntry = {
   ...PROJECT_SCORER,
@@ -468,4 +471,27 @@ test("a new dataset is fixed (empty or from traces) or one query kind", () => {
   }
   const refused = checkDatasetDraft({ ...emptyDatasetDraft(), kind: "rql", limit: "0" });
   assert.deepEqual(Object.keys(refused.ok ? {} : refused.errors).sort(), ["limit", "name"]);
+});
+
+test("a scorer that needs an expected answer gives a note when the rows come from traces", () => {
+  const matches = { ...JUDGE, id: "matches_expected", name: "Matches", needsExpected: true };
+  const library = [...CTX.library, matches];
+  const datasets = [
+    { id: "fixed", fromTraces: false },
+    { id: "query", fromTraces: true },
+  ];
+  const pick = (id: string) => ({ key: `predefined:${id}`, gating: true, settings: {} });
+  const note = (dataset: EvalDraft["dataset"], ...ids: string[]) =>
+    expectedAnswerNote(draft({ dataset, scorers: ids.map(pick) }), { library, datasets });
+  const traces = { kind: "last_traces", limit: "20" } as const;
+  assert.equal(
+    note(traces, "is_safe", "matches_expected"),
+    '"Matches" needs an expected answer. A row from a trace has none, so it is not scored.',
+  );
+  assert.ok(note({ kind: "existing", datasetId: "query" }, "matches_expected"));
+  assert.equal(note({ kind: "existing", datasetId: "fixed" }, "matches_expected"), null);
+  assert.equal(note(traces, "is_safe"), null);
+  // The note does not block the person.
+  const ready = draft({ name: "x", dataset: traces, scorers: [pick("matches_expected")] });
+  assert.ok(checkEvalDraft(ready, { ...CTX, library }).ok);
 });

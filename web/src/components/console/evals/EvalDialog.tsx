@@ -18,6 +18,7 @@ import {
   type Errors,
   type EvalDraft,
   emptyEvalDraft,
+  expectedAnswerNote,
   runtimeParams,
 } from "@/lib/views/evals/eval-form";
 import type { DialogData, EditDraft } from "@/lib/views/evals/pages-load";
@@ -115,6 +116,7 @@ export function EvalDialog({
   }
 
   const datasetKind = draft.dataset.kind;
+  const note = expectedAnswerNote(draft, dialog);
   const query: QueryDraft | null =
     datasetKind === "existing" ? null : (draft.dataset as QueryDraft);
   return (
@@ -341,6 +343,7 @@ export function EvalDialog({
             onChange={(scorers) => setDraft({ ...draft, scorers })}
             errors={errors}
           />
+          {note ? <p className="text-xs text-warning">{note}</p> : null}
           <Field
             label="Trials of each row"
             description="From 1 to 20. Each trial is one run of the agent."

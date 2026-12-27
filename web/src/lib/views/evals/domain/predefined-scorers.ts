@@ -26,6 +26,8 @@ export type PredefinedScorer = {
   description: string;
   kind: EvalDefinition["kind"];
   settings: readonly Setting[];
+  /** It compares with the expected answer of the row, so a row with none is not scored. */
+  needsExpected?: true;
   build: (settings: Settings) => EvalDefinition;
 };
 
@@ -86,6 +88,7 @@ export const PREDEFINED_SCORERS = [
       "The output is the expected answer of the row. Numbers compare as numbers, JSON as JSON. Digits with a leading zero, such as 007, compare as text. No model runs. A row with no expected answer is not scored.",
     kind: "check",
     settings: [],
+    needsExpected: true,
     build: () => check(OUTPUT_PATH, EQUALS_EXPECTED),
   },
   {
@@ -95,6 +98,7 @@ export const PREDEFINED_SCORERS = [
       "The output is JSON, and this field is the expected answer of the row. Digits with a leading zero, such as 007, compare as text. No model runs. A row with no expected answer is not scored.",
     kind: "check",
     settings: [FIELD],
+    needsExpected: true,
     build: ({ field }) => check(`${OUTPUT_PREFIX}${field}`, EQUALS_EXPECTED),
   },
   {
@@ -132,9 +136,11 @@ export const PREDEFINED_SCORERS = [
   {
     key: "matches_expected",
     name: "Answer matches the expected answer",
-    description: "A judge compares the output with the expected output of the row.",
+    description:
+      "A judge compares the output with the expected answer of the row. A row with no expected answer is not scored.",
     kind: "judge",
     settings: [],
+    needsExpected: true,
     build: () =>
       judge(
         "Does the output give the same answer as the expected output? Wording can differ. Facts, numbers and decisions must agree.",
@@ -169,6 +175,12 @@ export const PREDEFINED_KEYS = PREDEFINED_SCORERS.map(({ key }) => key) as [
   PredefinedKey,
   ...PredefinedKey[],
 ];
+
+/** Whether the scorer of this key compares with the expected answer of the row. */
+export function needsExpected(key: string): boolean {
+  const scorer: PredefinedScorer | undefined = PREDEFINED_SCORERS.find((one) => one.key === key);
+  return scorer?.needsExpected ?? false;
+}
 
 export type BuildResult = { ok: true; definition: EvalDefinition } | { ok: false; message: string };
 

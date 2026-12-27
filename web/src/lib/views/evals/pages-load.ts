@@ -10,6 +10,7 @@ import { createDrizzleExperimentStore } from "./adapters/drizzle-experiment-stor
 import { projectTaskNames } from "./adapters/task-names";
 import type { Compared } from "./baseline";
 import { datasetPageModel, datasetsPageModel, KIND_LABELS } from "./datasets-page";
+import { isQueryKind } from "./domain/dataset";
 import { currentVersion, type EvalDefinition } from "./domain/eval";
 import type { Trial } from "./domain/experiment";
 import type { FormContext, RunDefaults, SandboxOption } from "./eval-form";
@@ -36,7 +37,8 @@ const HISTORY_RUNS = 100;
 const VERSIONS = 50;
 
 export type DialogData = FormContext & {
-  datasets: Array<{ id: string; name: string; kindLabel: string }>;
+  /** `fromTraces`: a query finds its rows, so they have no expected answer. */
+  datasets: Array<{ id: string; name: string; kindLabel: string; fromTraces: boolean }>;
   tasks: Array<{ id: string; name: string }>;
 };
 
@@ -235,6 +237,7 @@ export async function dialogData(projectId: string): Promise<DialogData> {
       id,
       name,
       kindLabel: KIND_LABELS[query.kind],
+      fromTraces: isQueryKind(query),
     })),
     tasks: taskList(names),
   };

@@ -15,6 +15,7 @@ const entry = (over: Partial<LibraryEntry>): LibraryEntry => ({
   why: null,
   settings: [],
   evalName: null,
+  needsExpected: false,
   ...over,
 });
 const SANDBOX = {
@@ -50,15 +51,17 @@ test("only the scorers a trial can run with no settings, the project's own first
   );
 });
 
-test("the exact scorer is not offered: a row from a trace has no expected answer", async () => {
+test("with no own scorer the first eval checks the instructions; no scorer that needs an expected answer is offered", async () => {
   const library = await listScorerLibrary("p", {
     library: { projectScorers: async () => [] },
     evals: { list: async () => [] },
   });
-  assert.ok(library.some(({ id }) => id === "output_equals_expected"));
   const setup = firstEvalSetup({ sandboxes: [SANDBOX], library });
-  assert.ok(setup.kind === "ready" && setup.scorers.length > 0);
-  assert.ok(!setup.scorers.some(({ key }) => key === "predefined:output_equals_expected"));
+  assert.ok(setup.kind === "ready");
+  assert.deepEqual(
+    setup.scorers.map(({ key }) => key),
+    ["predefined:follows_instructions", "predefined:is_safe"],
+  );
 });
 
 test("a sandbox but no scorer a trial can run: the step says so", () => {

@@ -181,6 +181,25 @@ test("evals_create takes a runtime, a query dataset, a matrix and library scorer
   assert.equal(same.data.version, 2);
 });
 
+test("evals_create says when a scorer needs an expected answer and the rows come from traces", async () => {
+  const { call } = await setup();
+  const hint = async (name: string, key: string, over: object = {}) =>
+    ok(
+      await call("evals_create", {
+        name,
+        datasetQuery: { kind: "last_traces", limit: 10 },
+        scorers: [{ name: "One", ref: { source: "predefined", key, settings: {} } }],
+        ...over,
+      }),
+    ).hint ?? "";
+  assert.match(await hint("a", "matches_expected"), /"One" needs an expected answer/);
+  // The query dataset of the first eval, by its name.
+  const again = { datasetQuery: undefined, dataset: "a" };
+  assert.match(await hint("b", "output_equals_expected", again), /needs an expected answer/);
+  assert.doesNotMatch(await hint("c", "follows_instructions"), /expected answer/);
+  assert.doesNotMatch(await hint("d", "matches_expected", { datasetQuery: undefined }), /expected/);
+});
+
 test("evals_start_run adds rows and scorers for one run, and needs captured text for rows", async () => {
   const { call } = await setup();
   ok(
