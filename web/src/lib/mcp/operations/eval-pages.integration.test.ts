@@ -196,6 +196,9 @@ test("evals_create says when a scorer needs an expected answer and the rows come
   // The query dataset of the first eval, by its name.
   const again = { datasetQuery: undefined, dataset: "a" };
   assert.match(await hint("b", "output_equals_expected", again), /needs an expected answer/);
+  const ref = { source: "predefined", key: "output_equals_expected", settings: {} };
+  const edited = ok(await call("evals_edit", { eval: "a", scorers: [{ name: "Two", ref }] }));
+  assert.match(edited.hint ?? "", /Version 2 is saved.*"Two" needs an expected answer.*invalid/);
   assert.doesNotMatch(await hint("c", "follows_instructions"), /expected answer/);
   assert.doesNotMatch(await hint("d", "matches_expected", { datasetQuery: undefined }), /expected/);
 });

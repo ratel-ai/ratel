@@ -14,8 +14,10 @@ import {
   matrixOf,
   PRODUCTION_SOON,
   type RunDefaults,
+  rowsFromTraces,
   runDraftOf,
   runtimeParams,
+  type ScorerPick,
   scorerGroups,
 } from "../eval-form";
 import type { LibraryEntry } from "../scorer-library";
@@ -473,25 +475,38 @@ test("a new dataset is fixed (empty or from traces) or one query kind", () => {
   assert.deepEqual(Object.keys(refused.ok ? {} : refused.errors).sort(), ["limit", "name"]);
 });
 
-test("a scorer that needs an expected answer gives a note when the rows come from traces", () => {
+test("a chosen scorer that needs an expected answer gives a note with its result", () => {
   const matches = { ...JUDGE, id: "matches_expected", name: "Matches", needsExpected: true };
-  const library = [...CTX.library, matches];
+  const exact = { ...matches, id: "output_equals_expected", name: "Exact" };
+  const library = [...CTX.library, matches, exact];
+  const pick = (id: string, gating = true) => ({ key: `predefined:${id}`, gating, settings: {} });
+  const note = (...picks: ScorerPick[]) => expectedAnswerNote(picks, library, "Trace rows");
+  assert.equal(
+    note(pick("is_safe"), pick("matches_expected")),
+    'Trace rows have no expected answer: "Matches" makes them invalid.',
+  );
+  assert.equal(
+    note(pick("is_safe"), pick("matches_expected", false)),
+    'Trace rows have no expected answer: "Matches" does not score them.',
+  );
+  // The scorer that decides the result comes first.
+  assert.match(
+    note(pick("matches_expected", false), pick("output_equals_expected")) ?? "",
+    /Exact/,
+  );
+  assert.equal(note(pick("is_safe")), null);
+  // The note does not block the person.
+  const dataset = { kind: "last_traces", limit: "20" } as const;
+  const ready = draft({ name: "x", dataset, scorers: [pick("matches_expected")] });
+  assert.ok(checkEvalDraft(ready, { ...CTX, library }).ok);
+});
+
+test("the rows come from traces when a query finds them", () => {
   const datasets = [
     { id: "fixed", fromTraces: false },
     { id: "query", fromTraces: true },
   ];
-  const pick = (id: string) => ({ key: `predefined:${id}`, gating: true, settings: {} });
-  const note = (dataset: EvalDraft["dataset"], ...ids: string[]) =>
-    expectedAnswerNote(draft({ dataset, scorers: ids.map(pick) }), { library, datasets });
-  const traces = { kind: "last_traces", limit: "20" } as const;
-  assert.equal(
-    note(traces, "is_safe", "matches_expected"),
-    '"Matches" needs an expected answer. Rows from traces have none.',
-  );
-  assert.ok(note({ kind: "existing", datasetId: "query" }, "matches_expected"));
-  assert.equal(note({ kind: "existing", datasetId: "fixed" }, "matches_expected"), null);
-  assert.equal(note(traces, "is_safe"), null);
-  // The note does not block the person.
-  const ready = draft({ name: "x", dataset: traces, scorers: [pick("matches_expected")] });
-  assert.ok(checkEvalDraft(ready, { ...CTX, library }).ok);
+  assert.ok(rowsFromTraces({ kind: "last_traces", limit: "20" }, datasets));
+  assert.ok(rowsFromTraces({ kind: "existing", datasetId: "query" }, datasets));
+  assert.ok(!rowsFromTraces({ kind: "existing", datasetId: "fixed" }, datasets));
 });

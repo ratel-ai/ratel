@@ -531,7 +531,9 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           data: { evalId: created.id, name: created.name, version: 1 },
           hint: problem
             ? `${problem} The eval is saved.`
-            : (unscored ?? `Call evals_create_case with eval "${created.name}" to add cases.`),
+            : unscored
+              ? `The eval is saved. ${unscored}`
+              : `Call evals_create_case with eval "${created.name}" to add cases.`,
         };
       },
     }),
@@ -612,12 +614,13 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           );
         }
         const now = currentVersion(saved);
+        const unscored = await unscoredByTraceRows(deps, ctx.projectId, now.datasetId, now.scorers);
         return {
           data: { evalId: saved.id, name: saved.name, version: now.number },
           hint:
             now.id === version.id
               ? "Nothing changed: the content is the same."
-              : `Version ${now.number} is saved. The next run uses it.`,
+              : `Version ${now.number} is saved. ${unscored ?? "The next run uses it."}`,
         };
       },
     }),
@@ -1813,11 +1816,13 @@ async function unscoredByTraceRows(
   datasetId: string | null,
   scorers: readonly EvalScorer[],
 ): Promise<string | null> {
-  const scorer = scorers.find(scorerNeedsExpected);
+  const needing = scorers.filter(scorerNeedsExpected);
+  const scorer = needing.find(({ gating }) => gating) ?? needing[0];
   if (!scorer || !datasetId) return null;
   const dataset = await deps.actions().datasets.get(projectId, datasetId);
   if (!dataset || !isQueryKind(dataset.query)) return null;
-  return `The eval is saved. The scorer "${scorer.name}" needs an expected answer, and a row from a trace has none, so it is not scored. Use a fixed dataset whose rows have an expectedOutput, or a scorer such as follows_instructions.`;
+  const result = scorer.gating ? "so each trial is invalid" : "so it does not score them";
+  return `The scorer "${scorer.name}" needs an expected answer, and rows from traces have none, ${result}. Use a fixed dataset whose rows have an expectedOutput, or a scorer such as follows_instructions.`;
 }
 
 /** The dataset of an eval: one named, a new query dataset, or none (null: its own fixed one). */

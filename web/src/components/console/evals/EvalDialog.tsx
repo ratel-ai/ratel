@@ -19,6 +19,7 @@ import {
   type EvalDraft,
   emptyEvalDraft,
   expectedAnswerNote,
+  rowsFromTraces,
   runtimeParams,
 } from "@/lib/views/evals/eval-form";
 import type { DialogData, EditDraft } from "@/lib/views/evals/pages-load";
@@ -116,7 +117,9 @@ export function EvalDialog({
   }
 
   const datasetKind = draft.dataset.kind;
-  const note = expectedAnswerNote(draft, dialog);
+  const note = rowsFromTraces(draft.dataset, dialog.datasets)
+    ? expectedAnswerNote(draft.scorers, dialog.library, "Trace rows")
+    : null;
   const query: QueryDraft | null =
     datasetKind === "existing" ? null : (draft.dataset as QueryDraft);
   return (

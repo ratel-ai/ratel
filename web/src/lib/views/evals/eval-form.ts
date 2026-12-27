@@ -346,26 +346,37 @@ export function checkScorers(
 }
 
 /**
- * One line for a chosen scorer that needs an expected answer while the rows come from traces, or
- * null. It informs the person and refuses nothing. A fixed dataset gives no note: its rows can have
- * expected answers.
+ * One line for a chosen scorer that needs an expected answer, for `rows` that have none ("Trace
+ * rows"), or null. It informs the person and refuses nothing. A gating scorer comes first, because
+ * it makes the trial invalid.
  */
 export function expectedAnswerNote(
-  { dataset, scorers }: Pick<EvalDraft, "dataset" | "scorers">,
-  ctx: Pick<FormContext, "library"> & {
-    datasets: ReadonlyArray<{ id: string; fromTraces: boolean }>;
-  },
+  picks: readonly ScorerPick[],
+  library: readonly LibraryEntry[],
+  rows: string,
 ): string | null {
-  const fromTraces =
-    dataset.kind !== "existing" ||
-    ctx.datasets.some(({ id, fromTraces }) => id === dataset.datasetId && fromTraces);
-  if (!fromTraces) return null;
-  const entry = ctx.library.find(
-    (one) => one.needsExpected && scorers.some(({ key }) => key === libraryKey(one)),
+  const names = new Map(
+    library
+      .filter(({ needsExpected }) => needsExpected)
+      .map((entry) => [libraryKey(entry), entry.name]),
   );
-  return entry
-    ? `"${entry.name}" needs an expected answer. Rows from traces have none.`
-    : null;
+  const chosen = picks.filter(({ key }) => names.has(key));
+  const pick = chosen.find(({ gating }) => gating) ?? chosen[0];
+  if (!pick) return null;
+  const result = pick.gating ? "makes them invalid" : "does not score them";
+  return `${rows} have no expected answer: "${names.get(pick.key)}" ${result}.`;
+}
+
+/**
+ * Whether a query finds the rows of the dataset in the traces, so they have no expected answer. The
+ * rows of a fixed dataset can have one.
+ */
+export function rowsFromTraces(
+  dataset: DatasetDraft,
+  datasets: ReadonlyArray<{ id: string; fromTraces: boolean }>,
+): boolean {
+  if (dataset.kind !== "existing") return true;
+  return datasets.some(({ id, fromTraces }) => id === dataset.datasetId && fromTraces);
 }
 
 /** The key of an entry of the scorer library in the picker. */
