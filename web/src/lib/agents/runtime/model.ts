@@ -60,11 +60,11 @@ export const STEP_MAX_OUTPUT_TOKENS = 4096;
 export const DECIDE_MAX_OUTPUT_TOKENS = 1024;
 
 /**
- * The models that decide without thinking: Claude accepts thinking `disabled` on them, and Haiku
- * 5.5 thinks by default. Other models get no setting, because Sonnet 5.5 and later, Opus 5.5 and
- * later, and Fable answer `disabled` with a 400, and the AI SDK does not know that of each one.
+ * The models that decide with thinking `disabled`: all but Haiku 4.5 think by default. Others get
+ * no setting. Sonnet 5.5 and later, Opus 5.5 and later, and Fable answer `disabled` with a 400,
+ * and the AI SDK does not know that of each one. The 4.x models think only when asked.
  */
-const THINKING_OFF = /^claude-haiku-(?:4-5|5-5)(?:-\d{8})?$/;
+const THINKING_OFF = /^claude-(?:haiku-4-5|haiku-5-5|sonnet-5|opus-5)(?:-\d{8})?$/;
 
 /** What the model and the thread read for a tool call that did not run. */
 export const NOT_RUN_TEXT = "Not run: the answer was cut off. Ask for fewer tools at once.";
@@ -189,10 +189,10 @@ export function aiSdkAgentModel(
   };
 }
 
-/** The decision that an answer names, or null when it names none. */
+/** The decision that an answer names first (an explanation after it can name both), or null. */
 function decisionIn(text: string): SteerDecision | null {
-  if (/\bsteer\b/i.test(text)) return "steer";
-  return /\bqueue\b/i.test(text) ? "queue" : null;
+  const word = /\b(?:steer|queue)\b/i.exec(text)?.[0].toLowerCase();
+  return word === "steer" || word === "queue" ? word : null;
 }
 
 /**

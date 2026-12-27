@@ -191,6 +191,12 @@ test("decide reads steer or queue from the cheap model's answer", async () => {
     (await aiSdkAgentModel(CONFIG, () => answer("Queue")).decide(input)).decision,
     "queue",
   );
+  // An answer that explains itself: the word it starts with is the decision.
+  const explained = "queue\n\nA separate request: it does not steer the work in progress.";
+  assert.equal(
+    (await aiSdkAgentModel(CONFIG, () => answer(explained)).decide(input)).decision,
+    "queue",
+  );
 });
 
 test("an answer without a whole decision queues the message and warns with the reason of the stop", async () => {
@@ -291,7 +297,13 @@ test("a decision turns thinking off only where Claude accepts it, on both provid
     };
   };
   // https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration
-  const accepts = ["claude-haiku-5-5", "claude-haiku-4-5", "claude-haiku-4-5-20251001"];
+  const accepts = [
+    "claude-haiku-5-5",
+    "claude-haiku-4-5",
+    "claude-haiku-4-5-20251001",
+    "claude-sonnet-5",
+    "claude-opus-5",
+  ];
   // `disabled` is a 400 on these. They think, so the cap must have room for it.
   const rejects = ["claude-sonnet-5-5", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5-6"];
   for (const provider of ["anthropic", "bedrock"] as const) {
