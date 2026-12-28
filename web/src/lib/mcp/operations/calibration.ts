@@ -270,7 +270,7 @@ export function calibrationOperations(
           truncated: comparisons.truncated,
           window: window.toJSON(),
           hint: view.mismatchCount
-            ? "Call list_calibration_mismatches for the queries that disagreed, then test_retrieval on one of them to test a fix."
+            ? "Call list_calibration_mismatches for the queries that disagreed, then list_description_rewrites for the rewrites drafted for the tools they missed."
             : "Every compared selection agreed in this window.",
         };
       },
@@ -280,7 +280,7 @@ export function calibrationOperations(
       domain: "observability",
       title: "Calibration mismatches",
       description:
-        "The individual real queries where two arms returned different rankings, with both rankings and how they differ. This is the concrete work list for improving retrieval: take a query from here, reproduce it with test_retrieval, and test a description change against it.",
+        "The individual real queries where two arms returned different rankings, with both rankings and how they differ. This is the concrete work list for improving retrieval: take a query from here, open it with get_selection, and check list_description_rewrites for a rewrite of the tool it missed.",
       keywords: [
         "where retrieval disagreed",
         "mismatch",
@@ -342,7 +342,7 @@ export function calibrationOperations(
           truncated: rows.truncated || page.total > params.offset + rows.rows.length,
           window: window.toJSON(),
           hint: page.total
-            ? "Reproduce one of these queries with test_retrieval to see whether a description change would fix the ranking."
+            ? "Open one of these queries with get_selection; list_description_rewrites shows the rewrites drafted for the tools they missed."
             : "Nothing matched. Widen the window, drop the facets, or set includeAgreements to see the full comparison stream.",
         };
       },

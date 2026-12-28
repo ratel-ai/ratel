@@ -8,6 +8,7 @@ import {
   MAX_EVAL_TRIALS,
   type ScorerRef,
 } from "./domain/eval";
+import type { EvalTarget } from "./domain/target";
 import type { LibraryEntry } from "./scorer-library";
 
 /**
@@ -25,7 +26,9 @@ export type SandboxOption = {
 export type RuntimeDraft =
   | { kind: "sandbox"; sandboxName: string; version: "latest" | string }
   /** Runs against the production agent: not built yet ("coming soon"). */
-  | { kind: "production" };
+  | { kind: "production" }
+  /** The server of an eval of an MCP server. An edit keeps it. */
+  | { kind: "mcp_server" };
 
 export type DatasetDraft =
   | { kind: "existing"; datasetId: string }
@@ -72,7 +75,8 @@ export type DatasetBody =
 export type NewEvalBody = {
   name: string;
   taskId: string | null;
-  sandboxName: string;
+  /** Null for an eval of an MCP server. */
+  sandboxName: string | null;
   sandboxVersionId: string | null;
   dataset: DatasetBody;
   params: Record<string, string | number | boolean>;
@@ -204,6 +208,7 @@ export function checkEvalDraft(draft: EvalDraft, ctx: FormContext): Checked<NewE
 }
 
 function checkRuntime(runtime: RuntimeDraft, ctx: FormContext, errors: Errors) {
+  if (runtime.kind === "mcp_server") return { sandboxName: null, versionId: null };
   if (runtime.kind === "production") {
     errors.runtime = PRODUCTION_SOON;
     return null;
@@ -442,6 +447,8 @@ export type RunDraft = {
 /** What the eval runs with, unless a run changes it. */
 export type RunDefaults = {
   datasetId: string;
+  /** What the eval runs. A run of an MCP server takes no trace turns and has no params. */
+  target: EvalTarget;
   sandboxName: string | null;
   /** The pinned version of the eval. Null: the newest ready version. */
   versionId: string | null;

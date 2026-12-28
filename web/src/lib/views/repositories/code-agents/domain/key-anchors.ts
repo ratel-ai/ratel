@@ -119,7 +119,7 @@ function byEvidence(a: Hit, b: Hit): number {
  * skeleton. `//`, `/* *\/` and template strings for TypeScript and JavaScript (a template is one
  * string, with what its `${}` holds), `#` and triple quotes for Python.
  */
-function scan(
+export function scan(
   path: string,
   text: string,
 ): { skeleton: string; strings: { start: number; content: string }[] } {

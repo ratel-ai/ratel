@@ -113,7 +113,7 @@ export interface CorpusEntry {
    * rewrite Cloud applies can never make the judge agree with that rewrite.
    */
   runtimeSearchable?: string;
-  /** "override" | "runtime" | "description", from lib/playground/descriptions.ts. */
+  /** "override" | "runtime" | "description", from lib/synthesis/catalog/descriptions.ts. */
   source: string;
   /** True when the searchable text is the agent description verbatim. */
   matchesAgentDescription: boolean;

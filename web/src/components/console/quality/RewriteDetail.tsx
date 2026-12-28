@@ -12,9 +12,7 @@ import {
 } from "@/app/(console)/project/[projectId]/improvement/match-quality/actions";
 import type { RewriteEffect, RewriteRow } from "@/lib/views/quality/descriptions";
 import { plural } from "@/lib/views/quality/model";
-import { searchTest } from "@/lib/views/quality/test-search";
 import { FoundMeter } from "./FoundMeter";
-import { TestSearch } from "./TestSearch";
 
 /**
  * One rewrite in the Panel: what the replay says it does for its tool, the
@@ -26,15 +24,12 @@ import { TestSearch } from "./TestSearch";
 export function RewriteDetail({
   projectId,
   row,
-  experimentName,
   catalogHref,
   actions,
   caveat = null,
 }: {
   projectId: string;
   row: RewriteRow;
-  /** The experiment its searches came from, so "Test this search" goes by ids. */
-  experimentName: string | null;
   catalogHref: string;
   actions: ReactNode;
   /** Said beside the actions when an applied rewrite may not reach the agent yet. */
@@ -44,7 +39,7 @@ export function RewriteDetail({
     <div className="flex flex-col gap-6" data-rewrite={row.id}>
       <ReplayEffect toolName={row.toolName} effect={row.effect} />
       <BeforeAfter row={row} />
-      <MissedSearches projectId={projectId} rewriteId={row.id} experimentName={experimentName} />
+      <MissedSearches projectId={projectId} rewriteId={row.id} />
       <div className="flex flex-col gap-3 border-t border-line pt-4">
         {caveat ? (
           <p className="flex items-start gap-2 text-xs text-fg-muted" data-caveat="runtime">
@@ -198,15 +193,7 @@ export type SearchesState =
  * answer belongs to the rewrite it was read for, so stepping to the next one
  * shows it loading until its own answer lands.
  */
-function MissedSearches({
-  projectId,
-  rewriteId,
-  experimentName,
-}: {
-  projectId: string;
-  rewriteId: string;
-  experimentName: string | null;
-}) {
+function MissedSearches({ projectId, rewriteId }: { projectId: string; rewriteId: string }) {
   const [answer, setAnswer] = useState<{ rewriteId: string; state: SearchesState } | null>(null);
   useEffect(() => {
     let current = true;
@@ -229,19 +216,11 @@ function MissedSearches({
   }, [projectId, rewriteId]);
   const state: SearchesState =
     answer?.rewriteId === rewriteId ? answer.state : { status: "loading" };
-  return <MissedSearchesList projectId={projectId} state={state} experimentName={experimentName} />;
+  return <MissedSearchesList state={state} />;
 }
 
 /** The list itself, for each state of the read. */
-export function MissedSearchesList({
-  projectId,
-  state,
-  experimentName,
-}: {
-  projectId: string;
-  state: SearchesState;
-  experimentName: string | null;
-}) {
+export function MissedSearchesList({ state }: { state: SearchesState }) {
   return (
     <section
       className="flex flex-col gap-1.5"
@@ -281,11 +260,6 @@ export function MissedSearchesList({
               >
                 {search.query ?? "Query not recorded"}
               </span>
-              <TestSearch
-                projectId={projectId}
-                test={searchTest({ ...search, experimentName })}
-                variant="icon"
-              />
             </li>
           ))}
           {state.more > 0 ? (

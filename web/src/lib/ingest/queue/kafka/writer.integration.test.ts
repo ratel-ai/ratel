@@ -10,6 +10,7 @@ import { decodeEnvelope, type Envelope } from "../envelope";
 import { ingestWriterRouteDeps, resetIngestWriterForTests } from "../ingest-writer";
 import type { EnvelopeHandler } from "../port/envelope-queue";
 import {
+  committedOffsets,
   type Deployment,
   deploymentOver,
   dumpTables,
@@ -27,7 +28,6 @@ import {
   PROJECT_ID,
   SHARED_KEY,
   setupDeployment,
-  testKafkaClientKind,
   testKafkaClients,
 } from "../test-support";
 import { createKafkaQueue } from "./kafka-queue";
@@ -111,7 +111,6 @@ async function broker(servers: string[]) {
   });
   process.env.INGEST_KAFKA_WRITE = "1";
   process.env.INGEST_KAFKA_BROKERS = servers.join(",");
-  process.env.INGEST_KAFKA_CLIENT = testKafkaClientKind();
   process.env.INGEST_KAFKA_WRITE_TOPIC = topic;
   resetConfigForTests();
   await resetIngestWriterForTests();
@@ -126,16 +125,14 @@ async function broker(servers: string[]) {
     });
   const offsets = async (name: string) =>
     (await admin.fetchTopicOffsets(name)).reduce((n, p) => n + Number(p.high), 0);
-  const committed = async () =>
-    (await admin.fetchOffsets({ groupId, topics: [topic] }))[0].partitions.reduce(
-      (n, p) => n + Math.max(0, Number(p.offset)),
-      0,
-    );
+  const committed = () => committedOffsets(admin, groupId, topic);
   /** Every record on the topic, with its key, in partition order. */
   const records = async () => {
-    const consumer = kafka.consumer({ groupId: `peek-${randomUUID()}` });
+    const consumer = kafka.consumer({
+      kafkaJS: { groupId: `peek-${randomUUID()}`, fromBeginning: true },
+    });
     await consumer.connect();
-    await consumer.subscribe({ topic, fromBeginning: true });
+    await consumer.subscribe({ topics: [topic] });
     const total = await offsets(topic);
     const seen: { key: string; envelope: Envelope; partition: number }[] = [];
     await new Promise<void>((resolve, reject) => {
@@ -157,12 +154,7 @@ async function broker(servers: string[]) {
   };
   const close = async () => {
     await resetIngestWriterForTests();
-    for (const key of [
-      "INGEST_KAFKA_WRITE",
-      "INGEST_KAFKA_BROKERS",
-      "INGEST_KAFKA_CLIENT",
-      "INGEST_KAFKA_WRITE_TOPIC",
-    ])
+    for (const key of ["INGEST_KAFKA_WRITE", "INGEST_KAFKA_BROKERS", "INGEST_KAFKA_WRITE_TOPIC"])
       delete process.env[key];
     resetConfigForTests();
     await admin.disconnect();

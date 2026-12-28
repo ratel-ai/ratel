@@ -1,4 +1,5 @@
 import { IntentGraph, ToolCatalog, type ToolRegistry } from "@ratel-ai/sdk";
+import { runNow, type Steps } from "@/lib/platform/paced";
 import type { FoldableEventRow, FoldableHit, FoldLane } from "@/lib/readings/intent-graph/queries";
 
 /**
@@ -130,7 +131,16 @@ export const FOLD_HOLD_MAX_MS = 10 * 60_000;
 /* — the fold ——————————————————————————————————————————————————————————————— */
 
 export function foldEventsIntoGraph(input: FoldInput): FoldOutput {
+  return runNow(foldEventsIntoGraphSteps(input));
+}
+
+/**
+ * {@link foldEventsIntoGraph} in steps, one per event (`platform/paced.ts`). The shadow catalogs
+ * must belong to this fold alone until it ends: the graph stays attached to one of them.
+ */
+export function* foldEventsIntoGraphSteps(input: FoldInput): Steps<FoldOutput> {
   const graph = input.baseJson ? IntentGraph.fromJson(input.baseJson) : new IntentGraph();
+  yield;
   // A noop sink: the learner wraps whatever base sink is configured, and a
   // memory sink would retain every envelope (query text included) for nothing.
   const catalog = new ToolCatalog({ trace: { kind: "noop" } });
@@ -162,6 +172,7 @@ export function foldEventsIntoGraph(input: FoldInput): FoldOutput {
   const recordedByLane: Record<FoldLane, number> = { runtime: 0, otlp: 0 };
   try {
     for (const row of learningOrder(input.rows)) {
+      yield;
       const event = toCoreEvent(row, input.hits.get(row.id));
       if (!event) {
         skipped += 1;
@@ -213,9 +224,12 @@ export function foldEventsIntoGraph(input: FoldInput): FoldOutput {
     shadow?.boosted.experimentalDisableAdaptiveRanking();
     catalog.experimentalDisableAdaptiveRanking();
   }
+  yield;
+  const json = graph.toJson();
+  yield;
 
   return {
-    json: graph.toJson(),
+    json,
     rev: graph.rev,
     clusterCount: graph.clusterCount,
     recorded,

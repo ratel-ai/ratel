@@ -296,7 +296,9 @@ function Building({
         <p className="flex items-center gap-2.5 text-sm font-medium text-cream">
           {/* Waiting on people (a held import) or on a retry (a stalled reading) is not live work. */}
           {phase !== "held" && phase !== "stalled" && <PulseDot />}
-          {copy.title}
+          {/* In its own element: page translation replaces bare text, and React would throw when it puts
+              the dot before it. */}
+          <span>{copy.title}</span>
         </p>
         <p className="mt-2 text-[13px] leading-5 text-warm-muted">{copy.body}</p>
       </div>

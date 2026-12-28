@@ -147,6 +147,7 @@ export async function loadFixes(input: {
     fallback: T,
     load: (db: BoundReadDb) => Promise<T>,
     timeoutMs?: number | null,
+    nestedLoops?: boolean,
   ) =>
     loadOrFallback({
       operation,
@@ -157,6 +158,7 @@ export async function loadFixes(input: {
           operation,
           ...(deps.db ? { db: deps.db } : {}),
           ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          nestedLoops,
         }),
     });
 
@@ -201,6 +203,9 @@ export async function loadFixes(input: {
             [],
             (db) => loadTopicInputs(projectId, db, now),
             supplementary,
+            // With old statistics the planner expects one step in the project, and nested loops over
+            // its steps then take the square of the rows.
+            false,
           ),
       read<SkillGapRead | null>(
         "fixes_skill_gaps",

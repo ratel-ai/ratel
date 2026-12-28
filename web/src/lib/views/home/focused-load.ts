@@ -75,7 +75,6 @@ import {
   readFixes,
   readHealth,
   readIntentsGlance,
-  readIsometricMap,
   readPendingRewrites,
   readPreviousTraces,
   readPromptCache,
@@ -206,8 +205,6 @@ export interface FocusedOverviewData {
   /** Null when it could not be read. */
   tracesSeen: TracesSeen | null;
   layout: OverviewLayout;
-  /** The map widget draws the isometric map (`isometricMap`); off, the flat one. */
-  isometricMap: boolean;
   /** Each widget is null when it is removed. */
   metrics: MetricsData | Failed | null;
   topology: Topology | Failed | null;
@@ -239,8 +236,6 @@ export interface FocusedReads {
   topology: (at: OverviewReadScope) => Promise<Topology>;
   fixes: (at: OverviewReadScope) => Promise<FixesSlice>;
   pendingRewrites: (at: OverviewReadScope) => Promise<number>;
-  /** Whether the map is the isometric one (`isometricMap`); left out, it is the flat one. */
-  isometricMap?: (at: OverviewReadScope) => Promise<boolean>;
   /** The day's error bursts, behind `sessionIssues`; left out, none are read. */
   bursts?: (at: OverviewReadScope) => Promise<readonly RecentBurst[]>;
   intents: (at: OverviewReadScope) => Promise<IntentsRead | null>;
@@ -277,7 +272,6 @@ export type FocusedOverviewBase = Pick<
   | "telemetryRead"
   | "hasTelemetry"
   | "tracesSeen"
-  | "isometricMap"
 >;
 
 export type FocusedOverviewParams = {
@@ -439,10 +433,9 @@ export async function loadFocusedOverview({
 
 /** When telemetry last arrived, and whether any did: every section needs it. */
 export async function loadBase(at: OverviewAt): Promise<FocusedOverviewBase> {
-  const [telemetry, sdkLatestAt, isometricMap] = await Promise.all([
+  const [telemetry, sdkLatestAt] = await Promise.all([
     read(at, "telemetry", (run) => run(at.scope)),
     read(at, "sdkLatestAt", (run) => run(at.scope)),
-    read(at, "isometricMap", (run) => (run ? run(at.scope) : Promise.resolve(false))),
   ]);
   const lastEventAt = newest(
     telemetry === FAILED ? null : latestEventAt(telemetry),
@@ -458,7 +451,6 @@ export async function loadBase(at: OverviewAt): Promise<FocusedOverviewBase> {
     telemetryRead,
     hasTelemetry: !telemetryRead || lastEventAt !== null,
     tracesSeen: telemetry === FAILED ? null : tracesSeen(telemetry, at.range.since),
-    isometricMap: isometricMap === true,
   };
 }
 
@@ -697,7 +689,6 @@ export const FOCUSED_READS: FocusedReads = {
   fixes: readFixes,
   pendingRewrites: readPendingRewrites,
   bursts: readBursts,
-  isometricMap: readIsometricMap,
   intents: readIntentsGlance,
   tasks: readTasksGlance,
   dailyAggregates: readDailyAggregates,

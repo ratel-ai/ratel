@@ -1,4 +1,5 @@
 import { type Config, getConfig } from "@/config";
+import { composition } from "@/lib/composition/ports";
 import {
   type ClosedQuestion,
   type ClosedQuestionAnswer,
@@ -10,9 +11,11 @@ import {
   type ClosedQuestionsPort,
 } from "@/lib/contracts/closed-questions";
 import type { DecisionFraming, DecisionOption, DecisionResult } from "@/lib/contracts/models";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { choiceClient } from "./choice";
 import { type ResolvedDecisionEngine, resolveDecisionEngine } from "./engine";
 import { DecisionCallError, decisionClient } from "./openai";
+import type { DecisionVendorName } from "./vendors";
 
 /**
  * The core's question engine: closed questions put to the deployment's decision vendor
@@ -45,6 +48,11 @@ type Choose = (
 
 export interface DecisionQuestionsDeps {
   engine?: (config: Config) => ResolvedDecisionEngine | null;
+  /**
+   * The decision vendor of the organization the questions are about (`providersFor`, ADR-0034),
+   * for the default engine; null for none. Absent, the one the settings name.
+   */
+  vendor?: DecisionVendorName | null;
   config?: () => Config;
   fetchImpl?: typeof fetch;
 }
@@ -124,7 +132,7 @@ export function closedQuestionsOver(choose: Choose, model: string): ClosedQuesti
 /** The core's question engine over the deployment's decision vendor. */
 export function decisionClosedQuestions(deps: DecisionQuestionsDeps = {}): ClosedQuestionsPort {
   const config = deps.config ?? (() => getConfig());
-  const engine = deps.engine ?? resolveDecisionEngine;
+  const engine = deps.engine ?? ((current: Config) => resolveDecisionEngine(current, deps.vendor));
   return {
     configured: () => engine(config()) !== null,
     client(options: ClosedQuestionClientOptions = {}) {
@@ -154,6 +162,18 @@ export function decisionClosedQuestions(deps: DecisionQuestionsDeps = {}): Close
       return closedQuestionsOver(client.decideChoice, client.model);
     },
   };
+}
+
+/**
+ * The engine a project's questions go to: the edition's own while it is configured, else the
+ * decision vendor of the project's organization (`providersForProject`, ADR-0034).
+ */
+export async function projectClosedQuestions(
+  projectId: string,
+  edition: ClosedQuestionsPort | undefined = composition.closedQuestions,
+): Promise<ClosedQuestionsPort> {
+  const { decisions } = await providersForProject(projectId);
+  return closedQuestionsPort(edition, decisionClosedQuestions({ vendor: decisions }));
 }
 
 /**

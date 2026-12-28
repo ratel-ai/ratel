@@ -3,6 +3,7 @@ import { getConfig } from "@/config";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger, runWithLogContext } from "@/lib/platform/logger";
 import { projects } from "@/lib/platform/projects/schema";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { describeSide } from "@/lib/views/eval-gate/judge";
 import {
   DAILY_ORG_BUDGET_USD,
@@ -41,7 +42,10 @@ export async function judgeTaskSample(
   db: ReturnType<typeof getDb> = getDb(),
   deps: TaskJudgeDeps = {},
 ) {
-  const judge = deps.judge === undefined ? resolveTaskJudge() : deps.judge;
+  const judge =
+    deps.judge === undefined
+      ? resolveTaskJudge(undefined, (await providersForProject(projectId, { db })).claude)
+      : deps.judge;
   if (!judge) return;
   const day = now.toISOString().slice(0, 10);
   const scope = and(
