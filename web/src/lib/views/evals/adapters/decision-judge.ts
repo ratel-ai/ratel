@@ -29,7 +29,6 @@ export function createDecisionJudge(
         apiKey: resolved.apiKey,
         baseUrl: resolved.baseUrl,
         feature: EVAL_JUDGE_FEATURE,
-        timeoutMs: 10_000,
         // The usage of a failed attempt is unknown, so it is not tried again.
         attempts: 1,
         ...(fetchImpl ? { fetchImpl } : {}),
