@@ -159,5 +159,5 @@ test("the hold counts bytes, and cut evidence says so", async () => {
     },
   };
   await askEvalJudge(judge, { ...EVIDENCE, output: "x".repeat(20_000) });
-  assert.match(inputs[0] ?? "", /x\n\(cut\)/);
+  assert.match(inputs[0] ?? "", /x \[12\d{3} characters are missing here\] x/);
 });

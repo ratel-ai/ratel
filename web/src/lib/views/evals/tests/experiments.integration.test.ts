@@ -640,6 +640,29 @@ test("a key starts an experiment and reads the counts, with no captured text", a
   assert.equal(list.experiments[0].experimentId, body.experimentId);
 });
 
+test("a judge that did not see all says it in the stored reason and in the read of a key", async () => {
+  const t = await setup();
+  t.deps.judge.limits = { dailyBudgetUsd: async () => null };
+  await t.addCase("one", {}, [], await t.evalWith("judged", [NO_REFUND, JUDGE]));
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) {
+    t.end(run);
+    const secret = `captured ${"x".repeat(200_000)}`;
+    run.result?.toolCalls.push({ name: "search", arguments: {}, result: secret, source: "fake" });
+  }
+  await t.step(experiment);
+  const [trial] = await t.trials(experiment.id);
+  const judged = trial?.scorers.find(({ kind }) => kind === "judge");
+  const sentence = /The judge did not see 100,\d{3} characters of the tool results\.$/;
+  assert.match(judged?.reason ?? "", sentence);
+  const text = await (await handleGetByKey(experiment.id, keyDeps(t))).text();
+  const [check, judge] = JSON.parse(text).cases[0].trials[0].scorers;
+  assert.match(judge.notSeen, sentence);
+  assert.ok(!("notSeen" in check));
+  assert.ok(!text.includes("captured"));
+});
+
 test("a suite run takes each eval of the sandbox, with the trials and the params of each eval", async () => {
   const t = await setup();
   const status = await t.evalOf("Status", { trials: 2, params: { model: "small", depth: 2 } });

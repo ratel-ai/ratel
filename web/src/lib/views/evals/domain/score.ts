@@ -23,7 +23,14 @@ export type TrialRecord = {
 
 /** The answer of the judge, or why there is none. */
 export type JudgeOutcome =
-  | { status: "answered"; passed: boolean; reason: string; confidence: number; model: string }
+  | {
+      status: "answered";
+      passed: boolean;
+      reason: string;
+      notSeen?: string;
+      confidence: number;
+      model: string;
+    }
   | { status: "not_scored"; code: JudgeRefusal; reason: string };
 export type JudgeRefusal = "not_configured" | "refused_budget" | "no_answer" | "call_failed";
 
@@ -34,6 +41,8 @@ export type ScorerResult = {
   gating: boolean;
   status: "pass" | "fail" | "not_scored";
   reason: string;
+  /** What the judge did not see. It has no captured text, so a read with no reason has it too. */
+  notSeen?: string;
   confidence?: number;
   model?: string;
 };
@@ -124,8 +133,15 @@ function scoreOne(
   if (judged.status === "not_scored") {
     return { ...base, status: "not_scored", reason: judged.reason };
   }
-  const { passed, reason, confidence, model } = judged;
-  return { ...base, status: passed ? "pass" : "fail", reason, confidence, model };
+  const { passed, reason, notSeen, confidence, model } = judged;
+  return {
+    ...base,
+    status: passed ? "pass" : "fail",
+    reason,
+    ...(notSeen ? { notSeen } : {}),
+    confidence,
+    model,
+  };
 }
 
 /** An order on the values of some calls holds for each one. The other operators read the list. */
