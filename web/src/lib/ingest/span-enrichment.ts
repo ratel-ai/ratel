@@ -1,3 +1,4 @@
+import { agentFeedbackCapture } from "@/lib/ingest/agent-feedback/ingest";
 import { attributeMappingIngest } from "@/lib/ingest/attribute-mappings/ingest";
 import { geoIngest } from "@/lib/ingest/geo/ingest";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
@@ -39,6 +40,8 @@ export function spanEnrichment(db: Db = getDb()) {
       attributeMappings: attributeMappingIngest.mappings,
       // The prompt version each model call ran, from its system text; never the text (ADR-0030).
       promptMatch: promptMatchIngest.match,
+      // The arguments of feedback calls that a tracer writes under keys of its own.
+      agentFeedback: agentFeedbackCapture,
       // The project's own prices, read once per batch (RC-482).
       modelPricing,
       // A run whose own span names no session takes the one of its trace, in either order.
