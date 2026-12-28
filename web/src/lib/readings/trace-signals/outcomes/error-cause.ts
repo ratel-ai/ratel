@@ -193,10 +193,11 @@ export const CAUSE_PATTERNS: readonly CausePattern[] = [
   {
     // "X has no script Y", "There are no notes about Y", "No order ORD-1": what the agent named is
     // not there. Last, so it reads only what no other shape knows, and never something used up
-    // ("no seats left") or a reply with nothing in it ("has no body").
+    // ("no seats left") or something a record that is there lacks ("this document has no
+    // downloadable file"): "has no" counts only before a kind of thing that is called by its name.
     id: "none_there",
     cause: "wrong_reference",
-    test: /^(?!.*\b(?:left|available|remaining)\b)(?:.*\bhas no (?!access|rights?|roles?|response|body|data|content|results?)\w+ \w|there (?:is|are) no \w+ (?:about|for|called|named|with|in|of|on)\b|no \w+(?: \w+)? \d+$)/,
+    test: /^(?!.*\b(?:left|available|remaining)\b)(?:.*\bhas no (?:script|tool|skill|command|function|method|field|column|table|property|parameter) (?!access)\w|there (?:is|are) no \w+ (?:about|for|called|named|with|in|of|on)\b|no \w+(?: \w+)? \d+$)/,
   },
 ];
 

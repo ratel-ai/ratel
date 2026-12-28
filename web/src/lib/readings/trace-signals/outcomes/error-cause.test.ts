@@ -74,6 +74,8 @@ const SHAPES: readonly [message: string, cause: OutcomeCause, pattern: string | 
   // Used up, empty or refused is not a wrong name.
   ["There are no seats left for this show", "other", null],
   ["The response has no body to read", "other", null],
+  // The record is there and lacks something: the wrong tool for it, not a wrong name.
+  ["This document has no downloadable file. Use get_text to read it.", "other", null],
   ["This user has no access to the board", "other", null],
   ["The account has no permission to do this", "not_allowed", "refused"],
   ["make_label failed because there are no printers for this desk", "tool_fault", "failed"],
