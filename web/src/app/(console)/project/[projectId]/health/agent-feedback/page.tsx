@@ -11,7 +11,6 @@ import { LinkSwitch } from "@/components/console/settings/LinkSwitch";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { insightsCrumbs } from "@/lib/console/crumbs";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { agentFeedbackEnabled } from "@/lib/ingest/agent-feedback/gate";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -34,8 +33,7 @@ type At = { projectId: string; searchParams: Promise<Search> };
 
 /**
  * Insights › Agent feedback: what agents report about their own tools (`give_feedback` and the
- * like), read from the stored spans. 404 unless `agentFeedback` is on for the project. The window
- * and the tool live in the URL.
+ * like), read from the stored spans. The window and the tool live in the URL.
  */
 export default function AgentFeedbackPage({
   params,
@@ -73,7 +71,6 @@ export default function AgentFeedbackPage({
 const readFeedbackScope = cache(async (projectId: string, searchParams: Promise<Search>) => {
   if (!(await dbConfigured())) notFound();
   const { project, organization } = await requireProjectScope(projectId);
-  if (!(await agentFeedbackEnabled(project.id))) notFound();
   const search = await searchParams;
   const maxDays = getAgentHealthLimits(organization).agentHealthWindowDays;
   return {

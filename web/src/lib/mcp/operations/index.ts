@@ -133,8 +133,6 @@ export interface AssembleOptions {
   sessionIssueAgent?: boolean;
   /** List `list_fix_requests` and `decide_fix_request` (`fixRequests` of the caller). Off, they do not exist. */
   fixRequests?: boolean;
-  /** List `list_agent_feedback` (`agentFeedback` of the caller). Off, it does not exist. */
-  agentFeedback?: boolean;
 }
 
 /** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -168,7 +166,7 @@ export function assembleOperations(
     ...healthOperations().filter(
       (operation) => options.sessionIssues || operation.id !== SESSION_ISSUES_OPERATION,
     ),
-    ...(options.agentFeedback ? agentFeedbackOperations() : []),
+    ...agentFeedbackOperations(),
     ...(options.issueArchive ? archiveOperations() : []),
     ...(options.projectAgentToolset && options.sessionIssueAgent ? issueFindingOperations() : []),
     ...intentsOperations(),
@@ -220,7 +218,7 @@ export function assembleOperations(
     ...alertReadOperations(),
     ...dashboardReadOperations(),
     // A card of what the reads above answer, for a client that shows views.
-    ...showOperations({ agentFeedback: options.agentFeedback }),
+    ...showOperations(),
     ...rqlOperations(),
     ...askOperations(),
     ...dashboardTemplateOperations(),
@@ -264,7 +262,6 @@ const TOOL_SWITCHES = {
   sessionIssues: "sessionIssues",
   issueArchive: "sessionIssues",
   fixRequests: "fixRequests",
-  agentFeedback: "agentFeedback",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

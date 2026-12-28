@@ -87,10 +87,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "fixRequests",
     note: "Improvements ask a person to act through one request per fix: a fix that is ready or blocked opens a request and one linked card. list_fix_requests reads them, decide_fix_request answers one, and list_fixes and get_fix give each fix's stage.",
   },
-  {
-    key: "agentFeedback",
-    note: "Agent feedback: what agents report about their own tools through feedback tools such as give_feedback, read from stored traces. list_agent_feedback reads it, the console shows it under Insights, and ingest keeps the arguments of those calls in every trace format.",
-  },
 ];
 
 export interface AccountOperationDeps {

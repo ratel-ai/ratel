@@ -96,7 +96,6 @@ export function consoleNav({
   projectGroups = [],
   sentiment = false,
   hallucinations = false,
-  agentFeedback = false,
   sandboxPage = false,
   evalsPage = false,
 }: {
@@ -114,8 +113,6 @@ export function consoleNav({
   sentiment?: boolean;
   /** `hallucinationDetection` on for the shown organization: Hallucinations under Insights. */
   hallucinations?: boolean;
-  /** `agentFeedback` on for the shown organization: Agent feedback under Insights. */
-  agentFeedback?: boolean;
   /** `sandboxes` on for the shown organization: Sandboxes before Catalog and Settings. */
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
@@ -356,7 +353,6 @@ export function consoleNav({
           sandboxPage,
           evalsPage,
           hallucinations,
-          agentFeedback,
         })
       : core),
     ...additions.map((item) => ({
@@ -379,13 +375,11 @@ function stageRailNav(
     sandboxPage,
     evalsPage,
     hallucinations,
-    agentFeedback,
   }: {
     sentiment: boolean;
     sandboxPage: boolean;
     evalsPage: boolean;
     hallucinations: boolean;
-    agentFeedback: boolean;
   },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
@@ -487,7 +481,7 @@ function stageRailNav(
         tasks,
         selfCorrections,
         ...(hallucinations ? [hallucinationsItem(root)] : []),
-        ...(agentFeedback ? [agentFeedbackItem(root)] : []),
+        agentFeedbackItem(root),
         ...(sentiment ? [sentimentItem(root)] : []),
       ]),
       group("dashboards-group", "Dashboards", "dashboards", [
@@ -554,7 +548,7 @@ function hallucinationsItem(root: string): NavItem {
   };
 }
 
-/** Agent feedback (`agentFeedback`): what agents report about their own tools, an Insights page. */
+/** Agent feedback: what agents report about their own tools, an Insights page. */
 function agentFeedbackItem(root: string): NavItem {
   return {
     id: "health-agent-feedback",

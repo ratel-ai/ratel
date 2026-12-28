@@ -87,7 +87,7 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   upload URL, the bytes, then the share with `channel_id` `C0VERIFY01`. Proof: `slack-chart.png` (the uploaded PNG) and
   `slack-calls.jsonl` (each call, the token never written). With `--turns 1500` the last day has
   enough traces for a line.
-- `--agent-feedback`: turns on `FF_AGENT_FEEDBACK` and sends nine invented tool calls to the traces route
+- `--agent-feedback`: sends nine invented tool calls to the traces route
   (`send-agent-feedback.mjs`). Six are agent feedback, one in each form. Step 6 calls `list_agent_feedback` and
   checks that it returns six. Step 7 takes `agent-feedback.png`, `agent-feedback-tool.png` and `agent-feedback-trace.png`.
 - `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.

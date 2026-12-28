@@ -46,11 +46,6 @@ export const CORE_FLAGS = [
   // triage run is tied to the incident, its finding is stored on the incident and posted in the
   // Slack thread of the alert message. Remove once it is on for every organization.
   "alertInvestigation",
-  // Owner: rstagi (RTL-2543). Agent feedback: the calls an agent makes to report a problem with its
-  // own tools (`give_feedback`), as a page under Insights, `list_agent_feedback` and a block of
-  // `show`; ingest keeps the arguments of those calls in every trace format. Remove once it is on
-  // for every organization.
-  "agentFeedback",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

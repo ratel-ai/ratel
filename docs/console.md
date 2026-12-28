@@ -33,7 +33,6 @@ These pages appear only with their [feature](#features-and-flags) on:
 | **Evals**, **Datasets**, **Sandboxes** | Project rail | `FF_EVALS` |
 | **Sentiment** | Under Insights | `FF_SENTIMENT_ANALYSIS` |
 | **Hallucinations** | Under Insights | `FF_HALLUCINATION_DETECTION` |
-| **Agent feedback** | Under Insights | `FF_AGENT_FEEDBACK` |
 
 ## Features and flags
 
@@ -50,7 +49,6 @@ Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools ar
 | Catalog drift (`rankingCatalogDrift`) | `FF_RANKING_CATALOG_DRIFT` | experimental | Nothing |
 | One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
-| Agent feedback (`agentFeedback`) | `FF_AGENT_FEEDBACK` | experimental | An agent that has a feedback tool (`give_feedback`, `agentweb_feedback` or `agent-feedback`) and sends the arguments of its tool calls |
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.

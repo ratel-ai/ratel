@@ -61,7 +61,7 @@ test("the project menu keeps the requested order and selects the page under each
       ["Traces"],
       ["Systems", "All Systems", "Agents", "Workflows", "MCP Servers"],
       ["Intents", "All intents", "Flows", "Map"],
-      ["Insights", "Tasks", "Self-corrections", "Hallucinations", "Sentiment"],
+      ["Insights", "Tasks", "Self-corrections", "Hallucinations", "Agent feedback", "Sentiment"],
       ["Dashboards", "List", "Explore"],
       ["Evals", "Suites", "Sandboxes", "Datasets"],
       ["Monitoring", "Scorers", "Alerts"],
@@ -79,13 +79,7 @@ test("the project menu keeps the requested order and selects the page under each
   for (const item of flattenNav(items)) assert.ok(item.href.startsWith(projectRoot(P1)));
 });
 test("the menu respects independent feature switches", () => {
-  for (const switchName of [
-    "evalsPage",
-    "sandboxPage",
-    "hallucinations",
-    "agentFeedback",
-    "sentiment",
-  ]) {
+  for (const switchName of ["evalsPage", "sandboxPage", "hallucinations", "sentiment"]) {
     const ids = (on: boolean) =>
       flattenNav(consoleNav({ projectId: P1, additions: [], [switchName]: on })).map((i) => i.id);
     const expected =
@@ -93,7 +87,6 @@ test("the menu respects independent feature switches", () => {
         evalsPage: ["suites", "datasets"],
         sandboxPage: ["sandboxes"],
         hallucinations: ["health-hallucinations"],
-        agentFeedback: ["health-agent-feedback"],
         sentiment: ["traces-sentiment"],
       }[switchName] ?? [];
     for (const id of expected) {
@@ -568,6 +561,7 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Map|/project/${P1}/intents/map`,
       `Project|Insights|/project/${P1}/tasks`,
       `Project|Self-corrections|/project/${P1}/self-corrections`,
+      `Project|Agent feedback|/project/${P1}/health/agent-feedback`,
       `Project|Dashboards|/project/${P1}/dashboards`,
       `Project|Explore|/project/${P1}/explore`,
       `Project|Monitoring|/project/${P1}/scorers`,
@@ -786,7 +780,7 @@ test("Improvements holds Need you and Shipped; Insights holds Tasks first, and n
   const insights = byId("insights");
   assert.deepEqual(
     insights?.children?.map((child) => child.label),
-    ["Tasks", "Self-corrections", "Hallucinations", "Sentiment"],
+    ["Tasks", "Self-corrections", "Hallucinations", "Agent feedback", "Sentiment"],
   );
   assert.equal(insights?.href, `/project/${P1}/tasks`);
   assert.equal(byId("tasks"), undefined, "Tasks is no top-level row");
