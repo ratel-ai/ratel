@@ -48,17 +48,27 @@ interface Message {
   tool_call_id?: unknown;
 }
 
+const MEDIA: ReadonlySet<string> = new Set(["image", "file", "audio", "video", "document"]);
+
 const isId = (value: unknown): value is string => typeof value === "string" && value !== "";
 
+/** An image or a file: its text is not captured. */
+const hasMedia = (content: unknown): boolean =>
+  Array.isArray(content) &&
+  content.some(
+    (block) => block !== null && typeof block === "object" && MEDIA.has(String(block.type)),
+  );
+
 /**
- * Whether a result of the trace cannot be read: a call that never got one, or one that names no
- * call. A call with no id is a copy a runtime wrote of another (the tool a gateway call ran).
+ * Whether something the agent read cannot be: a call that never got a result, a result that names no
+ * call, an image or a file. A call with no id is a copy a runtime wrote of another (the tool a gateway call ran).
  */
 function isPartial(modelCalls: readonly ModelCall[]): boolean {
   const asked = new Set<string>();
   const answered = new Set<string>();
   for (const { messages, output } of modelCalls)
     for (const message of [messages, output].flat() as (Message | null)[]) {
+      if (message?.role !== "assistant" && hasMedia(message?.content)) return true;
       if (message?.role === "tool") {
         if (!isId(message.tool_call_id)) return true;
         answered.add(message.tool_call_id);

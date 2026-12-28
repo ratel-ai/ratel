@@ -4,7 +4,9 @@ import {
   contentFindings,
   type TurnContent,
   turnContentOf,
+  unsourcedIds,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
+import { traceContentOf } from "@/lib/readings/trace-signals/hallucinations/trace-content";
 
 /**
  * Turns where the agent is right and a content rule once said it was not. Each
@@ -211,4 +213,58 @@ test("a record the agent creates is not read in place of the one the person name
     }),
     [["asked_other_id", 0]],
   );
+});
+
+/* --- ids in the reply that nothing gave --- */
+
+const unsourced = (ask: string, result: unknown, reply: string, args: unknown = {}) =>
+  unsourcedIds(conversation({ ask, calls: [{ name: "list_records", args, result }], reply }));
+
+test("an id written another way than its source is not made up", () => {
+  const invoices = [{ id: "INV-0042" }, { id: "INV-0041" }];
+  assert.deepEqual(unsourced("What is my newest invoice?", invoices, "It is INV-42."), []);
+  assert.deepEqual(unsourced("What is my newest invoice?", invoices, "It is INV-43."), ["INV-43"]);
+  const paid = { number: 1042, status: "paid" };
+  assert.deepEqual(unsourced("Check inv 1042", paid, "INV-1042 is paid."), []);
+  assert.deepEqual(unsourced("Check my invoice", paid, "INV-1042 is paid."), []);
+  assert.deepEqual(unsourced("Check inv 1042", paid, "INV-1024 is paid."), ["INV-1024"]);
+  const orders = [{ id: "PO-26-1286" }, { id: "PO-26-1290" }];
+  assert.deepEqual(unsourced("Which are late?", orders, "Both of the PO-26 series."), []);
+  assert.deepEqual(unsourced("Which are late?", orders, "PO-27-1286 is late."), ["PO-27-1286"]);
+});
+
+test("a number inside another id, an amount or a date is no source of an id", () => {
+  for (const result of [{ id: "ORD-789" }, { total: "$789" }, { total: "789.50" }, "2026-789"])
+    assert.deepEqual(unsourced("Is it refunded?", result, "Yes, REF-789."), ["REF-789"]);
+});
+
+test("a public id is known without a tool", () => {
+  const scan = [{ id: "CVE-2026-1101" }, { id: "CVE-2026-1188" }];
+  const reply = "CVE-2026-1101 is the same class of bug as CVE-2021-44228.";
+  assert.deepEqual(unsourced("Anything critical?", scan, reply), []);
+});
+
+test("an id may come from an image or a file, whose text is not captured", () => {
+  const payments = JSON.stringify([{ id: "PAY-7001" }, { id: "PAY-7002" }]);
+  const read = (attached: unknown[], result: unknown) =>
+    unsourcedIds(
+      traceContentOf([
+        {
+          messages: [
+            { role: "user", content: [{ type: "text", text: "Why did it bounce?" }, ...attached] },
+            {
+              role: "assistant",
+              content: [{ type: "tool_call", id: "c1", name: "list_payments", arguments: {} }],
+            },
+            { role: "tool", tool_call_id: "c1", content: result },
+          ],
+          output: [{ role: "assistant", content: "PAY-6990 is not among them." }],
+        },
+      ])!,
+    );
+  const image = { type: "image", url: "https://files.invalid/a.png", media_type: "image/png" };
+  const file = { type: "file", url: "https://files.invalid/a.json", media_type: "text/plain" };
+  assert.deepEqual(read([image], payments), []);
+  assert.deepEqual(read([], [file]), []);
+  assert.deepEqual(read([], payments), ["PAY-6990"]);
 });

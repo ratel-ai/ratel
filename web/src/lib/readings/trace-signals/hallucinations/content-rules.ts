@@ -50,7 +50,7 @@ export interface TurnContent {
   returned?: ContentCall[];
   /** What the agent said in the earlier turns the model call carried; absent when there are none. */
   before?: string[];
-  /** A tool result of the trace was not captured, or was cut: what it gave is not known. */
+  /** Something the agent read is not known: a tool result not captured or cut, an image, a file. */
   partial?: true;
 }
 
@@ -541,14 +541,52 @@ export function idFields(content: TurnContent): string[] {
   });
 }
 
+/** An id's number in any writing: "INV-0042" and "INV-42" are one record. */
+const unpadded = (id: string): string => id.replace(/-0+(?=\d)/g, "-");
+
+/** Ids the whole world shares: a model knows CVE-2021-44228 without a tool. */
+const PUBLIC_IDS = new Set("CVE CWE RFC ISO IEC IEEE ANSI ASTM NIST PEP".split(" "));
+
 /**
- * The ids the reply gives that nothing in the trace gave the agent. Empty when a result is
- * missing or cut, or when no tool ran: the id may have been there.
+ * The numbers that stand alone where the agent could read them: "inv 1042", `"number": 1042`.
+ * Not one inside another id: SHP-202 does not give SPH-202.
+ */
+function numbersKnown(content: TurnContent): Set<string> {
+  const results = resultsOf(content);
+  const texts = [
+    content.setup,
+    ...content.asks,
+    ...(content.before ?? []),
+    ...[...content.calls, ...results].map((call) => JSON.stringify(call.args ?? "")),
+    ...results.map((call) => call.result),
+  ];
+  return new Set(
+    texts.flatMap((text) =>
+      [
+        ...(text ?? "").matchAll(/(?<![\p{L}\p{N}.,$€£-])#?0*(\d{2,})(?![\p{L}\p{N}%-]|[.,]\d)/gu),
+      ].map((match) => match[1]!),
+    ),
+  );
+}
+
+/**
+ * The ids the reply gives that nothing in the trace gave the agent. Empty when something it read
+ * is not known (`partial`), or when no tool ran: the id may have been there. An id written another
+ * way than its source is known ("INV-42" for INV-0042, "INV-1042" for "inv 1042"), and so is the
+ * start of one ("the PO-26 series" beside PO-26-1286).
  */
 export function unsourcedIds(content: TurnContent): string[] {
   if (content.partial || resultsOf(content).length === 0) return [];
-  const known = idsKnown(content);
-  return ownIdsIn(content.reply).filter((id) => !known.has(id));
+  const known = [...idsKnown(content)].map(unpadded);
+  const numbers = numbersKnown(content);
+  return ownIdsIn(content.reply).filter((said) => {
+    const id = unpadded(said);
+    return (
+      !PUBLIC_IDS.has(prefixOf(id)) &&
+      !known.some((one) => one === id || one.startsWith(`${id}-`)) &&
+      !numbers.has(id.slice(prefixOf(id).length + 1))
+    );
+  });
 }
 
 /** The id of the same kind a tool returned and the reply leaves out, with that tool; null when there is not exactly one. */
