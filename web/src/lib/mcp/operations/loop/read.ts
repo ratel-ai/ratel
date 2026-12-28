@@ -9,6 +9,7 @@ import { evidenceSpanDays } from "@/lib/readings/trace-signals/signals/project-m
 import { latestSignalRun, listOpenSignals } from "@/lib/readings/trace-signals/signals/queries";
 import { SIGNAL_KINDS, type SignalKind } from "@/lib/readings/trace-signals/view";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
+import { isHallucinationFix } from "@/lib/views/fixes/hallucination-fixes";
 import { issueHref } from "@/lib/views/fixes/href";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { FixesModel } from "@/lib/views/fixes/types";
@@ -168,11 +169,16 @@ export async function loadInsight(
   return insight ?? null;
 }
 
-/** The project's fixes, as the Fixes page reads them; null when the project has no organization. */
+/**
+ * The project's fixes, as the Fixes page reads them; null when the project has no organization.
+ * `mayRead`: whether the caller may read captured text (the tools people ask for are named from
+ * it). For one fix by its id, `fixId` leaves the hallucinations' fixes out unless it is one of
+ * them: reading them opens the conversations behind them.
+ */
 export async function loadProjectFixes(
   projectId: string,
-  /** Whether the caller may read captured text: the tools people ask for are named from it. */
-  options?: { mayRead: boolean },
+  fixId?: string,
+  { mayRead }: { mayRead?: boolean } = {},
 ): Promise<FixesModel | null> {
   const organization = await getOrganizationByProjectId(projectId);
   if (!organization) return null;
@@ -180,6 +186,7 @@ export async function loadProjectFixes(
     projectId,
     organization,
     topics: false,
-    ...(options ? { abilities: options } : {}),
+    hallucinations: fixId === undefined || isHallucinationFix(fixId),
+    ...(mayRead === undefined ? {} : { abilities: { mayRead } }),
   });
 }

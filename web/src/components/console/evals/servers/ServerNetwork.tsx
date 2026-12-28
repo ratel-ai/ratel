@@ -30,7 +30,7 @@ export function ServerNetwork({
   const [permitting, setPermitting] = useState<string | null>(null);
   const { hosts } = server.profile;
   const save = (next: string[], title: string, done?: () => void) =>
-    change("PUT", "profile", { hosts: next }, title, done);
+    change("PUT", "profile", { hosts: next }, title, { done });
 
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -142,9 +142,9 @@ export function ServerNetwork({
         confirmLabel="Permit host"
         pending={pending}
         onConfirm={() =>
-          change("PUT", "hosts", { host: permitting, permit: true }, "Host permitted.", () =>
-            setPermitting(null),
-          )
+          change("PUT", "hosts", { host: permitting, permit: true }, "Host permitted.", {
+            done: () => setPermitting(null),
+          })
         }
       />
     </Section>

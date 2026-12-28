@@ -3,7 +3,7 @@
 The one connection between tasks and issues: which issue failed or slowed down each task. Agent
 health's Issues list, an issue's side panel, the links from Root cause analysis
 and `fixFirst` in MCP all read it, so their numbers never disagree. The decision
-is in [ADR 0036](../../../../../../docs/adr/0036-tasks-and-issues-share-one-connection.md).
+is in [ADR 0037](../../../../../../docs/adr/0037-tasks-and-issues-share-one-connection.md).
 
 It is on where both `sessionIssues` and `sentimentAnalysis` are on. It calls no model, stores
 nothing, and does not change the health score.

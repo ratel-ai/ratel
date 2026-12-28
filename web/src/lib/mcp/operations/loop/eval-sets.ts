@@ -58,7 +58,7 @@ export interface FixEvalSetDeps {
     patch: { expected: Expected; outcome: string; criteria: string },
   ) => Promise<boolean>;
   removeCase: (setId: string, caseId: string) => Promise<boolean>;
-  loadProjectFixes: (projectId: string) => Promise<FixesModel | null>;
+  loadProjectFixes: (projectId: string, fixId?: string) => Promise<FixesModel | null>;
   dismissCraftProposal: (projectId: string, proposalId: string, now: Date) => Promise<boolean>;
   trackServerEvent: typeof trackServerEvent;
   now: () => Date;
@@ -489,7 +489,7 @@ export function loopEvalSetWriteOperations(
       mutates: true,
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
-        const model = await deps.loadProjectFixes(ctx.projectId);
+        const model = await deps.loadProjectFixes(ctx.projectId, params.fixId);
         if (!model) throw notFound("project");
         const fix = findFix(model.open, params.fixId);
         if (!fix) throw notFound("open fix");

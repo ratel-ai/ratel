@@ -2,7 +2,7 @@ import { taskFilterOf } from "@/lib/views/traces/sentiment/page-paths";
 
 /**
  * Task economics: traffic, successful tasks, the success rate and the cost per
- * successful task (ADR 0034). The definitions live here and nowhere else; the
+ * successful task (ADR 0038). The definitions live here and nowhere else; the
  * loader, Agent health, the Overview and MCP all read them.
  *
  * - Traffic: the tasks that ended in the window and have a result

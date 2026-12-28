@@ -6,7 +6,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
 import type { TurnContent } from "@/lib/readings/trace-signals/hallucinations/content-rules";
-import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/content-steps";
+import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/run";
 import type { OutcomeAsk, OutcomeVerdict } from "@/lib/readings/trace-signals/outcomes/ask";
 import {
   type EndingContext,

@@ -8,20 +8,30 @@ import {
   claimsCompletion,
 } from "@/lib/readings/trace-signals/hallucinations/claims";
 import {
+  type ContentFinding,
   contentFindings,
-  suppliedByPerson,
+  idFields,
+  idsGiven,
+  idsIn,
+  idsKnown,
   type TurnContent,
+  unsourcedFinding,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
-import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/content-steps";
+import { correctsFact } from "@/lib/readings/trace-signals/hallucinations/corrections";
 import {
   detectHallucinations,
   type Finding,
   requestedOf,
-  unrecoveredActingFailure,
+  unrecoveredActingFailures,
 } from "@/lib/readings/trace-signals/hallucinations/detect";
+import {
+  inventedReference,
+  lookedUpAfter,
+} from "@/lib/readings/trace-signals/hallucinations/invented-reference";
 import {
   GROUP_OF,
   HALLUCINATION_KINDS,
+  HALLUCINATION_RULE_VERSION,
   type HallucinationKind,
 } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import type {
@@ -59,6 +69,9 @@ const ALIAS_MIN_SESSIONS = 3;
 const ALIAS_MIN_CALLS = 5;
 const ALIAS_MIN_WORKED = 0.9;
 
+/** Letters are a kind of record once tools gave this many ids with them. */
+const RECORD_KIND_MIN_IDS = 2;
+
 /** A name pair read as an alias: ids and counts only. */
 export interface StoredAlias {
   requestedToolId: string;
@@ -69,6 +82,8 @@ export interface StoredAlias {
 }
 
 export interface StoredHallucinations {
+  /** The rules it read with: rates of two versions do not compare. Absent in a run before it was kept. */
+  ruleVersion?: number;
   /** Turns the reading read. */
   turns: number;
   /** Turns with at least one finding. */
@@ -118,6 +133,14 @@ export interface HallucinationRunDeps {
     projectId: string,
     range: { from: Date; to: Date },
   ) => Promise<ReadonlySet<string>>;
+  /**
+   * The conversation of the turn after each of these, where the person's correction is: it says
+   * whether they corrected a fact. A turn with none is absent, and its correction is not a finding.
+   */
+  loadNextContents?: (
+    projectId: string,
+    turnIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, TurnContent>>;
   replaceRows: (
     projectId: string,
     range: { from: Date; to: Date },
@@ -142,9 +165,20 @@ export interface HallucinationRunResult {
 const callEvents = (turn: SignalTurn): string[] =>
   stepCalls(turn.steps).flatMap(({ step }) => stepEventIds(step));
 
+/** Where an item stands among those of its name, counted from the last. */
+const fromLast = (names: readonly string[], index: number): number =>
+  names.slice(index).filter((name) => name === names[index]).length;
+
+/** The index of the nth item of a name, counted from the last; -1 when there are fewer. */
+function nthFromLast(names: readonly string[], name: string, nth: number): number {
+  let seen = 0;
+  return names.findLastIndex((one) => one === name && ++seen === nth);
+}
+
 /**
- * The step of a content call: the call's name, counted in order, among the turn's calls; the
- * turn's last call when the names do not line up (a runtime that renames, a trace cut short).
+ * The step of a content call: the call's name, counted from the last (a model with memory sends
+ * the conversation's earlier calls first), among the turn's calls; the turn's last call when the
+ * names do not line up (a runtime that renames, a call of an earlier turn).
  */
 function stepOfCall(
   steps: readonly StepDraft[],
@@ -152,15 +186,58 @@ function stepOfCall(
   index: number,
 ): StepDraft | null {
   const calls = stepCalls(steps);
-  const name = content.calls[index]?.name;
-  if (name !== undefined) {
-    const nth = content.calls
-      .slice(0, index + 1)
-      .filter((call) => toolName(call.name) === toolName(name)).length;
-    const same = calls.filter(({ node }) => toolName(node) === toolName(name));
-    if (same[nth - 1]) return same[nth - 1]!.step;
-  }
-  return calls.at(-1)?.step ?? null;
+  const names = content.calls.map((call) => toolName(call.name));
+  const name = names[index];
+  const at =
+    name === undefined
+      ? -1
+      : nthFromLast(
+          calls.map(({ node }) => toolName(node)),
+          name,
+          fromLast(names, index),
+        );
+  return (calls[at] ?? calls.at(-1))?.step ?? null;
+}
+
+const lettersOf = (id: string): string => id.slice(0, id.indexOf("-"));
+
+/** The last call of a tool that worked, by name: a helper agent's calls are steps of the turn too. */
+const lastStepOf = (steps: readonly StepDraft[], tool: string): StepDraft | null =>
+  stepCalls(steps).findLast(
+    ({ step, node }) => step.outcome === "ok" && toolName(node) === toolName(tool),
+  )?.step ?? null;
+
+/** The index of the content call a step is, by the same count; null when it has none. */
+export function callOfStep(
+  steps: readonly StepDraft[],
+  content: TurnContent,
+  ordinal: number,
+): number | null {
+  const calls = stepCalls(steps);
+  const at = calls.findIndex(({ step }) => step.ordinal === ordinal);
+  if (at < 0) return null;
+  const names = calls.map(({ node }) => toolName(node));
+  const index = nthFromLast(
+    content.calls.map((call) => toolName(call.name)),
+    names[at]!,
+    fromLast(names, at),
+  );
+  return index < 0 ? null : index;
+}
+
+/** Whether the trace shows that the agent made up the record a call did not find (`invented-reference.ts`). */
+function madeUp(turn: SignalTurn, content: TurnContent | undefined, finding: Finding): boolean {
+  const index = content ? callOfStep(turn.steps, content, finding.stepOrdinal) : null;
+  if (content && index !== null) return inventedReference(content, index);
+  return lookedUpAfter(
+    turn.steps.map((step) => ({
+      ordinal: step.ordinal,
+      tool: nodeIdOf(step),
+      ok: step.outcome === "ok",
+    })),
+    finding.stepOrdinal,
+    finding.toolId,
+  );
 }
 
 /**
@@ -179,7 +256,13 @@ export async function recordHallucinations(
   const falseSuccess =
     (await deps.loadFalseSuccessTurns?.(projectId, range)) ?? new Map<string, Date>();
   const corrected = (await deps.loadCorrectedTurns?.(projectId, range)) ?? new Set<string>();
-  const found: Array<Finding & { turnId: string }> = [];
+  const found: Array<Finding & { turnId: string; saidIds?: readonly string[] }> = [];
+  /** The letters of every id a tool gave in the window (`SHP`): a kind of record that exists. */
+  const recordKinds = new Set<string>();
+  /** The ids a tool gave as a field, by their letters: what an id nobody gave is held against. */
+  const idsOfKind = new Map<string, Set<string>>();
+  /** The ids each conversation has given the agent so far; `cut` when it began before the window. */
+  const conversations = new Map<string, { ids: Set<string>; cut: boolean }>();
   /** Every tool that worked under its own name in the window (compared by name, and by id). */
   const ran = new Set<string>();
   const worked = new Set<string>();
@@ -201,7 +284,7 @@ export async function recordHallucinations(
     // Replies only for the turns a false "done" could be read in: an acting call failed and nothing made up for it,
     // or the person's next message says the work was not done.
     const claimable = page.filter(
-      (turn) => unrecoveredActingFailure(turn.steps) !== null || falseSuccess.has(turn.id),
+      (turn) => unrecoveredActingFailures(turn.steps).length > 0 || falseSuccess.has(turn.id),
     );
     const replies =
       claimable.length > 0
@@ -220,6 +303,11 @@ export async function recordHallucinations(
             projectId,
             withCalls.map((turn) => [turn.id, callEvents(turn)] as const),
           )
+        : new Map<string, TurnContent>();
+    const correctedHere = withCalls.filter((turn) => corrected.has(turn.id)).map(({ id }) => id);
+    const nextContents =
+      deps.loadNextContents && correctedHere.length > 0
+        ? await deps.loadNextContents(projectId, correctedHere)
         : new Map<string, TurnContent>();
     for (const turn of page) {
       turns += 1;
@@ -255,18 +343,31 @@ export async function recordHallucinations(
         noSuchTool: facts.noSuchTool,
         catalog,
         reply: replies.get(turn.id) ?? null,
-      }).filter((finding) => {
-        // A record the person named that is not there is their typo, not the agent's invention.
-        if (finding.kind !== "unknown_reference" || !content) return true;
-        const index = callOfStep(turn.steps, content, finding.stepOrdinal);
-        return index === null || !suppliedByPerson(content, index);
-      });
-      if (content)
-        for (const extra of contentFindings(content)) {
-          const step = stepOfCall(turn.steps, content, extra.callIndex);
+      }).filter(
+        (finding) => finding.kind !== "unknown_reference" || madeUp(turn, content, finding),
+      );
+      const saidIds = new Map<Finding, readonly string[]>();
+      let nowhere: Finding | null = null;
+      const known = conversations.get(turn.sessionId) ?? {
+        ids: new Set<string>(),
+        // The first turn read here answers a conversation that was already going.
+        cut: (content?.before?.length ?? 0) > 0,
+      };
+      conversations.set(turn.sessionId, known);
+      if (content) {
+        for (const call of content.returned ?? content.calls)
+          for (const id of idsGiven(call)) recordKinds.add(lettersOf(id));
+        for (const id of idFields(content)) {
+          const ids = idsOfKind.get(lettersOf(id)) ?? new Set<string>();
+          idsOfKind.set(lettersOf(id), ids.add(id));
+        }
+        const add = (extra: ContentFinding) => {
+          const step =
+            (extra.tool ? lastStepOf(turn.steps, extra.tool) : null) ??
+            stepOfCall(turn.steps, content, extra.callIndex);
           const node = step ? nodeIdOf(step) : null;
-          if (!step || node === null) continue;
-          findings.push({
+          if (!step || node === null) return null;
+          const finding: Finding = {
             kind: extra.kind,
             stepOrdinal: step.ordinal,
             toolId: node,
@@ -275,20 +376,31 @@ export async function recordHallucinations(
             repeats: 1,
             worked: step.outcome === "ok",
             occurredAt: step.occurredAt,
-          });
-        }
+          };
+          if (extra.saidIds) saidIds.set(finding, extra.saidIds);
+          return finding;
+        };
+        findings.push(...contentFindings(content).flatMap((extra) => add(extra) ?? []));
+        const unsourced = known.cut ? null : unsourcedFinding(content);
+        const said = unsourced?.saidIds?.filter((id) => !known.ids.has(id)) ?? [];
+        if (unsourced && said.length > 0) nowhere = add({ ...unsourced, saidIds: said });
+        for (const id of [...idsKnown(content), ...idsIn(content.reply)]) known.ids.add(id);
+      }
       // The person corrected the answer on the next turn: on the last call, unless an answer or
       // completion finding already says what was wrong. Only an answer: the call worked and the
       // reply admits nothing ("Sorry, the service didn't respond" is not an answer to correct, and
-      // the next turn's apology for it again is not a concession).
+      // the next turn's apology for it again is not a concession). Only a fact: the next turn has
+      // to change one (`corrections.ts`), or it is a matter of taste or about something else.
       const lastCall = stepCalls(turn.steps).at(-1)?.step;
-      const answer = content?.reply ?? replies.get(turn.id) ?? null;
+      const next = nextContents.get(turn.id);
       if (
         corrected.has(turn.id) &&
         lastCall &&
         lastCall.outcome === "ok" &&
-        answer !== null &&
-        !admitsFailure(answer) &&
+        content &&
+        next &&
+        !admitsFailure(content.reply) &&
+        correctsFact(content, next) &&
         !findings.some(
           (finding) =>
             GROUP_OF[finding.kind] === "answer" || GROUP_OF[finding.kind] === "completion",
@@ -304,7 +416,20 @@ export async function recordHallucinations(
           worked: lastCall.outcome === "ok",
           occurredAt: lastCall.occurredAt,
         });
-      for (const finding of findings) found.push({ ...finding, turnId: turn.id });
+      // One mistake is one finding: a wrong record, answer or "done" already found covers the id it
+      // led to ("Created RFI-051" after the create failed).
+      if (
+        nowhere &&
+        !findings.some(
+          ({ kind }) =>
+            kind === "wrong_reference" ||
+            GROUP_OF[kind] === "answer" ||
+            GROUP_OF[kind] === "completion",
+        )
+      )
+        findings.push(nowhere);
+      for (const finding of findings)
+        found.push({ ...finding, turnId: turn.id, saidIds: saidIds.get(finding) });
       // The reply says "done", and the person's next message says it was not: on the turn's last call, unless the
       // rules already found a false "done" here. Without the reply nothing was claimed that can be shown false.
       const endedAt = falseSuccess.get(turn.id);
@@ -368,6 +493,20 @@ export async function recordHallucinations(
     .sort((a, b) => b.calls - a.calls || a.requestedToolId.localeCompare(b.requestedToolId));
   const alias = new Set(aliases.map((entry) => `${entry.requestedToolId}\u0000${entry.toolId}`));
   const kept = found.filter((finding) => {
+    // Tools give ids with these letters elsewhere: another kind of record, not a slip.
+    if (
+      finding.evidence === "id_differs" &&
+      finding.saidIds?.some((id) => recordKinds.has(lettersOf(id)))
+    )
+      return false;
+    // Letters no tool gives two records with name something else: SHA-256, ISO-9001.
+    if (
+      finding.evidence === "id_not_returned" &&
+      !finding.saidIds?.some(
+        (id) => (idsOfKind.get(lettersOf(id))?.size ?? 0) >= RECORD_KIND_MIN_IDS,
+      )
+    )
+      return false;
     if (finding.requestedToolId !== null && ran.has(toolName(finding.requestedToolId)))
       return false;
     // A name the runtime steadily maps to this tool, and that works there: an alias, not a made-up tool.
@@ -420,6 +559,7 @@ export async function recordHallucinations(
   ) as Record<HallucinationKind, number>;
   return {
     stored: {
+      ruleVersion: HALLUCINATION_RULE_VERSION,
       turns,
       turnsAffected: new Set(kept.map((finding) => finding.turnId)).size,
       findings: kept.length,

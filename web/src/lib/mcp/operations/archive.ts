@@ -32,7 +32,7 @@ export interface ArchiveOperationDeps {
   setIssueArchived: typeof setIssueArchived;
   setFixArchived: typeof setFixArchived;
   /** The open fixes, to find what an archived fix stands for. */
-  loadProjectFixes: (projectId: string) => Promise<FixesModel | null>;
+  loadProjectFixes: (projectId: string, fixId?: string) => Promise<FixesModel | null>;
   trackServerEvent: typeof trackServerEvent;
   now: () => Date;
 }
@@ -178,7 +178,7 @@ export function archiveOperations(deps: ArchiveOperationDeps = defaultArchiveDep
         await requireArchive(deps, ctx.projectId);
         const open =
           params.archived && params.fixId.startsWith("session:")
-            ? await deps.loadProjectFixes(ctx.projectId)
+            ? await deps.loadProjectFixes(ctx.projectId, params.fixId)
             : null;
         const ref = fixRefOf(params.fixId, open);
         const result = await deps.setFixArchived({

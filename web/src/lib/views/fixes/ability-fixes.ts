@@ -64,6 +64,7 @@ export function solvedAsks({ before, after, total }: AbilityTest): SolvedAsks | 
 }
 
 export const ABILITY_FIX_PREFIX = "ability:";
+export const isAbilityFix = (fixId: string): boolean => fixId.startsWith(ABILITY_FIX_PREFIX);
 /** The hash of an ability's issue id, which says nothing of what was asked. */
 export const abilitySubject = (issueId: string): string => issueId.split(":").at(-1) ?? issueId;
 

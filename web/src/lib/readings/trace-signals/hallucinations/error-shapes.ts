@@ -65,17 +65,22 @@ const STATUS_LINE = /^(?:http(?:\/[\d.]+)?\s*)?(?:\d{3}\s*[:—–-]?\s*)?not fo
 
 /**
  * A state the record is in, not a value the field never takes: "a closed ticket cannot be set to
- * resolved. Reopen the ticket first." The value is allowed once the state changes.
+ * resolved. Reopen the ticket first." The value is allowed once the state changes. "First" and
+ * "already" count only as an instruction and a state: both are also values and plain words.
  */
 const STATE =
-  /\bcannot be (?:set|changed|moved|updated)\b|\bcan'?t be (?:set|changed|moved|updated)\b|\breopen\b|\balready\b|\bfirst\b|\bwhile (?:it is|in)\b/i;
+  /\bcannot be (?:set|changed|moved|updated)\b|\bcan'?t be (?:set|changed|moved|updated)\b|\breopen\b|\b(?:is|are|was|were|has|have|been) already\b|\balready been\b|\b(?:it|them|(?:the|this|that|its)(?: [\w-]+){1,3}) first\s*(?:[.;!)]|$)|\bwhile (?:it is|in)\b/i;
+
+/** Not switched on for this account: what was named may well exist, and someone has to set it up. */
+const NOT_SET_UP =
+  /\bnot (?:yet )?(?:enabled|connected|installed|configured|activated|set up)\b|\bdisabled\b/i;
 
 /** "<field> is not valid: …" lists values only when a list follows: commas, "or", "one of". */
 const NOT_VALID_COLON = /\bnot valid:\s*(.*)$/i;
 const A_LIST = /,|\bor\b|\bone of\b/i;
 
 function listsValues(text: string): boolean {
-  if (LIMIT.test(text) || STATE.test(text)) return false;
+  if (LIMIT.test(text) || STATE.test(text) || NOT_SET_UP.test(text)) return false;
   const notValid = NOT_VALID_COLON.exec(text);
   if (notValid) return A_LIST.test(notValid[1] ?? "");
   return LISTS_VALUES.test(text);
@@ -86,23 +91,32 @@ const CODE = /^[\w.:-]+$/;
 /** A code's parts that say nothing of their own: the lane, an HTTP status, a bare number. */
 const CODE_PREFIX = /^(?:result|error|err|errors|http(?:_\d{3})?|status|\d+)$/i;
 
-/** A code as its words: the last part that says something, underscores and dashes as spaces; null when it is not a code. */
-function codeWords(text: string): string | null {
+/** A code as its words: each part that says something, underscores and dashes as spaces; null when it is not a code. */
+function codeWords(text: string): string[] | null {
   if (!CODE.test(text) || !/[_:]/.test(text)) return null;
-  const parts = text.split(":").filter((part) => part !== "" && !CODE_PREFIX.test(part));
-  const last = parts.at(-1);
-  if (!last) return "";
-  return last.replace(/[_-]+/g, " ").trim().toLowerCase();
+  return text
+    .split(":")
+    .filter((part) => part !== "" && !CODE_PREFIX.test(part))
+    .map((part) => part.replace(/[_-]+/g, " ").trim().toLowerCase());
 }
 
 /** A code that says the record the call named is missing: `<record> not found`, `not a <record>`, `no such <record>`, `unknown <record>`. */
 const CODE_REFERENCE =
   /^(?:[a-z]+ ){0,3}?[a-z]+ not found$|^not an? [a-z]+(?: [a-z]+){0,3}$|^no such [a-z]+(?: [a-z]+){0,2}$|^unknown (?!error|failure|reason|issue|exception)[a-z]+$/;
 
-function codeShapeOf(words: string): ErrorShapeReading | null {
-  if (words === "") return null;
-  if (NAMES_TOOL.test(words) || UNKNOWN_METHOD.test(words))
+/**
+ * What a code can miss that is no record the agent names: a place on the web, a piece of the
+ * runtime, a type a value has, a role the caller has.
+ */
+const NOT_A_RECORD =
+  /\b(?:pages?|routes?|endpoints?|urls?|modules?|packages?|hosts?|hostnames?|domains?|servers?|services?|models?|sessions?|numbers?|integers?|strings?|arrays?|objects?|booleans?|admins?|members?|owners?|collaborators?)(?: not found)?$/;
+
+function codeShapeOf(parts: readonly string[]): ErrorShapeReading | null {
+  // The tool may be named after the code: `unknown_tool:create_comment`.
+  if (parts.some((words) => NAMES_TOOL.test(words) || UNKNOWN_METHOD.test(words)))
     return { shape: "unknown_tool", evidence: "error_names_tool" };
+  const words = parts.at(-1);
+  if (!words || NOT_A_RECORD.test(words)) return null;
   if (LIMIT.test(words) || ACCESS_HEDGE.test(words) || SETUP.test(words)) return null;
   if (!CODE_REFERENCE.test(words)) return null;
   return {

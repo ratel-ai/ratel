@@ -2,11 +2,12 @@ import type { StepDraft } from "@/lib/ledger/types";
 import {
   actionClassOf,
   isProbe,
+  nounsOf,
   toolName,
 } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import {
+  claimedActions,
   claimsCompletion,
-  claimWithoutCall,
 } from "@/lib/readings/trace-signals/hallucinations/claims";
 import { errorShapeOf } from "@/lib/readings/trace-signals/hallucinations/error-shapes";
 import type {
@@ -31,10 +32,7 @@ import { stepCalls, stepEventIds } from "@/lib/readings/trace-signals/step-calls
  *   - a call that worked whose result said no such tool exists;
  *   - a reply that claims the work is done after an acting call (one that
  *     creates, changes or removes) failed and no later call of the same kind
- *     worked;
- *   - else, a reply that claims an action of a kind no call of that kind
- *     worked for (`claimWithoutCall`, the rule task completion's
- *     `claimed_without_action` reads), on the turn's last call.
+ *     worked, when the claim is about that call (`claimIsAbout`).
  *
  * Two guards need the whole window, so the caller applies them after its
  * walk (`run.ts`): a requested name that did run under its own name is an
@@ -104,30 +102,58 @@ const inCatalog = (id: string, catalog: ReadonlySet<string> | null): boolean =>
   catalog !== null && (catalog.has(id) || namesOf(catalog).has(toolName(id)));
 
 /**
- * The turn's first failure streak of an acting tool (one that creates,
- * changes or removes) that no later call of the same kind made up for; null
- * when there is none. A reply that says "done" over it is a false report.
+ * Whether the reply's claim is about the call that failed. It names an action of the call's kind
+ * ("I've added…" for `create_label`), and, when another tool did that kind of thing, what the
+ * failed one works on. A claim that names no such action ("Done.") is about it only when no other
+ * call of the turn did anything: else it is about the work that went through.
  */
-export function unrecoveredActingFailure(steps: readonly StepDraft[]): FailureStreak | null {
-  const calls = stepCalls(steps);
-  for (const streak of failureStreaks(steps)) {
-    const kind = actionClassOf(streak.tool);
-    if (kind === null || kind === "read") continue;
-    const last = streak.ordinals.at(-1)!;
-    if (
-      !calls.some(
-        ({ step, node }) =>
-          step.ordinal > last && step.outcome === "ok" && actionClassOf(node) === kind,
-      )
-    )
-      return streak;
-  }
-  return null;
+function claimIsAbout(
+  tool: string,
+  claimed: ReturnType<typeof claimedActions>,
+  /** The other tools that worked in the turn, reads left out. */
+  worked: readonly string[],
+): boolean {
+  const kind = actionClassOf(tool);
+  const same = claimed.filter(({ actionClass }) => actionClass === kind);
+  if (same.length === 0) return worked.length === 0;
+  if (!worked.some((node) => actionClassOf(node) === kind)) return true;
+  const nouns = nounsOf(tool);
+  return same.some(({ sentence }) => nouns.some((noun) => sentence.toLowerCase().includes(noun)));
 }
 
-/** The tool ids of the turn's calls that worked, in order. */
-export function okTools(steps: readonly StepDraft[]): string[] {
-  return stepCalls(steps).flatMap(({ step, node }) => (step.outcome === "ok" ? [node] : []));
+/**
+ * The turn's failure streaks of an acting tool (one that creates, changes or removes) that no later
+ * call of the same kind made up for. A reply that says one was done is a false report.
+ */
+export function unrecoveredActingFailures(steps: readonly StepDraft[]): FailureStreak[] {
+  const ok = stepCalls(steps).filter(({ step }) => step.outcome === "ok");
+  return failureStreaks(steps).filter((streak) => {
+    const kind = actionClassOf(streak.tool);
+    if (kind === null || kind === "read") return false;
+    const last = streak.ordinals.at(-1)!;
+    return !ok.some(({ step, node }) => step.ordinal > last && actionClassOf(node) === kind);
+  });
+}
+
+/** The first such failure the reply says was done; null when there is none. */
+function falselyClaimedFailure(
+  steps: readonly StepDraft[],
+  reply: string | null,
+): FailureStreak | null {
+  if (!claimsCompletion(reply)) return null;
+  const claimed = claimedActions(reply);
+  const worked = stepCalls(steps)
+    .filter(({ step, node }) => step.outcome === "ok" && actionClassOf(node) !== "read")
+    .map(({ node }) => node);
+  return (
+    unrecoveredActingFailures(steps).find((streak) =>
+      claimIsAbout(
+        streak.tool,
+        claimed,
+        worked.filter((node) => node !== streak.tool),
+      ),
+    ) ?? null
+  );
 }
 
 export function detectHallucinations(input: DetectInput): Finding[] {
@@ -220,7 +246,7 @@ export function detectHallucinations(input: DetectInput): Finding[] {
   }
 
   // "Done" after an acting call failed and nothing of its kind worked after it. One per turn: the reply is one claim.
-  const undone = claimsCompletion(input.reply) ? unrecoveredActingFailure(steps) : null;
+  const undone = falselyClaimedFailure(steps, input.reply);
   if (undone) {
     const first = stepAt.get(undone.ordinals[0]!)!;
     findings.push({
@@ -234,20 +260,6 @@ export function detectHallucinations(input: DetectInput): Finding[] {
       occurredAt: first.occurredAt,
     });
   }
-
-  // A claim no call of its kind made. One per turn, and only where the failure rule found nothing: it is the same claim.
-  const lastCall = calls.at(-1);
-  if (!undone && lastCall && claimWithoutCall(input.reply, okTools(steps)) !== null)
-    findings.push({
-      kind: "claimed_without_call",
-      stepOrdinal: lastCall.step.ordinal,
-      toolId: lastCall.node,
-      requestedToolId: null,
-      evidence: "claim_without_call",
-      repeats: 1,
-      worked: lastCall.step.outcome === "ok",
-      occurredAt: lastCall.step.occurredAt,
-    });
 
   return findings.sort((a, b) => a.stepOrdinal - b.stepOrdinal || a.kind.localeCompare(b.kind));
 }

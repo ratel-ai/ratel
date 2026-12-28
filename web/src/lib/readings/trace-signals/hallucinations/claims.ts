@@ -1,7 +1,4 @@
-import {
-  type ActionClass,
-  actionClassOf,
-} from "@/lib/readings/trace-signals/hallucinations/action-class";
+import type { ActionClass } from "@/lib/readings/trace-signals/hallucinations/action-class";
 
 /**
  * Whether a reply says the work is done, with nothing held back. Pure, and
@@ -22,7 +19,7 @@ import {
  *
  * What a claim says was done is read as an action class (`action-class.ts`)
  * from its verb ({@link claimedActionClasses}); a claim with no known verb
- * ("Done.", "I've saved it") has none and is never compared with the calls.
+ * ("Done.", "I've saved it") has none.
  */
 
 /**
@@ -118,36 +115,22 @@ const CLAIM_VERBS: ReadonlyArray<[ActionClass, RegExp]> = [
  * known verb ("Done.").
  */
 export function claimedActionClasses(reply: string | null | undefined): Set<ActionClass> {
-  const out = new Set<ActionClass>();
-  if (!claimsCompletion(reply)) return out;
-  for (const sentence of sentencesOf(reply as string)) {
-    if (!claimSentence(sentence)) continue;
-    for (const [actionClass, verbs] of CLAIM_VERBS) if (verbs.test(sentence)) out.add(actionClass);
-  }
-  return out;
+  return new Set(claimedActions(reply).map(({ actionClass }) => actionClass));
 }
 
-/**
- * A claim no call made: the reply claims an action of a class, and no call of
- * that class worked in the turn. `okTools` are the tool ids of the turn's
- * calls that worked. The claimed class, else null. Never a guess: a claim
- * with no known verb, or a turn where a call of no known class worked (it may
- * be the action), is not read.
- */
-export function claimWithoutCall(
+/** Each action the reply claims, with the words of its sentence: what it was done to. */
+export function claimedActions(
   reply: string | null | undefined,
-  okTools: readonly string[],
-): ActionClass | null {
-  const claimed = claimedActionClasses(reply);
-  if (claimed.size === 0) return null;
-  const done = new Set<ActionClass>();
-  for (const tool of okTools) {
-    const actionClass = actionClassOf(tool);
-    if (actionClass === null) return null;
-    done.add(actionClass);
-  }
-  for (const actionClass of claimed) if (!done.has(actionClass)) return actionClass;
-  return null;
+): Array<{ actionClass: ActionClass; sentence: string }> {
+  if (!claimsCompletion(reply)) return [];
+  return sentencesOf(reply as string)
+    .filter(claimSentence)
+    .flatMap((sentence) =>
+      CLAIM_VERBS.filter(([, verbs]) => verbs.test(sentence)).map(([actionClass]) => ({
+        actionClass,
+        sentence,
+      })),
+    );
 }
 
 /** The reply owns up to a failure or a limit ("couldn't", "sorry", "I can't book…"): an answer that admits it. */

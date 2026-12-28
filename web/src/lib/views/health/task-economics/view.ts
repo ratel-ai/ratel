@@ -4,7 +4,7 @@ import { rootCausesHref } from "@/lib/views/traces/sentiment/page-paths";
 
 /**
  * Task economics as Agent health draws it under the score: the days for the two daily charts
- * and the intent table (ADR 0034). A day with no task, or with no priced success, is null: the
+ * and the intent table (ADR 0038). A day with no task, or with no priced success, is null: the
  * charts leave a gap there, never a 0.
  */
 

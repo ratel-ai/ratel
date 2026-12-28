@@ -228,7 +228,7 @@ test("a source build makes a ready version from the commit through docker build,
   const commands = t.vms.execs.map((exec) => exec.command).join("\n");
   assert.match(
     commands,
-    /docker build -f 'agents\/support\/Dockerfile' -t ratel-agent:\S+ 'agents\/support'/,
+    /docker build -f 'agents\/support\/Dockerfile' -t ratel-agent:\S+ '\.\/agents\/support'/,
   );
   assert.doesNotMatch(commands, /docker load/);
   assert.ok(t.vms.snapshots.size > 0, "the prepare VM became the snapshot");

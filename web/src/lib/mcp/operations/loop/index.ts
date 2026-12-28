@@ -116,6 +116,7 @@ export interface LoopOperationDeps {
   loadInsight: (projectId: string, insightId: string) => Promise<InsightView | null>;
   loadProjectFixes: (
     projectId: string,
+    fixId?: string,
     options?: { mayRead: boolean },
   ) => Promise<FixesModel | null>;
   /** Whether the caller may read captured text; absent reads as no. */
@@ -172,7 +173,7 @@ export const defaultLoopDeps: LoopOperationDeps = {
   mayRead: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   loadProjectFixesWithIntents: async (projectId) => {
     const organization = await getOrganizationByProjectId(projectId);
-    return organization ? loadFixes({ projectId, organization }) : null;
+    return organization ? loadFixes({ projectId, organization, hallucinations: true }) : null;
   },
   listEvalBadges: (projectId) => listEvalBadges(projectId),
   runSimulation,
@@ -250,9 +251,10 @@ function eventContext(ctx: OperationContext) {
 async function requireFixes(
   deps: LoopOperationDeps,
   ctx: Pick<OperationContext, "auth" | "projectId">,
+  fixId?: string,
 ): Promise<FixesModel> {
   const mayRead = (await deps.mayRead?.(ctx)) ?? false;
-  const model = await deps.loadProjectFixes(ctx.projectId, { mayRead });
+  const model = await deps.loadProjectFixes(ctx.projectId, fixId, { mayRead });
   if (!model) throw notFound("project");
   return model;
 }
@@ -263,7 +265,7 @@ async function requireFix(
   ctx: Pick<OperationContext, "auth" | "projectId">,
   id: string,
 ): Promise<Fix> {
-  const model = await requireFixes(deps, ctx);
+  const model = await requireFixes(deps, ctx, id);
   const fix = findFix([...model.open, ...model.applied], id);
   if (!fix) throw notFound("fix");
   return fix;
@@ -388,6 +390,18 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
           name: crafted.name,
           json: tracker.text(crafted.json, 2_000),
         })),
+      };
+    case "hallucination":
+      return {
+        type: "agent_change",
+        steps: [detail.change, ...detail.steps],
+        places: detail.places.map(({ tool, change, occurrences }) => ({
+          tool,
+          change,
+          occurrences,
+        })),
+        test: detail.test,
+        examples: detail.cases.map((one) => ({ turnId: one.turnId, href: one.href })),
       };
     case "issue":
     case "intent":

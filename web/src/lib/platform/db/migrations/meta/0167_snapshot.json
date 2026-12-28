@@ -1,5 +1,5 @@
 {
-  "id": "8ee8a612-ee0d-4d01-afed-e588a2fe711a",
+  "id": "35a01673-0ed1-478c-9da2-cd9330da5f47",
   "prevId": "fd1f1777-8817-4428-95b4-3081fb8b6f50",
   "version": "7",
   "dialect": "postgresql",
@@ -14319,24 +14319,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cost_usd": {
-          "name": "cost_usd",
-          "type": "numeric(12, 6)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tokens": {
-          "name": "tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "priced": {
-          "name": "priced",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
         "rule_version": {
           "name": "rule_version",
           "type": "integer",
@@ -23330,6 +23312,12 @@
         "dockerfile_path": {
           "name": "dockerfile_path",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "container": {
+          "name": "container",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

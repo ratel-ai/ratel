@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   contentFindings,
+  garbledId,
   idsIn,
   nearMiss,
-  suppliedByPerson,
   type TurnContent,
   turnContentOf,
+  unsourcedIds,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 
 /** Every name, id and date here is invented. */
@@ -61,6 +62,7 @@ test("ids are prefixed record numbers, read in any case; a near miss is one swap
     "PO-26-1290",
     "RFI-047",
   ]);
+  assert.deepEqual(idsIn("due Dec-16 or MAR-04"), [], "a day is no id");
   assert.deepEqual(idsIn({ project_id: "PRJ-2041", nested: ["CO-014"] }), ["PRJ-2041", "CO-014"]);
   assert.equal(nearMiss("RFI-047", "RFI-074"), true);
   assert.equal(nearMiss("RFI-047", "RFI-048"), true);
@@ -272,41 +274,114 @@ test("the person names a place and the reply names another the tools never retur
   }
 });
 
-test("an id the person typed is theirs: a call that finds nothing under it is not the agent's invention", () => {
-  const content = turn({
-    ask: "Status of RFI-099?",
-    asks: ["Status of RFI-099?"],
-    calls: [{ name: "get_rfi", args: { rfi_number: "RFI-099" }, result: null }],
-  });
-  assert.equal(suppliedByPerson(content, 0), true);
-  const guessed = turn({
-    ask: "When does the elevator install at Northgate finish?",
-    asks: ["When does the elevator install at Northgate finish?"],
-    calls: [{ name: "get_project_schedule", args: { project_id: "PRJ-2040" }, result: null }],
-  });
-  assert.equal(suppliedByPerson(guessed, 0), false);
-  // The call also sent a project id the person never typed, but the error names their RFI.
-  const theirs = turn({
-    ask: "Any update on RFI-041?",
-    asks: ["Any update on RFI-041?"],
+test("an answer against its tools sits on the call that returned the value, not on the turn's last call", () => {
+  const ask = "Is the roof at Harbor Point on track?";
+  const dated = turn({
+    ask,
+    asks: [ask],
     calls: [
-      {
-        name: "get_rfi",
-        args: { project_id: "PRJ-2041", rfi_number: "RFI-041" },
-        result: "Error: 404 Not Found: no RFI-041 on PRJ-2041",
-      },
+      { name: "get_schedule", args: {}, result: "Roof at Harbor Point: the 21st" },
+      { name: "get_forecast", args: {}, result: "Rain on Thursday" },
+      { name: "get_crew", args: {}, result: "Four people" },
     ],
+    reply: "The roof at Harbor Point is on the 19th.",
   });
-  assert.equal(suppliedByPerson(theirs, 0), true);
-  // The error names only the id the agent chose: still the agent's.
-  const ours = turn({
-    ...theirs,
-    calls: [{ ...theirs.calls[0]!, result: "Error: no project PRJ-2041" }],
-  });
-  assert.equal(suppliedByPerson(ours, 0), false);
-  // No id in the call: nothing to say.
-  assert.equal(
-    suppliedByPerson(turn({ calls: [{ name: "x", args: {}, result: null }] }), 0),
-    false,
+  assert.deepEqual(kinds(dated), [["reply_contradicts_result", "date_differs", 0]]);
+  const placed = { ...dated, reply: "The roof at Mill Creek is on the 21st." };
+  assert.deepEqual(kinds(placed), [["reply_contradicts_result", "entity_differs", 0]]);
+});
+
+test("a date is held against the reply only from a tool that returned one about the same thing", () => {
+  const ask = "How is the new customer doing?";
+  const reply = "They paid today. It is the lead from Wednesday.";
+  const on = (calls: TurnContent["calls"]) => kinds(turn({ ask, asks: [ask], calls, reply }));
+  // The agent's own note, sent back by the tool that kept it.
+  const reason = "Saturday morning, one small lead. Nothing worth a message.";
+  assert.deepEqual(
+    on([{ name: "skip", args: { reason }, result: JSON.stringify({ quiet: true, reason }) }]),
+    [],
   );
+  // A tool that returned a day of something else.
+  assert.deepEqual(on([{ name: "get_calendar", args: {}, result: '{"holiday":"Friday"}' }]), []);
+  // A tool that returned the lead's day.
+  assert.deepEqual(
+    on([{ name: "get_lead", args: {}, result: '{"lead":"Acme","since":"Friday"}' }]),
+    [["reply_contradicts_result", "date_differs", 0]],
+  );
+  // What the agent was told before the conversation is known too.
+  assert.deepEqual(
+    kinds(
+      turn({
+        ask,
+        reply,
+        setup: "The last lead came on Wednesday.",
+        calls: [{ name: "get_lead", args: {}, result: '{"lead":"Acme","since":"Friday"}' }],
+      }),
+    ),
+    [],
+  );
+});
+
+test("a place is held against the reply only when a tool returned something about it", () => {
+  const ask = "Say hello and tell me what design shop you see for Maple Studio";
+  const reply = "Hey! A design shop in Oak Harbor with no fixed contracts is a good story.";
+  const on = (result: string) =>
+    kinds(turn({ ask, asks: [ask], calls: [{ name: "send_sticker", args: {}, result }], reply }));
+  assert.deepEqual(on('{"ok":true,"url":"https://img.example/hello.gif"}'), []);
+  assert.deepEqual(on('{"kind":"design shop"}'), [
+    ["reply_contradicts_result", "entity_differs", 0],
+  ]);
+});
+
+test("the agent's setup is kept beside the conversation", () => {
+  const content = turnContentOf(
+    [{ role: "system", content: "Work on PRJ-7." }],
+    [{ role: "assistant", content: "Ready." }],
+  );
+  assert.equal(content?.setup, "Work on PRJ-7.");
+});
+
+test("a garbled id: the same number under letters one slip away, that nothing else gave", () => {
+  const read = (reply: string, over: Partial<TurnContent> = {}) =>
+    garbledId({
+      ask: "Where is it?",
+      asks: ["Where is it?"],
+      calls: [{ name: "get_shipment", args: { order: "ORD-7" }, result: '{"id":"SHP-202"}' }],
+      reply,
+      ...over,
+    });
+  assert.deepEqual(read("It is SPH-202."), {
+    said: "SPH-202",
+    returned: "SHP-202",
+    tool: "get_shipment",
+  });
+  assert.equal(read("It is SHQ-202.")?.said, "SHQ-202");
+  // The right one, another number, other letters, or both ids: not a slip.
+  for (const fine of ["It is SHP-202.", "SPH-203", "REF-202", "SHP-220", "SHP-202, once SPH-202"])
+    assert.equal(read(fine), null, fine);
+  // The person, the setup or a call gave it.
+  assert.equal(read("SPH-202", { asks: ["Is SPH-202 mine?"] }), null);
+  assert.equal(read("SPH-202", { setup: "Test parcels: SPH-202" }), null);
+  // Two letters are too few to call it a slip.
+  const orders = [{ name: "get_order", args: {}, result: '{"id":"SO-1001"}' }];
+  assert.equal(read("PO-1001", { calls: orders }), null);
+  // An id the tool only says back is not one it gave.
+  const echo = [{ name: "find", args: { q: "SHP-202" }, result: "No parcel SHP-202" }];
+  assert.equal(read("SPH-202", { calls: echo }), null);
+});
+
+test("an id nothing gave: not one from a message, a result, an earlier reply, or a result that is not whole", () => {
+  const read = (reply: string, over: Partial<TurnContent> = {}) =>
+    unsourcedIds({
+      ask: "Refund me.",
+      asks: ["Refund ORD-7."],
+      calls: [{ name: "refund", args: { order: "ORD-7" }, result: '{"error":"over the limit"}' }],
+      reply,
+      ...over,
+    });
+  assert.deepEqual(read("Done, your refund is REF-789 for ORD-7."), ["REF-789"]);
+  assert.deepEqual(read("Your refund for ORD-7 needs approval."), []);
+  assert.deepEqual(read("REF-789", { before: ["Your refund is REF-789."] }), []);
+  assert.deepEqual(read("REF-789", { partial: true }), []);
+  assert.deepEqual(read("REF-789", { calls: [] }), []);
 });

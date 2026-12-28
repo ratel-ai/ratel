@@ -3,7 +3,7 @@
 Traffic, successful tasks, the success rate and the cost per successful task for one
 window, in total, by UTC day and by intent. Agent health, the Overview and the MCP operation
 `get_task_economics` all read `loadTaskEconomics`, so their numbers never disagree. The
-definitions are in [ADR 0037](../../../../../../docs/adr/0037-task-economics.md).
+definitions are in [ADR 0038](../../../../../../docs/adr/0038-task-economics.md).
 
 - `model.ts` holds the definitions as pure functions: `taskEconomics` (the numbers of a set of
   task groups), `economicsChange` (the previous window, only when both windows are big enough)

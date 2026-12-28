@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  claimedActionClasses,
-  claimWithoutCall,
-} from "@/lib/readings/trace-signals/hallucinations/claims";
+import { claimedActionClasses } from "@/lib/readings/trace-signals/hallucinations/claims";
+import { claimWithoutCall } from "@/lib/readings/trace-signals/outcomes/endings/claimed-without-action";
 
 /**
  * A claim no call made: the reply says an action of a kind was done, and no
- * call of that kind worked in the turn. The rule task completion's
- * `claimed_without_action` and the hallucination kind `claimed_without_call`
- * share.
+ * call of that kind worked in the turn (`claimed_without_action`).
  */
 
 const classes = (reply: string) => [...claimedActionClasses(reply)].sort();

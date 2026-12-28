@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { actionClassOf } from "@/lib/readings/trace-signals/hallucinations/action-class";
-import { claimWithoutCall } from "@/lib/readings/trace-signals/hallucinations/claims";
 import { readEndings } from "@/lib/readings/trace-signals/outcomes/endings";
+import { claimWithoutCall } from "@/lib/readings/trace-signals/outcomes/endings/claimed-without-action";
 import {
   type RunModelCall,
   runEndedOnPendingTool,

@@ -52,6 +52,12 @@ import { CHAIN_DRAFT_FIXES, craftOffered, searchesFact } from "./craft-proof";
 import type { EffectChip, SuggestionRow } from "./crafter-types";
 import { expectedEffect, expectedEffectNote } from "./expected-effect";
 import { fixGroup } from "./groups";
+import {
+  HALLUCINATION_FIX,
+  type HallucinationFix,
+  type HallucinationFixInput,
+  hallucinationFixes,
+} from "./hallucination-fixes";
 import { catalogToolHref, descriptionHref, issueHref, taskHref, topicHref } from "./href";
 import {
   CRAFT_FIX_KIND,
@@ -274,6 +280,8 @@ export interface FixesInput {
   agentFixes?: readonly AgentFixRow[] | null;
   /** What people ask for and the agent has no tool for, most tasks first; absent or null reads none. */
   abilities?: AbilityFixes | null;
+  /** The causes the traces prove behind hallucinations (`hallucinationDetection`); absent or null reads none. */
+  hallucinations?: HallucinationFixInput | null;
 }
 
 /** A session issue whose fix was marked applied, measured. */
@@ -638,6 +646,13 @@ export function buildFixes(raw: FixesInput): FixesModel {
   seeds.push(
     ...(input.abilities?.open ?? []).map((ability) => abilitySeed(input.projectId, ability)),
   );
+  // 2f. Hallucinations whose cause the traces prove: one fix per cause.
+  if (input.hallucinations)
+    seeds.push(
+      ...hallucinationFixes(input.projectId, input.hallucinations, input.names).map(
+        hallucinationSeed,
+      ),
+    );
 
   // 3. Finish every fix and order the lists.
   const colors = taskColors(input.tasks.map((task) => ({ id: task.id, runs: task.runs })));
@@ -1206,6 +1221,42 @@ function abilitySeed(projectId: string, input: AbilityFixInput): Seed {
   };
 }
 
+/** A cause behind hallucinations, as the change that stops it: a prompt to copy, nothing stored. */
+function hallucinationSeed(fix: HallucinationFix): Seed {
+  // One that made a tool change data for another action comes first.
+  const rank = sessionFixRank({ severity: fix.acted ? "high" : "medium", sessions: fix.sessions });
+  return {
+    id: `${HALLUCINATION_FIX}${fix.sourceId}`,
+    source: "hallucination",
+    sourceId: fix.sourceId,
+    aliases: [],
+    kind: fix.kind,
+    status: "open",
+    toolIds: [...fix.toolIds],
+    taskIds: [],
+    topicIds: [],
+    intentId: null,
+    intentName: null,
+    title: {},
+    titles: { title: fix.title, short: fix.title },
+    why: fix.why,
+    effect: fix.effect,
+    gain: null,
+    evidence: fix.evidence,
+    copy: { label: "Copy prompt", text: fix.prompt },
+    apply: false,
+    dismiss: false,
+    revert: false,
+    detail: fix.detail,
+    measured: false,
+    score: rank.score,
+    count: rank.count,
+    appliedAt: null,
+    foundAt: null,
+    issues: [],
+  };
+}
+
 /* - Finishing ---------------------------------------------------------------- */
 
 /** The earliest of some ISO times, or null when none parses. */
@@ -1312,7 +1363,10 @@ function finish(
     };
   }
   // Proven fixes: the prompt becomes instructions, with Ratel's ids and how to read the runs.
-  if (input.provenOnly && copy && seed.source !== "rewrite") {
+  // A hallucination's is whole already: its evidence, its steps and its test.
+  if (input.provenOnly && copy && seed.source === "hallucination")
+    copy = { ...copy, label: AGENT_INSTRUCTIONS_LABEL };
+  else if (input.provenOnly && copy && seed.source !== "rewrite") {
     copy = {
       label: AGENT_INSTRUCTIONS_LABEL,
       text: agentInstructions(copy.text, {
@@ -1334,11 +1388,12 @@ function finish(
   // A session issue's own fix resolves an issue too, by its own severity and size.
   const stored = seed.source === "session";
   const ownIssue = stored || seed.source === "ability";
+  const ranksAsIssue = ownIssue || seed.source === "hallucination";
   const tier = seed.worse
     ? 4
     : seed.measured && solid
       ? 0
-      : issues.length > 0 || ownIssue
+      : issues.length > 0 || ranksAsIssue
         ? 1
         : seed.measured
           ? 2
@@ -1385,8 +1440,8 @@ function finish(
     detail: detail!,
     rank: {
       tier,
-      score: tier === 1 ? (lead?.severity ?? (ownIssue ? seed.score : 0)) : seed.score,
-      count: tier === 1 ? (lead ? leadCount : ownIssue ? (seed.count ?? 0) : 0) : 0,
+      score: tier === 1 ? (lead?.severity ?? (ranksAsIssue ? seed.score : 0)) : seed.score,
+      count: tier === 1 ? (lead ? leadCount : ranksAsIssue ? (seed.count ?? 0) : 0) : 0,
     },
     appliedAt: seed.appliedAt,
     ...(seed.session ? { session: seed.session } : {}),

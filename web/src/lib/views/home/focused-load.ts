@@ -151,7 +151,7 @@ export interface FocusedHealth {
 
 /**
  * Successful tasks: Agent health's four task numbers over its window, from the same loader, so
- * the two never disagree (ADR 0037).
+ * the two never disagree (ADR 0038).
  */
 export interface FocusedTasks {
   href: string;

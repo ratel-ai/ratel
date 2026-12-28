@@ -5,6 +5,14 @@ export const HALLUCINATIONS_DESCRIPTION =
   "What your agent made up: tools that don't exist, inputs that don't, answers its tools contradict, and work it said was done.";
 
 /** Each group's color, the same in the ring and the table: categorical slots, in a fixed order. */
+/** A group's ribbons, from its row to its kinds. */
+export const GROUP_FILL: Record<HallucinationGroup, string> = {
+  tool: "fill-chart-1",
+  input: "fill-chart-3",
+  answer: "fill-chart-4",
+  completion: "fill-chart-5",
+};
+
 export const GROUP_COLOR: Record<HallucinationGroup, string> = {
   tool: "bg-chart-1",
   input: "bg-chart-3",

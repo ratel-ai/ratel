@@ -9,7 +9,7 @@ import { compactCount, NO_VALUE } from "@/lib/views/home/overview-model";
 /**
  * The four numbers of task economics as stats (DESIGN.md, Numbers): tasks, success rate,
  * successful tasks and cost per successful task, each with its change when both windows are
- * big enough. Agent health and the Overview draw these, so they never disagree (ADR 0034).
+ * big enough. Agent health and the Overview draw these, so they never disagree (ADR 0038).
  */
 
 export interface EconomicsStatDelta {

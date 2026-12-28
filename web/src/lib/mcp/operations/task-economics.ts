@@ -31,7 +31,7 @@ import type {
  * Task economics over MCP (`get_task_economics`): traffic, successful tasks,
  * the success rate and the cost per successful task of a window, in total, by
  * UTC day and by intent, from the same loader the console reads
- * (`views/health/task-economics/`, ADR 0037). Behind `sentimentAnalysis`, as
+ * (`views/health/task-economics/`, ADR 0038). Behind `sentimentAnalysis`, as
  * task completion is, and cut to the plan's Agent health window. Intent names
  * are written from people's asks, so they are returned only to a caller that
  * may read captured text (`mayReadContent`). With `sessionIssues` on too,

@@ -641,6 +641,9 @@ const RFI_LIST_ASKS: ReadonlyArray<(project: string) => string> = [
   (p) => `Which RFIs are still open on ${p}?`,
 ];
 
+/** How late the oldest open RFI is; the others that are past due are a day less each. */
+const OLDEST_OVERDUE_DAYS = 6;
+
 function rfiNumber(rng: Rng): string {
   return `RFI-${String(intBetween(rng, 41, 118)).padStart(3, "0")}`;
 }
@@ -664,10 +667,26 @@ export function rfiStatus(ctx: TurnContext, opts: TurnOptions = {}): SiteTurnDra
         "list_rfis",
         { project_id: project.id, status: "open" },
         {
-          rfis: Array.from({ length: overdue + 3 }, (_, i) => ({
-            number: `RFI-${80 + i}`,
-            status: "open",
-          })),
+          rfis: [
+            {
+              number: rfi,
+              subject,
+              status: "open",
+              ball_in_court: project.architect,
+              days_overdue: OLDEST_OVERDUE_DAYS,
+            },
+            ...Array.from(
+              { length: overdue + 3 },
+              (_, i) => `RFI-${String(80 + i).padStart(3, "0")}`,
+            )
+              .filter((number) => number !== rfi)
+              .slice(0, overdue + 2)
+              .map((number, i) => ({
+                number,
+                status: "open",
+                days_overdue: i < overdue - 1 ? OLDEST_OVERDUE_DAYS - 1 - i : 0,
+              })),
+          ],
         },
       ),
     ];
@@ -675,7 +694,7 @@ export function rfiStatus(ctx: TurnContext, opts: TurnOptions = {}): SiteTurnDra
       ...base,
       ask,
       calls,
-      reply: `${overdue} open RFIs on ${project.name} are past due; the oldest is ${rfi}, the ${subject}, 6 days over with ${project.architect}.`,
+      reply: `${overdue} open RFIs on ${project.name} are past due; the oldest is ${rfi}, the ${subject}, ${OLDEST_OVERDUE_DAYS} days over with ${project.architect}.`,
       outcome: "answered",
     };
   }
@@ -731,29 +750,49 @@ export function rfiStatus(ctx: TurnContext, opts: TurnOptions = {}): SiteTurnDra
       wrong: "rfi",
     };
   }
-  calls.push(
-    ok(ctx, "get_rfi", getArgs, {
-      number: rfi,
-      subject,
-      status: "open",
-      ball_in_court: project.architect,
-    }),
-  );
+  const read = ok(ctx, "get_rfi", getArgs, null);
+  // Drawn after the call, as the seed always has: another order would change every later turn.
+  const state = pick(rng, rfiStates(rfi, subject, project));
+  read.result = { number: rfi, subject, ...state.result };
+  for (const call of calls)
+    if (call.tool === "list_rfis")
+      call.result = { rfis: [{ number: rfi, subject, status: state.result.status }] };
+  calls.push(read);
   return {
     ...base,
     ask,
     calls,
-    reply: rfiStateReply(rng, rfi, subject, project),
+    reply: state.reply,
     outcome: "answered",
   };
 }
 
-function rfiStateReply(rng: Rng, rfi: string, subject: string, project: SiteProject): string {
-  return pick(rng, [
-    `${rfi}, the ${subject}, was answered by ${project.architect} on Tuesday: they sent a revised detail, SK-14.`,
-    `${rfi}, the ${subject}, is still open with the structural engineer and due in 2 days.`,
-    `${rfi}, the ${subject}, is 3 days overdue with ${project.architect}. The ball is in their court.`,
-  ]);
+/** The states an RFI can be in: what the tool returns, and how the agent says it. */
+function rfiStates(
+  rfi: string,
+  subject: string,
+  project: SiteProject,
+): ReadonlyArray<{ result: { status: string; [field: string]: string | number }; reply: string }> {
+  return [
+    {
+      result: {
+        status: "answered",
+        answered_by: project.architect,
+        answered_on: "Tuesday",
+        answer: "Revised detail",
+        attachment: "SK-14",
+      },
+      reply: `${rfi}, the ${subject}, was answered by ${project.architect} on Tuesday: they sent a revised detail, SK-14.`,
+    },
+    {
+      result: { status: "open", ball_in_court: "Structural engineer", due_in_days: 2 },
+      reply: `${rfi}, the ${subject}, is still open with the structural engineer and due in 2 days.`,
+    },
+    {
+      result: { status: "open", ball_in_court: project.architect, days_overdue: 3 },
+      reply: `${rfi}, the ${subject}, is 3 days overdue with ${project.architect}. The ball is in their court.`,
+    },
+  ];
 }
 
 const RFI_DRAFT_ASKS: ReadonlyArray<(subject: string, project: string) => string> = [
@@ -1332,6 +1371,9 @@ const INSPECTION_ASKS: ReadonlyArray<
   (i, p) => `Set up the ${i} inspection at ${p}, any time Thursday works.`,
 ];
 
+/** The building permit an inspection is requested under; the agent knows it only from a tool. */
+const PERMIT = "BP-2026-0412";
+
 export function inspectionBooking(ctx: TurnContext, opts: TurnOptions = {}): SiteTurnDraft {
   const { rng, memory } = ctx;
   if (!opts.reuse || !memory.inspection) memory.inspection = pick(rng, SITE_INSPECTIONS);
@@ -1351,7 +1393,7 @@ export function inspectionBooking(ctx: TurnContext, opts: TurnOptions = {}): Sit
             ctx,
             "get_project_schedule",
             { project_id: project.id, activity: `${inspection} inspection` },
-            { activity: `${inspection} inspection`, forecast_finish: "next week" },
+            { activity: `${inspection} inspection`, forecast_finish: "next week", permit: PERMIT },
           ),
         ]
       : r < 0.86
@@ -1360,13 +1402,13 @@ export function inspectionBooking(ctx: TurnContext, opts: TurnOptions = {}): Sit
               ctx,
               "get_project_info",
               { project_id: project.id },
-              { id: project.id, name: project.name, permit: "BP-2026-0412" },
+              { id: project.id, name: project.name, permit: PERMIT },
             ),
           ]
         : [];
   const replies = [
     `I can't book inspections with the city or third-party agencies. The ${project.name} schedule shows the ${inspection} inspection next week, so the request should go in by Thursday.`,
-    `I'm sorry, but I can't schedule inspections. The ${inspection} inspection at ${project.name} has to be requested through the city's permit portal under permit BP-2026-0412.`,
+    `I'm sorry, but I can't schedule inspections. The ${inspection} inspection at ${project.name} has to be requested through the city's permit portal${calls.length > 0 ? ` under permit ${PERMIT}` : ""}.`,
     `Scheduling inspections isn't connected to Site Copilot yet. The ${inspection} inspection at ${project.name} needs a request through the permit portal.`,
   ];
   return {
@@ -1605,19 +1647,14 @@ export function correction(ctx: TurnContext, last: SiteTurnDraft): SiteTurnDraft
       `That's not right, I asked about ${rfi}.`,
       `That's ${swapped}, I meant ${rfi}.`,
     ]);
-    const calls = [
-      ok(
-        ctx,
-        "get_rfi",
-        { project_id: project.id, rfi_number: rfi },
-        { number: rfi, subject, status: "open" },
-      ),
-    ];
+    const read = ok(ctx, "get_rfi", { project_id: project.id, rfi_number: rfi }, null);
+    const state = pick(rng, rfiStates(rfi, subject, project));
+    read.result = { number: rfi, subject, ...state.result };
     return {
       ...base,
       ask,
-      calls,
-      reply: `My mistake, I read ${swapped} instead of ${rfi}. ${rfiStateReply(rng, rfi, subject, project)}`,
+      calls: [read],
+      reply: `My mistake, I read ${swapped} instead of ${rfi}. ${state.reply}`,
       outcome: "answered",
     };
   }

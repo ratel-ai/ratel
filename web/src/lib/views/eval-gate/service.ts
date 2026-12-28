@@ -83,6 +83,7 @@ import type {
 } from "@/lib/views/eval-gate/types";
 import { evalHref, simulatedLabel } from "@/lib/views/eval-gate/view";
 import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
+import { isAbilityFix } from "@/lib/views/fixes/ability-fixes";
 import { loadAbilityEvalRuns } from "@/lib/views/fixes/ability-runs";
 import type { FixKind } from "@/lib/views/fixes/kinds";
 import { loadFixes } from "@/lib/views/fixes/load";
@@ -171,8 +172,9 @@ export async function loadFixContext(projectId: string, fixId: string): Promise<
   const model = await loadFixes({
     projectId,
     organization,
+    hallucinations: true,
     // Read only for a fix of that source. The caller found the id in a list it may read.
-    ...(fixId.startsWith("ability:") ? { abilities: { mayRead: true } } : {}),
+    ...(isAbilityFix(fixId) ? { abilities: { mayRead: true } } : {}),
   });
   const fix = findFix([...model.open, ...model.applied], fixId);
   return fix ? { projectId, fix } : null;

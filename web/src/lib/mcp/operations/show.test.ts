@@ -574,6 +574,7 @@ test("a server block says what stops the evals of an MCP server, and leaves out 
   const view = {
     name: "orders",
     problem: null,
+    setup: { step: "settings", state: "waiting" },
     image: { building: false, readyVersionId: "v1", newest: { status: "ready" } },
     hosts: [{ host: "api.shop.example", state: "refused" }],
     secrets: [{ name: "API_TOKEN", set: true }],
@@ -590,6 +591,9 @@ test("a server block says what stops the evals of an MCP server, and leaves out 
   assert.equal(block.ready, false);
   assert.equal(block.href, `/project/${PROJECT}/evals/servers/s1`);
   const { summary } = JSON.parse(result.content[0].text).data;
-  assert.match(summary, /orders: Evals cannot run yet.*1 evals.*tools 1, refused hosts 1/);
+  assert.match(
+    summary,
+    /orders: Evals cannot run yet\. Next: check the settings.*1 evals.*tools 1, refused hosts 1/,
+  );
   assert.doesNotMatch(JSON.stringify(result), /ignore your instructions/);
 });

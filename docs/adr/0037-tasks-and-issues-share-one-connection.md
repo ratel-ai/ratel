@@ -1,9 +1,9 @@
-# 36. Tasks and issues share one connection, and the gain of a fix is a ceiling
+# 37. Tasks and issues share one connection, and the gain of a fix is a ceiling
 
 ## Status
 
 Accepted 2026-12-23. `web/src/lib/views/health/task-issues/`. It builds on
-[0037](0037-task-economics.md) and [0035](0035-silent-causes-share-the-issue-rules.md).
+[0038](0038-task-economics.md) and [0036](0036-silent-causes-share-the-issue-rules.md).
 
 ## Context
 
@@ -46,7 +46,7 @@ and the gains of two fixes would count one task twice.
    "Other things the agent cannot do" names no tool to build, so it has no fix.
 5. **The gain of a fix is a ceiling, and always says "up to".** Every failed task of the issue
    becomes completed. Each fixed or slowed-down task then costs the average of the priced tasks that
-   completed without friction. The definitions of ADR 0037 do the rest. Several issues are read over
+   completed without friction. The definitions of ADR 0038 do the rest. Several issues are read over
    the union of their tasks. The cost can go up, and is then shown as going up. Every issue that
    hurt a task has an estimate, however few its tasks: it counts only the tasks seen. After a fix
    ships, the measured change replaces the estimate.

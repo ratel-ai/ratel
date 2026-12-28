@@ -44,6 +44,13 @@ paths = ['''^web/src/lib/ingest/pii/redact\.test\.ts$''']
 regexes = ['''^abc123def456ghi789$''']
 
 [[allowlists]]
+description = "PII redaction rules test: a made-up token, to show that the same text is kept as a paging token and masked as a credential"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^web/src/lib/ingest/pii/rules\.test\.ts$''']
+regexes = ['''^b26v89c19zqg8o3f$''']
+
+[[allowlists]]
 description = "PII redaction rules: the Bedrock key regex holds the public prefix every Bedrock key starts with, not a key"
 targetRules = ["aws-amazon-bedrock-api-key-short-lived"]
 condition = "AND"

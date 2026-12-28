@@ -26,6 +26,7 @@ function finding(over: Partial<PageFinding> = {}): PageFinding {
     kind: "tool_rerouted",
     toolId: "entity_lookup",
     requestedToolId: "get_task",
+    evidence: "requested_differs",
     repeats: 1,
     worked: true,
     occurredAt: new Date(Date.parse("2026-09-01T10:00:00Z") + n * 60_000),
@@ -403,7 +404,7 @@ test("the content kinds are not checked where the project sends no tool argument
   );
   assert.deepEqual(
     model.uncheckedKinds.map((entry) => entry.kind),
-    ["wrong_reference", "reply_contradicts_result"],
+    ["wrong_reference", "reply_contradicts_result", "unknown_reference"],
   );
   assert.match(model.uncheckedKinds[0]!.reason, /no tool arguments or results/);
   // The answer group is still checked: a corrected answer is read from the replies.

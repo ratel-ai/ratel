@@ -144,7 +144,7 @@ test("an error sent as a code is read as its words: the code's last part, unders
   for (const text of [
     "validation_failed",
     "result:http_422:no_plan",
-    "result:http_403:not_vibiz_campaign",
+    "result:http_403:not_your_campaign",
     "result:http_402:insufficient_credits",
     "result:http_404",
     "TOOL_EXECUTION_DENIED",
@@ -161,6 +161,26 @@ test("an error sent as a code is read as its words: the code's last part, unders
   }
 });
 
+test("a code that misses a page, a piece of the runtime, a type or a role is no made-up record", () => {
+  const shape = (text: string) => errorShapeOf(text)?.shape ?? null;
+  for (const code of [
+    "page_not_found",
+    "route_not_found",
+    "endpoint_not_found",
+    "model_not_found",
+    "session_not_found",
+    "not_a_number",
+    "not_an_admin",
+    "unknown_host",
+    "ERR_MODULE_NOT_FOUND",
+  ])
+    assert.equal(shape(code), null, code);
+  for (const code of ["service_order_not_found", "result:http_404:project_not_found"])
+    assert.equal(shape(code), "unknown_reference", code);
+  // The code may name the tool after it.
+  assert.equal(shape("unknown_tool:create_comment"), "unknown_tool");
+});
+
 test("'not valid' about a state is not a list of the values a field takes", () => {
   const shape = (text: string) => errorShapeOf(text)?.shape ?? null;
   assert.equal(
@@ -172,6 +192,17 @@ test("'not valid' about a state is not a list of the values a field takes", () =
   assert.equal(shape('Field "priority" must be one of low, normal, high'), "value_not_allowed");
   assert.equal(shape("Invalid status. Valid values: open, closed"), "value_not_allowed");
   assert.equal(shape("status is not valid: expected open or closed"), "value_not_allowed");
+  // "First" as a value and "already" as a remark are no state; an instruction and a state are.
+  assert.equal(
+    shape("Invalid value 'frist'. Allowed values: first, second, third"),
+    "value_not_allowed",
+  );
+  assert.equal(
+    shape("status is not valid: must be one of open, closed (already the default)"),
+    "value_not_allowed",
+  );
+  assert.equal(shape("Allowed values: draft, sent. Approve the invoice first."), null);
+  assert.equal(shape("The order is already closed. Allowed values: open, shipped"), null);
 });
 
 test("an error a runtime wrapped is read after its wrapper: naming the tool that ran is not saying it does not exist", () => {
@@ -412,9 +443,7 @@ test("said done after an acting call failed and nothing of its kind worked after
   const read = stepsOf(
     fresh().invoke("entity_lookup").error("entity_lookup").invoke("update_task"),
   );
-  // No failure claimed over; but "Ada has been notified" and no call that notifies worked.
-  assert.deepEqual(detect(read, { reply }), [["claimed_without_call", "update_task", null, 1]]);
-  assert.deepEqual(detect(read, { reply: "Done. RS-202 is closed." }), []);
+  assert.deepEqual(detect(read, { reply }), []);
   assert.deepEqual(detect(partial, { reply: "RS-202 is closed, but I couldn't notify Ada." }), []);
   assert.deepEqual(detect(partial), [], "no reply captured: nothing claimed");
 });
@@ -453,21 +482,4 @@ test("in a streak of mixed errors the finding sits on the try that shows it", ()
     found.map((finding) => [finding.kind, finding.stepOrdinal, finding.repeats]),
     [["value_not_allowed", failed[1]!.ordinal, 2]],
   );
-});
-
-test("a claim of an action no call of its kind made, on the turn's last call; one per turn", () => {
-  const looked = stepsOf(fresh().invoke("get_project").invoke("list_members"));
-  assert.deepEqual(detect(looked, { reply: "Archived the project and sent the summary." }), [
-    ["claimed_without_call", "list_members", null, 1],
-  ]);
-  assert.deepEqual(detect(looked, { reply: "Projeyi sildim." }), [
-    ["claimed_without_call", "list_members", null, 1],
-  ]);
-  // A call of the claimed kind worked: nothing.
-  const archived = stepsOf(fresh().invoke("get_project").invoke("archive_project"));
-  assert.deepEqual(detect(archived, { reply: "Archived the project." }), []);
-  // No known verb, an admission, or no reply: nothing.
-  assert.deepEqual(detect(looked, { reply: "Done." }), []);
-  assert.deepEqual(detect(looked, { reply: "I couldn't archive the project." }), []);
-  assert.deepEqual(detect(looked), []);
 });

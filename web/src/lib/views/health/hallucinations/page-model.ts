@@ -35,6 +35,8 @@ export interface PageFinding {
   kind: string;
   toolId: string;
   requestedToolId: string | null;
+  /** What the finding rests on (`HALLUCINATION_EVIDENCE`). */
+  evidence: string;
   repeats: number;
   worked: boolean;
   occurredAt: Date;
@@ -142,11 +144,25 @@ export function uncheckedKinds(
       "This project sends no tool arguments or results, so the record a call used and the answer cannot be compared with what was asked and returned.";
     for (const kind of ["wrong_reference", "reply_contradicts_result"] as const)
       if (!found(kind)) out.push({ kind, reason });
+    if (!found("unknown_reference"))
+      out.push({
+        kind: "unknown_reference",
+        reason:
+          "This project sends no tool arguments or results, so a record that was not found cannot be told from one the person mistyped.",
+      });
   }
   return out;
 }
 
+/** How many of the newest turns with a call carry the agent's reply in words (`page-queries.ts`, `loadReplyShare`). */
+export interface ReplyShare {
+  turns: number;
+  withReply: number;
+}
+
 export interface HallucinationsPageInput {
+  /** Read only when nothing was found; null when it was not. */
+  replyShare?: ReplyShare | null;
   projectId: string;
   windowDays: WindowDays;
   findings: readonly PageFinding[];
@@ -184,6 +200,8 @@ export interface HallucinationsPageModel {
   aliases: StoredAlias[];
   /** How tools were checked when the rules had nothing to read: by name. Null: the rules checked them, or nothing could. */
   toolNames: ToolNameCheck | null;
+  /** How many turns carried a reply to check, when nothing was found. */
+  replyShare: ReplyShare | null;
 }
 
 const share = (part: number, whole: number): number => (whole === 0 ? 0 : part / whole);
@@ -304,6 +322,7 @@ export function buildHallucinationsPage(
     capped: input.capped,
     aliases: [...(input.aliases ?? [])],
     toolNames: (input.toolNames?.callsOnWorking ?? 0) > 0 ? (input.toolNames ?? null) : null,
+    replyShare: input.replyShare ?? null,
   };
 }
 
@@ -335,5 +354,6 @@ export function unavailableHallucinationsPage(
     capped: false,
     aliases: [],
     toolNames: null,
+    replyShare: null,
   };
 }

@@ -11,12 +11,13 @@ import { GroupDonut } from "@/components/console/hallucinations/GroupDonut";
 import { KindPanel } from "@/components/console/hallucinations/KindPanel";
 import { KindTable } from "@/components/console/hallucinations/KindTable";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
-import { percent, plural } from "@/components/console/sentiment/copy";
+import { plural } from "@/components/console/sentiment/copy";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { KIND_LABEL } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import { agentHealthHref, windowPhrase } from "@/lib/readings/trace-signals/view";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
+import { fixesRoot } from "@/lib/views/fixes/href";
 import { cleanResult } from "@/lib/views/health/hallucinations/clean";
 import {
   type HallucinationsLinks,
@@ -33,7 +34,7 @@ import type { ToolNameCheck } from "@/lib/views/health/hallucinations/tool-names
  * occurrences, the turns), the groups as a ring with their share of every
  * occurrence (a slice narrows the table and opens the group's kinds, a kind
  * narrows it further), and the kinds under each group, each opening in the
- * Panel with its tools and the calls in Traces.
+ * Panel with its tools and the calls in Traces. What to change is on Need you.
  */
 export function HallucinationsView({
   model,
@@ -119,6 +120,14 @@ function Body({
           <Section
             title={<NounTitle icon={TriangleAlert}>Hallucinations by group</NounTitle>}
             description="Each group, then its kinds. Several failed tries in a row count once. Click a group to open it, a kind to see its tools and where it happened."
+            actions={
+              <Link
+                href={fixesRoot(model.projectId)}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                See the fixes
+              </Link>
+            }
           >
             {/* A new filter is a new table, so a group listed alone starts open. */}
             <div className={DIM_FOR_REGION}>
@@ -141,6 +150,8 @@ function Body({
 function NothingFound({ model, span }: { model: HallucinationsPageModel; span: string }) {
   const result = cleanResult({
     groups: model.groups,
+    uncheckedKinds: model.uncheckedKinds,
+    replyShare: model.replyShare,
     toolNames: model.toolNames,
     turns: model.totals.turns,
     span,
@@ -181,10 +192,12 @@ function byNameHeadline(model: HallucinationsPageModel, check: ToolNameCheck): S
   ];
 }
 
-/** Three numbers: the share of turns with a hallucination, how many there were, and the turns they sit in. */
+/**
+ * Two numbers: the share of turns with a hallucination, and how many there were. Each group's
+ * share is the ring's, below.
+ */
 function headline(model: HallucinationsPageModel): StatProps[] {
   const { totals } = model;
-  const top = [...model.groups].sort((a, b) => b.occurrences - a.occurrences)[0];
   return [
     {
       label: "Hallucination rate",
@@ -195,14 +208,6 @@ function headline(model: HallucinationsPageModel): StatProps[] {
       label: "Occurrences",
       value: formatCount(totals.occurrences),
       hint: "Several failed tries in a row count once",
-    },
-    {
-      label: "Most common group",
-      value: top && top.occurrences > 0 ? percent(top.share) : "None",
-      hint:
-        top && top.occurrences > 0
-          ? hallucinationsLinks(model).groups.find((group) => group.group === top.group)?.label
-          : "No hallucinations",
     },
   ];
 }

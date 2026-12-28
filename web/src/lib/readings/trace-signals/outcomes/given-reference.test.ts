@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { turnContentOf } from "@/lib/readings/trace-signals/hallucinations/content-rules";
-import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/content-steps";
+import { callOfStep } from "@/lib/readings/trace-signals/hallucinations/run";
 import { referenceWasGiven } from "@/lib/readings/trace-signals/outcomes/given-reference";
 import { fresh, signalTurns } from "@/lib/readings/trace-signals/signals/test-fixtures";
 

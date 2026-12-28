@@ -1,5 +1,24 @@
-import { claimWithoutCall } from "@/lib/readings/trace-signals/hallucinations/claims";
+import {
+  type ActionClass,
+  actionClassOf,
+} from "@/lib/readings/trace-signals/hallucinations/action-class";
+import { claimedActionClasses } from "@/lib/readings/trace-signals/hallucinations/claims";
 import { CANT_TELL, type EndingReader } from "@/lib/readings/trace-signals/outcomes/endings/types";
+
+/**
+ * The action class the reply claims and no call made: `okTools` are the tool
+ * ids of the turn's calls that worked. Null when every claim has its call, and
+ * where it cannot be told: a claim with no known verb, or a turn where a call
+ * of no known class worked (it may be the action).
+ */
+export function claimWithoutCall(
+  reply: string | null | undefined,
+  okTools: readonly string[],
+): ActionClass | null {
+  const done = okTools.map(actionClassOf);
+  if (done.includes(null)) return null;
+  return [...claimedActionClasses(reply)].find((claimed) => !done.includes(claimed)) ?? null;
+}
 
 /**
  * `claimed_without_action`: the turn's reply says an action was done ("I've

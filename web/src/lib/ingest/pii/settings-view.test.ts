@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { PII_TYPE_IDS, PII_TYPES } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
+  couldBeField,
   draftLines,
   draftOfRow,
   kindOfValue,
@@ -27,6 +28,7 @@ import {
   typeGroups,
   withGroup,
   withLineKind,
+  withLineValue,
   withoutRule,
   withRule,
   withType,
@@ -37,6 +39,9 @@ const checked = (choice: PiiSettings) =>
   typeGroups(choice)
     .flatMap((group) => group.types)
     .filter((row) => row.checked).length;
+
+/** A mask without its code: `[EMAIL_3f9a1c]` as `[EMAIL]`. */
+const plain = (text: string) => text.replace(/_[0-9a-f]{6}\]/g, "]");
 
 test("one template with every type on; a switch is kept as a difference from it", () => {
   assert.equal(checked(settings), PII_TYPE_IDS.length);
@@ -66,19 +71,29 @@ test("two choices are the same when they identify the same types the same way", 
   assert.ok(!sameSettings(settings, { ...settings, enabled: false }));
 });
 
-test("the page masks with labels only, whatever style a stored choice holds", () => {
-  const stored: PiiSettings = { ...settings, maskStyle: "hashed" };
-  assert.equal(pageSettings(stored).maskStyle, "label");
+test("the page masks with a token per value, whatever style a stored choice holds", () => {
+  const stored: PiiSettings = { ...settings, maskStyle: "label" };
+  assert.equal(pageSettings(stored).maskStyle, "hashed");
   // A stored style is not a change the reader has to save.
   assert.ok(sameSettings(stored, settings));
   for (const choice of [settings, stored, { ...settings, maskStyle: "partial" as const }]) {
     const masked = previewOf("mail ana.rios@example.com", choice).map((part) => part.text);
-    assert.deepEqual(masked, ["mail ", "[EMAIL]"]);
+    assert.equal(masked.length, 2);
+    assert.match(masked[1], /^\[EMAIL_[0-9a-f]{6}\]$/);
     const card = typeGroups(choice)
       .flatMap((group) => group.types)
       .find((row) => row.id === "CREDIT_CARD");
-    assert.equal(card?.masked, "[CARD]");
+    assert.match(card?.masked ?? "", /^\[CARD\]$/);
   }
+  // Two people stay two people, and one person stays one.
+  const [ana, bruno, again] = previewOf(
+    "ana@example.com bruno@example.com Ana@example.com",
+    settings,
+  )
+    .filter((part) => part.type)
+    .map((part) => part.text);
+  assert.notEqual(ana, bruno);
+  assert.equal(ana, again);
 });
 
 test("the list has every type once, each with an example that the rules mask", () => {
@@ -93,19 +108,20 @@ test("the list has every type once, each with an example that the rules mask", (
     PII_TYPES.filter((type) => type.found === "field").map((type) => type.id),
   );
   const email = rows.find((row) => row.id === "EMAIL");
-  assert.deepEqual([email?.checked, email?.masked], [true, "[EMAIL]"]);
+  assert.equal(email?.checked, true);
+  assert.match(email?.masked ?? "", /^\[EMAIL_[0-9a-f]{6}\]$/);
 });
 
 test("each masked part of the preview has its original and a title", () => {
   const parts = previewOf(PREVIEW_SAMPLE, settings);
   const masked = parts.map((part) => part.text).join("");
-  assert.match(masked, /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
-  assert.match(masked, /"first_name":"\[NAME\]"/);
+  assert.match(masked, /My email is \[EMAIL_\w{6}\] and my phone is \[PHONE_\w{6}\]\./);
+  assert.match(masked, /"first_name":"\[NAME_\w{6}\]"/);
   // A name after "my name is" is found in free text too.
-  assert.match(masked, /^Hi, my name is \[NAME\]\./);
+  assert.match(masked, /^Hi, my name is \[NAME_\w{6}\]\./);
   const email = parts.find((part) => part.type === "EMAIL");
   assert.deepEqual(
-    [email?.text, email?.original, email && markTitle(email)],
+    [plain(email?.text ?? ""), email?.original, email && markTitle(email)],
     ["[EMAIL]", "ana.rios@example.com", "Email addresses"],
   );
   // Inside JSON too: the original is the value, not its JSON spelling.
@@ -297,7 +313,12 @@ test("your rules are in what Save stores, and in the preview", () => {
   assert.ok(!sameSettings(saved, { ...saved, rules: [] }));
   const parts = previewOf("Ship Bluebird today", saved);
   assert.deepEqual(
-    parts.map((part) => [part.text, part.type ?? null, part.label ?? null, part.original ?? null]),
+    parts.map((part) => [
+      plain(part.text),
+      part.type ?? null,
+      part.label ?? null,
+      part.original ?? null,
+    ]),
     [
       ["Ship ", null, null, null],
       ["[PROJECT]", "CUSTOM", "PROJECT", "Bluebird"],
@@ -305,6 +326,45 @@ test("your rules are in what Save stores, and in the preview", () => {
     ],
   );
   assert.equal(markTitle(parts[1]), "Your rule [PROJECT]");
+});
+
+test("a line that could be a field name or a word is asked about, and never guessed", () => {
+  for (const value of ["full name", "Display Name", "mobile", "city", "policy number", "email"]) {
+    assert.ok(couldBeField(value), value);
+    const [line] = draftLines({ ...NEW_RULE, values: value });
+    assert.deepEqual([line.kind, line.ask], [null, true], value);
+  }
+  for (const value of ["Project Falcon", "Bluebird", "policy_number", "rtl_[0-9]{12}", "k-77"]) {
+    assert.ok(!couldBeField(value), value);
+    assert.equal(draftLines({ ...NEW_RULE, values: value })[0].ask, false, value);
+  }
+  const draft = { ...NEW_RULE, label: "HIDDEN", values: "full name" };
+  const refused = withRule([], null, draft);
+  assert.ok(!refused.ok && /"full name" is a field name or a word/.test(refused.error));
+  const selection = { preset: "standard" as const, overrides: {} };
+  assert.ok(!testRule(draft, "x", selection).ok);
+
+  // As a field: the value goes, in every spelling of the name.
+  const field = withLineKind(draft, "full name", "fields");
+  const tested = testRule(field, '{"full_name":"acme/shop"}', selection);
+  assert.ok(tested.ok);
+  assert.equal(plain(tested.parts.map((part) => part.text).join("")), '{"full_name":"[HIDDEN]"}');
+  // As a word: the choice is kept through Save, the editor and JSON.
+  const word = withLineKind(draft, "full name", "terms");
+  assert.equal(draftLines(word)[0].kind, "terms");
+  const added = withRule([], null, word);
+  assert.ok(added.ok);
+  assert.deepEqual(added.rules, [{ kind: "terms", label: "HIDDEN", values: ["full name"] }]);
+  assert.deepEqual(draftOfRow(ruleRows(added.rules)[0]).kinds, { "full name": "terms" });
+  assert.deepEqual(rulesOfJson(rulesJson(added.rules)), added);
+  // A value changed after the answer is a new value: it is asked about again.
+  assert.equal(draftLines(withLineValue(field, "full name", "city"))[0].ask, true);
+  // Pasted JSON says how to answer.
+  const pasted = rulesOfJson('{"rules":[{"label":"X_ID","values":["mobile"]}]}');
+  assert.ok(!pasted.ok && /^Rule 1: .*"mobile".*"read_as"/.test(pasted.error));
+  assert.ok(
+    rulesOfJson('{"rules":[{"label":"X_ID","values":["mobile"],"read_as":{"mobile":"field"}}]}').ok,
+  );
 });
 
 test("Ratel tells a pattern, a field name and a word apart", () => {
@@ -349,7 +409,7 @@ test("a never-mask rule is tested against the types the page has on", () => {
   assert.ok(kept.ok);
   assert.equal(kept.summary, "Keeps 1 value readable that Ratel would mask.");
   assert.equal(
-    kept.parts.map((part) => part.text).join(""),
+    plain(kept.parts.map((part) => part.text).join("")),
     "Write to support@acme.example or [EMAIL]",
   );
   const none = testRule({ ...NEW_RULE, label: "X", values: "Falcon" }, text, selection);

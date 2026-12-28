@@ -1,17 +1,23 @@
-import { and, desc, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { events } from "@/lib/ingest/otlp/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { type ChSql, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { payloadFilled } from "@/lib/readings/trace-event-reads";
+import { HALLUCINATION_RULE_VERSION } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import type { StoredAlias } from "@/lib/readings/trace-signals/hallucinations/run";
+import { loadTurnReplies } from "@/lib/readings/trace-signals/outcomes/text-queries";
 import {
   traceHallucinations,
   traceSignalRuns,
   traceTurnOutcomes,
 } from "@/lib/readings/trace-signals/schema";
-import type { PageCoverage, PageFinding } from "@/lib/views/health/hallucinations/page-model";
+import type {
+  PageCoverage,
+  PageFinding,
+  ReplyShare,
+} from "@/lib/views/health/hallucinations/page-model";
 
 /**
  * The Hallucinations page's reads: the window's findings with the turn they
@@ -46,6 +52,7 @@ export async function loadPageFindings(
       kind: traceHallucinations.kind,
       toolId: traceHallucinations.toolId,
       requestedToolId: traceHallucinations.requestedToolId,
+      evidence: traceHallucinations.evidence,
       repeats: traceHallucinations.repeats,
       worked: traceHallucinations.worked,
       occurredAt: traceHallucinations.occurredAt,
@@ -176,6 +183,93 @@ export async function loadCoverage(
     ),
   ]);
   return { requestedToolIds, errorText, replies, modelReads, toolContent };
+}
+
+/** Turns read to see whether the agent's replies are sent. */
+const REPLY_SAMPLE = 100;
+
+/**
+ * Of the window's newest turns with a call, how many carry the agent's reply in words: a turn with
+ * none has nothing to hold its reply against, and no reply is read for it. A project can send
+ * messages with their text left out, and then no answer was checked whatever the coverage says.
+ */
+export async function loadReplyShare(
+  projectId: string,
+  window: PageWindow,
+  db: PageDb = getDb(),
+): Promise<ReplyShare> {
+  const turns = await db
+    .select({ id: traceTurns.id })
+    .from(traceTurns)
+    .where(
+      and(
+        eq(traceTurns.projectId, projectId),
+        eq(traceTurns.status, "closed"),
+        gte(traceTurns.endedAt, window.from),
+        lt(traceTurns.endedAt, window.to),
+        sql`exists (select 1 from ${traceTurnSteps} s where s.turn_id = ${traceTurns.id})`,
+      ),
+    )
+    .orderBy(desc(traceTurns.endedAt), desc(traceTurns.id))
+    .limit(REPLY_SAMPLE);
+  if (turns.length === 0) return { turns: 0, withReply: 0 };
+  const steps = await db
+    .select({ turnId: traceTurnSteps.turnId, eventId: traceTurnSteps.traceEventId })
+    .from(traceTurnSteps)
+    .where(
+      and(
+        eq(traceTurnSteps.projectId, projectId),
+        inArray(
+          traceTurnSteps.turnId,
+          turns.map(({ id }) => id),
+        ),
+        lte(traceTurnSteps.ordinal, 3),
+      ),
+    );
+  const events = new Map<string, string[]>();
+  for (const step of steps)
+    events.set(step.turnId, [...(events.get(step.turnId) ?? []), step.eventId]);
+  const replies = await loadTurnReplies(projectId, [...events], db);
+  return { turns: turns.length, withReply: replies.size };
+}
+
+/** Whether these ranges, joined where they touch, hold the whole window. */
+export function covers(
+  ranges: ReadonlyArray<{ start: Date; end: Date }>,
+  window: PageWindow,
+): boolean {
+  let read = window.from.getTime();
+  for (const { start, end } of [...ranges].sort((a, b) => a.start.getTime() - b.start.getTime())) {
+    if (start.getTime() > read) break;
+    read = Math.max(read, end.getTime());
+  }
+  return read >= window.to.getTime();
+}
+
+/**
+ * Whether full readings with today's rules covered the window. No finding in a window that was
+ * never read, or in one read with other rules, is not a rate of 0.
+ */
+export async function windowWasRead(
+  projectId: string,
+  window: PageWindow,
+  db: PageDb = getDb(),
+): Promise<boolean> {
+  const found = sql`${traceSignalRuns.summary} -> 'hallucinations'`;
+  const runs = await db
+    .select({ start: traceSignalRuns.windowStart, end: traceSignalRuns.windowEnd })
+    .from(traceSignalRuns)
+    .where(
+      and(
+        eq(traceSignalRuns.projectId, projectId),
+        eq(traceSignalRuns.status, "completed"),
+        lt(traceSignalRuns.windowStart, window.to),
+        gte(traceSignalRuns.windowEnd, window.from),
+        sql`(${found} ->> 'ruleVersion')::int = ${HALLUCINATION_RULE_VERSION}`,
+        sql`not coalesce((${found} ->> 'partial')::boolean, false)`,
+      ),
+    );
+  return covers(runs, window);
 }
 
 /**

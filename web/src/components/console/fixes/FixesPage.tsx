@@ -5,6 +5,7 @@ import type { FixStageView } from "@/lib/agents/fix-requests/view";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { ArchivedFix } from "@/lib/views/fixes/archived";
+import { possibleTotal } from "@/lib/views/fixes/hallucination-fixes";
 import type { ReleaseMark } from "@/lib/views/fixes/release";
 import type { FixShipped } from "@/lib/views/fixes/shipped";
 import type { FixesModel, FixSource } from "@/lib/views/fixes/types";
@@ -45,6 +46,7 @@ const SOURCE_WORDS: Record<FixSource, string> = {
   intent: "skills for your intents",
   session: "session issues",
   ability: "tools people ask for",
+  hallucination: "changes that stop hallucinations",
   prompt: "prompt edits",
 };
 
@@ -130,7 +132,10 @@ export function FixesBody({
             requests={requests}
             review={review}
           />
-          <SavingsSummary savings={model.stats.savings} />
+          <SavingsSummary
+            savings={model.stats.savings}
+            hallucinations={possibleTotal(model.open)}
+          />
         </>
       )}
       {archived ? <ArchivedFixes projectId={projectId} archived={archived} now={now} /> : null}
