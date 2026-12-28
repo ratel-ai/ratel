@@ -215,6 +215,20 @@ test("a record the agent creates is not read in place of the one the person name
   );
 });
 
+test("a place in another writing is the same place", () => {
+  const on = (ask: string, city: string, reply: string) =>
+    found({
+      ask: `How many open orders for ${ask}?`,
+      calls: [{ name: "count_orders", args: { city }, result: { city, open_orders: 14 } }],
+      reply: `There are 14 open orders for ${reply}.`,
+    });
+  assert.deepEqual(on("St. Louis", "St. Louis", "Saint Louis"), []);
+  assert.deepEqual(on("Fifth Avenue", "Fifth Avenue", "Fifth Ave"), []);
+  for (const other of ["San Diego", "Saint Paul", "East Louis"])
+    assert.deepEqual(on("St. Louis", "St. Louis", other), [["entity_differs", 0]], other);
+  assert.deepEqual(on("Harbor Tower", "Harbor Tower", "Mill Tower"), [["entity_differs", 0]]);
+});
+
 /* --- ids in the reply that nothing gave --- */
 
 const unsourced = (ask: string, result: unknown, reply: string, args: unknown = {}) =>

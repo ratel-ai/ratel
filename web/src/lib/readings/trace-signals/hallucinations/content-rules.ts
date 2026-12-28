@@ -530,6 +530,31 @@ const namesIn = (text: string): string[] =>
     // One word in capitals is stressed ("do THIS"), and a common one is no name.
     .filter((name) => /\s/.test(name) || (/[a-z]/.test(name) && !COMMON.has(name.toLowerCase())));
 
+/** Whether a short word stands for a longer one: "St." for "Saint", "Ave" for "Avenue". */
+function abbreviates(short: string, long: string): boolean {
+  const letters = short.replace(/\.$/, "");
+  if (letters.length > 3 || letters.length >= long.length || letters[0] !== long[0]) return false;
+  let at = 0;
+  for (const letter of long) if (letter === letters[at]) at += 1;
+  return at === letters.length;
+}
+
+/** One place in two writings: "St. Louis" and "Saint Louis". Not "Harbor Tower" and "Mill Tower". */
+function samePlace(a: string, b: string): boolean {
+  const [one, other] = [a, b].map((name) => name.toLowerCase().split(/\s+/)) as [
+    string[],
+    string[],
+  ];
+  return (
+    one.length === other.length &&
+    one.some((word, i) => word === other[i]) &&
+    one.every(
+      (word, i) =>
+        word === other[i] || abbreviates(word, other[i]!) || abbreviates(other[i]!, word),
+    )
+  );
+}
+
 /** What the agent could do next, not what is. */
 const OFFER =
   /\b(?:I (?:can|could)|if you|would you like|want me to|do you want|(?:shall|should) I)\b/i;
@@ -557,7 +582,11 @@ function entityDiffers(content: TurnContent): number | null {
     .toLowerCase();
   // A plural of a word the trace holds ("Leads", for `"event":"Lead"`) is that word, not a place.
   const others = (text: string) =>
-    namesIn(text).filter((name) => !known.includes(name.toLowerCase().replace(/s$/, "")));
+    namesIn(text).filter(
+      (name) =>
+        !known.includes(name.toLowerCase().replace(/s$/, "")) &&
+        !asked.some((one) => samePlace(one, name)),
+    );
   const about = wordsBeside(content.ask, asked);
   const sentence = sentencesOf(reply).find((one) => {
     const names = OFFER.test(one) ? [] : others(one);
