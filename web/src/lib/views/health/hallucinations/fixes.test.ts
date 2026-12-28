@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closestTool } from "@/lib/readings/trace-signals/hallucinations/action-class";
+import { closestTool, sameJob } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import type {
   ContentCall,
   TurnContent,
@@ -327,6 +327,65 @@ test("a runtime that swaps actions is one fix for every name, and names the real
   // It wrote for another action: said at once. A read that ran instead can wait for a second time.
   assert.equal(build([swap("create_comment", "delete_comment")]).length, 1);
   assert.equal(build([swap("create_comment", "list_comments")]).length, 0);
+});
+
+test("a tool with another job is never the name to use, even when both only read", () => {
+  const same = [
+    ["get_customer", "find_customer"],
+    ["list_invoices", "searchInvoices"],
+    ["crm__create_note", "add_note"],
+    ["delete_note", "remove_note"],
+  ];
+  const others = [
+    ["list_orders", "count_orders"],
+    ["list_late_orders", "list_open_orders"],
+    ["list_orders", "list_open_orders"],
+    ["list_carriers", "list_warehouses"],
+    ["create_invoice", "send_invoice"],
+    ["update_ticket", "close_ticket"],
+    ["search", "find"],
+  ];
+  for (const [a, b] of same) assert.equal(sameJob(a!, b!), true, `${a} is ${b}`);
+  for (const [a, b] of others) assert.equal(sameJob(a!, b!), false, `${a} is not ${b}`);
+
+  const reroute = (requestedToolId: string, toolId: string) =>
+    one({ kind: "tool_rerouted", toolId, requestedToolId });
+  const fix = words(
+    [
+      reroute("list_orders", "count_orders"),
+      reroute("list_orders", "count_orders"),
+      reroute("list_carriers", "list_warehouses"),
+    ],
+    [
+      { name: "count_orders", calls: 900 },
+      { name: "search_orders", calls: 40 },
+      { name: "list_warehouses", calls: 30 },
+    ],
+  );
+  assert.equal(fix.action, "Return an error for an unknown tool name, never run another tool");
+  // The tool that ran is not the closest one, however often it is used.
+  assert.deepEqual(fix.places, [
+    "It ran for list_orders. Name search_orders in the error.",
+    "It ran for list_carriers.",
+  ]);
+  assert.doesNotMatch(fix.prompt, /Replace list_orders/);
+  assert.equal(fix.row.acted, false);
+});
+
+test("both kinds of swap are one fix, and a real second name keeps its own", () => {
+  const fixes = build([
+    one({ kind: "tool_rerouted", toolId: "count_orders", requestedToolId: "list_orders" }),
+    one({ kind: "tool_action_changed", toolId: "create_order", requestedToolId: "get_order" }),
+    one({ kind: "tool_rerouted", toolId: "find_customer", requestedToolId: "get_customer" }),
+    one({ kind: "tool_rerouted", toolId: "find_customer", requestedToolId: "get_customer" }),
+  ]);
+  assert.deepEqual(
+    fixes.map(({ type, occurrences }) => [type, occurrences]),
+    [
+      ["other_action", 2],
+      ["other_name", 2],
+    ],
+  );
 });
 
 test("conversations of one moment are one occasion, not proof of a cause", () => {

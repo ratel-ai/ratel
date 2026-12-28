@@ -1,5 +1,9 @@
 import { errorHint } from "@/lib/readings/trace-problems/hints";
-import { actionClassOf, toolName } from "@/lib/readings/trace-signals/hallucinations/action-class";
+import {
+  actionClassOf,
+  sameJob,
+  toolName,
+} from "@/lib/readings/trace-signals/hallucinations/action-class";
 import {
   dateMismatch,
   garbledId,
@@ -330,11 +334,13 @@ export function causeOf(
     case "tool_action_changed": {
       const asked = finding.requestedToolId;
       if (!asked) return null;
-      const other = finding.kind === "tool_action_changed";
+      const changed = finding.kind === "tool_action_changed";
+      // A new name for the tool that ran is right only when it does what was asked.
+      const other = changed || !sameJob(asked, finding.toolId);
       return {
         ...plain,
         type: other ? "other_action" : "other_name",
-        acted: other && !["read", null].includes(actionClassOf(finding.toolId)),
+        acted: changed && !["read", null].includes(actionClassOf(finding.toolId)),
         value: asked,
         got: `the agent asked for ${asked}, and ${tool} ran`,
         want: other ? `${asked} fails, and ${tool} does not run` : `the agent asks for ${tool}`,

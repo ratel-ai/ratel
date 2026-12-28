@@ -355,7 +355,7 @@ function changeOf(row: FixRow): Change {
         action: "Use one name per tool in the prompts and the catalog",
         title: "The agent calls a tool by a name that is not its own",
         fix: "Search the prompts, the skills and the tool descriptions for the old names, and write the tool's real name. If a name is nowhere, register it as an alias.",
-        proof: `${all}, the agent asked for one name and the runtime ran a tool with another, which does the same kind of thing.`,
+        proof: `${all}, the agent asked for one name and the runtime ran a tool with another, which does the same thing to the same things.`,
         steps: [
           "Replace each name listed in the prompts, the skills and the tool descriptions.",
           "If a name is nowhere in them, register it as an alias of the tool.",
@@ -369,11 +369,11 @@ function changeOf(row: FixRow): Change {
         action: "Return an error for an unknown tool name, never run another tool",
         title: "The agent asks for one tool, and another runs, which does something else",
         fix: 'Where the runtime gets a tool name it doesn\'t know, make it fail with "no such tool" and name the closest real tools, so the agent picks again.',
-        proof: `${all}, the runtime ran another kind of action than the one the agent asked for.`,
+        proof: `${all}, the runtime ran a tool that does something else than the one the agent asked for.`,
         steps: [
           "Find where the runtime picks a tool for a name it doesn't know, and make it return an error.",
           "Name the closest real tools in the error.",
-          "Do not add these names as aliases of the tools that ran: a read could become a write.",
+          "Do not add these names as aliases of the tools that ran, and do not write those tools' names in the prompts: they do another job.",
         ],
         place: ({ value, closest }) =>
           `It ran for ${value ?? "another name"}.${closest ? ` Name ${closest} in the error.` : ""}`,

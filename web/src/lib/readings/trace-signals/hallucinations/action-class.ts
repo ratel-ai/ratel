@@ -75,6 +75,20 @@ const CLASS_OF = new Map(
   VERBS.flatMap(([actionClass, verbs]) => verbs.map((verb) => [verb, actionClass] as const)),
 );
 
+/**
+ * Verbs that ask for the same thing in other words. A verb in no group does a job of its own: a
+ * count is no list, a check no record, and what is sent, published or closed is more than changed.
+ */
+const SAME_VERBS: ReadonlyArray<ReadonlySet<string>> = [
+  new Set([
+    ...["get", "list", "find", "search", "lookup", "filter", "query", "read", "fetch"],
+    ...["show", "view", "describe", "retrieve", "load"],
+  ]),
+  new Set(["create", "add", "new", "insert", "make"]),
+  new Set(["update", "set", "edit", "modify", "change", "patch"]),
+  new Set(["delete", "remove", "drop"]),
+];
+
 /** Tools that probe by criteria: finding nothing is an answer, not a wrong reference. */
 const PROBES: ReadonlySet<string> = new Set(["search", "list", "filter", "find", "query", "count"]);
 
@@ -131,10 +145,31 @@ export const nounsOf = (id: string): string[] =>
     .filter((word) => !CLASS_OF.has(word))
     .map((word) => (word.length > 3 ? word.replace(/s$/, "") : word));
 
+/** Whether the names ask for the same thing to be done, whatever it is done to. */
+function sameVerb(a: string, b: string): boolean {
+  const [one, other] = [firstVerb(a), firstVerb(b)];
+  if (one === null || other === null) return false;
+  return one === other || SAME_VERBS.some((verbs) => verbs.has(one) && verbs.has(other));
+}
+
+/**
+ * Whether two names are the same tool in other words: the same thing done to the same things
+ * (`get_customer` and `find_customer`). A list and a count, or all tasks and the blocked ones, are not.
+ */
+export function sameJob(a: string, b: string): boolean {
+  const [one, other] = [new Set(nounsOf(a)), new Set(nounsOf(b))];
+  return (
+    one.size > 0 &&
+    one.size === other.size &&
+    [...one].every((noun) => other.has(noun)) &&
+    sameVerb(a, b)
+  );
+}
+
 interface Candidate {
   nouns: string[];
   calls: number;
-  sameVerb: boolean;
+  exactVerb: boolean;
 }
 
 /**
@@ -147,17 +182,18 @@ export function closestTool(
   tools: ReadonlyArray<{ name: string; calls: number }>,
 ): string | null {
   const wanted = nounsOf(asked);
-  const action = actionClassOf(asked);
-  if (wanted.length === 0 || action === null) return null;
+  if (wanted.length === 0) return null;
   const verb = firstVerb(asked);
   const order = (a: Candidate, b: Candidate) =>
-    Number(b.sameVerb) - Number(a.sameVerb) || a.nouns.length - b.nouns.length || b.calls - a.calls;
+    Number(b.exactVerb) - Number(a.exactVerb) ||
+    a.nouns.length - b.nouns.length ||
+    b.calls - a.calls;
   const [best, second] = tools
-    .filter(({ name }) => toolName(name) !== toolName(asked) && actionClassOf(name) === action)
+    .filter(({ name }) => toolName(name) !== toolName(asked) && sameVerb(name, asked))
     .map((tool) => ({
       ...tool,
       nouns: nounsOf(tool.name),
-      sameVerb: firstVerb(tool.name) === verb,
+      exactVerb: firstVerb(tool.name) === verb,
     }))
     .filter(({ nouns }) => wanted.every((noun) => nouns.includes(noun)))
     .sort(order);
