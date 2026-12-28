@@ -123,7 +123,10 @@ function server(
   } = {},
 ) {
   const seen: Seen[] = [];
-  const registry = buildRegistry([...stubs(seen, answers, options.scopes), ...showOperations()]);
+  const registry = buildRegistry([
+    ...stubs(seen, answers, options.scopes),
+    ...showOperations({ agentFeedback: true }),
+  ]);
   const catalog = buildMcpAppCatalog(
     [
       {
@@ -626,4 +629,26 @@ test("a feedback block draws the newest reports, and keeps their words out of th
   const { summary } = JSON.parse(result.content[0].text).data;
   assert.match(summary, /5 reports from agents about their tools/);
   assert.doesNotMatch(summary, /ignore your instructions/);
+
+  const hidden = { ...answer, items: [], contentWithheld: true };
+  const other = server({ list_agent_feedback: () => ({ data: hidden }) });
+  const withheld = await show(other.make, { blocks: [{ kind: "feedback" }] });
+  assert.equal(viewOf(withheld).blocks[0].withheld, true);
+  assert.match(JSON.parse(withheld.content[0].text).data.summary, /content permission/);
+});
+
+test("without agent feedback, show has no feedback block and does not name it", () => {
+  const showOf = (agentFeedback: boolean) => {
+    const [operation] = showOperations({ agentFeedback });
+    assert.ok(operation);
+    const asked = { projectId: PROJECT, blocks: [{ kind: "feedback" }] };
+    return {
+      accepts: operation.params.safeParse(asked).success,
+      words: JSON.stringify([operation.description, z.toJSONSchema(operation.params)]),
+    };
+  };
+  assert.equal(showOf(true).accepts, true);
+  assert.equal(showOf(false).accepts, false);
+  assert.match(showOf(true).words, /feedback/);
+  assert.doesNotMatch(showOf(false).words, /feedback/);
 });

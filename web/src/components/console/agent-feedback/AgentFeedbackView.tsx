@@ -90,18 +90,26 @@ export function AgentFeedbackView({ model, now }: { model: AgentFeedbackModel; n
           ) : undefined
         }
       >
-        <ul
-          className={`divide-y divide-line rounded-lg border border-line bg-raised shadow-card ${DIM_FOR_REGION}`}
-        >
-          {page.items.map((item) => (
-            <Report
-              key={`${item.traceId}:${item.spanId}`}
-              item={item}
-              projectId={projectId}
-              now={now}
-            />
-          ))}
-        </ul>
+        {page.items.length === 0 ? (
+          <EmptyState
+            icon={MessageSquareWarning}
+            title="No reports here"
+            description="No report in this window is about this tool. Pick a longer window or another tool."
+          />
+        ) : (
+          <ul
+            className={`divide-y divide-line rounded-lg border border-line bg-raised shadow-card ${DIM_FOR_REGION}`}
+          >
+            {page.items.map((item) => (
+              <Report
+                key={`${item.traceId}:${item.spanId}`}
+                item={item}
+                projectId={projectId}
+                now={now}
+              />
+            ))}
+          </ul>
+        )}
         {page.total > page.items.length || capped ? (
           <p className="text-xs text-fg-subtle">
             {page.total > page.items.length

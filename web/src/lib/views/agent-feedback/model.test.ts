@@ -51,6 +51,7 @@ test("an item has the feedback's own fields and its links", () => {
     at: "2026-12-20T10:00:00.000Z",
     agent: "site-copilot",
     server: "docs",
+    serverInArguments: false,
     tool: "give_feedback",
     target: { name: "search_docs", toolId: null },
     captured: true,
@@ -86,7 +87,8 @@ test("the spans of one call are one item: the agent's span, with what the others
 });
 
 test("one call is also known by its call id, or by a span inside the other with the same words", () => {
-  assert.equal(build([row({ callId: "c1" }), row({ callId: "c1", durationMs: 5 })]).length, 1);
+  const other = '{"message":"cut"}';
+  assert.equal(build([row({ callId: "c1" }), row({ callId: "c1", args: other })]).length, 1);
   const inside = row({ startedAt: new Date(T0 + 10), durationMs: 20, parentSpanId: "http" });
   assert.equal(build([row(), inside]).length, 1);
 });
@@ -99,6 +101,11 @@ test("two calls stay two items when nothing proves that they are one", () => {
   assert.equal(build([row(), row({ args: '{"message":"Slow."}' })]).length, 2);
   // No words to compare.
   assert.equal(build([row({ args: null }), row({ args: null })]).length, 2);
+  // An SDK that numbers its calls again for each answer.
+  assert.equal(
+    build([row({ callId: "call_0" }), row({ callId: "call_0", startedAt: later })]).length,
+    2,
+  );
   // Another trace, also with the same call id.
   assert.equal(build([row({ callId: "c1" }), row({ callId: "c1", traceId: "t2" })]).length, 2);
 });
@@ -123,6 +130,18 @@ test("the target is matched to one catalog tool, or keeps the name the agent wro
   assert.equal(build([row({ args: '{"message":"x"}' })], catalog)[0]?.target, null);
 });
 
+test("a name that two catalog tools share is matched by its server, or not at all", () => {
+  const catalog: CatalogTool[] = [
+    { toolId: "docs.search", name: "search" },
+    { toolId: "wiki.search", name: "search" },
+  ];
+  const args = JSON.stringify({ tool_name: "search" });
+  const targetOf = (toolName: string) => build([row({ args, toolName })], catalog)[0]?.target;
+  assert.deepEqual(targetOf("mcp__docs__give_feedback"), { name: "search", toolId: "docs.search" });
+  assert.deepEqual(targetOf("mcp__wiki__give_feedback"), { name: "search", toolId: "wiki.search" });
+  assert.deepEqual(targetOf("give_feedback"), { name: "search", toolId: null });
+});
+
 test("without content, only what the trace itself names stays", () => {
   const catalog = [{ toolId: "search_docs", name: "search_docs" }];
   const args = JSON.stringify({
@@ -138,7 +157,15 @@ test("without content, only what the trace itself names stays", () => {
     build([row({ args: args.replace("search_docs", "Secret words") })]),
   );
   assert.equal(unknown[0]?.target, null);
-  assert.ok(!JSON.stringify([known, unknown]).includes("Secret words"));
+  // Through the gateway, the server too is in the arguments.
+  const gateway = JSON.stringify({ toolId: "Secret words.give_feedback", args: { message: "m" } });
+  const [hidden] = withoutContent(
+    build([row({ toolName: "invoke_tool", args: gateway, mcpServer: "gateway" })]),
+  );
+  assert.equal(hidden?.server, null);
+  assert.ok(!JSON.stringify([known, unknown, hidden]).includes("Secret words"));
+  const [named] = withoutContent(build([row({ toolName: "mcp__docs__give_feedback" })]));
+  assert.equal(named?.server, "docs");
 });
 
 test("the page: newest first, counts of the window by target, the filters, the limit", () => {

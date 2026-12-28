@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { feedbackCallOf, parseFeedback } from "./calls";
+import { feedbackCallOf, parseFeedback, splitToolName } from "./calls";
 
 const ARGS = { tool_name: "search_meetings", message: "Expected 3 results, got none." };
 
@@ -49,7 +49,12 @@ test("a call through the Ratel gateway counts by its inner tool", () => {
     toolId: "granola__give_feedback",
     args: ARGS,
   });
-  assert.deepEqual(call, { tool: "give_feedback", args: ARGS, server: "granola" });
+  assert.deepEqual(call, {
+    tool: "give_feedback",
+    args: ARGS,
+    server: "granola",
+    serverInArguments: true,
+  });
   assert.equal(
     feedbackCallOf("invoke_tool", { toolId: "shop__submit_feedback", args: ARGS }),
     null,
@@ -70,7 +75,12 @@ test("an exec tool counts only for a command that calls agent-feedback", () => {
   ])
     assert.deepEqual(
       feedbackCallOf("mcp__analytics__exec", { command, context: "x" }),
-      { tool: "agent-feedback", args: input, server: "analytics" },
+      {
+        tool: "agent-feedback",
+        args: input,
+        server: "analytics",
+        serverInArguments: false,
+      },
       command,
     );
   const gateway = { toolId: "analytics__exec", args: { command: `call agent-feedback ${json}` } };
@@ -151,4 +161,21 @@ test("a field of another type or a very long one never breaks the item", () => {
   assert.equal(parsed.extra.length, 12);
   assert.ok(parsed.extra.every(({ value }) => value.length <= 500));
   assert.ok(!parsed.extra.some(({ name }) => name === "empty" || name === "nothing"));
+});
+
+test("a very long tool name is refused at once: an exporter controls it", () => {
+  const long = `${"__".repeat(200_000)}give_feedback.`;
+  const started = performance.now();
+  assert.equal(feedbackCallOf(long, ARGS), null);
+  assert.equal(feedbackCallOf("invoke_tool", { toolId: long, args: ARGS }), null);
+  assert.equal(feedbackCallOf(`${"a__".repeat(200)}give_feedback`, ARGS), null);
+  assert.ok(performance.now() - started < 200);
+});
+
+test("the server is what stands before the last separator", () => {
+  assert.deepEqual(splitToolName("mcp__docs__search"), { server: "docs", name: "search" });
+  assert.deepEqual(splitToolName("docs.v2/search"), { server: "docs.v2", name: "search" });
+  assert.deepEqual(splitToolName("mcp__search"), { server: null, name: "search" });
+  assert.deepEqual(splitToolName("search"), { server: null, name: "search" });
+  assert.deepEqual(splitToolName("docs__"), { server: null, name: "docs__" });
 });

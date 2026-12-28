@@ -706,7 +706,8 @@ if [[ $AGENT_FEEDBACK == 1 ]]; then
   ab screenshot --full "$OUT/agent-feedback-tool.png" >/dev/null || fail "agent feedback screenshot"
   ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/health/agent-feedback" >/dev/null || fail "open agent feedback"
   ab click "main a[href*='/traces/$FEEDBACK_TRACE']" >/dev/null || fail "open the trace of a report"
-  ab wait --text "Timeline" >/dev/null || fail "the trace of the report shows no timeline"
+  ab wait --text "agentweb_feedback" >/dev/null || fail "the trace of the report does not show its call"
+  ab wait --load networkidle >/dev/null || true
   ab screenshot "$OUT/agent-feedback-trace.png" >/dev/null || fail "trace screenshot"
   ok "one tool's reports and the trace of a report -> $OUT/agent-feedback-*.png"
 fi

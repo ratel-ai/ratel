@@ -9,14 +9,13 @@ import { blocksParam, resolveShow } from "@/lib/mcp/show/blocks";
  * itself through the operations that already read them, as the same caller. It exists to draw its
  * view (`mcp-apps/views/show`), so only a client that shows views lists it.
  */
-export function showOperations(): McpOperation[] {
+export function showOperations(options: { agentFeedback?: boolean } = {}): McpOperation[] {
   return [
     defineOperation({
       id: "show",
       domain: "observability",
       title: "Show a card",
-      description:
-        'Shows a Ratel card in the chat, 1 to 4 blocks: a query (as query_monitoring or run_rql take it), a run, the agent health, a saved dashboard, the Needs you cards, MCP server evals, agent feedback. Use it when the figures are the answer, once per reply: "how is my agent doing?" → health; "why did this run fail?" → the run. Not for a figure that fits in a sentence. Explain the card, do not repeat it.',
+      description: `Shows a Ratel card in the chat, 1 to 4 blocks: a query (as query_monitoring or run_rql take it), a run, the agent health, a saved dashboard, the Needs you cards, MCP server evals${options.agentFeedback ? ", agent feedback" : ""}. Use it when the figures are the answer, once per reply: "how is my agent doing?" → health; "why did this run fail?" → the run. Not for a figure that fits in a sentence. Explain the card, do not repeat it.`,
       keywords: ["card", "chart", "figure", "visualize"],
       scope: "project",
       mutates: false,
@@ -24,7 +23,7 @@ export function showOperations(): McpOperation[] {
       params: z.object({
         projectId: projectIdParam,
         title: z.string().max(80).optional().describe("One line above the blocks."),
-        blocks: blocksParam,
+        blocks: blocksParam(options),
       }),
       async execute(ctx, params) {
         if (!ctx.call) throw new McpOperationError("internal", "show runs through dispatch.");

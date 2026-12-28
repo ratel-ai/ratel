@@ -49,6 +49,8 @@ export interface FeedbackItem extends Omit<FeedbackDetails, "target"> {
   agent: string | null;
   /** The MCP server that offers the feedback tool. */
   server: string | null;
+  /** The server is named only in the call's arguments, which are captured text. */
+  serverInArguments: boolean;
   tool: FeedbackTool;
   target: FeedbackTarget | null;
   /** The call to the feedback tool failed: the tool's owner may not have the report. */
@@ -92,11 +94,12 @@ export function buildFeedback(
 
 /**
  * The items for a caller who may not read captured text. The arguments are captured text, so what
- * stays of them is only a target that the catalog has.
+ * stays of them is only a target that the catalog has: no server that a gateway call names there.
  */
 export function withoutContent(items: readonly FeedbackItem[]): FeedbackItem[] {
   return items.map((item) => ({
     ...item,
+    server: item.serverInArguments ? null : item.server,
     target: item.target?.toolId ? item.target : null,
     message: null,
     category: null,
@@ -124,8 +127,9 @@ function candidateOf(row: FeedbackRow): Candidate[] {
 
 /**
  * The candidates of each call together. One call can leave several spans: the framework's tool span,
- * the MCP client's and the server's. Two spans of a trace are one call when they share a call id,
- * when one is the parent of the other, or when one runs inside the other and says the same.
+ * the MCP client's and the server's. Two spans of a trace are one call when they share a call id at
+ * the same time (some SDKs number the calls of each answer again), when one is the parent of the
+ * other, or when one runs inside the other and says the same.
  */
 function oneGroupPerCall(candidates: readonly Candidate[]): Candidate[][] {
   const byTrace = new Map<string, Candidate[][]>();
@@ -141,7 +145,7 @@ function oneGroupPerCall(candidates: readonly Candidate[]): Candidate[][] {
 }
 
 function isSameCall(a: Candidate, b: Candidate): boolean {
-  if (a.row.callId !== null && a.row.callId === b.row.callId) return true;
+  if (a.row.callId !== null && a.row.callId === b.row.callId && overlap(a.row, b.row)) return true;
   if (a.row.parentSpanId === b.row.spanId || b.row.parentSpanId === a.row.spanId) return true;
   const { message } = a.details;
   return (
@@ -151,9 +155,14 @@ function isSameCall(a: Candidate, b: Candidate): boolean {
   );
 }
 
+const endOf = (row: FeedbackRow) => row.startedAt.getTime() + row.durationMs;
+
+function overlap(a: FeedbackRow, b: FeedbackRow): boolean {
+  return a.startedAt.getTime() <= endOf(b) && b.startedAt.getTime() <= endOf(a);
+}
+
 function isInside(inner: FeedbackRow, outer: FeedbackRow): boolean {
-  const end = (row: FeedbackRow) => row.startedAt.getTime() + row.durationMs;
-  return inner.startedAt >= outer.startedAt && end(inner) <= end(outer);
+  return inner.startedAt >= outer.startedAt && endOf(inner) <= endOf(outer);
 }
 
 /** The outermost span is the agent's own, so it leads; the others fill what it does not say. */
@@ -172,7 +181,10 @@ function itemOf(
   const { target, ...details } = (ordered.find((one) => one.details.captured) ?? lead).details;
   const first = <T>(read: (candidate: Candidate) => T | null): T | null =>
     ordered.map(read).find((value) => value !== null) ?? null;
-  const server = first(({ call, row }) => call.server ?? row.mcpServer);
+  const fromTrace = first(({ call }) => (call.serverInArguments ? null : call.server));
+  const inArguments = first(({ call }) => call.server);
+  // A gateway's own span names the gateway, so the server in its arguments comes before that one.
+  const server = fromTrace ?? inArguments ?? first(({ row }) => row.mcpServer);
   return {
     traceId: lead.row.traceId,
     spanId: lead.row.spanId,
@@ -180,6 +192,7 @@ function itemOf(
     at: lead.row.startedAt.toISOString(),
     agent: first(({ row }) => row.agent),
     server,
+    serverInArguments: fromTrace === null && inArguments !== null,
     tool: lead.call.tool,
     target: target === null ? null : match(target, server),
     ...details,
@@ -188,31 +201,45 @@ function itemOf(
 }
 
 /**
- * The catalog tool that a name means: its id or its name, else the tool of the same server with that
- * name, else the only tool with that name. Never a guess between two.
+ * The catalog tool that a name means: the one with that id, the only one with that name, the only one
+ * of the same server with that name, or the only one with that name on any server. Never a guess
+ * between two.
  */
 function catalogMatcher(catalog: readonly CatalogTool[]) {
-  const exact = new Map(catalog.map((tool) => [tool.name, tool]));
-  for (const tool of catalog) exact.set(tool.toolId, tool);
-  const byBareName = new Map<string, { server: string | null; tool: CatalogTool }[]>();
-  for (const tool of catalog) {
-    const { server, name } = splitToolName(tool.name);
-    byBareName.set(name, [...(byBareName.get(name) ?? []), { server, tool }]);
-  }
+  const byId = new Map(catalog.map((tool) => [tool.toolId, tool]));
+  const byName = grouped(catalog, (tool) => tool.name);
+  const byBareName = grouped(
+    catalog.map((tool) => {
+      const { server, name } = splitToolName(tool.name);
+      return { tool, name, server: server ?? splitToolName(tool.toolId).server };
+    }),
+    ({ name }) => name,
+  );
+  const only = <T>(found: readonly T[] | undefined): T | undefined =>
+    found?.length === 1 ? found[0] : undefined;
   return (written: string, feedbackServer: string | null): FeedbackTarget => {
     const named = splitToolName(written);
     const candidates = byBareName.get(named.name) ?? [];
     const ofServer = (server: string | null) =>
-      server ? candidates.filter((one) => one.server?.toLowerCase() === server.toLowerCase()) : [];
-    // A name with a server of its own means that server's tool, or a tool without one.
-    const possible = named.server
-      ? [ofServer(named.server), candidates.filter((one) => one.server === null)]
-      : [ofServer(feedbackServer), candidates];
+      candidates.filter((one) => server && one.server?.toLowerCase() === server.toLowerCase());
     const found =
-      exact.get(written) ??
-      possible.find((tools) => tools.length > 0 && tools.length < 2)?.[0]?.tool;
+      byId.get(written) ??
+      only(byName.get(written)) ??
+      only(ofServer(named.server ?? feedbackServer))?.tool ??
+      // A name with a server of its own never means the tool of another server.
+      only(named.server ? candidates.filter((one) => one.server === null) : candidates)?.tool;
     return found ? { name: found.name, toolId: found.toolId } : { name: written, toolId: null };
   };
+}
+
+function grouped<T>(values: readonly T[], keyOf: (value: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const value of values) {
+    const group = groups.get(keyOf(value));
+    if (group) group.push(value);
+    else groups.set(keyOf(value), [value]);
+  }
+  return groups;
 }
 
 function countTargets(items: readonly FeedbackItem[]): TargetCount[] {

@@ -876,7 +876,7 @@ function AgentFeedback({ block }: { block: Extract<ShownBlock, { kind: "feedback
               {tool ?? "No tool named"}
             </span>
             <span className={`line-clamp-2 ${message ? "text-fg" : "text-fg-subtle"}`}>
-              {message ?? "No message to show"}
+              {message ?? (block.withheld ? "Text hidden for this key" : "No message captured")}
             </span>
           </li>
         ))}

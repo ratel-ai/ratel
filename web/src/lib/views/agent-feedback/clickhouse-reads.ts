@@ -17,13 +17,23 @@ const TOOL_NAME = `if(attributes['gen_ai.tool.name'] != '', attributes['gen_ai.t
 const ARGUMENTS = "attributes['gen_ai.tool.call.arguments']";
 const named = (tools: readonly string[]) => `'(?:^|__|[./:])(?:${tools.join("|")})$'`;
 /**
- * Wider than the rule of `feedbackCallOf`, which decides: a feedback tool by its name, or a tool
- * that runs another one and has a feedback tool's name in its arguments.
+ * At least what `feedbackCallOf` accepts, which decides: a feedback tool by its name, or a tool that
+ * runs another one and has a feedback tool's name in its arguments. A call through such a tool whose
+ * arguments are over the bound of a row (16 KB) has none stored, so nothing says that it is feedback.
  */
 const MAY_BE_FEEDBACK = raw(`(match(${TOOL_NAME}, ${named(FEEDBACK_TOOLS)})
   OR (match(${TOOL_NAME}, ${named(WRAPPER_TOOLS)}) AND match(${ARGUMENTS}, '${FEEDBACK_TOOLS.join("|")}')))`);
 
 type Row = Omit<FeedbackRow, "startedAt" | "failed"> & { started: string; failed: number };
+
+/**
+ * Model calls and searches are left out before their attributes are read, but for a span that has a
+ * feedback tool's name: a tracer can put token usage on a tool span, which then has the class of a
+ * model call.
+ */
+const MAY_BE_TOOL = raw(
+  `(span_class NOT IN ('llm_call', 'ratel_search') OR match(name, '${FEEDBACK_TOOLS.join("|")}'))`,
+);
 
 /** The window's spans that may be feedback calls, newest first. */
 export async function readFeedbackRows(
@@ -45,7 +55,7 @@ export async function readFeedbackRows(
       FROM spans FINAL
       WHERE ${inWindow} AND trace_id IN (
           SELECT trace_id FROM spans
-          WHERE ${inWindow} AND span_class NOT IN ('llm_call', 'ratel_search') AND ${MAY_BE_FEEDBACK}
+          WHERE ${inWindow} AND ${MAY_BE_TOOL} AND ${MAY_BE_FEEDBACK}
         ) AND ${MAY_BE_FEEDBACK}
       ORDER BY started_at DESC, span_id
       LIMIT ${raw(String(MAX_FEEDBACK_ROWS + 1))}`,

@@ -63,12 +63,16 @@ const call = (tool: string, args: unknown) => ({
   "gen_ai.tool.call.arguments": typeof args === "string" ? args : JSON.stringify(args),
 });
 
-async function store(projectId: string, spans: DecodedSpan[]) {
+async function store(
+  projectId: string,
+  spans: DecodedSpan[],
+  onConflict: "ignore" | "update" = "ignore",
+) {
   const rows = toOtelSpanRows(projectId, spans, undefined, {
     dimensions: deriveSpanDimensions(spans, indexSpans(spans)),
     feedback: feedbackAttributes(spans),
   });
-  await insertOtelSpans(projectId, rows, db);
+  await insertOtelSpans(projectId, rows, db, { onConflict });
 }
 
 before(async () => {
@@ -135,6 +139,19 @@ before(async () => {
       call("mcp__analytics__exec", { command: 'call agent-feedback {"summary":"command"}' }),
     ),
     span(7, 7 * HOUR, call("give_feedback", "{ cut")),
+    // A tracer that puts token usage on the tool span: stored as a model call.
+    span(
+      10,
+      8 * HOUR,
+      {
+        "openinference.span.kind": "TOOL",
+        "tool.name": "give_feedback",
+        "gen_ai.request.model": "m",
+        "gen_ai.usage.input_tokens": 5,
+        "input.value": JSON.stringify({ message: "with usage" }),
+      },
+      { name: "give_feedback" },
+    ),
     // None of these is agent feedback.
     span(8, 8 * HOUR, call("submit_feedback", { message: "end user" })),
     span(8, 8 * HOUR, call("mcp__analytics__exec", { command: "info agent-feedback" })),
@@ -143,6 +160,11 @@ before(async () => {
   ]);
   // The exporter sends one again.
   await store(PROJECT, [direct]);
+  // A row that an importer replaces: only its last content counts.
+  const replaced = span(11, 9 * HOUR, call("give_feedback", { message: "old words" }));
+  await store(PROJECT, [replaced]);
+  replaced.attributes = call("give_feedback", { message: "new words" });
+  await store(PROJECT, [replaced], "update");
   await store(OTHER, [
     span(1, 1 * HOUR, call("give_feedback", { tool_name: "list", message: "another project" })),
   ]);
@@ -158,6 +180,8 @@ test("each form of call is one item, with its links and its catalog tool", { ski
   assert.deepEqual(
     items.map(({ message, tool, server, target }) => [message, tool, server, target]),
     [
+      ["new words", "give_feedback", null, null],
+      ["with usage", "give_feedback", null, null],
       [null, "give_feedback", null, null],
       ["command", "agent-feedback", "analytics", null],
       ["other tracer", "agentweb_feedback", null, null],
@@ -167,7 +191,7 @@ test("each form of call is one item, with its links and its catalog tool", { ski
       ["direct", "give_feedback", null, { name: "docs__search", toolId: "docs__search" }],
     ],
   );
-  assert.equal(items[0]?.captured, false);
+  assert.equal(items[2]?.captured, false);
   const direct = items.at(-1);
   assert.equal(direct?.traceId, hex(1, 32));
   assert.equal(direct?.sessionId, "session-1");

@@ -3,7 +3,7 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { ARGUMENT_KEYS, CALL_ID_KEYS } from "@/lib/ingest/otlp/derive-tools";
 import { toolNameOf, toolSpanDialect } from "@/lib/ingest/otlp/span-facts";
 import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
-import { feedbackCallOf, recordOf } from "./calls";
+import { feedbackCallOf, mayBeFeedback, recordOf } from "./calls";
 
 /**
  * The arguments of feedback calls that a span row would lose. A row keeps the arguments of an
@@ -25,6 +25,7 @@ export function feedbackAttributes(spans: readonly DecodedSpan[]): Map<string, A
   for (const span of spans) {
     if (toolSpanDialect(span) === null) continue;
     const tool = toolNameOf(span) ?? span.name;
+    if (!mayBeFeedback(tool)) continue;
     const args = argumentsOf(span);
     if (!feedbackCallOf(tool, args)) continue;
     const callId = firstString(span.attributes, CALL_ID_KEYS);

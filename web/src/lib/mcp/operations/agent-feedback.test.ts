@@ -29,6 +29,7 @@ function item(overrides: Partial<FeedbackItem>): FeedbackItem {
     at: "2026-12-19T10:00:00.000Z",
     agent: "site-copilot",
     server: "docs",
+    serverInArguments: false,
     tool: "give_feedback",
     target: { name: "docs__search", toolId: "docs__search" },
     captured: true,

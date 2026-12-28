@@ -489,6 +489,7 @@ const fixtures: ViewFixtures = {
         kind: "feedback",
         title: "Agent feedback",
         line: "5 reports from agents about their tools.",
+        withheld: false,
         reports: [
           {
             id: "t1:s1",

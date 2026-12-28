@@ -11,6 +11,7 @@
 import { z } from "zod";
 import { MEASURES, QUERY_VERSION, type Query } from "@/lib/contracts/query";
 import { McpOperationError } from "@/lib/mcp/errors";
+import { CONTENT_WITHHELD_HINT } from "@/lib/mcp/operations/content-access";
 import type { OperationCall } from "@/lib/mcp/registry";
 import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
@@ -96,7 +97,7 @@ const feedbackBlock = z.strictObject({
   windowDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
 });
 
-export const blockSchema = z.discriminatedUnion("kind", [
+const EVERY_BLOCK = [
   numberBlock,
   chartBlock,
   tableBlock,
@@ -105,9 +106,11 @@ export const blockSchema = z.discriminatedUnion("kind", [
   dashboardBlock,
   cardsBlock,
   serverBlock,
-  feedbackBlock,
-]);
-export type Block = z.infer<typeof blockSchema>;
+] as const;
+const blockSchema = z.discriminatedUnion("kind", EVERY_BLOCK);
+/** With `agentFeedback` on. Off, `show` is what it was: this block and its words do not exist. */
+const blockSchemaWithFeedback = z.discriminatedUnion("kind", [...EVERY_BLOCK, feedbackBlock]);
+export type Block = z.infer<typeof blockSchemaWithFeedback>;
 
 const TALL: ReadonlySet<Block["kind"]> = new Set([
   "chart",
@@ -120,20 +123,26 @@ const TALL: ReadonlySet<Block["kind"]> = new Set([
   "feedback",
 ]);
 
+const BLOCKS =
+  'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. server: the evals of an MCP server, its image, tools and refused hosts.';
+const FEEDBACK = "feedback: what agents report about their own tools.";
+const AT_MOST = "At most 2 blocks that are not number.";
+
 /** The card's own rules: at most two blocks that are not number, and a dashboard alone. */
-export const blocksParam = z
-  .array(blockSchema)
-  .min(1)
-  .max(4)
-  .describe(
-    'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. server: the evals of an MCP server, its image, tools and refused hosts. feedback: what agents report about their own tools, where agent feedback is on. At most 2 blocks that are not number.',
-  )
-  .superRefine((blocks, ctx) => {
-    if (blocks.filter((block) => TALL.has(block.kind)).length > 2)
-      ctx.addIssue({ code: "custom", message: "At most 2 blocks that are not number." });
-    if (blocks.length > 1 && blocks.some((block) => block.kind === "dashboard"))
-      ctx.addIssue({ code: "custom", message: "A dashboard block stays alone in its card." });
-  });
+export function blocksParam({ agentFeedback = false }: { agentFeedback?: boolean } = {}) {
+  const block: z.ZodType<Block> = agentFeedback ? blockSchemaWithFeedback : blockSchema;
+  return z
+    .array(block)
+    .min(1)
+    .max(4)
+    .describe([BLOCKS, ...(agentFeedback ? [FEEDBACK] : []), AT_MOST].join(" "))
+    .superRefine((blocks, ctx) => {
+      if (blocks.filter(({ kind }) => TALL.has(kind)).length > 2)
+        ctx.addIssue({ code: "custom", message: AT_MOST });
+      if (blocks.length > 1 && blocks.some(({ kind }) => kind === "dashboard"))
+        ctx.addIssue({ code: "custom", message: "A dashboard block stays alone in its card." });
+    });
+}
 
 export interface ShowParams {
   title?: string;
@@ -265,7 +274,9 @@ export type ShownBlock =
       kind: "feedback";
       title: string;
       line: string;
-      /** The newest reports. `message` is null when the caller may not read captured text. */
+      /** The caller may not read captured text, so no report has a message. */
+      withheld: boolean;
+      /** The newest reports. */
       reports: { id: string; tool: string | null; message: string | null; at: string }[];
       more: number;
       href: string;
@@ -925,7 +936,9 @@ async function resolveFeedback(
     total: number;
     items: FeedbackItem[];
     href: string;
+    contentWithheld?: true;
   };
+  const withheld = data.contentWithheld === true;
   const line =
     data.total === 0
       ? "No report from an agent about its tools."
@@ -935,6 +948,7 @@ async function resolveFeedback(
       kind: "feedback",
       title: "Agent feedback",
       line,
+      withheld,
       reports: data.items.map(({ traceId, spanId, target, message, at }) => ({
         id: `${traceId}:${spanId}`,
         tool: target?.name ?? null,
@@ -945,7 +959,7 @@ async function resolveFeedback(
       href: data.href,
       source: "Ratel · Agent feedback",
     },
-    line: `Agent feedback: ${line} list_agent_feedback has the messages.`,
+    line: `Agent feedback: ${line} ${withheld ? CONTENT_WITHHELD_HINT : "list_agent_feedback has the messages."}`,
   };
 }
 

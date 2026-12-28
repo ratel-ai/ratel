@@ -105,7 +105,7 @@ export function agentFeedbackOperations(
             summary: summaryOf(page.total, days, targets[0]?.target?.name ?? null),
             total: page.total,
             targets,
-            items: page.items.map((item) => ({
+            items: page.items.map(({ serverInArguments: _, ...item }) => ({
               ...item,
               traceHref: evidenceTraceHref(ctx.projectId, item.traceId),
             })),

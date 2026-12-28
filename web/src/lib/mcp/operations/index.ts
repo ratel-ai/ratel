@@ -220,7 +220,7 @@ export function assembleOperations(
     ...alertReadOperations(),
     ...dashboardReadOperations(),
     // A card of what the reads above answer, for a client that shows views.
-    ...showOperations(),
+    ...showOperations({ agentFeedback: options.agentFeedback }),
     ...rqlOperations(),
     ...askOperations(),
     ...dashboardTemplateOperations(),

@@ -22,6 +22,8 @@ export interface FeedbackCall {
   args: Record<string, unknown> | null;
   /** The MCP server that the name carries, when it carries one. */
   server: string | null;
+  /** The name, so the server too, comes from a gateway call's arguments: captured text. */
+  serverInArguments: boolean;
 }
 
 export interface FeedbackDetails {
@@ -40,8 +42,10 @@ const MAX_MESSAGE = 4_000;
 const MAX_FIELD = 200;
 const MAX_EXTRA_VALUE = 500;
 const MAX_EXTRA = 12;
-/** A client's name for a server's tool: `mcp__server__tool`, `server__tool`, `server.tool`, `server/tool`, `server:tool`. */
-const PREFIXED_NAME = /^(?:(?:mcp__)?(.+)(?:__|[./:]))?([^./:]+)$/;
+/** What a client puts between a server and its tool: `mcp__server__tool`, `server.tool`, … */
+const SEPARATORS = ["__", ".", "/", ":"] as const;
+/** The longest tool name that ingest keeps. A longer one is no feedback tool. */
+const MAX_TOOL_NAME = 256;
 /**
  * Some MCP servers have one `exec` tool that takes a command line, `call <tool> {json}`. Only a whole
  * command that calls `agent-feedback` is feedback: a search for that name, or a shell line, is not.
@@ -55,20 +59,30 @@ const SEVERITY_KEYS = ["severity"] as const;
 /** The feedback call that a tool call is, or null. `rawArgs`: JSON text or a value, as captured. */
 export function feedbackCallOf(toolName: string, rawArgs: unknown): FeedbackCall | null {
   const { server, name } = splitToolName(toolName);
-  if (isFeedbackTool(name)) return { tool: name, args: recordOf(rawArgs), server };
+  if (isFeedbackTool(name))
+    return { tool: name, args: recordOf(rawArgs), server, serverInArguments: false };
   if (name === INVOKE_TOOL_ID) {
     const args = recordOf(rawArgs);
     const inner = innerToolId(args ?? undefined);
     // One level: a gateway call never runs the gateway.
     if (!args || !inner || splitToolName(inner).name === INVOKE_TOOL_ID) return null;
-    return feedbackCallOf(inner, args.args);
+    const call = feedbackCallOf(inner, args.args);
+    return call && { ...call, serverInArguments: true };
   }
   if (name === "exec") {
     const command = recordOf(rawArgs)?.command;
     const input = typeof command === "string" ? EXEC_CALL.exec(command)?.[1] : undefined;
-    return input ? { tool: "agent-feedback", args: recordOf(input), server } : null;
+    return input
+      ? { tool: "agent-feedback", args: recordOf(input), server, serverInArguments: false }
+      : null;
   }
   return null;
+}
+
+/** Whether a tool can make a feedback call, by its name alone: cheap, before any argument is read. */
+export function mayBeFeedback(toolName: string): boolean {
+  const { name } = splitToolName(toolName);
+  return isFeedbackTool(name) || (WRAPPER_TOOLS as readonly string[]).includes(name);
 }
 
 /** What a feedback call says. Each field is bounded; a field of an unexpected type is left out. */
@@ -107,10 +121,19 @@ export function parseFeedback(args: Record<string, unknown> | null): FeedbackDet
   return { captured: true, target, message, category, severity, extra };
 }
 
-/** A tool's name without the server that a client put before it. */
+/** A tool's name without the server that a client put before it. Linear: an exporter picks the name. */
 export function splitToolName(toolName: string): { server: string | null; name: string } {
-  const [, server, name] = PREFIXED_NAME.exec(toolName.trim()) ?? [];
-  return { server: server ?? null, name: name ?? toolName.trim() };
+  const whole = { server: null, name: toolName };
+  if (toolName.length > MAX_TOOL_NAME) return whole;
+  const cuts = SEPARATORS.map((separator) => {
+    const at = toolName.lastIndexOf(separator);
+    return { at, end: at + separator.length };
+  });
+  const last = cuts.reduce((a, b) => (b.at > a.at ? b : a));
+  const name = toolName.slice(last.end);
+  if (last.at < 0 || !name) return whole;
+  const server = toolName.slice(0, last.at).replace(/^mcp(?:__|$)/, "");
+  return { server: server || null, name };
 }
 
 function isFeedbackTool(name: string): name is FeedbackTool {
