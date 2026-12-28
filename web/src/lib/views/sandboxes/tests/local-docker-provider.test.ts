@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import {
   createLocalDockerProvider,
   type DockerCall,
+  type DockerCallOptions,
   type DockerCli,
+  dockerCli,
 } from "../adapters/local-docker-provider";
 import { snapshotName } from "../domain/snapshot-name";
-import { ProviderRefused, type StartVmRequest } from "../ports/sandbox-provider";
+import {
+  ProviderRefused,
+  ProviderUnavailable,
+  type SandboxProvider,
+  type StartVmRequest,
+} from "../ports/sandbox-provider";
 
 /** User values with shell characters: each must stay one whole argv entry. */
 const EVIL = `$(touch /tmp/pwned); \`id\` 'a' "b" | rm -rf / & echo`;
@@ -18,6 +29,10 @@ const START: StartVmRequest = {
   network: { inbound: "closed", outbound: { mode: "deny" } },
   keepSnapshots: false,
 };
+
+const VM = "ratel-vm-0123456789ab";
+/** The limit of `evals.docker.integration.test.ts`: a step that does not return ends before it. */
+const TEST_LIMIT_MS = 420_000;
 
 type Call = { args: readonly string[]; stdin: string | null };
 
@@ -69,13 +84,103 @@ test("writeFile streams the body on stdin and passes the path as its own argv en
   const { calls, docker } = spyDocker();
   const provider = createLocalDockerProvider({ deploymentId: "dev", docker });
   const body = Buffer.from(`A=${EVIL}\n`);
-  await provider.writeFile("ratel-vm-0123456789ab", { path: "/tmp/ratel-env", body, size: 3 });
+  await provider.writeFile("ratel-vm-0123456789ab", {
+    path: "/tmp/ratel-env",
+    body,
+    size: body.length,
+  });
   const call = calls.at(-1);
-  assert.equal(call?.args.at(-1), "/tmp/ratel-env");
+  assert.deepEqual(call?.args.slice(-2), ["/tmp/ratel-env", String(body.length)]);
   assert.deepEqual(call?.args.slice(0, 5), ["exec", "-i", "ratel-vm-0123456789ab", "sh", "-c"]);
   assert.match(call?.args[5] ?? "", /umask 077/);
   assert.equal(call?.stdin, body.toString());
   assert.ok(calls.every(({ args }) => !args.some((arg) => arg !== EVIL && arg.includes("pwned"))));
+});
+
+test("writeFile ends when Docker loses the end of stdin", async () => {
+  // Docker loses it sometimes, most of all for an empty file: the command then waits forever.
+  const dir = mkdtempSync("/tmp/ratel-lost-eof-");
+  const provider = createLocalDockerProvider({ deploymentId: "dev", docker: dockerWithoutEof });
+  try {
+    for (const body of ["", "A=1\n", "x".repeat(200_000)]) {
+      const path = `${dir}/file-${body.length}`;
+      await provider.writeFile(VM, { path, body: Buffer.from(body), size: body.length });
+      assert.equal(readFileSync(path, "utf8"), body);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("exec with an empty stdin gives the command no open stdin", async () => {
+  const { calls, docker } = spyDocker();
+  const provider = createLocalDockerProvider({ deploymentId: "dev", docker });
+  await provider.exec(VM, { command: "cat", timeoutS: 30, stdin: "" });
+  assert.ok(!calls[0]?.args.includes("-i"));
+  assert.equal(calls[0]?.stdin, null);
+});
+
+test("each Docker call has a limit, and one that does not return is an error with its step", async () => {
+  const snapshot = snapshotName("dev", "0b6c1f0e-5d0a-4c55-9f4e-3d2b1a0f9e8d");
+  const small = { path: "/tmp/a", body: Buffer.from("x"), size: 1 };
+  const steps: Array<[string, (provider: SandboxProvider) => Promise<unknown>, RegExp]> = [
+    ["image inspect --format {{.Id}}", (p) => p.startVm(START), /VM image was not read/],
+    ["build", (p) => p.startVm(START), /VM image was not built/],
+    ["create", (p) => p.startVm(START), /VM was not created/],
+    ["start", (p) => p.startVm(START), /VM did not start/],
+    ["exec", (p) => p.startVm(START), /Docker did not start in the sandbox/],
+    [
+      "image inspect --format {{index",
+      (p) => p.startVm({ ...START, fromSnapshot: snapshot }),
+      /snapshot was not read/,
+    ],
+    ["run", (p) => p.startVm({ ...START, fromSnapshot: snapshot }), /snapshot was not copied/],
+    ["exec", (p) => p.writeFile(VM, small), /file was not written/],
+    ["stop", (p) => p.saveSnapshot(VM, "snap"), /VM did not stop/],
+    ["commit", (p) => p.saveSnapshot(VM, "snap"), /snapshot was not saved/],
+    ["volume create", (p) => p.saveSnapshot(VM, "snap"), /snapshot was not saved/],
+    ["run", (p) => p.saveSnapshot(VM, "snap"), /snapshot was not saved/],
+    ["rm", (p) => p.deleteVm(VM), /VM was not deleted/],
+    ["image rm", (p) => p.deleteSnapshot("snap"), /snapshot was not deleted/],
+    ["volume rm", (p) => p.deleteSnapshot("snap"), /snapshot was not deleted/],
+    ["container inspect", (p) => p.vmStatus(VM), /VM state was not read/],
+    ["ps", (p) => p.listVms({}), /VMs were not listed/],
+    ["container inspect", (p) => p.listVms({}), /VMs were not listed/],
+    ["volume ls", (p) => p.listSnapshots(), /snapshots were not listed/],
+  ];
+  for (const [step, act, message] of steps) {
+    const provider = createLocalDockerProvider({
+      deploymentId: "dev",
+      docker: dockerStuckAt(step, snapshot),
+      readyTimeoutMs: 0,
+    });
+    await assert.rejects(act(provider), (error: unknown) => {
+      assert.ok(error instanceof ProviderUnavailable, `${step}: ${error}`);
+      assert.match(error.message, message, step);
+      assert.match(error.message, /did not (answer|start)/, step);
+      return true;
+    });
+  }
+});
+
+test("the limit of a Docker call holds when a child of the CLI keeps its output open", {
+  timeout: 20_000,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ratel-fake-docker-"));
+  const before = process.env.PATH;
+  // As a CLI plugin: the kill of the CLI does not end it.
+  writeFileSync(join(dir, "docker"), "#!/bin/sh\nsleep 60 &\necho $!\nwait\n");
+  chmodSync(join(dir, "docker"), 0o755);
+  process.env.PATH = `${dir}${delimiter}${before}`;
+  try {
+    const ran = await dockerCli(["build"], { timeoutMs: 1000 });
+    assert.equal(ran.timedOut, true);
+    assert.equal(ran.exitCode, null);
+    process.kill(Number(ran.stdout.trim()));
+  } finally {
+    process.env.PATH = before;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("writeFile refuses a path outside /tmp and /home/user, or with shell characters", async () => {
@@ -165,6 +270,41 @@ test("listSnapshots lists only the snapshots of this deployment with the name of
   const filters = ls.args.flatMap((arg, i) => (ls.args[i - 1] === "--filter" ? [arg] : []));
   assert.deepEqual(filters.sort(), ["label=ratel-deployment=dev", "label=ratel-local-snapshot"]);
 });
+
+/** `docker exec` on this machine. The command gets all of stdin, but never its end. */
+const dockerWithoutEof: DockerCli = (args, options = {}) =>
+  new Promise((resolve, reject) => {
+    const [command = "", ...rest] = args.slice(args.indexOf(VM) + 1);
+    const child = spawn(command, rest, { stdio: ["pipe", "ignore", "ignore"] });
+    let timedOut = false;
+    const stuck = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, 5000);
+    child.on("error", reject);
+    child.on("close", (exitCode) => {
+      clearTimeout(stuck);
+      child.stdin.destroy();
+      resolve({ exitCode, stdout: "", stderr: "", timedOut });
+    });
+    child.stdin.on("error", () => undefined);
+    void textOf(options.stdin).then((body) => child.stdin.write(body));
+  });
+
+/** A Docker CLI whose calls that start with `step` do not return: each ends at its limit. */
+function dockerStuckAt(step: string, snapshot: string): DockerCli {
+  return async (args, options: DockerCallOptions = {}) => {
+    const line = args.join(" ");
+    const { timeoutMs } = options;
+    assert.ok(timeoutMs !== undefined && timeoutMs < TEST_LIMIT_MS, `the limit of ${line}`);
+    if (line.startsWith(step)) return { exitCode: null, stdout: "", stderr: "", timedOut: true };
+    const failed = { exitCode: 1, stdout: "", stderr: "", timedOut: false };
+    // The VM image is not there, so the provider builds it.
+    if (line.startsWith("image inspect --format {{.Id}}")) return failed;
+    const stdout = line.startsWith("image inspect") ? snapshot : args[0] === "ps" ? VM : "";
+    return { exitCode: 0, stdout, stderr: "", timedOut: false };
+  };
+}
 
 async function textOf(body: NonNullable<Parameters<DockerCli>[1]>["stdin"]): Promise<string> {
   if (body === undefined) return "";
