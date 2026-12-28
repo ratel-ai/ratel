@@ -1,7 +1,6 @@
 import { NOUN_ICONS } from "@ratel/design-system/entity";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
-import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { FlowCanvas, type FlowTopics } from "@/components/console/intents/FlowCanvas";
 import {
   IntentsNoReading,
@@ -10,7 +9,7 @@ import {
 } from "@/components/console/intents/IntentsStates";
 import type { ReadingRequest } from "@/components/console/intents/ReadNow";
 import type { ExamplesLoad } from "@/components/console/intents/TopicExamples";
-import { ReadingAge } from "@/components/console/intents/TopicsView";
+import { IntentsReadingStatus } from "@/components/console/intents/TopicsView";
 import { intentsCrumbs } from "@/lib/console/crumbs";
 import { flowTaskKey } from "@/lib/readings/topics/types";
 import { flowsGap, flowsNote } from "@/lib/views/intents/topics-explain";
@@ -27,45 +26,48 @@ type Ready = Extract<IntentsReading, { status: "ready" }>;
  * either lane: telemetry joins asks by conversation id, the SDK by session
  * and end user; when neither can be trusted, or every ask stands alone, the
  * page says so and what to send.
+ *
+ * The page in one piece. The route draws the header first and the reading's parts in their own
+ * Suspense (`IntentsReadingStatus`, `FlowsPageBody`).
  */
-export function FlowsView({
-  projectId,
-  reading,
-  loadExamples,
-  requestReading,
-}: {
+export function FlowsView(props: FlowsProps) {
+  return (
+    <Page>
+      <PageHeader
+        crumbs={intentsCrumbs(props.projectId)}
+        title="Flows"
+        description={FLOWS_DESCRIPTION}
+        actions={<IntentsReadingStatus projectId={props.projectId} reading={props.reading} />}
+      />
+      <FlowsPageBody {...props} />
+    </Page>
+  );
+}
+
+type FlowsProps = {
   projectId: string;
   reading: IntentsReading;
   loadExamples: ExamplesLoad;
   requestReading: ReadingRequest;
-}) {
+};
+
+/** Flows' body: the flows, or what fills the page before a reading. */
+export function FlowsPageBody({ projectId, reading, loadExamples, requestReading }: FlowsProps) {
   return (
-    <Page>
-      <PageHeader
-        crumbs={intentsCrumbs(projectId)}
-        title="Flows"
-        description={FLOWS_DESCRIPTION}
-        actions={
-          <AnalysisStatus projectId={projectId} section="intents">
-            <ReadingAge reading={reading} />
-          </AnalysisStatus>
-        }
-      />
-      <PageBody wide>
-        {reading.status === "failed" ? (
-          <IntentsReadFailed />
-        ) : reading.status === "none" ? (
-          <IntentsNoReading inFlight={reading.inFlight} request={requestReading} />
-        ) : (
-          <FlowsBody
-            projectId={projectId}
-            reading={reading}
-            loadExamples={loadExamples}
-            requestReading={requestReading}
-          />
-        )}
-      </PageBody>
-    </Page>
+    <PageBody wide>
+      {reading.status === "failed" ? (
+        <IntentsReadFailed />
+      ) : reading.status === "none" ? (
+        <IntentsNoReading inFlight={reading.inFlight} request={requestReading} />
+      ) : (
+        <FlowsBody
+          projectId={projectId}
+          reading={reading}
+          loadExamples={loadExamples}
+          requestReading={requestReading}
+        />
+      )}
+    </PageBody>
   );
 }
 

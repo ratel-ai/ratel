@@ -206,7 +206,7 @@ What each vendor of `modelVendor` or `decisions` is reached with, beside `anthro
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `TYPESAFE_API_KEY` | `vendors.typesafeApiKey` | unset | **Secret.** The decision vendor `typesafe` (Jev). |
-| `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2). |
+| `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2.1). |
 | `GEMINI_API_KEY` | `vendors.geminiApiKey` | unset | **Secret.** The decision vendor `google` (the Gemini API, not Google Cloud). |
 | `OPENROUTER_API_KEY` | `vendors.openrouterApiKey` | unset | **Secret.** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. |
 | `AI_GATEWAY_API_KEY` | `vendors.aiGatewayApiKey` | unset | **Secret.** The text vendor `vercel` (Vercel AI Gateway): one key for many vendors' models. |
@@ -225,8 +225,8 @@ The vendor of the decision model (`lib/readings/decisions`); unset, OpenAI as `o
 | `DECISION_BASE_URL` | `decisions.baseUrl` | unset | The address of a `custom` System One server, or another address for a hosted vendor. |
 | `DECISION_API_KEY` | `decisions.apiKey` | unset | **Secret.** Ahead of the vendor's own key, and the only one sent to `baseUrl`. |
 | `DECISION_MODEL` | `decisions.model` | unset | Another of the vendor's models; required for `custom`. |
-| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the vendor's. |
-| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.6,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
+| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the model's. |
+| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
 
 ## Models: embeddings
 

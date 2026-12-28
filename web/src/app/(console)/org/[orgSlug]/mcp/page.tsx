@@ -1,7 +1,11 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { IntegrationsPage } from "@/components/console/org/IntegrationsPage";
+import { MCP_DESCRIPTION_LEAD } from "@/components/console/org/copy";
+import { IntegrationsPage, OrganizationName } from "@/components/console/org/IntegrationsPage";
 import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 
 export const metadata = { title: "Integrations" };
@@ -19,25 +23,48 @@ type OrganizationMcpPageProps = {
  * deployment; a key belongs to one project, and that is a choice made inside
  * the page rather than in the URL.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header, the organization's name in a small Suspense, then the
+ * guide in its own, so a click shows the header before any read.
  */
-export default function OrganizationMcpPage(props: OrganizationMcpPageProps) {
+export default function OrganizationMcpPage({ params }: OrganizationMcpPageProps) {
   return (
-    <Suspense fallback={<OrgSkeleton variant="integrations" />}>
-      <OrganizationMcpPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title="Integrations"
+        description={
+          <>
+            {MCP_DESCRIPTION_LEAD}{" "}
+            <Suspense fallback={<TextPlaceholder className="w-28" />}>
+              {params.then(({ orgSlug }) => (
+                <IntegrationsOrganization slug={orgSlug} />
+              ))}
+            </Suspense>
+            .
+          </>
+        }
+      />
+      <Suspense fallback={<OrgSkeleton variant="integrations" body />}>
+        {params.then(({ orgSlug }) => (
+          <IntegrationsBody slug={orgSlug} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function OrganizationMcpPageContent({ params }: OrganizationMcpPageProps) {
+async function IntegrationsOrganization({ slug }: { slug: string }) {
+  return (await dbConfigured()) ? <OrganizationName slug={slug} /> : "this organization";
+}
+
+async function IntegrationsBody({ slug }: { slug: string }) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Integrations">
-        The MCP server becomes available once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          The MCP server becomes available once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
   }
-
-  const { orgSlug } = await params;
-  return <IntegrationsPage slug={orgSlug} />;
+  return <IntegrationsPage slug={slug} />;
 }

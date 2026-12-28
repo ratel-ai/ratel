@@ -10,6 +10,7 @@ import type { PiiSelection } from "@/lib/ingest/pii/presets";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
 import {
   type PageState,
+  PII_LIMITS_NOTE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
   pageSettings,
@@ -29,7 +30,7 @@ import { PreviewPane } from "./PiiPreview";
 /**
  * Settings > Privacy: whether the project redacts and, once it does, what it identifies (one
  * template the reader switches), the project's own rules, and a preview that runs the rules of
- * ingest on the page. A value is masked as the name of its type (`[EMAIL]`).
+ * ingest on the page. A value is masked as the name of its type and a code (`[EMAIL_3f9a1c]`).
  */
 export function PiiRedactionForm({
   projectId,
@@ -78,6 +79,11 @@ export function PiiRedactionForm({
       {state.enabled ? (
         <div className="flex flex-col gap-8" data-pii-on>
           <Section title="What to identify">
+            <ul className="flex max-w-3xl list-disc flex-col gap-1 pl-4 text-ui text-fg-muted">
+              {PII_LIMITS_NOTE.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
             <CategoryList
               selection={state.selection}
               canChange={canChange}

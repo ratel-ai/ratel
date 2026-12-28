@@ -1,16 +1,16 @@
-import { notFound } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { ScorerDetail } from "@/components/console/scorers/ScorerDetail";
+import { ScorerDetail, ScorerHeaderActions } from "@/components/console/scorers/ScorerDetail";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
 import { ScorerSkeleton } from "@/components/console/scorers/ScorerSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { parseProjectUuid } from "@/lib/console/scope/cookie";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { scorersCrumbs } from "@/lib/console/crumbs";
 import { listDashboards } from "@/lib/views/dashboards/store";
-import { definitionSummary, hasVerdict } from "@/lib/views/scorers/format";
 import { loadScorerPicker } from "@/lib/views/scorers/picker";
-import { getScorer, latestScores, scorerSummaries, scorerTrend } from "@/lib/views/scorers/store";
-import { resolveScorersPage } from "../context";
-import { loadTaskOptions } from "../tasks";
+import { latestScores, scorerTrend } from "@/lib/views/scorers/store";
+import { readScorer } from "../reads";
 
 export const metadata = { title: "Scorer" };
 
@@ -22,81 +22,116 @@ type ScorerPageProps = {
   params: Promise<{ projectId: string; scorerId: string }>;
 };
 
+type ScorerIds = { projectId: string; scorerId: string };
+
 /**
  * One scorer: how it goes over 14 days, and its latest results. Old links to a scorer land here; it is edited in a Panel.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (the crumb to Scorers at once, the scorer's name, summary and actions
+ * each in a small Suspense) and the body in its own, so a click shows the header before any read.
  */
-export default function ScorerPage(props: ScorerPageProps) {
+export default function ScorerPage({ params }: ScorerPageProps) {
   return (
-    <Suspense fallback={<ScorerSkeleton />}>
-      <ScorerPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={scorersCrumbs()}
+        title={
+          <Suspense fallback={<TextPlaceholder className="w-56" />}>
+            {params.then((ids) => (
+              <ScorerName {...ids} />
+            ))}
+          </Suspense>
+        }
+        description={
+          <Suspense fallback={<TextPlaceholder className="w-80" />}>
+            {params.then((ids) => (
+              <ScorerSummary {...ids} />
+            ))}
+          </Suspense>
+        }
+        actions={
+          <Suspense fallback={<Skeleton className="h-7 w-24" />}>
+            {params.then((ids) => (
+              <ScorerActions {...ids} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody wide>
+        <Suspense fallback={<ScorerSkeleton />}>
+          {params.then((ids) => (
+            <ScorerBody {...ids} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function ScorerPageContent({ params }: ScorerPageProps) {
-  const { projectId: rawProjectId, scorerId } = await params;
-  const page = await resolveScorersPage(rawProjectId);
-  if (!page)
-    return (
-      <DatabaseUnavailable title="Scorer">
-        Scorers need a database. Set DATABASE_URL to connect one.
-      </DatabaseUnavailable>
-    );
-  const { projectId } = page;
-  const id = parseProjectUuid(scorerId);
-  const scorer = id ? await getScorer(projectId, id) : null;
-  if (!scorer) notFound();
+async function ScorerName({ projectId, scorerId }: ScorerIds) {
+  const read = await readScorer(projectId, scorerId);
+  return read ? read.item.name : "Scorer";
+}
 
-  const now = new Date();
+async function ScorerSummary({ projectId, scorerId }: ScorerIds) {
+  const read = await readScorer(projectId, scorerId);
+  return read ? read.item.summary : null;
+}
+
+/** On, Add to dashboard, Edit and Delete; Edit's Panel picks from the project's scorers. */
+async function ScorerActions({ projectId, scorerId }: ScorerIds) {
+  const read = await readScorer(projectId, scorerId);
+  if (!read) return null;
+  const [dashboards, picker] = await Promise.all([
+    listDashboards(read.projectId),
+    loadScorerPicker(read.projectId, read.now),
+  ]);
+  return (
+    <ScorerPickerProvider projectId={read.projectId} data={picker}>
+      <ScorerHeaderActions
+        projectId={read.projectId}
+        dashboards={dashboards.map(({ id, name }) => ({ id, name }))}
+        scorer={read.item}
+      />
+    </ScorerPickerProvider>
+  );
+}
+
+async function ScorerBody({ projectId: rawProjectId, scorerId }: ScorerIds) {
+  const read = await readScorer(rawProjectId, scorerId);
+  if (!read)
+    return (
+      <DatabaseUnavailableNotice>
+        Scorers need a database. Set DATABASE_URL to connect one.
+      </DatabaseUnavailableNotice>
+    );
+  const { projectId, scorer, item, now } = read;
   const days = Array.from({ length: TREND_DAYS }, (_, index) =>
     new Date(now.getTime() - (TREND_DAYS - 1 - index) * DAY_MS).toISOString().slice(0, 10),
   );
-  const [trend, summaries, latest, dashboards, tasks, picker] = await Promise.all([
+  const [trend, latest] = await Promise.all([
     scorerTrend(projectId, scorer.id, new Date(`${days[0]}T00:00:00Z`)),
-    scorerSummaries(projectId, new Date(now.getTime() - 7 * DAY_MS)),
     latestScores(projectId, scorer.id, LATEST),
-    listDashboards(projectId),
-    scorer.tasks?.length ? loadTaskOptions(projectId, scorer.tasks) : [],
-    loadScorerPicker(projectId, now),
   ]);
   const byDay = new Map(trend.map((row) => [row.day, row]));
   return (
-    <ScorerPickerProvider projectId={projectId} data={picker}>
-      <ScorerDetail
-        projectId={projectId}
-        dashboards={dashboards.map(({ id, name }) => ({ id, name }))}
-        scorer={{
-          id: scorer.id,
-          name: scorer.name,
-          kind: scorer.kind,
-          summary: definitionSummary(scorer),
-          verdict: hasVerdict(scorer),
-          sampleRate: scorer.sampleRate,
-          tasks:
-            scorer.tasks?.map((id) => ({
-              id,
-              name: tasks.find((task) => task.id === id)?.name ?? id,
-            })) ?? null,
-          enabled: scorer.enabled,
-          week: summaries.get(scorer.id) ?? null,
-        }}
-        trend={days.map((day) => {
-          const row = byDay.get(day);
-          return {
-            day,
-            scored: row?.scored ?? 0,
-            value: row ? (hasVerdict(scorer) ? row.passRate : row.average) : null,
-          };
-        })}
-        latest={latest.map((row) => ({
-          ...row,
-          traceStartedAt: row.traceStartedAt.toISOString(),
-          scoredAt: row.scoredAt.toISOString(),
-        }))}
-        now={now.toISOString()}
-      />
-    </ScorerPickerProvider>
+    <ScorerDetail
+      projectId={projectId}
+      scorer={item}
+      trend={days.map((day) => {
+        const row = byDay.get(day);
+        return {
+          day,
+          scored: row?.scored ?? 0,
+          value: row ? (item.verdict ? row.passRate : row.average) : null,
+        };
+      })}
+      latest={latest.map((row) => ({
+        ...row,
+        traceStartedAt: row.traceStartedAt.toISOString(),
+        scoredAt: row.scoredAt.toISOString(),
+      }))}
+      now={now.toISOString()}
+    />
   );
 }

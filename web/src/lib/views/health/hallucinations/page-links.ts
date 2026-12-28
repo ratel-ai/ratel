@@ -11,6 +11,7 @@ import { turnTracesHref } from "@/lib/readings/trace-signals/view";
 import type {
   GroupRow,
   HallucinationsPageModel,
+  KindExample,
   KindRow,
   KindTool,
 } from "@/lib/views/health/hallucinations/page-model";
@@ -75,6 +76,20 @@ export interface HallucinationsLinks {
 
 export function hallucinationsLinks(model: HallucinationsPageModel): HallucinationsLinks {
   const { projectId, windowDays: days, query } = model;
+  const exampleView = (kind: HallucinationKind, example: KindExample): ExampleView => ({
+    turnId: example.turnId,
+    eventId: example.eventId,
+    occurredAt: example.occurredAt,
+    traceHref: turnTracesHref(projectId, example.turnId, example.eventId),
+    panelHref: hallucinationsHref(projectId, {
+      days,
+      group: query.group,
+      kind: query.kind,
+      open: kind,
+      turn: example.turnId,
+      call: example.eventId,
+    }),
+  });
   const groups = model.groups.map((group): GroupView => {
     const active = query.group === group.group;
     // Picking the active group again lets go of it, unless a kind is picked: then it widens back to the group.
@@ -101,20 +116,7 @@ export function hallucinationsLinks(model: HallucinationsPageModel): Hallucinati
           toolName: catalogEntryOf(tool.toolId).id,
           requestedName: tool.requestedToolId,
         })),
-        examples: kind.examples.map((example) => ({
-          turnId: example.turnId,
-          eventId: example.eventId,
-          occurredAt: example.occurredAt,
-          traceHref: turnTracesHref(projectId, example.turnId, example.eventId),
-          panelHref: hallucinationsHref(projectId, {
-            days,
-            group: query.group,
-            kind: query.kind,
-            open: kind.kind,
-            turn: example.turnId,
-            call: example.eventId,
-          }),
-        })),
+        examples: kind.examples.map((example) => exampleView(kind.kind, example)),
       })),
     };
   });

@@ -1,10 +1,10 @@
 "use client";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { Callout } from "@ratel/design-system/states";
 import Link from "next/link";
 import { useState } from "react";
-import { EntityFilters, WindowControl } from "./EntityFilters";
+import { EntityFilters } from "./EntityFilters";
 import type { EntityFilterState } from "./EntityParts";
 
 type SystemRow = { name: string; kind: string; href: string; calls: number; errors: number };
@@ -31,30 +31,28 @@ export function SystemsView({
 }) {
   const [search, setSearch] = useState("");
   const needle = search.trim().toLowerCase();
+  // The page draws the header and its window control.
   return (
-    <Page>
-      <PageHeader title="All Systems" actions={<WindowControl filters={filters} />} />
-      <PageBody wide>
-        <EntityFilters
-          filters={filters}
-          search={search}
-          onSearch={setSearch}
-          placeholder="Filter systems…"
+    <PageBody wide>
+      <EntityFilters
+        filters={filters}
+        search={search}
+        onSearch={setSearch}
+        placeholder="Filter systems…"
+      />
+      {rows ? (
+        <DataTable
+          caption="All Systems"
+          columns={columns}
+          rows={rows.filter((row) => `${row.name} ${row.kind}`.toLowerCase().includes(needle))}
+          rowKey={(row) => row.href}
+          empty={needle ? "No matching systems" : "No systems in this window"}
         />
-        {rows ? (
-          <DataTable
-            caption="All Systems"
-            columns={columns}
-            rows={rows.filter((row) => `${row.name} ${row.kind}`.toLowerCase().includes(needle))}
-            rowKey={(row) => row.href}
-            empty={needle ? "No matching systems" : "No systems in this window"}
-          />
-        ) : (
-          <Callout tone="danger" title="Could not load systems">
-            Reload the page to try again.
-          </Callout>
-        )}
-      </PageBody>
-    </Page>
+      ) : (
+        <Callout tone="danger" title="Could not load systems">
+          Reload the page to try again.
+        </Callout>
+      )}
+    </PageBody>
   );
 }

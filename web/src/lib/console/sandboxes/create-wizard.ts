@@ -130,12 +130,17 @@ export function parseChoices(search: Search): WizardChoices {
   const path = first("path");
   const agent = first("agent");
   return {
-    goal: first("for") === "eval" ? "eval" : "sandbox",
+    goal: wizardGoal(first("for")),
     repo: Number.isSafeInteger(repo) && repo > 0 ? repo : null,
     agent: agent && /^[0-9a-f-]{36}$/i.test(agent) ? agent : null,
     path: path === "simulated" || path === "image" ? path : null,
     since: Number.isSafeInteger(since) && since > 0 ? since : null,
   };
+}
+
+/** What the wizard makes, from `?for=`. */
+export function wizardGoal(value: string | null | undefined): WizardGoal {
+  return value === "eval" ? "eval" : "sandbox";
 }
 
 /**

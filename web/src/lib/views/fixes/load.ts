@@ -2,6 +2,7 @@ import "@/lib/views/fixes/craft-drafts";
 import "@/lib/views/quality/fix-rewrites";
 import { and, eq } from "drizzle-orm";
 import { skills as skillsTable } from "@/lib/catalog/schema";
+import { getDb } from "@/lib/platform/db/client";
 import {
   type BoundReadDb,
   supplementaryReadTimeoutMs,
@@ -15,6 +16,7 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadTopicPatterns } from "@/lib/readings/topics/queries";
 import { TOPIC_WINDOW_DAYS } from "@/lib/readings/topics/types";
 import { figureCaption, signalTitle } from "@/lib/readings/trace-signals/claims";
+import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import type { TraceSignalRow, TraceSignalRunRow } from "@/lib/readings/trace-signals/schema";
 import {
   loadCatalogNames,
@@ -34,6 +36,8 @@ import {
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
 import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
+import { loadHallucinationFixes } from "@/lib/views/health/hallucinations/fix-load";
+import { parseHallucinationsWindow } from "@/lib/views/health/hallucinations/paths";
 import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { type AgentFixRow, readAgentFixes } from "@/lib/views/health/issue-judge/store";
 import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
@@ -88,6 +92,8 @@ export interface LoadFixesDeps {
   provenFixesEnabled?: (organization: Organization) => Promise<boolean>;
   /** `sessionIssueModel` for the project's organization: the Project Agent's checked fixes. Off, none is read. */
   agentFixesEnabled?: (organization: Organization) => Promise<boolean>;
+  /** `hallucinationDetection` for the project's organization. Off, no fix of a hallucination is read. */
+  hallucinationsEnabled?: (organization: Organization) => Promise<boolean>;
   /** `fixRequests` for the project: the proposed prompt edits (RTL-2303). Off, none is read. */
   promptEditsEnabled?: (projectId: string, organization: Organization) => Promise<boolean>;
 }
@@ -130,12 +136,39 @@ export async function loadSkillGapInputs(
   return { intents, skills };
 }
 
+/**
+ * A read given up on after `ms` (null: no limit), so a slow one never holds the page. Its signal
+ * tells a read of many queries to stop, so it does not go on for nobody.
+ */
+export async function within<T>(
+  ms: number | null,
+  read: (signal?: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (ms === null) return read();
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`read took more than ${ms} ms`);
+      stop.abort(error);
+      reject(error);
+    }, ms);
+  });
+  return Promise.race([read(stop.signal), late]).finally(() => clearTimeout(timer));
+}
+
 export async function loadFixes(input: {
   projectId: string;
   organization: Organization;
   now?: Date;
   /** False skips the topic read, for callers that only need fixes and their issues (the Overview). */
   topics?: boolean;
+  /**
+   * True reads the hallucinations' fixes too (`hallucinationDetection`): for what lists fixes or
+   * opens one. Off by default: they resolve no stored issue, and reading them opens the
+   * conversations behind them.
+   */
+  hallucinations?: boolean;
   deps?: Partial<LoadFixesDeps>;
 }): Promise<FixesModel> {
   const { projectId, organization } = input;
@@ -264,12 +297,40 @@ export async function loadFixes(input: {
       )
     : null;
 
+  // Not in a bound transaction: the errors behind them come from ClickHouse, and no connection waits for it.
+  const hallucinationWindow = parseHallucinationsWindow(
+    undefined,
+    getAgentHealthLimits(organization).agentHealthWindowDays,
+  );
+  const hallucinations =
+    input.hallucinations === true &&
+    (await (deps.hallucinationsEnabled ?? hallucinationDetectionEnabled)(organization).catch(
+      () => false,
+    ))
+      ? await loadOrFallback({
+          operation: "fixes_hallucinations",
+          distinctId,
+          fallback: null,
+          load: () =>
+            within(supplementary, (signal) =>
+              loadHallucinationFixes({
+                projectId,
+                windowDays: hallucinationWindow,
+                now,
+                db: (deps.db ?? getDb()) as ReturnType<typeof getDb>,
+                signal,
+              }),
+            ),
+        })
+      : { rows: [], found: 0, capped: false };
+
   const failed: FixSource[] = [];
   if (loadDrafts && drafts === null) failed.push("craft");
   if (issueRows === null) failed.push("issue");
   if (rewritesOn && rewrites === null) failed.push("rewrite");
   if (gaps === null) failed.push("intent");
   if (sessionIssues === null) failed.push("session");
+  if (hallucinations === null) failed.push("hallucination");
 
   const shown = getAgentHealthLimits(organization).agentHealthSignalsShown;
   const spanDays =
@@ -356,6 +417,7 @@ export async function loadFixes(input: {
     failed,
     sessionIssues,
     ...(agentFixes ? { agentFixes } : {}),
+    hallucinations: hallucinations && { ...hallucinations, windowDays: hallucinationWindow },
     sessionApplied:
       sessionApplied?.map((applied) => ({
         issue: applied.issue,

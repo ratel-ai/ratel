@@ -3,13 +3,11 @@
 import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { Disclosure } from "@ratel/design-system/disclosure";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import { type Step, Steps } from "@ratel/design-system/steps";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
-import { evalsCrumbs } from "@/lib/console/crumbs";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { DialogData } from "@/lib/views/evals/pages-load";
 import { evalHref } from "@/lib/views/evals/paths";
@@ -23,24 +21,24 @@ import { type ServerChange, useServerChange } from "./use-server-change";
 /**
  * One MCP server of the code. Until it has an eval, the page is one sequence: settings, build,
  * tools, first eval, with one main action at a time (`domain/setup.ts`). After that it shows the
- * evals first, then the image and the tools, and the settings are folded.
+ * evals first, then the image and the tools, and the settings are folded. The body only: the page
+ * draws the header, with `ServerActions` after the first eval.
  */
 export function ServerView({
   projectId,
   server,
-  dialog,
+  library,
   canEdit,
   isAdmin,
   now,
 }: {
   projectId: string;
   server: ServerEvalView;
-  dialog: DialogData;
+  library: DialogData["library"];
   canEdit: boolean;
   isAdmin: boolean;
   now: string;
 }) {
-  const [creating, setCreating] = useState(false);
   const { setup } = server;
   // A failure opens the settings one time, and keeps what a person already typed in them.
   const failed = setup.state === "failed";
@@ -54,16 +52,6 @@ export function ServerView({
   const change = useServerChange(projectId, server.serverId);
   const editable = canEdit && server.problem === null;
   const hasEvals = server.evals.length > 0;
-  const newEval = (
-    <Button
-      variant="primary"
-      className="self-start"
-      disabled={server.tools.length === 0}
-      onClick={() => setCreating(true)}
-    >
-      New eval
-    </Button>
-  );
   const settings = (thenBuild: boolean) => (
     <ServerSettings
       projectId={projectId}
@@ -76,68 +64,76 @@ export function ServerView({
     />
   );
   return (
-    <Page>
-      <PageHeader
-        title={server.name}
-        description={[
-          "MCP server",
-          server.codeName ? `${server.codeName} in the code` : null,
-          server.repository ?? "no linked repository",
-          server.entryPoint,
-        ]
-          .filter((part) => part !== null)
-          .join(" · ")}
-        crumbs={evalsCrumbs(projectId)}
-        actions={editable && hasEvals && server.tools.length > 0 ? newEval : null}
-      />
-      <PageBody>
-        {server.problem ? (
-          <Callout tone="warning" title={server.problem.message}>
-            {server.problem.next}
-          </Callout>
-        ) : null}
-        {hasEvals ? <ServerEvals projectId={projectId} server={server} /> : null}
-        {setup.step === null || setup.step === "done" ? null : (
-          <Section
-            title={hasEvals ? "Before the next run" : "Set up the first eval"}
-            description="Ratel builds the server from your code and runs it in a closed container. It never calls the production address."
-          >
-            <ServerSetup
-              server={server}
-              step={setup.step}
-              canEdit={editable}
-              change={change}
-              now={now}
-              newEval={newEval}
-              settings={settings}
-            />
-          </Section>
-        )}
-        {server.tools.length > 0 ? (
-          <ServerTools server={server} change={change} canEdit={editable} now={now} />
-        ) : null}
-        {setup.step === "settings" ? null : (
-          <Disclosure
-            title="Settings"
-            hint={settingsLine(server)}
-            open={settingsOpen}
-            onOpenChange={setSettingsOpen}
-          >
-            {settings(false)}
-          </Disclosure>
-        )}
-      </PageBody>
-      {editable ? (
-        <ServerEvalDialog
-          key={creating ? "open" : "closed"}
-          projectId={projectId}
-          server={server}
-          library={dialog.library}
-          open={creating}
-          onOpenChange={setCreating}
-        />
+    <>
+      {server.problem ? (
+        <Callout tone="warning" title={server.problem.message}>
+          {server.problem.next}
+        </Callout>
       ) : null}
-    </Page>
+      {hasEvals ? <ServerEvals projectId={projectId} server={server} /> : null}
+      {setup.step === null || setup.step === "done" ? null : (
+        <Section
+          title={hasEvals ? "Before the next run" : "Set up the first eval"}
+          description="Ratel builds the server from your code and runs it in a closed container. It never calls the production address."
+        >
+          <ServerSetup
+            server={server}
+            step={setup.step}
+            canEdit={editable}
+            change={change}
+            now={now}
+            newEval={<ServerActions projectId={projectId} server={server} library={library} />}
+            settings={settings}
+          />
+        </Section>
+      )}
+      {server.tools.length > 0 ? (
+        <ServerTools server={server} change={change} canEdit={editable} now={now} />
+      ) : null}
+      {setup.step === "settings" ? null : (
+        <Disclosure
+          title="Settings"
+          hint={settingsLine(server)}
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+        >
+          {settings(false)}
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+/** "New eval" with its dialog: in the header of the page, or in the last step of the setup. */
+export function ServerActions({
+  projectId,
+  server,
+  library,
+}: {
+  projectId: string;
+  server: ServerEvalView;
+  library: DialogData["library"];
+}) {
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      <Button
+        variant="primary"
+        className="self-start"
+        disabled={server.tools.length === 0}
+        onClick={() => setCreating(true)}
+      >
+        New eval
+      </Button>
+      <ServerEvalDialog
+        key={creating ? "open" : "closed"}
+        projectId={projectId}
+        server={server}
+        library={library}
+        open={creating}
+        onOpenChange={setCreating}
+      />
+    </>
   );
 }
 

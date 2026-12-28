@@ -5,7 +5,6 @@ import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
@@ -14,10 +13,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import { changeAlertAction } from "@/app/(console)/project/[projectId]/alerts/actions";
-import { alertsCrumbs } from "@/lib/console/crumbs";
 import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import { formatTimestamp, MISSING } from "@/lib/synthesis/traces/v2/format";
-import { conditionText, measuredText, unitOf, WINDOW_LABELS } from "@/lib/views/alerts/format";
+import { measuredText, unitOf, WINDOW_LABELS } from "@/lib/views/alerts/format";
 import {
   alertExploreHref,
   alertsHref,
@@ -46,9 +44,9 @@ export type AlertIncidentItem = Pick<
 };
 
 /**
- * One alert: its open incident on top, its state, its matching traces now, its form (`children`),
- * what changed before it fired (`changes`), its incidents and each state change, a fire with its
- * own matching traces.
+ * One alert's body, under the header its page draws: its open incident on top, its state, its
+ * matching traces now, its form (`children`), what changed before it fired (`changes`), its
+ * incidents and each state change, a fire with its own matching traces.
  */
 export function AlertDetail({
   projectId,
@@ -135,51 +133,51 @@ export function AlertDetail({
     },
   ];
   return (
-    <Page>
-      <PageHeader
-        crumbs={alertsCrumbs(projectId)}
-        title={alert.name}
-        description={conditionText(alert, alert)}
-        actions={
-          <>
-            <RuleState alert={alert} />
-            <PauseSwitch projectId={projectId} alert={alert} label="On" />
-            <DeleteAlert projectId={projectId} alert={alert} />
-          </>
-        }
-      />
-      <PageBody wide>
-        {alert.problem ? (
-          <Callout tone="warning" title="This alert needs attention">
-            {`${alert.problem} It is not checked. Pick what it measures and save it.`}
-          </Callout>
-        ) : alert.lastError ? (
-          <Callout tone="danger" title="This alert is failing">
-            {`${alert.lastError} It does not fire until its query reads again.`}
-          </Callout>
-        ) : null}
-        <OpenIncident projectId={projectId} incidents={incidents} now={now} />
-        <MatchingTraces projectId={projectId} alert={alert} now={now} />
-        {changes}
-        {children}
-        <Incidents projectId={projectId} incidents={incidents} now={now} />
-        <Section title="History" description="Each change of the state, newest first.">
-          <DataTable
-            caption="History"
-            columns={columns}
-            rows={events}
-            rowKey={(row) => row.id}
-            empty={
-              <EmptyState
-                emblem
-                title="No change yet"
-                description="The first check is in about a minute."
-              />
-            }
-          />
-        </Section>
-      </PageBody>
-    </Page>
+    <>
+      {alert.problem ? (
+        <Callout tone="warning" title="This alert needs attention">
+          {`${alert.problem} It is not checked. Pick what it measures and save it.`}
+        </Callout>
+      ) : alert.lastError ? (
+        <Callout tone="danger" title="This alert is failing">
+          {`${alert.lastError} It does not fire until its query reads again.`}
+        </Callout>
+      ) : null}
+      <OpenIncident projectId={projectId} incidents={incidents} now={now} />
+      <MatchingTraces projectId={projectId} alert={alert} now={now} />
+      {changes}
+      {children}
+      <Incidents projectId={projectId} incidents={incidents} now={now} />
+      <Section title="History" description="Each change of the state, newest first.">
+        <DataTable
+          caption="History"
+          columns={columns}
+          rows={events}
+          rowKey={(row) => row.id}
+          empty={
+            <EmptyState
+              emblem
+              title="No change yet"
+              description="The first check is in about a minute."
+            />
+          }
+        />
+      </Section>
+    </>
+  );
+}
+
+/**
+ * The alert's header actions: its state, its switch and Delete. The page draws its header before
+ * it reads the alert, so these come in their own Suspense once it has.
+ */
+export function AlertHeaderActions({ projectId, alert }: { projectId: string; alert: AlertItem }) {
+  return (
+    <>
+      <RuleState alert={alert} />
+      <PauseSwitch projectId={projectId} alert={alert} label="On" />
+      <DeleteAlert projectId={projectId} alert={alert} />
+    </>
   );
 }
 

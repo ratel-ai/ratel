@@ -1,34 +1,17 @@
-import { PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { GridCells } from "@/components/console/grid/GridCells";
 import { DEFAULT_LAYOUT, visibleWidgets } from "@/lib/views/overview-layout/domain/layout";
 
 /**
- * Overview while it loads: the same header, and the widgets where the default layout (what most
- * people have) puts them, so nothing moves when the data lands (DESIGN.md, Every state is designed).
- * The header is the page's own: its title is the project's name and its actions say how data
- * arrives, so those are held by placeholders of their size; there is no description.
+ * Overview's body while it loads: the widgets where the default layout (what most people have)
+ * puts them, so nothing moves when the data lands (DESIGN.md, Every state is designed). The page
+ * draws the header (the project's name, the status, the tour) before any read.
  */
 export function OverviewSkeleton() {
   return (
-    <div data-page="v2" role="status" aria-busy="true" className="flex min-h-full flex-col">
-      {/* Also the fallback for project pages without their own skeleton. */}
+    <div role="status" aria-busy="true" data-skeleton="recap">
       <span className="sr-only">Loading page…</span>
-      <PageHeader
-        title={<TextPlaceholder className="w-40" />}
-        actions={
-          <>
-            <OverviewStatusSkeleton />
-            {/* Take the tour (hidden below md, as on the page). */}
-            <Skeleton className="h-7 w-28 max-md:hidden" />
-          </>
-        }
-      />
-      <div
-        aria-hidden
-        className="flex max-w-[75rem] flex-col gap-8 px-6 py-6 lg:px-8"
-        data-skeleton="recap"
-      >
+      <div aria-hidden>
         <GridCells cards={visibleWidgets(DEFAULT_LAYOUT)}>{() => <WidgetSkeleton />}</GridCells>
       </div>
     </div>

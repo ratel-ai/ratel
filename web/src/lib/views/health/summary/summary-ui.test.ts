@@ -769,11 +769,12 @@ test("without a decided state, the model's own count decides: the collecting met
   assert.match(html, /role="meter"/);
 });
 
-test("the loading state and the page without a database keep the header", () => {
+test("the loading state draws the body alone, the page without a database keeps the header", () => {
   const skeleton = render(createElement(SummarySkeleton));
-  assertHouseStyle(skeleton, "skeleton");
   assert.match(skeleton, /role="status"[^>]*>Loading Agent health…/);
   assert.match(skeleton, /data-summary-skeleton=""/);
+  assert.match(skeleton, /data-score-skeleton=""[^]*data-issues-skeleton=""/);
+  assert.doesNotMatch(skeleton, /<h1|<header/, "the page draws its header itself");
   const noDb = render(createElement(SummaryNoDatabase));
   assert.match(noDb, /<h1[^>]*>Agent health<\/h1>[^]*No database connected yet/);
 });

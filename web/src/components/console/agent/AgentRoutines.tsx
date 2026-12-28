@@ -3,9 +3,7 @@
 import { Badge, type Tone } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { Field, Input, Textarea } from "@ratel/design-system/input";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Select } from "@ratel/design-system/select";
-import { TabNav } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 import {
@@ -19,6 +17,7 @@ import {
 import { agentHref } from "@/lib/agents/paths";
 import type { RoutineDto, RoutineRunDto } from "@/lib/agents/routines/dto";
 import { formatConditions, parseConditions } from "@/lib/agents/routines/triggers";
+import { useNewForm } from "./NewForm";
 
 const RUN_TONE: Record<RoutineRunDto["status"], Tone> = {
   queued: "neutral",
@@ -91,25 +90,29 @@ type Draft = {
 /**
  * The Agent tab's Routines section (spec 6, 9.2): the project's routines and the member's own.
  * A member creates one, changes it, pauses or enables it, runs it now, and reads its run history
- * (status, cost, cards, thread and trace of each run). The same actions are MCP operations.
+ * (status, cost, cards, thread and trace of each run). The same actions are MCP operations. The
+ * page draws the header (title, tabs, New routine); this is the body.
  */
 export function AgentRoutinesView({
   projectId,
-  projectName,
-  sections,
   routines: initialRoutines,
   runs: initialRuns,
 }: {
   projectId: string;
-  projectName: string;
-  sections: readonly { id: string; label: string; href: string; exact: boolean }[];
   routines: RoutineDto[];
   /** The latest runs of each routine, by routine id. */
   runs: Record<string, RoutineRunDto[]>;
 }) {
   const [routines, setRoutines] = useState(initialRoutines);
   const [runs, setRuns] = useState(initialRuns);
-  const [editing, setEditing] = useState<string | "new" | null>(null);
+  // New routine is the page header's (`NewFormButton`); a routine's own form is the row's.
+  const { open: creating, setOpen: setCreating } = useNewForm();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing: string | "new" | null = creating ? "new" : editingId;
+  const setEditing = (next: string | "new" | null) => {
+    setCreating(next === "new");
+    setEditingId(next === "new" ? null : next);
+  };
   const [error, setError] = useState<string | null>(null);
 
   const replace = (routine: RoutineDto) =>
@@ -173,55 +176,41 @@ export function AgentRoutinesView({
   };
 
   return (
-    <Page>
-      <PageHeader
-        title="Agent"
-        description={`The ${projectName} project's agent runs these routines on their own and puts what it finds in Needs you.`}
-        tabs={<TabNav label="Agent sections" tabs={sections} />}
-        actions={
-          <Button onClick={() => setEditing("new")} disabled={editing === "new"}>
-            New routine
-          </Button>
-        }
-      />
-      <PageBody>
-        <div className="flex flex-col gap-4">
-          {error ? (
-            <p role="alert" className="text-ui text-danger">
-              {error}
-            </p>
-          ) : null}
-          {editing === "new" ? (
-            <RoutineForm routine={null} onSave={save} onCancel={() => setEditing(null)} />
-          ) : null}
-          {routines.length === 0 && editing !== "new" ? (
-            <p className="text-ui text-fg-muted">
-              No routine yet. Make one here, or ask the agent in the chat: “check every Monday that
-              the error rate is under 2%”.
-            </p>
-          ) : null}
-          <ul className="flex flex-col gap-4" aria-label="Routines">
-            {routines.map((routine) =>
-              editing === routine.id ? (
-                <li key={routine.id}>
-                  <RoutineForm routine={routine} onSave={save} onCancel={() => setEditing(null)} />
-                </li>
-              ) : (
-                <RoutineRow
-                  key={routine.id}
-                  projectId={projectId}
-                  routine={routine}
-                  runs={runs[routine.id] ?? []}
-                  onAct={(action) => void act(routine, action)}
-                  onEdit={() => setEditing(routine.id)}
-                  onRefresh={() => void refreshRuns(routine.id)}
-                />
-              ),
-            )}
-          </ul>
-        </div>
-      </PageBody>
-    </Page>
+    <div className="flex flex-col gap-4">
+      {error ? (
+        <p role="alert" className="text-ui text-danger">
+          {error}
+        </p>
+      ) : null}
+      {editing === "new" ? (
+        <RoutineForm routine={null} onSave={save} onCancel={() => setEditing(null)} />
+      ) : null}
+      {routines.length === 0 && editing !== "new" ? (
+        <p className="text-ui text-fg-muted">
+          No routine yet. Make one here, or ask the agent in the chat: “check every Monday that the
+          error rate is under 2%”.
+        </p>
+      ) : null}
+      <ul className="flex flex-col gap-4" aria-label="Routines">
+        {routines.map((routine) =>
+          editing === routine.id ? (
+            <li key={routine.id}>
+              <RoutineForm routine={routine} onSave={save} onCancel={() => setEditing(null)} />
+            </li>
+          ) : (
+            <RoutineRow
+              key={routine.id}
+              projectId={projectId}
+              routine={routine}
+              runs={runs[routine.id] ?? []}
+              onAct={(action) => void act(routine, action)}
+              onEdit={() => setEditing(routine.id)}
+              onRefresh={() => void refreshRuns(routine.id)}
+            />
+          ),
+        )}
+      </ul>
+    </div>
   );
 }
 

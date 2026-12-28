@@ -5,6 +5,7 @@ import { RepositoriesSettings } from "@/components/console/repositories/Reposito
 import { BuildStep } from "@/components/console/sandboxes/create/BuildStep";
 import { RepositoryStep } from "@/components/console/sandboxes/create/RepositoryStep";
 import { TargetStep } from "@/components/console/sandboxes/create/TargetStep";
+import { NewSandbox } from "@/components/console/sandboxes/NewSandboxDialog";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
 import type { EvalTarget, TargetRepository } from "@/lib/views/eval-targets/targets";
 import type { SandboxListModel } from "@/lib/views/sandboxes/page-model";
@@ -28,16 +29,16 @@ const visible = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, 
 
 const WIZARD = "/project/p1/sandbox-builds/new/agent";
 
+/** The list page: the New sandbox of its header (the page draws it), then the body of the list. */
 function listHtml(entry = true): string {
-  return renderWithRouter(
-    createElement(SandboxesList, {
-      model: MODEL,
-      projectName: "Agent",
-      ratelUrl: "https://ratel.example",
-      now: "2026-12-01T10:00:00.000Z",
-      create: entry ? { kind: "wizard", href: WIZARD } : null,
-    }),
-  );
+  const create = entry ? ({ kind: "wizard", href: WIZARD } as const) : null;
+  const shared = { projectName: "Agent", ratelUrl: "https://ratel.example", create };
+  return [
+    renderWithRouter(createElement(NewSandbox, { projectId: MODEL.projectId, ...shared })),
+    renderWithRouter(
+      createElement(SandboxesList, { model: MODEL, now: "2026-12-01T10:00:00.000Z", ...shared }),
+    ),
+  ].join("");
 }
 
 const target = (over: Partial<EvalTarget>): EvalTarget => ({

@@ -3,7 +3,6 @@
 import { Badge } from "@ratel/design-system/badge";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { FilterBar, SearchInput } from "@ratel/design-system/filter-bar";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
 import { Table2 } from "lucide-react";
 import Link from "next/link";
@@ -16,18 +15,17 @@ import {
   filterDatasets,
 } from "@/lib/views/evals/datasets-page";
 import { datasetHref } from "@/lib/views/evals/paths";
-import { DATASETS_DESCRIPTION } from "./EvalsSkeletons";
-import { NewDatasetDialog } from "./NewDatasetDialog";
 
-/** The Datasets page: one row a dataset, a filter, and "New dataset". */
+/**
+ * The Datasets page's body: a filter, then one row a dataset. The page draws the header, with
+ * "New dataset" (`NewDatasetDialog`).
+ */
 export function DatasetsList({
   model,
-  tasks,
   canEdit,
   now,
 }: {
   model: DatasetsPageModel;
-  tasks: ReadonlyArray<{ id: string; name: string }>;
   canEdit: boolean;
   /** ISO time the page was rendered, so relative times agree on server and client. */
   now: string;
@@ -102,46 +100,35 @@ export function DatasetsList({
     },
   ];
   return (
-    <Page>
-      <PageHeader
-        title="Datasets"
-        description={DATASETS_DESCRIPTION}
-        actions={canEdit ? <NewDatasetDialog projectId={model.projectId} tasks={tasks} /> : null}
+    <>
+      <FilterBar
+        search={
+          <SearchInput
+            value={search}
+            onValueChange={setSearch}
+            placeholder="Filter datasets"
+            label="Filter datasets"
+          />
+        }
       />
-      <PageBody wide>
-        <FilterBar
-          search={
-            <SearchInput
-              value={search}
-              onValueChange={setSearch}
-              placeholder="Filter datasets"
-              label="Filter datasets"
+      <DataTable
+        caption="Datasets"
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.datasetId}
+        onRowOpen={(row) => router.push(href(row))}
+        empty={
+          model.rows.length === 0 ? (
+            <EmptyState
+              icon={Table2}
+              title="No dataset yet"
+              description={`A dataset holds the inputs of an eval. Save a trace as an eval case${canEdit ? ", or use New dataset" : ""}.`}
             />
-          }
-        />
-        <DataTable
-          caption="Datasets"
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.datasetId}
-          onRowOpen={(row) => router.push(href(row))}
-          empty={
-            model.rows.length === 0 ? (
-              <EmptyState
-                icon={Table2}
-                title="No dataset yet"
-                description={`A dataset holds the inputs of an eval. Save a trace as an eval case${canEdit ? ", or use New dataset" : ""}.`}
-              />
-            ) : (
-              <EmptyState
-                icon={Table2}
-                title="No dataset matches"
-                description="Change the filter."
-              />
-            )
-          }
-        />
-      </PageBody>
-    </Page>
+          ) : (
+            <EmptyState icon={Table2} title="No dataset matches" description="Change the filter." />
+          )
+        }
+      />
+    </>
   );
 }

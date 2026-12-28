@@ -1,16 +1,15 @@
-import { notFound } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
 import { ConnectDevicePanel } from "@/components/console/connect/ConnectDevicePanel";
 import { ConnectSkeleton } from "@/components/console/connect/ConnectSkeleton";
-import { CONNECT_PAGE_TITLE } from "@/components/console/connect/copy";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { CONNECT_PAGE_DESCRIPTION, CONNECT_PAGE_TITLE } from "@/components/console/connect/copy";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { parseProjectName } from "@/lib/console/connect/codes";
 import { readPendingDevice } from "@/lib/console/connect/console";
 import { connectConsoleDeps } from "@/lib/console/connect/wiring";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { organizationIdsWithFeature } from "@/lib/platform/experimental-features";
 import { listProjectsForOrganizations } from "@/lib/platform/projects/queries";
-import { getSessionContext } from "@/lib/platform/session";
+import { readConnectAccess } from "./access";
 
 export const metadata = { title: CONNECT_PAGE_TITLE };
 
@@ -26,33 +25,45 @@ type ConnectPageProps = {
  * /connect: the device flow's approval (`ratel connect` without a code). The person checks the code
  * their terminal shows, picks a project or names a new one (prefilled with the `name` the CLI
  * suggests), and approves or denies. Off (`agentConnect`) for all of
- * the person's organizations, it is the console's not-found page.
+ * the person's organizations, it is the console's not-found page: the route group's layout
+ * (`./layout.tsx`) decides before this header draws.
+ *
+ * Synchronous: the page draws its header, then the request in a Suspense, so a click shows the
+ * header before any read.
  */
-export default function ConnectPage(props: ConnectPageProps) {
+export default function ConnectPage({ searchParams }: ConnectPageProps) {
   return (
-    <Suspense fallback={<ConnectSkeleton />}>
-      <ConnectPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader title={CONNECT_PAGE_TITLE} description={CONNECT_PAGE_DESCRIPTION} />
+      <Suspense fallback={<ConnectSkeleton />}>
+        {searchParams.then((params) => (
+          <ConnectPageContent params={params} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
-async function ConnectPageContent({ searchParams }: ConnectPageProps) {
-  if (!(await dbConfigured())) {
+async function ConnectPageContent({
+  params,
+}: {
+  params: Awaited<ConnectPageProps["searchParams"]>;
+}) {
+  // The layout read it first (not found while off); a page streams beside its layouts.
+  const access = await readConnectAccess();
+  if (!access.database) {
     return (
-      <DatabaseUnavailable title={CONNECT_PAGE_TITLE}>
-        Devices can be connected once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          Devices can be connected once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
   }
-  const session = await getSessionContext();
-  if (!session) notFound();
-  const organizations = session.memberships.map((membership) => membership.organization);
-  const enabled = await organizationIdsWithFeature("agentConnect", organizations);
-  if (enabled.length === 0) notFound();
+  const { organizations, enabled } = access;
 
-  const params = await searchParams;
   const code = one(params.code) ?? "";
   const [projects, device] = await Promise.all([
     listProjectsForOrganizations(enabled),

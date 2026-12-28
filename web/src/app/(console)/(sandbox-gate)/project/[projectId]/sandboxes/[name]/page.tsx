@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { SandboxSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
 import { playgroundPreset } from "@/lib/views/sandboxes/run-form";
-import { sandboxSectionPage } from "../sandbox-pages";
+import { SandboxSectionBody } from "../sandbox-pages";
 
 export const metadata = { title: "Playground · Sandboxes" };
 
@@ -14,17 +14,23 @@ type SandboxPlaygroundPageProps = {
  * The Playground. `?version=<id>&params=<JSON object>` chooses a version and fills its params: the
  * button of a pull request check.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the sandbox's layout draws the header and the tabs; the section loads in its own
+ * Suspense.
  */
-export default function SandboxPlaygroundPage(props: SandboxPlaygroundPageProps) {
+export default function SandboxPlaygroundPage({
+  params,
+  searchParams,
+}: SandboxPlaygroundPageProps) {
   return (
-    <Suspense fallback={<SandboxSkeleton section="playground" />}>
-      <SandboxPlaygroundPageContent {...props} />
+    <Suspense fallback={<SandboxSkeleton />}>
+      {Promise.all([params, searchParams]).then(([{ projectId, name }, query]) => (
+        <SandboxSectionBody
+          projectId={projectId}
+          name={name}
+          section="playground"
+          preset={playgroundPreset(query)}
+        />
+      ))}
     </Suspense>
   );
-}
-
-async function SandboxPlaygroundPageContent({ params, searchParams }: SandboxPlaygroundPageProps) {
-  const [{ projectId, name }, query] = await Promise.all([params, searchParams]);
-  return sandboxSectionPage(projectId, name, "playground", null, playgroundPreset(query));
 }
