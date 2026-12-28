@@ -89,6 +89,7 @@ async function contentsByTrace(
         traceId: events.traceId,
         messages: sql<unknown>`${events.payload} -> 'messages'`,
         output: sql<unknown>`${events.payload} -> 'output'`,
+        system: sql<unknown>`${events.payload} -> 'system'`,
       })
       .from(events)
       .where(asked)

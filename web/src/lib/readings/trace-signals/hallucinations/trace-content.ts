@@ -5,6 +5,7 @@ import {
   leavesOf,
   parsed,
   type TurnContent,
+  textOf,
   turnContentOf,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 
@@ -17,6 +18,8 @@ import {
 export interface ModelCall {
   messages: unknown;
   output: unknown;
+  /** The system prompt, which ingest keeps beside the messages: text, or text blocks. */
+  system?: unknown;
 }
 
 /** Shorter than this, what an agent said is in a result by chance ("Done.", "Yes."). */
@@ -81,11 +84,14 @@ function unwrapped(call: ContentCall): ContentCall {
 export function traceContentOf(modelCalls: readonly ModelCall[]): TurnContent | null {
   let last: TurnContent | null = null;
   const said: string[] = [];
+  // Every agent's: a helper's prompt gives it ids that reach the reply.
+  const setups = new Set<string>();
   const returned = new Map<string, ContentCall>();
-  for (const { messages, output } of modelCalls) {
+  for (const { messages, output, system } of modelCalls) {
     const content = turnContentOf(messages, output);
     if (!content) continue;
     last = content;
+    for (const text of [textOf(system), content.setup ?? ""]) if (text) setups.add(text);
     for (const call of content.calls) {
       if (call.result === null) continue;
       const key = `${call.name}\u0000${JSON.stringify(call.args)}\u0000${call.result}`;
@@ -99,5 +105,10 @@ export function traceContentOf(modelCalls: readonly ModelCall[]): TurnContent | 
   if (!last) return null;
   const partial =
     isPartial(modelCalls) || [...returned.values()].some(({ result }) => cut(result!));
-  return { ...last, returned: [...returned.values()], ...(partial ? { partial } : {}) };
+  return {
+    ...last,
+    ...(setups.size > 0 ? { setup: [...setups].join("\n") } : {}),
+    returned: [...returned.values()],
+    ...(partial ? { partial } : {}),
+  };
 }

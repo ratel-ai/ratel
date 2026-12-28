@@ -41,7 +41,7 @@ export interface TurnContent {
   /** How many of `calls` are of earlier turns, which a model with memory sends first; absent when none is. */
   earlierCalls?: number;
   reply: string | null;
-  /** What the agent was told before the conversation (its system messages); absent when none was captured. */
+  /** What the agent was told before the conversation (its system prompts and messages); absent when none was captured. */
   setup?: string;
   /**
    * What the tools of the whole trace returned, a helper agent's too, without what an agent
@@ -82,7 +82,8 @@ const blocksOf = (content: unknown): Block[] =>
       ? content.filter((block): block is Block => block !== null && typeof block === "object")
       : [];
 
-const textOf = (content: unknown): string =>
+/** The text of a message's content, or of a system prompt: a string, or its text blocks. */
+export const textOf = (content: unknown): string =>
   blocksOf(content)
     .filter((block) => block.type === "text" && typeof block.text === "string")
     .map((block) => block.text as string)

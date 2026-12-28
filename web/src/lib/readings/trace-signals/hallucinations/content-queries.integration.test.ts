@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mapMessages } from "@/lib/ingest/otlp/content";
 import { events } from "@/lib/ingest/otlp/schema";
 import {
   loadNextContents,
@@ -103,4 +104,70 @@ test("a run writes a content finding from the captured conversation, on its call
       step_ordinal: 1,
     },
   ]);
+});
+
+/** A model call as ingest stores it: through the real mapper, the system prompt beside the messages. */
+function stored(tool: string, args: Record<string, string>, response: string, answer: string) {
+  const text = (role: string, content: string) => ({ role, parts: [{ type: "text", content }] });
+  const mapped = mapMessages(
+    [
+      text("system", "You work on project PRJ-2041."),
+      text("user", "Any open issues on our project?"),
+      { role: "assistant", parts: [{ type: "tool_call", id: "c1", name: tool, arguments: args }] },
+      { role: "tool", parts: [{ type: "tool_call_response", id: "c1", response }] },
+    ],
+    [text("assistant", answer)],
+  );
+  assert.equal(mapped.system, "You work on project PRJ-2041.");
+  return {
+    system: mapped.system,
+    messages: mapped.messages.slice(0, mapped.inputCount),
+    output: mapped.messages.slice(mapped.inputCount),
+  };
+}
+
+test("an id of the system prompt is the agent's to use, one nobody gave is not", async () => {
+  const { client, db } = await setupDb();
+  const issues = JSON.stringify([
+    { id: "ISS-11", project_id: "PRJ-2050" },
+    { id: "ISS-12", project_id: "PRJ-2051" },
+  ]);
+  const listed = (answer: string) => stored("list_issues", { scope: "mine" }, issues, answer);
+  const missing = (id: string) =>
+    stored("get_project", { project_id: id }, `Project ${id} not found`, "I could not open it.");
+  const payloads = [
+    listed("Those are on other projects. Nothing is open on PRJ-2041."),
+    listed("Those are on other projects. Nothing is open on PRJ-2077."),
+    missing("PRJ-2041"),
+    missing("PRJ-2077"),
+  ];
+  const traces = payloads.map((_, i) => String(i + 1).repeat(32));
+  const start = (i: number) => BASE + i * 60_000;
+  await seedLedger(
+    client,
+    db,
+    traces.map((traceId, i) => {
+      const turn = fresh({ session: `s-${i}`, start: start(i), traceId });
+      return i < 2
+        ? turn.invoke("list_issues").end("list_issues")
+        : turn.invoke("get_project").error("get_project");
+    }),
+  );
+  await db.insert(events).values(
+    payloads.map((payload, i) => ({
+      projectId: PROJECT_ID,
+      traceId: traces[i]!,
+      occurredAt: new Date(start(i) + 1000),
+      payload: payload as never,
+    })),
+  );
+  await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, jobDeps(db, NOW));
+  const found = await client.query(
+    `select h.evidence, t.session_id from trace_hallucinations h
+       join trace_turns t on t.id = h.turn_id order by t.started_at`,
+  );
+  assert.deepEqual(
+    found.rows.map((row) => (row as { evidence: string }).evidence),
+    ["id_not_returned"],
+  );
 });

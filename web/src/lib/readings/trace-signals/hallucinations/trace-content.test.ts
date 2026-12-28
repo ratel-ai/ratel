@@ -129,3 +129,17 @@ test("what the agent said in earlier turns is kept apart from this turn's reply"
   assert.deepEqual(content.before, ["It is SHP-202."]);
   assert.equal(content.reply, "Let me check.");
 });
+
+test("the system prompt is kept beside the messages, and each agent's is a source", () => {
+  const calls = [
+    {
+      messages: [TASK],
+      output: [says("On it.")],
+      system: [{ type: "text", text: "Queue ESC-100" }],
+    },
+    { messages: [ASK], output: [says("Here.")], system: "You work on PRJ-2041." },
+    { messages: [ASK], output: [says("Here.")], system: "You work on PRJ-2041." },
+  ];
+  assert.equal(traceContentOf(calls)!.setup, "Queue ESC-100\nYou work on PRJ-2041.");
+  assert.equal(traceContentOf([{ messages: [ASK], output: [says("Here.")] }])!.setup, undefined);
+});
