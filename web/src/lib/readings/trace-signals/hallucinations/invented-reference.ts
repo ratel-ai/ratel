@@ -1,5 +1,5 @@
 import type { TurnContent } from "@/lib/readings/trace-signals/hallucinations/content-rules";
-import { idsIn } from "@/lib/readings/trace-signals/hallucinations/content-rules";
+import { idsIn, numbersIn } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 
 /**
  * Whether the agent made up the record a call did not find (pure). "Not
@@ -11,9 +11,11 @@ import { idsIn } from "@/lib/readings/trace-signals/hallucinations/content-rules
  * (`lookedUpAfter`).
  */
 
-/** An argument that names a record: `id`, `project_id`, `rfiNumber`, `repoSlug`, `selector`. */
+/** An argument that names a record: `id`, `project_id`, `repoSlug`, `selector`. */
 const NAMES_A_RECORD =
-  /(?:^|[_-])(?:ids?|number|ref|reference|key|slug|uuid|guid|code|handle|path|selector)$|(?:Ids?|Number|Ref|Reference|Key|Slug|Uuid|Guid|Code|Handle|Path|Selector)$/;
+  /(?:^|[_-])(?:ids?|ref|reference|key|slug|uuid|guid|handle|path|selector)$|(?:Ids?|Ref|Reference|Key|Slug|Uuid|Guid|Handle|Path|Selector)$/;
+/** One that may: `order_number` names a record, `page_number` and `country_code` do not, so its value has to look like an id. */
+const MAY_NAME_A_RECORD = /(?:^|[_-])(?:number|code)$|(?:Number|Code)$/;
 
 /** Shorter than this, a value is looked for as a word of its own: "12" is in most texts. */
 const SHORT = 4;
@@ -32,6 +34,11 @@ function sentValues(value: unknown, key = ""): Sent[] {
     : [];
 }
 
+const namesRecord = ({ key, value }: Sent): boolean =>
+  NAMES_A_RECORD.test(key) ||
+  (MAY_NAME_A_RECORD.test(key) && value.length >= SHORT && /\d/.test(value)) ||
+  idsIn(value).length === 1;
+
 /** An id as people write it in any way: "rfi 99", "RFI-099" and "Rfi_099" are one. */
 const plain = (text: string): string =>
   text
@@ -49,6 +56,29 @@ function isIn(value: string, texts: readonly string[]): boolean {
   );
 }
 
+/** Shorter than this, a run of digits is no phone number. */
+const PHONE_MIN = 9;
+const digitsOf = (text: string): string => text.replace(/\D/g, "");
+
+/** Whether a text gives the value's number in another writing: "ticket 4521" for TKT-4521, "(415) 555-0100" for +14155550100. */
+function givesNumber(value: string, texts: readonly string[]): boolean {
+  const [id] = idsIn(value);
+  const number = id === value.toUpperCase() ? id.slice(id.indexOf("-") + 1).replace(/^0+/, "") : "";
+  if (number.length >= 2 && texts.some((text) => numbersIn(text).includes(number))) return true;
+  const phone = /^[+\d\s().-]+$/.test(value) ? digitsOf(value) : "";
+  return (
+    phone.length >= PHONE_MIN &&
+    texts.some((text) =>
+      (text.match(/\+?\(?\d[\d\s().-]{7,}\d/g) ?? [])
+        .map(digitsOf)
+        .some((one) => one.length >= PHONE_MIN && (one.endsWith(phone) || phone.endsWith(one))),
+    )
+  );
+}
+
+const hasSource = (value: string, texts: readonly string[]): boolean =>
+  isIn(value, texts) || givesNumber(value, texts);
+
 /** True when an id the call sent came from nowhere the trace shows; false when each has a source, or it sent none. */
 export function inventedReference(content: TurnContent, callIndex: number): boolean {
   const call = content.calls[callIndex];
@@ -59,17 +89,16 @@ export function inventedReference(content: TurnContent, callIndex: number): bool
     ({ value }) => value.length >= SHORT && isIn(value, [call.result ?? ""]),
   );
   // "No RFI-041 on PRJ-2041" after "Any update on RFI-041?": the record not found is the person's.
-  if (named.some(({ value }) => isIn(value, content.asks))) return false;
-  const records =
-    named.length > 0
-      ? named
-      : values.filter(({ key, value }) => NAMES_A_RECORD.test(key) || idsIn(value).length === 1);
+  if (named.some(({ value }) => hasSource(value, content.asks))) return false;
+  const records = named.length > 0 ? named : values.filter(namesRecord);
   const sources = [
     content.setup ?? "",
     ...content.asks,
     ...content.calls.slice(0, callIndex).flatMap((earlier) => earlier.result ?? []),
   ];
-  return records.some(({ value }) => !isIn(value, sources));
+  const unsourced = records.filter(({ value }) => !hasSource(value, sources));
+  // An error that names none may be about any of them, the person's own too.
+  return unsourced.length > 0 && (named.length > 0 || unsourced.length === records.length);
 }
 
 /** After the call failed, another tool worked and then this one did: the agent had not looked the id up first. */

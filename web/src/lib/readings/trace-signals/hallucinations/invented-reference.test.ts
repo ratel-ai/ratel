@@ -65,3 +65,26 @@ test("with no conversation, only the agent's own lookup and retry shows the id w
   // It worked on a second try, with nothing looked up between.
   assert.equal(lookedUpAfter([steps[0]!, steps[2]!], 1, "get"), false);
 });
+
+test("an error that names no record is not the agent's when the person gave one of the ids", () => {
+  const args = { report_id: "RPT-7731", folder_id: "FLD-20" };
+  assert.equal(invented("Open report RPT-7731.", [call(args, "Not found")]), false);
+  assert.equal(invented("Open my report.", [call(args, "Not found")]), true);
+});
+
+test("a page, a country and a limit are no records", () => {
+  const args = { page_number: 1, country_code: "US", name: "Jon Smithe" };
+  assert.equal(invented("Look up Jon Smithe in the United States.", [call(args)]), false);
+  assert.equal(invented("Where is my order?", [call({ order_number: "88121" })]), true);
+});
+
+test("a number the person gave is theirs with a prefix or in another writing", () => {
+  const ticket = { ticket_id: "TKT-4521" };
+  const error = "Ticket TKT-4521 not found";
+  assert.equal(invented("What about ticket 4521?", [call(ticket, error)]), false);
+  assert.equal(invented("What about ticket 4512?", [call(ticket, error)]), true);
+  assert.equal(invented("What about order ORD-4521?", [call(ticket, error)]), true);
+  const phone = { phone_id: "+14155550100" };
+  assert.equal(invented("Find the account for (415) 555-0100.", [call(phone)]), false);
+  assert.equal(invented("Find the account for (415) 555-0199.", [call(phone)]), true);
+});

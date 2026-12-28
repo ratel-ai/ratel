@@ -611,9 +611,15 @@ export function idFields(content: TurnContent): string[] {
 const PUBLIC_IDS = new Set("CVE CWE RFC ISO IEC IEEE ANSI ASTM NIST PEP".split(" "));
 
 /**
- * The numbers that stand alone where the agent could read them: "inv 1042", `"number": 1042`.
- * Not one inside another id: SHP-202 does not give SPH-202.
+ * The numbers that stand alone in a text: "inv 1042", `"number": 1042`. Not one inside an id, an
+ * amount or a date: SHP-202 does not give SPH-202.
  */
+export const numbersIn = (text: string): string[] =>
+  [...text.matchAll(/(?<![\p{L}\p{N}.,$€£-])#?0*(\d{2,})(?![\p{L}\p{N}%-]|[.,]\d)/gu)].map(
+    (match) => match[1]!,
+  );
+
+/** The numbers that stand alone where the agent could read them. */
 function numbersKnown(content: TurnContent): Set<string> {
   const results = resultsOf(content);
   const texts = [
@@ -623,13 +629,7 @@ function numbersKnown(content: TurnContent): Set<string> {
     ...[...content.calls, ...results].map((call) => JSON.stringify(call.args ?? "")),
     ...results.map((call) => call.result),
   ];
-  return new Set(
-    texts.flatMap((text) =>
-      [
-        ...(text ?? "").matchAll(/(?<![\p{L}\p{N}.,$€£-])#?0*(\d{2,})(?![\p{L}\p{N}%-]|[.,]\d)/gu),
-      ].map((match) => match[1]!),
-    ),
-  );
+  return new Set(texts.flatMap((text) => numbersIn(text ?? "")));
 }
 
 /**
