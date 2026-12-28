@@ -81,6 +81,11 @@ const FIELDS: readonly (readonly [PiiType, readonly string[]])[] = [
       "endereco",
       "adresse",
       "strasse",
+      "ship_to",
+      "shipping_to",
+      "deliver_to",
+      "delivery_to",
+      "bill_to",
     ],
   ],
   ["CITY", ["city", "town", "ciudad", "citta", "cidade", "ville", "stadt"]],
@@ -186,11 +191,13 @@ const NEEDS_DIGIT: ReadonlySet<PiiType> = new Set<PiiType>([
   "GEO_COORDINATES",
 ]);
 
-/** A field next to `name` that says the object is about a person. */
+/**
+ * A field next to `name` that says the object is about a person. Not an address: an order has the
+ * name of what was bought next to where it goes, and a shop has one too.
+ */
 const PERSON_SIBLINGS: ReadonlySet<Found> = new Set<Found>([
   "EMAIL",
   "PHONE",
-  "ADDRESS",
   "DATE_OF_BIRTH",
   "PERSON_NAME",
 ]);
@@ -220,6 +227,11 @@ const MOBILE_DIGITS = 8;
 
 /** A host, a URL or a wallet under `address`: where a machine is, not where a person lives. */
 const NOT_A_STREET = /[.:/@]|^0x/;
+
+/** One run of plain characters with a digit in it, `CUST-1042`: an id of an address, not one. */
+const ADDRESS_ID = /^(?=.*\d)[\x21-\x7e]+$/;
+/** A field that holds a customer's id or the name of a place as often as an address. */
+const SENT_TO = /(^|_)(?:ship|shipping|deliver|delivery|bill)_to$/;
 
 const CACHE_LIMIT = 5000;
 /** A type; a name that is a person's only in a record about one (`name`, a shared name); or nothing. */
@@ -302,7 +314,11 @@ export function fitsField(type: PiiType, value: string, key: string): boolean {
     if (text.replace(/\D/g, "").length < 5) return false;
     return !MOBILE.test(fieldName(key)) || isMobileNumber(text);
   }
-  if (type === "ADDRESS") return /\s/.test(text) || !NOT_A_STREET.test(text);
+  if (type === "ADDRESS") {
+    if (ADDRESS_ID.test(text)) return false;
+    if (SENT_TO.test(fieldName(key))) return /\d/.test(text);
+    return /\s/.test(text) || !NOT_A_STREET.test(text);
+  }
   if (NEEDS_DIGIT.has(type)) return /\d/.test(text);
   return true;
 }
@@ -326,12 +342,16 @@ export function fieldType(segment: Segment): PiiType | null {
     if (segment.topLevel || !segment.scope) return null;
     const holder = segment.scope.name === null ? "" : fieldName(segment.scope.name);
     if (NOT_A_PERSON.test(holder)) return null;
+    const person = PERSON_WORD.test(holder);
+    // In the object of a person or of an address, an address says that someone lives there.
+    const home =
+      person || (segment.scope.name !== null && lookUp(segment.scope.name) === "ADDRESS");
     const personal =
-      (found === "shared" && PERSON_WORD.test(holder)) ||
+      (found === "shared" && person) ||
       segment.scope.keys.some((key) => {
         const sibling = lookUp(key);
         // Two names that a thing can have do not make it a person.
-        return sibling !== null && PERSON_SIBLINGS.has(sibling);
+        return PERSON_SIBLINGS.has(sibling) || (home && sibling === "ADDRESS");
       });
     if (!personal) return null;
     type = "PERSON_NAME";

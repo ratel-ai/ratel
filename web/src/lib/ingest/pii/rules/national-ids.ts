@@ -343,7 +343,11 @@ export const NATIONAL_ID_RULES: readonly PiiRule[] = [
     // run: a long run of dashes is read once, not once from each dash.
     re: /(?<![A-Za-z0-9])(?=[A-Z0-9-]{0,18}\d)[A-Z0-9][A-Z0-9-]{4,17}[A-Z0-9](?![A-Za-z0-9])/g,
     context: [
-      "driver*",
+      // Not "driver" alone: a shop writes "missed the driver for ORD-1010".
+      "driver licen*",
+      "drivers licen*",
+      "driver's licen*",
+      "driver’s licen*",
       "driving licen*",
       "licence no",
       "license no",

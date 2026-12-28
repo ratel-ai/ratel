@@ -237,6 +237,13 @@ test("every fade and haze of the preview runs on one beat, so a mark added later
   syncPreviewAnimations({} as Element);
 });
 
+test("the page says what stays readable, and that masking is permanent", () => {
+  const text = textOf(form());
+  assert.match(text, /Masking is permanent\. Ratel keeps no copy of the original/);
+  assert.match(text, /Names in other sentences stay readable, like “Ana wants a refund”/);
+  assert.ok(!textOf(form({ enabled: false })).includes("Masking is permanent"));
+});
+
 test("the preview follows the single types", () => {
   assert.match(previewText(form()), /refund the card \[CARD_\w{6}\]/);
   assert.match(

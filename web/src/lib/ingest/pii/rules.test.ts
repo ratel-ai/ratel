@@ -581,6 +581,58 @@ test("mobile is a phone number, not a count of mobile traffic", () => {
   assert.equal(redactText('{"phone":125000}', all), '{"phone":"[PHONE]"}');
 });
 
+test("a delivery driver is not a driving licence", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  const same = (text: string) => assert.equal(redactText(text, all), text);
+  same("missed the driver for ORD-1010");
+  same("The driver left. Order ORD-1010 is late");
+  same("driver id DRV-1042");
+  same('{"driver":"DRV-1042","driver_id":"DRV-1042","order_id":"ORD-1010"}');
+  for (const text of [
+    "driver's license D1234567",
+    "driver’s licence: D1234567",
+    "Drivers license D1234567",
+    "driver license number D1234567",
+    "driving licence D1234567",
+  ]) {
+    assert.match(redactText(text, all), /\[DRIVER_LICENSE\]$/, text);
+  }
+  assert.equal(
+    redactText('{"driver_license":"D1234567"}', all),
+    '{"driver_license":"[DRIVER_LICENSE]"}',
+  );
+});
+
+test("ship_to is an address when its value looks like one, and an order is not a person", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  const same = (text: string) => assert.equal(redactText(text, all), text);
+  for (const key of ["ship_to", "shipTo", "deliver_to", "delivery_to", "bill_to"]) {
+    assert.equal(
+      redactText(`{"${key}":"5 Quay Street, Leeds LS2 7EQ"}`, all),
+      `{"${key}":"[ADDRESS]"}`,
+    );
+  }
+  same('{"ship_to":"CUST-1042"}');
+  same('{"ship_to":"Leeds warehouse"}');
+  same('{"shipping_address":"CUST-1042"}');
+  assert.equal(redactText('{"address":"Hauptstraße 5"}', all), '{"address":"[ADDRESS]"}');
+  assert.equal(redactText('{"address":"東京都千代田区1丁目"}', all), '{"address":"[ADDRESS]"}');
+  // The name of what was ordered, next to where it goes.
+  assert.equal(
+    redactText('{"name":"Blue Lamp","shipping_address":"5 Quay Street"}', all),
+    '{"name":"Blue Lamp","shipping_address":"[ADDRESS]"}',
+  );
+  // The name of who lives there: the object is an address, or a person.
+  assert.equal(
+    redactText('{"ship_to":{"name":"Ana Sousa","address":"5 Quay Street"}}', all),
+    '{"ship_to":{"name":"[NAME]","address":"[ADDRESS]"}}',
+  );
+  assert.equal(
+    redactText('{"customer":{"name":"Ana Sousa","address":"5 Quay Street"}}', all),
+    '{"customer":{"name":"[NAME]","address":"[ADDRESS]"}}',
+  );
+});
+
 test("a paging token stays readable, a credential does not", () => {
   const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
   const page = '{"nextToken":"CAUQAA8xZ2h1","next_token":"b26v89c19zqg8o3f","prevToken":"abc123"}';

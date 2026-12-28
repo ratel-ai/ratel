@@ -23,9 +23,12 @@ Street addresses, cities and postal codes are found in structured fields only, f
 
 Some field names are used for things as often as for people. Ratel reads them with the record around them:
 
-- `name`, `display_name` and `full_name` are a person's name only when the record is about a person: it also has an email, a phone, an address, a birth date or a first or last name. For `display_name` and `full_name`, a holder named after a person (`user`, `customer`, `owner_full_name`) is enough too. So `{"display_name": "TikTok Ads"}` and `{"full_name": "acme/shop"}` stay. `{"display_name": "Ana Rios"}` with nothing else about a person stays too: add a rule for the field if yours holds people.
+- `name`, `display_name` and `full_name` are a person's name only when the record is about a person: it also has an email, a phone, a birth date or a first or last name. An address counts only inside the object of a person or of an address (`customer`, `ship_to`): an order has the name of what was bought next to where it goes. For `display_name` and `full_name`, a holder named after a person (`user`, `customer`, `owner_full_name`) is enough too. So `{"display_name": "TikTok Ads"}` and `{"full_name": "acme/shop"}` stay. `{"display_name": "Ana Rios"}` with nothing else about a person stays too: add a rule for the field if yours holds people.
 - `mobile` is a phone number only when its value looks like one. A count of mobile traffic (`{"mobile": 125000}`) stays.
+- `ship_to`, `deliver_to`, `bill_to` and the like are an address when the value has a number and more than one word. A customer id (`CUST-1042`) under any address field stays.
 - A paging token (`nextToken`, `next_page_token`, `cursor`) is not a credential, and stays.
+
+When a field gives away a full address, a full name, a phone number or a postcode with letters, the same text is masked everywhere else in the same request, with the same code. So "I moved to 3 Elm Road, York" is masked when a tool call in that request has `{"address": "3 Elm Road, York"}`. A text that arrives in another request stays readable: Ratel does not remember values, because that memory would hold the data you want to keep out. Cities, single names, dates and keys do not spread like this.
 
 The id of a record (`span_id`, `order_id`) is left alone.
 
@@ -89,7 +92,7 @@ A value that could not be checked is stored as `[REDACTION_FAILED]`. The origina
 
 - It covers new data only.
 - The ingest queue holds a request as sent, inside Ratel's own infrastructure, until a worker stores it.
-- Names, addresses and health terms in free text need a model. That is the next phase.
+- Names, addresses and health terms in free text stay readable when no rule finds them. There is no model that looks for them, and none is planned. Add your own rule for what you must hide.
 
 ## Measure the rules
 

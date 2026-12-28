@@ -4,6 +4,7 @@ import { findCustom, isAllowed } from "@/lib/ingest/pii/custom-rules";
 import { detectWithRules, ruleDetector } from "@/lib/ingest/pii/detect-rules";
 import { maskFinding, maskIdentityFinding } from "@/lib/ingest/pii/mask";
 import { mergeFindings } from "@/lib/ingest/pii/merge";
+import { findRepeats, type Repeats, repeatsOf } from "@/lib/ingest/pii/repeats";
 import { fieldNameType } from "@/lib/ingest/pii/rules/field-names";
 import {
   CUSTOM_TYPE,
@@ -20,6 +21,9 @@ import {
 /**
  * The redaction pipeline over collected segments: detect, merge, mask, write back. Safe for the
  * browser: the settings preview runs `previewRedaction` on the page, with the rules ingest runs.
+ *
+ * A value that one text gives away is masked in every text of the batch (`repeats.ts`), so nothing
+ * is written before all of it is detected.
  *
  * It fails closed per value. When a detector cannot answer for a segment, the whole value becomes
  * `REDACTION_FAILED`: the original is never written back, and the rest of the batch is kept.
@@ -128,6 +132,7 @@ function settle(
   collector: Collector,
   index: number,
   detections: readonly Detection[],
+  repeats: Repeats,
   policy: PiiPolicy,
   outcome: RedactionOutcome,
   wrap?: Wrap,
@@ -150,6 +155,7 @@ function settle(
     collector.result(index, REDACTION_FAILED, 1);
     return;
   }
+  for (const finding of findRepeats(segment, repeats)) findings.push(finding);
   const masked = maskSegment(segment, findings, policy, outcome, wrap);
   if (masked.count > 0) collector.result(index, masked.text, masked.count);
 }
@@ -161,9 +167,10 @@ export function redactCollectedSync(
   wrap?: Wrap,
 ): RedactionOutcome {
   const outcome = emptyOutcome();
-  const detections = detectWithRules(collector.segments, policy);
+  const detections = detectWithRules(collector.segments, policy).map((detection) => [detection]);
+  const repeats = repeatsOf(collector.segments, detections);
   for (let i = 0; i < detections.length; i++) {
-    settle(collector, i, [detections[i]], policy, outcome, wrap);
+    settle(collector, i, detections[i], repeats, policy, outcome, wrap);
   }
   return outcome;
 }
@@ -177,11 +184,18 @@ export async function redactCollected(
   const detectors = options.detectors ?? [ruleDetector];
   const outcome = emptyOutcome();
   const { segments } = collector;
+  /** Every detector's answer for each segment. */
+  const found: Detection[][] = [];
+  const chunks: [start: number, end: number][] = [];
   for (let start = 0; start < segments.length; ) {
     let end = start;
     for (let chars = 0; end < segments.length && chars < CHUNK_CHARS; end++) {
       chars += segments[end].text.length;
     }
+    chunks.push([start, end]);
+    start = end;
+  }
+  for (const [start, end] of chunks) {
     const chunk = segments.slice(start, end);
     const answers: Detection[][] = [];
     for (const detector of detectors) {
@@ -194,17 +208,15 @@ export async function redactCollected(
         answers.push(chunk.map(() => ({ error })));
       }
     }
-    for (let i = 0; i < chunk.length; i++) {
-      settle(
-        collector,
-        start + i,
-        answers.map((detections) => detections[i]),
-        policy,
-        outcome,
-      );
-    }
-    start = end;
+    chunk.forEach((_, i) => {
+      found.push(answers.map((detections) => detections[i]));
+    });
     await options.pause?.();
+  }
+  const repeats = repeatsOf(segments, found);
+  for (const [start, end] of chunks) {
+    for (let i = start; i < end; i++) settle(collector, i, found[i], repeats, policy, outcome);
+    if (end < segments.length) await options.pause?.();
   }
   return outcome;
 }

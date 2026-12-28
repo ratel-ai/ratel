@@ -28,7 +28,12 @@ import { CUSTOM_TYPE } from "@/lib/ingest/pii/types";
 export const PII_SWITCH_LABEL = "Redact personal data before it is stored";
 
 export const PII_FIELD_ONLY = "Structured fields only";
-export const PII_FIELD_AND_INTRO = 'Fields and "my name is"';
+export const PII_FIELD_AND_INTRO = 'Only fields and "my name is"';
+/** Before the types: what stays readable, and what cannot be undone. */
+export const PII_LIMITS_NOTE = [
+  "Masking is permanent. Ratel keeps no copy of the original, and data that is already stored does not change.",
+  "Names in other sentences stay readable, like “Ana wants a refund”. Ratel finds a name in a field, like first_name, and after “my name is”. Add your own rule for a name you must hide.",
+] as const;
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";
 
 /** Under the preview: what the code in a mask is for. */
