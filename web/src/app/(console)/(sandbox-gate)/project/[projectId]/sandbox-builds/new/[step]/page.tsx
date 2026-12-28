@@ -22,7 +22,7 @@ import {
   wizardTrail,
 } from "@/lib/console/sandboxes/create-wizard";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import { findProjectScope, requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
@@ -38,9 +38,15 @@ import {
 import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 
+/** The offer for a project of the reader; "none" for any other project. */
+async function readerOffer(projectId: string) {
+  const scope = await findProjectScope(projectId);
+  return scope ? simulatedOffer(scope.project.id) : "none";
+}
+
 /** The wizard's title, once per request: it follows the project's builder. */
 const wizardTitle = cache(async (projectId: string) => {
-  const offer = await simulatedOffer(projectId).catch(() => "none" as const);
+  const offer = await readerOffer(projectId).catch(() => "none" as const);
   return sandboxEntryWords(offer !== "none").wizardTitle;
 });
 
