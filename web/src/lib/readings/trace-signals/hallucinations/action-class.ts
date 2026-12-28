@@ -126,7 +126,7 @@ export function isProbe(id: string): boolean {
 }
 
 /** What a tool works on: the words of its own name that are no verb, a plural as its singular. */
-const nounsOf = (id: string): string[] =>
+export const nounsOf = (id: string): string[] =>
   wordsOf(toolName(id.replace(/([a-z0-9])([A-Z])/g, "$1_$2")))
     .filter((word) => !CLASS_OF.has(word))
     .map((word) => (word.length > 3 ? word.replace(/s$/, "") : word));

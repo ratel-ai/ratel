@@ -78,7 +78,16 @@ reply. A benchmark on the local demo databases showed:
     return at least two ids with those letters as fields of their own in the window (so `SHA-256` is
     not a record), every result of the trace must be there and not cut, and the conversation must
     be read from its first turn. A wrong record, answer or "done" already found in the turn covers it.
-13. **No rule names a tool, a customer or a language of one product.** A rule compares forms (an id, a
+13. **A finding must be about the thing it names** (rule version 5). Each case below was a false
+    alarm in real traffic, and `false-alarms.test.ts` keeps it beside the real mistake it looks like.
+    - A "done" counts only when the reply claims the action that failed ("I've added…" for
+      `create_label`). A bare "Done." counts only when no other call of the turn did anything.
+    - "Not enabled" or "not connected" is a setup problem, not a value the agent made up.
+    - One word in capitals ("do THIS"), a common word, or the plural of a word in the trace is not a
+      place.
+    - A near id is a slip only when the request names at most 3 ids of that kind. An id inside a
+      longer name (`fix/tk-471-remove-flag`, `scroll-mt-24`) and a day (`OCT-31`) are not records.
+14. **No rule names a tool, a customer or a language of one product.** A rule compares forms (an id, a
     date, a short value) and roles (sent, returned, said), so it holds for any agent.
 
 ## Consequences

@@ -70,12 +70,16 @@ const STATUS_LINE = /^(?:http(?:\/[\d.]+)?\s*)?(?:\d{3}\s*[:—–-]?\s*)?not fo
 const STATE =
   /\bcannot be (?:set|changed|moved|updated)\b|\bcan'?t be (?:set|changed|moved|updated)\b|\breopen\b|\balready\b|\bfirst\b|\bwhile (?:it is|in)\b/i;
 
+/** Not switched on for this account: what was named may well exist, and someone has to set it up. */
+const NOT_SET_UP =
+  /\bnot (?:yet )?(?:enabled|connected|installed|configured|activated|set up)\b|\bdisabled\b/i;
+
 /** "<field> is not valid: …" lists values only when a list follows: commas, "or", "one of". */
 const NOT_VALID_COLON = /\bnot valid:\s*(.*)$/i;
 const A_LIST = /,|\bor\b|\bone of\b/i;
 
 function listsValues(text: string): boolean {
-  if (LIMIT.test(text) || STATE.test(text)) return false;
+  if (LIMIT.test(text) || STATE.test(text) || NOT_SET_UP.test(text)) return false;
   const notValid = NOT_VALID_COLON.exec(text);
   if (notValid) return A_LIST.test(notValid[1] ?? "");
   return LISTS_VALUES.test(text);

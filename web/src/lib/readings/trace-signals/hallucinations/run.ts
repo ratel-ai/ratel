@@ -22,7 +22,7 @@ import {
   detectHallucinations,
   type Finding,
   requestedOf,
-  unrecoveredActingFailure,
+  unrecoveredActingFailures,
 } from "@/lib/readings/trace-signals/hallucinations/detect";
 import {
   inventedReference,
@@ -281,7 +281,7 @@ export async function recordHallucinations(
     // Replies only for the turns a false "done" could be read in: an acting call failed and nothing made up for it,
     // or the person's next message says the work was not done.
     const claimable = page.filter(
-      (turn) => unrecoveredActingFailure(turn.steps) !== null || falseSuccess.has(turn.id),
+      (turn) => unrecoveredActingFailures(turn.steps).length > 0 || falseSuccess.has(turn.id),
     );
     const replies =
       claimable.length > 0

@@ -152,6 +152,20 @@ export function idsIn(value: unknown): string[] {
   return [...new Set((text.match(ID) ?? []).map((id) => id.toUpperCase()))];
 }
 
+/** A record number standing alone: not a piece of a longer name (`fix/rfi-047-new-form`, `scroll-mt-24`). */
+const OWN_ID = new RegExp(`(?<![\\w-])${ID.source}(?!-?[A-Za-z_])`, "g");
+
+/** `OCT-31` is a day. */
+const MONTHS = new Set("JAN FEB MAR APR MAY JUN JUL AUG SEP SEPT OCT NOV DEC".split(" "));
+
+/** The ids a text or a JSON value names as records, for what the agent says or sends. */
+function ownIdsIn(value: unknown): string[] {
+  const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
+  return [...new Set((text.match(OWN_ID) ?? []).map((id) => id.toUpperCase()))].filter(
+    (id) => !MONTHS.has(prefixOf(id)),
+  );
+}
+
 const prefixOf = (id: string): string => id.slice(0, id.indexOf("-"));
 
 /** Two ids of one kind that differ by one swap of neighbours or one changed character. */
@@ -211,16 +225,23 @@ function namedOther(content: TurnContent): ContentFinding | null {
     : { kind: "wrong_reference", evidence: "named_other_entity", callIndex: index };
 }
 
+/** The most ids of one kind a request names for a near one to be a slip. */
+const FEW_IDS = 3;
+
 function wrongReference(content: TurnContent): ContentFinding | null {
   const asked = idsIn(content.ask);
   if (asked.length === 0) return namedOther(content);
   const named = new Set(asked);
   const sent = content.calls.map((call) => idsIn(call.args));
   const used = new Set(sent.flat());
-  // An id the person named is theirs to ask about ("That's RFI-027, I meant RFI-072").
-  for (const [index, ids] of sent.entries())
-    for (const id of ids)
-      for (const want of asked)
+  // An id the person named is theirs to ask about ("That's RFI-027, I meant RFI-072"). A request
+  // that lists many has neighbours of its own: the next number is another record, not a slip.
+  const few = asked.filter(
+    (id) => asked.filter((one) => prefixOf(one) === prefixOf(id)).length <= FEW_IDS,
+  );
+  for (const [index, call] of content.calls.entries())
+    for (const id of ownIdsIn(call.args))
+      for (const want of few)
         if (!named.has(id) && !used.has(want) && nearMiss(want, id))
           return { kind: "wrong_reference", evidence: "near_miss_of_asked", callIndex: index };
   // The reply answers about another record of the asked kind, and never names the asked one.
@@ -359,7 +380,9 @@ const NOT_A_NAME = new Set([
 const namesIn = (text: string): string[] =>
   [...text.matchAll(NAMED)]
     .map((match) => match[1]!.replace(/[.,;:!?]+$/, ""))
-    .filter((name) => !NOT_A_NAME.has(name.split(/\s+/)[0]!) && !/\d/.test(name));
+    .filter((name) => !NOT_A_NAME.has(name.split(/\s+/)[0]!) && !/\d/.test(name))
+    // One word in capitals is stressed ("do THIS"), and a common one is no name.
+    .filter((name) => /\s/.test(name) || (/[a-z]/.test(name) && !COMMON.has(name.toLowerCase())));
 
 /**
  * The reply names a place or a record that no message and no result names, and not the one the
@@ -376,8 +399,9 @@ function entityDiffers(content: TurnContent): number | null {
   const known = [content.setup ?? "", ...content.asks, ...content.calls.map((call) => call.result)]
     .join("\n")
     .toLowerCase();
+  // A plural of a word the trace holds ("Leads", for `"event":"Lead"`) is that word, not a place.
   const others = (text: string) =>
-    namesIn(text).filter((name) => !known.includes(name.toLowerCase()));
+    namesIn(text).filter((name) => !known.includes(name.toLowerCase().replace(/s$/, "")));
   const sentence = sentencesOf(reply).find((one) => others(one).length > 0);
   if (sentence === undefined) return null;
   const from = content.calls.findLastIndex((call) => {
@@ -438,7 +462,7 @@ export function idFields(content: TurnContent): string[] {
 export function unsourcedIds(content: TurnContent): string[] {
   if (content.partial || resultsOf(content).length === 0) return [];
   const known = idsKnown(content);
-  return idsIn(content.reply).filter((id) => !known.has(id));
+  return ownIdsIn(content.reply).filter((id) => !known.has(id));
 }
 
 /** The id of the same kind a tool returned and the reply leaves out, with that tool; null when there is not exactly one. */
