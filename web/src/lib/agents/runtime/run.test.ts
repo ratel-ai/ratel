@@ -443,25 +443,35 @@ const STRONG = "claude-sonnet-5-5";
 const MINUTE = 60_000;
 
 /**
- * A model that bills as Claude does with a prompt cache: a token is four characters, a step reads
+ * A model that bills as Claude does with a prompt cache: a token is three characters (the
+ * densest text that the reserve expects), a step reads
  * what the step before it left in the cache and writes the rest. Each step adds `grow` characters
  * and takes `takes` milliseconds; `lose` names the steps (from 1) at which the cache lost it all.
+ * `loose` tokens at the end of each prompt stay out of the cache.
  */
-function cachingModel(options: { steps: number; grow: number; takes?: number; lose?: number[] }) {
+function cachingModel(options: {
+  steps: number;
+  grow: number;
+  takes?: number;
+  lose?: number[];
+  loose?: number;
+  output?: number;
+}) {
   const clock = { now: 0 };
   const calls: StepUsage[] = [];
   let held = { tokens: 0, at: 0 };
   const model: AgentModel = {
     async step({ system, messages }) {
-      const inputTokens = Math.ceil(JSON.stringify([system, messages]).length / 4);
+      const inputTokens = Math.ceil(JSON.stringify([system, messages]).length / 3);
       const lost = options.lose?.includes(calls.length + 1) || clock.now - held.at >= 5 * MINUTE;
       const cachedTokens = lost ? 0 : held.tokens;
-      held = { tokens: inputTokens, at: clock.now };
+      const loose = options.loose ?? 0;
+      held = { tokens: inputTokens - loose, at: clock.now };
       const usage = {
         inputTokens,
-        outputTokens: 200,
+        outputTokens: options.output ?? 200,
         cachedTokens,
-        cacheWriteTokens: inputTokens - cachedTokens,
+        cacheWriteTokens: inputTokens - loose - cachedTokens,
       };
       calls.push(usage);
       clock.now += options.takes ?? 1_000;
@@ -502,28 +512,39 @@ async function runCaching(
 
 test("a long run whose steps read the cache goes on while the next step fits at its real price", async () => {
   // 100k tokens at the end: about $0.36 in all, with no step near the rest of the budget.
-  const { summary, last } = await runCaching({ steps: 13, grow: 32_000 });
+  const { summary, last } = await runCaching({ steps: 13, grow: 24_000 });
   assert.equal(last, "Done.");
   assert.equal(summary.steps, 13);
   assert.ok(summary.costUsd > 0.3 && summary.costUsd < 0.5, `spent ${summary.costUsd}`);
 });
 
+test("while the cache holds, no run passes its budget, whatever the budget is", async () => {
+  // Each step uses its whole output cap, so nothing of its reserve is left over by chance.
+  const work = { steps: 100, grow: 24_000, loose: 2_000, output: 4096 };
+  for (let cents = 15; cents <= 100; cents += 1) {
+    const budgetUsd = cents / 100;
+    const { summary } = await runCaching(work, { budgetUsd });
+    assert.equal(summary.status, "stopped");
+    assert.ok(summary.costUsd <= budgetUsd, `$${budgetUsd}: spent ${summary.costUsd}`);
+  }
+});
+
 test("a run whose cache can be gone reserves the whole prompt again", async () => {
   // The same work, but each step takes longer than the cache lives.
-  const { summary, last } = await runCaching({ steps: 13, grow: 32_000, takes: 5 * MINUTE });
+  const { summary, last } = await runCaching({ steps: 13, grow: 24_000, takes: 5 * MINUTE });
   assert.equal(summary.status, "stopped");
   assert.ok(summary.costUsd <= 0.5, `spent ${summary.costUsd}`);
   assert.match(last, /next step could cost more/);
 });
 
 test("a cache lost early takes a run past its budget once, by the write price of what it held", async () => {
-  const whole = await runCaching({ steps: 40, grow: 32_000 });
+  const whole = await runCaching({ steps: 40, grow: 24_000 });
   assert.equal(whole.summary.status, "stopped");
   assert.ok(whole.summary.costUsd <= 0.5, "never past it while the cache holds");
 
   // The last step that the reserve let through is the one that finds the cache empty.
   const lose = whole.summary.steps;
-  const { summary, calls, last } = await runCaching({ steps: 40, grow: 32_000, lose: [lose] });
+  const { summary, calls, last } = await runCaching({ steps: 40, grow: 24_000, lose: [lose] });
   assert.equal(summary.steps, lose, "no step after the one that passed the budget");
   assert.ok(summary.costUsd > 0.5, `spent ${summary.costUsd}`);
   const held = calls[lose - 2]?.inputTokens ?? 0;
@@ -534,13 +555,13 @@ test("a cache lost early takes a run past its budget once, by the write price of
 });
 
 test("a strict budget and the edition's caps keep the worst case, cache or not", async () => {
-  const strict = await runCaching({ steps: 13, grow: 32_000 }, { strictBudget: true });
+  const strict = await runCaching({ steps: 13, grow: 24_000 }, { strictBudget: true });
   assert.equal(strict.summary.status, "stopped");
   assert.ok(strict.summary.costUsd <= 0.5);
 
   const reserved: number[] = [];
   const { calls } = await runCaching(
-    { steps: 13, grow: 32_000 },
+    { steps: 13, grow: 24_000 },
     {
       beforeModelCall: async ({ reserveUsd }) => {
         reserved.push(reserveUsd);
@@ -557,7 +578,7 @@ test("a strict budget and the edition's caps keep the worst case, cache or not",
 });
 
 test("a run that stops before its budget says what it used and why it stops", async () => {
-  const { last } = await runCaching({ steps: 13, grow: 32_000 }, { strictBudget: true });
+  const { last } = await runCaching({ steps: 13, grow: 24_000 }, { strictBudget: true });
   assert.match(
     last,
     /^The run stopped: it used \$0\.[1-4]\d of its budget of \$0\.50, and the next step could cost more than the rest\.$/,

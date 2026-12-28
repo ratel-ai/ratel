@@ -87,9 +87,11 @@ export const INVESTIGATE = "INVESTIGATE";
  * server may answer. That step then writes these tokens again, and it costs more than its reserve
  * by `tokens` × (write price − read price): $0.24 for each 100k tokens on Sonnet 5.5. A run passes
  * its budget with one step at most: the next check sees the real cost and stops the run.
- * The run paid the write price for these tokens before, except for a prefix that another run left
- * in the cache, so the excess stays below what the run had already spent, and the run below about
- * twice its budget.
+ * The run paid the write price for these tokens before, so the excess stays below what it had
+ * already spent, and the run below twice its budget. Two cases can go a little above that: a prefix
+ * that another run left in the cache, and a model whose price rises with the length of the prompt
+ * (Haiku 5.5 above 100k tokens). The new part is an estimate ({@link CHARS_PER_TOKEN}), so text
+ * with fewer characters for each token, such as Chinese, can also pass the budget by its difference.
  */
 type HeldPrompt = {
   tokens: number;
