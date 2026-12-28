@@ -82,6 +82,17 @@ export function EvalSkeleton() {
   );
 }
 
+/** The body of an MCP server: its setup or its evals, then its tools. */
+export function ServerSkeleton() {
+  return (
+    <>
+      <Status />
+      <Skeleton className="h-64 w-full" />
+      <Rows count={4} />
+    </>
+  );
+}
+
 /** One run's body: its numbers, then its rows. */
 export function RunSkeleton() {
   return (

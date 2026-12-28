@@ -114,7 +114,11 @@ export async function addVersion(db: any, serverId: string): Promise<string> {
     {
       projectId: PROJECT_ID,
       apiKeyId: null,
-      config: { name: serverSandboxName(serverId), input: { example: {} } },
+      config: {
+        name: serverSandboxName(serverId),
+        input: { example: {} },
+        image: { dockerfile: "Dockerfile", context: "." },
+      },
       image: null,
       git: { commit: SHA, dirty: false },
       bundle: { sha256: "0".repeat(64), bytes: 1 },

@@ -1,7 +1,7 @@
 import { Page, PageBody } from "@ratel/design-system/page-header";
-import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
+import { TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { EvalSkeleton } from "@/components/console/evals/EvalsSkeletons";
+import { ServerSkeleton } from "@/components/console/evals/EvalsSkeletons";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { evalsCrumbs } from "@/lib/console/crumbs";
 import {
@@ -18,7 +18,7 @@ type ServerPageProps = {
 };
 
 /**
- * One MCP server of the code: its evals, its image and tools, its network and its secrets.
+ * One MCP server of the code: the setup of its first eval, then its evals, tools and settings.
  *
  * Synchronous: the header (the crumb to Evals at once, the server's name, its description and its
  * action each in a small Suspense) and the body in its own, so a click shows the header before
@@ -44,7 +44,8 @@ export default function ServerPage({ params }: ServerPageProps) {
           </Suspense>
         }
         actions={
-          <Suspense fallback={<Skeleton className="h-8 w-24" />}>
+          // Most often there is no action, so nothing holds its place: a gap would only move.
+          <Suspense fallback={<span aria-hidden />}>
             {params.then((ids) => (
               <ServerHeaderActions {...ids} />
             ))}
@@ -52,7 +53,7 @@ export default function ServerPage({ params }: ServerPageProps) {
         }
       />
       <PageBody>
-        <Suspense fallback={<EvalSkeleton />}>
+        <Suspense fallback={<ServerSkeleton />}>
           {params.then((ids) => (
             <ServerBody {...ids} />
           ))}

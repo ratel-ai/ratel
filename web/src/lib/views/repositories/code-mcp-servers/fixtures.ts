@@ -48,7 +48,10 @@ new McpServer({ name: "from-a-test", version: "1" });
 /** A server that registers its tools from a registry its caller passes, as ratel-ai/ratel does. */
 export const REGISTRY_REPO: Files = {
   "web/package.json": PACKAGE("platform"),
-  "web/Dockerfile": "FROM node:24\n",
+  "web/Dockerfile": "FROM node:24 AS app\nCOPY web/package.json web/\nENV PORT=3000 API_KEY=x\n",
+  "web/src/app/api/mcp/route.ts": `import { createMcp } from "@/mcp/server";
+export const POST = () => createMcp({ registry: new Map() });
+`,
   "web/src/mcp/server.ts": `import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { productSlug } from "@/platform/name";
 
