@@ -176,7 +176,8 @@ test("the limit of a Docker call holds when a child of the CLI keeps its output 
     const ran = await dockerCli(["build"], { timeoutMs: 1000 });
     assert.equal(ran.timedOut, true);
     assert.equal(ran.exitCode, null);
-    process.kill(Number(ran.stdout.trim()));
+    const childPid = Number(ran.stdout.trim());
+    if (childPid > 0) process.kill(childPid);
   } finally {
     process.env.PATH = before;
     rmSync(dir, { recursive: true, force: true });
