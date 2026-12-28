@@ -155,6 +155,7 @@ test("a run writes the window's hallucinations and their counts into the run sum
 
   const run = await latestSignalRun(PROJECT_ID, db);
   assert.deepEqual((run?.summary as { hallucinations?: unknown } | undefined)?.hallucinations, {
+    ruleVersion: HALLUCINATION_RULE_VERSION,
     turns: 12,
     turnsAffected: 7,
     findings: 7,

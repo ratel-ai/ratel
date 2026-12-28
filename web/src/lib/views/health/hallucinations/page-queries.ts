@@ -5,6 +5,7 @@ import { type ChSql, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { payloadFilled } from "@/lib/readings/trace-event-reads";
+import { HALLUCINATION_RULE_VERSION } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import type { StoredAlias } from "@/lib/readings/trace-signals/hallucinations/run";
 import { loadTurnReplies } from "@/lib/readings/trace-signals/outcomes/text-queries";
 import {
@@ -230,6 +231,45 @@ export async function loadReplyShare(
     events.set(step.turnId, [...(events.get(step.turnId) ?? []), step.eventId]);
   const replies = await loadTurnReplies(projectId, [...events], db);
   return { turns: turns.length, withReply: replies.size };
+}
+
+/** Whether these ranges, joined where they touch, hold the whole window. */
+export function covers(
+  ranges: ReadonlyArray<{ start: Date; end: Date }>,
+  window: PageWindow,
+): boolean {
+  let read = window.from.getTime();
+  for (const { start, end } of [...ranges].sort((a, b) => a.start.getTime() - b.start.getTime())) {
+    if (start.getTime() > read) break;
+    read = Math.max(read, end.getTime());
+  }
+  return read >= window.to.getTime();
+}
+
+/**
+ * Whether full readings with today's rules covered the window. No finding in a window that was
+ * never read, or in one read with other rules, is not a rate of 0.
+ */
+export async function windowWasRead(
+  projectId: string,
+  window: PageWindow,
+  db: PageDb = getDb(),
+): Promise<boolean> {
+  const found = sql`${traceSignalRuns.summary} -> 'hallucinations'`;
+  const runs = await db
+    .select({ start: traceSignalRuns.windowStart, end: traceSignalRuns.windowEnd })
+    .from(traceSignalRuns)
+    .where(
+      and(
+        eq(traceSignalRuns.projectId, projectId),
+        eq(traceSignalRuns.status, "completed"),
+        lt(traceSignalRuns.windowStart, window.to),
+        gte(traceSignalRuns.windowEnd, window.from),
+        sql`(${found} ->> 'ruleVersion')::int = ${HALLUCINATION_RULE_VERSION}`,
+        sql`not coalesce((${found} ->> 'partial')::boolean, false)`,
+      ),
+    );
+  return covers(runs, window);
 }
 
 /**

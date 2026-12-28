@@ -57,11 +57,17 @@ async function addFindings(
   }
 }
 
-async function markRead(client: PGlite) {
+/** A full reading of the week that ends at `to`, with these rules. */
+async function markRead(client: PGlite, to = NOW, ruleVersion = HALLUCINATION_RULE_VERSION) {
   await client.query(
     `insert into trace_signal_runs (project_id, trigger, status, window_days, window_start, window_end, summary, created_at)
-     values ($1, 'manual', 'completed', 7, $2, $3, '{"hallucinations":{"findings":0,"aliases":[]}}', $3)`,
-    [PROJECT_ID, WINDOW.from, NOW],
+     values ($1, 'manual', 'completed', 7, $2, $3, $4, $3)`,
+    [
+      PROJECT_ID,
+      new Date(to.getTime() - 7 * 86_400_000),
+      to,
+      JSON.stringify({ hallucinations: { ruleVersion, findings: 0, aliases: [] } }),
+    ],
   );
 }
 
@@ -106,6 +112,23 @@ test("the window before counts on its own: its turns and their findings", async 
   );
   assert.equal(card.rate, null, "no turn in the window itself");
   assert.equal(card.previousRate, 0.2);
+});
+
+test("a window before that was never read, or read with other rules, has no rate to compare with", async () => {
+  const { client, db } = await seeded();
+  const later = new Date(NOW.getTime() + 7 * 86_400_000);
+  const previous = async () =>
+    (await loadHallucinationRateCard(PROJECT_ID, 7, db as never, later)).previousRate;
+  // Only the window itself was read: its turns before hold no finding because nothing looked.
+  await markRead(client, later);
+  assert.equal(await previous(), null);
+  await markRead(client, NOW, HALLUCINATION_RULE_VERSION - 1);
+  assert.equal(await previous(), null);
+  // Two readings that overlap cover it together.
+  await markRead(client, new Date(NOW.getTime() - 86_400_000));
+  assert.equal(await previous(), null, "its last day was not read");
+  await markRead(client, new Date(NOW.getTime() + 86_400_000));
+  assert.equal(await previous(), 0);
 });
 
 test("before the reading has run the rate is none, not 0%", async () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClosedTurn } from "@/lib/ledger/closed-turns";
 import { TimeBudgetError } from "@/lib/ledger/turn-pages";
+import { HALLUCINATION_RULE_VERSION } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import {
   type HallucinationRunDeps,
   recordHallucinations,
@@ -105,6 +106,7 @@ test("a window's findings are written once, with their counts", async () => {
   });
   const result = await run();
   assert.deepEqual(result?.stored, {
+    ruleVersion: HALLUCINATION_RULE_VERSION,
     turns: 3,
     turnsAffected: 2,
     findings: 2,

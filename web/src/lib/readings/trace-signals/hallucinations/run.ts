@@ -25,6 +25,7 @@ import {
 import {
   GROUP_OF,
   HALLUCINATION_KINDS,
+  HALLUCINATION_RULE_VERSION,
   type HallucinationKind,
 } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import type {
@@ -72,6 +73,8 @@ export interface StoredAlias {
 }
 
 export interface StoredHallucinations {
+  /** The rules it read with: rates of two versions do not compare. Absent in a run before it was kept. */
+  ruleVersion?: number;
   /** Turns the reading read. */
   turns: number;
   /** Turns with at least one finding. */
@@ -482,6 +485,7 @@ export async function recordHallucinations(
   ) as Record<HallucinationKind, number>;
   return {
     stored: {
+      ruleVersion: HALLUCINATION_RULE_VERSION,
       turns,
       turnsAffected: new Set(kept.map((finding) => finding.turnId)).size,
       findings: kept.length,
