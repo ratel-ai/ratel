@@ -18,6 +18,7 @@ const KIND_OF_CAUSE: Readonly<Record<CauseType, FixKind>> = {
   wrong_value: "schema",
   lookup_first: "prerequisite",
   date_not_returned: "check",
+  id_not_returned: "check",
   claim_after_error: "check",
   value_not_listed: "schema",
   other_name: "rename",

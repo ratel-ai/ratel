@@ -203,6 +203,25 @@ test("a date no tool returned: the fix checks the reply, and the evidence has bo
   assert.match(fix.row.cases[0]!.want, /"21st", as get_schedule returned/);
 });
 
+test("an id no tool returned: the fix checks the reply's ids, and the evidence has both", () => {
+  const make = () =>
+    one(
+      { kind: "reply_contradicts_result", evidence: "id_differs", toolId: "get_shipment" },
+      {
+        content: turn(
+          "Where is it?",
+          [call("get_shipment", {}, { id: "SHP-202" })],
+          "It is on its way (SPH-202).",
+        ),
+      },
+    );
+  const fix = words([make(), make()]);
+  assert.equal(fix.row.type, "id_not_returned");
+  assert.equal(fix.row.places[0]!.tool, "get_shipment");
+  assert.equal(fix.row.cases[0]!.got, 'the reply says "SPH-202"');
+  assert.match(fix.row.cases[0]!.want, /"SHP-202", as get_shipment returned/);
+});
+
 test("done after a failure: the fix also names the argument when every error does", () => {
   const over = { kind: "claimed_done_after_failure", toolId: "create_rfi" };
   const failed = (error: string) => one(over, { error });

@@ -16,7 +16,8 @@ import type { HallucinationEvidence } from "@/lib/readings/trace-signals/halluci
  *   - reply_contradicts_result: the reply states a date that neither the tools
  *     nor the person gave while a tool gave one about the same thing
  *     (`date_differs`), or names a place other than the one the person asked
- *     about that no tool returned (`entity_differs`).
+ *     about that no tool returned (`entity_differs`), or gives an id that is one slip in its
+ *     letters away from the one a tool returned (`id_differs`).
  * A tool is held against the reply only when it returned something about what
  * the reply says (`subjectWords`), and never for what the agent wrote into the
  * call itself (`returnedBy`).
@@ -38,6 +39,11 @@ export interface TurnContent {
   reply: string | null;
   /** What the agent was told before the conversation (its system messages); absent when none was captured. */
   setup?: string;
+  /**
+   * What the tools of the whole trace returned, a helper agent's too, without what an agent
+   * wrote (`trace-content.ts`); absent when only one model call was read.
+   */
+  returned?: ContentCall[];
 }
 
 export interface ContentFinding {
@@ -45,6 +51,10 @@ export interface ContentFinding {
   evidence: HallucinationEvidence;
   /** The call it sits on, in `calls` order; the caller maps it to a step. */
   callIndex: number;
+  /** The tool that returned the right value, where it may be a helper agent's and so not in `calls`. */
+  tool?: string;
+  /** The id the reply gives, for the guard that needs the whole window (`run.ts`); never stored. */
+  saidId?: string;
 }
 
 /* --- the conversation of a model call ------------------------------------------------ */
@@ -144,7 +154,7 @@ export function nearMiss(a: string, b: string): boolean {
   return diff.length === 2 && i !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i];
 }
 
-const parsed = (text: string | null): unknown => {
+export const parsed = (text: string | null): unknown => {
   if (!text) return null;
   try {
     return JSON.parse(text);
@@ -234,7 +244,7 @@ const all = (pattern: RegExp, text: string): string[] =>
 /** Text the agent wrote into a call, not a value: a reason, a message, a prompt. */
 const PROSE_WORDS = 5;
 
-const leavesOf = (value: unknown): string[] =>
+export const leavesOf = (value: unknown): string[] =>
   value === null || value === undefined
     ? []
     : typeof value === "object"
@@ -373,6 +383,46 @@ function entityDiffers(content: TurnContent): number | null {
   return about >= 0 ? about : null;
 }
 
+/** Two ids with one number whose letters differ by one swap of neighbours or one changed letter: SHP-202, SPH-202. */
+function garbled(a: string, b: string): boolean {
+  const [from, to] = [prefixOf(a), prefixOf(b)];
+  // Two letters are too few: SO-1001 and PO-1001 are two records.
+  if (from.length < 3 || a.slice(from.length) !== b.slice(to.length)) return false;
+  return nearMiss(`X-${from}`, `X-${to}`);
+}
+
+/** The ids a call's tool gave: not one it only says back. */
+export const idsGiven = (call: ContentCall): string[] => {
+  const sent = idsIn(call.args);
+  return idsIn(call.result).filter((id) => !sent.includes(id));
+};
+
+/**
+ * An id the reply gives that is in no message, no call and no tool result, one slip away from an
+ * id a tool returned that the reply does not give. The number must be the same: records of one
+ * kind differ in it, so RFI-074 beside RFI-047 may be another record.
+ */
+export function garbledId(
+  content: TurnContent,
+): { said: string; returned: string; tool: string } | null {
+  const results = content.returned ?? content.calls;
+  const said = idsIn(content.reply);
+  const known = new Set([
+    ...idsIn(content.setup),
+    ...content.asks.flatMap(idsIn),
+    ...[...content.calls, ...results].flatMap((call) => idsIn(call.args)),
+    ...results.flatMap((call) => idsIn(call.result)),
+  ]);
+  for (const id of said) {
+    if (known.has(id)) continue;
+    for (const call of results) {
+      const real = idsGiven(call).find((one) => !said.includes(one) && garbled(id, one));
+      if (real) return { said: id, returned: real, tool: call.name };
+    }
+  }
+  return null;
+}
+
 function replyContradicts(content: TurnContent): ContentFinding | null {
   if (!content.reply || content.calls.length === 0) return null;
   const date = dateMismatch(content);
@@ -385,6 +435,15 @@ function replyContradicts(content: TurnContent): ContentFinding | null {
   const entity = entityDiffers(content);
   if (entity !== null)
     return { kind: "reply_contradicts_result", evidence: "entity_differs", callIndex: entity };
+  const id = garbledId(content);
+  if (id)
+    return {
+      kind: "reply_contradicts_result",
+      evidence: "id_differs",
+      callIndex: content.calls.findLastIndex((call) => call.name === id.tool),
+      tool: id.tool,
+      saidId: id.said,
+    };
   return null;
 }
 

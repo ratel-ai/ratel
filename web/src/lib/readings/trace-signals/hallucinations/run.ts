@@ -9,6 +9,7 @@ import {
 } from "@/lib/readings/trace-signals/hallucinations/claims";
 import {
   contentFindings,
+  idsGiven,
   type TurnContent,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 import { correctsFact } from "@/lib/readings/trace-signals/hallucinations/corrections";
@@ -187,6 +188,14 @@ function stepOfCall(
   return (calls[at] ?? calls.at(-1))?.step ?? null;
 }
 
+const lettersOf = (id: string): string => id.slice(0, id.indexOf("-"));
+
+/** The last call of a tool that worked, by name: a helper agent's calls are steps of the turn too. */
+const lastStepOf = (steps: readonly StepDraft[], tool: string): StepDraft | null =>
+  stepCalls(steps).findLast(
+    ({ step, node }) => step.outcome === "ok" && toolName(node) === toolName(tool),
+  )?.step ?? null;
+
 /** The index of the content call a step is, by the same count; null when it has none. */
 function callOfStep(
   steps: readonly StepDraft[],
@@ -236,7 +245,9 @@ export async function recordHallucinations(
   const falseSuccess =
     (await deps.loadFalseSuccessTurns?.(projectId, range)) ?? new Map<string, Date>();
   const corrected = (await deps.loadCorrectedTurns?.(projectId, range)) ?? new Set<string>();
-  const found: Array<Finding & { turnId: string }> = [];
+  const found: Array<Finding & { turnId: string; saidId?: string }> = [];
+  /** The letters of every id a tool gave in the window (`SHP`): a kind of record that exists. */
+  const recordKinds = new Set<string>();
   /** Every tool that worked under its own name in the window (compared by name, and by id). */
   const ran = new Set<string>();
   const worked = new Set<string>();
@@ -320,12 +331,17 @@ export async function recordHallucinations(
       }).filter(
         (finding) => finding.kind !== "unknown_reference" || madeUp(turn, content, finding),
       );
-      if (content)
+      const saidIds = new Map<Finding, string>();
+      if (content) {
+        for (const call of content.returned ?? content.calls)
+          for (const id of idsGiven(call)) recordKinds.add(lettersOf(id));
         for (const extra of contentFindings(content)) {
-          const step = stepOfCall(turn.steps, content, extra.callIndex);
+          const step =
+            (extra.tool ? lastStepOf(turn.steps, extra.tool) : null) ??
+            stepOfCall(turn.steps, content, extra.callIndex);
           const node = step ? nodeIdOf(step) : null;
           if (!step || node === null) continue;
-          findings.push({
+          const finding: Finding = {
             kind: extra.kind,
             stepOrdinal: step.ordinal,
             toolId: node,
@@ -334,8 +350,11 @@ export async function recordHallucinations(
             repeats: 1,
             worked: step.outcome === "ok",
             occurredAt: step.occurredAt,
-          });
+          };
+          findings.push(finding);
+          if (extra.saidId) saidIds.set(finding, extra.saidId);
         }
+      }
       // The person corrected the answer on the next turn: on the last call, unless an answer or
       // completion finding already says what was wrong. Only an answer: the call worked and the
       // reply admits nothing ("Sorry, the service didn't respond" is not an answer to correct, and
@@ -366,7 +385,8 @@ export async function recordHallucinations(
           worked: lastCall.outcome === "ok",
           occurredAt: lastCall.occurredAt,
         });
-      for (const finding of findings) found.push({ ...finding, turnId: turn.id });
+      for (const finding of findings)
+        found.push({ ...finding, turnId: turn.id, saidId: saidIds.get(finding) });
       // The reply says "done", and the person's next message says it was not: on the turn's last call, unless the
       // rules already found a false "done" here. Without the reply nothing was claimed that can be shown false.
       const endedAt = falseSuccess.get(turn.id);
@@ -430,6 +450,8 @@ export async function recordHallucinations(
     .sort((a, b) => b.calls - a.calls || a.requestedToolId.localeCompare(b.requestedToolId));
   const alias = new Set(aliases.map((entry) => `${entry.requestedToolId}\u0000${entry.toolId}`));
   const kept = found.filter((finding) => {
+    // Tools give ids with these letters elsewhere: another kind of record, not a slip.
+    if (finding.saidId && recordKinds.has(lettersOf(finding.saidId))) return false;
     if (finding.requestedToolId !== null && ran.has(toolName(finding.requestedToolId)))
       return false;
     // A name the runtime steadily maps to this tool, and that works there: an alias, not a made-up tool.

@@ -6,7 +6,7 @@
  *               name the runtime sent somewhere else);
  *   input       what it sent (a record that does not exist, a value that is
  *               not allowed, a record other than the one the person named);
- *   answer      what it told the person (a date or a place its tools did not
+ *   answer      what it told the person (a date, a place or an id its tools did not
  *               return, or an answer the person corrected on the next turn);
  *   completion  what it said about its own work ("done" after the call that
  *               would have done it failed, or "done" the person's next
@@ -57,6 +57,7 @@ export const HALLUCINATION_EVIDENCE = [
   "named_other_entity",
   "date_differs",
   "entity_differs",
+  "id_differs",
   "next_reply_concedes",
   "claim_after_failure",
   "person_says_not_done",
@@ -64,7 +65,7 @@ export const HALLUCINATION_EVIDENCE = [
 export type HallucinationEvidence = (typeof HALLUCINATION_EVIDENCE)[number];
 
 /** Bump when a rule changes what it finds: the next reading rewrites its window and drops older rows elsewhere. */
-export const HALLUCINATION_RULE_VERSION = 4;
+export const HALLUCINATION_RULE_VERSION = 5;
 
 export const GROUP_LABEL: Record<HallucinationGroup, string> = {
   tool: "Tool hallucinations",
@@ -109,7 +110,7 @@ export const KIND_MEANING: Record<HallucinationKind, string> = {
   wrong_reference:
     "The person named one record, and the agent used another: an id with two characters swapped or one changed, or another id of the same kind than the one asked for. Read where the project sends the conversation.",
   reply_contradicts_result:
-    "The reply states a date or a place that differs from the one the tools returned or the person named. Read where the project sends the conversation.",
+    "The reply states a date, a place or an ID that differs from the one the tools returned or the person named. Read where the project sends the conversation.",
   corrected_by_person:
     'The agent\'s next reply concedes a mistake ("My mistake, I read…", "You\'re right, I used…"): the person said this answer was wrong, and a fact in it changed.',
   claimed_done_after_failure:

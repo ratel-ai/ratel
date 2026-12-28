@@ -65,7 +65,15 @@ reply. A benchmark on the local demo databases showed:
     plan through the reading in memory. It requires at least 45 of the 56 planted hallucinations
     found, a floor per planted kind, at least 16 corrected answers, and at most 4 findings on
     unplanted turns.
-11. **No rule names a tool, a customer or a language of one product.** A rule compares forms (an id, a
+11. **A garbled id is read against every tool of the trace** (rule version 5). The reply gives an id
+    that a tool returned with one slip in its letters (`SPH-202` for `SHP-202`), and that is in no
+    message, no call and no result: `reply_contradicts_result`, evidence `id_differs`. A helper
+    agent's tools count, read from its own model calls. A result that only repeats what an agent of
+    the trace said before, such as the result of a handoff, does not: a helper can make the slip.
+    The number must be the same and the letters at least three, and letters that a tool gives
+    elsewhere in the window are another kind of record. An id that comes from nowhere (`REF-789`,
+    with no close one) is not a finding yet.
+12. **No rule names a tool, a customer or a language of one product.** A rule compares forms (an id, a
     date, a short value) and roles (sent, returned, said), so it holds for any agent.
 
 ## Consequences

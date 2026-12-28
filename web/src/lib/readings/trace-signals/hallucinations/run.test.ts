@@ -485,3 +485,37 @@ test("an answer the person corrected on the next turn is a finding on its last c
     ],
   );
 });
+
+test("a garbled id sits on the call that returned the real one, and letters that are a kind of record are no slip", async () => {
+  const turns = signalTurns([
+    fresh({ session: "slip" }).invoke("get_shipment").invoke("delegate"),
+    fresh({ session: "other" }).invoke("get_invoice"),
+    fresh({ session: "interests" }).invoke("get_interest"),
+  ]);
+  const content = (name: string, id: string, reply: string) => ({
+    ask: "?",
+    asks: ["?"],
+    calls: [{ name: "delegate", args: {}, result: reply }],
+    returned: [{ name, args: {}, result: JSON.stringify({ id }) }],
+    reply,
+  });
+  const { store, run } = harness(
+    turns,
+    {},
+    {
+      loadTurnContents: async () =>
+        new Map([
+          [turns[0]!.id, content("get_shipment", "SHP-202", "It is SPH-202.")],
+          // INT is a kind of record here: INT-12 beside INV-12 may be true.
+          [turns[1]!.id, content("get_invoice", "INV-12", "See INT-12.")],
+          [turns[2]!.id, content("get_interest", "INT-90", "It is INT-90.")],
+        ]),
+    },
+  );
+  await run();
+  assert.deepEqual(
+    store.rows.map((row) => [row.kind, row.evidence, row.toolId, row.stepOrdinal]),
+    [["reply_contradicts_result", "id_differs", "get_shipment", 1]],
+  );
+  assert.equal("saidId" in store.rows[0]!, false);
+});

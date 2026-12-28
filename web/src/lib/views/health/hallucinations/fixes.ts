@@ -295,6 +295,21 @@ function changeOf(row: FixRow): Change {
         place: () => "Compare the dates in the reply with the ones it returned.",
         test: "Send the requests below again. Each passes when every date in the reply is one that a tool returned or the person wrote. Add a unit test for the check with the pairs below.",
       };
+    case "id_not_returned":
+      return {
+        action: "Check the IDs in the reply before you send it",
+        title: "The agent's reply gives an ID its tools didn't return",
+        fix: "A model copies an ID letter by letter and can swap two. Before a reply is sent, look for each ID it gives in the tool results and in the person's messages. If it is in neither, use the one the tool returned.",
+        proof: `${all}, a tool returned one ID and the reply gave another with the same number and one slip in its letters.`,
+        steps: [
+          "Put the check where the agent sends its reply. Find the IDs in the reply by their form, such as three letters, a dash and a number.",
+          "Compare them with the results of the tools, not with what another agent wrote: a helper agent can make the slip first.",
+          "If agents hand work to each other, pass the tool's ID as a field of its own, not only inside the helper's text.",
+          "If an ID is in no result and in no message, ask the model once to correct it. If it is still wrong, leave it out.",
+        ],
+        place: () => "Compare the IDs in the reply with the ones it returned.",
+        test: "Send the requests below again. Each passes when every ID in the reply is one that a tool returned or the person wrote. Add a unit test for the check with the pairs below.",
+      };
     case "claim_after_error":
       return {
         action: 'Don\'t let the agent say "done" after a failed call',

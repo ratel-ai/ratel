@@ -6,15 +6,17 @@ import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { eventsById } from "@/lib/readings/trace-event-reads";
+import type { TurnContent } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 import {
-  type TurnContent,
-  turnContentOf,
-} from "@/lib/readings/trace-signals/hallucinations/content-rules";
+  type ModelCall,
+  traceContentOf,
+} from "@/lib/readings/trace-signals/hallucinations/trace-content";
 
 /**
  * A turn's conversation for the content rules (`content-rules.ts`): the last
  * model call of the turn's trace, whose input carries the person's messages
- * and the calls with their results, and whose output carries the reply.
+ * and the calls with their results, and whose output carries the reply; and what the tools of its other model
+ * calls returned, a helper agent's (`trace-content.ts`).
  * Content capture keeps a model call whole in `events.payload` (Postgres);
  * the trace a turn belongs to is read from its events (ClickHouse, ADR-0025).
  *
@@ -65,7 +67,7 @@ export async function loadTurnContents(
   return out;
 }
 
-/** The conversation each trace's last model call carried; a trace that kept none is absent. */
+/** The conversation each trace's model calls carried; a trace that kept none is absent. */
 async function contentsByTrace(
   projectId: string,
   traceIds: readonly string[],
@@ -88,11 +90,12 @@ async function contentsByTrace(
         ),
       )
       .orderBy(asc(sql`coalesce(${events.occurredAt}, ${events.receivedAt})`), asc(events.id));
-    // Oldest first: the last call of a trace carries the whole turn.
-    for (const call of calls) {
-      if (!call.traceId) continue;
-      const content = turnContentOf(call.messages, call.output);
-      if (content) byTrace.set(call.traceId, content);
+    const ofTrace = new Map<string, ModelCall[]>();
+    for (const { traceId, ...call } of calls)
+      if (traceId) ofTrace.set(traceId, [...(ofTrace.get(traceId) ?? []), call]);
+    for (const [traceId, modelCalls] of ofTrace) {
+      const content = traceContentOf(modelCalls);
+      if (content) byTrace.set(traceId, content);
     }
   }
   return byTrace;

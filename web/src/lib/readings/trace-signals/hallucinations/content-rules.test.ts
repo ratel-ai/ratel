@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   contentFindings,
+  garbledId,
   idsIn,
   nearMiss,
   type TurnContent,
@@ -336,4 +337,33 @@ test("the agent's setup is kept beside the conversation", () => {
     [{ role: "assistant", content: "Ready." }],
   );
   assert.equal(content?.setup, "Work on PRJ-7.");
+});
+
+test("a garbled id: the same number under letters one slip away, that nothing else gave", () => {
+  const read = (reply: string, over: Partial<TurnContent> = {}) =>
+    garbledId({
+      ask: "Where is it?",
+      asks: ["Where is it?"],
+      calls: [{ name: "get_shipment", args: { order: "ORD-7" }, result: '{"id":"SHP-202"}' }],
+      reply,
+      ...over,
+    });
+  assert.deepEqual(read("It is SPH-202."), {
+    said: "SPH-202",
+    returned: "SHP-202",
+    tool: "get_shipment",
+  });
+  assert.equal(read("It is SHQ-202.")?.said, "SHQ-202");
+  // The right one, another number, other letters, or both ids: not a slip.
+  for (const fine of ["It is SHP-202.", "SPH-203", "REF-202", "SHP-220", "SHP-202, once SPH-202"])
+    assert.equal(read(fine), null, fine);
+  // The person, the setup or a call gave it.
+  assert.equal(read("SPH-202", { asks: ["Is SPH-202 mine?"] }), null);
+  assert.equal(read("SPH-202", { setup: "Test parcels: SPH-202" }), null);
+  // Two letters are too few to call it a slip.
+  const orders = [{ name: "get_order", args: {}, result: '{"id":"SO-1001"}' }];
+  assert.equal(read("PO-1001", { calls: orders }), null);
+  // An id the tool only says back is not one it gave.
+  const echo = [{ name: "find", args: { q: "SHP-202" }, result: "No parcel SHP-202" }];
+  assert.equal(read("SPH-202", { calls: echo }), null);
 });

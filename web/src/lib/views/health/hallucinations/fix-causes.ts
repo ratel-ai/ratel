@@ -2,6 +2,7 @@ import { errorHint } from "@/lib/readings/trace-problems/hints";
 import { actionClassOf, toolName } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import {
   dateMismatch,
+  garbledId,
   idsIn,
   namedRecords,
   nearMiss,
@@ -29,6 +30,7 @@ export type CauseType =
   | "wrong_value"
   | "lookup_first"
   | "date_not_returned"
+  | "id_not_returned"
   | "claim_after_error"
   | "value_not_listed"
   | "other_name"
@@ -264,6 +266,15 @@ export function causeOf(
         : null;
     case "reply_contradicts_result": {
       if (!content) return null;
+      const id = finding.evidence === "id_differs" ? garbledId(content) : null;
+      if (id)
+        return {
+          ...plain,
+          type: "id_not_returned",
+          tool: id.tool,
+          got: `the reply says "${id.said}"`,
+          want: `the reply says "${id.returned}", as ${id.tool} returned`,
+        };
       const date = finding.evidence === "date_differs" ? dateMismatch(content) : null;
       const from = date ? content.calls[date.callIndex] : undefined;
       if (date && from)
