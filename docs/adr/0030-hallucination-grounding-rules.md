@@ -60,13 +60,27 @@ reply. A benchmark on the local demo databases showed:
 9. **The page says what it could not check.** Without tool content, `wrong_reference`,
    `reply_contradicts_result` and `unknown_reference` show as not checked. The answer group is not
    checked without content or replies. The page calls an agent trustworthy only when every kind was
-   checked and at least half of the newest 100 turns carry a reply in words.
+   checked and at least half of the newest 100 turns with a tool call carry a reply in words.
 10. **A benchmark test guards recall and precision.** `benchmark.test.ts` runs the Site Copilot
     plan through the reading in memory. It requires at least 45 of the 56 planted hallucinations
-    found, a floor per planted kind, at least 16 corrected answers, and at most 4 findings on
+    found by a kind that says what is wrong, a floor per planted kind, at least 16 corrected answers, and at most 4 findings on
     unplanted turns.
 11. **No rule names a tool, a customer or a language of one product.** A rule compares forms (an id, a
-    date, a short value) and roles (sent, returned, said), so it holds for any agent.
+    date, a short value) and roles (sent, returned, said), so it holds for any agent. The words
+    around them are read in English only: ordinals and weekdays, "at" or "for" before a place, and
+    the phrases that claim or admit something. In another language those rules find nothing, and
+    the page does not say so yet.
+12. **A turn is held only against its own calls.** A model with memory sends the earlier turns too.
+    Their calls and messages are sources (an id or a date there is known), but never the call a
+    finding sits on.
+13. **A name counts only when it names one thing.** A record is matched by its whole name, and not
+    when two records share it. A place counts only in a sentence about what the person asked, and
+    never in an offer. An ordinal is a date only where no counted thing follows ("the 2nd floor").
+    `clean-turns.test.ts` keeps each right answer that a rule once flagged, beside the mistake it
+    looks like.
+14. **Rates are compared only between windows read with the same rules.** Each run stores its rule
+    version, and the change from the window before is shown only when full readings with today's
+    version covered it.
 
 ## Consequences
 
