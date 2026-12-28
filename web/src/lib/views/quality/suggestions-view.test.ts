@@ -29,7 +29,7 @@ test("the header menus: the run menu is a trigger until a run is live", () => {
   );
   assert.match(
     live,
-    /<button(?=[^>]*aria-disabled="true")(?=[^>]*aria-busy="true")[^>]*>[\s\S]*Analysing…<\/button>/,
+    /<button(?=[^>]*aria-disabled="true")(?=[^>]*aria-busy="true")[^>]*>[^<]*Analysing…/,
   );
   assert.doesNotMatch(live, /aria-haspopup/, "nothing to open while a run is live");
   assert.match(live, /role="status"[^>]*>Analysing your searches</);

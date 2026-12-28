@@ -2,19 +2,19 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import type { Kafka } from "kafkajs";
 import type { EnvelopeHandler } from "@/lib/ingest/queue/port/envelope-queue";
 import { envelope } from "@/lib/ingest/queue/port/test-support/conformance";
-import { testKafkaClientKind, testKafkaClients } from "../test-support";
+import { committedOffsets, testKafkaClients } from "../test-support";
+import type { KafkaClient } from "./client";
 import { createKafkaQueue } from "./kafka-queue";
 
 /**
  * The faults of the local stall test (ADR-0031), kept as tests: a group that rebalances while a
  * partition is held, and an event loop blocked past the session timeout. Against a real broker:
- * `TEST_KAFKA_BROKERS`, with the client of `TEST_KAFKA_CLIENT`.
+ * `TEST_KAFKA_BROKERS`.
  */
 const brokers = process.env.TEST_KAFKA_BROKERS?.split(",");
-/** The session timeout of the new client in `kafka-queue.ts`. */
+/** The session timeout in `kafka-queue.ts`. */
 const SESSION_TIMEOUT_MS = 10_000;
 /**
  * The broker's container, for the outage test: it pauses the broker. Not set in CI, whose broker is
@@ -74,11 +74,7 @@ if (!brokers) {
     await t.close();
   });
 
-  test("kafka: the new client keeps its assignment while the event loop is blocked past the session timeout", {
-    skip:
-      testKafkaClientKind() !== "confluent" &&
-      "KafkaJS sends heartbeats from the event loop: a block past the session timeout loses the group",
-  }, async () => {
+  test("kafka: a consumer keeps its assignment while the event loop is blocked past the session timeout", async () => {
     const t = await topicOf(brokers);
     const queue = t.queue();
     const acked: string[] = [];
@@ -105,10 +101,8 @@ if (!brokers) {
     await t.close();
   });
 
-  test("kafka: after a 90 s broker outage the new client stores new messages within 20 s", {
-    skip:
-      (!container && "TEST_KAFKA_CONTAINER is not set") ||
-      (testKafkaClientKind() !== "confluent" && "the new client's session timeout"),
+  test("kafka: after a 90 s broker outage new messages are stored within 20 s", {
+    skip: !container && "TEST_KAFKA_CONTAINER is not set",
     timeout: OUTAGE_MS + 120_000,
   }, async () => {
     const t = await topicOf(brokers);
@@ -160,7 +154,7 @@ if (!brokers) {
   });
 }
 
-/** A topic of three partitions, its group, and the queue of the client under test over them. */
+/** A topic of three partitions, its group, and the queue over them. */
 async function topicOf(servers: string[]) {
   const { client, kafka } = await testKafkaClients(servers);
   const admin = kafka.admin();
@@ -169,7 +163,6 @@ async function topicOf(servers: string[]) {
   const groupId = `${topic}-group`;
   const deadLetterTopic = `${topic}-dead`;
   await admin.createTopics({
-    waitForLeaders: true,
     topics: [
       { topic, numPartitions: 3 },
       { topic: deadLetterTopic, numPartitions: 1 },
@@ -194,9 +187,12 @@ async function topicOf(servers: string[]) {
   };
 }
 
-async function committedOf(admin: ReturnType<Kafka["admin"]>, groupId: string, topic: string) {
-  const [{ partitions }] = await admin.fetchOffsets({ groupId, topics: [topic] });
-  return partitions.reduce((sum, { offset }) => sum + Math.max(0, Number(offset)), 0);
+async function committedOf(
+  admin: ReturnType<KafkaClient["admin"]>,
+  groupId: string,
+  topic: string,
+) {
+  return committedOffsets(admin, groupId, topic);
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

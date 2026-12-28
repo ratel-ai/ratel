@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import confluent from "@confluentinc/kafka-javascript";
 import { envelope } from "@/lib/ingest/queue/port/test-support/conformance";
-import { testKafkaClients } from "../test-support";
+import { committedOffsets, testKafkaClients } from "../test-support";
 import { createKafkaQueue } from "./kafka-queue";
 import { createPerTopicKafkaQueue } from "./per-topic";
 
@@ -28,11 +29,7 @@ if (!brokers) {
         groupId: "-",
         deadLetterTopic: "-",
       });
-    const committed = async (topic: string) =>
-      Number(
-        (await admin.fetchOffsets({ groupId: `ratel-ingest.${topic}`, topics: [topic] }))[0]
-          .partitions[0].offset,
-      );
+    const committed = (topic: string) => committedOffsets(admin, `ratel-ingest.${topic}`, topic);
     return { client, kafka, admin, a, b, publishTo, committed };
   };
 
@@ -42,11 +39,10 @@ if (!brokers) {
     const sent = [envelope(randomUUID()), envelope(randomUUID()), envelope(randomUUID())];
     for (const message of sent) await toA.publish(message);
     // The other reader of the group (the relay) has delivered the first two.
-    await t.admin.setOffsets({
-      groupId: `ratel-ingest.${t.a}`,
-      topic: t.a,
-      partitions: [{ partition: 0, offset: "2" }],
-    });
+    const relay = t.kafka.consumer({ kafkaJS: { groupId: `ratel-ingest.${t.a}` } });
+    await relay.connect();
+    await relay.commitOffsets([{ topic: t.a, partition: 0, offset: "2" }]);
+    await relay.disconnect();
 
     let topics: string[] = [];
     const seen: string[] = [];
@@ -92,7 +88,8 @@ if (!brokers) {
     await until(async () => (await t.committed(t.a)) === 4);
     await until(
       async () =>
-        (await t.admin.describeGroups([`ratel-ingest.${t.a}`])).groups[0].state !== "Stable",
+        (await t.admin.describeGroups([`ratel-ingest.${t.a}`])).groups[0].state !==
+        confluent.ConsumerGroupStates.STABLE,
     );
     assert.equal(seen.includes(after.id), false, "nothing after the message in hand");
     const late = envelope(randomUUID());

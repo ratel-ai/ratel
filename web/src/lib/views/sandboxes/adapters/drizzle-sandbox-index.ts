@@ -1,5 +1,6 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, notLike, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
+import { SERVER_NAMES } from "../domain/server-image";
 import type { SandboxIndex } from "../ports/sandbox-index";
 import { sandboxes, sandboxRuns, sandboxVersions } from "../schema";
 import { toVersion } from "./drizzle-version-store";
@@ -17,7 +18,9 @@ export function createDrizzleSandboxIndex(db: Db): SandboxIndex {
           })
           .from(sandboxVersions)
           .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
-          .where(eq(sandboxVersions.projectId, projectId))
+          .where(
+            and(eq(sandboxVersions.projectId, projectId), notLike(sandboxes.name, SERVER_NAMES)),
+          )
           .orderBy(sandboxVersions.sandboxId, desc(sandboxVersions.createdAt)),
         db
           .select({ sandboxId: sandboxVersions.sandboxId, count: sql<number>`count(*)::int` })

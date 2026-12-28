@@ -2,8 +2,9 @@ import type { Compared } from "./baseline";
 import type { DatasetKind } from "./domain/dataset";
 import { combinationCount, currentVersion, type EvalDefinition } from "./domain/eval";
 import { countTrials, type RunChanges } from "./domain/experiment";
+import { isMcpTarget } from "./domain/target";
 import type { EvalHistory } from "./history-view";
-import { datasetHref, runHref } from "./paths";
+import { datasetHref, mcpServerHref, runHref } from "./paths";
 import { type ScoreChart, scoreChart } from "./score-chart";
 
 /**
@@ -23,6 +24,8 @@ export type EvalDefinitionView = {
     /** A pinned version id. Null: the newest ready version. */
     pinnedVersionId: string | null;
     text: string;
+    /** The page of the MCP server that the eval runs. */
+    href: string | null;
   };
   scorers: Array<{ id: string; name: string; gating: boolean; source: string }>;
   trials: number;
@@ -40,7 +43,8 @@ export type EvalRunView = {
   at: string;
   state: "running" | "completed";
   dataset: { id: string | null; name: string; href: string | null; rows: number };
-  runtime: { sandboxName: string; versionId: string; commit: string };
+  /** `sandboxName` is null for a run of an MCP server. */
+  runtime: { sandboxName: string | null; versionId: string; commit: string };
   scorers: string[];
   /** "matrix (4)", the params that differ from nothing ("tone=formal"), or "Defaults". */
   params: string;
@@ -124,7 +128,9 @@ export function evalPageModel({
       runtime: {
         sandboxName: version.sandboxName,
         pinnedVersionId: version.sandboxVersionId,
-        text: runtimeText(version.sandboxName, version.sandboxVersionId),
+        ...(isMcpTarget(version.target)
+          ? { text: "MCP server", href: mcpServerHref(projectId, version.target.serverId) }
+          : { text: runtimeText(version.sandboxName, version.sandboxVersionId), href: null }),
       },
       scorers: version.scorers.map(({ id, name, gating, ref }) => ({
         id,

@@ -13,8 +13,8 @@ export type TarballRead = {
   /** Whether to keep the file at this repository path (the top folder taken off). */
   keep(path: string): boolean;
   maxFileBytes: number;
-  /** Whether to keep a file by its text, once read; all by default. */
-  accept?(text: string): boolean;
+  /** Whether to keep a file by its text (and its repository path), once read; all by default. */
+  accept?(text: string, path: string): boolean;
 };
 
 const BLOCK = 512;
@@ -57,8 +57,8 @@ export async function readTarballFiles(
         else if (entry.type === "L") longPath = body.toString("utf8").replace(/\0[\s\S]*$/, "");
         else {
           const text = body.toString("utf8");
-          if (options.accept?.(text) ?? true)
-            files.set(repositoryPath(longPath ?? entry.path), text);
+          const path = repositoryPath(longPath ?? entry.path);
+          if (options.accept?.(text, path) ?? true) files.set(path, text);
           longPath = null;
         }
         buffer = buffer.subarray(entry.skip);

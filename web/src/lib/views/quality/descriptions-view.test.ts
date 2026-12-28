@@ -63,7 +63,6 @@ function data(overrides: Partial<DescriptionsData> = {}): DescriptionsData {
     projection: { pending: 2, delta: "+16 pts", direction: "up", significant: true, replayed: 840 },
     run: { phase: "analyzed", declinedReason: null },
     overridesAdopted: null,
-    experimentName: "tool-search",
     tool: null,
     ...overrides,
   };
@@ -217,7 +216,6 @@ test("the rewrite panel: what the replay finds, the description now and rewritte
     createElement(RewriteDetail, {
       projectId: "p1",
       row: rewrite(),
-      experimentName: "tool-search",
       catalogHref: "/project/p1/catalogs/tools?highlight=get_project_schedule",
       actions: createElement("span", { "data-testid": "actions" }),
       caveat:
@@ -249,7 +247,6 @@ test("the rewrite panel: what the replay finds, the description now and rewritte
       createElement(RewriteDetail, {
         projectId: "p1",
         row: rewrite({ effect: null }),
-        experimentName: null,
         catalogHref: "/c",
         actions: null,
       }),
@@ -258,11 +255,9 @@ test("the rewrite panel: what the replay finds, the description now and rewritte
   assert.match(unplayed, /Not replayed yet\./);
 });
 
-test("the searches a rewrite missed: by ids for an experiment, on click for a plain search, never in an attribute", () => {
+test("the searches a rewrite missed: listed, never in an attribute", () => {
   const ready = render(
     createElement(MissedSearchesList, {
-      projectId: "p1",
-      experimentName: "tool-search",
       state: {
         status: "ready",
         searches: [
@@ -275,15 +270,9 @@ test("the searches a rewrite missed: by ids for an experiment, on click for a pl
   );
   assert.match(ready, /is the deck pour on track/);
   assert.match(ready, /Query not recorded/);
-  assert.match(
-    ready,
-    /<a(?=[^>]*aria-label="Test this search")(?=[^>]*href="\/project\/p1\/playground\?selection=sel-1&amp;experiment=tool-search")/,
-  );
   assert.match(ready, /And 12 more searches/);
   const telemetry = render(
     createElement(MissedSearchesList, {
-      projectId: "p1",
-      experimentName: null,
       state: {
         status: "ready",
         searches: [{ query: "is the deck pour on track", selectionId: "evt-1" }],
@@ -291,7 +280,6 @@ test("the searches a rewrite missed: by ids for an experiment, on click for a pl
       },
     }),
   );
-  assert.match(telemetry, /<button type="button" aria-label="Test this search"/);
   for (const html of [ready, telemetry]) {
     const attributes = [
       ...html.matchAll(/\s(?:title|aria-label|alt|placeholder|href|data-[\w-]+)="([^"]*)"/g),
@@ -301,8 +289,6 @@ test("the searches a rewrite missed: by ids for an experiment, on click for a pl
   assert.match(
     render(
       createElement(MissedSearchesList, {
-        projectId: "p1",
-        experimentName: null,
         state: { status: "failed", message: "Couldn't load the searches." },
       }),
     ),
@@ -311,8 +297,6 @@ test("the searches a rewrite missed: by ids for an experiment, on click for a pl
   assert.match(
     render(
       createElement(MissedSearchesList, {
-        projectId: "p1",
-        experimentName: null,
         state: { status: "ready", searches: [], more: 0 },
       }),
     ),

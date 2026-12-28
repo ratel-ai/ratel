@@ -5,6 +5,8 @@ import { DatasetView } from "@/components/console/evals/DatasetView";
 import { EvalsList } from "@/components/console/evals/EvalsList";
 import { EvalView } from "@/components/console/evals/EvalView";
 import { RunView } from "@/components/console/evals/RunView";
+import { ServersList } from "@/components/console/evals/servers/ServersList";
+import { ServerView } from "@/components/console/evals/servers/ServerView";
 import { TrialView } from "@/components/console/evals/TrialView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { FeatureOff } from "@/components/console/shell/FeatureOff";
@@ -26,6 +28,8 @@ import {
   loadTrialPair,
 } from "@/lib/views/evals/pages-load";
 import { loadTrialViews } from "@/lib/views/evals/trial-views";
+import { getServer, listServers } from "@/lib/views/mcp-evals/service";
+import { mcpEvalDeps } from "@/lib/views/mcp-evals/wiring";
 import { playgroundHref } from "@/lib/views/sandboxes/paths";
 
 /**
@@ -68,11 +72,42 @@ export async function evalsPage(projectId: string, openNew: boolean): Promise<Re
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project, canEdit } = context;
-  const { model, dialog } = await span("load_page", project.id, () => loadEvalsPage(project.id));
+  const [{ model, dialog }, servers] = await span("load_page", project.id, () =>
+    Promise.all([loadEvalsPage(project.id), listServers(project.id, mcpEvalDeps())]),
+  );
   return (
     <EvalsList model={model} dialog={dialog} canEdit={canEdit} openNew={openNew && canEdit}>
+      <ServersList projectId={project.id} servers={servers} />
       {await judgeSettings(project.id)}
     </EvalsList>
+  );
+}
+
+/** One MCP server of the code: its evals and all that a run of it uses. */
+export async function serverPage(projectId: string, serverId: string): Promise<ReactNode> {
+  const context = await pageContext(projectId);
+  if ("unavailable" in context) return context.unavailable;
+  const { project, organization, canEdit, isAdmin } = context;
+  const [found, dialog] = await span("load_server", project.id, () =>
+    Promise.all([
+      getServer(
+        { projectId: project.id, organizationId: organization.id },
+        serverId,
+        mcpEvalDeps(),
+      ),
+      dialogData(project.id),
+    ]),
+  );
+  if (!found.ok) notFound();
+  return (
+    <ServerView
+      projectId={project.id}
+      server={found.server}
+      dialog={dialog}
+      canEdit={canEdit}
+      isAdmin={isAdmin}
+      now={new Date().toISOString()}
+    />
   );
 }
 
@@ -114,9 +149,11 @@ export async function runPage(
     loadRunPage(project.id, evalId, runId, { against: against ?? undefined }),
   );
   if (!loaded) notFound();
-  const playground = loaded.comparison
-    ? playgroundHref(project.id, loaded.run.sandboxName, loaded.run)
-    : null;
+  // A run of an MCP server has no playground: its trials run no agent of the project.
+  const playground =
+    loaded.comparison && loaded.run.sandboxName !== null
+      ? playgroundHref(project.id, loaded.run.sandboxName, loaded.run)
+      : null;
   return (
     <RunView
       model={loaded.model}
@@ -173,8 +210,13 @@ async function pageContext(projectId: string) {
     };
   }
   if (!(await getSessionContext())) redirect("/");
-  const { project } = await getProjectScope(projectId);
-  return { project, canEdit: !(await isRestrictedBySupportSession()) };
+  const { project, organization, role } = await getProjectScope(projectId);
+  return {
+    project,
+    organization,
+    isAdmin: role === "admin",
+    canEdit: !(await isRestrictedBySupportSession()),
+  };
 }
 
 function span<T>(operation: string, projectId: string, work: () => Promise<T>): Promise<T> {

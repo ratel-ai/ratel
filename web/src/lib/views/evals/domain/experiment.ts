@@ -8,6 +8,7 @@ import {
   runProblem,
 } from "./eval";
 import { type ScorerResult, type ScorerSnapshot, snapshotOf, type TrialResult } from "./score";
+import type { EvalTarget } from "./target";
 
 export const DEFAULT_TRIALS = 3;
 export const MAX_TRIALS = 20;
@@ -57,8 +58,12 @@ export type Experiment = {
   /** One for each combination of the matrix. Empty: one run with `params`. */
   variants: Variant[];
   changes: RunChanges;
+  /** What the run runs: the target of its eval. A suite run runs a sandbox. */
+  target: EvalTarget;
+  /** The version of the image: of the sandbox, or of the MCP server. */
   sandboxVersionId: string;
-  sandboxName: string;
+  /** Null for a run of an MCP server. */
+  sandboxName: string | null;
   /** The name that the person gave the run. Null when it has none. */
   name: string | null;
   /** The label that chose the cases. Null: all cases. */

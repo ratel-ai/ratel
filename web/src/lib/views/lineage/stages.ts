@@ -36,13 +36,7 @@ export const STAGE_ROUTES: Readonly<Record<LineageStage, readonly string[]>> = {
 };
 
 /** Project pages that are setup, not a stage. */
-export const SETUP_ROUTES: readonly string[] = [
-  "/catalogs",
-  "/playground",
-  "/models",
-  "/settings",
-  "/chat",
-];
+export const SETUP_ROUTES: readonly string[] = ["/catalogs", "/models", "/settings", "/chat"];
 
 const PROJECT_PATH = /^\/project\/[^/]+(\/.*)?$/;
 

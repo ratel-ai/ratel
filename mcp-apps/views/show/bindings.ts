@@ -7,7 +7,7 @@ import type { ViewBindings } from "../../shell/types";
 const view: ViewBindings = {
   title: "Ratel card",
   description:
-    "A small card of Ratel figures: numbers, a chart, a table, a run, agent health, a dashboard or the open Needs you cards.",
+    "A small card of Ratel figures: numbers, a chart, a table, a run, agent health, a dashboard, the open Needs you cards or the evals of an MCP server.",
   // A dashboard block opens full screen in the console's dashboard grid, and charts and tables
   // are the console's WidgetBody.
   budgetKb: 800,

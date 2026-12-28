@@ -13,7 +13,6 @@ import "./load-env";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
-import type { Kafka } from "kafkajs";
 import { getConfig } from "@/config";
 import { configuredHandler } from "@/ingest-consumer";
 import {
@@ -26,7 +25,7 @@ import {
 } from "@/ingest-replay";
 import type { TraceMeteringPort } from "@/lib/contracts/trace-metering";
 import { decodeEnvelope, type Envelope } from "@/lib/ingest/queue/envelope";
-import { createKafkaClient } from "@/lib/ingest/queue/kafka/client";
+import { createKafkaClient, type KafkaClient } from "@/lib/ingest/queue/kafka/client";
 import { createKafkaQueue } from "@/lib/ingest/queue/kafka/kafka-queue";
 import { getDb } from "@/lib/platform/db/client";
 
@@ -48,21 +47,17 @@ async function main(): Promise<void> {
   if (values.mode !== "fill" && values.mode !== "rebuild") throw new Error("--mode is not fill or rebuild");
   const { topic, mode } = values as { topic: string; mode: "fill" | "rebuild" };
   const { brokers = "", security, region } = getConfig().ingest.kafka;
-  // The replay reads with KafkaJS whatever INGEST_KAFKA_CLIENT says: its scan uses that client's consumer.
   const client = await createKafkaClient({
     brokers: brokers.split(",").map((b) => b.trim()).filter(Boolean),
     security,
     region,
-    client: "kafkajs",
   });
-  if (client.kind !== "kafkajs") throw new Error("the replay reads with KafkaJS");
-  const kafka = client.kafka;
   const isMargin = (envelope: Envelope) => envelope.receivedAt < from || envelope.receivedAt >= to;
 
   let keptTraces = 0;
   let handler = configuredHandler({ traceMetering: loadMetering() });
   if (mode === "rebuild") {
-    const range = await scan(kafka, topic, expected, isMargin);
+    const range = await scan(client, topic, expected, isMargin);
     ({ keptTraces } = await rebuildRange(getDb(), range, {
       onRetry: (attempt, error) =>
         console.error(JSON.stringify({ event: "removal_retried", attempt, error: describeError(error) })),
@@ -111,20 +106,25 @@ function loadMetering(): TraceMeteringPort | undefined {
 
 /** What the envelopes of the range stored. Reads the whole topic once, before anything is removed. */
 async function scan(
-  kafka: Kafka,
+  kafka: KafkaClient,
   topic: string,
   expected: number,
   isMargin: (envelope: Envelope) => boolean,
 ): Promise<ReplayRange> {
   const range = emptyRange();
   if (expected === 0) return range;
-  const consumer = kafka.consumer({ groupId: `ratel-replay.${topic}.scan.${randomUUID()}` });
+  const consumer = kafka.consumer({
+    kafkaJS: {
+      groupId: `ratel-replay.${topic}.scan.${randomUUID()}`,
+      fromBeginning: true,
+      autoCommit: false,
+    },
+  });
   await consumer.connect();
-  await consumer.subscribe({ topic, fromBeginning: true });
+  await consumer.subscribe({ topics: [topic] });
   let seen = 0;
   await new Promise<void>((resolve, reject) => {
     void consumer.run({
-      autoCommit: false,
       eachMessage: async ({ message }) => {
         try {
           if (message.value) {

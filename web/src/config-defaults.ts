@@ -56,7 +56,6 @@ export const CONFIG_DEFAULTS = {
     kafka: {
       write: false,
       security: "plaintext",
-      client: "kafkajs",
       groupId: "ratel-ingest",
       deadLetterTopic: "ratel-ingest-dead-letters",
     },
@@ -256,6 +255,7 @@ export const CONFIG_DEFAULTS = {
     boatVmType: "small",
     vmIdleSeconds: 300,
     keepVersions: 5,
+    mcpEvalsOnLocalDocker: false,
     limits: SANDBOX_DEFAULT_LIMITS,
   },
   topics: {
