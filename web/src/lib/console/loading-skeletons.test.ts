@@ -262,6 +262,7 @@ const HEADER_IN_SKELETON: readonly string[] = [
   "(evals-gate)/project/[projectId]/evals/[evalId]/runs/[runId]/page.tsx",
   "(evals-gate)/project/[projectId]/evals/[evalId]/runs/[runId]/trials/[trialId]/page.tsx",
   "(evals-gate)/project/[projectId]/evals/page.tsx",
+  "(evals-gate)/project/[projectId]/evals/servers/[serverId]/page.tsx",
   "(repositories-gate)/project/[projectId]/settings/repositories/page.tsx",
   "(sandbox-gate)/project/[projectId]/sandbox-builds/[buildId]/page.tsx",
   "(sandbox-gate)/project/[projectId]/sandbox-builds/new/[step]/page.tsx",
