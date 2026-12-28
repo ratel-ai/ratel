@@ -151,3 +151,72 @@ test("a run is continued by the next run of its own session, started in it or wi
     ["overlapped", "just"],
   );
 });
+
+test("a helper call that stops at its limit after a whole answer is no cut answer", async () => {
+  const cut = (at: number) => call(at, { tookMs: 300, finishReason: "length", outputTokens: 16 });
+  const whole = (at: number, tookMs: number) =>
+    call(at, { tookMs, finishReason: "stop", outputTokens: 300 });
+  const asked = call(0, { tookMs: 900, finishReason: "tool_calls", outputTokens: 20 });
+  const run = (...calls: RunEndings["calls"]): RunEndings => ({ calls, failed: false });
+  const found = await read(
+    {
+      // A title written right after the answer.
+      title: run(asked, whole(2_000, 4_000), cut(6_100)),
+      // One span holds the whole run, with a helper inside it.
+      inside: run(whole(0, 10_000), cut(2_000)),
+      // The helper ran later: which of the two is the answer is not known.
+      later: run(asked, whole(2_000, 4_000), cut(20_000)),
+      // The answer itself was cut: what stopped before the last tool was an earlier step.
+      cut: run(whole(0, 500), call(1_000, { finishReason: "tool_calls" }), cut(9_000)),
+    },
+    [turn("title"), turn("inside"), turn("later"), turn("cut")],
+  );
+  assert.deepEqual([...found.byTurn], [["turn-cut", "answer_cut"]]);
+  assert.deepEqual([...found.doubts], [["turn-later", "answer_cut"]]);
+});
+
+test("a run that waited for approval can't tell, however late the session ran the tool", async () => {
+  const asked = (at: number): RunEndings => ({
+    calls: [call(at, { finishReason: "tool_calls", outputTokens: 30 })],
+    failed: false,
+    span: { at: T0 + at, durationMs: 1_000, lastActiveAt: null },
+  });
+  const later = (at: number): RunEndings => ({
+    calls: [call(at, { finishReason: "stop", outputTokens: 80 })],
+    failed: false,
+    span: { at: T0 + at, durationMs: 4_000, lastActiveAt: null },
+  });
+  const ran = (toolId: string, at: number) => [
+    { toolId, traceId: null, at: T0 + at, ok: true, resultError: null },
+  ];
+  const found = await read(
+    {
+      approved: asked(0),
+      resumed: later(3_600_000),
+      dropped: asked(0),
+      moved: later(3_600_000),
+      // The tool ran in this session, but before the run asked for it.
+      repeated: asked(7_200_000),
+      earlier: later(0),
+    },
+    [
+      turn("approved"),
+      turn("resumed"),
+      turn("dropped", { sessionId: "s-2" }),
+      turn("moved", { sessionId: "s-2" }),
+      turn("earlier", { sessionId: "s-3" }),
+      turn("repeated", { sessionId: "s-3" }),
+    ],
+    {
+      toolCalls: async () =>
+        new Map([
+          ["resumed", ran("send_email", 3_601_000)],
+          ["moved", ran("get_order", 3_601_000)],
+          ["earlier", ran("send_email", 1_000)],
+        ]),
+      pendingTools: async (ids) => new Map(ids.map((id) => [id, ["send_email"]])),
+    },
+  );
+  assert.deepEqual([...found.byTurn.keys()].sort(), ["turn-dropped", "turn-repeated"]);
+  assert.deepEqual([...found.doubts], [["turn-approved", "tool_pending"]]);
+});

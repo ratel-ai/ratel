@@ -48,3 +48,13 @@ test("in the reader list, an empty answer stays empty_answer, not no_answer or a
   assert.equal(read.byTurn.get("t-r-reasoned"), "empty_answer");
   assert.equal(read.byTurn.has("t-r-answered"), false);
 });
+
+test("a run that counts 0 output tokens on every call can't tell: its export may write 0 for no usage", async () => {
+  const zeros = run(0);
+  zeros.calls = zeros.calls.map((one) => ({ ...one, outputTokens: 0 }));
+  const read = await emptyAnswer.read([{ turnId: "t", sessionId: "s-1", runId: "r" }], {
+    ...context,
+    runs: new Map([["r", zeros]]),
+  });
+  assert.deepEqual([...read], [["t", "cant_tell"]]);
+});

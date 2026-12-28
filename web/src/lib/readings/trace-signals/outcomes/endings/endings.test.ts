@@ -165,9 +165,11 @@ test("tool_pending: a run whose last model call asked for a tool that runs elsew
     ["failed", { failed: true, calls: asked }],
   ]);
   const tool = (at: number) => ({ toolId: "save", at, ok: true, resultError: null });
-  const turns = ["pending", "in-app", "not-named", "closed", "ran", "failed"].map((id) =>
-    turn(`t-${id}`, id),
-  );
+  // Each run has its own session: a later run of the same one could have run the tool.
+  const turns = ["pending", "in-app", "not-named", "closed", "ran", "failed"].map((id) => ({
+    ...turn(`t-${id}`, id),
+    sessionId: `s-${id}`,
+  }));
   const read = await readEndings(turns, {
     projectId: "p-1",
     runs,
@@ -285,9 +287,10 @@ test("could_not_do: a reply that only refuses is in doubt, in a turn that only l
 });
 
 test("empty_answer: a run that wrote nothing is read; a captured reply says the count is wrong", async () => {
-  const empty = { at: 0, finishReason: "stop", outputTokens: 0, failed: false };
+  const asked = { at: 0, finishReason: "tool_calls", outputTokens: 20, failed: false };
+  const empty = { at: 1, finishReason: "stop", outputTokens: 0, failed: false };
   const runs = new Map<string, RunEndings>(
-    ["none", "replied"].map((id) => [id, { failed: false, calls: [empty] }]),
+    ["none", "replied"].map((id) => [id, { failed: false, calls: [asked, empty] }]),
   );
   const read = await readEndings([turn("t-none", "none"), turn("t-replied", "replied")], {
     projectId: "p-1",

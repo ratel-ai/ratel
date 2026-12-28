@@ -26,6 +26,27 @@ const SESSION = "ses-empty";
 
 let database: Promise<{ client: PGlite; db: Db }> | null = null;
 
+/** An earlier model call of a run, with output: it shows that the export counts its tokens. */
+async function earlierCall(traceId: string) {
+  const at = new Date(AT - 5_000);
+  await seedTraceEvents([
+    {
+      id: randomUUID(),
+      projectId: PROJECT_ID,
+      type: "otlp_model_call",
+      sessionId: SESSION,
+      occurredAt: at,
+      receivedAt: at,
+      clientEventId: randomUUID(),
+      traceId,
+      spanId: `span-earlier-${traceId}`,
+      outputTokens: 40,
+      errorMessage: null,
+      payload: { finish_reason: "tool_calls" },
+    },
+  ]);
+}
+
 /** A run's last model call, ended with `stop`, and its span with the reasoning tokens it reported. */
 async function lastCall(traceId: string, outputTokens: number | null, reasoning: number | null) {
   const spanId = `span-${traceId}`;
@@ -70,7 +91,9 @@ async function lastCall(traceId: string, outputTokens: number | null, reasoning:
 function seeded(): Promise<{ client: PGlite; db: Db }> {
   database ??= (async () => {
     const { client, db } = await setupDb();
+    await earlierCall("trace-empty");
     await lastCall("trace-empty", 0, null);
+    await lastCall("trace-zeros", 0, null);
     await lastCall("trace-reasoned", 512, 512);
     await lastCall("trace-answered", 700, 512);
     await lastCall("trace-no-usage", null, null);
@@ -79,7 +102,7 @@ function seeded(): Promise<{ client: PGlite; db: Db }> {
   return database;
 }
 
-const RUNS = ["trace-empty", "trace-reasoned", "trace-answered", "trace-no-usage"];
+const RUNS = ["trace-empty", "trace-zeros", "trace-reasoned", "trace-answered", "trace-no-usage"];
 
 test("each model call comes back with the reasoning tokens its span reported", async () => {
   await seeded();
@@ -97,6 +120,9 @@ test("an empty or all-reasoning answer is empty_answer, written as a rule's caus
   const causeOf = new Map(turns.map((turn) => [turn.runId, read.byTurn.get(turn.turnId)]));
   assert.equal(causeOf.get("trace-empty"), "empty_answer");
   assert.equal(causeOf.get("trace-reasoned"), "empty_answer");
+  // No call of the run counts output: the export may write 0 for no usage.
+  assert.equal(causeOf.get("trace-zeros"), undefined);
+  assert.equal(read.doubts.get(turns[1]!.turnId), "empty_answer");
   assert.equal(causeOf.get("trace-answered"), undefined);
   assert.equal(causeOf.get("trace-no-usage"), undefined);
 

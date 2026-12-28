@@ -159,3 +159,14 @@ A review of the rules found good runs that they still failed. So, on the same da
    the trace, and such a run ends well.
 10. **A doubt is stored** (`trace_turn_outcomes.doubt`). Before, a later reading of the same session lost
     it and called the task completed.
+
+A second review found three more, fixed on the same day:
+
+11. **`answer_cut` needs a run with no whole answer before the limit.** A helper call after the answer (a
+    chat title, an output check) often stops at a small limit. Beside the answer it is not read at all;
+    later in the run it gives `unknown`.
+12. **`empty_answer` needs a run that counts its output.** Where every call says 0 output tokens, the
+    export may write 0 for no usage, so the task is `unknown`.
+13. **`tool_pending` gives `unknown` when a later run of the session runs the tool,** however much later.
+    The first run may have waited for the person's approval. A refused approval is still a limit: the
+    tool never runs, and the task fails.

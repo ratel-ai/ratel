@@ -193,7 +193,8 @@ export function endingUnreported(calls: readonly RunModelCall[], endings: Ending
  * - `no_answer`: its last model call was cut off ({@link runEndedWithoutAnswer});
  * - `answer_cut`: its last model call stopped at the output limit
  *   ({@link stoppedAtLimit}), so the answer the person got is cut. A limit on
- *   an earlier call the agent went on from is not read.
+ *   an earlier call the agent went on from is not read, and neither is one of
+ *   a helper beside the answer ({@link answeredAtEnd}).
  * Null when the run ended on a whole answer, or its last call failed: a
  * failure is read as one of its own.
  */
@@ -203,7 +204,23 @@ export function runEnding(
 ): "no_answer" | "answer_cut" | null {
   if (runEndedWithoutAnswer(calls, endings)) return "no_answer";
   const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
-  return last !== undefined && !last.failed && stoppedAtLimit(last) ? "answer_cut" : null;
+  return last !== undefined && !last.failed && stoppedAtLimit(last) && !answeredAtEnd(calls)
+    ? "answer_cut"
+    : null;
+}
+
+/**
+ * Whether a run that stopped at the output limit had written a whole answer
+ * before: a call ended its turn by itself, with output, after the run's last
+ * call that asked for a tool. The call that hit the limit may be a helper's (a
+ * chat title, an output check), so the answer may be whole.
+ */
+export function answeredBeforeLimit(calls: readonly RunModelCall[]): boolean {
+  const asked = Math.max(...calls.filter(askedForTool).map((call) => call.at));
+  return calls.some(
+    (call) =>
+      !call.failed && stoppedByItself(call) && call.outputTokens !== 0 && endOf(call) > asked,
+  );
 }
 
 /** A run's model call with the reasoning tokens it reported (null or absent: none reported). */

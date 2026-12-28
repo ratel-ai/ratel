@@ -6,6 +6,7 @@ import {
 } from "@/lib/readings/trace-signals/outcomes/endings/types";
 import { continuedRuns } from "@/lib/readings/trace-signals/signals/continued";
 import { runEndedOnPendingTool } from "@/lib/readings/trace-signals/signals/cut-off";
+import type { RunToolCall } from "@/lib/readings/trace-signals/signals/hidden-error";
 
 /**
  * `tool_pending`: the run's last model call asked for a tool and no tool call
@@ -14,7 +15,10 @@ import { runEndedOnPendingTool } from "@/lib/readings/trace-signals/signals/cut-
  * already. A run the session went on from at once (`continuedRuns`) stepped aside
  * for the next one: that is `CANT_TELL`, and the next run says how the task went.
  *
- * So is a run that asked for a tool the window never shows running, or whose
+ * So is a run whose session ran that tool in a later run, however much later: it
+ * may have waited for the person's approval.
+ *
+ * And so is a run that asked for a tool the window never shows running, or whose
  * tool is not known: the app may run it itself, outside the trace, and that is
  * how such a run ends well.
  *
@@ -37,20 +41,30 @@ export const toolPending: EndingReader = {
           : [];
       }),
     );
-    const pending: Array<{ turnId: string; runId: string }> = [];
-    for (const { turnId, runId } of turns) {
+    const bySession = new Map<string, RunToolCall[]>();
+    for (const { runId, sessionId } of turns) {
+      const own = runId === null ? undefined : tools.get(runId);
+      if (own) bySession.set(sessionId, [...(bySession.get(sessionId) ?? []), ...own]);
+    }
+    const pending: Array<{ turnId: string; runId: string; sessionId: string; at: number }> = [];
+    for (const { turnId, runId, sessionId } of turns) {
       const run = runId === null ? undefined : context.runs.get(runId);
       if (runId === null || !run || run.failed) continue;
       const starts = (tools.get(runId) ?? []).map((call) => call.at);
-      if (runEndedOnPendingTool(run.calls, starts)) pending.push({ turnId, runId });
+      if (runEndedOnPendingTool(run.calls, starts))
+        pending.push({ turnId, runId, sessionId, at: Math.max(...run.calls.map(({ at }) => at)) });
     }
     if (pending.length === 0) return out;
     const traced = new Set([...tools.values()].flat().map((call) => toolName(call.toolId)));
     const asked = await context.pendingTools?.(pending.map(({ turnId }) => turnId));
-    for (const { turnId, runId } of pending) {
+    for (const { turnId, runId, sessionId, at } of pending) {
       const names = asked?.get(turnId) ?? [];
+      const wanted = new Set(names.map(toolName));
+      const ranLater = (bySession.get(sessionId) ?? []).some(
+        (call) => call.at > at && wanted.has(toolName(call.toolId)),
+      );
       const runsHere = names.length > 0 && names.every((name) => traced.has(toolName(name)));
-      out.set(turnId, runsHere && !continued.has(runId) ? "tool_pending" : CANT_TELL);
+      out.set(turnId, runsHere && !ranLater && !continued.has(runId) ? "tool_pending" : CANT_TELL);
     }
     return out;
   },
