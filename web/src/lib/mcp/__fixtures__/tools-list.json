@@ -7577,7 +7577,7 @@
         },
         "fixId": {
           "type": "string",
-          "pattern": "^(rewrite|craft|issue|intent):\\S{1,200}$",
+          "pattern": "^(rewrite|craft|issue|intent|ability):\\S{1,200}$",
           "description": "A fix id from list_fixes or get_fix, e.g. issue:<uuid>, craft:<uuid>."
         },
         "limit": {
@@ -9982,7 +9982,7 @@
         },
         "fixId": {
           "type": "string",
-          "pattern": "^(rewrite|craft|issue|intent):\\S{1,200}$",
+          "pattern": "^(rewrite|craft|issue|intent|ability):\\S{1,200}$",
           "description": "A fix id from list_fixes or get_fix, e.g. issue:<uuid>, craft:<uuid>."
         },
         "action": {
@@ -10151,7 +10151,7 @@
         },
         "fixId": {
           "type": "string",
-          "pattern": "^(rewrite|craft|issue|intent):\\S{1,200}$",
+          "pattern": "^(rewrite|craft|issue|intent|ability):\\S{1,200}$",
           "description": "A fix id from list_fixes or get_fix, e.g. issue:<uuid>, craft:<uuid>."
         }
       },
