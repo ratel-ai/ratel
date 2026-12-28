@@ -222,6 +222,14 @@ test("a figure of a tool that is not the one of the database is wrong", () => {
     "track_material_delivery: 40 errors in 113 calls",
     "track_material_delivery has a 50% failure rate.",
     "track_material_delivery failed in 45% of its calls.",
+    "The error rate of track_material_delivery is 35%.",
+    "track_material_delivery: error rate 35%.",
+    "35% of the calls of track_material_delivery failed.",
+    "track_material_delivery failed 40 times in the last 30 days.",
+    "track_material_delivery: 113 calls, 40 failed (35%).",
+    "track_material_delivery had no failures.",
+    "track_material_delivery failed in 9 of 30 calls, a 23% error rate.",
+    "From 2026-11-18 to 2026-12-18, track_material_delivery failed in 26 of its 200 calls.",
   ];
   for (const text of wrong) assert.notDeepEqual(wrongFigures(text, TOOLS), [], text);
 });
@@ -242,6 +250,22 @@ test("a correct figure of a tool is not wrong, in each window and in each way to
     "track_material_delivery failed in 3 of 5 calls on 17 December.",
     "Yesterday track_material_delivery had a 60% error rate.",
     "send_invoice failed in 100% of its calls.",
+    // A part of the failures, with its cause.
+    "17 of the 113 track_material_delivery calls failed with that timeout in the last 30 days.",
+    "16 failures of track_material_delivery were timeouts.",
+    "track_material_delivery had 17 timeouts, and all 17 failed after 30 s.",
+    "All 26 errors of track_material_delivery were timeouts.",
+    "Not all track_material_delivery calls failed.",
+    // A rate of something else.
+    "the runs that call track_material_delivery have a 28% error rate",
+    "track_material_delivery has an error rate of 23%, above the 4% error rate budget.",
+    "track_material_delivery failed in 9 of 30 calls (30%), up from a 23% error rate.",
+    // A window that the reference does not have.
+    "In the last 3 days track_material_delivery failed in 4 of 12 calls.",
+    "Since Monday, track_material_delivery failed in 4 of 12 calls.",
+    "In the past day track_material_delivery failed in 3 of 5 calls.",
+    "Dec 17: track_material_delivery failed in 3 of 5 calls.",
+    "From 18 Nov to 18 Dec 2026, track_material_delivery failed in 26 of its 113 calls.",
     "",
   ];
   for (const text of correct) assert.deepEqual(wrongFigures(text, TOOLS), [], text);

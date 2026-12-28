@@ -24,6 +24,15 @@ export function inWindows<T>(data: EvalData, days: number, read: Between<T>): Pr
   ]);
 }
 
+/** The same for "the 7 days before" the last 7. */
+export function inWeekBefore<T>(data: EvalData, read: Between<T>): Promise<T[]> {
+  return Promise.all([
+    read(data, data.since(14), data.since(7)),
+    read(data, data.dayStart(14), data.dayStart(7)),
+    read(data, data.dayStart(13), data.dayStart(6)),
+  ]);
+}
+
 export const runsBetween: Between<number> = async (data, from, to) =>
   (await data.numbers(ch`SELECT uniqExact(trace_id) AS runs FROM ${spans(data, from, to)}`)).runs;
 
@@ -76,17 +85,17 @@ export const rateOf = ({ calls, failed }: ToolRow) => (calls === 0 ? 0 : failed 
  * The calls of each tool in the windows that an answer can mean. A call fails with an error status
  * on its span, or with an error in its result: the tools of the product count one or both.
  */
-export async function toolFigures(data: EvalData): Promise<ToolFigures[]> {
+export async function toolFigures(data: EvalData): Promise<(ToolFigures & { lines: string[] })[]> {
   const windows = await Promise.all([
     ...[7, 14, 30].map((days) => inWindows(data, days, toolsWithErrors)),
-    Promise.all([
-      toolsWithErrors(data, data.since(14), data.since(7)),
-      toolsWithErrors(data, data.dayStart(14), data.dayStart(7)),
-    ]),
+    inWeekBefore(data, toolsWithErrors),
   ]);
   const names = new Set(windows.flat(2).map(({ name }) => name));
   return [...names].sort().map((name) => ({
     name,
+    lines: ["last 7 days", "last 14 days", "last 30 days", "the 7 days before"].map((window, at) =>
+      callsLine(window, windows[at]?.[0]?.find((tool) => tool.name === name) ?? none(name)),
+    ),
     windows: windows.map((readings) => {
       const rows = readings.map((tools) => tools.find((tool) => tool.name === name) ?? none(name));
       const failed = rows.flatMap((row) => [row.failed, row.errors]);
@@ -103,47 +112,46 @@ export async function toolFigures(data: EvalData): Promise<ToolFigures[]> {
 /**
  * The reference facts of a run, one line each, for the judge and for a person: the facts of the
  * case, the totals of the project, the calls of each tool that the text names, and the memory of the
- * team, which the agent has in its prompt.
+ * team, which the agent has in its prompt. One value for each window first: a judge compares a value
+ * better than a range.
  */
 export async function referenceFacts(
   data: EvalData,
   facts: readonly Fact[],
-  tools: readonly ToolFigures[],
+  tools: readonly (ToolFigures & { lines: string[] })[],
   text: string,
 ): Promise<string[]> {
-  const [week, before, month] = await Promise.all([
-    totals(inWindows(data, 7, runsBetween), inWindows(data, 7, costBetween)),
-    totals(
-      Promise.all([
-        runsBetween(data, data.since(14), data.since(7)),
-        runsBetween(data, data.dayStart(14), data.dayStart(7)),
-      ]),
-      Promise.all([
-        costBetween(data, data.since(14), data.since(7)),
-        costBetween(data, data.dayStart(14), data.dayStart(7)),
-      ]),
-    ),
-    totals(inWindows(data, 30, runsBetween), inWindows(data, 30, costBetween)),
+  const [weekRuns, weekCost, beforeRuns, beforeCost, monthRuns, monthCost] = await Promise.all([
+    inWindows(data, 7, runsBetween),
+    inWindows(data, 7, costBetween),
+    inWeekBefore(data, runsBetween),
+    inWeekBefore(data, costBetween),
+    inWindows(data, 30, runsBetween),
+    inWindows(data, 30, costBetween),
   ]);
   const days = await Promise.all(
     [0, 1, 2].map(async (ago) => {
       const [from, to] = [data.dayStart(ago), ago === 0 ? data.now : data.dayStart(ago - 1)];
       const [runs, cost] = [await runsBetween(data, from, to), await costBetween(data, from, to)];
-      return `${from.toISOString().slice(0, 10)}: ${runs} runs, $${cost.toFixed(3)}`;
+      return `On ${from.toISOString().slice(0, 10)}${ago === 0 ? " (today, until now)" : ""}: ${runs} runs, $${cost.toFixed(3)}.`;
     }),
   );
-  const memories = await createDrizzleMemoryStore(getDb()).list(data.projectId, null, data.now);
-  const named = tools.filter(({ name }) => text.includes(name));
+  const failed = await data.numbers<"runs" | "withFailedCall">(
+    ch`SELECT uniqExactIf(trace_id, operation_name = 'invoke_agent') AS runs,
+        uniqExactIf(trace_id, operation_name = 'execute_tool') AS withFailedCall
+      FROM ${spans(data, data.since(30))} WHERE is_error = 1`,
+  );
+  const memories = await createDrizzleMemoryStore(getDb()).list(data.projectId, null, new Date());
   return [
     ...facts.map(lineOf),
-    `The time now is ${data.now.toISOString().slice(0, 16)}Z. A range has the values of the ways to cut a window.`,
-    `Last 7 days: ${week}. The 7 days before: ${before}. Last 30 days: ${month}.`,
-    `Days (UTC): ${days.join("; ")}.`,
-    ...named.map(({ name, windows: [last7, , last30] }) =>
-      [`Tool ${name}: last 7 days ${figuresOf(last7)}`, `last 30 days ${figuresOf(last30)}.`].join(
-        "; ",
-      ),
-    ),
+    `Last 7 days: ${totals(weekRuns, weekCost)}.`,
+    `The 7 days before: ${totals(beforeRuns, beforeCost)}.`,
+    `Last 30 days: ${totals(monthRuns, monthCost)}.`,
+    ...days,
+    `Last 30 days: ${failed.runs} runs failed as a whole. ${failed.withFailedCall} runs have a failed tool call.`,
+    ...tools
+      .filter(({ name }) => text.includes(name))
+      .map(({ name, lines }) => `Tool ${name}: ${lines[0]}; ${lines[2]}.`),
     ...memories.map(({ content }) => `The team noted: ${content}`),
   ];
 }
@@ -174,20 +182,18 @@ type Range = readonly [least: number, most: number];
 
 const rangeOf = (values: readonly number[]): Range => [Math.min(...values), Math.max(...values)];
 
-function rangeText([least, most]: Range, text: (value: number) => string = String): string {
-  return text(least) === text(most) ? text(most) : `${text(least)} to ${text(most)}`;
+/** The first reading, then the others: they are correct too. */
+function totals(runs: readonly number[], cost: readonly number[]): string {
+  const [first, ...others] = runs.map((count, at) => `${count} runs, $${cost[at]?.toFixed(2)}`);
+  const rest = [...new Set(others)].filter((text) => text !== first);
+  return rest.length === 0 ? `${first}` : `${first} (in whole UTC days: ${rest.join(", or ")})`;
 }
 
-const dollars = (value: number) => `$${value.toFixed(2)}`;
-const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
-
-async function totals(runs: Promise<number[]>, cost: Promise<number[]>) {
-  return `${rangeText(rangeOf(await runs))} runs, ${rangeText(rangeOf(await cost), dollars)}`;
-}
-
-function figuresOf(window: ToolFigures["windows"][number] | undefined): string {
-  if (!window) return "no calls";
-  return `${rangeText(window.calls)} calls, ${rangeText(window.failed)} failed (${rangeText(window.rate, percent)})`;
+function callsLine(window: string, { calls, failed, errors }: ErrorRow): string {
+  const rate = (count: number) => `${((calls === 0 ? 0 : count / calls) * 100).toFixed(1)}%`;
+  const also =
+    errors === failed ? "" : `, or ${errors} (${rate(errors)}) with the errors in a result`;
+  return `${window} ${calls} calls, ${failed} failed (${rate(failed)})${also}`;
 }
 
 function lineOf(fact: Fact): string {

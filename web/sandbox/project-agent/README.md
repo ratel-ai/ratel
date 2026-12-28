@@ -44,7 +44,7 @@ A trace sweep (the system routine) is not here: on this data its triage ends wit
 
 ## The output
 
-`{ case, answer, cards, otherWrites, steps, stopReason, stopMessage?, checks, passed, missingFacts, wrongFigures, model, effort, referenceFacts }`
+`{ case, answer, words, cards, otherWrites, steps, stopReason, stopMessage?, checks, passed, missingFacts, wrongFigures, model, effort, referenceFacts }`
 
 `stopReason` is `finished`, `triaged`, `budget`, `max_steps` or `stopped`. Each check is true or
 false:

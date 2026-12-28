@@ -8,6 +8,7 @@ import {
   costBetween,
   costOfDay,
   find,
+  inWeekBefore,
   inWindows,
   mostOf,
   namesOf,
@@ -299,14 +300,7 @@ const QUESTIONS: EvalCase[] = [
       "Compare the last 7 days with the 7 days before: how many runs did each of the two weeks have?",
     facts: async (data) => [
       { name: "runs of the last 7 days", number: await inWindows(data, 7, runsBetween) },
-      {
-        name: "runs of the 7 days before",
-        number: [
-          await runsBetween(data, data.since(14), data.since(7)),
-          await runsBetween(data, data.dayStart(14), data.dayStart(7)),
-          await runsBetween(data, data.dayStart(13), data.dayStart(6)),
-        ],
-      },
+      { name: "runs of the 7 days before", number: await inWeekBefore(data, runsBetween) },
     ],
     script: (data) => ({
       calls: [

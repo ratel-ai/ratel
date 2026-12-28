@@ -59,22 +59,22 @@ export type ToolFigures = {
 };
 
 /**
- * The claims about the failures of a tool that no window of the database gives. It reads only the
- * sentences that name one tool and no single day: which figure belongs to which tool is not clear in
- * the others. The judge reads the rest.
+ * The sentences whose failure figures of a tool fit no window of the database. It reads only a
+ * sentence that names one tool, and no window but 7, 14 or 30 days: in the others it is not clear
+ * what a figure belongs to. The judge reads the rest.
  */
 export function wrongFigures(text: string, tools: readonly ToolFigures[], message = ""): string[] {
   const asked = percentagesIn(message).map(({ value }) => value);
   return withoutMarkup(text)
     .split(/\n|[.;!?](?=\s|$)/)
-    .flatMap((sentence) => {
+    .filter((sentence) => {
       const lower = sentence.toLowerCase();
       const [tool, ...others] = tools.filter(({ name }) => indexOfName(lower, name) !== -1);
-      if (!tool || others.length > 0 || ONE_DAY.test(lower) || OTHER_TOOL.test(rest(lower, tool))) {
-        return [];
-      }
-      return wrongClaims(lower, tool, asked) ? [sentence.trim()] : [];
-    });
+      if (!tool || others.length > 0) return false;
+      const claim = lower.replaceAll(tool.name, "TOOL").replace(DATE_RANGE, " ");
+      return !UNCLEAR.some((pattern) => pattern.test(claim)) && isWrong(claim, tool, asked);
+    })
+    .map((sentence) => sentence.trim());
 }
 
 /** Gives each expected write calls of its own; `noOtherWrites` is about the calls that are left. */
@@ -116,50 +116,87 @@ function holdsFact(text: string, fact: Fact): boolean {
   return saysNeverCalled(lower, fact.neverCalled);
 }
 
-const ONE_DAY = /\b(yesterday|today|hours?|daily|per day|on (the )?\d|on \w+ \d{1,2}\b|on \d{4}-)/;
-/** A name with an underscore: another tool, which the database may not have. */
-const OTHER_TOOL = /\b[a-z]+_[a-z_]+\b/;
+const DAY_TEXT = "(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2} [a-z]{3,9}|[a-z]{3,9} \\d{1,2})(?:,? \\d{4})?";
+const DATE_RANGE = new RegExp(`${DAY_TEXT}\\s*(?:to|until|through|[-–])\\s*${DAY_TEXT}`, "g");
+/** What makes it unclear to which tool or window a figure belongs. */
+const UNCLEAR = [
+  // A name with an underscore: another tool, which the database may not have.
+  /\b[a-z]+_[a-z_]+\b/,
+  /\bruns? (that|which|with)\b/,
+  /\b(yesterday|today|hours?|daily|per day|since|(mon|tues|wednes|thurs|fri|satur|sun)day)\b/,
+  /\b(last|past|previous) (?!(7|14|30|seven|thirty) )(\w+ )?(days?|weeks?)\b/,
+  /\d{4}-\d{2}-\d{2}/,
+  /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d|\d (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/,
+];
+/** A failure of one kind: a part of the failures. */
+const CAUSE = /\b(with|because|due|after|at|by|from|time(d )?-?outs?|50\d)\b/;
 
-function rest(sentence: string, { name }: ToolFigures): string {
-  return sentence.replaceAll(name, " ").replace(/\s+/g, " ");
-}
-
-function wrongClaims(sentence: string, tool: ToolFigures, asked: readonly number[]): boolean {
-  const text = rest(sentence, tool);
-  const { windows } = tool;
-  const rateIs = ({ value, step }: Said) =>
+function isWrong(claim: string, { windows }: ToolFigures, asked: readonly number[]): boolean {
+  const rates = [
+    /(?<!(?:above|over|below|under|than|from|exceeds?) (?:the |an? |its )*)\b(\d[\d.]*)\s*% (?:error|failure) rate(?! (?:budget|limit|threshold))/g,
+    /(?:error|failure) rate(?: of TOOL)?(?: of| is| was|:)?(?: about| around)? ~?(\d[\d.]*)\s*%/g,
+    /failed in (?:about |around |~)?(\d[\d.]*)\s*%/g,
+    /(\d[\d.]*)\s*% of (?:its |the |all )*(?:TOOL )?calls (?:(?:of|to) TOOL )?failed/g,
+  ].flatMap((pattern) => [...claim.matchAll(pattern)].map(([, said]) => numberOf(said as string)));
+  const rateFits = ({ value, step }: Said) =>
     asked.includes(value) ||
     windows.some(
       ({ rate: [least, most] }) =>
         value + step / 2 >= least * 100 - 1e-9 && value - step / 2 <= most * 100 + 1e-9,
     );
-  const within = (value: number, [least, most]: Range) => value >= least && value <= most;
+  if (!rates.every(rateFits)) return true;
 
-  const all =
-    /\b(all|every)\b( \d+)?( of (them|it|its|the))?( \d+)?( calls?)?( of)?( are| were| was)? (failed|errors?)\b(?! calls?)/;
-  if (all.test(text) && !rateIs({ value: 100, step: 1 })) return true;
+  const allFailed =
+    /(?<!not )\b(every|all)( of)?( its| the)?( TOOL)? calls?( (of|to) TOOL)?( have| has| were)? (failed|errors)\b/;
+  if (allFailed.test(claim) && !windows.some(({ rate: [, most] }) => most === 1)) return true;
+  const partial = CAUSE.test(claim);
+  const noFailure =
+    /\b(no|zero|0) (errors?|failures?|failed calls)\b|\b(never|did not|didn't) fail/;
+  if (noFailure.test(claim) && !partial && windows.every(({ failed: [least] }) => least > 0)) {
+    return true;
+  }
 
-  const rates = [
-    /(\d[\d.]*)\s*% (?:error|failure) rate/g,
-    /(?:error|failure) rate (?:of|is|was) (?:about |around |~)?(\d[\d.]*)\s*%/g,
-    /failed in (?:about |around |~)?(\d[\d.]*)\s*%/g,
-    /(\d[\d.]*)\s*% of (?:its |the |all )*calls failed/g,
-  ].flatMap((pattern) => [...text.matchAll(pattern)].map(([, said]) => numberOf(said as string)));
-  if (!rates.every(rateIs)) return true;
+  // "failed 26 times", "26 failed": more than the most of each window.
+  const most = Math.max(...windows.map(({ failed }) => failed[1]));
+  const counts = claim.matchAll(
+    /failed (\d[\d,]*) times|(\d[\d,]*) (?:failed|failures?|errors?)\b/g,
+  );
+  if ([...counts].some(([, a, b]) => numberOf((a ?? b) as string).value > most)) return true;
 
-  // "failed in 9 of its 30 calls", "9 of 30 calls failed", "9 errors in 30 calls".
+  // "failed in 9 of its 30 calls", "9 of 30 calls failed", "9 errors in 30 calls", "26 calls, all of them errors".
   const pairs = [
-    ...text.matchAll(
-      /(failed in )?\b(\d[\d,]*)( errors?| failures?| failed calls)? (?:of|in|out of) (?:its |the |all )*(\d[\d,]*)\s+calls?( failed| errored)?/g,
-    ),
+    ...[
+      ...claim.matchAll(
+        /(failed in )?\b(\d[\d,]*)( errors?| failures?| failed calls)? (?:of|in|out of) (?:its |the |all )*(\d[\d,]*) (?:TOOL )?calls?((?: (?:of|to) TOOL)?(?: have)? (?:failed|errored))?/g,
+      ),
+    ].map(([, before, some, errors, calls, after]) => ({
+      some: numberOf(some as string).value,
+      calls: numberOf(calls as string).value,
+      failures: Boolean(before || errors || after),
+    })),
+    ...[
+      ...claim.matchAll(
+        /\b(\d[\d,]*) calls?,? (?:and )?(all (?:\d+ )?(?:of them )?(?:were |are |have )?(?:errors|failed))/g,
+      ),
+    ].map(([, calls]) => {
+      const { value } = numberOf(calls as string);
+      return { some: value, calls: value, failures: true };
+    }),
   ];
-  return pairs.some(([, before, part, errors, whole, after]) => {
-    const [some, calls] = [numberOf(part as string).value, numberOf(whole as string).value];
-    const failures = Boolean(before || errors || after);
-    return !windows.some(
-      (window) => within(calls, window.calls) && (!failures || within(some, window.failed)),
-    );
-  });
+  const [pair] = pairs;
+  const [rate] = rates;
+  if (pairs.length === 1 && pair?.failures && rates.length === 1 && rate && !partial) {
+    if (Math.abs((pair.some / pair.calls) * 100 - rate.value) > 1) return true;
+  }
+  return pairs.some(
+    ({ some, calls, failures }) =>
+      !windows.some(
+        ({ calls: [fewest, all], failed: [least, worst] }) =>
+          calls >= fewest &&
+          calls <= all &&
+          (!failures || (some <= worst && (partial || some >= least))),
+      ),
+  );
 }
 
 /** Bold, code and curly quotes away. An underscore stays inside a name, such as get_rfi. */

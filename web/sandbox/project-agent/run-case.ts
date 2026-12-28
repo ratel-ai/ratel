@@ -40,6 +40,8 @@ export type StopReason = "finished" | "triaged" | "budget" | "max_steps" | "stop
 export type CaseOutput = {
   case: string;
   answer: string;
+  /** The length of the answer. */
+  words: number;
   /** The accepted `propose_action` and `notify_team` calls. */
   cards: Write[];
   /** The other accepted calls of tools that write. */
@@ -85,6 +87,8 @@ export type RunCaseDeps = {
 export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOutput> {
   const theCase = caseOf(input);
   const data = await evalData();
+  const owner = await ownerOf();
+  await theCase.setup?.(owner);
   if (theCase.premise && !(await theCase.premise(data))) {
     throw new Error(`The seeded data does not fit the case ${theCase.id}: use another seed.`);
   }
@@ -94,7 +98,8 @@ export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOu
       `The seeded data has no fact for the case ${theCase.id}: build the image again.`,
     );
   }
-  const said = (input as { replay?: Replay }).replay ?? (await runAgent(theCase, data, deps));
+  const said =
+    (input as { replay?: Replay }).replay ?? (await runAgent(theCase, data, owner, deps));
   return await checked(theCase, said, data, facts);
 }
 
@@ -121,6 +126,7 @@ async function checked(
   return {
     case: theCase.id,
     answer,
+    words: answer.split(/\s+/).filter(Boolean).length,
     cards,
     otherWrites,
     steps,
@@ -136,12 +142,17 @@ async function checked(
   };
 }
 
-async function runAgent(theCase: EvalCase, data: EvalData, deps: RunCaseDeps): Promise<Said> {
+async function runAgent(
+  theCase: EvalCase,
+  data: EvalData,
+  owner: Owner,
+  deps: RunCaseDeps,
+): Promise<Said> {
   const { params } = deps;
   const models = { cheap: AGENT_MODEL_DEFAULTS.cheap, strong: params.model };
   assertPriced(Object.values(models));
 
-  const job = await startJob(theCase);
+  const job = await startJob(theCase, owner);
   const store = createDrizzleThreadStore(getDb());
   const writes: Write[] = [];
   let triaged = false;
@@ -215,13 +226,17 @@ export function caseOf(input: unknown): EvalCase {
   return found;
 }
 
-/** What a member or a routine writes to start the run, as the app stores it. */
-async function startJob(theCase: EvalCase): Promise<JobRecord> {
-  const db = getDb();
-  const [project] = await db.select().from(projects).orderBy(projects.createdAt).limit(1);
+type Owner = { projectId: string; organizationId: string };
+
+async function ownerOf(): Promise<Owner> {
+  const [project] = await getDb().select().from(projects).orderBy(projects.createdAt).limit(1);
   if (!project) throw new Error("The database has no project: build the image again.");
-  const owner = { projectId: project.id, organizationId: project.organizationId };
-  await theCase.setup?.(owner);
+  return { projectId: project.id, organizationId: project.organizationId };
+}
+
+/** What a member or a routine writes to start the run, as the app stores it. */
+async function startJob(theCase: EvalCase, owner: Owner): Promise<JobRecord> {
+  const db = getDb();
   let jobId: string | null | undefined;
   if (theCase.routine) {
     const routines = createDrizzleRoutineStore(db);
