@@ -1,3 +1,4 @@
+import type { ModelProvider } from "./telemetry";
 import type { UsageSubject } from "./usage-limits";
 
 /**
@@ -11,7 +12,8 @@ export type EvalJudgePort = {
 };
 
 export type EvalJudge = {
-  provider: "openai";
+  /** The vendor that answers, on each spend line. */
+  provider: ModelProvider;
   model: string;
   /** `ratel`: the daily budget applies. `customer`: the project's own key pays. */
   payer: "ratel" | "customer";

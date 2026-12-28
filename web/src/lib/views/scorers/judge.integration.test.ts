@@ -5,6 +5,7 @@ import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support"
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { assertCallsServingVendor } from "@/lib/readings/decisions/test-helpers";
 import { organizationModelSpendSince } from "@/lib/views/eval-gate/store";
 import {
   JUDGE_TEXT_CHARS,
@@ -13,6 +14,7 @@ import {
   type JudgeQuestion,
   judgeQuestion,
   judgeTraces,
+  resolveJudgeEngine,
 } from "./judge";
 import { createScorer, latestScores } from "./store";
 import { MAX_JUDGE_ATTEMPTS, sweepScorers } from "./sweep";
@@ -58,6 +60,19 @@ test("a boolean maps to pass or fail, a number to 1 to 5, with the confidence", 
   } finally {
     await client.close();
   }
+});
+
+test("the judge calls the vendor that serves the organization, and logs that one", async () => {
+  const question = judgeQuestion(boolean, { input: "Hi", output: "Hello" });
+  await assertCallsServingVendor(
+    "scorer_judge",
+    question.options[0],
+    async ({ vendor, config, model }, fetchImpl) => {
+      const engine = resolveJudgeEngine(vendor, { config, fetchImpl });
+      assert.equal(engine?.model, model);
+      assert.deepEqual((await engine?.ask(question))?.answer?.choice, "pass");
+    },
+  );
 });
 
 test("long input and output are cut to the limit, and the question carries both", () => {

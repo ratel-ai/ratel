@@ -1,13 +1,11 @@
 import { and, eq, sql } from "drizzle-orm";
+import { type Config, getConfig } from "@/config";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { providersForProject } from "@/lib/platform/provider-routing";
+import { engineClient } from "@/lib/readings/decisions/client";
 import { resolveDecisionEngine, usdPerInputToken } from "@/lib/readings/decisions/engine";
-import {
-  DecisionCallError,
-  type DecisionOption,
-  decisionClient,
-} from "@/lib/readings/decisions/openai";
+import { DecisionCallError, type DecisionOption } from "@/lib/readings/decisions/openai";
 import type { DecisionVendorName } from "@/lib/readings/decisions/vendors";
 import { DAILY_ORG_BUDGET_USD, type ModelUsage, SpendMeter } from "@/lib/views/eval-gate/models";
 import { lockOrganizationSpend, organizationModelSpendSince } from "@/lib/views/eval-gate/store";
@@ -148,23 +146,22 @@ export async function judgeTraces(
  * The configured decision engine, or null. Short timeouts: a sweep waits for it. `vendor`: the
  * decision vendor of the project's organization (ADR-0034); undefined, the configured one.
  */
-export function resolveJudgeEngine(vendor?: DecisionVendorName | null): JudgeEngine | null {
-  const engine = resolveDecisionEngine(undefined, vendor);
+export function resolveJudgeEngine(
+  vendor?: DecisionVendorName | null,
+  { config = getConfig(), fetchImpl }: { config?: Config; fetchImpl?: typeof fetch } = {},
+): JudgeEngine | null {
+  const engine = resolveDecisionEngine(config, vendor);
   if (!engine) return null;
-  const client = decisionClient({
-    apiKey: engine.apiKey,
-    baseUrl: engine.baseUrl,
+  const client = engineClient(engine, {
     feature: "scorer_judge",
     timeoutMs: 10_000,
     attempts: 2,
+    fetchImpl,
   });
   return {
     model: client.model,
-    usdPerInputToken: usdPerInputToken(engine.name),
-    async ask(question) {
-      const { answer, inputTokens } = await client.ask(question);
-      return { answer: answer === "refusal" ? null : answer, inputTokens };
-    },
+    usdPerInputToken: usdPerInputToken(engine.name, config),
+    ask: client.ask,
   };
 }
 

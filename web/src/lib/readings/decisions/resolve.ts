@@ -1,5 +1,5 @@
 import { type Config, getConfig } from "@/config";
-import { choiceClient } from "./choice";
+import { engineClient } from "./client";
 import { preferredDecisionEngine, resolveDecisionEngine, usdPerInputToken } from "./engine";
 import type { JudgeEngine, JudgeFraming } from "./judge";
 import { judgeEngineOver, openaiJudgeEngine } from "./openai-judge";
@@ -71,12 +71,7 @@ export function judgeFromConfig(
   };
 
   if (resolved.name !== "openai") {
-    const client = choiceClient({
-      vendor: resolved.name,
-      baseUrl: resolved.baseUrl,
-      // The resolver gives no engine without a model for this one.
-      model: resolved.model ?? "",
-      ...(resolved.apiKey ? { apiKey: resolved.apiKey } : {}),
+    const client = engineClient(resolved, {
       fetchImpl: options.fetchImpl,
       sleep: options.sleep,
       retryRateLimit: true,

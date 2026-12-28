@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CheckConfig } from "@/lib/contracts/check";
 import { evalJudgeContract } from "@/lib/contracts/eval-judge.contract";
+import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
+import { assertCallsServingVendor } from "@/lib/readings/decisions/test-helpers";
 import { createDecisionJudge } from "../adapters/decision-judge";
 import type { EvalScorer } from "../domain/eval";
 import { freezeEvalRun, freezeSuite } from "../domain/experiment";
@@ -391,6 +393,28 @@ evalJudgeContract("the core's decision engine", ({ fetchImpl }) =>
     fetchImpl,
   ),
 );
+
+test("the judge calls the vendor that serves the organization, and names and logs that one", async () => {
+  const options = [
+    { id: "yes", does: "Yes: the run meets the question." },
+    { id: "no", does: "No: the run does not meet the question." },
+  ];
+  await assertCallsServingVendor(
+    "evals_judge",
+    options[1],
+    async ({ vendor, config, model, provider }, fetchImpl) => {
+      const port = createDecisionJudge(
+        (named) => resolveDecisionEngine(config, named),
+        fetchImpl,
+        async () => ({ decisions: vendor }),
+      );
+      const judge = await port.judgeFor({ organizationId: "o", projectId: "p" });
+      assert.deepEqual([judge?.provider, judge?.model], [provider, model]);
+      const asked = await judge?.ask({ instructions: "Judge it.", input: "A run.", options });
+      assert.equal(asked?.answer?.choice, "no");
+    },
+  );
+});
 
 test("with no engine configured there is no judge and no outbound call", async () => {
   let calls = 0;

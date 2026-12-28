@@ -116,6 +116,19 @@ test("one question: the request, and the answer mapped back to the options' ids"
   });
 });
 
+test("a question in the caller's own words goes as it is, with no search query in it", async () => {
+  const { seen, fetchImpl } = server(answer({ t0: 0.1, t1: 0.8, t2: 0.1 }));
+  const asked = await client(fetchImpl).ask({
+    input: "Output of the run: done.",
+    instructions: "Judge the run.",
+    options: OPTIONS,
+  });
+  assert.equal(seen[0].body.state, "Output of the run: done.");
+  assert.equal(seen[0].body.questions.tool.instructions, "Judge the run.");
+  assert.equal(asked.answer?.choice, "list");
+  assert.equal(asked.inputTokens, 321);
+});
+
 test("a server that redirects is not followed: the question and the key stay at the address set", async () => {
   const { fetchImpl } = server(answer({ t0: 0.9, t1: 0.1 }));
   let redirect: unknown;
