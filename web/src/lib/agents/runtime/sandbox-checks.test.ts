@@ -253,6 +253,8 @@ test("a correct figure of a tool is not wrong, in each window and in each way to
     // A part of the failures, with its cause.
     "17 of the 113 track_material_delivery calls failed with that timeout in the last 30 days.",
     "16 failures of track_material_delivery were timeouts.",
+    // The 30 are the calls of another tool.
+    "In the last 7 days it was the most called, with 30 calls to 26 for get_project_schedule, and 9 of the 30 failed (30%).",
     "track_material_delivery had 17 timeouts, and all 17 failed after 30 s.",
     "All 26 errors of track_material_delivery were timeouts.",
     "Not all track_material_delivery calls failed.",
