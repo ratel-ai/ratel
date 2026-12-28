@@ -5,7 +5,7 @@ import { setModelCallSink } from "@/lib/platform/model-call";
 import { choiceClient } from "./choice";
 import { resolveDecisionEngine, usdPerInputToken } from "./engine";
 import type { CorpusEntry, JudgeCase } from "./judge";
-import { DecisionCallError, OPENAI_USD_PER_INPUT_TOKEN } from "./openai";
+import { DecisionCallError, OPENAI_DECISIONS_MODEL, OPENAI_USD_PER_INPUT_TOKEN } from "./openai";
 import { judgeEngineOver } from "./openai-judge";
 import { judgeFromConfig } from "./resolve";
 
@@ -405,8 +405,35 @@ test("a decision model's price: MODEL_PRICES, the vendor's list price, else the 
     ),
     0.03 / 1_000_000,
   );
-  assert.equal(usdPerInputToken("typesafe", cfg({ DECISION_MODEL: "jev-next" })), 5 / 1_000_000);
-  assert.equal(usdPerInputToken("custom", cfg({ DECISION_MODEL: "x" })), 5 / 1_000_000);
+  for (const [vendor, DECISION_MODEL] of [
+    ["typesafe", "jev-next"],
+    ["custom", "x"],
+  ] as const) {
+    const named = cfg({ DECISION_PROVIDER: vendor, DECISION_MODEL });
+    assert.equal(usdPerInputToken(vendor, named), 5 / 1_000_000);
+  }
+});
+
+test("a named OpenAI decision model has its own price, or the fallback rate", () => {
+  const priced = (env: Record<string, string>) => usdPerInputToken("openai", cfg(env));
+  const MODEL_PRICES = JSON.stringify({ "gpt-big": { input: 8, output: 0 } });
+  for (const name of ["OPENAI_DECISIONS_MODEL", "DECISION_MODEL"]) {
+    assert.equal(priced({ [name]: "gpt-big", MODEL_PRICES }), 8 / 1_000_000, name);
+    assert.equal(priced({ [name]: "gpt-big" }), 5 / 1_000_000, name);
+    assert.equal(priced({ [name]: OPENAI_DECISIONS_MODEL }), OPENAI_USD_PER_INPUT_TOKEN, name);
+  }
+});
+
+test("a vendor named for an organization has its own model's price, not the deployment's", () => {
+  const config = cfg({
+    DECISION_PROVIDER: "custom",
+    DECISION_BASE_URL: "https://decide.internal",
+    DECISION_MODEL: "own-model",
+    MODEL_PRICES: JSON.stringify({ "own-model": { input: 0, output: 0 } }),
+  });
+  assert.equal(usdPerInputToken("custom", config), 0);
+  assert.equal(usdPerInputToken("levanto", config), 0.1 / 1_000_000);
+  assert.equal(usdPerInputToken("openai", config), OPENAI_USD_PER_INPUT_TOKEN);
 });
 
 const LEVANTO = { DECISION_PROVIDER: "levanto", SAGE_API_KEY: "sage-key" };

@@ -106,11 +106,10 @@ Each outbound call of `web/src` that carries customer content to a third party.
 - The Cloud edition supplies `providerRouting` in `#ee-composition` and answers per organization;
   the core changes nothing more. It must keep the keys of every provider it names in the
   deployment's configuration.
-- The eval judge, the change selection, the ask suggestions and the scorer judge speak OpenAI's
-  Decisions wire only (`decisions/openai.ts`), as before the port: a non-OpenAI vendor named for
-  them gets that wire. Moving them to `choice.ts` is a separate change.
-- A dollar cap prices a vendor named for an organization at its list price, or at the fallback
-  rate when `DECISION_MODEL` names another model: fewer questions, never more.
+- A decision call uses the wire format, the model and the log label of the vendor that serves it:
+  each feature builds its client with `engineClient` (`decisions/client.ts`).
+- A dollar cap prices a vendor named for an organization at the price of the model that vendor
+  uses: `MODEL_PRICES`, else its list price. `DECISION_MODEL` counts for the configured vendor only.
 - A gate that reads the configuration can offer a feature that an organization routed to none
   then reports as not available.
 

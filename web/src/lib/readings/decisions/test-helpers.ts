@@ -15,7 +15,12 @@ interface VendorCall {
   provider: string;
 }
 
-const KEYS = { OPENAI_API_KEY: "sk-openai", SAGE_API_KEY: "sage-1", TYPESAFE_API_KEY: "ts-1" };
+const KEYS = {
+  OPENAI_API_KEY: "sk-openai",
+  SAGE_API_KEY: "sage-1",
+  TYPESAFE_API_KEY: "ts-1",
+  GEMINI_API_KEY: "gem-1",
+};
 
 /** One deployment with a key per vendor, whose organizations are served by different ones. */
 const VENDOR_CALLS: readonly VendorCall[] = [
@@ -55,6 +60,15 @@ const VENDOR_CALLS: readonly VendorCall[] = [
     model: DECISION_VENDORS.typesafe.model ?? "unset",
     provider: "typesafe",
   },
+  {
+    label: "google",
+    vendor: "google",
+    config: resolveConfig({ env: KEYS }),
+    url: `${DECISION_VENDORS.google.baseUrl}/v1beta/decisions`,
+    key: "gem-1",
+    model: DECISION_VENDORS.google.model ?? "unset",
+    provider: "gcp.gemini",
+  },
 ];
 
 /**
@@ -71,7 +85,11 @@ export async function assertCallsServingVendor(
     const seen: Array<{ url: string; key: string | null; body: Record<string, unknown> }> = [];
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      const key = new Headers(init?.headers).get("authorization");
+      const headers = new Headers(init?.headers);
+      const key =
+        headers.get("x-goog-api-key") ??
+        headers.get("authorization")?.replace("Bearer ", "") ??
+        null;
       seen.push({ url: String(url), key, body });
       return choosing(body, choice);
     }) as typeof fetch;
@@ -87,7 +105,7 @@ export async function assertCallsServingVendor(
     }
     assert.deepEqual(
       seen.map(({ url, key, body }) => ({ url, key, model: body.model })),
-      [{ url: call.url, key: `Bearer ${call.key}`, model: call.model }],
+      [{ url: call.url, key: call.key, model: call.model }],
       call.label,
     );
     assert.deepEqual(
@@ -167,6 +185,6 @@ function choosing(
     answers: {
       tool: { type: "choice", choice: key, confidence: 0.9, probabilities: { [key]: 0.9 } },
     },
-    usage: { input_tokens: 100 },
+    usage: { input_tokens: 100, total_input_tokens: 100 },
   });
 }
