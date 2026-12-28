@@ -11,7 +11,8 @@ definitions are in [ADR 0034](../../../../../../docs/adr/0034-task-economics.md)
 - `fixEstimate` (`model.ts`) gives the same numbers after a fix: the fixed tasks complete, and each
   costs the average of the priced tasks completed without friction.
   [`task-issues/`](../task-issues/README.md) uses it for one issue and for several.
-- `load.ts` is the loader. It reads `trace_task_outcomes` only, and it reads no text.
+- `load.ts` is the loader. It reads `trace_task_outcomes`, and counts the window's sessions in
+  ClickHouse `trace_events`. It reads no text.
 
 ## What it reads
 
@@ -28,7 +29,11 @@ definitions are in [ADR 0034](../../../../../../docs/adr/0034-task-economics.md)
 - The previous window has the same length and ends where this one starts. The change is given
   only when both windows have at least `traceOutcomes.minSessions` tasks.
 - The report's `notes` say what was left out: tasks with no result, unpriced tasks, a capped
-  intent split, and a missing comparison.
+  intent split, sessions with no task result, answers no model checked, and a missing comparison.
+- `sessions` is how many of the window's sessions have a task with a result. The success rate says
+  nothing about the others: an `unknown` task, or a session that made no turn. Null when ClickHouse
+  could not count them. `modelChecked` is how many tasks a model answered about: 0 means that rules
+  alone read them, so a wrong answer that looks right counts as successful.
 
 The numbers sit behind the `sentimentAnalysis` switch, as task completion does. They call no
 model and do not change the health score.

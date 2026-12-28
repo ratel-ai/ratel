@@ -221,11 +221,21 @@ export type EconomicsNoteKind =
   | "unknown_left_out"
   | "unpriced_left_out"
   | "intents_capped"
+  | "sessions_without_result"
+  | "answers_not_checked"
   | "no_comparison";
 
 export interface EconomicsNote {
   kind: EconomicsNoteKind;
   text: string;
+}
+
+/** How many of the window's sessions the numbers cover. */
+export interface SessionCoverage {
+  /** Sessions with any activity in the window. */
+  seen: number;
+  /** Of `seen`, those with a task that has a result. */
+  withResult: number;
 }
 
 export interface TaskEconomicsReport {
@@ -242,6 +252,13 @@ export interface TaskEconomicsReport {
   intents: Array<EconomicsNumbers & { id: string | null; label: string }>;
   /** More tasks than the intent split reads: the intents cover the newest ones only. */
   capped: boolean;
+  /** Null when the sessions could not be counted. */
+  sessions: SessionCoverage | null;
+  /**
+   * Tasks whose answer a model checked. With 0 the results come from rules alone, so a wrong answer
+   * that looks right can count as successful. Null when not read.
+   */
+  modelChecked: number | null;
   notes: EconomicsNote[];
 }
 
@@ -260,6 +277,8 @@ export function taskEconomicsReport(input: {
   intentOf: ReadonlyMap<string, { id: string; label: string }>;
   capped: boolean;
   minTasks: number;
+  sessions?: SessionCoverage | null;
+  modelChecked?: number | null;
 }): TaskEconomicsReport {
   const totals = taskEconomics(input.groups);
   const before = taskEconomics(input.previousGroups);
@@ -313,6 +332,19 @@ export function taskEconomicsReport(input: {
       kind: "intents_capped",
       text: "More tasks than the intent split reads: the intents cover the newest tasks only.",
     });
+  const sessions = input.sessions && input.sessions.seen > 0 ? input.sessions : null;
+  const without = sessions ? sessions.seen - sessions.withResult : 0;
+  if (without > 0)
+    notes.push({
+      kind: "sessions_without_result",
+      text: `${plural(without, "session")} of ${sessions?.seen} with no task result, in none of these numbers.`,
+    });
+  const modelChecked = input.modelChecked ?? null;
+  if (modelChecked === 0 && totals.traffic > 0)
+    notes.push({
+      kind: "answers_not_checked",
+      text: "No model checked the answers: a wrong answer that looks right can count as successful.",
+    });
   if (!change)
     notes.push({
       kind: "no_comparison",
@@ -329,6 +361,8 @@ export function taskEconomicsReport(input: {
     days,
     intents,
     capped: input.capped,
+    sessions,
+    modelChecked,
     notes,
   };
 }

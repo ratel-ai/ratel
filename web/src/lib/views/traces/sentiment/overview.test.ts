@@ -354,9 +354,12 @@ test("whose fix avoids a cause, and a root cause keeps its newest tasks as examp
         "not_allowed",
         "missing_capability",
         "correct_refusal",
+        // Nothing could read the error: not known is not "not avoidable".
+        "other",
+        "unread",
       ] as const
     ).map(avoidabilityOf),
-    ["agent", "tool_owner", "setup", "new_tool", "not_avoidable"],
+    ["agent", "tool_owner", "setup", "new_tool", "not_avoidable", "unknown", "unknown"],
   );
   const tasks = Array.from({ length: ROW_EXAMPLES + 2 }, (_, i) =>
     task({

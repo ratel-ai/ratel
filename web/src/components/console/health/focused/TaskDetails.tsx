@@ -50,6 +50,20 @@ export function panelStats(
   ];
 }
 
+/** What the numbers rest on, in one line (pure): the sessions they cover, and whether a model checked the answers. */
+export function basisLine(
+  report: Pick<TaskEconomicsReport, "sessions" | "modelChecked">,
+): string | null {
+  const { sessions, modelChecked } = report;
+  const parts = [
+    ...(sessions
+      ? [`Results for ${fmtCount(sessions.withResult)} of ${plural(sessions.seen, "session")}`]
+      : []),
+    ...(modelChecked === 0 ? ["Answers not checked by a model"] : []),
+  ];
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 /**
  * The top of Task details, over Root cause analysis: the economics numbers, the daily charts,
  * the intents and the status rows. Economics loads in its own Suspense, twice read
@@ -96,6 +110,7 @@ async function read(report: Promise<TaskEconomicsReport | null>) {
 async function Numbers({ report }: { report: Promise<TaskEconomicsReport | null> }) {
   const loaded = await read(report);
   if (!loaded) return null;
+  const basis = basisLine(loaded);
   return (
     <div data-task-details-part="numbers" data-health-task-economics="">
       <StatRow
@@ -104,6 +119,11 @@ async function Numbers({ report }: { report: Promise<TaskEconomicsReport | null>
           value: <span data-economics-stat={stat.key}>{stat.value}</span>,
         }))}
       />
+      {basis ? (
+        <p className="mt-2 text-xs text-fg-subtle" data-economics-basis="">
+          {basis}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -59,6 +59,25 @@ const SHAPES: readonly [message: string, cause: OutcomeCause, pattern: string | 
   ["You do not have permission to archive this board", "not_allowed", "refused"],
   ["Authentication failed", "not_allowed", "sign_in"],
   ["insufficient_credits", "not_allowed", "plan_or_budget"],
+  // The thing named is not there, in other words.
+  [
+    "return-parcel has no script scripts/make_label.py. It has: none.",
+    "wrong_reference",
+    "none_there",
+  ],
+  [
+    "There are no notes about parking. The topics are: opening hours.",
+    "wrong_reference",
+    "none_there",
+  ],
+  ["No booking BKG-12. Use list_bookings to get the id.", "wrong_reference", "none_there"],
+  // Used up, empty or refused is not a wrong name.
+  ["There are no seats left for this show", "other", null],
+  ["The response has no body to read", "other", null],
+  ["This user has no access to the board", "other", null],
+  ["The account has no permission to do this", "not_allowed", "refused"],
+  ["make_label failed because there are no printers for this desk", "tool_fault", "failed"],
+  ["No luck today", "other", null],
   // Nothing the table knows.
   ["Something odd happened", "other", null],
   ["E_UNKNOWN", "other", null],

@@ -116,7 +116,8 @@ export interface CausePattern {
  * of bad arguments: "not found or not accessible" is how a missing record is
  * reported, and "not accessible" there is not a refusal. Then what the caller
  * sent, then what the tool did. A bare "failed" comes last: after "validation
- * failed" and "authentication failed" it is the tool's own.
+ * failed" and "authentication failed" it is the tool's own. Only "there is no
+ * such thing" in other words comes after it.
  */
 export const CAUSE_PATTERNS: readonly CausePattern[] = [
   {
@@ -188,6 +189,14 @@ export const CAUSE_PATTERNS: readonly CausePattern[] = [
     id: "failed",
     cause: "tool_fault",
     test: /\b(?:fail(?:ed|ure|s)?|aborted|could not complete|unable to complete)\b/,
+  },
+  {
+    // "X has no script Y", "There are no notes about Y", "No order ORD-1": what the agent named is
+    // not there. Last, so it reads only what no other shape knows, and never something used up
+    // ("no seats left") or a reply with nothing in it ("has no body").
+    id: "none_there",
+    cause: "wrong_reference",
+    test: /^(?!.*\b(?:left|available|remaining)\b)(?:.*\bhas no (?!access|rights?|roles?|response|body|data|content|results?)\w+ \w|there (?:is|are) no \w+ (?:about|for|called|named|with|in|of|on)\b|no \w+(?: \w+)? \d+$)/,
   },
 ];
 

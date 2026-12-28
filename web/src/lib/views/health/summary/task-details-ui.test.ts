@@ -13,7 +13,11 @@ import {
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { prerender } from "react-dom/static.edge";
-import { panelStats, TaskDetails } from "@/components/console/health/focused/TaskDetails";
+import {
+  basisLine,
+  panelStats,
+  TaskDetails,
+} from "@/components/console/health/focused/TaskDetails";
 import { INTENT_BOX, IntentTable } from "@/components/console/health/focused/TaskEconomics";
 import { TASK_DETAILS_TITLE } from "@/components/console/health/v2/SummaryView";
 import { TaskStrip } from "@/components/console/health/v2/TaskStrip";
@@ -251,4 +255,14 @@ test("a second click on a column header turns its order around, for every column
       sortIntentRows(rows, { id, direction }).map((row) => row.key);
     assert.notDeepEqual(order("asc"), order("desc"), `${id}: the two orders differ`);
   }
+});
+
+test("under the numbers: how many sessions they cover, and that no model checked the answers", () => {
+  const sessions = { seen: 68, withResult: 48 };
+  assert.equal(
+    basisLine({ sessions, modelChecked: 0 }),
+    "Results for 48 of 68 sessions · Answers not checked by a model",
+  );
+  assert.equal(basisLine({ sessions, modelChecked: 12 }), "Results for 48 of 68 sessions");
+  assert.equal(basisLine({ sessions: null, modelChecked: null }), null);
 });

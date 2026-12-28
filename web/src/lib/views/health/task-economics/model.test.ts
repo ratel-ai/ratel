@@ -278,3 +278,32 @@ test("tasks a day: from the first day with a task, over the window's days at mos
   assert.equal(averageDailyTasks({ ...late, windowDays: 7 }), 10);
   assert.equal(averageDailyTasks({ ...days([0, 0]), windowDays: 1 }), null);
 });
+
+test("the notes say how many sessions have no result, and that no model checked the answers", () => {
+  const report = (over: Partial<Parameters<typeof taskEconomicsReport>[0]>) =>
+    taskEconomicsReport({
+      windowDays: 1,
+      from: new Date("2026-12-10T00:00:00Z"),
+      to: new Date("2026-12-11T00:00:00Z"),
+      groups: [{ day: "2026-12-10", result: "completed", tasks: 3, pricedTasks: 3, costUsd: 1 }],
+      previousGroups: [],
+      intentTasks: [],
+      intentOf: new Map(),
+      capped: false,
+      minTasks: 1,
+      ...over,
+    });
+  const kinds = (over: Parameters<typeof report>[0]) => report(over).notes.map((note) => note.kind);
+  const short = { sessions: { seen: 5, withResult: 3 }, modelChecked: 0 };
+  assert.deepEqual(kinds(short), [
+    "sessions_without_result",
+    "answers_not_checked",
+    "no_comparison",
+  ]);
+  assert.match(report(short).notes[0]!.text, /^2 sessions of 5 /);
+  assert.deepEqual(kinds({ sessions: { seen: 3, withResult: 3 }, modelChecked: 2 }), [
+    "no_comparison",
+  ]);
+  // Not read is not zero.
+  assert.deepEqual(kinds({ sessions: null, modelChecked: null }), ["no_comparison"]);
+});

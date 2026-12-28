@@ -145,6 +145,8 @@ export function taskEconomicsOperations(
             })),
             coverage: report.totals.coverage,
             capped: report.capped,
+            sessions: report.sessions,
+            modelChecked: report.modelChecked,
             notes: report.notes,
             href: agentHealthHref(ctx.projectId, windowDays),
             ...withheldMarker(content),

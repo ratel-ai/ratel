@@ -63,6 +63,14 @@ test("task economics: totals equal the rows, and the days and the intents add up
       1e-9,
   );
   assert.equal(report.change, null, "no previous window");
+  const [withResult] = (
+    await client.query<{ n: number }>(
+      `select count(distinct session_id)::int as n from trace_task_outcomes where result <> 'unknown'`,
+    )
+  ).rows;
+  assert.equal(report.sessions?.withResult, withResult?.n);
+  assert.ok((report.sessions?.seen ?? 0) >= (withResult?.n ?? 0) && (withResult?.n ?? 0) > 0);
+  assert.equal(report.modelChecked, 0, "the fixture has no model");
   assert.equal(report.capped, false);
 });
 

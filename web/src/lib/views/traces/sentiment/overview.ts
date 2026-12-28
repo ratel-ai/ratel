@@ -52,7 +52,8 @@ export type GroupResult = "not_completed" | "completed_after_friction";
  * Whether a root cause could have been avoided, and by whom: the agent's own
  * team (its prompt and tool descriptions), the tool's owner, the
  * integration setup, a tool that does not exist yet, or nobody (the agent
- * was right, or the request was unclear). Unknown when no cause was named.
+ * was right, or the request was unclear). Unknown when no cause was named, or
+ * when nothing could read the error: that is not known, not unavoidable.
  */
 export type Avoidability =
   | "agent"
@@ -63,7 +64,7 @@ export type Avoidability =
   | "unknown";
 
 export function avoidabilityOf(cause: RootCause | null): Avoidability {
-  if (cause === null) return "unknown";
+  if (cause === null || cause === "other" || cause === "unread") return "unknown";
   switch (CAUSE_OWNER[cause]) {
     case "prompt":
       return "agent";
