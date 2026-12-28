@@ -188,7 +188,8 @@ export async function loadCoverage(
 const REPLY_SAMPLE = 100;
 
 /**
- * Of the window's newest turns, how many carry the agent's reply in words. A project can send
+ * Of the window's newest turns with a call, how many carry the agent's reply in words: a turn with
+ * none has nothing to hold its reply against, and no reply is read for it. A project can send
  * messages with their text left out, and then no answer was checked whatever the coverage says.
  */
 export async function loadReplyShare(
@@ -205,6 +206,7 @@ export async function loadReplyShare(
         eq(traceTurns.status, "closed"),
         gte(traceTurns.endedAt, window.from),
         lt(traceTurns.endedAt, window.to),
+        sql`exists (select 1 from ${traceTurnSteps} s where s.turn_id = ${traceTurns.id})`,
       ),
     )
     .orderBy(desc(traceTurns.endedAt), desc(traceTurns.id))

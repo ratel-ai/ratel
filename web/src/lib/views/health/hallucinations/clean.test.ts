@@ -66,7 +66,7 @@ test("where few turns carry a reply, or a kind was not checked, the agent is not
   assert.equal(few.title, "No hallucinations found");
   assert.equal(
     few.info,
-    "Checked the tools and inputs of 1,648 turns in the last 30 days. Only 3 of the last 100 turns carried the agent's reply, so its answers were not checked.",
+    "Checked the tools and inputs of 1,648 turns in the last 30 days. Only 3 of the last 100 turns with a tool call carried the agent's reply, so its answers were not checked.",
   );
   const none = { turns: 100, withReply: 0 };
   assert.match(
