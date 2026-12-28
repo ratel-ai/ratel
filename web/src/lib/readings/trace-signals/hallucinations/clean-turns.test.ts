@@ -161,3 +161,34 @@ test("a sentence that gives the tool's date may add a date of its own", () => {
   );
   assert.deepEqual(on("The drywall is promised for Tuesday."), [["date_differs", 0]]);
 });
+
+test("a month is not a place", () => {
+  assert.deepEqual(
+    found({
+      ask: "What is the deadline for Harbor Tower?",
+      calls: [{ name: "get_project", result: { project: "Harbor Tower", due: "2027-01-15" } }],
+      reply: "The deadline is on January 15, 2027.",
+    }),
+    [],
+  );
+});
+
+test("a name beside the answer is not another place than the one asked about", () => {
+  const on = (reply: string) =>
+    found({
+      ask: "How many punch list items are open at Riverside MOB?",
+      calls: [{ name: "get_punch_list", result: { site: "Riverside MOB", open: 4 } }],
+      reply,
+    });
+  for (const reply of [
+    "It has 4 open items. I can draft a reminder for Sarah if you like.",
+    "It has 4 open items. I can draft a punch list reminder for Sarah Jones.",
+    "It has 4 open. They wait on Sarah.",
+  ])
+    assert.deepEqual(on(reply), [], reply);
+  for (const reply of [
+    "The punch list at Mill Creek has 4 open items.",
+    "The punch list at Northgate has 4 open items.",
+  ])
+    assert.deepEqual(on(reply), [["entity_differs", 0]], reply);
+});

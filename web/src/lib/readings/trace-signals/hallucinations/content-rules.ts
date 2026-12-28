@@ -391,6 +391,10 @@ const NOT_A_NAME = new Set([
   "Friday",
   "Saturday",
   "Sunday",
+  ..."January February March April May June July August September October November December".split(
+    " ",
+  ),
+  ..."Jan Feb Mar Apr Jun Jul Aug Sep Sept Oct Nov Dec".split(" "),
 ]);
 
 const namesIn = (text: string): string[] =>
@@ -398,9 +402,19 @@ const namesIn = (text: string): string[] =>
     .map((match) => match[1]!.replace(/[.,;:!?]+$/, ""))
     .filter((name) => !NOT_A_NAME.has(name.split(/\s+/)[0]!) && !/\d/.test(name));
 
+/** What the agent could do next, not what is. */
+const OFFER =
+  /\b(?:I (?:can|could)|if you|would you like|want me to|do you want|(?:shall|should) I)\b/i;
+
+/** A text's words without the names in it. */
+const wordsBeside = (text: string, names: readonly string[]): Set<string> =>
+  subjectWords(names.reduce((rest, name) => rest.replace(name, " "), text));
+
 /**
  * The reply names a place or a record that no message and no result names, and not the one the
- * person named. Gives the last call that returned the named one, else the last call about what the
+ * person named, in a sentence about what the person asked of it: "the delivery for Mill Creek" for
+ * "the delivery for Harbor Point". A name in a sentence about something else is another thing
+ * ("It is ready for Sarah"), and an offer names what comes next ("I can remind Sarah"). Gives the last call that returned the named one, else the last call about what the
  * reply says of the other one; null when the reply is fine, or when no tool returned anything
  * about it to hold against it.
  */
@@ -415,7 +429,11 @@ function entityDiffers(content: TurnContent): number | null {
     .toLowerCase();
   const others = (text: string) =>
     namesIn(text).filter((name) => !known.includes(name.toLowerCase()));
-  const sentence = sentencesOf(reply).find((one) => others(one).length > 0);
+  const about = wordsBeside(content.ask, asked);
+  const sentence = sentencesOf(reply).find((one) => {
+    const names = OFFER.test(one) ? [] : others(one);
+    return names.length > 0 && [...wordsBeside(one, names)].some((word) => about.has(word));
+  });
   if (sentence === undefined) return null;
   const from = content.calls.findLastIndex((call, i) => {
     if (!ofThisTurn(content, i)) return false;
@@ -423,13 +441,11 @@ function entityDiffers(content: TurnContent): number | null {
     return asked.some((name) => result.includes(name.toLowerCase()));
   });
   if (from >= 0) return from;
-  const words = subjectWords(
-    others(sentence).reduce((rest, name) => rest.replace(name, " "), sentence),
-  );
-  const about = content.calls.findLastIndex(
+  const words = wordsBeside(sentence, others(sentence));
+  const last = content.calls.findLastIndex(
     (call, i) => ofThisTurn(content, i) && isAbout(call, words),
   );
-  return about >= 0 ? about : null;
+  return last >= 0 ? last : null;
 }
 
 function replyContradicts(content: TurnContent): ContentFinding | null {

@@ -320,7 +320,7 @@ test("a date is held against the reply only from a tool that returned one about 
 });
 
 test("a place is held against the reply only when a tool returned something about it", () => {
-  const ask = "Say hello and tell me what you see for Maple Studio";
+  const ask = "Say hello and tell me what design shop you see for Maple Studio";
   const reply = "Hey! A design shop in Oak Harbor with no fixed contracts is a good story.";
   const on = (result: string) =>
     kinds(turn({ ask, asks: [ask], calls: [{ name: "send_sticker", args: {}, result }], reply }));
