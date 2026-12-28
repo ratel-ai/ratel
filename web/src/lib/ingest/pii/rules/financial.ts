@@ -57,11 +57,41 @@ const WORD_BEFORE = 60;
 const CARD_AFTER =
   /(?<![a-z])(?:cvv|cvc)2?(?![a-z])|(?<![\d/-])(?:0?[1-9]|1[0-2])\s?\/\s?(?:20)?\d{2}(?![\d/-])/i;
 const AFTER = 30;
+/** "… is my card number". Not `… business_card.png`, nor "… is the card id". */
+const CARD_WORD_AFTER =
+  /^["')\]]?,?\s+(?:is|was|es|ist|est|è|é|for|on)\s+(?:(?:my|the|your|his|her|our|their|new|old|mi|el|la|su|meine|die|ma|mon|le|minha|meu|o|a|mia|il|número|numero|numéro|de|di|da|do|della|number|of)\s+){0,5}(?:(?:credit|debit)[ -]?)?(?:cards?|visa|mastercard|amex|tarjeta|(?:kredit)?karten?(?:nummer|nr)?|carte|cart(?:ão|ao)|carta)(?![\p{L}\p{N}]|[ _-]?(?:id|image|file|photo|post)|[._-]\p{L})/iu;
+const WORD_AFTER = 80;
 
 /** A field for a card (`card`, `cardNo`, `pan`), or for what stands next to its number. */
 const CARD_FIELD = /(^|_)(?:card(?:no|nr|num|number)?|cc|ccnum|pan|visa|mastercard|amex)(_|$)/;
 const CARD_SIBLING =
   /^(?:card_)?(?:cvv|cvc|security_code|exp|expiry|expiration)(?:_(?:month|year|date))?$/;
+
+/** `number` alone: of a card, an order or a house. What is around it says which. */
+const NUMBER_FIELD = /^(?:number|num|no|nr)$/;
+const PAYMENT = /^(?:payment|billing)(?:_(?:method|details?|info|source|instrument))?$/;
+/** An object inside `payment` that is still the payment itself: `{"payment": {"details": …}}`. */
+const PAYMENT_PART = /^(?:method|details?|info|source|instrument)$/;
+/** A field next to `number` that only a card has. */
+const NUMBER_SIBLING =
+  /^(?:(?:card_?)?holder(?:_name)?|name_on_card|card_(?:type|brand|network|scheme|expiry))$/;
+/** `"payment": {"method": "credit_card", "number": "` in text that is not JSON as a whole. */
+const PAYMENT_IN_TEXT =
+  /"(?:payment|billing)(?:_(?:method|details?|info|source|instrument))?\\?"\s*:\s*\{[^{}]*"(?:number|num|no|nr)\\?"\s*:\s*\\?"?$/i;
+const PAYMENT_BEFORE = 200;
+
+/** Whether a field called only `number` is in the object of a payment, or next to a card's holder. */
+function isPaymentNumber({ key, scope }: MatchPlace): boolean {
+  if (!key || !NUMBER_FIELD.test(fieldName(key))) return false;
+  const dot = key.lastIndexOf(".");
+  if (dot > 0 && PAYMENT.test(fieldName(key.slice(0, dot)))) return true;
+  if (!scope) return false;
+  if (scope.keys.some((name) => NUMBER_SIBLING.test(fieldName(name)))) return true;
+  const holder = scope.name === null ? "" : fieldName(scope.name);
+  if (PAYMENT.test(holder)) return true;
+  const outer = scope.parent?.name;
+  return !!outer && PAYMENT_PART.test(holder) && PAYMENT.test(fieldName(outer));
+}
 
 /** Whether the field that holds the number, or the object around it, is about a card. */
 function inCardField({ key, scope }: MatchPlace): boolean {
@@ -75,14 +105,19 @@ function inCardField({ key, scope }: MatchPlace): boolean {
  * A number in the groups a card is printed in is a card. Sixteen digits in a row are also the id
  * of an image, a file, an ad or a post, and one in thirty of those passes the card checks: a list
  * of ids would lose some of them for good. So a run counts only when something says "card": a word
- * before it, an expiry date or a security code after it, or its field.
+ * near it, an expiry date or a security code after it, its field, or the payment it is in.
  */
 function isCard(match: string, at: MatchPlace): boolean {
   if (!card(match)) return false;
   const said = () =>
     CARD_WORD.test(at.text.slice(Math.max(0, at.index - WORD_BEFORE), at.index)) ||
     CARD_AFTER.test(at.text.slice(at.index + match.length, at.index + match.length + AFTER)) ||
-    inCardField(at);
+    CARD_WORD_AFTER.test(
+      at.text.slice(at.index + match.length, at.index + match.length + WORD_AFTER),
+    ) ||
+    PAYMENT_IN_TEXT.test(at.text.slice(Math.max(0, at.index - PAYMENT_BEFORE), at.index)) ||
+    inCardField(at) ||
+    isPaymentNumber(at);
   if (maestroOnly(match)) return said();
   return at.strict || /\D/.test(match) || said();
 }

@@ -19,7 +19,7 @@ There is one template. It holds every type in seven categories: contact (emails,
 
 The page lists every type with an example. Types that have a shape (an email, a card, an IBAN, a national number, a key) are found anywhere in text. A number with no shape of its own (a CVV, a birth date, a national phone number) counts when a word before it says what it is.
 
-A card number in groups (`4111 1111 1111 1111`) is always masked. In one run of digits it needs something that says "card": a word before it, an expiry date or a security code after it, or its field (`card_number`, `{"card": {"number": …}}`). The ids of images, files and ads look the same, and stay. So a card typed as digits only, with nothing else that says what it is, stays readable.
+A card number in groups (`4111 1111 1111 1111`) is always masked. In one run of digits it needs something that says "card": a word before it ("my card") or after it ("is my card number"), an expiry date or a security code after it, its field (`card_number`, `{"card": {"number": …}}`), a `number` in a payment (`{"payment": {"number": …}}`, `billing`), or a `number` next to a `cardholder_name`. The ids of images, files and ads look the same, and stay. So a card typed as digits only, with nothing else that says what it is, stays readable.
 
 Street addresses, cities and postal codes are found in structured fields only, for example `{"postal_code": "28013"}`. Names are found in structured fields (`{"first_name": "Ana"}`) and after a phrase that introduces one, in six languages: "my name is Ana Rios", "me llamo", "mi chiamo", "meu nome é", "ich heiße", "je m'appelle". A name in any other sentence ("I am Ana Rios", "Ana wants a refund") stays readable.
 

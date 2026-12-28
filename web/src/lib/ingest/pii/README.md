@@ -40,7 +40,8 @@ with a fixed public key: its tokens have the form of the stored ones, not their 
 A rule is a pattern, plus what makes a match believable:
 
 - **A check** (`checksums.ts`): Luhn and the card network for a card (in a row of digits it
-  also needs a word, an expiry date, a security code or a field that says card), mod 97 and the country length
+  also needs a word, an expiry date, a security code, a field that says card or a payment around
+  its `number`), mod 97 and the country length
   for an IBAN, the check digit of each national number, base 58 for a Bitcoin address.
 - **Context words**: a value with no shape of its own (a CVV, a birth date, a national phone
   number) counts only when a word just before it says what it is. A digit-only national number

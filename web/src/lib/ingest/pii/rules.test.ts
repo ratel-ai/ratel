@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PII_TYPE_IDS, PII_TYPES, type PiiType } from "@/lib/ingest/pii/catalogue";
-import { detectSegment, findWithRule, ruleNeedsContext } from "@/lib/ingest/pii/detect-rules";
+import { createCollector } from "@/lib/ingest/pii/collect";
+import {
+  detectSegment,
+  detectWithRules,
+  findWithRule,
+  ruleNeedsContext,
+} from "@/lib/ingest/pii/detect-rules";
 import { policyOf } from "@/lib/ingest/pii/presets";
 import { redactText } from "@/lib/ingest/pii/redact";
 import {
@@ -730,6 +736,65 @@ test("a card is found with the digits of a date or a code after a space", () => 
   assert.deepEqual(cards(`${run} 08/27/2026`), []);
   assert.deepEqual(cards("4111 1111 1111 1112 08/27"), []);
   assert.deepEqual(cards("12 4111 11 1111 1111 11 08"), []);
+});
+
+test("a card in a row of digits: a word after it can say card", () => {
+  const cards = (text: string) =>
+    findWithRule(ruleOf("CREDIT_CARD"), { text, key: null }, LOOSE).length;
+  const run = "4111111111111111";
+  for (const after of ["is my card number", "is my new credit card", "es mi tarjeta"]) {
+    assert.equal(cards(`${run} ${after}`), 1, after);
+  }
+  assert.equal(cards(`${run} ist meine Kreditkartennummer`), 1);
+  for (const after of [
+    "business_card.png",
+    "is business_card.png",
+    "is the card id",
+    "is the card_image",
+    "is my order",
+    "cards were sold",
+    "is the post about a card game",
+  ]) {
+    assert.equal(cards(`${run} ${after}`), 0, after);
+  }
+});
+
+test("a card in a row of digits: the payment around it can say card", () => {
+  const number = "4111111111111111";
+  const masked = (value: unknown, key: string | null = null) => {
+    const collector = createCollector();
+    collector.value(value, () => {}, { key, topLevel: key !== null });
+    return collector.segments.some((segment) =>
+      detectSegment(segment, all(false)).some(({ type }) => type === "CREDIT_CARD"),
+    );
+  };
+  for (const value of [
+    { payment: { number, holder: "Ana Rios" } },
+    { payment: { number: Number(number) } },
+    { billing: { number, zip: "28001" } },
+    { checkout: { payment: { method: "credit_card", number } } },
+    { payment: { details: { number } } },
+    { paymentMethod: { number } },
+    { cardholder_name: "Ana Rios", number },
+    { cardHolder: "Ana Rios", number },
+    `Tool said {"checkout":{"payment":{"method":"wire","number":"${number}"`,
+  ]) {
+    assert.equal(masked(value), true, JSON.stringify(value));
+  }
+  assert.equal(masked(number, "payment.number"), true);
+  for (const value of [
+    { payment: { id: number } },
+    { payment: { reference: number, holder: "Ana Rios" } },
+    { billing: { invoice: { number } } },
+    { order: { number } },
+    { number, payment_method: "visa" },
+    { images: [number, "2223003122003222"] },
+    `Tool said {"order":{"number":"${number}"`,
+    `Tool said {"payment":{"id":"${number}"`,
+  ]) {
+    assert.equal(masked(value), false, JSON.stringify(value));
+  }
+  assert.equal(masked(number, "order.number"), false);
 });
 
 test("a card in a row of digits: the object around it can say card", () => {
