@@ -23,6 +23,7 @@ const row = ({ place = {}, ...over }: Over = {}): FixRow => ({
       value: null,
       helper: "find_task",
       currentYear: false,
+      missing: false,
       valuesVary: false,
       closest: null,
       occurrences: 12,

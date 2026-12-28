@@ -230,7 +230,14 @@ test("done after a failure: the fix also names the argument when every error doe
     failed("422 Unprocessable Entity: discipline is required"),
   ]);
   assert.equal(fix.row.places[0]!.argument, "discipline");
-  assert.match(fix.prompt, /The failure: discipline was wrong or missing/);
+  assert.match(fix.prompt, /The failure: discipline was missing every time\. Make it required/);
+  // Refused, not missing: required would change nothing.
+  const refused = words([
+    failed("422: discipline must be one of: MEP, structural"),
+    failed("422: discipline must be one of: MEP, structural"),
+  ]);
+  assert.match(refused.prompt, /the tool refused discipline/);
+  assert.doesNotMatch(refused.prompt, /Make it required/);
   const mixed = words([failed("discipline is required"), failed("the server is down")]);
   assert.equal(mixed.row.places[0]!.argument, null);
   assert.doesNotMatch(mixed.prompt, /The failure:/);
@@ -335,6 +342,9 @@ test("a tool with another job is never the name to use, even when both only read
     ["list_invoices", "searchInvoices"],
     ["crm__create_note", "add_note"],
     ["delete_note", "remove_note"],
+    ["customer_lookup_v2", "customer_lookup"],
+    ["lookup_customer", "customer_lookup"],
+    ["weather_v2", "weather"],
   ];
   const others = [
     ["list_orders", "count_orders"],
@@ -347,6 +357,16 @@ test("a tool with another job is never the name to use, even when both only read
   ];
   for (const [a, b] of same) assert.equal(sameJob(a!, b!), true, `${a} is ${b}`);
   for (const [a, b] of others) assert.equal(sameJob(a!, b!), false, `${a} is not ${b}`);
+  // Names that do not say what they do prove neither, and no change is suggested.
+  const unknown = [
+    ["order_status", "tracker"],
+    ["weather", "get_forecast"],
+  ];
+  for (const [a, b] of unknown) {
+    assert.equal(sameJob(a!, b!), null, `${a} and ${b}`);
+    const swap = { kind: "tool_rerouted", toolId: b!, requestedToolId: a! };
+    assert.deepEqual(build([one(swap), one(swap)]), []);
+  }
 
   const reroute = (requestedToolId: string, toolId: string) =>
     one({ kind: "tool_rerouted", toolId, requestedToolId });

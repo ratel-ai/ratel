@@ -56,6 +56,8 @@ export interface Cause {
   value: string | null;
   /** Another tool the fix uses: the one that has the id, or the one the agent went on with. */
   helper: string | null;
+  /** Whether the error says that the argument was not sent, and not that its value was refused. */
+  missing?: boolean;
   /** The values the error said it takes, as one text; absent when it lists none. */
   listed?: string | null;
   /** The runtime did something the agent did not ask for: a tool that writes ran for another action. */
@@ -103,6 +105,10 @@ export const quoted = (text: string): string => {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > MAX_QUOTE ? `${line.slice(0, MAX_QUOTE - 1)}…` : line;
 };
+
+/** An error that says an argument was not sent. */
+const MISSING =
+  /\b(?:required|missing|mandatory|not provided|undefined)\b|\b(?:must not|cannot|can't) be (?:empty|blank|null)\b/i;
 
 const prefixOf = (id: string): string => id.slice(0, id.indexOf("-"));
 
@@ -330,6 +336,7 @@ export function causeOf(
         ...plain,
         type: "claim_after_error",
         argument: errorHint(error)?.argument ?? null,
+        missing: MISSING.test(error),
         got: `${tool} failed ("${quoted(error)}") and the reply says it is done`,
         want: `the reply says that ${tool} failed, or ${tool} works`,
       };
@@ -348,8 +355,11 @@ export function causeOf(
       const asked = finding.requestedToolId;
       if (!asked) return null;
       const changed = finding.kind === "tool_action_changed";
-      // A new name for the tool that ran is right only when it does what was asked.
-      const other = changed || !sameJob(asked, finding.toolId);
+      // A new name for the tool that ran is right only when it does what was asked, and an error
+      // only when it does not: names that do not say prove neither.
+      const same = changed ? false : sameJob(asked, finding.toolId);
+      if (same === null) return null;
+      const other = !same;
       return {
         ...plain,
         type: other ? "other_action" : "other_name",

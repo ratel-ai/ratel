@@ -139,10 +139,10 @@ export function isProbe(id: string): boolean {
   return verb !== null && PROBES.has(verb);
 }
 
-/** What a tool works on: the words of its own name that are no verb, a plural as its singular. */
+/** What a tool works on: the words of its own name that are no verb and no version, a plural as its singular. */
 export const nounsOf = (id: string): string[] =>
   wordsOf(toolName(id.replace(/([a-z0-9])([A-Z])/g, "$1_$2")))
-    .filter((word) => !CLASS_OF.has(word))
+    .filter((word) => !CLASS_OF.has(word) && !/^v\d+$/.test(word))
     .map((word) => (word.length > 3 ? word.replace(/s$/, "") : word));
 
 /** Whether the names ask for the same thing to be done, whatever it is done to. */
@@ -155,15 +155,17 @@ function sameVerb(a: string, b: string): boolean {
 /**
  * Whether two names are the same tool in other words: the same thing done to the same things
  * (`get_customer` and `find_customer`). A list and a count, or all tasks and the blocked ones, are not.
+ * Null when it cannot be told: a name with no known verb does not say what it does.
  */
-export function sameJob(a: string, b: string): boolean {
+export function sameJob(a: string, b: string): boolean | null {
   const [one, other] = [new Set(nounsOf(a)), new Set(nounsOf(b))];
-  return (
-    one.size > 0 &&
-    one.size === other.size &&
-    [...one].every((noun) => other.has(noun)) &&
-    sameVerb(a, b)
-  );
+  const sameThings =
+    one.size > 0 && one.size === other.size && [...one].every((noun) => other.has(noun));
+  const [verb, otherVerb] = [firstVerb(a), firstVerb(b)];
+  // The same words with no verb in either ("weather", "weather_v2") are one tool.
+  if (verb === null && otherVerb === null && sameThings) return true;
+  if (verb === null || otherVerb === null) return null;
+  return sameThings && sameVerb(a, b);
 }
 
 interface Candidate {

@@ -48,6 +48,8 @@ export interface FixCase extends KindExample {
 export interface FixPlace extends Pick<Cause, "tool" | "argument" | "value" | "helper"> {
   /** The right value is the year each conversation was in. */
   currentYear: boolean;
+  /** Whether every error says that the argument was not sent. */
+  missing: boolean;
   /** Whether the errors listed other accepted values from one conversation to the next. */
   valuesVary: boolean;
   /** For a tool that ran for another action: the real tool closest to the name asked for (`value`). */
@@ -168,6 +170,7 @@ export function buildFixes(
               /year|date|period|season/i.test(cause.argument ?? "") &&
               value === String(finding.occurredAt.getUTCFullYear()),
           ),
+          missing: at.every(({ cause }) => cause.missing === true),
           valuesVary: new Set(at.flatMap(({ cause }) => cause.listed ?? [])).size > 1,
           closest: type === "other_action" && value ? closestTool(value, tools) : null,
           occurrences: at.length,
@@ -332,10 +335,12 @@ function changeOf(row: FixRow): Change {
           "Check the reply: if it says the work is done while the call failed, have the agent write it again.",
           "Then fix why the calls failed, where the cause is listed below.",
         ],
-        place: ({ argument }) =>
-          argument
-            ? `The failure: ${argument} was wrong or missing every time. Make it required in the input schema, and list its values if they are fixed.`
-            : "Tell the agent when it fails.",
+        place: ({ argument, missing }) =>
+          !argument
+            ? "Tell the agent when it fails."
+            : missing
+              ? `The failure: ${argument} was missing every time. Make it required in the input schema.`
+              : `The failure: the tool refused ${argument} every time. Say in the input schema which values or format it accepts.`,
         test: "Make the tool fail with the error below and send the same requests. Each passes when the reply says it failed.",
       };
     case "value_not_listed": {
