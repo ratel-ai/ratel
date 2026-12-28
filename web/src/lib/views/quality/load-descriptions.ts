@@ -9,7 +9,6 @@ import type {
   MatchQualityProposalRow,
   MatchQualityRunRow,
 } from "@/lib/synthesis/match-quality/schema";
-import { isSearchTelemetry } from "@/lib/synthesis/match-quality/search-source";
 import { runStatus } from "@/lib/synthesis/match-quality/view";
 import type { QualityContext } from "./context";
 import {
@@ -42,8 +41,6 @@ export interface DescriptionsData {
   run: RunView | null;
   /** True only when a runtime fetched the overrides recently; null is no evidence either way. */
   overridesAdopted: boolean | null;
-  /** The experiment a rewrite's searches came from, so "Test this search" can carry ids; null for plain search telemetry. */
-  experimentName: string | null;
   tool: ToolCard | null;
 }
 
@@ -78,14 +75,11 @@ export async function loadDescriptions({
     }),
     wantsCard ? loadToolCard(projectId, tool, evidence) : Promise.resolve(null),
   ]);
-  const experimentName =
-    state.run && !isSearchTelemetry(state.run.experimentName) ? state.run.experimentName : null;
   return {
     ...rows,
     projection,
     run: runView(state.run),
     overridesAdopted,
-    experimentName,
     tool: card,
   };
 }

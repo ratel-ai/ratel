@@ -16,9 +16,9 @@ export function runTitle(model: RunPageModel): string {
   return model.name ?? `Run of ${startedAt(model)}`;
 }
 
-/** The sandbox and the commit it ran on, and when. */
+/** The sandbox (or that it ran on an MCP server) and the commit it ran on, and when. */
 export function runDescription(model: RunPageModel): string {
-  return `${model.sandboxName}${model.commit ? ` at ${model.commit}` : ""} · ${startedAt(model)} UTC`;
+  return `${model.sandboxName ?? "MCP server"}${model.commit ? ` at ${model.commit}` : ""} · ${startedAt(model)} UTC`;
 }
 
 /** Whether the run is still running. */

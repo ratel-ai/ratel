@@ -12,6 +12,7 @@ import { agentSlackOperations } from "@/lib/mcp/operations/agent-slack";
 import { agentsOperations } from "@/lib/mcp/operations/agents";
 import { calibrationOperations } from "@/lib/mcp/operations/calibration";
 import { catalogOperations } from "@/lib/mcp/operations/catalog";
+import { codeMcpServerOperations } from "@/lib/mcp/operations/code-mcp-servers";
 import { developerOperations } from "@/lib/mcp/operations/developer";
 import {
   adaptEditionOperations,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/mcp/operations/edition";
 import { evalDatasetsOperations } from "@/lib/mcp/operations/eval-datasets";
 import { evalsOperations } from "@/lib/mcp/operations/evals";
+import { evalsServerOperations } from "@/lib/mcp/operations/evals-servers";
 import { experimentOperations } from "@/lib/mcp/operations/experiments";
 import { healthOperations } from "@/lib/mcp/operations/health";
 import { improvementOperations } from "@/lib/mcp/operations/improvement";
@@ -64,7 +66,6 @@ import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { onboardingOperations } from "@/lib/mcp/operations/onboarding";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
-import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
@@ -182,14 +183,19 @@ export function assembleOperations(
     ...developerOperations(),
     ...toolCallOperations(),
     ...joinsOperations(),
-    ...playgroundOperations(),
     ...shipOperations(),
     // The simulated sandbox builds (`sandbox_build_*`) make sandboxes, so they come with `evals`.
     ...repositoryOperations().filter(
       (operation) => options.evals || !operation.id.startsWith(SANDBOX_BUILD_PREFIX),
     ),
+    ...codeMcpServerOperations(),
     ...(options.evals
-      ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
+      ? [
+          ...sandboxOperations(),
+          ...evalsOperations(),
+          ...evalDatasetsOperations(),
+          ...evalsServerOperations(),
+        ]
       : []),
     ...(options.projectAgentToolset
       ? []

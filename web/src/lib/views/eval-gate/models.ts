@@ -3,7 +3,11 @@ import { type Config, getConfig } from "@/config";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { anthropicUsage, recordModelCall, trackModelCall } from "@/lib/platform/model-call";
 import { anthropicContent } from "@/lib/platform/model-call-content";
-import { type AnthropicClient, ModelNotEnabledError } from "@/lib/readings/anthropic/client";
+import {
+  type AnthropicBackend,
+  type AnthropicClient,
+  ModelNotEnabledError,
+} from "@/lib/readings/anthropic/client";
 import { type ClaudeForFeature, claudeFor, providerFor } from "@/lib/readings/models";
 import { budgetCostFor } from "@/lib/readings/models/prices";
 import { wellFormedJson } from "@/lib/readings/text/well-formed";
@@ -288,16 +292,18 @@ export function mockModelsEnabled(
  * of the judge, `agentFeature` the one of the agent (a fix replay, or a What-if
  * sample, RC-176). RC-76: locally, `evalGate.replayModelOverride` replays
  * every run with that model instead of the run's own (a cheaper model while
- * iterating on fidelity).
+ * iterating on fidelity). `claude`: the Claude backend of the project's organization (ADR-0034);
+ * undefined, the deployment's.
  */
 export function resolveEvalModels(
   config: Config = getConfig(),
   judgeFeature: JudgeFeature = "eval_gate_judge",
   environment: string = deploymentEnvironment(),
   agentFeature: AgentFeature = "eval_gate_replay",
+  claude?: AnthropicBackend | null,
 ): EvalModels {
   if (mockModelsEnabled(config, environment)) return standInModels();
-  const options = { config, environment };
+  const options = { config, environment, claude };
   const override = LOCAL_ENVIRONMENTS.has(environment)
     ? config.evalGate.replayModelOverride
     : undefined;
@@ -332,16 +338,23 @@ export function resolveEvalModels(
 }
 
 /** Resolve the live task judge with its own spend feature. */
-export function resolveTaskJudge(config: Config = getConfig()): JudgeModel | null {
+export function resolveTaskJudge(
+  config: Config = getConfig(),
+  claudeBackend?: AnthropicBackend | null,
+): JudgeModel | null {
   if (mockModelsEnabled(config)) return ruleJudge();
-  const claude = claudeFor("eval_gate_task_judge", { config });
+  const options = { config, claude: claudeBackend };
+  const claude = claudeFor("eval_gate_task_judge", options);
   return claude
     ? anthropicJudge(claude.client, claude.model, "eval_gate_task_judge", claude.backend)
-    : neutralJudge("eval_gate_task_judge", { config });
+    : neutralJudge("eval_gate_task_judge", options);
 }
 
 /** Resolve the small model for a test proposal. */
-export function resolveTestDraftModel(config: Config = getConfig()): TestDraftModel | null {
+export function resolveTestDraftModel(
+  config: Config = getConfig(),
+  claudeBackend?: AnthropicBackend | null,
+): TestDraftModel | null {
   if (mockModelsEnabled(config))
     return {
       model: STAND_IN_MODEL,
@@ -368,8 +381,8 @@ export function resolveTestDraftModel(config: Config = getConfig()): TestDraftMo
         };
       },
     };
-  const claude = claudeFor("eval_gate_task_test_draft", { config });
-  if (!claude) return neutralTestDraft({ config });
+  const claude = claudeFor("eval_gate_task_test_draft", { config, claude: claudeBackend });
+  if (!claude) return neutralTestDraft({ config, claude: claudeBackend });
   const { client, model, backend } = claude;
   return {
     model,

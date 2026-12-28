@@ -7,6 +7,8 @@ import { EvalActions, EvalView } from "@/components/console/evals/EvalView";
 import { NewDatasetDialog } from "@/components/console/evals/NewDatasetDialog";
 import { RunView } from "@/components/console/evals/RunView";
 import { RunState, runDescription, runTitle } from "@/components/console/evals/run-header";
+import { ServersList } from "@/components/console/evals/servers/ServersList";
+import { ServerActions, ServerView } from "@/components/console/evals/servers/ServerView";
 import { TrialView } from "@/components/console/evals/TrialView";
 import { CrumbLink } from "@/components/console/shell/CrumbLink";
 import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
@@ -30,6 +32,8 @@ import {
 } from "@/lib/views/evals/pages-load";
 import { evalHref, runHref } from "@/lib/views/evals/paths";
 import { loadTrialViews } from "@/lib/views/evals/trial-views";
+import { getServer, listServers } from "@/lib/views/mcp-evals/service";
+import { mcpEvalDeps } from "@/lib/views/mcp-evals/wiring";
 import { playgroundHref } from "@/lib/views/sandboxes/paths";
 
 /**
@@ -107,10 +111,13 @@ export async function DatasetBody({ projectId, datasetId }: DatasetIds) {
 const readEvals = cache(async (projectId: string) => {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context;
-  const loaded = await span("load_page", context.project.id, () =>
-    loadEvalsPage(context.project.id),
+  const [loaded, servers] = await span("load_page", context.project.id, () =>
+    Promise.all([
+      loadEvalsPage(context.project.id),
+      listServers(context.project.id, mcpEvalDeps()),
+    ]),
   );
-  return { ...context, ...loaded };
+  return { ...context, ...loaded, servers };
 });
 
 /** "New eval", for a reader who can edit; `openNew` opens its dialog at once. */
@@ -131,8 +138,66 @@ export async function EvalsBody({ projectId }: { projectId: string }) {
   if ("unavailable" in read) return read.unavailable;
   return (
     <EvalsList model={read.model} canEdit={read.canEdit}>
+      <ServersList projectId={read.project.id} servers={read.servers} />
       {await judgeSettings(read.project.id)}
     </EvalsList>
+  );
+}
+
+// One MCP server of the code: its evals and all that a run of it uses.
+
+type ServerIds = { projectId: string; serverId: string };
+
+const readServer = cache(async (projectId: string, serverId: string) => {
+  const context = await pageContext(projectId);
+  if ("unavailable" in context) return context;
+  const { project, organization } = context;
+  const [found, dialog] = await span("load_server", project.id, () =>
+    Promise.all([
+      getServer(
+        { projectId: project.id, organizationId: organization.id },
+        serverId,
+        mcpEvalDeps(),
+      ),
+      dialogData(project.id),
+    ]),
+  );
+  if (!found.ok) notFound();
+  return { ...context, server: found.server, dialog };
+});
+
+export async function ServerName({ projectId, serverId }: ServerIds) {
+  const read = await readServer(projectId, serverId);
+  return "unavailable" in read ? "MCP server" : read.server.name;
+}
+
+export async function ServerDescription({ projectId, serverId }: ServerIds) {
+  const read = await readServer(projectId, serverId);
+  if ("unavailable" in read) return null;
+  const { repository, entryPoint } = read.server;
+  return `MCP server · ${repository ?? "no linked repository"} · ${entryPoint}`;
+}
+
+/** "New eval", for a reader who can edit a server that can run. */
+export async function ServerHeaderActions({ projectId, serverId }: ServerIds) {
+  const read = await readServer(projectId, serverId);
+  if ("unavailable" in read || !read.canEdit || read.server.problem !== null) return null;
+  return (
+    <ServerActions projectId={read.project.id} server={read.server} library={read.dialog.library} />
+  );
+}
+
+export async function ServerBody({ projectId, serverId }: ServerIds) {
+  const read = await readServer(projectId, serverId);
+  if ("unavailable" in read) return read.unavailable;
+  return (
+    <ServerView
+      projectId={read.project.id}
+      server={read.server}
+      canEdit={read.canEdit}
+      isAdmin={read.isAdmin}
+      now={new Date().toISOString()}
+    />
   );
 }
 
@@ -227,9 +292,11 @@ export async function RunHeaderState(ids: RunIds) {
 export async function RunBody(ids: RunIds) {
   const read = await readRunOf(ids);
   if ("unavailable" in read) return read.unavailable;
-  const playground = read.comparison
-    ? playgroundHref(read.project.id, read.run.sandboxName, read.run)
-    : null;
+  // A run of an MCP server has no playground: its trials run no agent of the project.
+  const playground =
+    read.comparison && read.run.sandboxName !== null
+      ? playgroundHref(read.project.id, read.run.sandboxName, read.run)
+      : null;
   return (
     <RunView
       model={read.model}
@@ -304,8 +371,10 @@ export async function TrialBody(ids: TrialIds) {
 /** Without the flag or a database: the notice the body shows in place of the page. */
 type Unavailable = { unavailable: ReactNode };
 
-type PageContext = {
-  project: Awaited<ReturnType<typeof getProjectScope>>["project"];
+type ProjectScope = Awaited<ReturnType<typeof getProjectScope>>;
+
+type PageContext = Pick<ProjectScope, "project" | "organization"> & {
+  isAdmin: boolean;
   canEdit: boolean;
 };
 
@@ -328,8 +397,13 @@ const pageContext = cache(async (projectId: string): Promise<Unavailable | PageC
     };
   }
   if (!(await getSessionContext())) redirect("/");
-  const { project } = await getProjectScope(projectId);
-  return { project, canEdit: !(await isRestrictedBySupportSession()) };
+  const { project, organization, role } = await getProjectScope(projectId);
+  return {
+    project,
+    organization,
+    isAdmin: role === "admin",
+    canEdit: !(await isRestrictedBySupportSession()),
+  };
 });
 
 function span<T>(operation: string, projectId: string, work: () => Promise<T>): Promise<T> {

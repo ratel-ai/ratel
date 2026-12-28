@@ -2,6 +2,7 @@ import type { Compared } from "../baseline";
 import type { EvalScorer } from "../domain/eval";
 import type { Experiment, Trial } from "../domain/experiment";
 import { snapshotOf, type TrialResult } from "../domain/score";
+import { SANDBOX_TARGET } from "../domain/target";
 import { NO_REFUND, ORGANIZATION_ID, PROJECT_ID } from "./support";
 
 /** Runs as the suite read models read them, for the tests. */
@@ -25,6 +26,7 @@ export function run(id: string, spec: Spec): Compared {
     datasetId: null,
     variants: [],
     changes: {},
+    target: SANDBOX_TARGET,
     sandboxVersionId: "sv",
     sandboxName: "support-demo",
     name: null,

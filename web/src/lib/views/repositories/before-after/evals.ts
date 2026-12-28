@@ -2,6 +2,7 @@ import { currentVersion as currentCase } from "@/lib/views/evals/domain/case";
 import { type CompareRefusal, type Comparison, compare } from "@/lib/views/evals/domain/compare";
 import { currentVersion, datasetOf, type EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { Counts } from "@/lib/views/evals/domain/experiment";
+import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import { startEachEvalRun } from "@/lib/views/evals/eval-runs";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
 import type { EvalTarget } from "../selection/select";
@@ -27,6 +28,8 @@ export async function evalTargets(
 ): Promise<EvalTarget[]> {
   const targets: EvalTarget[] = [];
   for (const definition of await deps.evals.list(projectId)) {
+    // A check compares two versions of an agent: an eval of an MCP server runs no agent of the code.
+    if (isMcpTarget(currentVersion(definition).target)) continue;
     const rows = (await deps.datasets.rows(projectId, datasetOf(definition))).map((row) => ({
       id: row.id,
       tools: [...new Set((currentCase(row)?.toolFixtures ?? []).map((one) => one.tool))],

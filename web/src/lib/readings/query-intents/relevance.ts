@@ -21,6 +21,8 @@
  * This one only judges coverage.
  */
 
+import { runNow, type Steps } from "@/lib/platform/paced";
+
 /** Okapi BM25 constants. `k1` saturates term frequency; `b` scales length normalization. */
 export const BM25_K1 = 1.2;
 export const BM25_B = 0.75;
@@ -237,12 +239,26 @@ export interface PreparedDocument {
   readonly tf: ReadonlyMap<string, number>;
 }
 
+export interface RelevanceIndexOptions {
+  k1?: number;
+  b?: number;
+  tokenize?: (text: string) => string[];
+}
+
 /** Build an in-memory BM25 index over `documents`. Cheap: a project has hundreds
  * of skills at most, so this is rebuilt per catalog version, never persisted. */
 export function buildRelevanceIndex(
   documents: readonly RelevanceDocument[],
-  opts: { k1?: number; b?: number; tokenize?: (text: string) => string[] } = {},
+  opts: RelevanceIndexOptions = {},
 ): RelevanceIndex {
+  return runNow(relevanceIndexSteps(documents, opts));
+}
+
+/** {@link buildRelevanceIndex} in steps, for a job that builds a large one (`platform/paced.ts`). */
+export function* relevanceIndexSteps(
+  documents: readonly RelevanceDocument[],
+  opts: RelevanceIndexOptions = {},
+): Steps<RelevanceIndex> {
   const k1 = opts.k1 ?? BM25_K1;
   const b = opts.b ?? BM25_B;
   // Injectable so a caller can layer a synonym map (or a domain tokenizer) on top of
@@ -264,6 +280,7 @@ export function buildRelevanceIndex(
     for (const t of doc.tf.keys()) df.set(t, (df.get(t) ?? 0) + 1);
     docs.push(doc);
     totalLength += doc.length;
+    yield;
   }
   const n = docs.length;
   const avgdl = n === 0 ? 0 : totalLength / n;

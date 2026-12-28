@@ -6,7 +6,7 @@ import type { CorpusEntry } from "@/lib/readings/decisions/judge";
 import {
   resolveSearchableDescription,
   searchableDescriptionSource,
-} from "@/lib/synthesis/playground/descriptions";
+} from "@/lib/synthesis/catalog/descriptions";
 
 /**
  * The reads a run needs that are not already somebody else's.

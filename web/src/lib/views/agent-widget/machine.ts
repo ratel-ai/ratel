@@ -317,12 +317,15 @@ export function pillPhase(state: WidgetState, cards: number): PillPhase {
   return cards > 0 ? "cards" : "idle";
 }
 
-/** Cmd+E on macOS, Ctrl+E elsewhere; no other modifier. */
+/**
+ * Cmd+E on macOS, Ctrl+E elsewhere; no other modifier. The type says `key` is always set, but
+ * browser autofill sends a keydown without one.
+ */
 export function isToggleKey(
   event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
   mac: boolean,
 ): boolean {
-  if (event.key.toLowerCase() !== "e" || event.altKey || event.shiftKey) return false;
+  if (event.key?.toLowerCase() !== "e" || event.altKey || event.shiftKey) return false;
   return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
@@ -334,7 +337,7 @@ export function isNewChatKey(
   event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
   mac: boolean,
 ): boolean {
-  if (event.key.toLowerCase() !== "o" || !event.shiftKey || event.altKey) return false;
+  if (event.key?.toLowerCase() !== "o" || !event.shiftKey || event.altKey) return false;
   return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 

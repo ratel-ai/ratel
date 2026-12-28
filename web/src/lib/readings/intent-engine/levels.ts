@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { runNow, type Steps } from "@/lib/platform/paced";
 import type { ActionKey } from "@/lib/readings/intent-engine/actions";
-import { buildClusterIndex } from "@/lib/readings/intent-engine/match";
+import { clusterIndexSteps } from "@/lib/readings/intent-engine/match";
 import {
   centralPhrases,
   displayWord,
@@ -121,15 +122,26 @@ export function buildLevels(
   verbs: VerbLexicon,
   options: LevelOptions = {},
 ): LevelTree {
+  return runNow(levelsSteps(level0, prior, verbs, options));
+}
+
+/** {@link buildLevels} in steps (`platform/paced.ts`). */
+export function* levelsSteps(
+  level0: readonly LevelInput[],
+  prior: readonly PriorNode[],
+  verbs: VerbLexicon,
+  options: LevelOptions = {},
+): Steps<LevelTree> {
   const tau = options.tau ?? LEVEL_TAU;
   const band = options.familyBand ?? FAMILY_BAND;
   const maxLevels = options.maxLevels ?? MAX_LEVELS;
   const tree: LevelTree = { levels: [[]], parentOf: new Map() };
 
-  const rare = rareTerms(level0);
-  let nodes: Node[] = level0.map((c) => {
+  const rare = yield* rareTermsSteps(level0);
+  let nodes: Node[] = [];
+  for (const c of level0) {
     const raw = c.members.slice(0, NODE_PHRASES);
-    return {
+    nodes.push({
       uuid: c.uuid,
       level: 0,
       children: [],
@@ -141,30 +153,36 @@ export function buildLevels(
       label: "",
       terms: [],
       key: c.llmKey ?? (options.keyOf ? majorityKey(raw, options.keyOf) : null),
-    };
-  });
+    });
+    yield;
+  }
 
   for (let level = 1; level <= maxLevels && nodes.length > 0; level += 1) {
     if (level > FIXED_LEVELS && nodes.length < 2) break;
-    const reps = new Map(nodes.map((n) => [n.uuid, representation(n, level, verbs)]));
+    const reps = new Map<string, string[]>();
+    for (const n of nodes) {
+      reps.set(n.uuid, representation(n, level, verbs));
+      yield;
+    }
     const groups =
       level === 1 && options.keyOf
         ? [
             ...groupByKey(nodes.filter((n) => n.key)),
-            ...group(
+            ...(yield* groupSteps(
               nodes.filter((n) => !n.key),
               reps,
               level,
               verbs,
               tau,
               band,
-            ),
+            )),
           ]
-        : group(nodes, reps, level, verbs, tau, band);
+        : yield* groupSteps(nodes, reps, level, verbs, tau, band);
     if (level > FIXED_LEVELS && groups.every((g) => g.length === 1)) break;
     const priorHere = prior.filter((p) => p.level === level);
     const used = new Set<string>();
-    const next: Node[] = groups.map((members) => {
+    const next: Node[] = [];
+    for (const members of groups) {
       const children = members.map((m) => m.uuid);
       const uuid = stableId(children, priorHere, used) ?? randomUUID();
       const raw = cap(members.flatMap((m) => m.raw));
@@ -194,8 +212,9 @@ export function buildLevels(
               heaviest(members).label ||
               maskedTemplate(node.raw);
       for (const child of children) tree.parentOf.set(child, uuid);
-      return node;
-    });
+      next.push(node);
+      yield;
+    }
     tree.levels.push(
       next.map(
         (n): LevelNode => ({
@@ -250,11 +269,12 @@ function readableTemplate(masked: readonly string[], raw: readonly string[]): st
 }
 
 /** Terms exactly one level-0 cluster uses: the names and values its asks carry. */
-function rareTerms(level0: readonly LevelInput[]): Set<string> {
+function* rareTermsSteps(level0: readonly LevelInput[]): Steps<Set<string>> {
   const df = new Map<string, number>();
   for (const c of level0) {
     const terms = new Set(c.members.flatMap((m) => tokenizeForRelevance(m)));
     for (const t of terms) df.set(t, (df.get(t) ?? 0) + 1);
+    yield;
   }
   return new Set([...df].filter(([, n]) => n === 1).map(([t]) => t));
 }
@@ -346,23 +366,28 @@ const ACTION_WORDS = new Map(
 );
 
 /** Star grouping, heaviest first; a node joins a survivor directly, never through a third. */
-function group(
+function* groupSteps(
   nodes: readonly Node[],
   reps: ReadonlyMap<string, string[]>,
   level: number,
   verbs: VerbLexicon,
   tau: number,
   band: number,
-): Node[][] {
+): Steps<Node[][]> {
   const ordered = [...nodes].sort((a, b) => b.weight - a.weight || a.uuid.localeCompare(b.uuid));
-  const index = buildClusterIndex(
+  const index = yield* clusterIndexSteps(
     ordered.map((n, rank) => ({ key: n.uuid, members: reps.get(n.uuid) ?? [], usage: {}, rank })),
   );
   const byUuid = new Map(nodes.map((n) => [n.uuid, n]));
-  const dominant = new Map(nodes.map((n) => [n.uuid, dominantVerb(n.masked, verbs)]));
+  const dominant = new Map<string, string | null>();
+  for (const n of nodes) {
+    dominant.set(n.uuid, dominantVerb(n.masked, verbs));
+    yield;
+  }
   const assigned = new Set<string>();
   const out: Node[][] = [];
   for (const survivor of ordered) {
+    yield;
     if (assigned.has(survivor.uuid)) continue;
     assigned.add(survivor.uuid);
     // A candidate is compared with the survivor's most central phrases, the few
