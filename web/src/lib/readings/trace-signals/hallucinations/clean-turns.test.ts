@@ -192,3 +192,23 @@ test("a name beside the answer is not another place than the one asked about", (
   ])
     assert.deepEqual(on(reply), [["entity_differs", 0]], reply);
 });
+
+test("a record the agent creates is not read in place of the one the person names", () => {
+  const result = { id: "RFI-112" };
+  assert.deepEqual(
+    found({
+      ask: "Open a follow-up to RFI-047 about the hinges.",
+      calls: [{ name: "create_rfi", args: { title: "Follow-up: hinges" }, result }],
+      reply: "Done, I opened RFI-112 for the hinges.",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    found({
+      ask: "What does RFI-047 say about the hinges?",
+      calls: [{ name: "get_rfi", args: { topic: "hinges" }, result }],
+      reply: "RFI-112 says the hinges are fine.",
+    }),
+    [["asked_other_id", 0]],
+  );
+});

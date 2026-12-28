@@ -1,3 +1,4 @@
+import { actionClassOf } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import type { HallucinationEvidence } from "@/lib/readings/trace-signals/hallucinations/kinds";
 
 /**
@@ -246,8 +247,15 @@ function wrongReference(content: TurnContent): ContentFinding | null {
   if (!content.reply) return null;
   const said = idsIn(content.reply);
   const seen = new Set([...used, ...content.calls.flatMap((call) => idsIn(call.result))]);
+  // A record the agent just made is the answer to "open a follow-up to RFI-047", not another one read.
+  const made = new Set(
+    content.calls.flatMap((call) =>
+      actionClassOf(call.name) === "create" ? idsIn(call.result) : [],
+    ),
+  );
   for (const want of asked) {
     if (seen.has(want) || said.includes(want)) continue;
+    if (said.some((id) => made.has(id))) continue;
     const other = said.find((id) => prefixOf(id) === prefixOf(want) && id !== want);
     if (!other) continue;
     const from = content.calls.findIndex(
