@@ -34,8 +34,7 @@ type TraceSearchParams = TraceListSearchParams & {
 export const readTracePage = cache(async (projectId: string, traceId: string, query: string) => {
   if (!(await dbConfigured())) return null;
   const searchParams = JSON.parse(query) as TraceSearchParams;
-  // The project layout already guarded the id against the session.
-  const project = { id: projectId };
+  const { project, organization } = await getProjectScope(projectId);
 
   const { span, tab, ...listParams } = searchParams;
   const requestedTab = firstParam(tab);
@@ -43,7 +42,6 @@ export const readTracePage = cache(async (projectId: string, traceId: string, qu
   const id = traceId.toLowerCase();
   // ADR-0020: what content the traces hold, for the reader's organization; null when unreadable.
   const profile = await traceProfileFor(project.id);
-  const { organization } = await getProjectScope(project.id);
   const props = await loadTraceViewProps(project.id, id, {
     profile,
     unifiedRunStatus: await unifiedRunStatusEnabled({

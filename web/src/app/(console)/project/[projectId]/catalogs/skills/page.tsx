@@ -1,11 +1,9 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SkillsV2Page } from "@/components/console/catalog/CatalogPages";
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
-import { getProjectById } from "@/lib/platform/projects/queries";
-import { getSessionContext } from "@/lib/platform/session";
 
 export const metadata = { title: "Skills" };
 
@@ -31,11 +29,6 @@ async function ScopedSkillsCatalogPageContent({ params }: ScopedSkillsCatalogPag
     );
   }
   const { projectId } = await params;
-  const context = await getSessionContext();
-  if (!context) notFound();
-  // The project layout already checked the reader may see the project (a member of its organization).
-  const project = await getProjectById(projectId);
-  if (!project) notFound();
-  const { organization } = context;
+  const { project, organization } = await requireProjectScope(projectId);
   return <SkillsV2Page project={project} organization={organization} />;
 }
