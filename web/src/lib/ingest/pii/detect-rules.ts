@@ -96,7 +96,7 @@ function isRecordId(rule: PiiRule, key: string | null, strict: boolean): boolean
 /** The findings of one pattern rule in one text, whatever the policy's types. */
 export function findWithRule(
   rule: PiiRule,
-  segment: Pick<Segment, "text" | "key">,
+  segment: Pick<Segment, "text" | "key"> & Partial<Pick<Segment, "scope">>,
   policy: Pick<PiiPolicy, "strict">,
   options: { ignoreContext?: boolean } = {},
 ): PiiFinding[] {
@@ -125,7 +125,13 @@ export function findWithRule(
     if (end <= start) continue;
     if (
       rule.validate &&
-      !rule.validate(text.slice(start, end), { text, index, strict: policy.strict })
+      !rule.validate(text.slice(start, end), {
+        text,
+        index,
+        strict: policy.strict,
+        key: segment.key,
+        scope: segment.scope,
+      })
     ) {
       re.lastIndex = index + 1;
       continue;
@@ -169,7 +175,12 @@ const HOLDER_CHARS = 80;
  * before it in the same list.
  */
 function objectsInText(text: string, fields: readonly RegExpMatchArray[]): Scope[] {
-  const object = (name: string | null): Scope => ({ name, keys: [], tool: false, parent: null });
+  const object = (name: string | null, parent: Scope | null = null): Scope => ({
+    name,
+    keys: [],
+    tool: false,
+    parent,
+  });
   const open: { scope: Scope; before: Scope | null; last: Scope | null }[] = [
     { scope: object(null), before: null, last: null },
   ];
@@ -179,7 +190,7 @@ function objectsInText(text: string, fields: readonly RegExpMatchArray[]): Scope
     for (; at < end; at++) {
       if (text[at] === "{") {
         const name = HOLDER.exec(text.slice(Math.max(0, at - HOLDER_CHARS), at))?.[1] ?? null;
-        open.push({ scope: object(name), before: top().last, last: null });
+        open.push({ scope: object(name, top().scope), before: top().last, last: null });
       } else if (text[at] === "}") {
         const closed = open.pop();
         if (open.length === 0) open.push({ scope: object(null), before: null, last: null });

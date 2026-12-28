@@ -19,11 +19,14 @@ There is one template. It holds every type in seven categories: contact (emails,
 
 The page lists every type with an example. Types that have a shape (an email, a card, an IBAN, a national number, a key) are found anywhere in text. A number with no shape of its own (a CVV, a birth date, a national phone number) counts when a word before it says what it is.
 
-Street addresses, cities and postal codes are found in structured fields only, for example `{"city": "Madrid"}`. Names are found in structured fields (`{"first_name": "Ana"}`) and after a phrase that introduces one, in six languages: "my name is Ana Rios", "me llamo", "mi chiamo", "meu nome é", "ich heiße", "je m'appelle". A name in any other sentence ("I am Ana Rios", "Ana wants a refund") stays readable.
+A card number in groups (`4111 1111 1111 1111`) is always masked. In one run of digits it needs something that says "card": a word before it, an expiry date or a security code after it, or its field (`card_number`, `{"card": {"number": …}}`). The ids of images, files and ads look the same, and stay. So a card typed as digits only, with nothing else that says what it is, stays readable.
+
+Street addresses, cities and postal codes are found in structured fields only, for example `{"postal_code": "28013"}`. Names are found in structured fields (`{"first_name": "Ana"}`) and after a phrase that introduces one, in six languages: "my name is Ana Rios", "me llamo", "mi chiamo", "meu nome é", "ich heiße", "je m'appelle". A name in any other sentence ("I am Ana Rios", "Ana wants a refund") stays readable.
 
 Some field names are used for things as often as for people. Ratel reads them with the record around them:
 
 - `name`, `display_name` and `full_name` are a person's name only when the record is about a person: it also has an email, a phone, a birth date or a first or last name. An address counts only inside the object of a person or of an address (`customer`, `ship_to`): an order has the name of what was bought next to where it goes. For `display_name` and `full_name`, a holder named after a person (`user`, `customer`, `owner_full_name`) is enough too. So `{"display_name": "TikTok Ads"}` and `{"full_name": "acme/shop"}` stay. `{"display_name": "Ana Rios"}` with nothing else about a person stays too: add a rule for the field if yours holds people.
+- `city` counts only in a record about a person or an address: next to an email, a phone, a first or last name, an address, a postal code or an IP address, inside `customer` or `billing_address`, or as `customer_city`. The city of a project or an event stays, and so does a number.
 - `mobile` is a phone number only when its value looks like one. A count of mobile traffic (`{"mobile": 125000}`) stays.
 - `ship_to`, `deliver_to`, `bill_to` and the like are an address when the value has a number and more than one word. A customer id (`CUST-1042`) under any address field stays.
 - A paging token (`nextToken`, `next_page_token`, `cursor`) is not a credential, and stays.

@@ -89,8 +89,8 @@ const SAMPLES: Record<string, { pos: Sample[]; neg: string[] }> = {
     pos: [
       "4111 1111 1111 1111",
       "5555-5555-5555-4444",
-      "378282246310005",
-      "6011111111111117",
+      ["card 378282246310005", "378282246310005"],
+      ["card 6011111111111117", "6011111111111117"],
       "4111.1111.1111.1111",
       "3782.822463.10005",
     ],
@@ -99,6 +99,7 @@ const SAMPLES: Record<string, { pos: Sample[]; neg: string[] }> = {
       "1234567890123456",
       "0000000000000000",
       "1764756930123",
+      "6011111111111117",
       "4111.111111111111",
     ],
   },
@@ -641,21 +642,94 @@ test("a paging token stays readable, a credential does not", () => {
   assert.match(redactText('{"accessToken":"b26v89c19zqg8o3f"}', all), /"\[[A-Z_]+\]"/);
 });
 
-test("a card in a row of digits: left when it is introduced as the id of a record", () => {
+test("a card in a row of digits needs something that says card, a printed one does not", () => {
   const cards = (text: string, key: string | null = null, strict = false) =>
     findWithRule(ruleOf("CREDIT_CARD"), { text, key }, { strict }).length;
-  assert.equal(cards("4111111111111111"), 1);
-  assert.equal(cards("my card is 4111111111111111"), 1);
+  // The ids of images, files and ads pass the card check by chance.
+  assert.equal(cards("4111111111111111"), 0);
+  assert.equal(cards("images:\n4111111111111111 a.png\n2223003122003222 b.png"), 0);
   assert.equal(cards("pixel_id: 4111111111111111"), 0);
   assert.equal(cards('{"postId":"4111111111111111"'), 0);
   assert.equal(cards("https://ads.example.com/act/4111111111111111/insights"), 0);
   assert.equal(cards("order #4111111111111111"), 0);
-  assert.equal(cards("/pay?card=4111111111111111"), 1);
+  // Printed in groups, or in Strict.
+  assert.equal(cards("4111 1111 1111 1111"), 1);
   assert.equal(cards("pixel_id: 4111 1111 1111 1111"), 1);
   assert.equal(cards("pixel_id: 4111111111111111", null, true), 1);
-  // The field itself says "id".
+  // A word before it.
+  for (const word of ["my card is ", "/pay?card=", "cardNumber=", "creditCard: ", "cards: "]) {
+    assert.equal(cards(`${word}4111111111111111`), 1, word);
+  }
+  assert.equal(cards("Kartennummer 4111111111111111"), 1);
+  assert.equal(cards("mi tarjeta 4111111111111111"), 1);
+  // An expiry date or a security code after it, but not any date.
+  assert.equal(cards("4111111111111111, exp 08/27, CVV 123"), 1);
+  assert.equal(cards("4111111111111111, 08/27"), 1);
+  assert.equal(cards("4111111111111111 cvc 123"), 1);
+  assert.equal(cards("4111111111111111 expires 2026-08-27"), 0);
+  assert.equal(cards("4111111111111111, 08/27/2026"), 0);
+  // The field itself.
   assert.equal(cards("4111111111111111", "pixel_id"), 0);
+  assert.equal(cards("4111111111111111", "card_id"), 0);
   assert.equal(cards("4111111111111111", "card_number"), 1);
+  assert.equal(cards("4111111111111111", "pan"), 1);
+});
+
+test("a card in a row of digits: the object around it can say card", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  const masked = (value: unknown) => JSON.parse(redactText(JSON.stringify(value), all));
+  const number = "4111111111111111";
+  assert.equal(masked({ card: { number } }).card.number, "[CARD]");
+  assert.equal(masked({ card: { number: Number(number) } }).card.number, "[CARD]");
+  assert.equal(masked({ number, cvc: "123" }).number, "[CARD]");
+  assert.equal(masked({ number, exp_month: 8, exp_year: 2027 }).number, "[CARD]");
+  assert.equal(masked({ image: { number, title: "a.png" } }).image.number, number);
+});
+
+test("a city is masked only in a record about a person or an address", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  const masked = (value: unknown) => JSON.parse(redactText(JSON.stringify(value), all));
+  const same = (value: unknown) => assert.deepEqual(masked(value), value);
+  same({ city: "Madrid" });
+  same({ projects: [{ title: "Office", city: "Madrid" }] });
+  same({ owner_email: "[EMAIL]", projects: [{ title: "Office", city: "Madrid" }] });
+  same({ location: { city: "Madrid", country: "ES" } });
+  // A count or a code is no city.
+  same({ rejected: { wrong_city: 9, wrong_email: 2 } });
+  same({ email: "[EMAIL]", city: "12" });
+  for (const field of [
+    { email: "ana@example.com" },
+    { phone: "+34 612 345 678" },
+    { first_name: "Ana" },
+    { address: "Calle Mayor 12" },
+    { postal_code: "28013" },
+    { ip: "203.0.113.42" },
+  ]) {
+    assert.equal(masked({ ...field, city: "Madrid" }).city, "[CITY]", Object.keys(field)[0]);
+  }
+  // The holder, or the name itself, says whose city it is.
+  assert.equal(masked({ customer: { city: "Madrid" } }).customer.city, "[CITY]");
+  assert.equal(masked({ billing_address: { city: "Madrid" } }).billing_address.city, "[CITY]");
+  assert.equal(masked({ customer_city: "Madrid" }).customer_city, "[CITY]");
+  assert.equal(masked({ shippingCity: "Madrid" }).shippingCity, "[CITY]");
+  // A location inside a record about a person.
+  const lead = { email: "ana@example.com", location: { city: "Madrid" } };
+  assert.equal(masked(lead).location.city, "[CITY]");
+  assert.equal(masked({ user: { location: { city: "Madrid" } } }).user.location.city, "[CITY]");
+  // The same in JSON inside a message.
+  assert.equal(
+    redactText(
+      'Got {"title":"Office","city":"Madrid"} and {"email":"a@b.co","city":"Madrid"}',
+      all,
+    ),
+    'Got {"title":"Office","city":"Madrid"} and {"email":"[EMAIL]","city":"[CITY]"}',
+  );
+  assert.equal(
+    redactText('Got {"user":{"location":{"city":"Madrid"}}} ok', all),
+    'Got {"user":{"location":{"city":"[CITY]"}}} ok',
+  );
+  // A span attribute under a person's namespace, as before.
+  assert.equal(fieldType(segmentOf("Madrid", { key: "user.city", topLevel: true })), "CITY");
 });
 
 test("under a field that holds a record's id, a check digit alone finds nothing", () => {

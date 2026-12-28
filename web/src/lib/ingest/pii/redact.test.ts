@@ -81,19 +81,20 @@ test("JSON in JSON in a string, and a number under a field name", () => {
 });
 
 test("a number that is a card is masked, as an attribute and in JSON; a count stays a number", () => {
-  // In JSON in a string, under a name that says nothing.
+  // In JSON in a string: the name says what it is, or the number stays.
   assert.equal(
-    redactText('{"n":4111111111111111,"count":4111111111111112,"ms":1796643310021}', policy()),
-    '{"n":"[CARD]","count":4111111111111112,"ms":1796643310021}',
+    redactText('{"pan":4111111111111111,"count":4111111111111111,"ms":1796643310021}', policy()),
+    '{"pan":"[CARD]","count":4111111111111111,"ms":1796643310021}',
   );
   // The id of a record is still that id, with a check digit or not.
   assert.equal(
     redactText('{"order_id":4111111111111111}', policy()),
     '{"order_id":4111111111111111}',
   );
-  // A span's own numbers: a card under any name, a phone under a person's name, nothing else.
+  // A span's own numbers: a card under a card's name, a phone under a person's name, nothing else.
   const attributes: Record<string, unknown> = {
     card_number: 4111111111111111,
+    "payment.card": 5555555555554444,
     "payment.reference": 5555555555554444,
     "user.phone": 14155552671,
     "gen_ai.usage.input_tokens": 1200,
@@ -109,7 +110,8 @@ test("a number that is a card is masked, as an attribute and in JSON; a count st
   collector.finish();
   assert.deepEqual(attributes, {
     card_number: "[CARD]",
-    "payment.reference": "[CARD]",
+    "payment.card": "[CARD]",
+    "payment.reference": 5555555555554444,
     "user.phone": "[PHONE]",
     "gen_ai.usage.input_tokens": 1200,
     "gen_ai.request.max_tokens": 4096,
@@ -490,7 +492,7 @@ test("a second detector adds findings; the pipeline pauses between chunks", asyn
 
 test("preview: the masked text in parts, each found value with its type", () => {
   const preview = previewRedaction(
-    'Mail ana@example.com. {"city": "Madrid"} and {"result":"{\\"phone\\":\\"+34 612 345 678\\"}"}',
+    'Mail ana@example.com. {"user_city": "Madrid"} and {"result":"{\\"phone\\":\\"+34 612 345 678\\"}"}',
     policy({ strict: true }),
   );
   assert.deepEqual(
@@ -508,7 +510,7 @@ test("preview: the masked text in parts, each found value with its type", () => 
   ]);
   assert.equal(
     preview.parts.map((part) => part.text).join(""),
-    'Mail [EMAIL]. {"city": "[CITY]"} and {"result":"{\\"phone\\":\\"[PHONE]\\"}"}',
+    'Mail [EMAIL]. {"user_city": "[CITY]"} and {"result":"{\\"phone\\":\\"[PHONE]\\"}"}',
   );
 });
 

@@ -6,9 +6,11 @@ import {
   ibanLength,
   maestroOnly,
 } from "@/lib/ingest/pii/rules/checksums";
+import { fieldName } from "@/lib/ingest/pii/rules/field-names";
 import {
   CHECKED,
   CONTEXT_ONLY,
+  type MatchPlace,
   type PiiRule,
   SHAPED,
   secondGroup,
@@ -33,23 +35,42 @@ function ibanRange(match: RegExpMatchArray): readonly [number, number] | null {
 
 /** A word that says the number after it is a card. */
 const CARD_WORD =
-  /(?<![\p{L}\p{N}])(?:card|cc|pan|visa|mastercard|amex|maestro|credit|debit|tarjeta|kreditkarte|karte|carte|cartão|cartao|carta|kart)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:(?:credit|debit)?[ _-]?cards?(?:[ _-]?(?:no|nr|num|number))?|cc|pan|visa|mastercard|amex|maestro|credit|debit|tarjetas?|(?:kredit)?karten?(?:nummer|nr)?|cartes?|cart(?:ão|ao|ões|oes)|carta|kart)(?![\p{L}\p{N}])/iu;
+/** How far before the number the word may stand. */
+const WORD_BEFORE = 60;
 
-/** What stands just before the id of a record: `pixel_id: `, `"postId":"`, `order #`, a URL path. */
-const ID_BEFORE =
-  /(?:(?:\b|_)ids?|[a-z]Ids?|\b(?:pixel|order|invoice|ticket|tracking|ref|reference|post|page|campaign|adset|account|no|number|nr))\\?["']?\s*(?:[:=#]|is)?\s*\\?["'([]?$|[/_=#]$/i;
+/** What is printed next to a card number: a security code, or a month and a year. */
+const CARD_AFTER =
+  /(?<![a-z])(?:cvv|cvc)2?(?![a-z])|(?<![\d/-])(?:0?[1-9]|1[0-2])\s?\/\s?(?:20)?\d{2}(?![\d/-])/i;
+const AFTER = 30;
+
+/** A field for a card (`card`, `cardNo`, `pan`), or for what stands next to its number. */
+const CARD_FIELD = /(^|_)(?:card(?:no|nr|num|number)?|cc|ccnum|pan|visa|mastercard|amex)(_|$)/;
+const CARD_SIBLING =
+  /^(?:card_)?(?:cvv|cvc|security_code|exp|expiry|expiration)(?:_(?:month|year|date))?$/;
+
+/** Whether the field that holds the number, or the object around it, is about a card. */
+function inCardField({ key, scope }: MatchPlace): boolean {
+  if (key && CARD_FIELD.test(fieldName(key))) return true;
+  if (!scope) return false;
+  if (scope.name !== null && CARD_FIELD.test(fieldName(scope.name))) return true;
+  return scope.keys.some((name) => CARD_SIBLING.test(fieldName(name)));
+}
 
 /**
  * A number in the groups a card is printed in is a card. Sixteen digits in a row are also the id
- * of an ad account, a pixel or a post, and one in thirty of those passes the card checks: a run
- * that is introduced as an id is left, unless a word before it says "card".
+ * of an image, a file, an ad or a post, and one in thirty of those passes the card checks: a list
+ * of ids would lose some of them for good. So a run counts only when something says "card": a word
+ * before it, an expiry date or a security code after it, or its field.
  */
-function isCard(match: string, at: { text: string; index: number; strict: boolean }): boolean {
+function isCard(match: string, at: MatchPlace): boolean {
   if (!card(match)) return false;
-  const before = at.text.slice(Math.max(0, at.index - 40), at.index);
-  if (maestroOnly(match)) return CARD_WORD.test(before);
-  if (at.strict || /\D/.test(match)) return true;
-  return CARD_WORD.test(before) || !ID_BEFORE.test(before);
+  const said = () =>
+    CARD_WORD.test(at.text.slice(Math.max(0, at.index - WORD_BEFORE), at.index)) ||
+    CARD_AFTER.test(at.text.slice(at.index + match.length, at.index + match.length + AFTER)) ||
+    inCardField(at);
+  if (maestroOnly(match)) return said();
+  return at.strict || /\D/.test(match) || said();
 }
 
 export const FINANCIAL_RULES: readonly PiiRule[] = [

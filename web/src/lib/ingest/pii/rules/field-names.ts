@@ -1,6 +1,6 @@
 import { CREDENTIAL_NAME } from "@/lib/ingest/otlp-raw/credential-keys";
 import type { PiiType } from "@/lib/ingest/pii/catalogue";
-import type { Segment } from "@/lib/ingest/pii/types";
+import type { Scope, Segment } from "@/lib/ingest/pii/types";
 
 /**
  * Field names that say what their value is: `{"first_name": "Ana"}` holds a name, whatever the
@@ -228,6 +228,18 @@ const MOBILE_DIGITS = 8;
 /** A host, a URL or a wallet under `address`: where a machine is, not where a person lives. */
 const NOT_A_STREET = /[.:/@]|^0x/;
 
+/** Fields next to a city that say the record is about a person, or about where one is. */
+const CITY_SIBLINGS: ReadonlySet<Found> = new Set<Found>([
+  ...PERSON_SIBLINGS,
+  "ADDRESS",
+  "POSTAL_CODE",
+  "IP_ADDRESS",
+]);
+/** What stands before a city that is a part of an address: `billing_city`, `{"shipping": {…}}`. */
+const ADDRESS_WORD = /(^|_)(address|billing|bill|shipping|ship|delivery|home|birth|residence)$/;
+/** An object that only says where something is: what holds it says whose place it is. */
+const LOCATION = /(^|_)(location|geo|geoip|place)$/;
+
 /** One run of plain characters with a digit in it, `CUST-1042`: an id of an address, not one. */
 const ADDRESS_ID = /^(?=.*\d)[\x21-\x7e]+$/;
 /** A field that holds a customer's id or the name of a place as often as an address. */
@@ -305,6 +317,23 @@ function isMobileNumber(text: string): boolean {
   return !/^\d+$/.test(text) || text.length >= MOBILE_DIGITS;
 }
 
+/**
+ * Whether a city is a person's, or part of an address. A project, an event and a market have a
+ * city too, and say nothing about anyone.
+ */
+function isPersonalCity(key: string, scope: Scope | null): boolean {
+  const owner = fieldName(key).replace(/_?[a-z]+$/, "");
+  if (PERSON_WORD.test(owner) || ADDRESS_WORD.test(owner)) return true;
+  for (let at = scope; at; at = at.parent) {
+    const holder = at.name === null ? "" : fieldName(at.name);
+    if (PERSON_WORD.test(holder) || ADDRESS_WORD.test(holder)) return true;
+    if (at.name !== null && lookUp(at.name) === "ADDRESS") return true;
+    if (at.keys.some((name) => CITY_SIBLINGS.has(lookUp(name)))) return true;
+    if (!LOCATION.test(holder)) return false;
+  }
+  return false;
+}
+
 /** Whether `value` can be of the type its field name says. */
 export function fitsField(type: PiiType, value: string, key: string): boolean {
   const text = value.trim();
@@ -319,6 +348,7 @@ export function fitsField(type: PiiType, value: string, key: string): boolean {
     if (SENT_TO.test(fieldName(key))) return /\d/.test(text);
     return /\s/.test(text) || !NOT_A_STREET.test(text);
   }
+  if (type === "CITY") return /\p{L}/u.test(text);
   if (NEEDS_DIGIT.has(type)) return /\d/.test(text);
   return true;
 }
@@ -360,6 +390,9 @@ export function fieldType(segment: Segment): PiiType | null {
   }
   if (type === "PHONE" && MOBILE.test(fieldName(segment.key))) {
     if (segment.scope?.keys.some((key) => DEVICE.test(fieldName(key)))) return null;
+  }
+  if (type === "CITY" && !segment.topLevel && !isPersonalCity(segment.key, segment.scope)) {
+    return null;
   }
   if (segment.topLevel && type !== "SECRET") {
     const namespace = segment.key.slice(0, Math.max(0, segment.key.indexOf(".")));

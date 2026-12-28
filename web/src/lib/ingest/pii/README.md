@@ -39,7 +39,8 @@ with a fixed public key: its tokens have the form of the stored ones, not their 
 
 A rule is a pattern, plus what makes a match believable:
 
-- **A check** (`checksums.ts`): Luhn and the card network for a card, mod 97 and the country length
+- **A check** (`checksums.ts`): Luhn and the card network for a card (in a row of digits it
+  also needs a word, an expiry date, a security code or a field that says card), mod 97 and the country length
   for an IBAN, the check digit of each national number, base 58 for a Bitcoin address.
 - **Context words**: a value with no shape of its own (a CVV, a birth date, a national phone
   number) counts only when a word just before it says what it is. A digit-only national number
@@ -50,6 +51,7 @@ A rule is a pattern, plus what makes a match believable:
   field about a person and not under a place or a company. `display_name` and `full_name` are read
   the same way (`SHARED_NAMES`), and also count under a holder named after a person (`user`), also in
   JSON inside other text (`objectsInText`). `mobile` needs a value that looks like a phone number.
+  `city` needs a record about a person or an address (`isPersonalCity`).
 - **Phrases that introduce a name** (`names.ts`): "my name is Ana Rios", "me llamo", "mi chiamo",
   "meu nome é", "ich heiße", "je m'appelle" and the like, followed by one to three capitalized
   words. Only phrases that introduce nothing but a name: "I am", "soy" and "je suis" are left.
@@ -59,7 +61,7 @@ A rule is a pattern, plus what makes a match believable:
 
 A value that is a number (a span attribute, or a number in JSON) is read with its field name. It
 is masked when the name says what it is (`user.phone`, `phone` in a tool result, a field the
-project named) or when a check digit does (a card under any name, except under the id of a
+project named) or when a check digit does (a card under a card's name, not under the id of a
 record). Every other number stays a number: a count, a duration, a price. When a detector fails,
 a span's own number under a name that says nothing personal stays too, so the trace keeps its
 tokens and its cost.

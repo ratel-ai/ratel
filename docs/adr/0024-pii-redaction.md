@@ -64,6 +64,12 @@ after one, as `name` does. An address is no proof on its own: an order holds the
 next to where it goes. The cost: a person's name in a record that says nothing else about a
 person stays readable, and a project that has such a field names it in a rule.
 
+**A card in a row of digits needs something that says card, and a city needs a record about a
+person or an address.** One week of real records held about 2,000 sixteen-digit ids of files and
+images that pass the card check, most of them in lists of ids, and thousands of cities of projects.
+A masked id is lost for good. The cost: a card typed as digits alone, with no word, date, code or
+field that says what it is, stays readable. A card printed in groups is masked as before.
+
 **A value that a field gives away is masked in the whole request.** An address is found by the name
 of its field only, so the same address in a sentence could be read next to its mask. The exact text
 of a full address, a full name, a phone or a postcode with letters is masked again in the same
