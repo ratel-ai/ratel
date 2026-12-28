@@ -3,16 +3,14 @@
 import { Badge, StatusDot } from "@ratel/design-system/badge";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { BellRing, Compass, LayoutDashboard, ListFilter } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { alertsCrumbs } from "@/lib/console/crumbs";
 import { formatTimestamp } from "@/lib/synthesis/traces/v2/format";
-import { conditionText, measuredText, unitOf, WINDOW_LABELS } from "@/lib/views/alerts/format";
+import { measuredText, unitOf, WINDOW_LABELS } from "@/lib/views/alerts/format";
 import type { IncidentPage } from "@/lib/views/incidents/page";
 import type { AlertIncident } from "@/lib/views/incidents/types";
 import { type IncidentMoment, incidentDurationText } from "@/lib/views/incidents/view";
@@ -38,16 +36,15 @@ const MOMENT_DOT: Record<MomentTone, string> = {
 /**
  * One incident, as Sentry shows an issue: what fired and how bad it got, the rule's measure
  * around it (`chart`), the traces that fail the rule's check (`matches`), every trace of its
- * window, its timeline and the dashboards to look at, each opened on its window.
+ * window, its timeline and the dashboards to look at, each opened on its window. The page draws
+ * the header (`IncidentRuleCrumb`, the title, the condition, `IncidentActions`) and the `PageBody`.
  */
 export function IncidentDetail({
-  projectId,
   page,
   now,
   chart,
   matches,
 }: {
-  projectId: string;
   page: IncidentPage;
   now: string;
   chart: ReactNode;
@@ -58,168 +55,175 @@ export function IncidentDetail({
   const end = incident.resolvedAt ?? new Date(now);
   const duration = incidentDurationText(end.getTime() - incident.openedAt.getTime());
   return (
-    <Page>
-      <PageHeader
-        crumbs={[
-          ...alertsCrumbs(projectId),
-          ...(links.alert ? [{ label: incident.ruleName, href: links.alert }] : []),
+    <>
+      <StatusStrip incident={incident} now={now} duration={duration} />
+      <StatRow
+        stats={[
+          {
+            label: "Fired at",
+            value: measuredText(incident.fireValue, unit),
+            hint: formatTimestamp(incident.openedAt),
+          },
+          {
+            label: incident.operator === "above" ? "Peak" : "Lowest",
+            value: measuredText(incident.peakValue, unit),
+            hint: formatTimestamp(incident.peakAt),
+          },
+          {
+            label: "Threshold",
+            value: measuredText(incident.threshold, unit),
+            hint: `${incident.operator === "above" ? "Above" : "Below"} it over ${WINDOW_LABELS[incident.windowMinutes]}`,
+          },
+          {
+            label: incident.resolvedAt ? "Lasted" : "Open for",
+            value: duration,
+            hint: incident.resolvedAt
+              ? `Resolved ${formatTimestamp(incident.resolvedAt)}`
+              : "Still open",
+          },
         ]}
-        title={`Incident: ${incident.ruleName}`}
-        description={conditionText(incident, incident)}
-        actions={
-          <>
-            {links.explore ? (
-              <Link
-                href={links.explore}
-                className={buttonVariants({ variant: "secondary", size: "sm" })}
-              >
-                <Compass className="size-3.5" aria-hidden />
-                Open in Explore
-              </Link>
-            ) : null}
-            {links.alert ? (
-              <Link href={links.alert} className={buttonVariants({ size: "sm" })}>
-                <BellRing className="size-3.5" aria-hidden />
-                Open the alert
-              </Link>
-            ) : null}
-          </>
-        }
       />
-      <PageBody wide>
-        <StatusStrip incident={incident} now={now} duration={duration} />
-        <StatRow
-          stats={[
-            {
-              label: "Fired at",
-              value: measuredText(incident.fireValue, unit),
-              hint: formatTimestamp(incident.openedAt),
-            },
-            {
-              label: incident.operator === "above" ? "Peak" : "Lowest",
-              value: measuredText(incident.peakValue, unit),
-              hint: formatTimestamp(incident.peakAt),
-            },
-            {
-              label: "Threshold",
-              value: measuredText(incident.threshold, unit),
-              hint: `${incident.operator === "above" ? "Above" : "Below"} it over ${WINDOW_LABELS[incident.windowMinutes]}`,
-            },
-            {
-              label: incident.resolvedAt ? "Lasted" : "Open for",
-              value: duration,
-              hint: incident.resolvedAt
-                ? `Resolved ${formatTimestamp(incident.resolvedAt)}`
-                : "Still open",
-            },
-          ]}
-        />
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
-          <div className="flex min-w-0 flex-col gap-8">
-            <Section
-              title="The measure around the incident"
-              description="The shaded span is the incident; the dashed line is the threshold."
-            >
-              {chart}
-            </Section>
-            <Section
-              title="Matching traces"
-              description={
-                links.check
-                  ? `${links.check} of the incident's window: they fail the rule's check.`
-                  : "The rule's stored query needs attention: no trace can be checked."
-              }
-              actions={
-                <>
-                  {links.matching ? (
-                    <Link
-                      href={links.matching}
-                      className={buttonVariants({ variant: "secondary", size: "sm" })}
-                    >
-                      <ListFilter className="size-3.5" aria-hidden />
-                      See the matching traces
-                    </Link>
-                  ) : null}
-                  {links.matchingExplore ? (
-                    <Link
-                      href={links.matchingExplore}
-                      className={buttonVariants({ variant: "secondary", size: "sm" })}
-                    >
-                      <Compass className="size-3.5" aria-hidden />
-                      Explore
-                    </Link>
-                  ) : null}
-                </>
-              }
-            >
-              {matches}
-            </Section>
-            <Section
-              title="Traces of the incident"
-              description={`Every trace of the window with the rule's filter, from ${formatTimestamp(page.window.from)} to ${formatTimestamp(page.window.to)}.`}
-              actions={
-                <>
-                  {links.traces ? (
-                    <Link
-                      href={links.traces}
-                      className={buttonVariants({ variant: "secondary", size: "sm" })}
-                    >
-                      <ListFilter className="size-3.5" aria-hidden />
-                      See the traces
-                    </Link>
-                  ) : null}
-                  {links.tracesExplore ? (
-                    <Link
-                      href={links.tracesExplore}
-                      className={buttonVariants({ variant: "secondary", size: "sm" })}
-                    >
-                      <Compass className="size-3.5" aria-hidden />
-                      Explore
-                    </Link>
-                  ) : null}
-                </>
-              }
-            >
-              {null}
-            </Section>
-          </div>
-          <aside className="flex min-w-0 flex-col gap-8">
-            <Section title="Timeline">
-              <Timeline moments={timeline} unit={unit} now={now} />
-            </Section>
-            <Section
-              title="Related dashboards"
-              description="Pinned on the rule, then those on its measure. Each opens on the incident's window."
-            >
-              {related.length === 0 ? (
-                <EmptyState
-                  icon={LayoutDashboard}
-                  title="No related dashboard"
-                  description="Pin dashboards on the alert to see them here."
-                />
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {related.map((dashboard) => (
-                    <li key={dashboard.id}>
-                      <Link
-                        href={dashboard.href}
-                        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-ui text-fg outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
-                      >
-                        <LayoutDashboard className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
-                        <span className="min-w-0 flex-1 truncate">{dashboard.name}</span>
-                        <Badge tone={dashboard.reason === "pinned" ? "accent" : "neutral"}>
-                          {dashboard.reason === "pinned" ? "Pinned" : "Same measure"}
-                        </Badge>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
-          </aside>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="flex min-w-0 flex-col gap-8">
+          <Section
+            title="The measure around the incident"
+            description="The shaded span is the incident; the dashed line is the threshold."
+          >
+            {chart}
+          </Section>
+          <Section
+            title="Matching traces"
+            description={
+              links.check
+                ? `${links.check} of the incident's window: they fail the rule's check.`
+                : "The rule's stored query needs attention: no trace can be checked."
+            }
+            actions={
+              <>
+                {links.matching ? (
+                  <Link
+                    href={links.matching}
+                    className={buttonVariants({ variant: "secondary", size: "sm" })}
+                  >
+                    <ListFilter className="size-3.5" aria-hidden />
+                    See the matching traces
+                  </Link>
+                ) : null}
+                {links.matchingExplore ? (
+                  <Link
+                    href={links.matchingExplore}
+                    className={buttonVariants({ variant: "secondary", size: "sm" })}
+                  >
+                    <Compass className="size-3.5" aria-hidden />
+                    Explore
+                  </Link>
+                ) : null}
+              </>
+            }
+          >
+            {matches}
+          </Section>
+          <Section
+            title="Traces of the incident"
+            description={`Every trace of the window with the rule's filter, from ${formatTimestamp(page.window.from)} to ${formatTimestamp(page.window.to)}.`}
+            actions={
+              <>
+                {links.traces ? (
+                  <Link
+                    href={links.traces}
+                    className={buttonVariants({ variant: "secondary", size: "sm" })}
+                  >
+                    <ListFilter className="size-3.5" aria-hidden />
+                    See the traces
+                  </Link>
+                ) : null}
+                {links.tracesExplore ? (
+                  <Link
+                    href={links.tracesExplore}
+                    className={buttonVariants({ variant: "secondary", size: "sm" })}
+                  >
+                    <Compass className="size-3.5" aria-hidden />
+                    Explore
+                  </Link>
+                ) : null}
+              </>
+            }
+          >
+            {null}
+          </Section>
         </div>
-      </PageBody>
-    </Page>
+        <aside className="flex min-w-0 flex-col gap-8">
+          <Section title="Timeline">
+            <Timeline moments={timeline} unit={unit} now={now} />
+          </Section>
+          <Section
+            title="Related dashboards"
+            description="Pinned on the rule, then those on its measure. Each opens on the incident's window."
+          >
+            {related.length === 0 ? (
+              <EmptyState
+                icon={LayoutDashboard}
+                title="No related dashboard"
+                description="Pin dashboards on the alert to see them here."
+              />
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {related.map((dashboard) => (
+                  <li key={dashboard.id}>
+                    <Link
+                      href={dashboard.href}
+                      className="flex items-center gap-2 rounded-md px-2 py-1.5 text-ui text-fg outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
+                    >
+                      <LayoutDashboard className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
+                      <span className="min-w-0 flex-1 truncate">{dashboard.name}</span>
+                      <Badge tone={dashboard.reason === "pinned" ? "accent" : "neutral"}>
+                        {dashboard.reason === "pinned" ? "Pinned" : "Same measure"}
+                      </Badge>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The incident's crumb to its alert, in the page's header after Alerts: a link while the rule is
+ * there, its name otherwise. Inside the header's plain crumb text, it keeps a crumb link's look.
+ */
+export function IncidentRuleCrumb({ name, href }: { name: string; href: string | null }) {
+  if (!href) return name;
+  return (
+    <Link
+      href={href}
+      className="rounded-md outline-none hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      {name}
+    </Link>
+  );
+}
+
+/** The incident's header actions: Open in Explore and Open the alert, where each is there. */
+export function IncidentActions({ links }: { links: IncidentPage["links"] }) {
+  return (
+    <>
+      {links.explore ? (
+        <Link href={links.explore} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+          <Compass className="size-3.5" aria-hidden />
+          Open in Explore
+        </Link>
+      ) : null}
+      {links.alert ? (
+        <Link href={links.alert} className={buttonVariants({ size: "sm" })}>
+          <BellRing className="size-3.5" aria-hidden />
+          Open the alert
+        </Link>
+      ) : null}
+    </>
   );
 }
 
