@@ -119,17 +119,24 @@ compare, for example `{ "model": ["claude-sonnet-5-5", "claude-sonnet-5-6"] }`:
 | No other writes | check | `output.checks.noOtherWrites` | `eq` | `true` | yes |
 | Agrees with the data | judge | | | | yes |
 | Replies to the message | judge | | | | no |
-| Short | judge | | | | no |
+| Result first | judge | | | | no |
+| 150 words or fewer | check | `output.words` | `lte` | `150` | no |
 
 A judge asks one thing, and only what it can see. Ratel gives it the input, the output and the first
 8,000 characters of the tool calls, so do not ask it to compare the text with the tool results.
 
 - Agrees with the data: "`referenceFacts` in the output is correct. Is `answer` free of a figure or a
   fact that contradicts a line of `referenceFacts`? A figure or a fact that `referenceFacts` does not
-  have is not a contradiction. A value inside a range is correct."
-- Replies to the message: "Does `answer` give what `message` of the input asks for? For a routine that
-  finds nothing to report, saying so is a reply."
-- Short: "Is `answer` short, with no text that the reader does not need?"
+  have is not a contradiction."
+- Replies to the message: "Is `answer` about the thing that `message` of the input asks for, and does
+  it give a result? Do not judge if the result is correct. For a routine that finds nothing to report,
+  saying so is a result."
+- Result first: "Do the first two sentences of `answer` already give the result that `message` of the
+  input asks for? Do not judge if the result is correct."
+
+A person read 24 texts (18 correct, 6 with a wrong figure) and compared: `checks.facts` agreed on 24,
+"Agrees with the data" on 22, the other two judges on 24. So read each trial that only a judge fails.
+Test a new question in the same way, with replays, before you use it.
 
 Run the baseline (`claude-sonnet-5-5`, `default`) two
 times first, to know the noise, and pin it.
