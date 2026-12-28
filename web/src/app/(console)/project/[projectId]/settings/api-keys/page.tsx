@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { ApiKeysSettings } from "@/components/console/settings/ApiKeysSettings";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 
 export const metadata = { title: "API keys" };
@@ -22,9 +22,9 @@ export default function ScopedApiKeysPage(props: ScopedApiKeysPageProps) {
 async function ScopedApiKeysPageContent({ params }: ScopedApiKeysPageProps) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         API keys become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
   const { projectId } = await params;

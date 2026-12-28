@@ -47,7 +47,8 @@ export type Candidate = {
 /** What the static rules read at most: the files, and the size of one file. */
 export const SCAN_LIMITS = { files: 400, fileBytes: 256 * 1024 } as const;
 
-type Project = { folder: string; language: Language; manifestPath: string };
+/** A folder with a manifest: one project of the tree. */
+export type Project = { folder: string; language: Language; manifestPath: string };
 
 /** Names that usually hold an agent's definition: they win a tie for the entry point. */
 const ENTRY_NAMES = new Set([
@@ -203,7 +204,7 @@ export function projectSources(files: readonly TreeFile[]): (path: string) => bo
 }
 
 /** The projects of the tree: one per folder and language, with its manifest. */
-function projectsOf(files: readonly TreeFile[]): Project[] {
+export function projectsOf(files: readonly TreeFile[]): Project[] {
   const byKey = new Map<string, Project>();
   for (const { path } of files) {
     const language = MANIFESTS[basename(path)];
@@ -220,7 +221,11 @@ function projectsOf(files: readonly TreeFile[]): Project[] {
 }
 
 /** The deepest project of the language that holds a source file, or null. */
-function ownerOf(path: string, language: Language, projects: readonly Project[]): Project | null {
+export function ownerOf(
+  path: string,
+  language: Language,
+  projects: readonly Project[],
+): Project | null {
   if (isIgnored(path) || isSecretPath(path) || !isSource(path, language)) return null;
   let owner: Project | null = null;
   for (const project of projects) {
@@ -231,7 +236,7 @@ function ownerOf(path: string, language: Language, projects: readonly Project[])
 }
 
 /** The file in `folder` or the nearest folder above it that matches, preferring the plain name. */
-function nearest(
+export function nearest(
   files: readonly TreeFile[],
   folder: string,
   matches: (path: string) => boolean,
@@ -250,7 +255,7 @@ function parentOf(folder: string): string | null {
   return folder === "" ? null : dirname(folder);
 }
 
-function byEntryPreference(a: string, b: string): number {
+export function byEntryPreference(a: string, b: string): number {
   return entryRank(a) - entryRank(b) || depth(a) - depth(b) || a.localeCompare(b);
 }
 

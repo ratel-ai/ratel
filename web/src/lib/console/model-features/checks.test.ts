@@ -44,6 +44,8 @@ const GOOD: Record<string, string> = {
     '{"topics":[{"name":"Invoice payments","description":"Whether an invoice is paid.","groups":[1]},{"name":"Equipment rental","description":"Renting machines.","groups":[2]}]}',
   match_quality_analyst: ANALYST,
   eval_gate_fix_draft: ANALYST,
+  prompt_edit_draft:
+    '{"rationale":"It refunds twice.","edits":[{"find":"Be brief.","replace":"Be brief. Never refund twice."}]}',
   eval_gate_stand_in: '{"booking":"ABC123","seat":"14C"}',
   eval_gate_judge: '{"pass":true}',
   eval_gate_task_judge: '{"pass":true}',
@@ -64,6 +66,7 @@ const BAD: Record<string, string> = {
   topics_names: '{"topics":[]}',
   match_quality_analyst: '{"diagnosis":{"headline":"","points":[]},"proposals":[]}',
   eval_gate_fix_draft: '{"diagnosis":{"headline":"x","points":[]},"proposals":[]}',
+  prompt_edit_draft: '{"rationale":"x","edits":[{"find":"absent","replace":"y"}]}',
   eval_gate_stand_in: " ",
   eval_gate_judge: '{"pass":false}',
   eval_gate_task_judge: '{"pass":false}',
@@ -212,6 +215,9 @@ test("a key the vendor refuses marks the vendor down; a bad answer does not", as
 
 test("a model that serves every feature passes every check, and each says what it read", async () => {
   const results = await runAll(GOOD, "find_booking", "right");
+  // The one feature that runs on Claude only: another vendor is told so.
+  assert.equal(results.get("mcp_eval_agent")?.refused, true);
+  results.delete("mcp_eval_agent");
   for (const [id, result] of results) assert.equal(result.ok, true, `${id}: ${result.answer}`);
   assert.equal(results.get("workflow_label")?.answer, "Close out a release");
   assert.equal(results.get("intent_names")?.answer, "Create a task · Refund an order");

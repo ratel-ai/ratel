@@ -78,6 +78,13 @@ there (above).
    and (with the agents on) the signing secret. Paste them in Ratel and save. Ratel seals them.
 5. Click **Add to Slack** and allow the app in your workspace.
 
+A fired alert of the metric form also posts a chart of its metric under its text, in a channel of
+the app (a webhook gets the text only). The chart needs the scopes `files:write` (the upload) and
+`channels:join` (the app joins a public channel to share a file there; invite it to a private
+one). For an app made before Ratel asked for them: add both scopes under **OAuth & Permissions** in
+Slack, then in Ratel **Disconnect** Slack and click **Add to Slack** again. The alert channels stay.
+Until then, the alerts arrive as text only.
+
 For an app that exists already, **Organization settings › Slack** lists each setting and the URLs to
 copy into it. Keep Socket Mode off: Ratel receives Slack's requests over https only.
 

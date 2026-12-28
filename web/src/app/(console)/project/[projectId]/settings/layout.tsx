@@ -1,50 +1,68 @@
+import { Page } from "@ratel/design-system/page-header";
 import { type ReactNode, Suspense } from "react";
-import { SettingsFrameSkeleton } from "@/components/console/settings/SettingsFrame";
-import { SettingsShell } from "@/components/console/settings/SettingsShell";
+import {
+  SETTINGS_TITLE,
+  SettingsFrame,
+  SettingsNavSkeleton,
+} from "@/components/console/settings/SettingsFrame";
+import { SettingsNav, SettingsPanelHeading } from "@/components/console/settings/SettingsShell";
 import { PROJECT_SETTINGS_TAB_LABELS } from "@/components/console/settings/SettingsSkeleton";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { piiRedactionOffForAll, piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
 
-/**
- * Project settings share one frame, so a section switch keeps it and loads only the section: the
- * shell (a section list and a panel). Without a database each tab says so on its own page. The Privacy section is there only where PII Redaction is available.
- *
- * Synchronous, so a click into Settings draws the real header at once (the tabs every project has,
- * not yet links) while the frame checks the database at request time.
- */
-export default function ProjectSettingsLayout(props: Parameters<typeof ProjectSettingsFrame>[0]) {
-  return (
-    <Suspense
-      fallback={
-        <SettingsFrameSkeleton labels={PROJECT_SETTINGS_TAB_LABELS} label="Project settings" />
-      }
-    >
-      <ProjectSettingsFrame {...props} />
-    </Suspense>
-  );
-}
+/** Every section a project's settings can have: the panel names the current one from the address. */
+const ALL_SECTIONS = projectSettingsTabs("", { privacy: true });
 
-async function ProjectSettingsFrame({
+/**
+ * Project settings share one frame, so a section switch keeps it and loads only the section. The
+ * layout draws the header and the frame at once; only the section list waits, in its own
+ * Suspense, on the project's flags (Privacy is there only where PII Redaction is available). The
+ * page renders in the panel without waiting on the list. Without a database each page says so in
+ * the panel.
+ */
+export default function ProjectSettingsLayout({
   children,
   params,
 }: {
   children: ReactNode;
   params: Promise<{ projectId: string }>;
 }) {
-  if (!(await dbConfigured())) return children;
-  const { projectId } = await params;
-  // Off for every project: no project is read for the tab.
-  const scope = piiRedactionOffForAll()
-    ? null
-    : await findProjectScope(projectId).catch(() => null);
+  return (
+    <Page>
+      <ConsoleHeader title={SETTINGS_TITLE} />
+      <SettingsFrame
+        nav={
+          <Suspense
+            fallback={
+              <SettingsNavSkeleton labels={PROJECT_SETTINGS_TAB_LABELS} label="Project settings" />
+            }
+          >
+            {params.then(({ projectId }) => (
+              <ProjectSettingsNav projectId={projectId} />
+            ))}
+          </Suspense>
+        }
+        heading={<SettingsPanelHeading sections={ALL_SECTIONS} />}
+      >
+        {children}
+      </SettingsFrame>
+    </Page>
+  );
+}
+
+async function ProjectSettingsNav({ projectId }: { projectId: string }) {
+  // Off for every project, or no database: no project is read for the tab.
+  const scope =
+    piiRedactionOffForAll() || !(await dbConfigured())
+      ? null
+      : await findProjectScope(projectId).catch(() => null);
   const privacy = scope
     ? await piiRedactionOn({ projectId: scope.project.id, organizationId: scope.organization.id })
     : false;
   return (
-    <SettingsShell label="Project settings" sections={projectSettingsTabs(projectId, { privacy })}>
-      {children}
-    </SettingsShell>
+    <SettingsNav label="Project settings" sections={projectSettingsTabs(projectId, { privacy })} />
   );
 }

@@ -11,6 +11,7 @@ import * as tables from "@/lib/platform/db/tables";
 import { MIGRATIONS_DIR, USAGE_FIXTURE_SQL } from "@/lib/platform/db/test-migrations";
 import { reapStaleIngestBatches } from "../queries";
 import {
+  committedOffsets,
   type Deployment,
   drainLane,
   dumpTables,
@@ -27,8 +28,8 @@ import {
   modelCallBody,
   SEED_SQL,
   type Sent,
+  testKafkaClients,
 } from "../test-support";
-import { createKafkaClient } from "./client";
 import { createKafkaQueue } from "./kafka-queue";
 
 /**
@@ -135,7 +136,7 @@ async function rowsOf(deployment: Deployment) {
 }
 
 async function broker(servers: string[]) {
-  const kafka = await createKafkaClient({ brokers: servers, security: "plaintext" });
+  const { client, kafka } = await testKafkaClients(servers);
   const admin = kafka.admin();
   await admin.connect();
   const topic = `both-${randomUUID()}`;
@@ -148,24 +149,11 @@ async function broker(servers: string[]) {
     ],
   });
   const high = async (name: string) => Number((await admin.fetchTopicOffsets(name))[0]?.high ?? 0);
-  // On a broker that just started, the group's coordinator is still being placed: the first fetch can
-  // be answered NOT_COORDINATOR or COORDINATOR_NOT_AVAILABLE, which kafkajs marks retriable.
-  const committed = async () => {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return Number(
-          (await admin.fetchOffsets({ groupId, topics: [topic] }))[0].partitions[0].offset,
-        );
-      } catch (error) {
-        if (attempt >= 40 || !(error as { retriable?: boolean }).retriable) throw error;
-        await wait(250);
-      }
-    }
-  };
+  const committed = () => committedOffsets(admin, groupId, topic);
   return {
     admin,
     open: () =>
-      createKafkaQueue(kafka, {
+      createKafkaQueue(client, {
         topic,
         topics: async () => [topic],
         groupId,

@@ -18,7 +18,7 @@ import type {
 import { projectSecretsHref, sandboxHref } from "@/lib/views/sandboxes/paths";
 
 /** A row of a secrets list: a name, what gives its value, and whether this level has a value. */
-type Row = { name: string; badge: ReactNode; detail: ReactNode; hasValue: boolean };
+export type Row = { name: string; badge: ReactNode; detail: ReactNode; hasValue: boolean };
 
 const SOURCE: Record<SandboxSecretRow["source"], { label: string; tone: Tone }> = {
   sandbox: { label: "Sandbox value", tone: "accent" },
@@ -128,7 +128,7 @@ export function SandboxSecrets({
 }
 
 /** A list of names with set, replace and delete for one level. */
-function SecretsEditor({
+export function SecretsEditor({
   title,
   description,
   endpoint,

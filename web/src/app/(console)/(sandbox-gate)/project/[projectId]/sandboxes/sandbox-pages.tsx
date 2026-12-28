@@ -1,13 +1,14 @@
 import { notFound, redirect } from "next/navigation";
-import type { ReactNode } from "react";
+import { cache, type ReactNode } from "react";
+import { NewSandboxDialog } from "@/components/console/sandboxes/NewSandboxDialog";
 import {
   type PendingRow,
   type SandboxCreateEntry,
   SandboxesList,
 } from "@/components/console/sandboxes/SandboxesList";
 import { type SandboxGitHub, SandboxView } from "@/components/console/sandboxes/SandboxView";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { FeatureOff } from "@/components/console/shell/FeatureOff";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOffNotice } from "@/components/console/shell/FeatureOff";
 import { getConfig } from "@/config";
 import { buildPageHref, wizardHref } from "@/lib/console/sandboxes/create-wizard";
 import { sandboxCreateEntry, sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
@@ -52,14 +53,16 @@ import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
 /**
  * The server side of the Sandboxes pages (the `evals` flag). Next renders a page next to its
  * layout, so each page reads the flag again before it loads data: with the flag off it answers 404
- * and loads nothing (decision `flag-off-page-status`).
+ * and loads nothing (decision `flag-off-page-status`). The pages draw their header themselves (a
+ * sandbox's layout for its sections); without the flag or a database the body says so.
  */
-export async function sandboxListPage(projectId: string): Promise<ReactNode> {
+
+/** The Sandboxes list, once per request: its header's "New sandbox" and its body both read it. */
+const readSandboxList = cache(async (projectId: string) => {
   const context = await pageContext(projectId);
-  if ("unavailable" in context) return context.unavailable;
+  if ("unavailable" in context) return context;
   const { project, canEdit, db, server } = context;
   const offer = await simulatedOffer(project.id);
-  const builderAvailable = offer === "builder";
   const [create, pending] = await Promise.all([
     createEntry(project.id, context.userId),
     pendingRows(project.id),
@@ -75,30 +78,58 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
       }),
     { attributes: { "project.id": project.id } },
   );
+  return { project, model, create, pending, words: sandboxEntryWords(offer !== "none") };
+});
+
+/** "New sandbox", in the list's header. */
+export async function SandboxesActions({ projectId }: { projectId: string }) {
+  const read = await readSandboxList(projectId);
+  if ("unavailable" in read) return null;
+  return (
+    <NewSandboxDialog
+      projectId={read.model.projectId}
+      projectName={read.project.name}
+      ratelUrl={publicBaseUrl()}
+      create={read.create}
+      words={read.words}
+    />
+  );
+}
+
+export async function SandboxesBody({ projectId }: { projectId: string }) {
+  const read = await readSandboxList(projectId);
+  if ("unavailable" in read) return read.unavailable;
   return (
     <SandboxesList
-      model={model}
-      projectName={project.name}
+      model={read.model}
+      projectName={read.project.name}
       ratelUrl={publicBaseUrl()}
       now={new Date().toISOString()}
-      create={create}
-      pending={pending}
-      words={sandboxEntryWords(offer !== "none")}
+      create={read.create}
+      pending={read.pending}
+      words={read.words}
     />
   );
 }
 
 /**
- * One section of one sandbox. A name with no version answers 404. `versionId`: the version that
- * Configuration shows. `preset`: the version and the params that the Playground starts with.
+ * One section of one sandbox, the body under the header its layout draws. A name with no version
+ * answers 404. `versionId`: the version that Configuration shows. `preset`: the version and the
+ * params that the Playground starts with.
  */
-export async function sandboxSectionPage(
-  projectId: string,
-  name: string,
-  section: SandboxSection,
-  versionId: string | null = null,
-  preset: PlaygroundPreset | null = null,
-): Promise<ReactNode> {
+export async function SandboxSectionBody({
+  projectId,
+  name,
+  section,
+  versionId = null,
+  preset = null,
+}: {
+  projectId: string;
+  name: string;
+  section: SandboxSection;
+  versionId?: string | null;
+  preset?: PlaygroundPreset | null;
+}) {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project, canEdit, canSaveCases, db, server } = context;
@@ -207,20 +238,34 @@ async function createEntry(projectId: string, userId: string): Promise<SandboxCr
   });
 }
 
-async function pageContext(projectId: string) {
-  if (!(await sandboxesEnabledForProject(projectId))) {
-    if (!showsTurnOnState("evals")) notFound();
-    return { unavailable: <FeatureOff flag="evals" /> };
-  }
-  if (!(await dbConfigured())) {
-    return {
-      unavailable: (
-        <DatabaseUnavailable title="Sandboxes">
-          Sandboxes become available once setup finishes.
-        </DatabaseUnavailable>
-      ),
-    };
-  }
+/** Without the flag or a database: the notice the body shows in place of the page. */
+type Unavailable = { unavailable: ReactNode };
+
+/**
+ * The flag, the database, the session and the project, once per request. Without the flag or a
+ * database, the notice the body shows in their place.
+ */
+const pageContext = cache(
+  async (projectId: string): Promise<Unavailable | Awaited<ReturnType<typeof projectContext>>> => {
+    if (!(await sandboxesEnabledForProject(projectId))) {
+      if (!showsTurnOnState("evals")) notFound();
+      return { unavailable: <FeatureOffNotice flag="evals" /> };
+    }
+    if (!(await dbConfigured())) {
+      return {
+        unavailable: (
+          <DatabaseUnavailableNotice>
+            Sandboxes become available once setup finishes.
+          </DatabaseUnavailableNotice>
+        ),
+      };
+    }
+    return projectContext(projectId);
+  },
+);
+
+/** The session, the project and what the reader may do there. */
+async function projectContext(projectId: string) {
   const session = await getSessionContext();
   if (!session) redirect("/");
   const { project, role } = await getProjectScope(projectId);

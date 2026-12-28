@@ -64,7 +64,10 @@ const nextConfig: NextConfig = {
   // Next holds that much of each request body in memory before any route checks a key. A bundle
   // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
   // BUILD_CACHE=0 (web/Dockerfile) writes no Turbopack cache: a layer never gives it to a later build.
+  // `agentUpgrade: false`: from 16.5 `next dev` would write an upgrade block to web/AGENTS.md, and
+  // `next dev` and `next build` could stop on an upgrade reminder when an agent runs them.
   experimental: {
+    agentUpgrade: false,
     useTypeScriptCli: false,
     turbopackFileSystemCacheForBuild: process.env.BUILD_CACHE !== "0",
   },
@@ -85,8 +88,23 @@ const nextConfig: NextConfig = {
   // lib/mcp/apps/load.ts through the package's VIEWS_PATH. Turbopack copies that file into
   // .next/server/assets (it is a `new URL(..., import.meta.url)`); the include keeps it in the
   // standalone output for a build that does not bundle the package.
+  // `@confluentinc/kafka-javascript` (the Kafka client, ADR-0031) loads its librdkafka
+  // addon through `bindings`, which the trace does not follow. On Linux the addon is one file with
+  // librdkafka linked in (it needs only glibc and libstdc++). The package sits at the root with the
+  // image's hoisted install, and under .pnpm with the workspace's own; scripts/check-kafka-client.mjs
+  // proves the standalone output loads it.
+  // The Slack chart of an alert (lib/views/alerts/chart.ts) draws its text with the Geist files of
+  // @ratel/brand, read from disk by path: a server image has no system fonts.
   outputFileTracingIncludes: {
     "/api/mcp": ["../mcp-apps/dist/views.json"],
+    "/api/**": [
+      "../packages/brand/assets/fonts/Geist-Regular.ttf",
+      "../packages/brand/assets/fonts/Geist-SemiBold.ttf",
+      // SIL OFL 1.1: each copy of the fonts carries their licence.
+      "../packages/brand/assets/fonts/OFL.txt",
+      "../node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
+      "../node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
+    ],
   },
   turbopack: {
     root: buildRoot,
@@ -137,9 +155,11 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // `@ratel-ai/sdk` loads a native addon through a platform-specific optional dependency, and the
+  // `@ratel-ai/sdk` and `@resvg/resvg-js` (the Slack chart of an alert) load a native addon through
+  // a platform-specific optional dependency, and the
   // OpenTelemetry instrumentations patch pg and pino through Node's module loader: neither can be
-  // bundled into the server chunks. The RQL compiler loads `pgsql-ast-parser` in a worker thread
+  // bundled into the server chunks. `@confluentinc/kafka-javascript` loads its librdkafka addon through
+  // `bindings` (ADR-0031). The RQL compiler loads `pgsql-ast-parser` in a worker thread
   // (synthesis/rql/adapters/parse-worker.ts), so the package stays a file of node_modules. The OTel API packages stay bundleable so their globals are
   // shared with Next's own spans.
   serverExternalPackages: [
@@ -149,9 +169,14 @@ const nextConfig: NextConfig = {
     "@ratel-ai/sdk-linux-arm64-gnu",
     "@ratel-ai/sdk-linux-x64-gnu",
     "@ratel-ai/sdk-win32-x64-msvc",
+    "@resvg/resvg-js",
+    "@resvg/resvg-js-darwin-arm64",
+    "@resvg/resvg-js-darwin-x64",
+    "@resvg/resvg-js-linux-arm64-gnu",
+    "@resvg/resvg-js-linux-x64-gnu",
     "aws-msk-iam-sasl-signer-js",
     "pgsql-ast-parser",
-    "kafkajs",
+    "@confluentinc/kafka-javascript",
     "@clickhouse/client",
     "@opentelemetry/context-async-hooks",
     "@opentelemetry/core",

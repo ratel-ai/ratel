@@ -1,6 +1,7 @@
 import type { Logger } from "pino";
 import type { z } from "zod";
 import type { McpAuthContext } from "@/lib/mcp/auth";
+import type { DispatchResult } from "@/lib/mcp/dispatch";
 import type { ApiKeyScope } from "@/lib/platform/api-keys/scopes";
 
 /**
@@ -67,7 +68,22 @@ export interface OperationContext {
    * read on `OperationResult.view`.
    */
   forView?: boolean;
+  /**
+   * Another operation, called through dispatch as the same caller on the same project, with its own
+   * scope, flag and access checks. For an operation that draws what others read (`show`).
+   */
+  call?: OperationCall;
 }
+
+/**
+ * One operation called from another (OperationContext.call). With `forView`, the other also reads
+ * its view model (OperationResult.view), when the caller draws from it.
+ */
+export type OperationCall = (
+  operationId: string,
+  params: Record<string, unknown>,
+  options?: { forView?: boolean },
+) => Promise<DispatchResult>;
 
 export interface OperationResult {
   /** JSON-serializable payload, already summarized and capped. */
@@ -122,6 +138,12 @@ export interface McpOperation<Schema extends AnyParamsSchema = AnyParamsSchema> 
    */
   appOnly?: boolean;
   /**
+   * Exists to draw its view (`show`): listed only to a client that shows views, with
+   * `mcpApps` on and the tool bound to a view. A client without views, and the project's agent,
+   * never get it.
+   */
+  viewsOnly?: boolean;
+  /**
    * Only a signed-in person can use it, on their own things (their Overview layout): an API key
    * and the project's agent are refused, so the agent's toolset leaves it out.
    */
@@ -174,6 +196,11 @@ export function buildRegistry(operations: readonly McpOperation[]): Registry {
     map.set(operation.id, operation);
   }
   return map;
+}
+
+/** Listed to every client: neither a view's own read (appOnly) nor a tool for views only. */
+export function listedWithoutViews(operation: McpOperation): boolean {
+  return !operation.appOnly && !operation.viewsOnly;
 }
 
 export function listOperations(registry: Registry): readonly McpOperation[] {

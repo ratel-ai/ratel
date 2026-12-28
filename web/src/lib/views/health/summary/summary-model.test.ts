@@ -7,11 +7,11 @@ import {
   fixLookups,
   sourceWords,
   summaryDescription,
-  summaryState,
   taskLookups,
 } from "@/components/console/health/v2/summary-model";
 import type { WorkflowRowView } from "@/lib/readings/trace-signals/view";
 import type { Fix } from "@/lib/views/fixes/types";
+import { summaryState } from "@/lib/views/health/page-state";
 import type { TaskListModel, TaskRow } from "@/lib/views/tasks/model";
 
 test("the line under the title: the project, the window, and the lane the reading came from", () => {

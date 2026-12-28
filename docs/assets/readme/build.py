@@ -19,7 +19,7 @@ from brand import shaped
 from concept_fixes import fixes
 from concepts import health, intents
 from hero import hero
-from kit import BADGER, BRANDS, DARK, ICONS, LIGHT, OUT, Svg, Theme, icon, measure
+from kit import BADGER, BRANDS, DARK, ICONS, LIGHT, OUT, SLACK, Svg, Theme, icon, measure
 
 # ---------------------------------------------------------------------------------------------
 # The loop: traces in, find, fix, test, ship, and back to production.
@@ -231,16 +231,18 @@ LOGOS = {
     "aws": ("brand", "aws", "#ff9900"),
     "azure": ("brand", "azure", "#0078d4"),
     "gcp": ("brand", "gcp", "#4285f4"),
-    "discord": ("brand", "discord", "#5865f2"),
+    "slack": ("slack", "slack", ""),
     "linkedin": ("brand", "linkedin", "#0a66c2"),
     "docs": ("icon", "book", "#ed5126"),
 }
 
 
 def logo(kind: str, name: str, color: str) -> str:
-    """A 24 x 24 logo; a filled brand mark, or one of the line icons."""
+    """A 24 x 24 logo; a filled brand mark, Slack's four-color mark, or one of the line icons."""
     if kind == "brand":
         art = f'<path d="{BRANDS[name]}" fill="{color}"/>'
+    elif kind == "slack":
+        art = "".join(f'<path d="{d}" fill="{fill}"/>' for fill, d in SLACK)
     else:
         art = (
             f'<g stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">'

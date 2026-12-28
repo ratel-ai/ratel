@@ -10,10 +10,14 @@ import { useState } from "react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { sandboxHref } from "@/lib/views/sandboxes/paths";
+import { olderOfOriginIds } from "@/lib/views/sandboxes/version-label";
 import { VERSION_STATUS } from "./sandbox-status";
 import { VersionName } from "./VersionName";
 
-/** Each pushed version with its commit and its build state, the newest first. */
+/**
+ * Each pushed version with its commit and its build state, the newest first. Only the newest push
+ * of a branch or pull request names it; an older one is named by its commit.
+ */
 export function SandboxVersions({
   projectId,
   versions,
@@ -23,6 +27,7 @@ export function SandboxVersions({
   versions: VersionRow[];
   now: string;
 }) {
+  const older = olderOfOriginIds(versions);
   return (
     <Section title="Versions" description="A version never changes. A push makes a new one.">
       {versions.length === 0 ? (
@@ -44,12 +49,12 @@ export function SandboxVersions({
             <span />
           </div>
           <ul className="divide-y divide-line">
-            {versions.map((version, index) => (
+            {versions.map((version) => (
               <VersionItem
                 key={version.id}
                 projectId={projectId}
                 version={version}
-                newest={index === 0}
+                byCommit={older.has(version.id)}
                 now={now}
               />
             ))}
@@ -71,12 +76,12 @@ function count(n: number, noun: string): string {
 function VersionItem({
   projectId,
   version,
-  newest,
+  byCommit,
   now,
 }: {
   projectId: string;
   version: VersionRow;
-  newest: boolean;
+  byCommit: boolean;
   now: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -95,11 +100,10 @@ function VersionItem({
         <div className="col-span-2 flex min-w-0 flex-col gap-0.5 @3xl:col-span-1">
           <span className="flex min-w-0 items-baseline gap-2">
             {version.commit || version.origin ? (
-              <VersionName version={version} className="text-ui" />
+              <VersionName version={version} byCommit={byCommit} className="text-ui" />
             ) : (
               <span className="font-mono text-ui text-fg">No commit</span>
             )}
-            {newest ? <span className="shrink-0 text-xs text-fg-subtle">newest</span> : null}
             {version.dirty ? (
               <span className="shrink-0 text-xs text-warning">uncommitted changes</span>
             ) : null}

@@ -50,5 +50,6 @@ agent fetches the published ones through the SDK and reads them locally on each 
   read them through the SDK. Agents that do not are unchanged.
 - An improvement step (Ratel proposing a prompt or a model change and proving it in the eval
   gate) can target these items later, because each has a name, a version and a lifecycle.
-- Every published change reaches every agent that reads it within one timed check. There is one
-  version per item and no history; a history and a gradual rollout are later steps.
+- Every published change reaches every agent that reads it within one timed check. A gradual
+  rollout is a later step. Prompts keep a history of their versions since
+  [ADR-0030](0030-prompt-versions-and-proposed-edits.md); models keep one version.

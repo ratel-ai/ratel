@@ -59,6 +59,10 @@
     "since": "2026-12-11",
     "why": "fake store; before-after.integration.test.ts covers the cases"
   },
+  "src/lib/views/repositories/builder/build.integration.test.ts": {
+    "since": "2026-12-17",
+    "why": "over the 45 s file limit in CI (44.6 s on main, 46-48 s on #846); builds real repositories"
+  },
   "src/lib/views/repositories/links.test.ts": {
     "since": "2026-12-11",
     "why": "fake store; links.integration.test.ts covers the case"

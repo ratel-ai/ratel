@@ -25,7 +25,14 @@ import type { SuggestionRow } from "@/lib/views/quality/suggestions";
  * the traces prove behind hallucinations (`hallucination-fixes.ts`, behind
  * `hallucinationDetection`).
  */
-export type FixSource = "rewrite" | "craft" | "issue" | "intent" | "session" | "hallucination";
+export type FixSource =
+  | "rewrite"
+  | "craft"
+  | "issue"
+  | "intent"
+  | "session"
+  | "prompt"
+  | "hallucination";
 
 /** `applied` exists only for rewrites, the one change Cloud makes itself. */
 export type FixStatus = "open" | "applied";
@@ -295,13 +302,66 @@ export interface HallucinationDetail {
   }[];
 }
 
+/**
+ * A proposed prompt edit (`prompt-edits`, RTL-2303): the exact version the failed runs used, the
+ * candidate, the runs it stands on, and what a person can do with it now.
+ */
+export interface PromptEditDetail {
+  source: "prompt";
+  proposalId: string;
+  /** `catalog`: a Catalog prompt, published by an explicit act. `code`: a prompt in the code, by a pull request. */
+  target: "catalog" | "code";
+  promptId: string | null;
+  codeAgentId: string | null;
+  promptName: string;
+  /** The page of the prompt in the Catalog; null for a code prompt. */
+  promptHref: string | null;
+  /** `drafting`, `ready`, `failed`, `budget_refused`, `published`, `pr_open` or `blocked`. */
+  status: string;
+  /** "v3" for a Catalog prompt, the commit for a code prompt. */
+  baseLabel: string;
+  baseVersion: string;
+  baseText: string;
+  /** The live Catalog version now; null for a code prompt. */
+  liveVersion: number | null;
+  candidateId: string | null;
+  candidateText: string | null;
+  /** "v4" when published now, "candidate" before. */
+  candidateLabel: string;
+  /** Why the change, from the draft; why it failed, when it did. */
+  summary: string;
+  pattern: string;
+  evidence: {
+    failedRuns: number;
+    windowDays: number;
+    traces: { id: string; href: string }[];
+    errors: string[];
+    /**
+     * Where the runs' prompt version comes from (ADR-0030): `sdk` (each run named it), `text_match`
+     * (ingest found its text in the runs' system text) or `live_at_time` (the version live then).
+     */
+    versionSource: "sdk" | "text_match" | "live_at_time";
+  };
+  /** The live Catalog prompt moved past the base: the draft must be made again. */
+  baseMoved: boolean;
+  blockedReason: string | null;
+  prUrl: string | null;
+  /** The version the candidate became when it was published. */
+  publishedVersion: string | null;
+  /** After a publish: the version that Restore publishes again. */
+  restoreVersion: number | null;
+  /** The content key of the change: base, candidate and live version. */
+  versionKey: string;
+}
+
 export type FixDetail =
   | RewriteDetail
   | CraftDetail
   | IssueDetail
   | IntentDetail
   | SessionIssueDetail
-  | HallucinationDetail;
+  | HallucinationDetail
+  | PromptEditDetail;
 
 export interface Fix {
   /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>`, `session:<stored session issue id>` or `hallucination:<its cause>`. */

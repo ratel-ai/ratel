@@ -175,7 +175,12 @@ export function loadModel(db: Db, over: Partial<PageModelDeps> = {}) {
       agentHealthWindowDays: 30,
     }),
     now: () => READ_AT,
-    fixedWindowOn: async () => false,
+    // The shown window's reading, on the test database.
+    computeWindow: (id, window, options) => {
+      const compute = jobDeps(db, READ_AT).compute;
+      if (!compute) throw new Error("the job deps have no compute");
+      return compute(id, window, options);
+    },
     ...over,
   });
 }

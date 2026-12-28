@@ -46,35 +46,17 @@ test("every view is built", () => {
 });
 
 /**
- * Owned (ADR-0004): what a view may weigh here beyond its upstream budget. This workspace
- * resolves @base-ui/react 1.9 where upstream resolves 1.6, and the newer menu and dialog pull
- * its floating-ui hooks: about 25 KB more in the one view that renders both (list). Every view
- * also carries the settings' defaults (web/src/config-defaults.ts, the browser's config: about
- * 3 KB), which the list view, already at its limit, needs room for. The views' own bindings.ts
- * are copied, so the allowance lives here. The design system's `scroll-fade-x` (shadcn's scroll
- * fade on the code block's sample switch) adds about 2.5 KB of CSS to every view: dashboard and
- * replay were within 2 KB of their limits. With the eval views' shell config and formats
- * next to main's later pages, both went about 0.6 KB over: 4 KB leaves room. The replay's
- * Decision step (its inspector and its words) is about 5 KB more.
- */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 4, replay: 9 };
-
-/**
  * globals.css carries the Overview agent's conversation.css (about 18 KB of plain CSS, with the
- * floating agent's card pile), which every view inherits though none renders it. The MCP App
- * views are being retired, so every view gets the room instead of splitting the console's
- * stylesheet.
+ * floating agent's card pile), which every view inherits though none renders it: every view gets
+ * the room instead of splitting the console's stylesheet.
  */
 const SHARED_EXTRA_KB = 24;
 
-/** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
+/** A view's own budget from its bindings.ts, or the default, plus the shared allowance. */
 function budgetOf(view: string): number {
   const source = readFileSync(path.join(VIEWS, view, "bindings.ts"), "utf8");
   const declared = source.match(/budgetKb:\s*(\d+)/);
-  return (
-    (declared ? Number(declared[1]) * 1024 : BUDGET_BYTES) +
-    ((EDITION_EXTRA_KB[view] ?? 0) + SHARED_EXTRA_KB) * 1024
-  );
+  return (declared ? Number(declared[1]) * 1024 : BUDGET_BYTES) + SHARED_EXTRA_KB * 1024;
 }
 
 for (const view of viewNames) {
@@ -104,13 +86,6 @@ for (const view of viewNames) {
     assert.doesNotMatch(styles, /@import/i, "a stylesheet @import");
   });
 }
-
-test("the replay leaves What if… to the console: its panel is a shim, its actions are not bundled", () => {
-  const html = readFileSync(path.join(DIST, "replay.html"), "utf8");
-  for (const action of ["submitWhatIfAction", "getWhatIfRunAction", "addWhatIfToEvalSetAction"]) {
-    assert.equal(html.includes(action), false, `replay.html bundles ${action}`);
-  }
-});
 
 test("no view carries the selection that moves on click: its links never navigate the frame", () => {
   for (const view of viewNames) {
@@ -146,11 +121,10 @@ test("views reuse components/ds rather than copy it, and reach next/* only throu
 });
 
 test("a console component a view imports keeps its Tailwind classes, whichever views build beside it", () => {
-  // The health view imports components/health/v2/HealthScore.tsx, outside view.css's own sources;
-  // the full build compiles every view at once, which once let one view's class scan stand in for another's.
-  const html = readFileSync(path.join(DIST, "health.html"), "utf8");
+  // show's health block imports components/health/v2/HealthScore.tsx, outside view.css's own sources.
+  const html = readFileSync(path.join(DIST, "show.html"), "utf8");
   for (const rule of [".sm\\:flex-row", ".size-44", ".fill-accent-mark"])
-    assert.ok(html.includes(rule), `health.html lacks ${rule}`);
+    assert.ok(html.includes(rule), `show.html lacks ${rule}`);
 });
 
 test("views.json holds every published view and its bindings check against the registry", () => {
@@ -166,54 +140,17 @@ test("views.json holds every published view and its bindings check against the r
   buildMcpAppCatalog(views, defaultMcpAppLoadDeps.toolIds());
 });
 
-test("the server loads the built views and links the generic views' tools", () => {
+test("the server loads the built views and links show to its view", () => {
   const catalog = loadMcpAppCatalog({
     ...defaultMcpAppLoadDeps,
     readViews: () =>
       JSON.parse(readFileSync(path.join(DIST, "views.json"), "utf8")) as McpAppView[],
   });
-  assert.deepEqual(catalog.views.map((view) => view.view).sort(), [
-    "dashboard",
-    "detail",
-    "eval-compare",
-    "eval-run",
-    "health",
-    "list",
-    "overview",
-    "replay",
-    "series",
-    "table",
-    "trace",
-  ]);
-  assert.equal(catalog.boundTool("list_traces")?.uri, "ui://ratel/list");
-  assert.equal(catalog.boundTool("list_intents")?.uri, "ui://ratel/list");
-  assert.equal(catalog.boundTool("get_trace")?.uri, "ui://ratel/trace");
-  assert.equal(catalog.boundTool("get_cost_by_day")?.uri, "ui://ratel/series");
-  assert.equal(catalog.boundTool("get_agent_health")?.uri, "ui://ratel/health");
-  assert.equal(catalog.boundTool("run_rql")?.uri, "ui://ratel/table");
-  assert.equal(catalog.boundTool("evals_get_run")?.uri, "ui://ratel/eval-run");
-  assert.equal(catalog.boundTool("evals_compare")?.uri, "ui://ratel/eval-compare");
-  assert.equal(catalog.boundTool("evals_get_history")?.uri, "ui://ratel/series");
-  for (const tool of ["evals_list", "evals_list_runs", "sandbox_list"])
-    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/list");
-  for (const tool of ["evals_get", "evals_get_trial", "sandbox_get_run"])
-    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/detail");
-  for (const tool of ["get_dashboard", "query_monitoring"])
-    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/dashboard");
-  for (const tool of [
-    "list_scorers",
-    "list_alerts",
-    "list_alert_destinations",
-    "list_slack_channels",
-    "get_location_attributes",
-    "get_attribute_mapping",
-    "list_dashboards",
-  ])
-    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/list");
-  for (const tool of ["get_scorer", "get_alert"])
-    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/detail");
-  for (const tool of ["get_session", "get_run_summary", "get_trace_conversation"])
-    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/replay");
+  assert.deepEqual(
+    catalog.views.map((view) => view.view),
+    ["show"],
+  );
+  assert.equal(catalog.boundTool("show")?.uri, "ui://ratel/show");
   for (const view of catalog.views) {
     for (const binding of view.bindings)
       assert.equal(
@@ -269,10 +206,6 @@ test("a server action module a console component imports reaches a view as a stu
   const stub = serverActionStub(source, path.join(HERE, "..", "web", "src", "lib", "x.ts"));
   assert.match(stub, /export async function loadThing\(\) \{ throw new Error/);
   assert.doesNotMatch(stub, /getDb|type Thing/);
-  // The replay's inspector imports lib/session-chat/actions.ts as its default loader.
-  const html = readFileSync(path.join(DIST, "replay.html"), "utf8");
-  for (const server of ["drizzle", "getSessionContext", "statement_timeout"])
-    assert.ok(!html.includes(server), `replay.html carries ${server}`);
 });
 
 test("the console's stylesheet does not scan mcp-apps/: its compiled CSS is what it is without the views", async () => {
@@ -296,10 +229,10 @@ test("the console's stylesheet does not scan mcp-apps/: its compiled CSS is what
       { from },
     )
   ).css;
-  // min-h-[32rem] is the session replay's (components/session-chat); shrink-[3] is only in the health view.
+  // min-h-[32rem] is the session replay's (components/session-chat); @min-[380px]:grid-cols-4 is only show's.
   assert.ok(css.includes(".min-h-\\[32rem\\]"), "the console's own classes are compiled");
   assert.equal(
-    css.includes(".shrink-\\[3\\]"),
+    css.includes("min-\\[380px\\]\\:grid-cols-4"),
     false,
     "a class only a view uses stays out of the console's CSS",
   );

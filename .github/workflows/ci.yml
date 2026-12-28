@@ -340,6 +340,7 @@ jobs:
   # worker, two batches with the same trace events at once, and the turn build racing an open
   # ingest, and the demo seed replacing a project while a job writes for it (two connections,
   # which PGlite does not have).
+  # The Kafka client is `@confluentinc/kafka-javascript` (ADR-0031).
   kafka-ingest:
     name: kafka-ingest (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
@@ -577,6 +578,11 @@ jobs:
         # Apache-2.0 section 4: a copy of the image must carry LICENSE and NOTICE (its third-party
         # attributions too). The files at /app must be the ones of this checkout.
         run: for file in LICENSE NOTICE; do docker run --rm --entrypoint cat ratel-web "/app/$file" | cmp - "$file"; done
+      - name: The image loads the native Kafka client
+        # `@confluentinc/kafka-javascript` loads librdkafka from the prebuilt binary that its install
+        # script fetched for this platform (ADR-0031), through the server's own copy of the package.
+        # The image build runs the same check; this one proves it on the image that runs here.
+        run: docker run --rm --entrypoint node --volume "$PWD/web/scripts/check-kafka-client.mjs:/tmp/check-kafka-client.mjs:ro" ratel-web /tmp/check-kafka-client.mjs /app/web
       - name: Scan the image (fixable HIGH and CRITICAL in app dependencies)
         # Same build as above, no second one. Operating-system packages are listed but do not
         # gate: the base tag moves under us and a Debian fix lands before the Node image does.
@@ -702,6 +708,11 @@ jobs:
           curl --fail --silent --show-error --location --output /dev/null --cookie "$jar" http://127.0.0.1:3000/onboarding
           sleep 5
           test "$(counts)" = "0|1|1"
+      - name: The image loads the native Kafka client
+        # `@confluentinc/kafka-javascript` loads librdkafka from the prebuilt binary that its install
+        # script fetched for this platform (ADR-0031), through the server's own copy of the package.
+        # The image build runs the same check; this one proves it on the image that runs here.
+        run: docker run --rm --entrypoint node --volume "$PWD/web/scripts/check-kafka-client.mjs:/tmp/check-kafka-client.mjs:ro" ratel-web /tmp/check-kafka-client.mjs /app/web
       - name: Demo data
         run: |
           docker compose --profile demo run --rm demo

@@ -130,6 +130,21 @@ export function bucketName(start: string, bucket: MetricResult["bucket"]): strin
   return bucket === "hour" ? `${day}, ${start.slice(11, 16)} UTC` : day;
 }
 
+/**
+ * Where a time falls on the buckets: the index of its bucket plus its share of it, so 1.5 is the
+ * middle of the second bucket. Null: before the first bucket or after the last one.
+ */
+export function bucketOffset(
+  buckets: readonly string[],
+  bucket: MetricResult["bucket"],
+  at: Date,
+): number | null {
+  if (buckets.length === 0) return null;
+  const size = bucket === "hour" ? 3_600_000 : 86_400_000;
+  const offset = (at.getTime() - Date.parse(buckets[0])) / size;
+  return offset >= 0 && offset < buckets.length ? offset : null;
+}
+
 /** Recessive axis labels, at most `target`: hours within a day, days otherwise. */
 export function axisTicks(
   buckets: readonly string[],

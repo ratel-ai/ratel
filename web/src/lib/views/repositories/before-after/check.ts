@@ -206,7 +206,8 @@ export type BeforeAfterDeps = {
   evals: { targets(projectId: string): Promise<EvalTarget[]> };
   /** The code agents of the repository, as their last detection saw them. */
   agents?(projectId: string, repositoryId: number): Promise<AgentFacts[]>;
-  classify: ChangeClassifier | null;
+  /** The classifier of the project's changes (its organization's decision vendor), or null for none. */
+  classify(projectId: string): Promise<ChangeClassifier | null>;
   runs: EvalRuns;
   /** Writes the PR comment of the check. A failure never fails the job. */
   post?(checkId: string): Promise<unknown>;
@@ -378,7 +379,7 @@ async function select(
     const files =
       head.diff !== null ? parseUnifiedDiff(head.diff) : await changedFiles(key, link, deps.app);
     return {
-      ...(await selectForCommit(head, rest, deps.classify)),
+      ...(await selectForCommit(head, rest, await deps.classify(key.projectId))),
       from: "diff",
       withVersion,
       ...(await agentsChanged(key, files, deps)),
@@ -389,7 +390,7 @@ async function select(
     return { ...everyEval(rest, ["the change is not known"]), from: "unknown", withVersion };
   }
   return {
-    ...(await selectEvalsWithModel({ ...rest, diff: files }, deps.classify)),
+    ...(await selectEvalsWithModel({ ...rest, diff: files }, await deps.classify(key.projectId))),
     from: "github",
     withVersion,
     ...(await agentsChanged(key, files, deps)),

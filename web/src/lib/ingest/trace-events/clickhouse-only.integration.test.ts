@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { together } from "@/lib/ingest/trace-events/clickhouse-only";
 import { consolidateTraceEvents } from "@/lib/ingest/trace-events/consolidate";
 import type { ParsedHit, ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import { ClickHouseOnlyWriteError } from "@/lib/platform/clickhouse/only";
@@ -134,6 +135,52 @@ test("the retention delete of trace events and their hits runs in ClickHouse", {
   assert.equal(await chCount("trace_events"), 0);
   assert.equal(await chCount("trace_event_hits"), 0);
   assert.equal(await chCount("tool_calls"), 0);
+});
+
+test("calls run together start at the same time, and a failure waits for the others to end", async () => {
+  const log: string[] = [];
+  const call = (name: string, ms: number, error?: Error) => async () => {
+    log.push(`${name} starts`);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    log.push(`${name} ends`);
+    if (error) throw error;
+    return name;
+  };
+  assert.deepEqual(await together([call("a", 20), call("b", 1)]), ["a", "b"]);
+  assert.deepEqual(log, ["a starts", "b starts", "b ends", "a ends"]);
+
+  log.length = 0;
+  const failed = new Error("the fast call failed");
+  await assert.rejects(together([call("slow", 20), call("fast", 1, failed)]), failed);
+  assert.deepEqual(log, ["slow starts", "fast starts", "fast ends", "slow ends"]);
+});
+
+test("a batch whose hits are not written writes no events, and tried again it is stored once", {
+  skip,
+}, async () => {
+  const { db } = await setup();
+  const batch = [
+    event("s1", "search", { hits: [hit(0, "a", 1)] }),
+    event("c1", "invoke_end", { toolId: "a" }),
+  ];
+  // The hits table is away: its write fails while the tool calls are written beside it.
+  await ch.client.command({ query: "RENAME TABLE trace_event_hits TO trace_event_hits_away" });
+  try {
+    await assert.rejects(
+      consolidateTraceEvents(P, batch, db),
+      (error) => error instanceof ClickHouseOnlyWriteError && error.table === "trace_event_hits",
+    );
+  } finally {
+    await ch.client.command({ query: "RENAME TABLE trace_event_hits_away TO trace_event_hits" });
+  }
+  assert.equal(await chCount("trace_events"), 0, "the events come after their hits");
+  assert.deepEqual(await counters(db), [], "the counters rolled back");
+
+  assert.equal((await consolidateTraceEvents(P, batch, db)).accepted, 2);
+  assert.equal(await chCount("trace_events"), 2);
+  assert.equal(await chCount("trace_event_hits"), 1);
+  assert.equal(await chCount("tool_calls"), 1);
+  assert.deepEqual(await counters(db), [{ tool_id: "a", calls: 1 }]);
 });
 
 /** The database of a process that dies at the commit of its transaction: the work rolls back. */

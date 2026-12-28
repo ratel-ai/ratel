@@ -7,6 +7,7 @@ import {
   Coins,
   Columns2,
   Diff,
+  FileDiff,
   FoldHorizontal,
   Gauge,
   Layers,
@@ -61,10 +62,12 @@ export const FIX_KIND_ICONS: Readonly<Record<FixKind, LucideIcon>> = {
   model: Coins,
   check: ShieldCheck,
   agent_fix: Bot,
+  "prompt-edit": FileDiff,
 };
 
 export const FIX_GROUP_ICONS: Readonly<Record<FixGroup, LucideIcon>> = {
   descriptions: PenLine,
+  prompts: FileDiff,
   tools: NOUN_ICONS.tool,
   skills: BookPlus,
   ranking: SlidersHorizontal,

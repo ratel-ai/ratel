@@ -1,0 +1,360 @@
+/*
+ * The isometric map of the Overview. Its faces are mixes of the neutral tokens, and the clay of a
+ * system that needs a look has tokens of its own (DESIGN.md, Color), so a new theme changes only
+ * the values below. The animation loop writes `--lit` (1 on the path of the focus, less behind it),
+ * `--plate-lit` (the same for the plate under a thing) and `--strong` (a line on the path).
+ */
+.iso-frame {
+  --iso-grid: color-mix(in oklab, var(--ds-app) 46%, var(--ds-selected));
+  --iso-plate: color-mix(in oklab, var(--ds-app) 70%, var(--ds-selected));
+  --iso-plate-left: color-mix(in oklab, var(--ds-app) 90%, var(--ds-mark-faint));
+  --iso-plate-right: color-mix(in oklab, var(--ds-app) 88%, var(--ds-raised));
+  --iso-plate-edge: color-mix(in oklab, var(--ds-app) 30%, var(--ds-selected));
+  --iso-clients: color-mix(in oklab, var(--ds-app) 76%, var(--ds-selected));
+  --iso-block: color-mix(in oklab, var(--ds-app) 22%, var(--ds-selected));
+  --iso-block-left: color-mix(in oklab, var(--ds-app) 48%, var(--ds-selected));
+  --iso-block-right: color-mix(in oklab, var(--ds-app) 68%, var(--ds-selected));
+  --iso-block-edge: color-mix(in oklab, var(--ds-mark-faint) 36%, var(--ds-selected));
+  --iso-block-around: color-mix(in oklab, var(--ds-app) 98%, var(--ds-selected));
+  --iso-look-edge: color-mix(in oklab, var(--ds-look-icon) 10%, var(--ds-look-top));
+  --iso-look-around: color-mix(in oklab, var(--ds-app) 64%, var(--ds-look-right));
+  /* The mark of the legend: clearer than a face, as it is small. */
+  --iso-look-mark: color-mix(in oklab, var(--ds-look-icon) 26%, var(--ds-look-top));
+  --iso-look-mark-side: color-mix(in oklab, var(--ds-look-icon) 8%, var(--ds-look-top));
+  --iso-line: color-mix(in oklab, var(--ds-app) 6%, var(--ds-selected));
+  --iso-line-fall: color-mix(in oklab, var(--ds-app) 16%, var(--ds-selected));
+  --iso-line-path: color-mix(in oklab, var(--ds-mark-faint) 82%, var(--ds-mark));
+  --iso-dot: color-mix(in oklab, var(--ds-mark-faint) 62%, var(--ds-mark));
+  --iso-dot-path: color-mix(in oklab, var(--ds-fg) 18%, var(--ds-mark));
+  --iso-shadow: 0.5;
+  --iso-edge: 20px;
+  container: iso-frame / inline-size;
+}
+/* From this width a widget has a height of its own. Below it, the height comes from the map. */
+@media (min-width: 64rem) {
+  .iso-frame {
+    container-type: size;
+  }
+}
+.iso-map {
+  container: iso-map / size;
+}
+[data-theme="light"] .iso-frame {
+  --iso-grid: color-mix(in oklab, var(--ds-app) 36%, var(--ds-mark-track));
+  --iso-plate: color-mix(in oklab, var(--ds-app) 56%, var(--ds-raised));
+  --iso-plate-left: color-mix(in oklab, var(--ds-app) 52%, var(--ds-mark-track));
+  --iso-plate-right: color-mix(in oklab, var(--ds-app) 20%, var(--ds-mark-track));
+  --iso-plate-edge: color-mix(in oklab, var(--ds-app) 66%, var(--ds-mark-track));
+  --iso-clients: color-mix(in oklab, var(--ds-app) 24%, var(--ds-raised));
+  --iso-block: var(--ds-raised);
+  --iso-block-left: color-mix(in oklab, var(--ds-app) 76%, var(--ds-mark-track));
+  --iso-block-right: color-mix(in oklab, var(--ds-app) 38%, var(--ds-mark-track));
+  --iso-block-edge: var(--ds-raised);
+  --iso-block-around: color-mix(in oklab, var(--ds-app) 60%, var(--ds-mark-track));
+  --iso-look-edge: color-mix(in oklab, var(--ds-look-top) 68%, var(--ds-raised));
+  --iso-look-around: color-mix(in oklab, var(--ds-look-right) 60%, var(--ds-raised));
+  --iso-look-mark: var(--ds-look-left);
+  --iso-look-mark-side: var(--ds-look-right);
+  --iso-line: color-mix(in oklab, var(--ds-app) 34%, var(--ds-mark-track));
+  --iso-line-fall: color-mix(in oklab, var(--ds-app) 12%, var(--ds-mark-track));
+  --iso-line-path: color-mix(in oklab, var(--ds-mark-faint) 94%, var(--ds-mark));
+  --iso-dot: color-mix(in oklab, var(--ds-mark-faint) 82%, var(--ds-mark));
+  --iso-dot-path: color-mix(in oklab, var(--ds-mark-faint) 16%, var(--ds-mark));
+  --iso-shadow: 0.12;
+}
+
+/* The layers, from the back to the front: the grid, a fade over it, the drawing, the points, the
+   names and a soft edge. */
+.iso-map > .iso-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.iso-grid {
+  fill: var(--iso-grid);
+}
+.iso-fade {
+  background:
+    linear-gradient(90deg, var(--ds-app), transparent 200px calc(100% - 200px), var(--ds-app)),
+    linear-gradient(var(--ds-app), transparent 120px calc(100% - 120px), var(--ds-app));
+}
+.iso-edge {
+  background:
+    linear-gradient(
+      90deg,
+      var(--ds-app),
+      transparent var(--iso-edge) calc(100% - var(--iso-edge)),
+      var(--ds-app)
+    ),
+    linear-gradient(
+      var(--ds-app),
+      transparent var(--iso-edge) calc(100% - var(--iso-edge)),
+      var(--ds-app)
+    );
+}
+.iso-dots {
+  will-change: transform;
+}
+
+/* What goes back becomes like the thing behind it, and is never transparent. */
+.iso-on-floor {
+  --iso-behind: var(--ds-app);
+  --iso-side-behind: var(--ds-app);
+}
+.iso-on-plate {
+  --iso-behind: color-mix(
+    in oklab,
+    var(--iso-plate) calc(var(--plate-lit, 1) * 100%),
+    var(--ds-app)
+  );
+  --iso-side-behind: color-mix(
+    in oklab,
+    var(--iso-plate-right) calc(var(--plate-lit, 1) * 100%),
+    var(--ds-app)
+  );
+}
+.iso-on-clients {
+  --iso-behind: color-mix(
+    in oklab,
+    var(--iso-clients) calc(var(--plate-lit, 1) * 100%),
+    var(--ds-app)
+  );
+  --iso-side-behind: color-mix(
+    in oklab,
+    var(--iso-plate-right) calc(var(--plate-lit, 1) * 100%),
+    var(--ds-app)
+  );
+}
+
+/* A slab: a plate or a block. */
+.iso-slab {
+  --face-top: var(--iso-block);
+  --face-left: var(--iso-block-left);
+  --face-right: var(--iso-block-right);
+  --face-edge: var(--iso-block-edge);
+  --face-around: var(--iso-block-around);
+  --face-icon: var(--ds-fg-muted);
+}
+.iso-slab[data-look] {
+  --face-top: var(--ds-look-top);
+  --face-left: var(--ds-look-left);
+  --face-right: var(--ds-look-right);
+  --face-edge: var(--iso-look-edge);
+  --face-around: var(--iso-look-around);
+  --face-icon: var(--ds-look-icon);
+}
+.iso-slab[data-plate] {
+  --face-top: var(--iso-plate);
+  --face-left: var(--iso-plate-left);
+  --face-right: var(--iso-plate-right);
+  --face-edge: var(--iso-plate-edge);
+}
+.iso-slab[data-plate="clients"] {
+  --face-top: var(--iso-clients);
+}
+.iso-top {
+  fill: color-mix(in oklab, var(--face-top) calc(var(--lit, 1) * 100%), var(--iso-behind));
+  stroke: color-mix(in oklab, var(--face-edge) calc(var(--lit, 1) * 100%), var(--iso-behind));
+  vector-effect: non-scaling-stroke;
+}
+.iso-light {
+  stop-color: color-mix(in oklab, var(--face-left) calc(var(--lit, 1) * 100%), var(--iso-behind));
+}
+.iso-dark {
+  stop-color: color-mix(in oklab, var(--face-right) calc(var(--lit, 1) * 100%), var(--iso-behind));
+}
+.iso-around {
+  fill: none;
+  stroke: color-mix(in oklab, var(--face-around) calc(var(--lit, 1) * 100%), var(--iso-behind));
+  stroke-width: 1.6;
+}
+.iso-glyph {
+  color: color-mix(in oklab, var(--face-icon) calc(var(--lit, 1) * 100%), var(--iso-behind));
+}
+.iso-glyph svg {
+  overflow: visible;
+  stroke-width: var(--glyph, 1.5);
+}
+.iso-glyph svg * {
+  vector-effect: non-scaling-stroke;
+}
+.iso-shade {
+  opacity: calc(var(--iso-shadow) * var(--dark, 0));
+}
+.iso-title {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  fill: color-mix(in oklab, var(--ds-fg-subtle) calc(var(--lit, 1) * 100%), var(--ds-app));
+}
+
+/* A line, its edge where two lines cross, and the piece that goes down at the side of a plate. */
+.iso-line,
+.iso-line-fall {
+  --own: color-mix(
+    in oklab,
+    var(--iso-line-path) calc(var(--strong, 0) * 100%),
+    var(--iso-line)
+  );
+}
+.iso-line {
+  stroke: color-mix(in oklab, var(--own) calc(var(--lit, 1) * 100%), var(--iso-behind));
+}
+.iso-line-edge {
+  stroke: var(--iso-behind);
+}
+.iso-line-fall {
+  --own: color-mix(
+    in oklab,
+    var(--iso-line-path) calc(var(--strong, 0) * 80%),
+    var(--iso-line-fall)
+  );
+  fill: color-mix(in oklab, var(--own) calc(var(--lit, 1) * 100%), var(--iso-side-behind));
+}
+.iso-dot {
+  fill: color-mix(in oklab, var(--iso-dot-path) calc(var(--strong, 0) * 100%), var(--iso-dot));
+}
+
+/* A name: a button whose place the animation loop writes. It keeps its size on the screen. */
+.iso-name {
+  --halo: var(--ds-app);
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: var(--text-ui);
+  line-height: 17px;
+  white-space: nowrap;
+  text-align: left;
+  pointer-events: auto;
+  color: var(--ds-fg);
+  opacity: 0;
+  /* As on a real map: a line or the rim of a plate disappears softly behind the letters. */
+  text-shadow:
+    0 0 2px var(--halo),
+    0 0 4px var(--halo),
+    0 0 6px var(--halo),
+    0 0 8px var(--halo),
+    0 0 8px var(--halo),
+    0 0 10px var(--halo),
+    0 0 10px var(--halo),
+    0 0 14px var(--halo);
+}
+.iso-name[data-ground="plate"] {
+  --halo: var(--iso-plate);
+}
+.iso-name[data-side="left"] {
+  text-align: right;
+}
+.iso-name > span {
+  display: block;
+  width: max-content;
+}
+.iso-name[data-side="left"] > span {
+  margin-left: auto;
+}
+.iso-name > span:first-child {
+  max-width: 13.85em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.iso-name > span:not(:first-child) {
+  color: var(--ds-fg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.iso-name[data-look] > span:nth-child(2) {
+  color: var(--ds-look-text);
+}
+.iso-name[data-last] > span:first-child {
+  max-width: 11.25em;
+  font-size: 1.2308em;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+}
+
+/* The controls. The loop measures them, so their size can follow the widget. */
+.iso-controls {
+  --iso-inset: 24px;
+  position: absolute;
+  top: var(--iso-inset);
+  right: var(--iso-inset);
+  left: var(--iso-inset);
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+.iso-controls > * {
+  pointer-events: auto;
+}
+.iso-legend {
+  position: absolute;
+  right: 80px;
+  bottom: 14px;
+  left: 24px;
+  z-index: 3;
+  pointer-events: none;
+}
+.iso-look-mark {
+  width: 13px;
+  height: 11px;
+  border-radius: 4px;
+  background: var(--iso-look-mark);
+  box-shadow: 0 2px 0 var(--iso-look-mark-side);
+  transform: translateY(-1px);
+}
+@container iso-map (width < 760px) {
+  .iso-controls {
+    --iso-inset: 16px;
+  }
+  .iso-range {
+    display: none;
+  }
+}
+/* A narrow map has no free corner for the legend, so it stands below the map. */
+@container iso-frame (width < 760px) {
+  .iso-legend {
+    position: static;
+    padding: 12px 16px 4px;
+  }
+}
+/* A low widget has no room for a legend. In a very low one, the zoom buttons stand in a row. */
+@container iso-frame (height < 340px) {
+  .iso-legend {
+    display: none;
+  }
+}
+@container iso-map (height < 260px) {
+  .iso-controls {
+    --iso-inset: 12px;
+  }
+  .iso-zoom {
+    flex-direction: row;
+  }
+}
+@container iso-frame (width < 480px) and (height < 440px) {
+  .iso-legend {
+    display: none;
+  }
+}
+
+/* The card of a system or of a line. */
+.iso-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  width: max-content;
+  /* Four facts with long figures need the full width. The sentences stay narrower. */
+  max-width: min(320px, calc(100% - 24px));
+  pointer-events: none;
+}
+.iso-sentence {
+  max-width: 252px;
+}
+.iso-card[data-kept] {
+  pointer-events: auto;
+}

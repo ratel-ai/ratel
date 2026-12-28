@@ -1,5 +1,8 @@
+import { getConfig } from "@/config";
 import { getDb } from "@/lib/platform/db/client";
+import { deploymentEnvironment } from "@/lib/platform/environment";
 import { getLogger } from "@/lib/platform/logger";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { DashboardsDb } from "@/lib/views/dashboards/store";
 import { loadAskContext } from "./context";
@@ -84,7 +87,14 @@ const logger = getLogger("ask/draft");
 export async function draftWidgets(ask: DraftAsk, deps: DraftDeps = {}): Promise<DraftResult> {
   const problem = wordsProblem(ask.words);
   if (problem) return { status: "invalid", message: problem };
-  const model = deps.model === undefined ? askModelFromEnv() : deps.model;
+  const model =
+    deps.model === undefined
+      ? askModelFromEnv(
+          getConfig(),
+          deploymentEnvironment(),
+          (await providersForProject(ask.projectId)).claude,
+        )
+      : deps.model;
   if (!model) {
     recordNoAskKey();
     return { status: "not_set_up", message: NOT_SET_UP };

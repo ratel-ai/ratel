@@ -1,0 +1,116 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Improvements: the star charges up and fires a radiant eureka burst with flare rays, then a constellation of sparkles twinkles across all four corners. */
+  [data-nav-motion] .nv-spark-main {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-spark-main 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-gleam {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-spark-gleam 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-cross {
+    transform-box: view-box;
+    transform-origin: 20px 4px;
+    animation: nv-spark-cross 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-orb {
+    transform-box: view-box;
+    transform-origin: 4px 20px;
+    animation: nv-spark-orb 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-ray-tl {
+    transform-box: view-box;
+    transform-origin: 7.2px 7.2px;
+    animation: nv-spark-ray-tl 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-ray-tr {
+    transform-box: view-box;
+    transform-origin: 16.8px 7.2px;
+    animation: nv-spark-ray-tr 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-ray-br {
+    transform-box: view-box;
+    transform-origin: 16.8px 16.8px;
+    animation: nv-spark-ray-br 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-ray-bl {
+    transform-box: view-box;
+    transform-origin: 7.2px 16.8px;
+    animation: nv-spark-ray-bl 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-mini-a {
+    transform-box: view-box;
+    transform-origin: 4.5px 4.5px;
+    animation: nv-spark-mini-a 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-spark-mini-b {
+    transform-box: view-box;
+    transform-origin: 19.5px 19.5px;
+    animation: nv-spark-mini-b 2200ms linear infinite;
+  }
+}
+
+@keyframes nv-spark-main {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  11% { transform: scale(0.76) rotate(-14deg); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  22% { transform: scale(1.13) rotate(9deg); animation-timing-function: linear(0, 0.124, 0.41, 0.737, 1.015, 1.196, 1.271, 1.258, 1.189, 1.1, 1.017, 0.958, 0.929, 0.926, 0.941, 0.965, 0.989, 1.007, 1.018, 1.021, 1.018, 1.012, 1.005, 0.999, 0.996, 0.994, 1); }
+  56%, 100% { transform: none; }
+}
+
+@keyframes nv-spark-gleam {
+  0%, 11% { opacity: 0; transform: scale(0.5) rotate(-14deg); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  21% { opacity: 0.5; transform: scale(0.92) rotate(9deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  35%, 100% { opacity: 0; transform: scale(0.68) rotate(0deg); }
+}
+
+@keyframes nv-spark-cross {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: translate(-1.3px, 1.3px) scale(0.72) rotate(-15deg); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  24% { transform: translate(0.9px, -0.9px) scale(1.3) rotate(90deg); animation-timing-function: linear(0, 0.154, 0.481, 0.815, 1.059, 1.183, 1.202, 1.157, 1.086, 1.021, 0.978, 0.959, 0.96, 0.972, 0.986, 0.999, 1.006, 1.009, 1.008, 1.005, 1.002, 1, 0.999, 0.998, 0.999, 0.999, 1); }
+  58%, 100% { transform: rotate(90deg); }
+}
+
+@keyframes nv-spark-orb {
+  0%, 2% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  13% { transform: translate(1.3px, -1.3px) scale(0.7); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  29% { transform: translate(-1px, 1px) scale(1.34); animation-timing-function: linear(0, 0.203, 0.645, 1.081, 1.345, 1.393, 1.275, 1.09, 0.93, 0.848, 0.851, 0.909, 0.984, 1.04, 1.063, 1.055, 1.028, 0.999, 0.98, 0.974, 0.98, 0.992, 1.003, 1.009, 1.01, 1.007, 1); }
+  65%, 100% { transform: none; }
+}
+
+@keyframes nv-spark-ray-tl {
+  0%, 13% { opacity: 0; transform: translate(1.4px, 1.4px) scale(0.4); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  20% { opacity: 0.9; transform: translate(-0.8px, -0.8px) scale(1); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  34%, 100% { opacity: 0; transform: translate(-2.6px, -2.6px) scale(0.4); }
+}
+
+@keyframes nv-spark-ray-tr {
+  0%, 13% { opacity: 0; transform: translate(-1.4px, 1.4px) scale(0.4); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  20% { opacity: 0.9; transform: translate(0.8px, -0.8px) scale(1); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  34%, 100% { opacity: 0; transform: translate(2.6px, -2.6px) scale(0.4); }
+}
+
+@keyframes nv-spark-ray-br {
+  0%, 13% { opacity: 0; transform: translate(-1.4px, -1.4px) scale(0.4); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  20% { opacity: 0.9; transform: translate(0.8px, 0.8px) scale(1); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  34%, 100% { opacity: 0; transform: translate(2.6px, 2.6px) scale(0.4); }
+}
+
+@keyframes nv-spark-ray-bl {
+  0%, 13% { opacity: 0; transform: translate(1.4px, -1.4px) scale(0.4); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  20% { opacity: 0.9; transform: translate(-0.8px, 0.8px) scale(1); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  34%, 100% { opacity: 0; transform: translate(-2.6px, 2.6px) scale(0.4); }
+}
+
+@keyframes nv-spark-mini-a {
+  0%, 25% { opacity: 0; transform: scale(0) rotate(-35deg); animation-timing-function: linear(0, 0.124, 0.41, 0.737, 1.015, 1.196, 1.271, 1.258, 1.189, 1.1, 1.017, 0.958, 0.929, 0.926, 0.941, 0.965, 0.989, 1.007, 1.018, 1.021, 1.018, 1.012, 1.005, 0.999, 0.996, 0.994, 1); }
+  41% { opacity: 1; transform: scale(1) rotate(0deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  55%, 100% { opacity: 0; transform: scale(0) rotate(45deg); }
+}
+
+@keyframes nv-spark-mini-b {
+  0%, 33% { opacity: 0; transform: scale(0) rotate(35deg); animation-timing-function: linear(0, 0.124, 0.41, 0.737, 1.015, 1.196, 1.271, 1.258, 1.189, 1.1, 1.017, 0.958, 0.929, 0.926, 0.941, 0.965, 0.989, 1.007, 1.018, 1.021, 1.018, 1.012, 1.005, 0.999, 0.996, 0.994, 1); }
+  49% { opacity: 1; transform: scale(1) rotate(0deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  63%, 100% { opacity: 0; transform: scale(0) rotate(-45deg); }
+}

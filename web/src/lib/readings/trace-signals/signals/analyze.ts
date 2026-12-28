@@ -180,7 +180,7 @@ export interface AnalysisOptions {
   /** The `unifiedRunStatus` switch: a run's end follows the shared failed-run rule (RP-1797). */
   unifiedRunStatus?: boolean;
   /**
-   * `healthFixedWindow` (RP-1800, RP-1820): a slow task against the other tasks only; a turn a
+   * RP-1800, RP-1820: a slow task against the other tasks only; a turn a
    * shadow experiment searched for is not Blind; waits and planning tools make no repeat.
    */
   fixedWindow?: boolean;

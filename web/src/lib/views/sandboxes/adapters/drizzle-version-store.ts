@@ -1,6 +1,7 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, like, notLike, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { buildOriginOf, type VersionOrigin } from "../domain/origin";
+import { SERVER_NAMES } from "../domain/server-image";
 import type { SandboxVersion, VersionStatus } from "../domain/version";
 import type { VersionStore } from "../ports/version-store";
 import { sandboxes, sandboxVersions } from "../schema";
@@ -21,7 +22,16 @@ const BUILD_ORIGIN = sql<VersionOrigin | null>`(
   order by b.created_at desc
   limit 1)`;
 
-export function createDrizzleVersionStore(db: Db): VersionStore {
+/**
+ * The versions of the sandboxes of a project. With `of: "mcp_servers"`, the versions of the images
+ * of its MCP servers instead (`domain/server-image.ts`): no read gives both.
+ */
+export function createDrizzleVersionStore(
+  db: Db,
+  of: "sandboxes" | "mcp_servers" = "sandboxes",
+): VersionStore {
+  const owned =
+    of === "sandboxes" ? notLike(sandboxes.name, SERVER_NAMES) : like(sandboxes.name, SERVER_NAMES);
   return {
     create(input, check) {
       return db.transaction(async (tx) => {
@@ -80,7 +90,9 @@ export function createDrizzleVersionStore(db: Db): VersionStore {
         .select({ version: sandboxVersions, name: sandboxes.name, buildOrigin: BUILD_ORIGIN })
         .from(sandboxVersions)
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
-        .where(and(eq(sandboxVersions.projectId, projectId), eq(sandboxVersions.id, versionId)));
+        .where(
+          and(eq(sandboxVersions.projectId, projectId), eq(sandboxVersions.id, versionId), owned),
+        );
       return row ? toVersion(row.version, row.name, row.buildOrigin) : null;
     },
 
@@ -92,6 +104,7 @@ export function createDrizzleVersionStore(db: Db): VersionStore {
         .where(
           and(
             eq(sandboxVersions.projectId, projectId),
+            owned,
             options.sandboxName === undefined ? undefined : eq(sandboxes.name, options.sandboxName),
           ),
         )
@@ -109,6 +122,7 @@ export function createDrizzleVersionStore(db: Db): VersionStore {
           and(
             eq(sandboxVersions.projectId, projectId),
             eq(sandboxes.name, name),
+            owned,
             eq(sandboxVersions.status, "ready"),
           ),
         )

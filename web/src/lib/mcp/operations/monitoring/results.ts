@@ -104,7 +104,7 @@ function cappedOne(query: Query, result: QueryResult, limit: number, tracker: Tr
     }
     case "sql":
       tracker.mark(result.truncated);
-      return { ...result, rows: tracker.take(capRows(result.rows, limit)) };
+      return { ...withoutShape(result), rows: tracker.take(capRows(result.rows, limit)) };
   }
 }
 
@@ -208,12 +208,18 @@ export function groupSummaries(query: Query, { groups }: GroupedResult) {
  * lists in place of one small chart each (`mcp-apps/views/dashboard`).
  */
 export function viewResult<R extends WidgetResult | null>(query: Query, result: R) {
+  if (result?.kind === "sql") return withoutShape(result);
   if (result?.kind !== "grouped") return result;
   const summaries = groupSummaries(query, result);
   return {
     ...result,
     groups: result.groups.map((group, index) => ({ ...group, summary: summaries[index].summary })),
   };
+}
+
+/** The rows alone: `shape` draws the links of the console, which an agent and a view have not. */
+function withoutShape({ shape: _shape, ...table }: SqlResult): SqlResult {
+  return table;
 }
 
 /** "2 rows of 2 columns: model, cost." The words of a table, for a host that draws nothing. */

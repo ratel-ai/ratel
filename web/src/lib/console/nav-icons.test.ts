@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Building2, HeartPulse, ListChecks, Plug } from "lucide-react";
+import { ListChecks, Plug } from "lucide-react";
+import { MotionBuilding, MotionHeartPulse } from "@/components/console/shell/motion";
 import { NAV_ICONS } from "@/components/console/shell/nav-icons";
 import { SleepingBot } from "@/components/console/shell/SleepingBot";
 
-test("Tasks uses ListChecks and Agent health keeps HeartPulse", () => {
+// Rows with a hover scene draw their Lucide glyph cut into parts (`shell/motion/`).
+test("Tasks uses ListChecks and Agent health keeps the heart pulse", () => {
   assert.equal(NAV_ICONS.tasks, ListChecks);
-  assert.equal(NAV_ICONS.health, HeartPulse);
+  assert.equal(NAV_ICONS.health, MotionHeartPulse);
 });
 
 test("the APIs row is a plug and Projects a building, as upstream's rail", () => {
   assert.equal(NAV_ICONS.apis, Plug);
-  assert.equal(NAV_ICONS.projects, Building2);
+  assert.equal(NAV_ICONS.projects, MotionBuilding);
 });
 
 test("Hallucinations is a sleeping robot head, its own glyph", () => {

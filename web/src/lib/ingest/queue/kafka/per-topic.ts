@@ -1,8 +1,8 @@
-import type { Kafka } from "kafkajs";
 import type { ConsumeOptions } from "@/lib/contracts/ingest-queue";
 import type { EnvelopeConsumer, EnvelopeHandler } from "@/lib/ingest/queue/port/envelope-queue";
 import { errorReason } from "@/lib/ingest/queue/port/settle";
 import { getLogger } from "@/lib/platform/logger";
+import type { KafkaClient } from "./client";
 import { createKafkaQueue, type KafkaQueue, type KafkaQueueOptions } from "./kafka-queue";
 
 const logger = getLogger("ingest:kafka");
@@ -15,7 +15,10 @@ export const TOPIC_PLACEHOLDER = "{topic}";
  * `deadLetterTopic` hold `{topic}`). Another reader of the same group can then hand a topic over
  * with its committed offsets, and a topic that comes or goes never disturbs the others.
  */
-export function createPerTopicKafkaQueue(kafka: Kafka, options: KafkaQueueOptions): KafkaQueue {
+export function createPerTopicKafkaQueue(
+  kafka: KafkaClient,
+  options: KafkaQueueOptions,
+): KafkaQueue {
   const publisher = createKafkaQueue(kafka, options);
   return {
     publish: (envelope) => publisher.publish(envelope),
@@ -38,7 +41,7 @@ class PerTopicConsumer implements EnvelopeConsumer {
   private readonly finished: Promise<void>;
 
   constructor(
-    private readonly kafka: Kafka,
+    private readonly kafka: KafkaClient,
     private readonly options: KafkaQueueOptions,
     private readonly handler: EnvelopeHandler,
     private readonly consumeOptions: ConsumeOptions,

@@ -39,6 +39,7 @@ import type { FunnelResult } from "@/lib/synthesis/metrics/funnel";
 import { type GeographyResult, runGeography } from "@/lib/synthesis/metrics/geography";
 import { runStepFlow, type StepFlowResult } from "@/lib/synthesis/metrics/step-flow";
 import { notIndexed } from "@/lib/synthesis/rql/domain/properties";
+import type { RqlResultShape } from "@/lib/synthesis/rql/domain/result-shape";
 import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 
@@ -103,6 +104,11 @@ export interface SqlResult {
    * cap of RQL. `rows` holds the first ones.
    */
   truncated: boolean;
+  /**
+   * What a row is and which columns are ids, durations and costs, read from the checked query: for
+   * the tables of the console. Absent for rows no query gave. MCP leaves it out.
+   */
+  shape?: RqlResultShape;
 }
 
 export type QueryResult =

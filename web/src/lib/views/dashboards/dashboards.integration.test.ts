@@ -583,6 +583,7 @@ test("a sql widget: saved, loaded, refused by RQL, exported and imported", async
     columns: [{ name: "traces", type: "integer" }],
     rows: [[0]],
     truncated: false,
+    shape: { table: "traces", entity: null, columns: [{}] },
   });
   const wrong = { ...stored, query: sqlWidgetQuery("select * from spans") };
   const refusal = await loadWidget(PROJECT, wrong, scope, db as never);

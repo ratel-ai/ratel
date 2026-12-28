@@ -1,0 +1,58 @@
+@import "./motion/house.css";
+@import "./motion/sparkles.css";
+@import "./motion/heart-pulse.css";
+@import "./motion/activity.css";
+@import "./motion/building.css";
+@import "./motion/orbit.css";
+@import "./motion/rotate-ccw.css";
+@import "./motion/layout-dashboard.css";
+@import "./motion/bell.css";
+@import "./motion/book-open.css";
+@import "./motion/bot.css";
+@import "./motion/settings.css";
+
+/*
+ * The rail's icons come alive while their row is hovered or focused (Resend's sidebar was the
+ * model). Each glyph is cut into parts and plays a short scene; each one sits in `motion/`, a
+ * `.ts` with its drawing and a `.css` with its scene.
+ *
+ * Looping: every part of one icon shares one cycle, and each cycle starts and ends at rest, so
+ * the loop has no seam. A row sets `data-nav-motion` while hovered (`icon-motion.ts`); when the
+ * pointer leaves, the attribute stays until the cycle ends, so a glyph never jumps back.
+ *
+ * Springs are linear() samples of a damped spring (`web/scripts/spring-easing.mjs` prints them).
+ * The rules each scene follows are in `motion/README.md`.
+ */
+
+/* Parts lift past the 24-unit box (the roof, the echo of the heart, the sound waves). */
+[data-nav-icon] {
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Every other glyph: a press and a spring back. */
+  [data-nav-motion] > [data-nav-icon]:not(
+      :is(
+        [data-nav-icon="overview"],
+        [data-nav-icon="improvements"],
+        [data-nav-icon="health"],
+        [data-nav-icon="traces"],
+        [data-nav-icon="projects"],
+        [data-nav-icon="intents"],
+        [data-nav-icon="self-corrections"],
+        [data-nav-icon="dashboards"],
+        [data-nav-icon="alerts"],
+        [data-nav-icon="catalog"],
+        [data-nav-icon="agent"],
+        [data-nav-icon="settings"]
+      )
+    ) {
+    animation: nv-press 1600ms linear infinite;
+  }
+}
+
+@keyframes nv-press {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  12% { transform: scale(0.82); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  50%, 100% { transform: none; }
+}

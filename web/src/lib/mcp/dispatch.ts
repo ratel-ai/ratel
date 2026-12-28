@@ -12,7 +12,7 @@ import {
   timeout,
   unknownOperation,
 } from "@/lib/mcp/errors";
-import type { McpOperation, OperationResult, Registry } from "@/lib/mcp/registry";
+import type { McpOperation, OperationContext, OperationResult, Registry } from "@/lib/mcp/registry";
 import { traceMcpToolCall } from "@/lib/mcp/telemetry/trace-tool-call";
 import { apiKeyPolicy } from "@/lib/platform/api-keys/policy";
 import { mcpOperationScope } from "@/lib/platform/api-keys/routes";
@@ -211,12 +211,28 @@ export async function dispatchOperation(
       );
     }
 
-    const ctx = {
+    const ctx: OperationContext = {
       auth: deps.auth,
       projectId: scope.projectId,
       organizationId: scope.organizationId,
       logger,
       ...(deps.forView ? { forView: true } : {}),
+      // The same caller on the same project, through every check of its own. One tool call has
+      // one outcome: the inner calls report none.
+      call: (operationId, callParams, options = {}) =>
+        dispatchOperation(
+          operationId,
+          scope.projectId ? { ...callParams, projectId: scope.projectId } : callParams,
+          {
+            registry: deps.registry,
+            auth: deps.auth,
+            logger,
+            projectOwner: deps.projectOwner,
+            onHold: deps.onHold,
+            now: deps.now,
+            forView: options.forView === true,
+          },
+        ),
     };
     await operation.authorize?.(ctx, parsed.data);
     const call = {

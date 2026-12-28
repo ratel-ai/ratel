@@ -8,8 +8,6 @@ the framework adapters and the rankers plugin) moved to
 workflows and tooling. Read its
 [RELEASING.md](https://github.com/ratel-ai/ratel-sdk/blob/main/RELEASING.md) to cut a release.
 
-`@ratel-ai/mcp-server` ships from [ratel-ai/ratel-mcp](https://github.com/ratel-ai/ratel-mcp).
-
 ## Platform
 
 The platform (`web/`) is not published as a package. It is versioned as one unit with

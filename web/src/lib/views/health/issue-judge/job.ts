@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { type Config, getConfig } from "@/config";
 import { composition } from "@/lib/composition/ports";
-import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
+import type { ClosedQuestionClient, ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import type { TextModel } from "@/lib/contracts/models";
 import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
 import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
@@ -11,7 +11,13 @@ import { getDb } from "@/lib/platform/db/client";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
-import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import { type ProviderChoice, providersFor } from "@/lib/platform/provider-routing";
+import type { AnthropicBackend } from "@/lib/readings/anthropic/client";
+import {
+  closedQuestionsPort,
+  decisionClosedQuestions,
+} from "@/lib/readings/decisions/closed-questions";
+import type { DecisionVendorName } from "@/lib/readings/decisions/vendors";
 import { models } from "@/lib/readings/models";
 import { DAILY_ORG_BUDGET_USD } from "@/lib/views/eval-gate/models";
 import {
@@ -73,8 +79,9 @@ type Db = ReturnType<typeof getDb>;
 export function judgeModel(
   config: Config = getConfig(),
   environment: string = deploymentEnvironment(),
+  claude?: AnthropicBackend | null,
 ): TextModel | null {
-  return models.text(JUDGE_FEATURE, { config, environment });
+  return models.text(JUDGE_FEATURE, { config, environment, claude });
 }
 
 /** Owned (ADR-0004): every read and the model are injectable, so the job is testable without the rest. */
@@ -101,6 +108,8 @@ export interface JudgeDeps {
   agent?: InvestigationAgent | null;
   /** Only check the causes that wait (a finding the agent just recorded): no read, judge or investigation. */
   checksOnly?: boolean;
+  /** The providers of the project's organization (ADR-0034). Unset: asked for the organization. */
+  providers?: ProviderChoice;
 }
 
 /** The days of runs an Agent health issue's cause check reads. */
@@ -112,17 +121,23 @@ const READ_WINDOW_DAYS = 7;
 /** Findings checked at most in one run. */
 const CHECKS_PER_RUN = 10;
 
+/** `vendor`: the organization's decision vendor (ADR-0034); undefined, the deployment's. */
 function questionClient(
   projectId: string,
   feature: string = CHECK_FEATURE,
+  vendor?: DecisionVendorName | null,
 ): ClosedQuestionClient | null {
-  const port = closedQuestionsPort(composition.closedQuestions);
+  const port = questionsPort(vendor);
   return port.configured() ? port.client({ feature, projectId }) : null;
 }
 
-/** Whether the deployment has a question engine at all: without one, the reads have nothing to ask. */
-function questionsConfigured(): boolean {
-  return closedQuestionsPort(composition.closedQuestions).configured();
+/** Whether there is a question engine at all: without one, the reads have nothing to ask. */
+function questionsConfigured(vendor?: DecisionVendorName | null): boolean {
+  return questionsPort(vendor).configured();
+}
+
+function questionsPort(vendor: DecisionVendorName | null | undefined): ClosedQuestionsPort {
+  return closedQuestionsPort(composition.closedQuestions, decisionClosedQuestions({ vendor }));
 }
 
 async function organizationOf(projectId: string): Promise<Pick<Organization, "id"> | null> {
@@ -155,7 +170,7 @@ export interface JudgeRunResult {
  */
 export async function judgeSessionIssuesJob(
   projectId: string,
-  deps: JudgeDeps = {},
+  given: JudgeDeps = {},
 ): Promise<JudgeRunResult> {
   const result: JudgeRunResult = {
     status: "done",
@@ -166,9 +181,13 @@ export async function judgeSessionIssuesJob(
     checked: 0,
     supported: 0,
   };
-  const db = deps.db ?? getDb();
-  const config = deps.config ?? getConfig();
-  const organization = await (deps.organization ?? organizationOf)(projectId);
+  const db = given.db ?? getDb();
+  const config = given.config ?? getConfig();
+  const organization = await (given.organization ?? organizationOf)(projectId);
+  const deps: JudgeDeps = {
+    ...given,
+    providers: given.providers ?? (await providersFor(organization?.id)),
+  };
   if (deps.checksOnly) {
     // Queued by the agent's tools: the flag may have gone off since.
     const agentOn = deps.agentEnabled ?? ((org) => sessionIssueAgentEnabled(org, { config }));
@@ -206,7 +225,10 @@ export async function judgeSessionIssuesJob(
   }
   const enabled = deps.enabled ?? ((org) => sessionIssueJudgeEnabled(org, { config }));
   if (!(await enabled(organization))) return { ...result, status: "gate_off" };
-  const model = deps.model !== undefined ? deps.model : judgeModel(config, deps.environment);
+  const model =
+    deps.model !== undefined
+      ? deps.model
+      : judgeModel(config, deps.environment, deps.providers?.claude);
   if (!model) return { ...result, status: "no_model" };
   const picked = pickIssues(
     await listJudgeCandidates(projectId, db),
@@ -318,7 +340,10 @@ export async function judgeSessionIssuesJob(
     now,
     allowContent,
     dailyBudgetUsd,
-    client: deps.questions !== undefined ? deps.questions : questionClient(projectId),
+    client:
+      deps.questions !== undefined
+        ? deps.questions
+        : questionClient(projectId, CHECK_FEATURE, deps.providers?.decisions),
   });
   logger.info({ project_id: projectId, ...result }, "session issues judged");
   return result;
@@ -358,7 +383,7 @@ async function proveStep(
       client:
         deps.readQuestions !== undefined
           ? deps.readQuestions
-          : questionClient(projectId, READ_FEATURE),
+          : questionClient(projectId, READ_FEATURE, deps.providers?.decisions),
       now: (deps.now ?? (() => new Date()))(),
       dailyBudgetUsd: deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
     });
@@ -382,7 +407,10 @@ async function checkAfterAgent(
     now: (deps.now ?? (() => new Date()))(),
     allowContent: await (deps.allowContent ?? ((id) => contentOptIn(id, db)))(projectId),
     dailyBudgetUsd: deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
-    client: deps.questions !== undefined ? deps.questions : questionClient(projectId),
+    client:
+      deps.questions !== undefined
+        ? deps.questions
+        : questionClient(projectId, CHECK_FEATURE, deps.providers?.decisions),
   };
   await checkCauses(projectId, result, checkDeps);
   await checkSignalCauses(projectId, result, checkDeps);
@@ -446,7 +474,7 @@ async function readStep(
       client:
         deps.readQuestions !== undefined
           ? deps.readQuestions
-          : questionClient(projectId, READ_FEATURE),
+          : questionClient(projectId, READ_FEATURE, deps.providers?.decisions),
       now: (deps.now ?? (() => new Date()))(),
       windowDays: READ_WINDOW_DAYS,
       dailyBudgetUsd: deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
@@ -580,8 +608,10 @@ export async function enqueueIssueJudge(
   deps: EnqueueJudgeDeps = {},
 ): Promise<boolean> {
   const config = deps.config ?? getConfig();
+  const providers = await providersFor(organization?.id);
   const enabled = deps.enabled ?? ((org) => sessionIssueJudgeEnabled(org, { config }));
-  const available = deps.modelAvailable ?? (() => judgeModel(config, deps.environment) !== null);
+  const available =
+    deps.modelAvailable ?? (() => judgeModel(config, deps.environment, providers.claude) !== null);
   const investigating = await (
     deps.agentAvailable ??
     (async (org) => (await investigationAgent(org, { config }, config).catch(() => null)) !== null)
@@ -592,7 +622,7 @@ export async function enqueueIssueJudge(
   const reading =
     !judging &&
     (await readsEnabled(organization)) &&
-    (deps.questionsAvailable ?? questionsConfigured)();
+    (deps.questionsAvailable ?? (() => questionsConfigured(providers.decisions)))();
   if (!judging && !reading) return false;
   return queueJudgeJob(projectId, ["queued", "running"], {}, deps.db ?? getDb());
 }

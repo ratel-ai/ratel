@@ -11,8 +11,9 @@ import {
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FixDetail } from "@/components/console/fixes/FixDetail";
-import { FixesPage } from "@/components/console/fixes/FixesPage";
+import { FIXES_PAGE_HEADER, FixesBody } from "@/components/console/fixes/FixesPage";
 import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { buildFixes } from "@/lib/views/fixes/build";
 import { findFix, fixStats } from "@/lib/views/fixes/select";
 import { measureFix } from "@/lib/views/fixes/session-effect";
@@ -60,7 +61,7 @@ function visibleText(html: string): string {
 const model = buildFixes(fixesInput());
 const page = (over: Partial<FixesModel> = {}, search = "") =>
   render(
-    createElement(FixesPage, {
+    createElement(FixesBody, {
       projectId: "p1",
       model: { ...model, ...over },
       now: NOW.toISOString(),
@@ -86,7 +87,8 @@ function rows(html: string): string[] {
 }
 
 test("one h1 without the old group, one sentence, the count, the tables, then the savings", () => {
-  const html = page();
+  // The route draws the header, then the body.
+  const html = render(createElement(ConsoleHeader, FIXES_PAGE_HEADER)) + page();
   assert.equal(html.match(/<h1/g)?.length, 1);
   assert.match(html, /<h1[^>]*>Need you<\/h1>/);
   assert.doesNotMatch(html, /<a[^>]*href="\/project\/p1\/improvement"[^>]*>Improvements<\/a>/);
@@ -106,13 +108,10 @@ test("two tables by test: what past runs measured first, with its effect; the re
   const html = page();
   const text = visibleText(html);
   // The fixture's one replay measured a rewrite; nothing measured the other seven.
-  assert.match(text, /Tested on your past runs 1 /);
+  assert.match(text, /Tested 1 /);
   assert.match(text, /Not tested yet 7 /);
   assert.ok(html.indexOf('id="fixes-tested"') < html.indexOf('id="fixes-untested"'));
-  assert.match(
-    html,
-    /<caption class="sr-only">Fixes tested on your past runs, biggest effect first<\/caption>/,
-  );
+  assert.match(html, /<caption class="sr-only">Tested fixes, biggest effect first<\/caption>/);
   assert.match(
     html,
     /<caption class="sr-only">Fixes not tested yet, biggest effect first<\/caption>/,
@@ -205,7 +204,7 @@ test("filters from the URL: kind, task and tool as menus, intent as a chip", () 
   const rewrites = page({}, "?kind=rewrite");
   assert.match(visibleText(rewrites), /2 of 8 fixes to review/);
   // The filter moves the counts of both tables.
-  assert.match(visibleText(rewrites), /Tested on your past runs 1 .*Not tested yet 1 /);
+  assert.match(visibleText(rewrites), /Tested 1 .*Not tested yet 1 /);
   const tool = page({}, "?tool=lookup_order");
   assert.match(visibleText(tool), /1 of 8 fixes to review/);
   assert.doesNotMatch(tool, /id="fixes-untested"/, "a table with no match is left out");
@@ -226,7 +225,7 @@ test("a release menu beside kind and task keeps the fixes found after or before 
   ];
   const withReleases = (search: string) =>
     render(
-      createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), releases }),
+      createElement(FixesBody, { projectId: "p1", model, now: NOW.toISOString(), releases }),
       search,
     );
   const all = withReleases("");
@@ -466,7 +465,7 @@ test("a shipped fix reads Shipped with its version in the list and the panel, li
   });
 
   const on = render(
-    createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), shipped }),
+    createElement(FixesBody, { projectId: "p1", model, now: NOW.toISOString(), shipped }),
   );
   assert.match(table(on, "untested"), /data-fix-shipped="v2\.5\.0"[\s\S]*Shipped in v2\.5\.0/);
   assert.equal(on.match(/data-fix-shipped=/g)?.length, 1, "only the shipped fix");
@@ -592,7 +591,7 @@ test("the URL period scales row and Panel savings and caps excessive shares", ()
 test("each fix carries its eval badge and the panel offers a simulation", () => {
   const evalBadges = { "craft:c-merge": { state: "pending" as const, runs: 4 } };
   const on = render(
-    createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), evalBadges }),
+    createElement(FixesBody, { projectId: "p1", model, now: NOW.toISOString(), evalBadges }),
   );
   assert.match(on, /data-eval-badge="pending"/, "the simulated fix says so");
   assert.match(on, /data-eval-badge="none"/, "a fix never simulated says so");
@@ -659,7 +658,7 @@ test("session fixes marked applied have their own table, with before, since and 
     }),
   );
   const html = render(
-    createElement(FixesPage, { projectId: "p1", model: withApplied, now: NOW.toISOString() }),
+    createElement(FixesBody, { projectId: "p1", model: withApplied, now: NOW.toISOString() }),
   );
   const section = table(html, "applied");
   assert.match(section, /data-fix-measured="1"/);
@@ -689,7 +688,7 @@ test("session fixes marked applied have their own table, with before, since and 
   assert.doesNotMatch(page(), /id="fixes-applied"/);
   assert.equal(
     render(
-      createElement(FixesPage, {
+      createElement(FixesBody, {
         projectId: "p1",
         model: { ...withApplied, measured: [] },
         now: NOW.toISOString(),
@@ -701,7 +700,7 @@ test("session fixes marked applied have their own table, with before, since and 
 
 test("proven fixes: no copy in the rows, and the archive box with the row's action on hover", () => {
   const html = render(
-    createElement(FixesPage, {
+    createElement(FixesBody, {
       projectId: "p1",
       model: { ...model, provenOnly: true },
       now: NOW.toISOString(),
@@ -726,7 +725,7 @@ test("proven fixes: no copy in the rows, and the archive box with the row's acti
   // Off, as before: the copy in the row.
   const off = table(
     render(
-      createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), archived: [] }),
+      createElement(FixesBody, { projectId: "p1", model, now: NOW.toISOString(), archived: [] }),
     ),
     "untested",
   );

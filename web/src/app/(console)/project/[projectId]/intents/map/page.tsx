@@ -1,3 +1,5 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
 import { Suspense } from "react";
 import {
   loadIntentAsksAction,
@@ -5,10 +7,14 @@ import {
   loadTopicExamplesAction,
   requestTopicReadingAction,
 } from "@/app/(console)/project/[projectId]/intents/actions";
-import { loadIntentsPage, loadTopicMap } from "@/app/(console)/project/[projectId]/intents/data";
+import { loadTopicMap, readIntentsPage } from "@/app/(console)/project/[projectId]/intents/data";
+import { MapLensDescription } from "@/components/console/intent-map/MapLensDescription";
 import { IntentsSkeleton } from "@/components/console/intents/IntentsSkeleton";
-import { MAP_DESCRIPTION, MapView } from "@/components/console/intents/MapView";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { MAP_DESCRIPTION, MapPageBody } from "@/components/console/intents/MapView";
+import { IntentsReadingStatus } from "@/components/console/intents/TopicsView";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { intentsCrumbs } from "@/lib/console/crumbs";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadTaskSteps, type TaskSteps } from "@/lib/views/intents/map/queries";
 import { topicMapModel } from "@/lib/views/intents/topics-map-model";
@@ -23,24 +29,53 @@ type MapPageProps = { params: Promise<{ projectId: string }> };
  * a bonus read of their own: when it fails, each tool's main task still gives
  * it a home and nothing is Shared.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header draws at once (its line follows the lens in the address, the map's
+ * until it is read); the reading's age waits on the reading in a small Suspense, the map in its
+ * own, and the reading is read once (`readIntentsPage`).
  */
-export default function MapPage(props: MapPageProps) {
+export default function MapPage({ params }: MapPageProps) {
   return (
-    <Suspense fallback={<IntentsSkeleton title="Map" description={MAP_DESCRIPTION} canvas />}>
-      <MapPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={intentsCrumbs()}
+        title="Map"
+        description={
+          <Suspense fallback={MAP_DESCRIPTION}>
+            <MapLensDescription />
+          </Suspense>
+        }
+        actions={
+          <Suspense fallback={<Skeleton className="h-4 w-40" />}>
+            {params.then(({ projectId }) => (
+              <MapStatus projectId={projectId} />
+            ))}
+          </Suspense>
+        }
+      />
+      <Suspense fallback={<IntentsSkeleton canvas label="map" />}>
+        {params.then(({ projectId }) => (
+          <MapBody projectId={projectId} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function MapPageContent({ params }: MapPageProps) {
-  const { projectId } = await params;
-  const data = await loadIntentsPage(projectId);
+async function MapStatus({ projectId }: { projectId: string }) {
+  const data = await readIntentsPage(projectId, null);
+  if (data.kind === "no-db") return null;
+  return <IntentsReadingStatus projectId={data.projectId} reading={data.reading} />;
+}
+
+async function MapBody({ projectId }: { projectId: string }) {
+  const data = await readIntentsPage(projectId, null);
   if (data.kind === "no-db")
     return (
-      <DatabaseUnavailable title="Map">
-        The map becomes available once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          The map becomes available once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
   const reading = data.reading;
   const loaded =
@@ -60,7 +95,7 @@ async function MapPageContent({ params }: MapPageProps) {
       ? { model: topicMapModel(reading.view, reading.tools, tasks), steps: loaded.steps }
       : null;
   return (
-    <MapView
+    <MapPageBody
       projectId={data.projectId}
       reading={reading}
       map={map}

@@ -5,7 +5,7 @@ import {
   type RatelCloudProjectRow,
   RatelCloudSettings,
 } from "@/components/console/settings/RatelCloudSettings";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
@@ -41,9 +41,9 @@ export default function OrganizationRatelCloudPage(props: OrganizationRatelCloud
 async function OrganizationRatelCloudPageContent({ params }: OrganizationRatelCloudPageProps) {
   if (!(await dbConfigured()))
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         Ratel Cloud becomes available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   const { orgSlug } = await params;
   const scope = await requireOrganizationScope(orgSlug);

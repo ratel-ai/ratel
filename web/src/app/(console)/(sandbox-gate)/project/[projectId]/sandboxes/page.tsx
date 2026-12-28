@@ -1,6 +1,12 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { SandboxesListSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
-import { sandboxListPage } from "./sandbox-pages";
+import {
+  SANDBOXES_DESCRIPTION,
+  SandboxesListSkeleton,
+} from "@/components/console/sandboxes/SandboxesSkeletons";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { SandboxesActions, SandboxesBody } from "./sandbox-pages";
 
 export const metadata = { title: "Sandboxes" };
 
@@ -11,16 +17,30 @@ type SandboxesPageProps = {
 /**
  * The sandboxes of the project, the "New sandbox" dialog and the project secrets.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header, "New sandbox" in a small Suspense, then the body in its
+ * own, so a click shows the header before any read.
  */
-export default function SandboxesPage(props: SandboxesPageProps) {
+export default function SandboxesPage({ params }: SandboxesPageProps) {
   return (
-    <Suspense fallback={<SandboxesListSkeleton />}>
-      <SandboxesPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title="Sandboxes"
+        description={SANDBOXES_DESCRIPTION}
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-32" />}>
+            {params.then(({ projectId }) => (
+              <SandboxesActions projectId={projectId} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody wide>
+        <Suspense fallback={<SandboxesListSkeleton />}>
+          {params.then(({ projectId }) => (
+            <SandboxesBody projectId={projectId} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
-}
-
-async function SandboxesPageContent({ params }: SandboxesPageProps) {
-  return sandboxListPage((await params).projectId);
 }

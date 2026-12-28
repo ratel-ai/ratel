@@ -34,18 +34,18 @@ export const CORE_FLAGS = [
   // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
   // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
   "unifiedRunStatus",
-  // Owner: rstagi (RP-1800). Agent health figures read the window they show: issues recomputed on
-  // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
-  // failures. Remove once on for every organization.
-  "healthFixedWindow",
   // Owner: marcelloghiozzi. `ratel connect`: a coding agent gets a project's ingest key into `.env`
   // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
   // once on for every organization.
   "agentConnect",
-  // Owner: rstagi. The isometric map of the Overview (one plate per GitHub repository, a card per
-  // system with its failures, cost, p95 time and evals) in place of the flat agent flow map.
-  // Remove once it is on for every organization.
-  "isometricMap",
+  // Owner: rstagi (RTL-2302). Improvements ask a person to act through one card per fix: a fix
+  // that is ready or blocked opens one request, linked to the fix and to its card. Remove once it
+  // is on for every organization.
+  "fixRequests",
+  // Owner: rstagi (RTL-2428). The project agent investigates each alert that fires: the event
+  // triage run is tied to the incident, its finding is stored on the incident and posted in the
+  // Slack thread of the alert message. Remove once it is on for every organization.
+  "alertInvestigation",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];
@@ -58,7 +58,6 @@ export const OSS_DEFAULT_ON: readonly CoreFlag[] = [
   "sentimentAnalysis",
   "hallucinationDetection",
   "mcpApps",
-  "isometricMap",
 ];
 
 /**

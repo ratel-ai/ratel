@@ -1,10 +1,12 @@
-import { notFound } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
-import { ToolsV2Page } from "@/components/console/catalog/CatalogPages";
+import { ToolsCatalogBody } from "@/components/console/catalog/CatalogPages";
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { getProjectById } from "@/lib/platform/projects/queries";
+import { ToolsSkillsHeaderTabs } from "@/components/console/catalog/ToolsSkillsTabs";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { catalogCrumbs } from "@/lib/console/crumbs";
+import { readCatalogScope } from "../reads";
 
 export const metadata = { title: "Tools" };
 
@@ -12,24 +14,34 @@ type ToolsCatalogPageProps = {
   params: Promise<{ projectId: string }>;
 };
 
-/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
-export default function ToolsCatalogPage(props: ToolsCatalogPageProps) {
+/**
+ * `/catalogs/tools`. Synchronous: the header (crumb, title, tabs) draws at once, the table in its
+ * Suspense.
+ */
+export default function ToolsCatalogPage({ params }: ToolsCatalogPageProps) {
   return (
-    <Suspense fallback={<CatalogSkeleton page="tools" />}>
-      <ToolsCatalogPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={catalogCrumbs()}
+        title="Tools & Skills"
+        tabs={<ToolsSkillsHeaderTabs active="Tools" />}
+      />
+      <Suspense fallback={<CatalogSkeleton page="tools" />}>
+        {params.then(({ projectId }) => (
+          <ToolsBody projectId={projectId} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function ToolsCatalogPageContent({ params }: ToolsCatalogPageProps) {
-  if (!(await dbConfigured())) {
+async function ToolsBody({ projectId }: { projectId: string }) {
+  const scope = await readCatalogScope(projectId);
+  if (!scope)
     return (
-      <DatabaseUnavailable title="Tools">Tools appear once setup finishes.</DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>Tools appear once setup finishes.</DatabaseUnavailableNotice>
+      </PageBody>
     );
-  }
-  const { projectId } = await params;
-  // The project layout already checked the reader may see the project (a member of its organization).
-  const project = await getProjectById(projectId);
-  if (!project) notFound();
-  return <ToolsV2Page project={project} />;
+  return <ToolsCatalogBody project={scope.project} />;
 }

@@ -48,6 +48,23 @@ const positive = z.number().finite().positive();
 const positiveCount = positive.transform(Math.floor);
 /** A share in (0, 1]. */
 const share = positive.max(1);
+/** `vendor=share` pairs, comma-separated (`levanto=0.8,openai=0.8`): a share in (0, 1] per name. */
+const vendorShares = z.string().transform((value, ctx) => {
+  const pairs: Record<string, number> = {};
+  for (const part of value.split(",")) {
+    const match = /^\s*([a-z][a-z0-9_-]*)\s*=\s*([0-9.]+)\s*$/i.exec(part);
+    const amount = match ? Number(match[2]) : Number.NaN;
+    if (!match || !(amount > 0 && amount <= 1)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `expected vendor=share pairs with a share in (0, 1], such as levanto=0.8; got "${part.trim()}"`,
+      });
+      return z.NEVER;
+    }
+    pairs[match[1].toLowerCase()] = amount;
+  }
+  return pairs;
+});
 /** A ratio in [0, 1]. */
 const unit = z.number().min(0).max(1);
 const nonNegative = z.number().finite().min(0);
@@ -96,7 +113,7 @@ const headerKey = configured.refine(
 const FLAG_ENV = {
   /** Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. */
   rankingCatalogDrift: "FF_RANKING_CATALOG_DRIFT",
-  /** MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. */
+  /** MCP Apps: the MCP server lists `show`, which draws Ratel figures as an interactive `ui://` card, for hosts that show views. */
   mcpApps: "FF_MCP_APPS",
   /** PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. */
   piiRedaction: "FF_PII_REDACTION",
@@ -112,12 +129,12 @@ const FLAG_ENV = {
   sessionIssueModel: "FF_SESSION_ISSUE_MODEL",
   /** One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. */
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
-  /** Agent health figures read the window they show. */
-  healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
-  /** The isometric map of the Overview in place of the flat agent flow map. */
-  isometricMap: "FF_ISOMETRIC_MAP",
+  /** A fix that needs a person opens one request, with one card linked to the fix. */
+  fixRequests: "FF_FIX_REQUESTS",
+  /** The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. */
+  alertInvestigation: "FF_ALERT_INVESTIGATION",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -225,6 +242,8 @@ export const CONFIG_SCHEMA = schema({
       nonNegativeInt,
       D.database.connectTimeoutMs,
     ),
+    /** How long the pool keeps a connection that nothing uses. 0 keeps it for ever. */
+    idleTimeoutMs: setting("DATABASE_IDLE_TIMEOUT_MS", nonNegativeInt, D.database.idleTimeoutMs),
     /** How long one query may wait for its answer, on the client side. */
     queryTimeoutMs: setting("DATABASE_QUERY_TIMEOUT_MS", nonNegativeInt, D.database.queryTimeoutMs),
     /** The statement timeout of a page's reads. 0 turns the timeout off. */
@@ -583,7 +602,7 @@ export const CONFIG_SCHEMA = schema({
     bedrockBearerToken: optional("AWS_BEARER_TOKEN_BEDROCK", headerKey, { sensitive: true }),
   },
   openai: {
-    /** The OpenAI key: the decision model and the Playground's embeddings, unless another vendor is named. */
+    /** The OpenAI key: the decision model and the embeddings, unless another vendor is named. */
     apiKey: optional("OPENAI_API_KEY", headerKey, { sensitive: true }),
     /** Another address for OpenAI's API, used with `apiKey`. */
     baseUrl: optional("OPENAI_BASE_URL", configured),
@@ -619,7 +638,7 @@ export const CONFIG_SCHEMA = schema({
   vendors: {
     /** The decision vendor `typesafe` (Jev). */
     typesafeApiKey: optional("TYPESAFE_API_KEY", headerKey, { sensitive: true }),
-    /** The decision vendor `levanto` (Sage 2). */
+    /** The decision vendor `levanto` (Sage 2.1). */
     sageApiKey: optional("SAGE_API_KEY", headerKey, { sensitive: true }),
     /** The decision vendor `google` (the Gemini API, not Google Cloud). */
     geminiApiKey: optional("GEMINI_API_KEY", headerKey, { sensitive: true }),
@@ -646,10 +665,15 @@ export const CONFIG_SCHEMA = schema({
     apiKey: optional("DECISION_API_KEY", headerKey, { sensitive: true }),
     /** Another of the vendor's models; required for `custom`. */
     model: optional("DECISION_MODEL", configured),
-    /** Below it the judge abstains; unset, the vendor's. */
+    /** Below it the configured vendor's judge abstains; unset, the model's. */
     minConfidence: optional("DECISION_MIN_CONFIDENCE", share),
+    /**
+     * Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of
+     * `minConfidence`, which counts for the configured vendor only.
+     */
+    minConfidenceByVendor: optional("DECISION_MIN_CONFIDENCE_BY_VENDOR", vendorShares),
   },
-  /** The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash. */
+  /** The embeddings (checked in Settings › Models); unset, OpenAI as `openai` says, else the local hash. */
   embeddings: {
     /**
      * Any server that speaks `/embeddings`: an http or https address. The OpenAI key is never sent
@@ -1051,6 +1075,15 @@ export const CONFIG_SCHEMA = schema({
      * version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`).
      */
     keepVersions: setting("SANDBOX_KEEP_VERSIONS", positiveCount, D.sandboxes.keepVersions),
+    /**
+     * Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM:
+     * only the gateway of each server container closes its network. For development and proof only.
+     */
+    mcpEvalsOnLocalDocker: setting(
+      "MCP_EVALS_ON_LOCAL_DOCKER",
+      flagValue,
+      D.sandboxes.mcpEvalsOnLocalDocker,
+    ),
   },
   topics: {
     maxTurns: setting("TOPICS_MAX_TURNS", positiveCount, D.topics.maxTurns),

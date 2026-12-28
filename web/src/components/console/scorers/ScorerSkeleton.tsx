@@ -1,25 +1,42 @@
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
+import { Skeleton } from "@ratel/design-system/states";
 
-/** A scorer while it loads (ScorerDetail): the crumb to Scorers, its name and summary waiting. */
+/**
+ * The Scorers pages while they load. Each page draws its header outside its Suspense (the name,
+ * summary and actions of a scorer in small Suspenses of their own), so these are the body alone.
+ */
+
+/** Keys for n placeholders that never move. */
+function slots(count: number): string[] {
+  return Array.from({ length: count }, (_, n) => `slot-${n}`);
+}
+
+/** The Scorers list under its header: the rows. */
+export function ScorersListSkeleton() {
+  return (
+    <>
+      <span role="status" className="sr-only">
+        Loading scorers…
+      </span>
+      <div aria-hidden className="flex flex-col gap-2">
+        {slots(6).map((slot) => (
+          <Skeleton key={slot} className="h-14 w-full" />
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** One scorer under its header: its numbers and trend, then its latest results. */
 export function ScorerSkeleton() {
   return (
-    <Page>
+    <>
       <span role="status" className="sr-only">
         Loading scorer…
       </span>
-      <PageHeader
-        crumbs={[{ label: "Scorers" }]}
-        title={<TextPlaceholder className="w-56" />}
-        description={<TextPlaceholder className="w-80" />}
-        actions={<Skeleton className="h-7 w-24" />}
-      />
-      <PageBody wide>
-        <div aria-hidden className="flex flex-col gap-4">
-          <Skeleton className="h-56 w-full" />
-          <Skeleton className="h-40 w-full" />
-        </div>
-      </PageBody>
-    </Page>
+      <div aria-hidden className="flex flex-col gap-4">
+        <Skeleton className="h-56 w-full" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    </>
   );
 }

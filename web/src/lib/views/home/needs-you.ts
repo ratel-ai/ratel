@@ -1,10 +1,12 @@
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
+import type { FixCardVisual } from "@/lib/views/fix-requests/card-visual";
 import type { PageEffect } from "./effects";
 
 /**
  * The Overview's Needs you widget: the agent's cards for one member, in the order of spec 8.6.
  * The cards are the agents' (`lib/agents/cards`, a higher layer); the page and MCP read them and
- * hand them to the Overview's load as `NeedsYouLoader`. This file holds only their shape.
+ * hand them to the Overview's load as `NeedsYouLoader`. This file holds only their shape, and which
+ * of them count as waiting.
  */
 
 export type NeedsYouCardKind = "proposal" | "notification";
@@ -23,7 +25,8 @@ export type NeedsYouAction = "accept" | "reject" | "ack" | "skip" | "defer";
 export type NeedsYouVisual =
   | { type: "widget"; definition: Record<string, unknown> }
   | { type: "traces"; traceIds: string[] }
-  | { type: "eval"; evalId: string; runId?: string };
+  | { type: "eval"; evalId: string; runId?: string }
+  | { type: "fix"; fixId: string };
 
 export type NeedsYouOrigin =
   | { kind: "request"; text: string; by: string | null; at: string }
@@ -34,6 +37,9 @@ export type NeedsYouOrigin =
       event: string | null;
       at: string;
     };
+
+/** What a card of Ratel's own asks for: a page where the person does it, with the link's words. */
+export type NeedsYouSetup = { id: "connect_github"; label: string; href: string };
 
 /** A card as the browser and an MCP client get it: dates as ISO strings. */
 export type NeedsYouCard = {
@@ -49,9 +55,10 @@ export type NeedsYouCard = {
   visual: NeedsYouVisual[] | null;
   /** A proposal's operation call: shown as a diff. */
   action: { operationId: string; params: Record<string, unknown> } | null;
-  threadId: string;
+  /** Null for a card of Ratel's own (`setup`): no agent made it, so it has no thread. */
+  threadId: string | null;
   /** The card's thread in the Agent tab: "Talk to the agent". */
-  threadHref: string;
+  threadHref: string | null;
   findings: number;
   /** Who resolved it first, how (the card's status and outcome), where and when. */
   resolution: { by: string; name: string | null; via: "ui" | "slack" | "mcp"; at: string } | null;
@@ -71,7 +78,24 @@ export type NeedsYouCard = {
   seen: string;
   /** What the card touched once accepted, for the Overview's side column (`effects.ts`). */
   effects: PageEffect[];
+  /**
+   * The face of a card that asks about one fix (RTL-2306, `fixRequests`): its stage, its live
+   * metric and its eval results. Null for every other card, and when the fix could not be read.
+   */
+  fix: FixCardVisual | null;
+  /** The version that the card's "Approve & publish" made live; null for every other card. */
+  published: { promptName: string; version: number } | null;
+  /**
+   * Ratel's own card, an offer to set something up (`agents/cards/connect-github.ts`): its link is
+   * the primary button and Dismiss its only action. Null for every card of the agent.
+   */
+  setup: NeedsYouSetup | null;
 };
+
+/** The cards that count as waiting: all but Ratel's own, which ask for no decision. */
+export function countedCards<T extends { setup?: NeedsYouSetup | null }>(cards: readonly T[]): T[] {
+  return cards.filter((card) => !card.setup);
+}
 
 export type NeedsYou = {
   cards: NeedsYouCard[];

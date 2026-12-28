@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { SlackAppSettings } from "@/components/console/slack/SlackAppSettings";
 import { APP_NAME } from "@/lib/platform/app-config";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -33,9 +33,9 @@ export default function OrganizationSlackPage(props: OrganizationSlackPageProps)
 async function OrganizationSlackPageContent({ params }: OrganizationSlackPageProps) {
   if (!(await dbConfigured()))
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         Slack becomes available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   const { orgSlug } = await params;
   const admin = await slackAppAdmin(orgSlug, slackAppAccess);

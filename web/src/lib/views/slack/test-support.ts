@@ -7,11 +7,22 @@ export interface FakeRequest {
   params: Record<string, string>;
 }
 
+/** A file's bytes, posted to an upload URL (a path under `/upload/`). */
+export interface FakeUpload {
+  path: string;
+  authorization: string;
+  type: string;
+  bytes: number[];
+}
+
 /** A local server in Slack's place: what it got, and what it answers next. */
 export async function fakeSlack() {
   const fake = {
     url: "",
     received: [] as FakeRequest[],
+    uploads: [] as FakeUpload[],
+    /** The status of the next uploads. */
+    uploadStatus: 200,
     answer: (_request: FakeRequest, _response: ServerResponse): void => {},
     /** The answer of every next call, as JSON: Slack answers 200 on failure too. */
     json(body: unknown) {
@@ -25,15 +36,26 @@ export async function fakeSlack() {
     },
   };
   const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
     });
     request.on("end", () => {
+      const body = Buffer.concat(chunks);
+      if (request.url?.startsWith("/upload/")) {
+        fake.uploads.push({
+          path: request.url,
+          authorization: request.headers.authorization ?? "",
+          type: request.headers["content-type"] ?? "",
+          bytes: [...body],
+        });
+        response.writeHead(fake.uploadStatus).end("OK");
+        return;
+      }
       const got = {
         path: request.url ?? "",
         authorization: request.headers.authorization ?? "",
-        params: Object.fromEntries(new URLSearchParams(body)),
+        params: Object.fromEntries(new URLSearchParams(body.toString("utf8"))),
       };
       fake.received.push(got);
       fake.answer(got, response);

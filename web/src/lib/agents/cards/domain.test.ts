@@ -262,6 +262,26 @@ describe("decideFinding", () => {
 });
 
 describe("memberActions", () => {
+  test("a fix's hand-off has nothing to reject: accept (the hand-off), skip and defer", () => {
+    const action = {
+      operationId: "decide_fix_request",
+      params: { requestId: "r1", outcome: "handed_off" },
+    };
+    assert.deepEqual(memberActions({ kind: "proposal", status: "open", action }), [
+      "accept",
+      "skip",
+      "defer",
+    ]);
+    // An approval of a fix keeps its reject.
+    assert.ok(
+      memberActions({
+        kind: "proposal",
+        status: "open",
+        action: { ...action, params: { requestId: "r1", outcome: "approved" } },
+      }).includes("reject"),
+    );
+  });
+
   test("the buttons follow the kind and the state", () => {
     assert.deepEqual(memberActions({ kind: "proposal", status: "open" }), [
       "accept",

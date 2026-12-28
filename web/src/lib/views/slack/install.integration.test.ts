@@ -9,6 +9,7 @@ import { slackCaller } from "./api";
 import {
   SLACK_BOT_SCOPES,
   SLACK_DM_SCOPES,
+  SLACK_FILE_SCOPES,
   slackAppOf,
   slackAppStatus,
   slackManifestUrl,
@@ -72,6 +73,7 @@ test("a full install exchanges the code and stores the team and a sealed token",
   assert.deepEqual(consent.searchParams.get("scope")?.split(","), [
     ...SLACK_BOT_SCOPES,
     ...SLACK_DM_SCOPES,
+    ...SLACK_FILE_SCOPES,
   ]);
   assert.doesNotMatch(started.location, /s3cret/);
 
@@ -424,7 +426,7 @@ test("the signing secret is required and an install asks for the DM scope", asyn
   assert.equal(finished.ok && finished.notice, "no_scopes", "the DM scope must be granted");
 });
 
-test("the create-app link has the scopes, the two optional DM scopes, this instance's callbacks, its interactions and its DM events", () => {
+test("the create-app link has the scopes, the optional DM and file scopes, this instance's callbacks, its interactions and its DM events", () => {
   const url = new URL(slackManifestUrl("Ratel", { origin: "https://ratel.test" }));
   assert.equal(url.origin + url.pathname, "https://api.slack.com/apps");
   const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
@@ -439,8 +441,10 @@ test("the create-app link has the scopes, the two optional DM scopes, this insta
         "im:history",
         "users:read",
         "users:read.email",
+        "files:write",
+        "channels:join",
       ],
-      bot_optional: ["users:read", "users:read.email"],
+      bot_optional: ["users:read", "users:read.email", "files:write", "channels:join"],
       user: ["openid"],
     },
   });

@@ -4,7 +4,12 @@ import { toRows } from "@/lib/ingest/otlp/reconstruct";
 import type { OtelSpan } from "@/lib/ingest/otlp/schema";
 import { normalizeSemconvAliases } from "@/lib/ingest/otlp/semconv/aliases";
 import type { GenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
-import { attachGenAiLogEvents, type SpanKey } from "@/lib/ingest/otlp/semconv/gen-ai-logs";
+import {
+  attachGenAiLogEvents,
+  distinctSpanKeys,
+  type SpanKey,
+  windowAround,
+} from "@/lib/ingest/otlp/semconv/gen-ai-logs";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
 import type { PriceBook } from "@/lib/ingest/pricing";
 import { getLogger } from "@/lib/platform/logger";
@@ -45,22 +50,44 @@ export interface GenAiLogJoinDeps {
   receivedAt?: Date;
 }
 
-/** Returns how many stored calls were restated. */
+/** A log record that names its span, and when it occurred. */
+export interface JoinedLogRecord {
+  traceId: string | null;
+  spanId: string | null;
+  occurredAt: Date;
+}
+
+/**
+ * Restates the stored calls of the spans that `logs` name. The spans are read around the times of
+ * the records, and the logs around the times of the spans (`windowAround`). Returns how many
+ * stored calls were restated.
+ */
 export async function rejoinStoredModelCalls(
   projectId: string,
   organization: IngestFlagOrganizationInput,
-  keys: SpanKey[],
+  logs: readonly JoinedLogRecord[],
   deps: GenAiLogJoinDeps,
 ): Promise<number> {
+  const keys = distinctSpanKeys(logs);
   if (keys.length === 0) return 0;
   const wanted = new Set(keys.map(keyOf));
-  const stored = await deps.store.findSpans(projectId, [
-    ...new Set(keys.map((key) => key.traceId)),
-  ]);
+  const stored = await deps.store.findSpans(
+    projectId,
+    [...new Set(keys.map((key) => key.traceId))],
+    windowAround(logs.map((log) => log.occurredAt.getTime())),
+  );
   const spans = stored.map(toDecodedSpan);
-  if (!spans.some((span) => wanted.has(keyOf(span)))) return 0;
+  const joined = spans.filter((span) => wanted.has(keyOf(span)));
+  if (joined.length === 0) return 0;
 
-  attachGenAiLogEvents(spans, await deps.store.findLogs(projectId, keys));
+  attachGenAiLogEvents(
+    spans,
+    await deps.store.findLogs(
+      projectId,
+      keys,
+      windowAround(joined.flatMap((span) => [span.startUnixMs, span.endUnixMs])),
+    ),
+  );
   normalizeSemconvAliases(spans);
   const calls = groupSpans(spans);
   const { prices, keepCost } =

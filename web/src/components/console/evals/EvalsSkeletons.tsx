@@ -1,10 +1,8 @@
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
-import { datasetsCrumbs, evalsCrumbs } from "@/lib/console/crumbs";
+import { Skeleton } from "@ratel/design-system/states";
 
 /**
- * The Evals and Datasets pages while they load (DESIGN.md, Loading): each page's real header, a
- * placeholder only where the eval, run or dataset decides the words, then the body's shape.
+ * The Evals and Datasets pages' bodies while they load (DESIGN.md, Loading): the body's shape. Each
+ * page draws its real header itself, outside its Suspense, so a skeleton never draws one.
  */
 
 /** Under the Evals title. */
@@ -39,110 +37,70 @@ function Rows({ count }: { count: number }) {
   );
 }
 
-/** Evals: the title, then the chart and the evals. */
+/** Evals' body: the chart and the evals. */
 export function EvalsListSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader
-        title="Evals"
-        description={EVALS_DESCRIPTION}
-        actions={<Skeleton className="h-8 w-24" />}
-      />
-      <PageBody wide>
-        <Skeleton className="h-48 w-full" />
-        <Rows count={5} />
-      </PageBody>
-    </Page>
+      <Skeleton className="h-48 w-full" />
+      <Rows count={5} />
+    </>
   );
 }
 
-/** Datasets: the title, the filter, then the datasets. */
+/** Datasets' body: the filter, then the datasets. */
 export function DatasetsListSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader
-        title="Datasets"
-        description={DATASETS_DESCRIPTION}
-        actions={<Skeleton className="h-8 w-28" />}
-      />
-      <PageBody wide>
-        <Skeleton className="h-8 w-64" />
-        <Rows count={6} />
-      </PageBody>
-    </Page>
+      <Skeleton className="h-8 w-64" />
+      <Rows count={6} />
+    </>
   );
 }
 
-/** One dataset: the crumb to Datasets, its name waiting, then its rows. */
+/** One dataset's body: who uses it, then its rows. */
 export function DatasetSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader
-        crumbs={datasetsCrumbs()}
-        title={<TextPlaceholder className="w-56" />}
-        actions={<Skeleton className="h-6 w-16" />}
-      />
-      <PageBody wide>
-        <Rows count={8} />
-      </PageBody>
-    </Page>
+      <Skeleton className="h-4 w-48" />
+      <Rows count={8} />
+    </>
   );
 }
 
-/** One eval: the crumb to Evals, its name waiting, then its scorers and runs. */
+/** One eval's body: what it runs, its scorers over its runs, then the runs. */
 export function EvalSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader crumbs={evalsCrumbs()} title={<TextPlaceholder className="w-56" />} />
-      <PageBody wide>
-        <Skeleton className="h-40 w-full" />
-        <Rows count={5} />
-      </PageBody>
-    </Page>
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-40 w-full" />
+      <Rows count={5} />
+    </>
   );
 }
 
-/** One run: Evals and the eval's name above it, its title and sandbox waiting, then its rows. */
+/** One run's body: its numbers, then its rows. */
 export function RunSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader
-        crumbs={[...evalsCrumbs(), { label: <TextPlaceholder className="w-32" /> }]}
-        title={<TextPlaceholder className="w-48" />}
-        description={<TextPlaceholder className="w-72" />}
-      />
-      <PageBody wide>
-        <Rows count={8} />
-      </PageBody>
-    </Page>
+      <Rows count={8} />
+    </>
   );
 }
 
-/** One trial beside the baseline: the crumbs to its run, its row's name waiting, two columns. */
+/** One trial beside the baseline: two columns. */
 export function TrialSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader
-        title={<TextPlaceholder className="w-56" />}
-        description={TRIAL_DESCRIPTION}
-        crumbs={[
-          ...evalsCrumbs(),
-          { label: <TextPlaceholder className="w-32" /> },
-          { label: "Run" },
-        ]}
-      />
-      <PageBody wide>
-        <div aria-hidden className="grid gap-4 lg:grid-cols-2">
-          <Skeleton className="h-96 w-full" />
-          <Skeleton className="h-96 w-full" />
-        </div>
-      </PageBody>
-    </Page>
+      <div aria-hidden className="grid gap-4 lg:grid-cols-2">
+        <Skeleton className="h-96 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    </>
   );
 }

@@ -4,6 +4,8 @@
 export { proxy } from "@/lib/adapters/oss/proxy";
 
 export const config = {
-  // Next's build output never needs a session; every other path is decided in the proxy.
-  matcher: ["/((?!_next/static|_next/image).*)"],
+  // Next's build output never needs a session; every other path is decided in the proxy. A bundle
+  // upload skips it too: Next holds up to 10 MB of a body that the proxy matches and cuts the rest,
+  // and the route checks its own key (`views/sandboxes/push-api.ts`).
+  matcher: ["/((?!_next/static|_next/image|api/v1/sandboxes/versions/[^/]+/bundle$).*)"],
 };

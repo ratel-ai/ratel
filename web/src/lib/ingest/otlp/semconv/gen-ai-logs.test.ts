@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedSpan } from "../types";
-import { attachGenAiLogEvents, distinctSpanKeys, type StoredGenAiLog } from "./gen-ai-logs";
+import {
+  attachGenAiLogEvents,
+  distinctSpanKeys,
+  JOIN_WINDOW_MARGIN_MS,
+  type StoredGenAiLog,
+  windowAround,
+} from "./gen-ai-logs";
 import { mapLegacyContent } from "./legacy-content";
 
 const TRACE = "0123456789abcdef0123456789abcdef";
@@ -120,4 +126,32 @@ test("distinct span keys skip empty ids and repeats", () => {
     ]),
     [{ traceId: TRACE, spanId: SPAN }],
   );
+});
+
+test("the join reads one day before the first time and one day after the last", () => {
+  const day = 86_400_000;
+  assert.equal(JOIN_WINDOW_MARGIN_MS, day);
+  assert.deepEqual(windowAround([1_750_000_005_000, 1_750_000_000_000, 1_750_000_009_000]), {
+    from: new Date(1_750_000_000_000 - day),
+    to: new Date(1_750_000_009_000 + day),
+  });
+});
+
+test("the join reads every day when no time is valid", () => {
+  assert.equal(windowAround([]), undefined);
+  assert.equal(windowAround([0, Number.NaN, -5]), undefined);
+  assert.deepEqual(windowAround([0, 1_750_000_000_000]), {
+    from: new Date(1_750_000_000_000 - JOIN_WINDOW_MARGIN_MS),
+    to: new Date(1_750_000_000_000 + JOIN_WINDOW_MARGIN_MS),
+  });
+});
+
+test("the join window skips times out of ClickHouse's range, and stays inside it", () => {
+  const time = 1_750_000_000_000;
+  // A nanosecond count no `Date` holds, and a year after 2299 (the end of `DateTime64`).
+  assert.deepEqual(windowAround([time, 1e26, Date.UTC(2540, 0, 1)]), windowAround([time]));
+  assert.equal(windowAround([1e26]), undefined);
+  // The last day ClickHouse holds: the margin does not take the window past it.
+  const last = Date.UTC(2299, 11, 31, 12);
+  assert.deepEqual(windowAround([last])?.to, new Date(Date.UTC(2299, 11, 31, 23, 59, 59, 999)));
 });

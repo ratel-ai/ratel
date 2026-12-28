@@ -6,7 +6,7 @@ import type { CorpusEntry, JudgeCase, JudgeFraming } from "@/lib/readings/decisi
 import { judgeFromConfig } from "@/lib/readings/decisions/resolve";
 import { buildNamesPrompt, parseNames } from "@/lib/readings/intent-engine/names";
 import { namesCompleteOver } from "@/lib/readings/intent-engine/names-job";
-import { models } from "@/lib/readings/models";
+import { claudeFor, models } from "@/lib/readings/models";
 import { modelIdFor, resolveModelVendor } from "@/lib/readings/models/config";
 import { explainModelError } from "@/lib/readings/models/explain";
 import { featureRow, isFeature } from "@/lib/readings/models/features";
@@ -46,6 +46,11 @@ import {
   JUDGE_SCHEMA,
   judgePrompt,
 } from "@/lib/views/health/issue-judge/judge";
+import { agentModelOn } from "@/lib/views/mcp-evals/agent/claude";
+import { SYSTEM as AGENT_SYSTEM } from "@/lib/views/mcp-evals/agent/reference-agent";
+import { applyEdits } from "@/lib/views/prompt-edits/domain/edit";
+import { draftPrompt, parseReply } from "@/lib/views/prompt-edits/draft";
+import { PROMPT_EDIT_MAX_TOKENS, promptDraftModelFromEnv } from "@/lib/views/prompt-edits/model";
 import { parseScorerWords, scorerWordsRequest } from "@/lib/views/scorers/words";
 import { testProposalSchema } from "@/lib/views/task-evals/test-proposal";
 import * as F from "./fixtures";
@@ -207,6 +212,27 @@ const TEXT_CHECKS: Check[] = [
         : { ok: false, answer: "no proposal" };
     },
   },
+  {
+    id: "prompt_edit_draft",
+    label: "Prompt edit draft",
+    feature: "prompt_edit_draft",
+    kind: "text",
+    async run(target) {
+      const model = promptDraftModelFromEnv(target.config, target.environment);
+      if (!model) throw new NoModel("prompt_edit_draft");
+      const group = F.PROMPT_EDIT_GROUP;
+      const reply = await model.complete({
+        ...draftPrompt(group),
+        maxTokens: PROMPT_EDIT_MAX_TOKENS,
+      });
+      const parsed = parseReply(reply.text);
+      if (!parsed) return { ok: false, answer: `not the schema's JSON: ${short(reply.text)}` };
+      const applied = applyEdits(group.prompt.text, parsed.edits);
+      return applied.ok
+        ? { ok: true, answer: short(parsed.rationale || "the edit applies", 60) }
+        : { ok: false, answer: applied.reason };
+    },
+  },
   ...(["eval_gate_replay", "eval_gate_what_if"] as const).map(
     (feature): Check => ({
       id: feature,
@@ -239,6 +265,35 @@ const TEXT_CHECKS: Check[] = [
       },
     }),
   ),
+  {
+    id: "mcp_eval_agent",
+    label: "Reference agent of MCP server evals",
+    feature: "mcp_eval_agent",
+    kind: "text",
+    async run(target) {
+      const claude = claudeFor("mcp_eval_agent", at(target));
+      if (!claude) {
+        return { ok: false, refused: true, answer: "the reference agent runs on Claude only" };
+      }
+      const { content } = await agentModelOn(claude).create(
+        {
+          max_tokens: 2_000,
+          system: AGENT_SYSTEM,
+          messages: [{ role: "user", content: F.TRAVEL_ASK }],
+          tools: F.TRAVEL_TOOLS.map(({ name, description, parameters }) => ({
+            name,
+            description,
+            input_schema: { ...parameters, type: "object" as const },
+          })),
+        },
+        AbortSignal.timeout(60_000),
+      );
+      const call = content.find((block) => block.type === "tool_use");
+      return call?.name === "find_booking"
+        ? { ok: true, answer: `called find_booking ${JSON.stringify(call.input)}` }
+        : { ok: false, answer: call ? `called ${call.name}` : "no tool call" };
+    },
+  },
   {
     id: "eval_gate_stand_in",
     label: "Eval gate: tool and person stand-ins",

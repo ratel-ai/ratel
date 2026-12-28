@@ -26,6 +26,7 @@ import { railShape, shellRail, shellScope } from "@/lib/console/shell-view";
 import { carriedHref } from "@/lib/views/sources/param";
 import { AccountMenu } from "./AccountMenu";
 import { AnalysisFreshness } from "./AnalysisFreshness";
+import { iconMotionHandlers } from "./icon-motion";
 import { NAV_ICONS } from "./nav-icons";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import {
@@ -384,6 +385,7 @@ function RailLink({
     <Link
       href={item.href}
       data-tour={tourAnchor(item)}
+      {...iconMotionHandlers}
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? item.label : undefined}
       onClick={(event) => {
@@ -399,6 +401,7 @@ function RailLink({
     >
       <Icon
         aria-hidden
+        data-nav-icon={item.icon}
         strokeWidth={1.5}
         className={cn(
           "size-4 shrink-0 transition-colors duration-120",
@@ -442,6 +445,7 @@ function RailGroupMenu({
       <MenuTrigger
         aria-label={item.label}
         data-tour={tourAnchor(item)}
+        {...iconMotionHandlers}
         className={cn(
           "group flex h-[30px] items-center w-8 justify-center rounded-md text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
           active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
@@ -449,6 +453,7 @@ function RailGroupMenu({
       >
         <Icon
           aria-hidden
+          data-nav-icon={item.icon}
           strokeWidth={1.5}
           className={cn(
             "size-4 shrink-0",
@@ -500,6 +505,7 @@ function RailGroup({
         <Link
           href={item.href}
           data-tour={tourAnchor(item)}
+          {...iconMotionHandlers}
           aria-current={item.id === activeId ? "page" : undefined}
           onClick={(event) => {
             keepSource(event, item.href);
@@ -516,6 +522,7 @@ function RailGroup({
         >
           <Icon
             aria-hidden
+            data-nav-icon={item.icon}
             strokeWidth={1.5}
             className={cn(
               "size-4 shrink-0 transition-colors duration-120",

@@ -1,0 +1,57 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Settings: precision detent dial — presses in as an inner driver slot engages, snaps through two 60° clicks with counter-rotating driver and alternating radial detent ticks. */
+  [data-nav-motion] .nv-settings-wheel {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-settings-wheel 2000ms linear infinite;
+  }
+  [data-nav-motion] .nv-settings-center {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-settings-center 2000ms linear infinite;
+  }
+  [data-nav-motion] .nv-settings-slot {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-settings-slot 2000ms linear infinite;
+  }
+  [data-nav-motion] .nv-settings-ticks {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-settings-ticks 2000ms linear infinite;
+  }
+}
+
+@keyframes nv-settings-wheel {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: rotate(-14deg) scale(0.93); animation-timing-function: linear(0, 0.151, 0.465, 0.782, 1.013, 1.134, 1.163, 1.134, 1.081, 1.031, 0.995, 0.977, 0.974, 0.979, 0.988, 0.996, 1.001, 1.004, 1.004, 1.003, 1.002, 1.001, 1, 0.999, 0.999, 0.999, 1); }
+  34% { transform: rotate(60deg) scale(1); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  38% { transform: rotate(52deg) scale(0.95); animation-timing-function: linear(0, 0.151, 0.465, 0.782, 1.013, 1.134, 1.163, 1.134, 1.081, 1.031, 0.995, 0.977, 0.974, 0.979, 0.988, 0.996, 1.001, 1.004, 1.004, 1.003, 1.002, 1.001, 1, 0.999, 0.999, 0.999, 1); }
+  62%, 100% { transform: rotate(120deg) scale(1); }
+}
+
+@keyframes nv-settings-center {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  10% { transform: scale(0.8); animation-timing-function: linear(0, 0.137, 0.437, 0.757, 1.009, 1.157, 1.205, 1.182, 1.122, 1.056, 1.002, 0.97, 0.958, 0.962, 0.974, 0.987, 0.999, 1.006, 1.009, 1.008, 1.006, 1.003, 1, 0.999, 0.998, 0.998, 1); }
+  33% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  38% { transform: scale(0.84); animation-timing-function: linear(0, 0.137, 0.437, 0.757, 1.009, 1.157, 1.205, 1.182, 1.122, 1.056, 1.002, 0.97, 0.958, 0.962, 0.974, 0.987, 0.999, 1.006, 1.009, 1.008, 1.006, 1.003, 1, 0.999, 0.998, 0.998, 1); }
+  61%, 100% { transform: none; }
+}
+
+@keyframes nv-settings-slot {
+  0%, 4% { opacity: 0; transform: rotate(15deg) scale(0.4); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  11% { opacity: 1; transform: rotate(15deg) scale(1); animation-timing-function: linear(0, 0.151, 0.465, 0.782, 1.013, 1.134, 1.163, 1.134, 1.081, 1.031, 0.995, 0.977, 0.974, 0.979, 0.988, 0.996, 1.001, 1.004, 1.004, 1.003, 1.002, 1.001, 1, 0.999, 0.999, 0.999, 1); }
+  34% { opacity: 1; transform: rotate(-90deg) scale(1); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  38% { opacity: 1; transform: rotate(-80deg) scale(0.92); animation-timing-function: linear(0, 0.151, 0.465, 0.782, 1.013, 1.134, 1.163, 1.134, 1.081, 1.031, 0.995, 0.977, 0.974, 0.979, 0.988, 0.996, 1.001, 1.004, 1.004, 1.003, 1.002, 1.001, 1, 0.999, 0.999, 0.999, 1); }
+  56% { opacity: 1; transform: rotate(-180deg) scale(1); animation-timing-function: ease-in; }
+  64%, 100% { opacity: 0; transform: rotate(-180deg) scale(0.4); }
+}
+
+@keyframes nv-settings-ticks {
+  0%, 16% { opacity: 0; transform: rotate(0deg) scale(0.94); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  21% { opacity: 1; transform: rotate(0deg) scale(1.04); animation-timing-function: ease-out; }
+  33% { opacity: 0; transform: rotate(0deg) scale(1.12); }
+  44% { opacity: 0; transform: rotate(60deg) scale(0.94); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  49% { opacity: 1; transform: rotate(60deg) scale(1.04); animation-timing-function: ease-out; }
+  62%, 100% { opacity: 0; transform: rotate(60deg) scale(1.12); }
+}

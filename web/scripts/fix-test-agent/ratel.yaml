@@ -1,0 +1,15 @@
+# A sample agent for a real fix test on local sandboxes (verify.sh --sandboxes). No model.
+name: refund-agent
+image:
+  dockerfile: Dockerfile
+  context: .
+run:
+  mode: http
+  port: 8080
+  timeoutSeconds: 60
+input:
+  example:
+    message: Refund order A-71.
+tools:
+  lookup_order: { mode: simulated }
+  refund_order: { mode: simulated }

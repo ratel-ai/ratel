@@ -13,6 +13,7 @@ import {
   getWhatIfRunAction,
   submitWhatIfAction,
 } from "@/app/(console)/(session-replay)/session-replay-actions";
+import { backgroundRead } from "@/lib/console/background-read";
 import type {
   ChangeSpec,
   SideView,
@@ -292,8 +293,11 @@ function RunResult({
     if (!live) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const result = await getWhatIfRunAction(projectId, run.id);
-      if (cancelled || !result.ok) return;
+      const result = await backgroundRead(() => getWhatIfRunAction(projectId, run.id));
+      if (cancelled) return;
+      // No network: the same run in a new object starts the next wait.
+      if (!result) return setRun({ ...run });
+      if (!result.ok) return;
       setRun(result.value);
       onChange(result.value);
     }, POLL_MS);

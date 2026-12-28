@@ -6,6 +6,7 @@ import {
   attachPoolErrorHandler,
   isDbConfigured,
   type PoolErrorObservabilityDeps,
+  poolStats,
   sslConfig,
 } from "./client";
 
@@ -58,4 +59,13 @@ test("isDbConfigured reads database.url", () => {
     else process.env.DATABASE_URL = previous;
     resetConfigForTests();
   }
+});
+
+test("poolStats gives the fill level of a pool, and nothing before there is one", () => {
+  assert.deepEqual(poolStats({ totalCount: 10, idleCount: 2, waitingCount: 7 }), {
+    total: 10,
+    idle: 2,
+    waiting: 7,
+  });
+  assert.equal(poolStats(undefined), undefined);
 });

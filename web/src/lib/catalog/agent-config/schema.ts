@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   jsonb,
@@ -74,7 +75,57 @@ export const modelConfigs = pgTable(
   ],
 );
 
+/**
+ * The history of each prompt (RTL-2303): one row for each version the `prompts` row had, and one
+ * row for each candidate that is not published yet. A version row has the prompt's `version`
+ * counter after the write and the text, the name, the description and the status of that time. A
+ * candidate (`source = 'proposal'`) has no `version` until a person publishes it: it is never
+ * served before that. The live `prompts` row stays the one that the SDK reads.
+ *
+ * `source` says what made the row: `create`, `edit`, `publish`, `archive`, `restore` (an older
+ * version published again), `proposal` (a candidate, or the version that published it) or
+ * `backfill` (the row of a prompt that existed before the history).
+ */
+export const promptVersions = pgTable(
+  "prompt_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    promptId: uuid("prompt_id")
+      .notNull()
+      .references(() => prompts.id, { onDelete: "cascade" }),
+    /** The prompt's counter after this write; null for a candidate that is not published. */
+    version: integer("version"),
+    /** The version that a candidate or a restore was made from. */
+    baseVersion: integer("base_version"),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    text: text("text").notNull(),
+    /** The prompt's status at this version; null for a candidate that is not published. */
+    status: text("status"),
+    source: text("source").notNull(),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When this version went live (it was published); null when it never did. */
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("prompt_versions_prompt_version_idx")
+      .on(t.promptId, t.version)
+      .where(sql`${t.version} is not null`),
+    index("prompt_versions_project_prompt_idx").on(t.projectId, t.promptId, t.createdAt),
+    check(
+      "prompt_versions_source_check",
+      sql`${t.source} in ('create', 'edit', 'publish', 'archive', 'restore', 'proposal', 'backfill')`,
+    ),
+    check("prompt_versions_candidate_check", sql`(${t.version} is null) = (${t.status} is null)`),
+  ],
+);
+
 export type Prompt = typeof prompts.$inferSelect;
 export type NewPrompt = typeof prompts.$inferInsert;
+export type PromptVersion = typeof promptVersions.$inferSelect;
 export type ModelConfig = typeof modelConfigs.$inferSelect;
 export type NewModelConfig = typeof modelConfigs.$inferInsert;

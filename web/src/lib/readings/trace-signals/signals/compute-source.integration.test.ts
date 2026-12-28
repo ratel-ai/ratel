@@ -140,7 +140,6 @@ async function healthModel(db: Db, source?: TurnSourceFilter) {
         agentHealthWindowDays: 30,
       }),
       now: () => NOW,
-      fixedWindowOn: async () => false,
       computeWindow: boundCompute(db),
     },
   );
