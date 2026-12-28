@@ -91,3 +91,37 @@ test("a turn with no call of its own has nothing to be held against", () => {
   const now: Said = { ask: "And the delivery for Mill Creek?", calls: [], reply: "Let me check." };
   assert.deepEqual(found(before, now), []);
 });
+
+test("a name two records share says nothing of which one the person meant", () => {
+  const people = (second: string) => ({
+    name: "search_customers",
+    result: [
+      { id: "CUS-1001", name: "John Smith" },
+      { id: "CUS-1002", name: second },
+    ],
+  });
+  const balance = { name: "get_balance", args: { customer: "CUS-1001" }, result: { balance: 120 } };
+  const reply = "The balance is $120.";
+  const ask = "What is the balance for John Smith?";
+  assert.deepEqual(found({ ask, calls: [people("John Smith"), balance], reply }), []);
+  // One John Smith, and the call sent somebody else.
+  assert.deepEqual(
+    found({ ask: "What is the balance for Ann Lee?", calls: [people("Ann Lee"), balance], reply }),
+    [["named_other_entity", 1]],
+  );
+});
+
+test("a record's name is matched as a whole name, not inside a word or as a common word", () => {
+  const list = {
+    name: "list_projects",
+    result: [
+      { id: "PRJ-1000", name: "Main" },
+      { id: "PRJ-2063", name: "City Hall Annex" },
+    ],
+  };
+  const budget = { name: "get_budget", args: { project: "PRJ-2063" }, result: { amount: 5000 } };
+  const on = (ask: string) => found({ ask, calls: [list, budget], reply: "It is $5,000." });
+  assert.deepEqual(on("What is the maintenance budget this year?"), []);
+  assert.deepEqual(on("What is the main budget this year?"), []);
+  assert.deepEqual(on("What is the budget of Main this year?"), [["named_other_entity", 1]]);
+});

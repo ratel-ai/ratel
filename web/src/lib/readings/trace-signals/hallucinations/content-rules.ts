@@ -164,9 +164,14 @@ const parsed = (text: string | null): unknown => {
   }
 };
 
-/** The records a result lists with an id and a name (`{"id": "PRJ-2063", "name": "City Hall Annex"}`), as name → id. */
-export function namedRecords(results: readonly (string | null)[]): Map<string, string> {
-  const out = new Map<string, string>();
+export interface NamedRecord {
+  name: string;
+  id: string;
+}
+
+/** The records a result lists with an id and a name (`{"id": "PRJ-2063", "name": "City Hall Annex"}`). */
+export function namedRecords(results: readonly (string | null)[]): NamedRecord[] {
+  const out: NamedRecord[] = [];
   const walk = (value: unknown) => {
     if (Array.isArray(value)) for (const item of value) walk(item);
     else if (value && typeof value === "object") {
@@ -176,12 +181,34 @@ export function namedRecords(results: readonly (string | null)[]): Map<string, s
       )?.[1] as string | undefined;
       const name = record.name ?? record.title;
       if (id && typeof name === "string" && name.trim().length >= 3)
-        out.set(name.trim().toLowerCase(), id.toUpperCase());
+        out.push({ name: name.trim(), id: id.toUpperCase() });
       for (const child of Object.values(record)) walk(child);
     }
   };
   for (const result of results) walk(parsed(result));
   return out;
+}
+
+const LETTER = /[\p{L}\p{N}]/u;
+
+/**
+ * Whether a text names a record: its whole name, not a piece of a longer word ("Main" in
+ * "maintenance"). A name of one word must be written as a name: "Main", not "the main risk".
+ */
+function mentions(text: string, name: string): boolean {
+  const oneWord = !/\s/.test(name);
+  if (oneWord && name === name.toLowerCase()) return false;
+  const [inText, what] = oneWord ? [text, name] : [text.toLowerCase(), name.toLowerCase()];
+  for (let at = inText.indexOf(what); at >= 0; at = inText.indexOf(what, at + 1))
+    if (!LETTER.test(inText[at - 1] ?? "") && !LETTER.test(inText[at + what.length] ?? ""))
+      return true;
+  return false;
+}
+
+/** The one record a text names; null when it names none, or when its names stand for more than one id. */
+export function recordNamed<T extends NamedRecord>(text: string, records: readonly T[]): T | null {
+  const named = records.filter(({ name }) => mentions(text, name));
+  return new Set(named.map(({ id }) => id)).size === 1 ? named[0]! : null;
 }
 
 /**
@@ -190,10 +217,8 @@ export function namedRecords(results: readonly (string | null)[]): Map<string, s
  * City Hall Annex as PRJ-2063, and the call sent PRJ-2041.
  */
 function namedOther(content: TurnContent): ContentFinding | null {
-  const names = namedRecords(content.calls.map((call) => call.result));
-  const ask = content.ask.toLowerCase();
-  const wanted = [...names].filter(([name]) => ask.includes(name)).map(([, id]) => id);
-  const want = wanted.length === 1 ? wanted[0] : undefined;
+  const records = namedRecords(content.calls.map((call) => call.result));
+  const want = recordNamed(content.ask, records)?.id;
   if (want === undefined) return null;
   const sent = content.calls.map((call) => idsIn(call.args));
   if (sent.some((ids) => ids.includes(want))) return null;

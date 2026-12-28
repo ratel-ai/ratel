@@ -3,9 +3,11 @@ import { actionClassOf, toolName } from "@/lib/readings/trace-signals/hallucinat
 import {
   dateMismatch,
   idsIn,
+  type NamedRecord,
   namedRecords,
   nearMiss,
   ofThisTurn,
+  recordNamed,
   type TurnContent,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 import {
@@ -73,22 +75,19 @@ export interface FindingEvidence {
   error: string | null;
 }
 
-/** A record's id and the tool that lists it, by its name in lower case. */
-export type RecordNames = ReadonlyMap<string, { id: string; tool: string }>;
+/** Every record a tool lists, with the tool that lists it. */
+export type RecordNames = ReadonlyArray<NamedRecord & { tool: string }>;
 
-/** The records every conversation's results list, by name; a name with two ids says nothing and is left out. */
+/** The records every conversation's results list, once each. */
 export function recordNames(contents: Iterable<TurnContent>): RecordNames {
-  const out = new Map<string, { id: string; tool: string }>();
-  const twice = new Set<string>();
+  const out = new Map<string, NamedRecord & { tool: string }>();
   for (const content of contents)
     for (const call of content.calls)
-      for (const [name, id] of namedRecords([call.result])) {
-        const seen = out.get(name);
-        if (seen && seen.id !== id) twice.add(name);
-        else if (!seen) out.set(name, { id, tool: call.name });
+      for (const record of namedRecords([call.result])) {
+        const key = `${record.name}\u0000${record.id}`;
+        if (!out.has(key)) out.set(key, { ...record, tool: call.name });
       }
-  for (const name of twice) out.delete(name);
-  return out;
+  return [...out.values()];
 }
 
 const MAX_QUOTE = 160;
@@ -138,11 +137,9 @@ const idCause = (
 
 /** The person named one record, and no call sent its id but one sent another of its kind. */
 function otherRecord(content: TurnContent, names: RecordNames): Cause | null {
-  const ask = content.ask.toLowerCase();
-  const named = [...names].filter(([name]) => ask.includes(name));
-  const [only] = named;
-  if (!only || named.length !== 1) return null;
-  const [, { id: want, tool: lister }] = only;
+  const record = recordNamed(content.ask, names);
+  if (!record) return null;
+  const { id: want, tool: lister } = record;
   if (content.calls.some((call) => idsIn(call.args).includes(want))) return null;
   for (const call of content.calls.filter((_, i) => ofThisTurn(content, i)))
     for (const [argument, value] of scalars(call)) {
@@ -169,7 +166,7 @@ function correctedCause(
   if (from && to) {
     if (nearMiss(from, to) && idsIn(content.ask).includes(to))
       return idCause("mistyped_id", change);
-    const record = [...names.values()].find((one) => one.id === to);
+    const record = names.find((one) => one.id === to);
     return record
       ? idCause(
           "wrong_record",
