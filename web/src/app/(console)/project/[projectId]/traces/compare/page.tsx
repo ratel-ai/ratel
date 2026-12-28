@@ -9,8 +9,8 @@ import {
   TraceCompareView,
 } from "@/components/console/traces/compare/TraceCompareView";
 import { TraceLifecycleComparison } from "@/components/console/traces/compare/TraceLifecycleEvents";
+import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
-import { getProjectById } from "@/lib/platform/projects/queries";
 import { summarizeTraceForComparison } from "@/lib/synthesis/traces/comparison";
 import {
   getTraceSpansWithTruncation,
@@ -30,7 +30,7 @@ type TraceComparePageProps = {
 type CompareAddress = { projectId: string; query: TraceCompareSearchParams };
 
 /**
- * Two runs side by side: upstream's compare content, for a project the layout already guarded.
+ * Two runs side by side: upstream's compare content, for a project of the reader.
  *
  * Synchronous: the page draws its header (the back link, the title, each trace's name and id in a
  * small Suspense), then the comparison in its own, so a click shows the header before any read.
@@ -93,8 +93,7 @@ const readComparison = cache(async (projectId: string, queryKey: string) => {
   const traceIds = resolveTraceCompareIds(query);
   if (!traceIds) notFound();
 
-  const project = await getProjectById(projectId);
-  if (!project) notFound();
+  const { project } = await requireProjectScope(projectId);
   const [leftLoad, rightLoad] = await Promise.all([
     getTraceSpansWithTruncation(project.id, traceIds[0]),
     getTraceSpansWithTruncation(project.id, traceIds[1]),
