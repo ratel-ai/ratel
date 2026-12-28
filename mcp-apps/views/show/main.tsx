@@ -861,6 +861,33 @@ function ServerEvals({ block }: { block: ServerBlock }) {
   );
 }
 
+/** What agents report about their own tools: how many reports, then the newest. */
+function AgentFeedback({ block }: { block: Extract<ShownBlock, { kind: "feedback" }> }) {
+  return (
+    <div data-feedback-reports={block.reports.length}>
+      <div className="flex items-baseline gap-2">
+        <Swap text={block.title} className="text-sm font-semibold text-fg" />
+        <span className="text-xs text-fg-subtle">{block.line}</span>
+      </div>
+      <ul className="m-0 mt-2 list-none divide-y divide-line p-0">
+        {block.reports.map(({ id, tool, message }) => (
+          <li key={id} className="py-1.5 text-sm">
+            <span className="block truncate font-mono text-xs text-fg-muted">
+              {tool ?? "No tool named"}
+            </span>
+            <span className={`line-clamp-2 ${message ? "text-fg" : "text-fg-subtle"}`}>
+              {message ?? (block.withheld ? "Text hidden for this key" : "No message captured")}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {block.more > 0 ? (
+        <p className="m-0 mt-1 text-xs text-fg-subtle">and {block.more} more</p>
+      ) : null}
+    </div>
+  );
+}
+
 function BlockBody({ block }: { block: ShownBlock }) {
   switch (block.kind) {
     case "number":
@@ -871,6 +898,8 @@ function BlockBody({ block }: { block: ShownBlock }) {
       return <Table block={block} />;
     case "server":
       return <ServerEvals block={block} />;
+    case "feedback":
+      return <AgentFeedback block={block} />;
     default:
       return null;
   }
@@ -887,6 +916,7 @@ const SKELETON: Record<string, number> = {
   health: 150,
   dashboard: 110,
   server: 130,
+  feedback: 130,
 };
 
 function Skeleton({ blocks }: { blocks: { kind?: string; chart?: string }[] }) {
@@ -919,6 +949,7 @@ function footerOf(block: ShownBlock): { source: string; href?: string; label: st
       return { source: block.source, href: block.href, label: "Open Agent health" };
     case "cards":
     case "server":
+    case "feedback":
       return { source: block.source, href: block.href, label: "Open in Ratel" };
     default:
       return { source: block.source, href: block.href, label: "Open in Explore" };

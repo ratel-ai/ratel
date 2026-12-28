@@ -81,6 +81,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   list_declared_tools: "monitor",
   list_invoked_tools: "monitor",
   get_tool_call_stats: "monitor",
+  list_agent_feedback: "monitor",
   get_catalog_status: "monitor",
   get_run_summary: "monitor",
   get_run_stats: "monitor",

@@ -159,6 +159,14 @@ export interface PersistSpansDeps extends TraceAnalysisDeps {
     projectId: string,
     spans: readonly DecodedSpan[],
   ) => Promise<ReadonlyMap<string, AttrMap>>;
+  /**
+   * The name and arguments of the calls to feedback tools (`lib/ingest/agent-feedback`), as
+   * attributes by span id. Absent, or when it throws, none: the spans are stored as they are.
+   */
+  agentFeedback?: (
+    projectId: string,
+    spans: readonly DecodedSpan[],
+  ) => Promise<ReadonlyMap<string, AttrMap>>;
 }
 
 /**
@@ -508,6 +516,7 @@ async function storeDecodedSpans(
   // Raw spans are an additive observability tap. They do not count toward the
   // event quota and must never change the established ingest result.
   const properties = await spanProperties(spans, projectId, deps);
+  const feedback = await feedbackCalls(spans, projectId, deps);
   let spanRows: OtelSpanRow[] = [];
   try {
     spanRows = toOtelSpanRows(projectId, spans, dedupe, {
@@ -516,6 +525,7 @@ async function storeDecodedSpans(
       properties,
       sessionKeys,
       promptMatches,
+      feedback,
     });
     if (spanRows.length > 0) {
       if (spanConflict === "update") {
@@ -650,6 +660,21 @@ async function matchedPrompts(
     return await deps.promptMatch(projectId, spans);
   } catch (err) {
     deps.logError("prompt match failed", err, { project_id: projectId });
+    deps.captureFailure(err);
+    return undefined;
+  }
+}
+
+/** What the rows keep of the batch's feedback calls. Fails open: the spans are stored without it. */
+async function feedbackCalls(
+  spans: DecodedSpan[],
+  projectId: string,
+  deps: PersistSpansDeps,
+): Promise<ReadonlyMap<string, AttrMap> | undefined> {
+  try {
+    return await deps.agentFeedback?.(projectId, spans);
+  } catch (err) {
+    deps.logError("agent feedback capture failed", err, { project_id: projectId });
     deps.captureFailure(err);
     return undefined;
   }

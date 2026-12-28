@@ -147,6 +147,8 @@ export interface OtelSpanRowOptions {
    * (`lib/ingest/prompt-match`): content-free attributes, by span id. Absent, none.
    */
   promptMatches?: ReadonlyMap<string, AttrMap>;
+  /** The name and arguments of the feedback calls (`lib/ingest/agent-feedback`), by span id. Absent, none. */
+  feedback?: ReadonlyMap<string, AttrMap>;
 }
 
 export function toOtelSpanRows(
@@ -220,7 +222,7 @@ export function toOtelSpanRows(
     const retained = retainedAttributes(
       span.attributes,
       { ...environmentAttributes(span), ...options.promptMatches?.get(span.spanId) },
-      keptContent(span),
+      { ...options.feedback?.get(span.spanId), ...keptContent(span) },
       custom.attributes,
     );
     const experiment = experimentAttributes(span);

@@ -1,4 +1,5 @@
 import type { ImportedRunsPort } from "@/lib/contracts/imported-runs";
+import { agentFeedbackCapture } from "@/lib/ingest/agent-feedback/ingest";
 import { attributeMappingIngest } from "@/lib/ingest/attribute-mappings/ingest";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import { type PersistSpansContext, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
@@ -87,6 +88,7 @@ export function createImportedRuns(deps: ImportedRunsDeps = defaultDeps): Import
           attributeMappings: attributeMappingIngest.mappings,
           // The prompt version of each model call, as live ingest infers it (ADR-0030).
           promptMatch: promptMatchIngest.match,
+          agentFeedback: agentFeedbackCapture,
           logError: report.logError,
           captureFailure: report.captureFailure,
         },

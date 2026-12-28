@@ -46,8 +46,15 @@ import type { DecodedSpan } from "./types";
  * reuse, so a re-export collides on the deterministic trace-event id.
  */
 
-const CALL_ID_KEYS = [GEN_AI.toolCallId, "tool.id", "ai.toolCall.id", "tool_use_id"] as const;
-const ARGUMENT_KEYS = [
+/** Where each tracer writes the id of a tool call. */
+export const CALL_ID_KEYS = [
+  GEN_AI.toolCallId,
+  "tool.id",
+  "ai.toolCall.id",
+  "tool_use_id",
+] as const;
+/** Where each tracer writes the arguments of a tool call. */
+export const ARGUMENT_KEYS = [
   GEN_AI.toolCallArguments,
   "ai.toolCall.args",
   "gcp.vertex.agent.tool_call_args",

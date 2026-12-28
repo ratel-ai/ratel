@@ -135,6 +135,8 @@ const FLAG_ENV = {
   fixRequests: "FF_FIX_REQUESTS",
   /** The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. */
   alertInvestigation: "FF_ALERT_INVESTIGATION",
+  /** Agent feedback: what an agent reports about its own tools (`give_feedback` calls), under Insights and over MCP. */
+  agentFeedback: "FF_AGENT_FEEDBACK",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

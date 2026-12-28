@@ -39,6 +39,9 @@
 #                the page of the server and of the run (with --sandboxes; development only)
 #   --mcp-agent  --mcp-evals, and an eval of agent tasks: the reference agent on the real model of
 #                ANTHROPIC_API_KEY (some cents), with a tool result that tries to give it orders
+#   --agent-feedback  also send the traces of an agent that reports problems with its own tools
+#                (FF_AGENT_FEEDBACK=1), call list_agent_feedback, and screenshot the Agent feedback
+#                page and the trace of a report (RTL-2543)
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
 #   VERIFY_RQL   the RQL text to run (default: traces by has_error)
 set -euo pipefail
@@ -61,6 +64,7 @@ SANDBOX=0
 INCIDENT=0
 ALERTS=0
 SLACK_CHART=0
+AGENT_FEEDBACK=0
 MCP_EVALS=0
 MCP_AGENT=0
 SLACK_PID=""
@@ -82,6 +86,7 @@ while [[ $# -gt 0 ]]; do
     --investigation) INCIDENT=1; INVESTIGATION=1; shift ;;
     --alerts) ALERTS=1; shift ;;
     --slack-chart) SLACK_CHART=1; shift ;;
+    --agent-feedback) AGENT_FEEDBACK=1; export FF_AGENT_FEEDBACK=1; shift ;;
     --mcp-evals) MCP_EVALS=1; SANDBOXES=1; shift ;;
     --mcp-agent) MCP_AGENT=1; MCP_EVALS=1; SANDBOXES=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -478,6 +483,19 @@ if [[ $SLACK_CHART == 1 ]]; then
   ok "Slack: the text, then the chart ($(wc -c <"$OUT/slack-chart.png" | tr -d ' ') bytes) -> $OUT/slack-chart.png"
 fi
 
+if [[ $AGENT_FEEDBACK == 1 ]]; then
+  FEEDBACK_TRACE=$(node "$SKILL_DIR/send-agent-feedback.mjs" "http://127.0.0.1:$WEB_PORT" "$MCP_KEY") ||
+    fail "the feedback traces were not taken"
+  echo "  list_agent_feedback {}"
+  mcp_call list_agent_feedback "{}"
+  jq -r '.data | "    \(.summary)", (.targets[] | "    \(.count)  \(.target.name // "no tool named")"),
+    (.items[] | "    \(.at)  \(.tool) of \(.server // "-"): \(.message // "text withheld")")' \
+    "$OUT/mcp-list_agent_feedback.json"
+  # Nine calls were sent: three of them are no agent feedback.
+  [[ $(jq '.data.total' "$OUT/mcp-list_agent_feedback.json") == 6 ]] || fail "list_agent_feedback does not return 6 reports"
+  ok "list_agent_feedback"
+fi
+
 if [[ $MCP_EVALS == 1 ]]; then
   SERVER_ID=$(cd "$REPO/web" && pnpm -s exec tsx "$SKILL_DIR/seed-mcp-server.mts" "$SLUG" 2>>"$OUT/seed-mcp-server.log" | tail -1)
   [[ $SERVER_ID =~ ^[0-9a-f-]{36}$ ]] || fail "no MCP server seeded (see $OUT/seed-mcp-server.log)"
@@ -674,6 +692,24 @@ if [[ $INCIDENT == 1 ]]; then
   ab screenshot "$OUT/incident-explore.png" >/dev/null || fail "Explore screenshot"
   [[ $RECORDING == 1 ]] && { ab record stop >/dev/null || fail "stop the recording"; }
   ok "Open in Explore: the rule's measure over the incident's window -> $OUT/incident-explore.png"
+fi
+
+if [[ $AGENT_FEEDBACK == 1 ]]; then
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/health/agent-feedback" >/dev/null || fail "open agent feedback"
+  ab wait --text "Reports" >/dev/null || fail "the Agent feedback page shows no reports"
+  ab wait --load networkidle >/dev/null || true
+  ab screenshot --full "$OUT/agent-feedback.png" >/dev/null || fail "agent feedback screenshot"
+  ok "Agent feedback page -> $OUT/agent-feedback.png"
+  ab click "main a[href*='tool=search_spec_book']" >/dev/null || fail "pick a tool"
+  ab wait --text "Reports about search_spec_book" >/dev/null || fail "the page is not narrowed to the tool"
+  ab wait --load networkidle >/dev/null || true
+  ab screenshot --full "$OUT/agent-feedback-tool.png" >/dev/null || fail "agent feedback screenshot"
+  ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/health/agent-feedback" >/dev/null || fail "open agent feedback"
+  ab click "main a[href*='/traces/$FEEDBACK_TRACE']" >/dev/null || fail "open the trace of a report"
+  ab wait --text "agentweb_feedback" >/dev/null || fail "the trace of the report does not show its call"
+  ab wait --load networkidle >/dev/null || true
+  ab screenshot "$OUT/agent-feedback-trace.png" >/dev/null || fail "trace screenshot"
+  ok "one tool's reports and the trace of a report -> $OUT/agent-feedback-*.png"
 fi
 
 if [[ $MCP_EVALS == 1 ]]; then
