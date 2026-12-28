@@ -34,6 +34,7 @@ import { NeedsYouCards } from "@/components/console/agent/NeedsYouCards";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import { ScoreLead } from "@/components/console/health/focused/FocusedScore";
 import { EmptyScoreRing } from "@/components/console/health/v2/HealthScore";
+import { SpendBreakdown } from "@/components/console/home/SpendBreakdown";
 import { KIND_DOT } from "@/components/console/traces/kind";
 import { RunSummaryBody } from "@/components/console/traces/RunPanel";
 import type { ShownBlock, ShownCards } from "@/lib/mcp/show/blocks";
@@ -861,6 +862,23 @@ function ServerEvals({ block }: { block: ServerBlock }) {
   );
 }
 
+type SpendBlock = Extract<ShownBlock, { kind: "spend" }>;
+
+/** The Overview's spend and what it paid for, as its Spend panel draws them. */
+function Spend({ block }: { block: SpendBlock }) {
+  const overview = block.href.split("?")[0];
+  return (
+    <div>
+      <BlockTitle>{`Spend, last ${block.days} days`}</BlockTitle>
+      <SpendBreakdown
+        split={block.split}
+        unpricedCalls={block.unpricedCalls}
+        settingsHref={`${overview}/settings`}
+      />
+    </div>
+  );
+}
+
 function BlockBody({ block }: { block: ShownBlock }) {
   switch (block.kind) {
     case "number":
@@ -871,6 +889,8 @@ function BlockBody({ block }: { block: ShownBlock }) {
       return <Table block={block} />;
     case "server":
       return <ServerEvals block={block} />;
+    case "spend":
+      return <Spend block={block} />;
     default:
       return null;
   }
@@ -887,6 +907,7 @@ const SKELETON: Record<string, number> = {
   health: 150,
   dashboard: 110,
   server: 130,
+  spend: 150,
 };
 
 function Skeleton({ blocks }: { blocks: { kind?: string; chart?: string }[] }) {
@@ -919,6 +940,7 @@ function footerOf(block: ShownBlock): { source: string; href?: string; label: st
       return { source: block.source, href: block.href, label: "Open Agent health" };
     case "cards":
     case "server":
+    case "spend":
       return { source: block.source, href: block.href, label: "Open in Ratel" };
     default:
       return { source: block.source, href: block.href, label: "Open in Explore" };

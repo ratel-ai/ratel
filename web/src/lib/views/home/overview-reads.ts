@@ -1,4 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
+import type { CostSplit } from "@/lib/ingest/cost-split";
 import {
   type DailyAggregateRow,
   getDailyAggregates,
@@ -24,6 +25,7 @@ import {
 import { matchQualityProposals } from "@/lib/synthesis/match-quality/schema";
 import {
   getTraceAggregates,
+  getTraceCostSplit,
   getTraceDailyAggregatesFromSummaries,
   getTracesIngestDiagnostics,
   type TraceAggregateSummary,
@@ -200,6 +202,10 @@ export const readPromptCache = (at: OverviewReadScope): Promise<PromptCacheTotal
   supplementary(at, "overview_prompt_cache", (db) =>
     getPromptCacheTotals(at.projectId, at.current.since, at.current.until, db),
   );
+
+/** What the window's spend paid for, over the runs of `readTraces`. */
+export const readCostSplit = (at: OverviewReadScope): Promise<CostSplit> =>
+  supplementary(at, "overview_cost_split", (db) => getTraceCostSplit(at.projectId, at.current, db));
 
 function supplementary<T>(
   { db }: OverviewReadScope,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { focusedStats } from "@/components/console/home/overview-stats";
 import { metricQuery } from "@/lib/contracts/query";
+import { NO_COST_SPLIT } from "@/lib/ingest/cost-split";
 import type { TraceAggregateSummary } from "@/lib/synthesis/traces/queries";
 import { alertFormQuery } from "@/lib/views/alerts/parse-rule";
 import { formOf } from "@/lib/views/dashboards/widget";
@@ -98,6 +99,7 @@ const BASE: FocusedReads = {
   addedAlerts: async () => [],
   alertRules: async () => ({ total: 0, on: 0, noData: 0 }),
   dashboards: async () => ({}),
+  costSplit: async () => NO_COST_SPLIT,
   context: async () => ({ split: null, suggestions: [], promptCacheHitRate: null }),
 };
 const ALWAYS = ["sdkLatestAt", "telemetry"];

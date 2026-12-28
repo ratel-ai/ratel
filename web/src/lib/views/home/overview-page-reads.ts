@@ -6,6 +6,7 @@ import {
   loadAttention,
   loadBase,
   loadContext,
+  loadCostSplit,
   loadDashboards,
   loadHealth,
   loadMetrics,
@@ -15,6 +16,7 @@ import {
   readSharedHealth,
   readSharedTraces,
   type SharedReads,
+  unpricedCallsOf,
 } from "@/lib/views/home/focused-load";
 import type { OverviewWindow } from "@/lib/views/home/overview-model";
 import type { OverviewWidgetId } from "@/lib/views/overview-layout/domain/layout";
@@ -72,6 +74,11 @@ export const getOverviewDashboards = perRequest("dashboards", async (at, project
   loadDashboards(at, (await getOverviewLayout(projectId)).layout),
 );
 export const getOverviewContext = perRequest("context", loadContext);
+/** The Spend panel's own: read only when the Panel is open, beside its context. */
+export const getOverviewSpend = perRequest("spend", async (at) => {
+  const [traces, split] = await Promise.all([tracesFor(at), loadCostSplit(at)]);
+  return { split, unpricedCalls: unpricedCallsOf(traces) };
+});
 
 /** The widgets with a read of their own: the agent's block is the agent's panel. */
 export type ReadWidgetId = Exclude<OverviewWidgetId, "agent">;
@@ -99,7 +106,9 @@ export function preloadOverview(
     getOverviewBase(projectId, window),
     getOverviewDashboards(projectId, window),
     ...widgets.map((id) => WIDGET_READS[id](projectId, window)),
-    ...(context ? [getOverviewContext(projectId, window)] : []),
+    ...(context
+      ? [getOverviewContext(projectId, window), getOverviewSpend(projectId, window)]
+      : []),
   ];
   for (const read of reads) read.catch(() => {});
 }

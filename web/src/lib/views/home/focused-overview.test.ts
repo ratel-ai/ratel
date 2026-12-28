@@ -12,6 +12,7 @@ import { offeredTo } from "@/components/console/home/focused/widgets";
 import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { TOUR_STEPS } from "@/lib/console/onboarding/tour-steps";
 import { metricQuery } from "@/lib/contracts/query";
+import { NO_COST_SPLIT } from "@/lib/ingest/cost-split";
 import {
   HEALTH_SCORE_VERSION,
   healthScoreView,
@@ -113,6 +114,7 @@ function reads(over: Partial<FocusedReads> = {}) {
     addedAlerts: async () => [],
     alertRules: async () => ({ total: 0, on: 0, noData: 0 }),
     dashboards: async () => ({}),
+    costSplit: async () => NO_COST_SPLIT,
     context: async () => ({ split: null, suggestions: [], promptCacheHitRate: null }),
     ...over,
   };

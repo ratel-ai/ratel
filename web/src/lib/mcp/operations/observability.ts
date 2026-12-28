@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { ToolsByName } from "@/lib/ingest/categorize";
-import { addCostSplits, type CostSplit, getDailyCostSplit } from "@/lib/ingest/cost-split";
+import {
+  addCostSplits,
+  getDailyCostSplit,
+  NO_COST_SPLIT,
+  roundCostSplit,
+} from "@/lib/ingest/cost-split";
 import { isGatewayTool } from "@/lib/ingest/gateway-tools";
 import {
   type DailyAggregateRow,
@@ -519,11 +524,11 @@ export function observabilityOperations(
         // RP-1795: what each day's cost paid for.
         const rows = aggregates.map((row) => ({
           ...row,
-          costSplit: roundedSplit(splits.get(row.day) ?? NO_COST_SPLIT),
+          costSplit: roundCostSplit(splits.get(row.day) ?? NO_COST_SPLIT),
         }));
         const totals = {
           ...costTotals(aggregates),
-          costSplit: roundedSplit([...splits.values()].reduce(addCostSplits, NO_COST_SPLIT)),
+          costSplit: roundCostSplit([...splits.values()].reduce(addCostSplits, NO_COST_SPLIT)),
         };
         const hints = [
           window.clamped
@@ -607,27 +612,6 @@ export function observabilityOperations(
       },
     }),
   ];
-}
-
-/** The split of a day with no priced call: nothing reported, nothing to place. */
-const NO_COST_SPLIT: CostSplit = {
-  cacheReadCost: null,
-  cacheWriteCost: null,
-  uncachedInputCost: 0,
-  outputCost: 0,
-  unsplitCost: 0,
-};
-
-/** A split at the stored cost precision (6 places); a null cache figure stays null. */
-function roundedSplit(split: CostSplit): CostSplit {
-  const at6 = (usd: number) => round(usd, 6) ?? 0;
-  return {
-    cacheReadCost: split.cacheReadCost === null ? null : at6(split.cacheReadCost),
-    cacheWriteCost: split.cacheWriteCost === null ? null : at6(split.cacheWriteCost),
-    uncachedInputCost: at6(split.uncachedInputCost),
-    outputCost: at6(split.outputCost),
-    unsplitCost: at6(split.unsplitCost),
-  };
 }
 
 /**

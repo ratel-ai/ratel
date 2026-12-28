@@ -9,6 +9,7 @@ import type { HealthTile } from "@/lib/readings/trace-signals/view";
 import type { TraceAggregateSummary } from "@/lib/synthesis/traces/queries";
 import type { AttentionItem } from "@/lib/views/home/attention";
 import type { MetricsData } from "@/lib/views/home/focused-load";
+import { spendParts } from "@/lib/views/home/spend-parts";
 
 const ROOT = "/project/p1";
 
@@ -136,6 +137,54 @@ test("stats carry their changes, links and sparks, and no sentences", () => {
     assert.equal(stat.hint, undefined, `${stat.label} has no line of text under it`);
     assert.ok(stat.trend, `${stat.label} has a spark`);
   }
+});
+
+test("Spend says Unpriced, not $0.00, for the calls with no price", () => {
+  const spend = (traces: Partial<TraceAggregateSummary>) =>
+    focusedStats(data({ traces: aggregate(traces) }))[3]!;
+  const none = spend({ costUsd: 0, unpricedCalls: 12 });
+  assert.equal(none.value, "Unpriced");
+  assert.equal(none.delta, undefined, "no figure to compare");
+  assert.equal(none.peek, "context", "the panel links to the prices");
+  assert.equal(spend({ costUsd: 4.2, unpricedCalls: 3 }).value, "$4.20 + unpriced");
+  assert.equal(spend({ costUsd: 0, unpricedCalls: 0 }).value, "$0.00", "a free call is priced");
+});
+
+const SPLIT = {
+  cacheReadCost: 0.5,
+  cacheWriteCost: 2,
+  uncachedInputCost: 1,
+  outputCost: 0.5,
+  unsplitCost: 0,
+};
+
+test("the spend parts have their amount and share, and a cache cost no call reported has neither", () => {
+  assert.deepEqual(
+    spendParts(SPLIT).map(({ key, usd, share }) => [key, usd, share]),
+    [
+      ["cacheWrite", 2, 0.5],
+      ["cacheRead", 0.5, 0.125],
+      ["uncachedInput", 1, 0.25],
+      ["output", 0.5, 0.125],
+    ],
+    "no row for a cost outside the split when there is none",
+  );
+  const silent = spendParts({
+    ...SPLIT,
+    cacheReadCost: null,
+    cacheWriteCost: null,
+    unsplitCost: 0.5,
+  });
+  assert.deepEqual(
+    silent.map(({ key, usd }) => [key, usd]),
+    [
+      ["cacheWrite", null],
+      ["cacheRead", null],
+      ["uncachedInput", 1],
+      ["output", 0.5],
+      ["unsplit", 0.5],
+    ],
+  );
 });
 
 test("a stat whose days are empty has no spark", () => {

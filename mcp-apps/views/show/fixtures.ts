@@ -483,6 +483,46 @@ const fixtures: ViewFixtures = {
     { blocks: [{ kind: "server" }] },
     ["MCP server orders…"],
   ),
+  spend: card(
+    [
+      {
+        kind: "spend",
+        days: 30,
+        split: {
+          cacheReadCost: 61.2,
+          cacheWriteCost: 222.64,
+          uncachedInputCost: 45.35,
+          outputCost: 83.11,
+          unsplitCost: 0,
+        },
+        unpricedCalls: 128,
+        href: `/project/${PROJECT}?peek=context`,
+        source: "Ratel · spend",
+      },
+    ],
+    { blocks: [{ kind: "spend" }] },
+    ["Spend, last 30 days…"],
+  ),
+  "spend, unpriced": card(
+    [
+      {
+        kind: "spend",
+        days: 30,
+        split: {
+          cacheReadCost: null,
+          cacheWriteCost: null,
+          uncachedInputCost: 0,
+          outputCost: 0,
+          unsplitCost: 0,
+        },
+        unpricedCalls: 42,
+        href: `/project/${PROJECT}?peek=context`,
+        source: "Ratel · spend",
+      },
+    ],
+    { blocks: [{ kind: "spend" }] },
+    ["Spend, last 30 days: Unpriced"],
+  ),
   "three numbers": card(
     [
       cost,

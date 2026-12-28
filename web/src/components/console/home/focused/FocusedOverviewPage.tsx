@@ -27,6 +27,7 @@ import {
 import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
 import { OverviewStatusSkeleton, WidgetSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
+import { SpendBreakdown } from "@/components/console/home/SpendBreakdown";
 import { OnboardingChecklist } from "@/components/console/onboarding/flow/OnboardingChecklist";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDtos } from "@/lib/agents/cards/dto";
@@ -38,6 +39,7 @@ import { agentModelConfig } from "@/lib/agents/config";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { projectRoot } from "@/lib/console/navigation";
 import { readOnboardingFlow } from "@/lib/console/onboarding/flow/readers";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
@@ -62,6 +64,7 @@ import {
   getOverviewContext,
   getOverviewDashboards,
   getOverviewLayout,
+  getOverviewSpend,
   preloadOverview,
   type ReadWidgetId,
   requestNow,
@@ -173,15 +176,16 @@ export async function FocusedOverviewPage({
       }
       contextPanel={
         contextOpen ? (
-          <Suspense
-            fallback={
-              <ContextPanel subtitle={contextSubtitle(window)}>
-                <ContextSkeleton />
-              </ContextPanel>
-            }
-          >
-            <ContextSection {...at} subtitle={contextSubtitle(window)} />
-          </Suspense>
+          <ContextPanel subtitle={`Spend and tokens sent to the model, last ${window} days`}>
+            <div className="flex flex-col gap-6">
+              <Suspense fallback={<SpendSkeleton />}>
+                <SpendSection {...at} />
+              </Suspense>
+              <Suspense fallback={<ContextSkeleton />}>
+                <ContextSection {...at} />
+              </Suspense>
+            </div>
+          </ContextPanel>
         ) : null
       }
     />
@@ -406,25 +410,46 @@ async function WidgetSection({ id, projectId, window }: At & { id: ReadWidgetId 
   return widgetBody(id, { ...base, [id]: data } as WidgetData, true);
 }
 
-async function ContextSection({ projectId, window, subtitle }: At & { subtitle: string }) {
-  const context = await getOverviewContext(projectId, window);
-  if (!context) return null;
+/** What the spend paid for: its own read, which runs only when the Panel is open. */
+async function SpendSection({ projectId, window }: At) {
+  const { split, unpricedCalls } = await getOverviewSpend(projectId, window);
+  if (split === "failed")
+    return <p className="text-sm text-fg-muted">The parts of the spend did not load.</p>;
   return (
-    <ContextPanel subtitle={subtitle}>
-      <ContextBreakdown
-        split={context.split}
-        suggestions={context.suggestions}
-        promptCacheHitRate={context.promptCacheHitRate}
-      />
-    </ContextPanel>
+    <SpendBreakdown
+      split={split}
+      unpricedCalls={unpricedCalls}
+      settingsHref={`${projectRoot(projectId)}/settings`}
+    />
   );
 }
 
-function contextSubtitle(window: number) {
-  return `Tokens sent to the model, last ${window} days`;
+async function ContextSection({ projectId, window }: At) {
+  const context = await getOverviewContext(projectId, window);
+  if (!context) return <p className="text-sm text-fg-muted">The context breakdown did not load.</p>;
+  return (
+    <ContextBreakdown
+      split={context.split}
+      suggestions={context.suggestions}
+      promptCacheHitRate={context.promptCacheHitRate}
+    />
+  );
 }
 
-/** The context Panel's body while it loads: the split bar, then a few suggestions. */
+/** The spend's parts while they load: the total, then a line per part. */
+function SpendSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-3">
+      <span className="sr-only">Loading what the spend paid for</span>
+      <Skeleton className="h-5 w-40" />
+      {["cacheWrite", "cacheRead", "uncachedInput", "output"].map((part) => (
+        <Skeleton key={part} className="h-5 w-full" />
+      ))}
+    </div>
+  );
+}
+
+/** The context breakdown while it loads: the split bar, then a few suggestions. */
 function ContextSkeleton() {
   return (
     <div role="status" aria-busy="true" className="flex flex-col gap-4">
