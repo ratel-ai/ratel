@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.22.1](https://github.com/ratel-ai/ratel/compare/v0.22.0...v0.22.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **decisions:** hold Sage 2.1 to its measured threshold ([#925](https://github.com/ratel-ai/ratel/issues/925)) ([593b1e2](https://github.com/ratel-ai/ratel/commit/593b1e2c0daba4df60315c1cd58784d966720906))
+* **decisions:** pin Levanto Sage 2.1 ([#919](https://github.com/ratel-ai/ratel/issues/919)) ([80c0ca5](https://github.com/ratel-ai/ratel/commit/80c0ca5dfa9a451930c2159899ee6dac00a366a4))
+* **design-system:** keep a loading button from crashing a translated page ([#914](https://github.com/ratel-ai/ratel/issues/914)) ([1acf02e](https://github.com/ratel-ai/ratel/commit/1acf02e2fb839bfed792c9099f9d2c9adab78534))
+* **pii:** mask less by mistake, find more addresses, and tell masked values apart ([#944](https://github.com/ratel-ai/ratel/issues/944)) ([74eee8c](https://github.com/ratel-ai/ratel/commit/74eee8cee5e0d8d29b845926b15fcf5434e9c3de))
+* **repositories:** read a line of slashes once in the MCP server scan ([#917](https://github.com/ratel-ai/ratel/issues/917)) ([c6d611a](https://github.com/ratel-ai/ratel/commit/c6d611a8ae7b9c96e08b2dced3db45082241df22))
+* **repositories:** retry GitHub reads after a 5xx or a broken connection ([#936](https://github.com/ratel-ai/ratel/issues/936)) ([9c7fd60](https://github.com/ratel-ai/ratel/commit/9c7fd60ddf6c69a711b6f0c7a7185f71ac74ce2a))
+* **web:** agents, catalogs and dashboards pages draw their header outside the skeleton ([#877](https://github.com/ratel-ai/ratel/issues/877)) ([9340f1b](https://github.com/ratel-ai/ratel/commit/9340f1beb11f4336ffe8e9c1fb026a23048355b8))
+* **web:** health and improvement pages draw their header first, health cards load on their own ([#873](https://github.com/ratel-ai/ratel/issues/873)) ([83d0273](https://github.com/ratel-ai/ratel/commit/83d0273c82cfede27b7cde17e61ed0e3deb232e7))
+* **web:** ignore a keydown with no key in the agent widget shortcuts ([#937](https://github.com/ratel-ai/ratel/issues/937)) ([9c392fd](https://github.com/ratel-ai/ratel/commit/9c392fde8132c73fb514c30b40740ea3286dd596))
+* **web:** org, evals and sandbox pages draw their header outside the skeleton ([#878](https://github.com/ratel-ai/ratel/issues/878)) ([a4f6995](https://github.com/ratel-ai/ratel/commit/a4f69955d7c3d6a0c17c897716ef7deb13acac86))
+* **web:** take the project from the scope check in each page's read ([#946](https://github.com/ratel-ai/ratel/issues/946)) ([39597e2](https://github.com/ratel-ai/ratel/commit/39597e2dcf689d8928ff8ea1357b9ad31be4d742))
+* **web:** the page or its layout draws the console header, the shell draws the crumbs ([#871](https://github.com/ratel-ai/ratel/issues/871)) ([4cb6e9c](https://github.com/ratel-ai/ratel/commit/4cb6e9c3f9a2606bf3341ced21647e1858b62750))
+* **web:** traces pages draw their header outside the skeleton ([#875](https://github.com/ratel-ai/ratel/issues/875)) ([bf57800](https://github.com/ratel-ai/ratel/commit/bf57800e64ce8e1e326e643a170471c8bf45c882))
+
 ## [0.22.0](https://github.com/ratel-ai/ratel/compare/v0.21.0...v0.22.0) (2026-12-24)
 
 

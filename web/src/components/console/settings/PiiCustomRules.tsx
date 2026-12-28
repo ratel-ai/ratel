@@ -69,7 +69,7 @@ export function CustomRules({
   const lines = editing ? draftLines(editing.draft) : [];
   const masks = editing?.draft.action === "mask";
   const blocked =
-    (masks && lines.some((line) => line.problem !== null)) ||
+    (masks && lines.some((line) => line.problem !== null || line.ask)) ||
     (lines.length === 0 && adding.trim() === "");
   const edit = (next: (draft: RuleDraft) => RuleDraft) => {
     if (!editing) return;
@@ -201,13 +201,14 @@ export function CustomRules({
                   disabled={blocked}
                   onClick={() => {
                     // A value still in the last row is part of the rule: it is added first, and
-                    // the table shows it, with its problem if it has one.
+                    // the table shows it, with its problem or its question if it has one.
                     const draft =
                       adding.trim() === "" ? editing.draft : withLines(editing.draft, adding);
                     if (draft !== editing.draft) {
                       setAdding("");
                       setEditing({ ...editing, draft });
-                      if (masks && draftLines(draft).some((line) => line.problem)) return;
+                      if (masks && draftLines(draft).some((line) => line.problem || line.ask))
+                        return;
                     }
                     const next = withRule(rules, editing.row, draft);
                     if (!next.ok) return setError(next.error);
@@ -240,7 +241,7 @@ export function CustomRules({
               {editing.draft.action === "allow" ? null : (
                 <Field
                   label="Label"
-                  description={`What a value becomes: [${labelOf(editing.draft.label) || "LABEL"}]. Letters, digits and _.`}
+                  description={`What a value becomes: [${labelOf(editing.draft.label) || "LABEL"}], with a code that tells two values apart. Letters, digits and _.`}
                   error={
                     editing.draft.label.trim() === ""
                       ? null

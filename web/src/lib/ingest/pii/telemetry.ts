@@ -93,9 +93,13 @@ export async function redactSpans(
   const resources = new Set<AttrMap>();
   for (const span of spans) {
     collector.owner(span);
-    collector.text(span.name, (text) => {
-      span.name = text;
-    });
+    collector.text(
+      span.name,
+      (text) => {
+        span.name = text;
+      },
+      { title: true },
+    );
     if (span.statusMessage)
       collector.text(span.statusMessage, (text) => {
         span.statusMessage = text;
