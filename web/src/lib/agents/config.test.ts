@@ -32,10 +32,24 @@ test("ANTHROPIC_BACKEND=bedrock selects Bedrock and never reads the API key", ()
   });
   assert.deepEqual(agentModelConfig(config), {
     provider: "bedrock",
+    area: "eu",
     apiKey: undefined,
     cheapModel: AGENT_MODEL_DEFAULTS.cheap,
     strongModel: AGENT_MODEL_DEFAULTS.strong,
   });
+});
+
+test("an organization on Bedrock US runs its agents on the US profiles, and ANTHROPIC_BACKEND=bedrock-us does for every run", () => {
+  const routed = agentModelConfig(
+    resolveConfig({ env: { ANTHROPIC_API_KEY: "sk-test" } }),
+    "bedrock-us",
+  );
+  assert.equal(routed?.provider, "bedrock");
+  assert.equal(routed?.area, "us");
+  assert.equal(routed?.apiKey, undefined);
+  const configured = agentModelConfig(resolveConfig({ env: { ANTHROPIC_BACKEND: "bedrock-us" } }));
+  assert.equal(configured?.area, "us");
+  assert.equal(agentModelNotice(resolveConfig({ env: { ANTHROPIC_BACKEND: "bedrock-us" } })), null);
 });
 
 test("with no key and no backend, the agents have no model", () => {

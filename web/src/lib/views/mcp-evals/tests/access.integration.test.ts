@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { McpAuthContext } from "@/lib/mcp/auth";
+import { dispatchOperation } from "@/lib/mcp/dispatch";
+import { evalsServerOperations } from "@/lib/mcp/operations/evals-servers";
+import { buildRegistry } from "@/lib/mcp/registry";
+import { sessionReplaySettings } from "../../session-replay/schema";
+import {
+  handlePermitServerHost,
+  handleSaveServerProfile,
+  handleSetServerSecret,
+  type McpEvalApiDeps,
+} from "../console-api";
+import { getServer } from "../service";
+import { addVersion, fieldEquals, ORGANIZATION_ID, PROJECT_ID, setup } from "./support";
+
+/** Who may change the evals of a server, on the two surfaces: a key, a person, and an admin. */
+
+const PROD = "api.prod.example";
+const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
+const VALUE = "a-secret-value";
+const KEY_AUTH: McpAuthContext = {
+  kind: "api-key",
+  projectId: PROJECT_ID,
+  apiKeyId: "key-1",
+  scopes: ["*"],
+  organization: { id: ORGANIZATION_ID, slug: "acme", effectivePlan: "pro" },
+};
+const AGENT_AUTH: McpAuthContext = { ...KEY_AUTH, kind: "project-agent" } as never;
+const PERSON_AUTH: McpAuthContext = {
+  kind: "oauth",
+  externalUserId: "ana",
+  userId: "11111111-0000-4000-8000-000000000001",
+  memberships: [
+    {
+      organizationId: ORGANIZATION_ID,
+      role: "member",
+      organization: { id: ORGANIZATION_ID, slug: "acme", effectivePlan: "pro" },
+    },
+  ],
+};
+
+async function harness(role = "member") {
+  const made = await setup();
+  const { deps, serverId } = made;
+  const registry = buildRegistry(
+    evalsServerOperations({
+      enabled: async () => true,
+      service: () => deps,
+      organizationIdOf: async () => ORGANIZATION_ID,
+      scorers: async () => [fieldEquals("isError", "false")],
+      trackServerEvent: async () => undefined,
+      consoleUrl: (path) => `https://ratel.example.com${path}`,
+    }),
+  );
+  const api: McpEvalApiDeps = {
+    getSession: async () => ({ user: { id: "u1", externalId: "ana" } }),
+    findProjectScope: async (projectId) =>
+      projectId === PROJECT_ID
+        ? { project: { id: PROJECT_ID }, organization: { id: ORGANIZATION_ID }, role }
+        : null,
+    enabled: async () => true,
+    isRestricted: async () => false,
+    service: () => deps,
+    resolveScorers: async () => ({ ok: true, scorers: [fieldEquals("isError", "false")] }),
+    track: async () => undefined,
+  };
+  return {
+    ...made,
+    api,
+    call: (id: string, args: Record<string, unknown>, auth: McpAuthContext) =>
+      dispatchOperation(id, { projectId: PROJECT_ID, serverId, ...args }, {
+        registry,
+        auth,
+        resolveProject: async () => ({ id: PROJECT_ID, organizationId: ORGANIZATION_ID }),
+      } as never),
+  };
+}
+
+const put = (body: unknown) =>
+  new Request("https://ratel.example.com", { method: "PUT", body: JSON.stringify(body) });
+
+test("over MCP only a signed-in person permits a production host or says that data is disposable", async () => {
+  const { call, deps, serverId } = await harness();
+  const permit = { host: PROD, permit: true };
+  for (const auth of [KEY_AUTH, AGENT_AUTH]) {
+    for (const [id, args] of [
+      ["evals_server_permit_host", permit],
+      ["evals_server_set_profile", { disposableData: true }],
+    ] as const) {
+      const refused = await call(id, args, auth);
+      assert.ok(!refused.ok);
+      assert.equal(refused.error, "forbidden");
+      assert.equal(refused.reason, "needs_person");
+      assert.match(refused.consoleUrl ?? "", /\/evals\/servers\//);
+    }
+  }
+  assert.deepEqual(await deps.store.permits(PROJECT_ID, serverId), []);
+  // A key changes the rest of the profile, and turns the word off.
+  assert.ok((await call("evals_server_set_profile", { disposableData: false }, KEY_AUTH)).ok);
+
+  assert.ok((await call("evals_server_permit_host", permit, PERSON_AUTH)).ok);
+  assert.ok((await call("evals_server_set_profile", { disposableData: true }, PERSON_AUTH)).ok);
+  const [stored] = await deps.store.permits(PROJECT_ID, serverId);
+  assert.deepEqual([stored?.host, stored?.by], [PROD, "ana"]);
+});
+
+test("an agent goes from the profile to an eval, and each answer says the next step", async () => {
+  const { call, db, serverId } = await harness();
+  const next = async () => {
+    const read = await call("evals_server_get", {}, KEY_AUTH);
+    assert.ok(read.ok);
+    return read.hint ?? "";
+  };
+  assert.match(await next(), /evals_server_build/);
+  assert.ok((await call("evals_server_build", {}, KEY_AUTH)).ok);
+  assert.match(await next(), /image is building/);
+  await addVersion(db, serverId);
+  const profile = { hosts: ["api.prod.example"], secretNames: ["API_TOKEN"] };
+  assert.ok((await call("evals_server_set_profile", profile, KEY_AUTH)).ok);
+  const refused = await call("evals_server_check", {}, KEY_AUTH);
+  assert.ok(!refused.ok && refused.error === "conflict");
+  const made = await call(
+    "evals_server_create_eval",
+    {
+      kind: "mcp_call",
+      name: "Orders",
+      cases: [{ name: "one", input: { tool: "get_order", arguments: { id: "A1" } } }],
+      scorers: [{ name: "ok", ref: { source: "predefined", key: "is_safe" } }],
+    },
+    KEY_AUTH,
+  );
+  assert.ok(made.ok, JSON.stringify(made));
+  assert.match(made.hint ?? "", /evals_start_run/);
+});
+
+test("in the console a member permits a host, and only an admin sets a secret", async () => {
+  const member = await harness();
+  const permit = put({ host: PROD, permit: true });
+  const { api, serverId, deps } = member;
+  assert.equal((await handlePermitServerHost(permit, PROJECT_ID, serverId, api)).status, 200);
+  assert.equal((await deps.store.permits(PROJECT_ID, serverId))[0]?.by, "ana");
+  const secret = () => put({ value: VALUE });
+  const refused = await handleSetServerSecret(secret(), PROJECT_ID, serverId, "API_TOKEN", api);
+  assert.equal(refused.status, 403);
+  // Another project of the same person's list is not there.
+  const other = "22222222-2222-4222-8222-222222222222";
+  assert.equal((await handleSaveServerProfile(put({}), other, serverId, api)).status, 404);
+
+  const admin = await harness("admin");
+  const set = await handleSetServerSecret(
+    secret(),
+    PROJECT_ID,
+    admin.serverId,
+    "API_TOKEN",
+    admin.api,
+  );
+  assert.equal(set.status, 200);
+  assert.doesNotMatch(await set.text(), new RegExp(VALUE));
+  // The value puts its name on the profile.
+  const view = await getServer(SUBJECT, admin.serverId, admin.deps);
+  assert.ok(view.ok);
+  assert.deepEqual(view.server.secrets, [{ name: "API_TOKEN", set: true }]);
+});
+
+test("a key without the content permission gets no case from the traces", async () => {
+  const { call, db } = await harness();
+  await db.insert(sessionReplaySettings).values({ projectId: PROJECT_ID, readContent: true });
+  const suggest = (scopes: string[]) =>
+    call("evals_server_suggest_cases", { kind: "mcp_task" }, { ...KEY_AUTH, scopes } as never);
+  const refused = await suggest(["mcp:read", "evals:read"]);
+  assert.ok(!refused.ok);
+  assert.match(refused.message, /content permission/);
+  const permitted = await suggest(["mcp:read", "evals:read", "content:read"]);
+  assert.ok(permitted.ok, JSON.stringify(permitted));
+});

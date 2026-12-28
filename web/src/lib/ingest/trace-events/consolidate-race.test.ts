@@ -43,6 +43,8 @@ before(async () => {
 
 after(async () => {
   if (!server) return;
+  // `end()` resolves before the sockets close, so the forced drop can still reach one of them.
+  pool.on("error", () => undefined);
   await pool.end();
   await asAdmin(`drop database ${DATABASE} with (force)`);
 });

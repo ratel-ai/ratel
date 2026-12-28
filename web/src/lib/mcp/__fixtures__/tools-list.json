@@ -3177,7 +3177,7 @@
   {
     "name": "list_calibration_mismatches",
     "title": "Calibration mismatches",
-    "description": "The individual real queries where two arms returned different rankings, with both rankings and how they differ. This is the concrete work list for improving retrieval: take a query from here, reproduce it with test_retrieval, and test a description change against it.",
+    "description": "The individual real queries where two arms returned different rankings, with both rankings and how they differ. This is the concrete work list for improving retrieval: take a query from here, open it with get_selection, and check list_description_rewrites for a rewrite of the tool it missed.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3314,7 +3314,7 @@
   {
     "name": "get_selection",
     "title": "Selection inspector",
-    "description": "One shadow-tested search in full: the query, both arms' rankings with scores, how far they agreed at k, each arm's outcome and duration, its trace id, and its lifecycle records. Take a selectionId from list_calibration_mismatches or get_quality; reproduce it with test_retrieval.",
+    "description": "One shadow-tested search in full: the query, both arms' rankings with scores, how far they agreed at k, each arm's outcome and duration, its trace id, and its lifecycle records. Take a selectionId from list_calibration_mismatches or get_quality.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4568,142 +4568,6 @@
     }
   },
   {
-    "name": "test_retrieval",
-    "title": "Test retrieval against the live catalog",
-    "description": "Rank a query against this project's real catalog, once as stored and once with proposed description edits applied, and return the difference. Nothing is written: this is how to check a rewrite fixes a query before saving it with update_skill or set_catalog_override. Mode bm25 is free; embeddings and hybrid call the embedding provider, cost money, and are metered tighter.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "projectId": {
-          "description": "Project id. Optional with a project API key, which implies it.",
-          "type": "string",
-          "minLength": 36,
-          "maxLength": 36
-        },
-        "query": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 1000,
-          "description": "The prompt to rank, ideally a real one from calibration or search history."
-        },
-        "mode": {
-          "default": "bm25",
-          "description": "bm25 is free; embeddings and hybrid spend the embedding provider budget.",
-          "type": "string",
-          "enum": [
-            "bm25",
-            "embeddings",
-            "hybrid"
-          ]
-        },
-        "topKSkills": {
-          "default": 5,
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "topKTools": {
-          "default": 5,
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "embeddingWeight": {
-          "default": 0.5,
-          "description": "How much the embedding score counts in hybrid mode.",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
-        },
-        "drafts": {
-          "default": {
-            "skill": {},
-            "tool": {}
-          },
-          "description": "Unsaved edits to test, keyed by skill name or tool name. Send only the kind you are editing. Omit entirely to rank the catalog as it stands.",
-          "type": "object",
-          "properties": {
-            "skill": {
-              "default": {},
-              "type": "object",
-              "propertyNames": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "description": {
-                    "description": "Replacement retrieval text to test. Not saved.",
-                    "type": "string",
-                    "maxLength": 4096
-                  },
-                  "tags": {
-                    "maxItems": 64,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 128
-                    }
-                  }
-                }
-              }
-            },
-            "tool": {
-              "default": {},
-              "type": "object",
-              "propertyNames": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "description": {
-                    "description": "Replacement retrieval text to test. Not saved.",
-                    "type": "string",
-                    "maxLength": 4096
-                  },
-                  "tags": {
-                    "maxItems": 64,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 128
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "includeSyncedTools": {
-          "default": true,
-          "description": "Include runtime-synced tool definitions in the bench.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "query"
-      ]
-    },
-    "annotations": {
-      "title": "Test retrieval against the live catalog",
-      "readOnlyHint": true
-    },
-    "execution": {
-      "taskSupport": "forbidden"
-    },
-    "_meta": {
-      "sh.ratel/stage": "improve"
-    }
-  },
-  {
     "name": "list_shipments",
     "title": "List shipments",
     "description": "The Ship page: changes that went live, newest first (shipments recorded with mark_fix_shipped and applied description rewrites), each with the fix it came from and, for the newest few, its trail back to the run it started from. Use get_lineage for any other object.",
@@ -5612,6 +5476,86 @@
     },
     "annotations": {
       "title": "Open the setup pull request",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "code_mcp_server_list",
+    "title": "List MCP servers in the code",
+    "description": "Use this tool to see the MCP servers that the code of linked repositories provides: entry point, framework, transports, tools, and the linked server key of the traces with the reasons, or why there is no link. moreTools: its files do not name all of its tools. list_mcp_servers gives the traffic of a key.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "repositoryId": {
+          "description": "GitHub's id of the repository. repository_list gives the ids.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "annotations": {
+      "title": "List MCP servers in the code",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "code_mcp_server_update",
+    "title": "Correct the link of an MCP server",
+    "description": "Use this tool to correct which server of the traces an MCP server of the code is. link manual sets the serverKey that you give, none says that the server is not in the traces, and auto lets Ratel decide again. A manual link or none stays when Ratel reads the code again. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "serverId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The id of the MCP server. code_mcp_server_list gives it."
+        },
+        "link": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "none",
+            "auto"
+          ]
+        },
+        "serverKey": {
+          "description": "With link manual: a key of serverKeys in code_mcp_server_list.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "serverId",
+        "link"
+      ]
+    },
+    "annotations": {
+      "title": "Correct the link of an MCP server",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false

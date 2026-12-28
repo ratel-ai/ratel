@@ -73,7 +73,15 @@ export function EvalView({
               <span className="text-fg-subtle"> · {definition.dataset.kindLabel}</span>
             ) : null}
           </Term>
-          <Term label="Runtime">{definition.runtime.text}</Term>
+          <Term label="Runtime">
+            {definition.runtime.href ? (
+              <Link href={definition.runtime.href} className="text-fg hover:underline">
+                {definition.runtime.text}
+              </Link>
+            ) : (
+              definition.runtime.text
+            )}
+          </Term>
           <Term label="Scorers">
             {definition.scorers.length === 0
               ? "None"
@@ -219,7 +227,7 @@ function RunsTable({
       hiddenBelow: "lg",
       cell: (run) => (
         <span className="flex flex-col">
-          <span className="truncate text-fg">{run.runtime.sandboxName}</span>
+          <span className="truncate text-fg">{run.runtime.sandboxName ?? "MCP server"}</span>
           <code className="font-mono text-xs text-fg-subtle">
             {run.runtime.commit || run.runtime.versionId.slice(0, 8)}
           </code>

@@ -41,7 +41,10 @@ export type AgentToolCall = { operationId: string; args: Record<string, unknown>
 export type AgentToolsetDeps = {
   /** Every operation, before the caller's filters; the assembled registry by default. */
   operations: (
-    options: { evals: boolean; fixRequests?: boolean } & Partial<SessionIssueTools>,
+    options: {
+      evals: boolean;
+      fixRequests?: boolean;
+    } & Partial<SessionIssueTools>,
   ) => readonly McpOperation[];
   /** Whether the eval tools exist for this caller (the `evals` flag). */
   evalsEnabled: (auth: McpAuthContext) => Promise<boolean>;

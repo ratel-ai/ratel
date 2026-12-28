@@ -8,6 +8,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { shellQuote } from "./container-run";
 import { secretNamesOf } from "./domain/config";
 import type { SmokeResult } from "./domain/contract";
+import { GATEWAY_BASE, GATEWAY_IMAGE, isServerName } from "./domain/server-image";
 import { snapshotName } from "./domain/snapshot-name";
 import { bundleKey, type SandboxVersion } from "./domain/version";
 import type { BuildOutcome, BuildStore } from "./ports/build-store";
@@ -234,6 +235,11 @@ async function prepareAndCheck(current: Build, secrets: Record<string, string>):
   const snapshotRef = await prepare(current);
   try {
     if (current.abandoned()) throw new BuildFailed(tooLong(current.version));
+    if (isServerName(current.version.name)) {
+      // An MCP server has no `POST /ratel/run`. Its check is a run with its eval profile.
+      current.onSmoke({ ok: true, output: null, durationMs: 0, logs: "" });
+      return snapshotRef;
+    }
     const smoke = await smokeCheck(current, snapshotRef, secrets);
     current.onSmoke(smoke);
     if (!smoke.ok) throw new BuildFailed(smoke.error.message);
@@ -265,6 +271,10 @@ async function prepare(current: Build): Promise<string> {
       await buildFromSource(current, vm);
     } else {
       await loadPushedImage(current, vm);
+    }
+    if (isServerName(version.name)) {
+      const pull = `docker pull --quiet ${GATEWAY_BASE} && docker tag ${GATEWAY_BASE} ${GATEWAY_IMAGE}`;
+      await step(vm, "adding the gateway", pull, log);
     }
     log("> saving the image\n");
     const { snapshotRef } = await vm.saveSnapshot(snapshotName(deps.deploymentId, version.id));

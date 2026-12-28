@@ -45,6 +45,16 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   `configuration-version-chip-older.png`: an older push of the pull request, named by its commit) and the
   Versions page (`versions.png`). No provider runs: a new
   message cannot start, and the reply is a seeded run.
+- `--mcp-evals`: evals of an MCP server (with `--sandboxes`). `seed-mcp-server.mts` seeds the server
+  `orders` (`mcp-evals/tests/sample-server.ts`) and gives its source in place of GitHub; the app
+  builds the image and runs it in real containers. Step 6 checks that a host of the production
+  traces stops a run and that a key cannot permit it, then reads the tools and runs an eval of
+  direct calls. It also checks that the traces suggest cases only after content reading is on. Step 7
+  takes `mcp-evals-list.png`, `mcp-evals-server.png`, `mcp-evals-run.png`, `mcp-evals-suggest.png` (the
+  cases from the traces) and `mcp-evals-map.png` (the score on the card of the server).
+- `--mcp-agent`: `--mcp-evals`, and an eval of agent tasks. The reference agent runs on the real model of
+  `ANTHROPIC_API_KEY` (some cents). One tool result tries to give orders to the agent. Proof:
+  `mcp-evals_get_run-agent.json`; `mcp-evals-run.png` is then the run of agent tasks.
 - `--incident`: the alert incidents flow (RTL-2425, RTL-2426). Step 6 also calls `list_dashboards`,
   creates the alert "Verify: slow turns" with `change_alert` (p95 latency above 500 ms over a day,
   the first dashboard pinned), waits for the next drain tick (up to 5 minutes), and checks with
@@ -127,6 +137,7 @@ The script covers the main flow. For a change, add the flow that the change touc
 | Agent health (`web/src/lib/views/health/`, `app/(console)/project/[projectId]/health/`) | open the health page with `agent-browser --session <name>` (the signed-in session of the run), do the flow, take a screenshot | the changed figure on the page |
 | Traces (`app/(console)/project/[projectId]/traces/`) | open the trace page, do the flow, take a screenshot | the changed part of the page |
 | Sandboxes (`web/src/lib/views/sandboxes/`, `components/console/sandboxes/`) | `verify.sh --sandbox` | the `playground-*.png` screenshots and `mcp-sandbox_list.json` |
+| Evals of MCP servers (`web/src/lib/views/mcp-evals/`) | `verify.sh --mcp-evals` | `mcp-evals_get_run.json` and `mcp-evals-*.png` |
 | Alerts and incidents (`web/src/lib/views/alerts/`, `views/incidents/`) | `verify.sh --incident` | `mcp-get_incident-open.json` and `mcp-get_incident.json`: an incident opened, then resolved; `incident-*.png`: the alert banner, the incident page and Open in Explore; `slack-text.txt` |
 | Slack alerts (`web/src/lib/views/alerts/slack*.ts`, `chart*.ts`, `web/src/lib/views/slack/`) | `verify.sh --slack-chart` | `slack-calls.jsonl` in order, and `slack-chart.png` |
 

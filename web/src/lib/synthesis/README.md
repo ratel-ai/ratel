@@ -1,6 +1,6 @@
 # `lib/synthesis` (L5)
 
-Read models built on the layers below. Traces, Test a search and its experiment reads have landed.
+Read models built on the layers below. Traces and the experiment reads have landed.
 
 | Path | Holds |
 |---|---|
@@ -24,9 +24,8 @@ Read models built on the layers below. Traces, Test a search and its experiment 
 | `traces/waterfall.ts`, `tree.ts`, `format.ts` | one trace as a span tree and a waterfall; its message content is `ingest/otlp/content-view.ts` (it reads only ingest, and the outcome reading in `readings/` reads a span's reply through it) |
 | `match-quality/` | a run over a project's searches: evidence, the judge, the analyst, replay, rewrites and their apply path; `judges.ts` resolves the OpenAI judge. Without a key a run stops before judging. The searches, their hits and the invoked tools of `search-source` and `evidence` come from ClickHouse (`clickhouse-search-source.ts`); a trace the edition did not analyze is left out by its id (`analysisReadClient`, RTL-2268) |
 | `quality/` | the ground truth and metrics, the snapshots and fingerprints; `register.ts` holds the `match_quality_run` job, the snapshot and sweep steps, and fills `foldSeams.loadShadow`. The meter's experiment records come from ClickHouse `logs`, and Quality v2's trace links from `logs` and `spans`, through `clickhouse.ts` |
-| `playground/` | Test a search (the Playground): rank a prompt with the SDK's engine against the live catalog, with what-if edits. `embed.ts` goes through the embedding-provider port (a refused or unreadable answer keeps its reason; a keyless run is told to the provider), `rank-route.ts` is the route's logic |
 | `experiments/` | experiment detection and comparison over recorded rankings |
-| `catalog/` | the tools table model, data provenance and the runtime-catalog reads, shared by Test a search and the Catalog pages. `runtime-reads` takes the observed skills and the adoption evidence from ClickHouse's `trace_events` (RTL-2268) |
+| `catalog/` | the tools table model, data provenance and the runtime-catalog reads, shared by the Catalog pages. `runtime-reads` takes the observed skills and the adoption evidence from ClickHouse's `trace_events` (RTL-2268) |
 | `tool-crafter/` | the `craft_tools` job: rule-drafted changes to a project's tools (merges, folds, retirements, tightened schemas…) with their backtest and round-trip price, read off the tool explorer, match quality and the topic patterns; `register.ts` fills `exploreSeams.enqueueCraft` |
 | `traces/v2/` | the console Traces pages' models: filters, runs, run summary, timeline, volume, the one time picker's range (`time-range.ts`, RTL-25: quick ranges, relative ranges such as `from=now-6h&to=now` read on each request, a rolling `range=24h`, and `range=exact` with ISO instants in UTC, the start in and the end out; every tab resolves it with `resolveTraceRange` into the one interval its summary, chart, filters and list read; an old `?window=` link redirects to the same range), and the Sessions list (`sessions-list.ts`: a walk of the session heads under a LIMIT, then the page's rows by their keys, with the project as a `projectParam`; with a window, only the sessions whose last activity is in it, the Sessions summary's rule, on the ledger heads in both stores; the Failed filter is one group by over the project, `session-status-sql.ts`; on ClickHouse the summaries it joins are rows read from ClickHouse by the ledger's trace ids, and a trace filter is the ids of the matching traces) |
 | `traces/payload-content.ts` | a trace's message text from `events.payload` when its spans carry none, and each run's ask from the first derived prompt; always read |

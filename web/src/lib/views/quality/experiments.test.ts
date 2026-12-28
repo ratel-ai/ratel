@@ -205,10 +205,6 @@ test("each disagreement says what differs, and marks every tool against the othe
   const [row] = toDisagreementRows([comparison()], {
     name: (id) => id.replace("_", " "),
     traceHref: (item) => (item.traceId ? `/trace/${item.traceId}` : null),
-    test: (item) =>
-      item.selectionId
-        ? { kind: "selection", selectionId: item.selectionId, experimentName: "cal" }
-        : null,
   });
   assert.equal(row!.id, "sel-1");
   assert.equal(row!.kind, "first-pick");
@@ -226,15 +222,9 @@ test("each disagreement says what differs, and marks every tool against the othe
     ["moved", "moved"],
   );
   assert.equal(row!.traceHref, "/trace/abc");
-  assert.deepEqual(
-    row!.test,
-    { kind: "selection", selectionId: "sel-1", experimentName: "cal" },
-    "a search reopens by its ids",
-  );
   const anonymous = toDisagreementRows([comparison({ selectionId: null, servedArm: null })], {
     name: (id) => id,
     traceHref: () => null,
-    test: () => null,
   })[0]!;
   assert.match(anonymous.id, /^comparison-/);
   assert.equal(anonymous.current.arm, "Current");

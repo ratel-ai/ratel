@@ -1,4 +1,4 @@
-// The Kafka client of INGEST_KAFKA_CLIENT=confluent in a build output (ADR-0031): from FOLDER (the
+// The Kafka client in a build output (ADR-0031): from FOLDER (the
 // server's folder of `.next/standalone`), it loads `@confluentinc/kafka-javascript` as the server
 // does: through the hashed copy that Turbopack puts in `.next/node_modules` for an external
 // package, else from FOLDER's own node_modules. The package finds its librdkafka addon through

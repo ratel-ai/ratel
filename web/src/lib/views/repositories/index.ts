@@ -50,6 +50,15 @@ export {
 } from "./code-agents/service";
 export type { DetectionStatus } from "./code-agents/status";
 export {
+  type CodeMcpServerList,
+  type CodeMcpServerView,
+  listCodeMcpServers,
+  type McpServerLinkChoice,
+  type McpServerLinkResult,
+  mcpServerLinkChoiceSchema,
+  setMcpServerLink,
+} from "./code-mcp-servers/service";
+export {
   type ConnectionDeps,
   type ConnectResult,
   connectOfferedInstallation,

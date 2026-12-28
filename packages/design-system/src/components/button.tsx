@@ -33,8 +33,10 @@ export function Button({
       className={cn(buttonVariants({ variant, size }), className)}
       {...props}
     >
-      {loading ? <Spinner /> : null}
       {children}
+      {/* Last in the DOM, first on screen. Page translation replaces the label's text node, and React
+          throws when it inserts an element before a node that is gone. */}
+      {loading ? <Spinner className="order-first" /> : null}
     </BaseButton>
   );
 }
