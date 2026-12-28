@@ -349,3 +349,15 @@ test("a cause seen once on each of two tools is proven; a preference stays out o
   const fix = words([rates(2026), rates(2026), rates("glass", "wood")]);
   assert.deepEqual([fix.row.places.length, fix.row.occurrences], [1, 2]);
 });
+
+test("no fix names another record when the person wrote the id that was sent", () => {
+  const on = (ask: string) =>
+    one(
+      { kind: "reply_contradicts_result", evidence: "entity_differs", toolId: "get_schedule" },
+      { content: turn(ask, [list, call("get_schedule", { project_id: "PRJ-2041" })]) },
+    );
+  const both = "What does City Hall Annex wait for on PRJ-2041?";
+  assert.deepEqual(build([on(both), on(both)]), []);
+  const named = "What does City Hall Annex wait for?";
+  assert.equal(build([on(named), on(named)])[0]?.type, "wrong_record");
+});

@@ -140,11 +140,13 @@ function otherRecord(content: TurnContent, names: RecordNames): Cause | null {
   const record = recordNamed(content.ask, names);
   if (!record) return null;
   const { id: want, tool: lister } = record;
+  // The person wrote the id that was sent too: the name may be another word of the request.
+  const asked = idsIn(content.ask);
   if (content.calls.some((call) => idsIn(call.args).includes(want))) return null;
   for (const call of content.calls.filter((_, i) => ofThisTurn(content, i)))
     for (const [argument, value] of scalars(call)) {
       const id = idOf(value);
-      if (id !== null && prefixOf(id) === prefixOf(want))
+      if (id !== null && !asked.includes(id) && prefixOf(id) === prefixOf(want))
         return idCause(
           "wrong_record",
           { tool: call.name, argument, from: id, to: want },
