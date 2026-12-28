@@ -140,18 +140,13 @@ before(async () => {
     ),
     span(7, 7 * HOUR, call("give_feedback", "{ cut")),
     // A tracer that puts token usage on the tool span: stored as a model call.
-    span(
-      10,
-      8 * HOUR,
-      {
-        "openinference.span.kind": "TOOL",
-        "tool.name": "give_feedback",
-        "gen_ai.request.model": "m",
-        "gen_ai.usage.input_tokens": 5,
-        "input.value": JSON.stringify({ message: "with usage" }),
-      },
-      { name: "give_feedback" },
-    ),
+    span(10, 8 * HOUR, {
+      "openinference.span.kind": "TOOL",
+      "tool.name": "give_feedback",
+      "gen_ai.request.model": "m",
+      "gen_ai.usage.input_tokens": 5,
+      "input.value": JSON.stringify({ message: "with usage" }),
+    }),
     // None of these is agent feedback.
     span(8, 8 * HOUR, call("submit_feedback", { message: "end user" })),
     span(8, 8 * HOUR, call("mcp__analytics__exec", { command: "info agent-feedback" })),

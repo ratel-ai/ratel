@@ -27,12 +27,11 @@ const MAY_BE_FEEDBACK = raw(`(match(${TOOL_NAME}, ${named(FEEDBACK_TOOLS)})
 type Row = Omit<FeedbackRow, "startedAt" | "failed"> & { started: string; failed: number };
 
 /**
- * Model calls and searches are left out before their attributes are read, but for a span that has a
- * feedback tool's name: a tracer can put token usage on a tool span, which then has the class of a
- * model call.
+ * Model calls and searches are left out before their attributes are read, but for a span that names a
+ * tool: a tracer can put token usage on a tool span, which then has the class of a model call.
  */
 const MAY_BE_TOOL = raw(
-  `(span_class NOT IN ('llm_call', 'ratel_search') OR match(name, '${FEEDBACK_TOOLS.join("|")}'))`,
+  "(span_class NOT IN ('llm_call', 'ratel_search') OR has(attributes.keys, 'gen_ai.tool.name'))",
 );
 
 /** The window's spans that may be feedback calls, newest first. */
