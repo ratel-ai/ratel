@@ -393,12 +393,14 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
 
 /**
  * `not_started` only when the agent did not start for sure, and the same run can work later: no VM
- * came, or the VM failed before the container. A new VM that the service refused does not come later
- * either. A refusal of a VM in use means that it is gone, and the next run gets another one.
+ * came, or the VM failed before the container. A VM that the service refused to make does not come
+ * later either. A refusal after that means that the VM is gone, and the next run gets another one.
  */
 function errorCodeOf(error: unknown, vmReady: boolean): string {
   if (accountRefusedReason(error)) return "provider_refused";
-  const canWork = vmReady ? failedBeforeContainer(error) : !(error instanceof ProviderRefused);
+  const canWork = vmReady
+    ? failedBeforeContainer(error)
+    : !(error instanceof ProviderRefused && vmNotCreated(error));
   return canWork ? NOT_STARTED : "infra_error";
 }
 

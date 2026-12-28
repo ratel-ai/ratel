@@ -612,6 +612,24 @@ test("in an outage one trial tries the provider after a pause, and the others st
   assert.equal(await t.deps.experiments.outageOf(experiment.id), null);
 });
 
+test("in an outage, a failure of no known kind ends its own trial only, and a refused account ends the run", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 10 });
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  t.pass(15_000);
+  await t.step(experiment);
+  // As a process of the version before this one stores each failure.
+  failOpen(t, { notStarted: undefined, startedAt: null, errorCode: "infra_error" });
+  await t.step(experiment);
+  assert.equal(countTrials(await t.trials(experiment.id)).invalid, 1);
+  failOpen(t, { notStarted: undefined, startedAt: null, errorCode: "provider_refused" });
+  assert.equal((await t.step(experiment)).closed, true);
+  assert.equal(countTrials(await t.trials(experiment.id)).invalid, 10);
+});
+
 test("a full VM between two failures is no failure, and each step can take the next free place", async () => {
   const t = await setup();
   await t.addCase("one");

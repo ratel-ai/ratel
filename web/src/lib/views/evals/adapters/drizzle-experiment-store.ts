@@ -309,7 +309,14 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
     async startAgain(trial) {
       await db
         .update(evalTrials)
-        .set({ state: "pending", claimedAt: null, sandboxRunId: null, scoringTries: 0 })
+        .set({
+          state: "pending",
+          claimedAt: null,
+          sandboxRunId: null,
+          scoringTries: 0,
+          // The start budgets gave it a VM, so a later wait for them starts at zero.
+          startWaitingSince: null,
+        })
         .where(ofRun(trial, "scoring"));
     },
 

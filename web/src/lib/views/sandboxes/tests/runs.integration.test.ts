@@ -525,6 +525,11 @@ test("a run says that a later try can work only when the provider failed before 
     ["no VM: the account is refused", failStart(new ProviderRefused("x", 402)), false],
     ["no VM: the snapshot is gone", failStart(new ProviderRefused("x", 404)), false],
     [
+      "the VM is lost while it starts",
+      failStart(markVmCreated(new ProviderRefused("x", 404))),
+      true,
+    ],
+    [
       "the VM is gone",
       failAt((c) => c.includes("image inspect"), new ProviderRefused("x", 409)),
       true,

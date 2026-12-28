@@ -547,7 +547,7 @@ async function finishTrial(
     if (!read.ok) throw read.error;
     if (tries > MAX_SCORING_TRIES) {
       outcome = unscored("invalid", `The scoring was interrupted ${MAX_SCORING_TRIES} times.`);
-    } else if (read.run && !agentStarted(read.run)) {
+    } else if (read.run?.notStarted || read.run?.errorCode === "provider_refused") {
       const ended = await endOfUnstarted(experiment, trial, read.run, deps);
       if (!ended) return false;
       outcome = ended;
@@ -600,15 +600,10 @@ async function readRun(
   }
 }
 
-/** False only when it is sure that the agent did not start. */
-function agentStarted({ status, startedAt, notStarted }: SandboxRun): boolean {
-  return !notStarted && !(status === "infra_error" && startedAt === null);
-}
-
 /**
  * The outcome of a trial whose agent did not start, or null when the trial went back and starts
  * again. In an outage, the trials that did not start end with it: after the last try, or when the
- * provider refuses for good. Each one could else take a try of its own, and a run of thousands of
+ * provider refuses the account. Each one could else take a try of its own, and a run of thousands of
  * trials would stay open for days.
  */
 async function endOfUnstarted(
