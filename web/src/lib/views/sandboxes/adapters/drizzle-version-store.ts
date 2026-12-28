@@ -6,7 +6,7 @@ import type { SandboxVersion, VersionStatus } from "../domain/version";
 import type { VersionStore } from "../ports/version-store";
 import { sandboxes, sandboxVersions } from "../schema";
 
-type Db = Pick<ReturnType<typeof getDb>, "select" | "update" | "transaction">;
+type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn" | "update" | "transaction">;
 
 /**
  * The origin that the build which made a version recorded (`sandbox_builds`, by its foreign key
@@ -110,7 +110,31 @@ export function createDrizzleVersionStore(
         )
         .orderBy(desc(sandboxVersions.createdAt))
         .limit(limit);
-      return rows.map((row) => toVersion(row.version, row.name, row.buildOrigin));
+      const found = rows.map((row) => toVersion(row.version, row.name, row.buildOrigin));
+      if (!options.newestReadyOfEach || rows.length < limit) return found;
+      const ready = await db
+        .selectDistinctOn([sandboxVersions.sandboxId], {
+          version: sandboxVersions,
+          name: sandboxes.name,
+          buildOrigin: BUILD_ORIGIN,
+        })
+        .from(sandboxVersions)
+        .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
+        .where(
+          and(
+            eq(sandboxVersions.projectId, projectId),
+            owned,
+            options.sandboxName === undefined ? undefined : eq(sandboxes.name, options.sandboxName),
+            eq(sandboxVersions.status, "ready"),
+          ),
+        )
+        .orderBy(sandboxVersions.sandboxId, desc(sandboxVersions.createdAt));
+      const known = new Set(found.map(({ id }) => id));
+      const older = ready
+        .map((row) => toVersion(row.version, row.name, row.buildOrigin))
+        .filter(({ id }) => !known.has(id))
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      return [...found, ...older];
     },
 
     async newestReady(projectId, name) {

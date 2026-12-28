@@ -13,7 +13,7 @@ import type { NotifyChoice } from "@/lib/views/repositories";
 import { WizardFrame } from "./WizardFrame";
 
 /**
- * Step 4. Simulated (with a builder only): `Build the sandbox` starts the build and opens its
+ * Step 3. Simulated (with a builder only): `Build the sandbox` starts the build and opens its
  * page. Your image, and every path without a builder: the sandbox appears after the first push of
  * the workflow.
  */

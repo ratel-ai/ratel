@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache, type ReactNode } from "react";
 import { DatasetsList } from "@/components/console/evals/DatasetsList";
 import { DatasetActions, DatasetView } from "@/components/console/evals/DatasetView";
-import { EvalsList, NewEvalButton } from "@/components/console/evals/EvalsList";
+import { EvalsList, NewEvalLink } from "@/components/console/evals/EvalsList";
 import { EvalActions, EvalView } from "@/components/console/evals/EvalView";
 import { NewDatasetDialog } from "@/components/console/evals/NewDatasetDialog";
 import { RunView } from "@/components/console/evals/RunView";
@@ -120,24 +120,17 @@ const readEvals = cache(async (projectId: string) => {
   return { ...context, ...loaded, servers };
 });
 
-/** "New eval", for a reader who can edit; `openNew` opens its dialog at once. */
-export async function EvalsActions({
-  projectId,
-  openNew,
-}: {
-  projectId: string;
-  openNew: boolean;
-}) {
-  const read = await readEvals(projectId);
-  if ("unavailable" in read || !read.canEdit) return null;
-  return <NewEvalButton projectId={read.model.projectId} dialog={read.dialog} openNew={openNew} />;
+export async function EvalsActions({ projectId }: { projectId: string }) {
+  const context = await pageContext(projectId);
+  if ("unavailable" in context) return null;
+  return <NewEvalLink projectId={context.project.id} canEdit={context.canEdit} />;
 }
 
 export async function EvalsBody({ projectId }: { projectId: string }) {
   const read = await readEvals(projectId);
   if ("unavailable" in read) return read.unavailable;
   return (
-    <EvalsList model={read.model} canEdit={read.canEdit}>
+    <EvalsList model={read.model} dialog={read.dialog} canEdit={read.canEdit}>
       <ServersList projectId={read.project.id} servers={read.servers} />
       {await judgeSettings(read.project.id)}
     </EvalsList>

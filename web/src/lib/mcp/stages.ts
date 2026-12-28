@@ -262,6 +262,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   evals_preview_dataset: "improve",
   evals_edit: "improve",
   evals_unpin_baseline: "improve",
+  evals_target_list: "improve",
   evals_server_list: "improve",
   evals_server_get: "improve",
   evals_server_set_profile: "improve",

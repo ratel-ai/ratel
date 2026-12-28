@@ -28,6 +28,7 @@ export { type SlackNotifyOptions, slackNotifyOptions } from "./builder/notify-op
 export {
   listPendingSandboxBuilds,
   type PendingSandboxBuild,
+  sandboxesOfAgents,
 } from "./builder/pending";
 export {
   listSandboxBuilds,
@@ -45,6 +46,7 @@ export {
   codeAgentPatchSchema,
   listCodeAgents,
   listDetectionStatuses,
+  readCodeAgents,
   redetectRepository,
   updateCodeAgent,
 } from "./code-agents/service";
@@ -133,11 +135,12 @@ export {
   type RepositoryCounts,
   repositoryStatusCounts,
 } from "./status/counts";
-export { type DisconnectResult, projectOrganizationId } from "./store";
+export { type DisconnectResult, listRepositoryLinks, projectOrganizationId } from "./store";
 export {
   commitChangeDeps,
   existingInstallationLink,
   type GitHubAppSetupView,
+  gitHubAppReady,
   githubAppSetupView,
   githubAuthorizeLink,
   installLink,
