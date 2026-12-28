@@ -335,6 +335,8 @@ export const traceTurnOutcomes = pgTable(
     // ("rule" | "model"); null when no call failed or no error message could be read.
     cause: text("cause"),
     causeSource: text("cause_source"),
+    // Why the turn may have failed or answered rightly (`TurnDoubt`): its task is `unknown`. Null when nothing is in doubt.
+    doubt: text("doubt"),
     // Rule layer. What followed the leading failure streak (FAILURE_FOLLOWED): the
     // worst of the turn's streaks, the earliest on a tie. Null when no call failed.
     followed: text("followed"),

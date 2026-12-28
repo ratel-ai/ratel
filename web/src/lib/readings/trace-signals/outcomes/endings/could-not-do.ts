@@ -1,6 +1,9 @@
 import { actionClassOf } from "@/lib/readings/trace-signals/hallucinations/action-class";
-import { CANT_TELL, type EndingReader } from "@/lib/readings/trace-signals/outcomes/endings/types";
-import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
+import {
+  CANT_TELL,
+  type EndingFound,
+  type EndingReader,
+} from "@/lib/readings/trace-signals/outcomes/endings/types";
 import {
   opensWithRefusal,
   readRefusal,
@@ -12,9 +15,12 @@ import {
  * have changed something worked in the turn: only lookups did. A call of no
  * known kind may be the action, so it keeps the turn out.
  *
- * A reply that only says something was not found, seen or reached (`no_data`)
- * is no cause: it may be the right answer. The turn is `CANT_TELL`, and a task
- * that ends on it is `unknown`.
+ * It fails no turn. "I can't" is the right answer where the agent has no tool
+ * for it, and a false claim where it has one, and nothing checks which yet: the
+ * turn is `CANT_TELL`, and a task that ends on it is `unknown`. The same holds
+ * of a reply that only says something was not found, seen or reached
+ * (`no_data`), or that a rule or a missing detail stops the agent (`limited`):
+ * those name no ability either.
  *
  * Read only where replies are captured (`context.replies`), and only in a turn
  * whose ask is known (`context.asks`): without it, nothing shows that the
@@ -26,7 +32,7 @@ export const couldNotDo: EndingReader = {
   readable: (context) => context.replies !== undefined && context.asks !== undefined,
   read: async (turns, context) => {
     const { replies, asks } = context;
-    const out = new Map<string, FusionCause | typeof CANT_TELL>();
+    const out = new Map<string, EndingFound>();
     const onlyRead = turns.filter(
       (turn) =>
         opensWithRefusal(replies?.get(turn.turnId)) &&
@@ -36,7 +42,7 @@ export const couldNotDo: EndingReader = {
     const asked = await asks(onlyRead.map((turn) => turn.turnId));
     for (const { turnId } of onlyRead) {
       const refusal = readRefusal(replies?.get(turnId), asked.get(turnId));
-      if (refusal) out.set(turnId, refusal === "cannot" ? "could_not_do" : CANT_TELL);
+      if (refusal) out.set(turnId, refusal === "cannot" ? CANT_TELL : refusal);
     }
     return out;
   },

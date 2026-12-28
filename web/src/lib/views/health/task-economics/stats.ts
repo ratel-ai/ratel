@@ -30,7 +30,8 @@ export interface EconomicsStat {
   hint: string | null;
 }
 
-const share = (value: number) => `${Math.round(value * 100)}%`;
+/** Never "100%" for less than all of them: 999 of 1,003 reads 99%. */
+const share = (value: number) => `${value < 1 ? Math.min(99, Math.round(value * 100)) : 100}%`;
 const count = (n: number, one: string) =>
   `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 

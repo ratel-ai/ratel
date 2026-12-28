@@ -151,7 +151,10 @@ A run can fail silently: its spans end OK, but the person got no whole answer, o
 not happen. With `sessionIssues` on (`endingsSwitch`, `outcomes/questions-gate.ts`), each reader
 in `outcomes/endings/` reads the window's turns after the walk. When two readers find a cause in
 one turn, the first in `ENDING_READERS` wins. A turn with a cause fails with that cause, and its
-task is `not_completed` with the cause as its `reason`. A reader reads only what the window
+task is `not_completed` with the cause as its `reason`. A reader that cannot tell gives a doubt
+(`TurnDoubt`) in place of a cause. The turn keeps it (`trace_turn_outcomes.doubt`), so a later
+reading of the session still knows it, and a task that ends on one is `unknown` with the doubt as its
+`cause`. A reader reads only what the window
 holds. When the window lacks what a reader reads, the reader is not run, and the run summary
 lists its cause in `fusion.endingsUnread`, so a zero is never read as "none". Each cause uses
 the same rule as the Agent health issue or hallucination kind it matches, so both name the same
@@ -162,18 +165,19 @@ runs. `trace-problems/bench/completion-agreement.test.ts` checks this on the ben
 |---|---|---|---|---|
 | `time_limit_cut` | stopped at the same length as many other runs, far over the usual run, while still working | `timeLimitCuts` (`trace-problems/detect-run.ts`) | issue `time_limit_cut` | run spans with their start and duration, and enough runs in the window for a baseline |
 | `looped_out` | ended inside a repeated call or a circle of calls, with no answer at the close of the run | `endedInLoop` (`signals/loops.ts`), `answeredAtEnd` (`signals/cut-off.ts`) | issues `repeated_call`, `call_circle` | tool calls, and model calls with the same trace id that show no answer came: without them the loop is an issue only |
-| `tool_pending` | ended after its last model call asked for a tool that never started; where the session's next run starts within 30 seconds, the task is `unknown` | `runEndedOnPendingTool` (`signals/cut-off.ts`), `continuedRuns` (`signals/continued.ts`) | issue `tool_pending` | model calls with a finish reason, and tool calls (some run in the window must have one) |
+| `tool_pending` | ended after its last model call asked for a tool that never started, and that tool runs elsewhere in the window. Where the tool is not known or never seen running (the app may run it outside the trace), or the session's next run starts within 30 seconds, the task is `unknown` | `runEndedOnPendingTool` (`signals/cut-off.ts`), `continuedRuns` (`signals/continued.ts`) | issue `tool_pending` | model calls with a finish reason, and tool calls (some run in the window must have one) |
 | `hidden_error` | ended on a tool call that reported OK, but its result opens with an error, and the agent did not call again. It fails no task: where a call that changes something, or the run's last call, holds the error, the task is `unknown` | `runEndsOnHiddenError` (`signals/hidden-error.ts`) | issue `hidden_error` | tool calls with their result captured, and their trace ids |
 | `no_answer` | ended without an answer: its last model call was cut off; where that call sent no output count and no finish reason, the task is `unknown` | `runEndedWithoutAnswer`, `endingUnreported` (`signals/cut-off.ts`) | issue `run_no_answer` | model calls with a finish reason, or with output tokens on most runs (`endingsReadOf`) |
 | `answer_cut` | ended with its last model call stopped at the output limit | `stoppedAtLimit` (`signals/cut-off.ts`) | issue `answer_truncated` | model calls with a finish reason |
-| `empty_answer` | ended its turn with no visible text: 0 output tokens, or only reasoning tokens | `runEndedEmpty` (`signals/cut-off.ts`) | issue `empty_answer` | model calls with output token usage, and reasoning tokens where the model uses them |
-| `claimed_without_action` | replied that an action was done ("Archived the project") when no call of that kind worked. It fails no task: the task is `unknown` | `claimWithoutCall` (`hallucinations/claims.ts`) | hallucination kind `claimed_without_call` | the agent's replies (content capture) |
-| `could_not_do` | replied only that the agent cannot do it, after lookups alone (English); a reply that something was not found, seen or reached is no cause, and a task that ends on it is `unknown` | `readRefusal` (`outcomes/refusal-reading.ts`) | the refusal wording of `self-corrections/phrases.ts` | the agent's replies and the person's messages (content capture) |
-| `abandoned` | ended on a question to the person, who sent nothing after it in a session that went quiet; where the work may be done already (a call that may change something worked, or an answer came before the question), the task is `unknown` | `open-question.ts` (`outcomes/endings/`) | none | the agent's replies, sessions that are one person's, and the model layer for questions the rules leave open |
+| `empty_answer` | ended its turn with no visible text: 0 output tokens, or all of them reasoning. Where the reply was captured, the task is `unknown` | `runEndedEmpty` (`signals/cut-off.ts`) | issue `empty_answer` | model calls with output token usage, and reasoning tokens where the model uses them |
+| `claimed_without_action` | replied that an action was done ("Archived the project") when no call of that kind worked. It fails no task: the task is `unknown` | `claimWithoutCall` (`outcomes/endings/claimed-without-action.ts`) | none | the agent's replies (content capture) |
+| `could_not_do` | replied only that the agent cannot do it, after lookups alone (English). It fails no task: "I can't" is right where no tool does it, so the task is `unknown`. So is one that ends on a rule, a condition or a missing detail (`limited`), or on something not found (`no_data`) | `readRefusal` (`outcomes/refusal-reading.ts`) | the refusal wording of `self-corrections/phrases.ts` | the agent's replies and the person's messages (content capture) |
+| `abandoned` | ended on a question to the person, who sent nothing after it in a session that went quiet; where a call had worked, the reply said more than its question, or the question only offers a next step, the task is `unknown` | `open-question.ts` (`outcomes/endings/`) | none | the agent's replies, sessions that are one person's, and the model layer for questions the rules leave open |
 
 `CAUSE_ISSUES` (`views/health/task-issues/cause-issues.ts`) holds the issue of each cause in code: a
-task that ended on a cause links to it. `could_not_do` links to the ability the agent is missing
-(`views/health/missing-abilities/`). `claimed_without_action` and `abandoned` have no issue.
+task that ended on a cause links to it. `could_not_do`, `claimed_without_action`
+and `abandoned` have none. The requests in `could_not_do` are listed as missing abilities
+(`views/health/missing-abilities/`), apart from the failed tasks.
 
 The rules already read a run that failed (an error span), and most readers skip it.
 `time_limit_cut` names such a run too, but its result does not change. To add a cause, add its reader file in `outcomes/endings/`, put it in

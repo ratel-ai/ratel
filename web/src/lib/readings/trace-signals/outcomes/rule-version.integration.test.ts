@@ -19,8 +19,8 @@ import { fresh } from "@/lib/readings/trace-signals/signals/test-fixtures";
 
 /**
  * Rule version 4 is the silent causes: a turn whose calls worked can still
- * fail. A turn row read under version 3 called such a turn completed; the next
- * reading reads it again and writes the silent cause.
+ * fail, or be in doubt. A turn row read under version 3 called such a turn
+ * completed; the next reading reads it again and writes what the rules say now.
  */
 
 const BASE = Date.parse("2026-09-03T09:00:00Z");
@@ -47,7 +47,7 @@ test("the silent causes are rule version 4 of the turn rows; the task rows are 6
   assert.equal(TASK_RULE_VERSION, 8);
 });
 
-test("a turn row of rule version 3 is read again: the refusal it called completed fails with its silent cause", async () => {
+test("a turn row of rule version 3 is read again: the refusal it called completed is now in doubt", async () => {
   const { client, db } = await setupDb();
   const refused = fresh({ session: "s-v", turnId: "v1", traceId: "tr-v1", start: BASE }).invoke(
     "get_project",
@@ -75,11 +75,11 @@ test("a turn row of rule version 3 is read again: the refusal it called complete
   // Version 3 had only no_answer and answer_cut: the refusal reads as a completed turn and task.
   await read(db, { endingReaders: [noAnswer] });
   const rows = () =>
-    client.query<{ result: string | null; cause: string | null; rule_version: number }>(
-      `select result, cause, rule_version from trace_turn_outcomes`,
+    client.query<{ result: string | null; doubt: string | null; rule_version: number }>(
+      `select result, doubt, rule_version from trace_turn_outcomes`,
     );
   assert.deepEqual(
-    (await rows()).rows.map((row) => [row.result, row.cause]),
+    (await rows()).rows.map((row) => [row.result, row.doubt]),
     [["completed", null]],
   );
   await client.query(`update trace_turn_outcomes set rule_version = 3`);
@@ -87,15 +87,15 @@ test("a turn row of rule version 3 is read again: the refusal it called complete
 
   await read(db);
   assert.deepEqual(
-    (await rows()).rows.map((row) => [row.result, row.cause, row.rule_version]),
-    [["failed", "could_not_do", OUTCOME_RULE_VERSION]],
+    (await rows()).rows.map((row) => [row.result, row.doubt, row.rule_version]),
+    [["completed", "could_not_do", OUTCOME_RULE_VERSION]],
   );
-  const tasks = await client.query<{ result: string; reason: string | null; rule_version: number }>(
-    `select result, reason, rule_version from trace_task_outcomes`,
+  const tasks = await client.query<{ result: string; cause: string | null; rule_version: number }>(
+    `select result, cause, rule_version from trace_task_outcomes`,
   );
   assert.deepEqual(
-    tasks.rows.map((row) => [row.result, row.reason, row.rule_version]),
-    [["not_completed", "could_not_do", TASK_RULE_VERSION]],
+    tasks.rows.map((row) => [row.result, row.cause, row.rule_version]),
+    [["unknown", "could_not_do", TASK_RULE_VERSION]],
   );
   await client.close();
 });

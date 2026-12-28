@@ -120,8 +120,8 @@ test("a last model call that asked for a tool reads so in every SDK's words", ()
     assert.equal(askedForTool({ finishReason: reason }), true, reason);
     assert.equal(
       runEndedOnPendingTool(
-        [call(0, { finishReason: "stop" }), call(9, { finishReason: reason })],
-        [5],
+        [call(0, { finishReason: "stop" }), call(9_000, { finishReason: reason })],
+        [5_000],
       ),
       true,
       reason,
@@ -132,17 +132,25 @@ test("a last model call that asked for a tool reads so in every SDK's words", ()
 });
 
 test("a run whose asked-for tool started is not pending; a failed last call and no model call are never read", () => {
-  const asked = [call(0, { finishReason: "stop" }), call(9, { finishReason: "tool_calls" })];
-  assert.equal(runEndedOnPendingTool(asked, [12]), false);
-  assert.equal(runEndedOnPendingTool(asked, [9]), false);
+  const asked = [call(0, { finishReason: "stop" }), call(9_000, { finishReason: "tool_calls" })];
+  assert.equal(runEndedOnPendingTool(asked, [12_000]), false);
+  assert.equal(runEndedOnPendingTool(asked, [9_000]), false);
   assert.equal(runEndedOnPendingTool(asked, []), true);
   // The order is the calls' time, not the list's.
-  assert.equal(runEndedOnPendingTool([...asked].reverse(), [3]), true);
+  assert.equal(runEndedOnPendingTool([...asked].reverse(), [3_000]), true);
   assert.equal(
-    runEndedOnPendingTool([call(9, { finishReason: "tool_calls", failed: true })], []),
+    runEndedOnPendingTool([call(9_000, { finishReason: "tool_calls", failed: true })], []),
     false,
   );
   assert.equal(runEndedOnPendingTool([], []), false);
+  // Usage records written together at the run's end: one of them holds the answer.
+  assert.equal(
+    runEndedOnPendingTool(
+      [call(9_000, { finishReason: "stop" }), call(9_010, { finishReason: "tool_calls" })],
+      [],
+    ),
+    false,
+  );
   // A run that answered after its tools is not pending.
   assert.equal(runEndedOnPendingTool(answered, [5]), false);
 });

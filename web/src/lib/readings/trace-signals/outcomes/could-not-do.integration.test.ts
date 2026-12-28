@@ -21,7 +21,7 @@ import { fresh } from "@/lib/readings/trace-signals/signals/test-fixtures";
 const BASE = Date.parse("2026-09-03T09:00:00Z");
 const NOW = new Date(BASE + 3_600_000);
 
-test("a turn that looked something up and then refused fails with could_not_do; a partial answer and an alternative do not, and nothing found is one we can't tell", async () => {
+test("a turn that looked something up and then refused, or found nothing, is in doubt, and its task unknown; a partial answer and an alternative are not", async () => {
   const { client, db } = await setupDb();
   const asked = (n: number, tool: string) =>
     fresh({
@@ -75,30 +75,35 @@ test("a turn that looked something up and then refused fails with could_not_do; 
     },
   );
 
-  const turns = await client.query<{ turn_key: string; result: string; cause: string | null }>(
-    `select t.turn_key, o.result, o.cause from trace_turn_outcomes o join trace_turns t on t.id = o.turn_id order by o.started_at`,
+  const turns = await client.query<{
+    turn_key: string;
+    result: string;
+    cause: string | null;
+    doubt: string | null;
+  }>(
+    `select t.turn_key, o.result, o.cause, o.doubt from trace_turn_outcomes o join trace_turns t on t.id = o.turn_id order by o.started_at`,
   );
   assert.deepEqual(
-    turns.rows.map((row) => [row.turn_key, row.result, row.cause]),
+    turns.rows.map((row) => [row.turn_key, row.result, row.cause, row.doubt]),
     [
-      ["declared:r1", "failed", "could_not_do"],
-      ["declared:r2", "completed", null],
-      ["declared:r3", "completed", null],
-      ["declared:r4", "completed", null],
-      ["declared:r5", "completed", null],
+      ["declared:r1", "completed", null, "could_not_do"],
+      ["declared:r2", "completed", null, null],
+      ["declared:r3", "completed", null, null],
+      ["declared:r4", "completed", null, null],
+      ["declared:r5", "completed", null, "no_data"],
     ],
   );
-  const tasks = await client.query<{ result: string; reason: string | null }>(
-    `select result, reason from trace_task_outcomes order by started_at`,
+  const tasks = await client.query<{ result: string; reason: string | null; cause: string | null }>(
+    `select result, reason, cause from trace_task_outcomes order by started_at`,
   );
   assert.deepEqual(
-    tasks.rows.map((row) => [row.result, row.reason]),
+    tasks.rows.map((row) => [row.result, row.reason, row.cause]),
     [
-      ["not_completed", "could_not_do"],
-      ["completed", null],
-      ["completed", null],
-      ["completed", null],
-      ["unknown", null],
+      ["unknown", null, "could_not_do"],
+      ["completed", null, null],
+      ["completed", null, null],
+      ["completed", null, null],
+      ["unknown", null, "no_data"],
     ],
   );
   // No words are kept on the rows.

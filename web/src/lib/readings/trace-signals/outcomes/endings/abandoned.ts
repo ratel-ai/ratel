@@ -1,4 +1,3 @@
-import { actionClassOf } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import {
   onlyAsks,
   openQuestionAsk,
@@ -8,18 +7,18 @@ import {
 } from "@/lib/readings/trace-signals/outcomes/endings/open-question";
 import {
   CANT_TELL,
+  type EndingFound,
   type EndingReader,
   type EndingTurn,
 } from "@/lib/readings/trace-signals/outcomes/endings/types";
-import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
 
 /**
- * Whether the turn may have delivered before it asked: a call that may have
- * changed something worked (one of no known kind counts), or the reply gave an
- * answer first (`onlyAsks`). Calls that are not known say nothing, so it may.
+ * Whether the turn may have delivered before it asked: a call worked, a lookup
+ * too (it may hold the answer), or the reply says more than its question
+ * (`onlyAsks`). Calls that are not known say nothing, so it may.
  */
 const mayHaveDelivered = (turn: EndingTurn, reply: string): boolean =>
-  !turn.okTools?.every((tool) => actionClassOf(tool) === "read") || !onlyAsks(reply);
+  turn.okTools?.length !== 0 || !onlyAsks(reply);
 
 /**
  * `abandoned` (RTL-2334): the agent's last reply asks the person something
@@ -35,7 +34,7 @@ const mayHaveDelivered = (turn: EndingTurn, reply: string): boolean =>
 export const abandoned: EndingReader = {
   cause: "abandoned",
   read: async (turns, context) => {
-    const out = new Map<string, FusionCause | typeof CANT_TELL>();
+    const out = new Map<string, EndingFound>();
     const words = context.words;
     if (!words) return out;
     const runs = turns.filter(

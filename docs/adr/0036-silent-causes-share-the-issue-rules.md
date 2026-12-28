@@ -114,7 +114,7 @@ We accept the cost: a run that dies without a last record is `unknown`, not fail
 waits for the person and reports only after the answer can still look like `tool_pending`, because
 the trace does not name the tool that never reported.
 
-## Changes on 2026-12-28: five rules give `unknown`
+## Changes on 2026-12-28: more rules give `unknown`
 
 On two weeks of real traffic, three rules failed 45 tasks. We read each reply, and none had clearly
 failed. All three were under the bar, so they now give `unknown`. The versions stay 6 and 8, because
@@ -144,3 +144,18 @@ no release has them yet.
    other agents and retry on their own.
 
 We accept the cost: a real false claim, or a change that failed silently, is `unknown`, not failed.
+
+A review of the rules found good runs that they still failed. So, on the same day:
+
+6. **`could_not_do` fails no task** (replaces point 2 of 2026-12-23). "I can't" is right where no tool
+   does it, and wrong where one does. Until the agent's tool list is checked, the task is `unknown`. A
+   business rule, a condition or a missing detail ("I can't cancel orders that have already shipped")
+   names no missing tool.
+7. **`abandoned` needs a turn with no call that worked and a reply that only asks** (replaces point 3).
+   An answer before the question, however short, or an offer of a next step gives `unknown`.
+8. **`empty_answer` needs 0 output tokens, or all of them reasoning.** More reasoning than output means
+   that the two are counted apart, and says nothing. A captured reply gives `unknown`.
+9. **`tool_pending` needs a tool that the window shows running.** An app can run a tool itself, outside
+   the trace, and such a run ends well.
+10. **A doubt is stored** (`trace_turn_outcomes.doubt`). Before, a later reading of the same session lost
+    it and called the task completed.

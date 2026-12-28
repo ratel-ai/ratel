@@ -15,7 +15,11 @@ import {
   type EndingTurn,
   type EndingWords,
 } from "@/lib/readings/trace-signals/outcomes/endings/types";
-import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
+import {
+  type FusionCause,
+  isFusionCause,
+  type TurnDoubt,
+} from "@/lib/readings/trace-signals/outcomes/kinds";
 
 export type { EndingContext, EndingReader, EndingTurn, EndingWords };
 
@@ -44,8 +48,8 @@ export const ENDING_READERS: readonly EndingReader[] = [
 export interface ReadEndings {
   /** Each turn's silent cause: the first reader's that found one. */
   byTurn: Map<string, FusionCause>;
-  /** Turns with no cause whose reply may be a failure or a right answer (`CANT_TELL`). */
-  cantTell: Set<string>;
+  /** Turns with no cause that may have failed or answered rightly, each with why: the first reader's that said so. */
+  doubts: Map<string, TurnDoubt>;
   /** Turns per cause, every reader that read counted (0 included); a reader that failed is absent. */
   turns: Partial<Record<FusionCause, number>>;
   /** The readers that threw, with their error: they are left out, and the others stand. */
@@ -66,7 +70,7 @@ export async function readEndings(
   const run = readers.filter((reader) => !unread.includes(reader.cause));
   const read = await Promise.allSettled(run.map((reader) => reader.read(turns, context)));
   const byTurn = new Map<string, FusionCause>();
-  const cantTell = new Set<string>();
+  const doubts = new Map<string, TurnDoubt>();
   const turnsOf: Partial<Record<FusionCause, number>> = {};
   const failed: ReadEndings["failed"] = [];
   run.forEach(({ cause }, i) => {
@@ -77,11 +81,12 @@ export async function readEndings(
     }
     turnsOf[cause] ??= 0;
     for (const [turnId, found] of result.value) {
-      if (found === CANT_TELL) cantTell.add(turnId);
-      else if (!byTurn.has(turnId)) byTurn.set(turnId, cause);
+      if (found === CANT_TELL || !isFusionCause(found)) {
+        if (!doubts.has(turnId)) doubts.set(turnId, found === CANT_TELL ? cause : found);
+      } else if (!byTurn.has(turnId)) byTurn.set(turnId, cause);
     }
   });
-  for (const turnId of byTurn.keys()) cantTell.delete(turnId);
+  for (const turnId of byTurn.keys()) doubts.delete(turnId);
   for (const cause of byTurn.values()) turnsOf[cause] = (turnsOf[cause] ?? 0) + 1;
-  return { byTurn, cantTell, turns: turnsOf, failed, unread };
+  return { byTurn, doubts, turns: turnsOf, failed, unread };
 }

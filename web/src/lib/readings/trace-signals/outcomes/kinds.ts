@@ -10,7 +10,7 @@
  * write: the next reading rewrites its window and drops older rows elsewhere
  * (`run-queries.ts`), so no page shows an older meaning.
  *   4  the silent causes (`endings/`): a turn whose spans end OK can fail
- *   5  a reply that only says the agent cannot do it fails its turn (`could_not_do`); a "not found"
+ *   5  a "not found"
  *      for a record an earlier call gave is a `tool_fault`; an apology for a
  *      failed call does not correct the turn before it
  *   6  a run's close is read by when its calls end: an answer there beats a missing sign, a run
@@ -130,7 +130,8 @@ export type ModelCause = (typeof MODEL_CAUSES)[number];
  *   looped_out              the run ended at a step cap, going round the same calls
  *   time_limit_cut          the run was stopped by a time limit before it answered
  *   empty_answer            the run ended on a final answer with no text
- *   could_not_do            the answer opens by saying the agent cannot do it, and gives nothing else
+ *   could_not_do            the answer opens by saying the agent cannot do it, and gives nothing else.
+ *                           A doubt only: nothing checks yet whether that is true
  *   abandoned               the task ended on the agent's question, which the person never answered
  */
 export const FUSION_CAUSES = [
@@ -147,6 +148,17 @@ export const FUSION_CAUSES = [
 ] as const;
 
 export type FusionCause = (typeof FUSION_CAUSES)[number];
+
+/**
+ * Why a turn may have failed or may have answered rightly
+ * (`trace_turn_outcomes.doubt`). It fails no turn: a task that ends on one is
+ * `unknown`. Stored, so a later reading of the session that starts after the
+ * turn still knows. A silent cause whose sign was there without the proof, or:
+ *   failed_call  a call failed among calls that worked, and the agent still answered
+ *   no_data      the answer only says something was not found, seen or reached
+ *   limited      the answer says a rule, a condition or a missing detail stops the agent
+ */
+export type TurnDoubt = FusionCause | "failed_call" | "no_data" | "limited";
 
 /** Every value `trace_turn_outcomes.cause` holds. */
 export type TurnCause = OutcomeCause | ModelCause | FusionCause;

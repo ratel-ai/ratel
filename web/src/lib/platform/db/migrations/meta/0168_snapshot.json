@@ -1,5 +1,5 @@
 {
-  "id": "6e394af6-29c3-4456-94a3-bd71589fb303",
+  "id": "188c6d14-17b1-4219-a7a4-ec3dae2d3a01",
   "prevId": "35a01673-0ed1-478c-9da2-cd9330da5f47",
   "version": "7",
   "dialect": "postgresql",
@@ -14485,6 +14485,12 @@
         },
         "cause_source": {
           "name": "cause_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "doubt": {
+          "name": "doubt",
           "type": "text",
           "primaryKey": false,
           "notNull": false

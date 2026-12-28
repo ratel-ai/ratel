@@ -13,6 +13,7 @@ import type {
   FusionCause,
   FusionSource,
   ModelCause,
+  TurnDoubt,
   TurnResult,
 } from "@/lib/readings/trace-signals/outcomes/kinds";
 import {
@@ -244,6 +245,8 @@ export interface TurnResultRow {
    * the next reading replaces it, and writes it again only where it still holds.
    */
   cause: ModelCause | FusionCause | null;
+  /** Why the turn may have failed or answered rightly; each reading writes it again. Absent or null: nothing is in doubt. */
+  doubt?: TurnDoubt | null;
 }
 
 /**
@@ -265,17 +268,18 @@ export async function writeTurnResults(
     const values = sql.join(
       chunk.map(
         (row) =>
-          sql`(${row.turnId}::uuid, ${row.result}::text, ${row.source}::text, ${row.cause}::text)`,
+          sql`(${row.turnId}::uuid, ${row.result}::text, ${row.source}::text, ${row.cause}::text, ${row.doubt ?? null}::text)`,
       ),
       sql`, `,
     );
     await db.execute(sql`
       update trace_turn_outcomes as o set
+        doubt = v.doubt,
         result = case when o.result_source = 'model' and v.source is distinct from 'model' then o.result else v.result end,
         result_source = case when o.result_source = 'model' and v.source is distinct from 'model' then o.result_source else v.source end,
         cause = case when v.cause is not null and (o.cause is null or o.cause = 'other' or o.cause_source = 'model') then v.cause else o.cause end,
         cause_source = case when v.cause is not null and (o.cause is null or o.cause = 'other' or o.cause_source = 'model') then (case when v.cause in (${ruleCauses}) then 'rule' else 'model' end) else o.cause_source end
-      from (values ${values}) as v(turn_id, result, source, cause)
+      from (values ${values}) as v(turn_id, result, source, cause, doubt)
       where o.project_id = ${projectId} and o.turn_id = v.turn_id
     `);
   }
@@ -305,6 +309,7 @@ export async function loadSessionTurns(
         satisfaction: traceTurnOutcomes.satisfaction,
         reaction: traceTurnOutcomes.reaction,
         cause: traceTurnOutcomes.cause,
+        doubt: traceTurnOutcomes.doubt,
         request: traceTurnOutcomes.request,
         replyReaction: traceTurnOutcomes.replyReaction,
         replyReactionSource: traceTurnOutcomes.replyReactionSource,

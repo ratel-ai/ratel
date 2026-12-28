@@ -30,6 +30,8 @@ test("stop with every output token spent on reasoning is an empty answer", () =>
 test("stop with visible output is not read", () => {
   assert.equal(runEndedEmpty([ASKED, call(1, "stop", 450, 400)]), false);
   assert.equal(runEndedEmpty([call(1, "stop", 120)]), false);
+  // More reasoning than output: the provider counts the two apart, so the output is text.
+  assert.equal(runEndedEmpty([call(1, "stop", 50, 200)]), false);
 });
 
 test("the stop spellings of each provider are read, and other finish reasons are not", () => {

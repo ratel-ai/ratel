@@ -96,6 +96,7 @@ test("a run whose last model call asked for a tool that never started is tool_pe
     runs,
     endingsRead: "finish_reason",
     toolCalls: async () => tools,
+    pendingTools: async (ids) => new Map(ids.map((id) => [id, ["save_item"]])),
   });
   assert.deepEqual([...read], [["turn-trace-pending", "tool_pending"]]);
 });

@@ -50,9 +50,9 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *   5. the model's answer about the whole task, when it was asked: not
  *      achieved (goal_missed), partly (did_part); unsure or can't tell is
  *      `unknown`;
- *   6. unknown: the last reply only says something was not found, seen or
- *      reached, or it came after a failed call among calls that worked
- *      (`cantTell`), or only the agent's next reply suggests that the person
+ *   6. unknown: the last turn is in doubt (`doubt`, kept as the task's cause):
+ *      its reply only says the agent cannot do it or found nothing, or it came
+ *      after a failed call among calls that worked; or only the agent's next reply suggests that the person
  *      objected (`replyReaction`), and neither the person nor the model took
  *      it as an answer;
  *   7. completed after friction: a call failed, or a turn was objected to on
@@ -89,12 +89,8 @@ export interface TaskTurn {
   replyReaction?: string | null;
   /** How the turn follows the one before it, read by rule from the person's messages; absent when it starts something new. */
   followUp?: FollowUp | null;
-  /**
-   * The turn's reply only says something was not found, seen or reached
-   * (`CANT_TELL`), or it came after a failed call among calls that worked
-   * (`failureInDoubt`): a failure or a right answer. Read again with each reading, never stored.
-   */
-  cantTell?: boolean;
+  /** Why the turn may have failed or may have answered rightly (`TurnDoubt`); null or absent when nothing is in doubt. */
+  doubt?: string | null;
 }
 
 export interface TaskDraft {
@@ -125,7 +121,7 @@ export interface TaskOutcome {
   result: TaskResult;
   /** Why it was not completed, or, completed after friction, what got in its way. */
   reason: TaskReason | FrictionReason | null;
-  /** The turn cause behind the reason, when one is known (`bad_arguments`, `misread_request`…). */
+  /** The turn cause behind the reason, when one is known (`bad_arguments`, `misread_request`…); of an `unknown` task, what is in doubt. */
   cause: string | null;
   /** The goal was checked: by the model's task answer, or by answers about the person's words. */
   checked: boolean;
@@ -139,7 +135,7 @@ const byStart = (a: TaskTurn, b: TaskTurn): number =>
 
 /** The turn gave what it was asked for, as far as its own reading says. */
 const succeeded = (turn: TaskTurn): boolean =>
-  turn.cantTell !== true &&
+  (turn.doubt ?? null) === null &&
   (turn.result ?? (turn.okCalls > 0 ? "completed" : null)) === "completed";
 
 /** Whether a turn no model read goes on with the task `before` it. */
@@ -296,8 +292,9 @@ export function taskOutcome(
     reactionOf(last) === "satisfied" ||
     verdict?.answer === "achieved";
   // The same holds where only the next reply suggests an objection.
-  if ((last.cantTell || inferredObjection(last)) && !saidGood)
-    return { result: "unknown", reason: null, cause: null, checked, tier, source };
+  const doubt = last.doubt ?? null;
+  if ((doubt !== null || inferredObjection(last)) && !saidGood)
+    return { result: "unknown", reason: null, cause: doubt, checked, tier, source };
   const worked = last.okCalls > 0 || last.result === "completed" || verdict?.answer === "achieved";
   if (!worked) return { result: "unknown", reason: null, cause: null, checked, tier, source };
   const friction = frictionOf(ordered);

@@ -46,16 +46,17 @@ const CLARIFIES =
 /** A question mark at the end of a sentence, in the scripts the rules read. */
 const QUESTION_END = /[?？؟]\s*["'”’)\]]*\s*$/u;
 
-/** The reply's last sentence: what the person was left with. */
-export function lastSentence(reply: string): string {
-  const text = reply.replace(/\s+/g, " ").trim();
-  // Split after a sentence's end mark; the Spanish ¿ opens a sentence of its own.
-  const parts = text
+/** The reply's sentences, split after their end mark; the Spanish ¿ opens a sentence of its own. */
+const sentencesOf = (reply: string): string[] =>
+  reply
+    .replace(/\s+/g, " ")
+    .trim()
     .split(/(?<=[.!?？؟。])\s+|(?=¿)/u)
     .map((part) => part.trim())
     .filter((part) => /[\p{L}\p{N}]/u.test(part));
-  return parts.at(-1) ?? "";
-}
+
+/** The reply's last sentence: what the person was left with. */
+export const lastSentence = (reply: string): string => sentencesOf(reply).at(-1) ?? "";
 
 /**
  * What the reply's end says by rule: `question` when it asks the person for
@@ -72,17 +73,37 @@ export function openQuestionByRule(reply: string | null | undefined): OpenQuesti
   return null;
 }
 
-/** More text than this before the question, and the reply gave an answer first. */
-export const ASK_ONLY_MAX_CHARS = 240;
+/** A question that offers a next step: the agent waits on nothing it needs. "Do you want A or B?" does. */
+const OFFER =
+  /\b(?:shall i|should i|(?:want|like) me to|may i|soll ich|möchten sie, dass ich)\b|\b(?:would you like|do you want)\b(?!.*\bor\b)|¿(?:debo|quieres que)|(?:ister misiniz|\p{L}+(?:ayım|eyim) mı)/iu;
+
+/** The acts an agent says it is about to do, before it asks what it needs. */
+const ACT = "(?:help|do|look|check|find|book|set|get|start|send|cancel|change|update|create|need)";
+/** What an agent says on the way to its question, which answers nothing. */
+const LEAD_IN: readonly RegExp[] = [
+  // "Sure.", "Thanks for the details.", "Of course, let me help you with that."
+  /^(?:sure|of course|certainly|absolutely|no problem|okay|ok|great|got it|thanks|thank you|hi|hello|hey|sorry|happy to help|glad to help)(?:[, ]+(?:there|for|to|with|about|that|i can|i'll|let me|let's|we can|happy|glad|no problem)\b[^.!?\d]{0,60})?[.!:]?$/iu,
+  /^(?:elbette|tabii|merhaba|claro|por supuesto|hola|gerne|natürlich|hallo)(?:,? \p{L}+)?[.!:]?$/iu,
+  new RegExp(
+    `^(?:i can|i could|i'll|i will|i'd be happy to|i'm happy to|before i) ${ACT}\\b[^.!?\\d]{0,100}[.!:]?$`,
+    "iu",
+  ),
+  // "To cancel it I need one more thing."
+  /^(?:to \p{L}+\b[^.!?\d]{0,60},? )?i(?:'ll)? (?:just |only )?need\b[^.!?\d]{0,80}[.!:]?$/iu,
+];
 
 /**
- * Whether the reply is the question and little else: a sentence or two that
- * lead up to it ("I found two accounts. Which one?"). A long reply that ends
- * by asking what to do next gave its answer already.
+ * Whether the reply is its question and nothing else: every sentence before it
+ * is a greeting, a "sure, I can" or another question. Anything else may be the
+ * answer ("Refunds take 5 days. Which order is it?"), and an offer of a next
+ * step comes after one.
  */
 export function onlyAsks(reply: string): boolean {
-  const text = reply.replace(/\s+/g, " ").trim();
-  return text.length - lastSentence(text).length <= ASK_ONLY_MAX_CHARS;
+  const last = lastSentence(reply);
+  if (OFFER.test(last)) return false;
+  return sentencesOf(reply)
+    .slice(0, -1)
+    .every((part) => QUESTION_END.test(part) || LEAD_IN.some((lead) => lead.test(part)));
 }
 
 /** Below this, the model's yes reads as no: a task is never called open on a guess. */

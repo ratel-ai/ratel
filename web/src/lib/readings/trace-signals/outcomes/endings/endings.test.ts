@@ -137,39 +137,58 @@ test("hidden_error: a run whose changing call, or last call, hides an error unre
   });
   // No labelled case shows that a hidden error failed a task, so none fails one.
   assert.equal(read.byTurn.size, 0);
-  assert.deepEqual([...read.cantTell].sort(), ["t-ends-on-lookup", "t-hidden"]);
+  assert.deepEqual([...read.doubts].sort(), [
+    ["t-ends-on-lookup", "hidden_error"],
+    ["t-hidden", "hidden_error"],
+  ]);
   // Without tool calls in the context, the reader reads nothing.
   const none = await readEndings(turns, NO_RUNS);
   assert.equal(none.byTurn.size, 0);
   assert.deepEqual(none.failed, []);
 });
 
-test("tool_pending: a run whose last model call asked for a tool that never started is read; a started tool, a failed run, and a window with no tool calls are not", async () => {
+test("tool_pending: a run whose last model call asked for a tool that runs elsewhere and never started here is read; a started tool, a failed run, and a window with no tool calls are not", async () => {
   const model = (at: number, finishReason: string) => ({
     at,
     finishReason,
     outputTokens: 20,
     failed: false,
   });
-  const asked = [model(0, "stop"), model(10, "tool_calls")];
+  const asked = [model(0, "stop"), model(10_000, "tool_calls")];
   const runs = new Map<string, RunEndings>([
     ["pending", { failed: false, calls: asked }],
+    ["in-app", { failed: false, calls: asked }],
+    ["not-named", { failed: false, calls: asked }],
+    // Both records written as the run closed, the helper's last: the answer is beside it.
+    ["closed", { failed: false, calls: [model(9_900, "stop"), model(10_000, "tool_calls")] }],
     ["ran", { failed: false, calls: asked }],
     ["failed", { failed: true, calls: asked }],
   ]);
   const tool = (at: number) => ({ toolId: "save", at, ok: true, resultError: null });
-  const turns = ["pending", "ran", "failed"].map((id) => turn(`t-${id}`, id));
+  const turns = ["pending", "in-app", "not-named", "closed", "ran", "failed"].map((id) =>
+    turn(`t-${id}`, id),
+  );
   const read = await readEndings(turns, {
     projectId: "p-1",
     runs,
     endingsRead: "finish_reason",
     toolCalls: async () =>
       new Map([
-        ["pending", [tool(4)]],
-        ["ran", [tool(4), tool(12)]],
+        ["pending", [tool(4_000)]],
+        ["ran", [tool(4_000), tool(12_000)]],
+      ]),
+    pendingTools: async () =>
+      new Map([
+        ["t-pending", ["save"]],
+        ["t-in-app", ["show_form"]],
       ]),
   });
   assert.deepEqual(Object.fromEntries(read.byTurn), { "t-pending": "tool_pending" });
+  // The app may run a tool itself, outside the trace: one the window never shows running proves nothing.
+  assert.deepEqual(Object.fromEntries(read.doubts), {
+    "t-in-app": "tool_pending",
+    "t-not-named": "tool_pending",
+  });
   // No tool call anywhere in the window: the agent may send only model calls, so nothing is read.
   const blind = await readEndings(turns, {
     projectId: "p-1",
@@ -197,7 +216,7 @@ test("claimed_without_action: a reply claiming an action no OK call of its kind 
   ]);
   const read = await readEndings(turns, { ...NO_RUNS, replies });
   assert.equal(read.byTurn.size, 0);
-  assert.deepEqual([...read.cantTell].sort(), ["t-sent", "t-tr"]);
+  assert.deepEqual([...read.doubts.keys()].sort(), ["t-sent", "t-tr"]);
   // No run here has a model call, so nothing could show that a loop went unanswered.
   // The asks are not loaded here, so a refusal cannot be told from a right answer.
   assert.deepEqual(read.unread, ["looped_out", "could_not_do"]);
@@ -211,7 +230,7 @@ test("claimed_without_action: a reply claiming an action no OK call of its kind 
   assert.equal(blind.turns.claimed_without_action, undefined);
 });
 
-test("could_not_do: a reply that only refuses, in a turn that only looked things up; the asks are loaded for those turns alone", async () => {
+test("could_not_do: a reply that only refuses is in doubt, in a turn that only looked things up; the asks are loaded for those turns alone", async () => {
   const REFUSAL =
     "I can't book rentals: there's no rental tool connected. Purchasing handles them.";
   const turns: EndingTurn[] = [
@@ -224,10 +243,12 @@ test("could_not_do: a reply that only refuses, in a turn that only looked things
     { ...turn("t-how-to"), okTools: ["get_project"] },
     { ...turn("t-no-ask"), okTools: ["get_project"] },
     { ...turn("t-missing"), okTools: ["get_project"] },
+    { ...turn("t-rule"), okTools: ["get_order"] },
   ];
   const replies = new Map(turns.map(({ turnId }) => [turnId, REFUSAL]));
   replies.set("t-partial", "I can't book rentals, but the lift you own is free on Thursday.");
   replies.set("t-missing", "I couldn't find the lift on that project.");
+  replies.set("t-rule", "I can't cancel orders that have already shipped.");
   const loaded: string[][] = [];
   const read = await readEndings(turns, {
     ...NO_RUNS,
@@ -241,13 +262,15 @@ test("could_not_do: a reply that only refuses, in a turn that only looked things
       );
     },
   });
-  assert.deepEqual(Object.fromEntries(read.byTurn), {
+  // Nothing checks whether "I can't" is true, so it fails no turn; what is missing or forbidden names no ability.
+  assert.equal(read.byTurn.size, 0);
+  assert.deepEqual(Object.fromEntries(read.doubts), {
     "t-lookup": "could_not_do",
     "t-chat": "could_not_do",
+    "t-missing": "no_data",
+    "t-rule": "limited",
   });
-  // Something not found is no cause: it may be the answer.
-  assert.deepEqual([...read.cantTell], ["t-missing"]);
-  assert.deepEqual(loaded, [["t-lookup", "t-chat", "t-how-to", "t-no-ask", "t-missing"]]);
+  assert.deepEqual(loaded, [["t-lookup", "t-chat", "t-how-to", "t-no-ask", "t-missing", "t-rule"]]);
   // Another reader's cause for the same turn wins.
   const both = await readEndings(
     turns,
@@ -258,5 +281,20 @@ test("could_not_do: a reply that only refuses, in a turn that only looked things
     ],
   );
   assert.equal(both.byTurn.get("t-missing"), "hidden_error");
-  assert.equal(both.cantTell.size, 0);
+  assert.equal(both.doubts.has("t-missing"), false);
+});
+
+test("empty_answer: a run that wrote nothing is read; a captured reply says the count is wrong", async () => {
+  const empty = { at: 0, finishReason: "stop", outputTokens: 0, failed: false };
+  const runs = new Map<string, RunEndings>(
+    ["none", "replied"].map((id) => [id, { failed: false, calls: [empty] }]),
+  );
+  const read = await readEndings([turn("t-none", "none"), turn("t-replied", "replied")], {
+    projectId: "p-1",
+    runs,
+    endingsRead: "finish_reason",
+    replies: new Map([["t-replied", "The site opens at 7."]]),
+  });
+  assert.deepEqual(Object.fromEntries(read.byTurn), { "t-none": "empty_answer" });
+  assert.deepEqual(Object.fromEntries(read.doubts), { "t-replied": "empty_answer" });
 });

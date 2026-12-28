@@ -232,9 +232,10 @@ export function reportsReasoning(calls: readonly ReasonedModelCall[]): boolean {
  * Whether a run ended on an empty answer: its last model call ended its turn
  * by itself ({@link stoppedByItself}) and gave no visible text. Either it
  * returned 0 output tokens, or, where the run's calls report reasoning tokens
- * ({@link reportsReasoning}), every output token went to reasoning. A call
- * that reported no output count is never read: no usage proves nothing. A
- * call that failed is a failure of its own.
+ * ({@link reportsReasoning}), every output token went to reasoning. More
+ * reasoning than output means the provider counts the two apart, so the output
+ * is visible text. A call that reported no output count is never read: no usage
+ * proves nothing. A call that failed is a failure of its own.
  */
 export function runEndedEmpty(calls: readonly ReasonedModelCall[]): boolean {
   const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
@@ -242,7 +243,7 @@ export function runEndedEmpty(calls: readonly ReasonedModelCall[]): boolean {
   if (last.outputTokens === null) return false;
   if (last.outputTokens === 0) return true;
   const reasoning = last.reasoningTokens ?? null;
-  return reportsReasoning(calls) && reasoning !== null && reasoning >= last.outputTokens;
+  return reportsReasoning(calls) && reasoning === last.outputTokens;
 }
 
 /**
@@ -269,7 +270,8 @@ export function askedForTool(call: { finishReason?: string | null }): boolean {
  * after that call started. A step cap, a crash or a restart ended the run
  * before the tool ran, so no answer came. `toolStarts` are the epoch ms the
  * run's tool calls started. A last call that failed is a failure of its own,
- * and a run with no model call is never read.
+ * a run with no model call is never read, and neither is one whose close shows
+ * an answer ({@link answeredAtEnd}): its records were written together.
  */
 export function runEndedOnPendingTool(
   calls: readonly RunModelCall[],
@@ -277,5 +279,5 @@ export function runEndedOnPendingTool(
 ): boolean {
   const last = [...calls].sort((a, b) => a.at - b.at).at(-1);
   if (last === undefined || last.failed || !askedForTool(last)) return false;
-  return !toolStarts.some((at) => at >= last.at);
+  return !toolStarts.some((at) => at >= last.at) && !answeredAtEnd(calls);
 }

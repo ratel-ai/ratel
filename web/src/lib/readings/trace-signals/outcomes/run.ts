@@ -39,6 +39,7 @@ import {
   TASK_RESULTS,
   type TaskResult,
   TURN_RESULTS,
+  type TurnDoubt,
   type TurnResult,
 } from "@/lib/readings/trace-signals/outcomes/kinds";
 import type {
@@ -545,7 +546,7 @@ export async function recordOutcomes(
     ownReplies && ownReplies.size > 0 ? ownReplies : undefined,
     deps,
     words,
-    deps.loadTurnContents ? (turnIds) => turnAsks(projectId, turnIds, stepEvents, deps) : undefined,
+    deps.loadTurnContents ? contentLoaders(projectId, stepEvents, deps) : undefined,
   );
   // The fusion, turn by turn: the rule facts just read and the answers, where there are any.
   const facts = rows.map((row) => ({
@@ -558,14 +559,22 @@ export async function recordOutcomes(
     ...turnResult(turn, model?.answers.get(turn.turnId) ?? NO_ANSWERS),
   }));
   // The turns that may have failed or may have answered rightly: a task that ends on one is `unknown`.
-  const cantTell = new Set([
-    ...(endings?.cantTell ?? []),
-    ...facts.filter(failureInDoubt).map((turn) => turn.turnId),
+  const doubts = new Map<string, TurnDoubt>([
+    ...facts
+      .filter(failureInDoubt)
+      .map((turn): [string, TurnDoubt] => [turn.turnId, "failed_call"]),
+    ...(endings?.doubts ?? []),
   ]);
   if (fused.length > 0)
     await deps.writeTurnResults?.(
       projectId,
-      fused.map(({ turnId, result, source, cause }) => ({ turnId, result, source, cause })),
+      fused.map(({ turnId, result, source, cause }) => ({
+        turnId,
+        result,
+        source,
+        cause,
+        doubt: doubts.get(turnId) ?? null,
+      })),
     );
   // How the person took each turn, from the next reply: the model's answer, else the rules'.
   if (deps.writeReplyReactions && deps.loadReplyTexts && readReplies) {
@@ -646,7 +655,8 @@ export async function recordOutcomes(
         turns.map((turn) => ({
           ...turn,
           followUp: follow.get(turn.turnId) ?? null,
-          cantTell: cantTell.has(turn.turnId),
+          // A turn older than the window keeps the doubt it was read with.
+          doubt: doubts.get(turn.turnId) ?? turn.doubt ?? null,
         })),
       ).map((task): TaskOutcomeRowDraft => {
         // The model was asked about the task as it cut it, before a rule joined more turns to it.
@@ -847,7 +857,7 @@ async function turnEndings(
     "loadRunEndings" | "loadRunToolCalls" | "endingsSwitch" | "endingReaders"
   >,
   words?: EndingWords,
-  asks?: EndingContext["asks"],
+  contents?: Pick<EndingContext, "asks" | "pendingTools">,
 ): Promise<Awaited<ReturnType<typeof readEndings>> | null> {
   const runIds = turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId]));
   // No OpenTelemetry run and no reply in the window: nothing to read, and the switch is not asked.
@@ -877,7 +887,7 @@ async function turnEndings(
         ...(toolCalls ? { toolCalls } : {}),
         ...(replies ? { replies } : {}),
         ...(words ? { words } : {}),
-        ...(asks ? { asks } : {}),
+        ...contents,
       },
       deps.endingReaders,
     );
@@ -897,18 +907,32 @@ async function turnEndings(
   }
 }
 
-/** What the person asked in each of these turns, read in memory for a reader and dropped. */
-async function turnAsks(
+/** What a reader reads of these turns' own messages, loaded in memory and dropped: the asks, and the tools left pending. */
+function contentLoaders(
   projectId: string,
-  turnIds: readonly string[],
   stepEvents: ReadonlyMap<string, readonly string[]>,
   deps: Pick<OutcomeRunDeps, "loadTurnContents">,
-): Promise<Map<string, string>> {
-  const contents = await deps.loadTurnContents?.(
-    projectId,
-    turnIds.map((id) => [id, stepEvents.get(id) ?? []] as const),
-  );
-  return new Map([...(contents ?? [])].map(([id, content]) => [id, content.ask]));
+): Required<Pick<EndingContext, "asks" | "pendingTools">> {
+  const load = async <T>(
+    turnIds: readonly string[],
+    of: (content: TurnContent) => T,
+  ): Promise<Map<string, T>> => {
+    const contents = await deps.loadTurnContents?.(
+      projectId,
+      turnIds.map((id) => [id, stepEvents.get(id) ?? []] as const),
+    );
+    return new Map([...(contents ?? [])].map(([id, content]) => [id, of(content)]));
+  };
+  return {
+    asks: (turnIds) => load(turnIds, (content) => content.ask),
+    pendingTools: (turnIds) => load(turnIds, pendingToolsOf),
+  };
+}
+
+/** The calls the conversation ends on with no result: what the model asked for last. */
+function pendingToolsOf({ calls }: Pick<TurnContent, "calls">): string[] {
+  const answered = calls.findLastIndex((call) => call.result !== null);
+  return calls.slice(answered + 1).map((call) => call.name);
 }
 
 /**

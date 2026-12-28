@@ -92,7 +92,7 @@ const turn = (turnId: string, runId: string | null = `run-${turnId}`): EndingTur
   turnId,
   sessionId: `s-${turnId}`,
   runId,
-  okTools: ["list_accounts"],
+  okTools: [],
 });
 
 function context(
@@ -137,7 +137,7 @@ test("a quiet session's last run that ends on a clarifying question is abandoned
   assert.deepEqual([...read], [["a", "abandoned"]]);
 });
 
-test("a turn that may have delivered before it asked is not abandoned: a call that may change something worked, or the answer came first", async () => {
+test("a turn that may have delivered before it asked is not abandoned: a call worked, or the reply says more than its question", async () => {
   const answer = `The three plans differ in price and limits. ${"The first one fits a small team. ".repeat(10)}`;
   const ctx = context(
     {
@@ -146,9 +146,18 @@ test("a turn that may have delivered before it asked is not abandoned: a call th
       "run-answered": `${answer}Which one should I set up?`,
       "run-model": `${answer}Do you want me to write it up?`,
       "run-no-calls-known": "Which account do you mean?",
-      "run-confirms": "I can cancel ORD-7. Should I cancel it?",
+      "run-looked-up": "Which account do you mean?",
+      "run-offers": "Your order #4411 ships on Monday. Should I send you the tracking link?",
+      "run-short-answer": "Refunds take 5 to 7 days. Which order is it?",
+      "run-ok-answer": "Ok, it ships on Monday. Which address is right?",
+      "run-confirms": "I can confirm the refund was issued. Which card is it?",
+      "run-asks": "Sure, I can help with that. Which city do you mean?",
+      "run-detail": "To cancel it I need one more thing. Please send your order number.",
     },
-    ["made", "unknown-kind", "answered", "model", "no-calls-known", "confirms"],
+    [
+      ...["made", "unknown-kind", "answered", "model", "no-calls-known"],
+      ...["looked-up", "offers", "short-answer", "ok-answer", "confirms", "asks", "detail"],
+    ],
     {
       ask: async (asks) =>
         new Map(asks.map((ask) => [ask.key, { answer: "yes", probability: 0.95 }])),
@@ -161,7 +170,13 @@ test("a turn that may have delivered before it asked is not abandoned: a call th
       turn("answered"),
       turn("model"),
       { ...turn("no-calls-known"), okTools: undefined },
+      { ...turn("looked-up"), okTools: ["list_accounts"] },
+      turn("offers"),
+      turn("short-answer"),
+      turn("ok-answer"),
       turn("confirms"),
+      turn("asks"),
+      turn("detail"),
     ],
     ctx,
   );
@@ -171,7 +186,13 @@ test("a turn that may have delivered before it asked is not abandoned: a call th
     answered: CANT_TELL,
     model: CANT_TELL,
     "no-calls-known": CANT_TELL,
-    confirms: "abandoned",
+    "looked-up": CANT_TELL,
+    offers: CANT_TELL,
+    "short-answer": CANT_TELL,
+    "ok-answer": CANT_TELL,
+    confirms: CANT_TELL,
+    asks: "abandoned",
+    detail: "abandoned",
   });
 });
 

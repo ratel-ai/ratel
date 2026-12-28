@@ -106,7 +106,7 @@ test("read by tokens, a last call that sent no output count can't tell, and one 
     { endingsRead: "tokens" },
   );
   assert.deepEqual([...found.byTurn], [["turn-zero", "no_answer"]]);
-  assert.deepEqual([...found.cantTell], ["turn-silent"]);
+  assert.deepEqual([...found.doubts.keys()], ["turn-silent"]);
 });
 
 test("a run the session went on from at once can't tell; the same end with nothing after it is tool_pending", async () => {
@@ -118,10 +118,16 @@ test("a run the session went on from at once can't tell; the same end with nothi
   const found = await read(
     { aside: pending(0), next: pending(9_000), alone: pending(0) },
     [turn("aside"), turn("next"), turn("alone", { sessionId: "s-2" })],
-    { toolCalls: async () => new Map([["other", []]]) },
+    {
+      toolCalls: async () =>
+        new Map([
+          ["other", [{ toolId: "save_item", traceId: null, at: T0, ok: true, resultError: null }]],
+        ]),
+      pendingTools: async (ids) => new Map(ids.map((id) => [id, ["save_item"]])),
+    },
   );
   assert.deepEqual([...found.byTurn.keys()].sort(), ["turn-alone", "turn-next"]);
-  assert.deepEqual([...found.cantTell], ["turn-aside"]);
+  assert.deepEqual([...found.doubts.keys()], ["turn-aside"]);
 });
 
 test("a run is continued by the next run of its own session, started in it or within 30 s of its end", () => {

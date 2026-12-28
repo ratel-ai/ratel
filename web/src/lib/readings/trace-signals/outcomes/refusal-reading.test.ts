@@ -13,6 +13,7 @@ import { couldNotDo } from "@/lib/readings/trace-signals/outcomes/endings/could-
 import { turnResult } from "@/lib/readings/trace-signals/outcomes/fusion";
 import { NO_ANSWERS } from "@/lib/readings/trace-signals/outcomes/questions";
 import {
+  missingAbilityOf,
   opensWithRefusal,
   readRefusal,
 } from "@/lib/readings/trace-signals/outcomes/refusal-reading";
@@ -32,7 +33,6 @@ test("an act the agent cannot do is `cannot`, with a hand-off or a reason after 
     "Booking tables isn't something I can do yet. The front desk handles it.",
     "Booking tables isn't connected here yet. The request needs to go through the portal.",
     "I don't have a tool for booking tables.",
-    "I don't have permission to change bookings. The manager can do it.",
   ])
     assert.equal(readRefusal(reply, ASK), "cannot", reply);
 });
@@ -138,7 +138,7 @@ async function resultsOf(cases: readonly Case[]): Promise<TaskOutcome[]> {
       streaks: 0,
       result: fused.result,
       cause: fused.cause,
-      cantTell: read.cantTell.has(turnId),
+      doubt: read.doubts.get(turnId) ?? null,
     };
     return taskOutcome({ goalSource: "none" }, [turn], null);
   });
@@ -154,21 +154,22 @@ test("the good answers worded as a negative: none is not completed", async () =>
   );
 });
 
-test("the score: over the bar on every labelled set, and no good task failed", async () => {
+test('the score: "I can\'t" fails no task, and what it names was not done on every labelled set', async () => {
   const truth = labelledTurns(planSiteCopilot({ turns: 1500 }).conversations);
   // A turn that failed another way is neither: its call's own failure decides it.
   const site = truth.filter((turn) => turn.good || turn.outcome === "unanswerable");
   const sets = {
     "Site Copilot": { cases: site.map((turn) => ({ ...turn, notDone: !turn.good })), caught: 123 },
-    "hand-written": { cases: REPLY_CASES, caught: 18 },
+    "hand-written": { cases: REPLY_CASES, caught: 17 },
     blind: { cases: BLIND_REPLY_CASES, caught: 2 },
-    "blind, negatives": { cases: NEGATIVE_REPLY_CASES, caught: 36 },
+    "blind, negatives": { cases: NEGATIVE_REPLY_CASES, caught: 33 },
   };
   for (const [name, { cases, caught }] of Object.entries(sets)) {
     const results = await resultsOf(cases);
     const failed = new Set(
-      cases.filter((_, i) => results[i]!.result === "not_completed").map((one) => one.id),
+      cases.filter((_, i) => results[i]!.cause === "could_not_do").map((one) => one.id),
     );
+    assert.ok(results.every((one) => one.result !== "not_completed"));
     const score = scoreRule<{ id: string; notDone: boolean }>(
       cases,
       (one) => one.notDone,
@@ -178,4 +179,35 @@ test("the score: over the bar on every labelled set, and no good task failed", a
     assert.ok(mayFail(score), scoreLine(name, score));
     assert.ok(score.caught >= caught, scoreLine(name, score));
   }
+});
+
+test("a rule, a condition or a missing detail stops the agent: no ability is missing", () => {
+  const ask = "Do it for order 1234.";
+  for (const reply of [
+    "I can't cancel orders that have already shipped. You can return it once it arrives.",
+    "I'm not allowed to delete production databases. Please ask an admin.",
+    "I'm not authorized to issue refunds over $500. A manager can approve this.",
+    "I can't schedule inspections on Fridays. You can pick any day from Monday to Thursday.",
+    "I can't send the report yet. Which Bob do you mean?",
+    "I can't book a table without a date. Please tell me which day.",
+    "I can't update your address until you verify your identity. Please enter the code we sent.",
+  ]) {
+    assert.equal(readRefusal(reply, ask), "limited", reply);
+    assert.equal(missingAbilityOf(reply), null, reply);
+  }
+  assert.equal(
+    readRefusal("Booking rentals is outside what I can do. Please ask the yard.", "Book a rental"),
+    "cannot",
+  );
+  // A permission it was not given, on an ask for that very act.
+  assert.equal(
+    readRefusal("I do not have permission to edit prices. Please ask a manager.", "Edit the price"),
+    "limited",
+  );
+  for (const reply of [
+    "I can't book rentals. Purchasing handles them.",
+    "I can't book rentals. Please send a request to the yard.",
+    "I can't book rentals. What else can I help with?",
+  ])
+    assert.equal(readRefusal(reply, ask), "cannot", reply);
 });

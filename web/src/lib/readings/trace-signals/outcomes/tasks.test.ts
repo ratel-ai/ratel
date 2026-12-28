@@ -433,7 +433,7 @@ test("the task question is not asked about searches that led nowhere", () => {
 
 test("a task that ends on a reply that something is missing is one we can't tell; a failure and a word of thanks decide it", () => {
   const of = (more: Partial<TaskTurn>, answer: TaskVerdict | null = null) => {
-    const last = turn({ request: null, result: "completed", cantTell: true, ...more });
+    const last = turn({ request: null, result: "completed", doubt: "no_data", ...more });
     const out = taskOutcome({ goalSource: "none" }, [last], answer);
     return [out.result, out.reason];
   };
@@ -453,7 +453,7 @@ test("a task that ends on a reply that something is missing is one we can't tell
     "goal_missed",
   ]);
   // The same ask again after it is the same task, and its last turn decides.
-  const missing = turn({ request: null, result: "completed", cantTell: true });
+  const missing = turn({ request: null, result: "completed", doubt: "no_data" });
   const again = turn({ request: null, result: "completed", followUp: "repeat" });
   const [task, ...others] = segmentTasks([missing, again]);
   assert.equal(others.length, 0);

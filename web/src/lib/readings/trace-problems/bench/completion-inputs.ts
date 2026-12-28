@@ -68,6 +68,11 @@ export function readerInputs(window: BenchWindow): {
     runs,
     endingsRead: endingsReadOf([...runs.values()].map((run) => run.calls)),
     toolCalls: async () => tools,
+    // The bench names no asked-for tool: it stands for one the window shows running.
+    pendingTools: async (turnIds) => {
+      const [first] = [...tools.values()].flat();
+      return new Map(turnIds.map((id) => [id, first ? [first.toolId] : []]));
+    },
   };
   return { timelines, turns, context };
 }

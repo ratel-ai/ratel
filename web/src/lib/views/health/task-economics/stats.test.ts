@@ -76,3 +76,15 @@ test("the coverage and the tasks left out show beside the numbers", () => {
   assert.equal(cost?.value, "$0.67");
   assert.equal(cost?.hint, "Known for 80% of tasks; 2 unpriced left out");
 });
+
+test("a rate under 100% never reads as 100%", () => {
+  const rate = (good: number, failed: number) =>
+    economicsStats({
+      totals: taskEconomics([group("completed", good), group("not_completed", failed)]),
+      change: null,
+      windowDays: 30,
+    }).find((stat) => stat.key === "successRate")?.value;
+  assert.equal(rate(999, 4), "99%");
+  assert.equal(rate(10, 0), "100%");
+  assert.equal(rate(2, 1), "67%");
+});

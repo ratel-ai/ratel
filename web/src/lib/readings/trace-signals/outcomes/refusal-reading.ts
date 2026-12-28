@@ -7,10 +7,14 @@ import { REFUSAL } from "@/lib/readings/trace-signals/self-corrections/phrases";
  *   no_data  it did not find, see or reach something: "I couldn't find the
  *            lease." The same words are the right answer to a search, or to an
  *            ask for what is missing, so nothing tells a failure from an answer.
+ *   limited  a rule, a condition or a missing detail stops it: "I can't cancel
+ *            orders that have already shipped.", "I can't send it yet. Which
+ *            Bob?" The agent can do it, so no tool is missing.
  * Pure: text in, one closed word or null out. English only.
  *
- * Only `cannot` may fail a task, and failing a good task is worse than missing
- * a bad one, so all of these hold:
+ * None fails a task: "I can't" is right where no tool does it and false where
+ * one does. A `cannot` names what the agent has no tool for, so it is read
+ * narrowly, and all of these hold:
  *   1. the reply OPENS with it, after at most an apology; one further down is
  *      a remark on a good answer;
  *   2. every other part only sends the person elsewhere, gives the reason or
@@ -26,7 +30,7 @@ import { REFUSAL } from "@/lib/readings/trace-signals/self-corrections/phrases";
  * A refusal to share or to advise is the agent's choice, and is left too.
  */
 
-export type RefusalKind = "cannot" | "no_data";
+export type RefusalKind = "cannot" | "limited" | "no_data";
 
 const flat = (text: string): string =>
   text
@@ -92,6 +96,22 @@ const NO_DATA: readonly RegExp[] = [
 /** "…, so I can't tell you": the reason first, the refusal after it. */
 const SO_NOT =
   /,? so I(?: can't| cannot|'m (?:not able|unable) to| am (?:not able|unable) to| don't know)\b/i;
+
+/** A right the agent does not have is a rule, not a missing tool. */
+const NOT_ALLOWED =
+  /\b(?:not allowed|not authori[sz]ed|not permitted)\b|\b(?:permissions?|rights?)\b/i;
+/** What the act is bound to: which ones, when, over how much, or without what. */
+const CONDITION =
+  /\b(?:that|which|who)(?:'s|'ve|'re| is| are| has| have| was| were| you)\b|\b(?:already|until|unless|without|twice|outside(?! (?:of )?(?:what|my)\b))\b|\b(?:over|above|under|below|within|(?:more|less|fewer|later|earlier|older) than|after|before)\s+(?:an? )?[$\u20ac\u00a3]?\d|\bon (?:a |the )?(?:weekends?|(?:public |bank )?holidays?|(?:mon|tues|wednes|thurs|fri|satur|sun)days)\b/i;
+/** Asks for the detail it lacks; "Please call the office." only sends the person elsewhere. */
+const NEEDS_DETAIL =
+  /\b(?:which|what|when|who|where|how many)\b(?!.*\belse\b).*\?$|\b(?:tell|send|give) me\b|\blet me know (?:which|what|when|who|where|how|the|your)\b|\bI(?:'ll| will)? need (?:the|your|to know|an?)\b|\bplease (?:tell|enter|provide|share|confirm|verify)\b/i;
+
+/** Whether something the reply names stops the agent, and not a tool it lacks. */
+const isLimited = (opening: string, rest: readonly string[]): boolean =>
+  NOT_ALLOWED.test(opening) ||
+  CONDITION.test(opening) ||
+  rest.some((part) => NEEDS_DETAIL.test(part));
 
 /** The answer to a question worded as a no: "any", "no new". */
 const FOUND_NONE = /\b(?:any|anything|anyone|nothing else)\b/i;
@@ -183,7 +203,12 @@ function refusalOf(reply: string | null | undefined): Refusal | null {
     (part) => !DELIVERED.test(part) && (kindOf(part) !== null || handsOff(part)),
   );
   if (!nothingElse) return null;
-  return { kind: reason ? "no_data" : kind, own: !reason && CANNOT_ACT.test(opening), opening };
+  const limited = kind === "cannot" && isLimited(opening, [...tail, ...rest]);
+  return {
+    kind: reason ? "no_data" : limited ? "limited" : kind,
+    own: !reason && CANNOT_ACT.test(opening),
+    opening,
+  };
 }
 
 /** Whether a reply only refuses, whatever was asked: the cheap test before the ask is loaded. */
